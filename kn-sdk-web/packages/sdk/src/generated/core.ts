@@ -16,9 +16,9 @@
  * field-types: 5d2558b65257e1b855bab28b863c50946c61f76a84727c4f53fc02d158b52e1b
  * fields: 01fab8608061ee886900ca81056cc4c023e9bf4b55c8915d995f42e5361f25d0
  * flow-tools: d7bbad9f2324312d916eac5fc5bb38a69928acc2fe74aedeaccfe8290d111e8e
- * flows: e32a7cf71be41cfb8e2f557ba7ad8986cf7ad062ddbe44c915a793ae6b64e726
+ * flows: 2976544e26c8a033acac7d6f21878a2b40da7b594d9816b425f9e1fd69d1151b
  * global-picklists: bf57b5b4de95560864ebd4602dd04597ddb3d8895eff86f4ba04a4d73f39e735
- * job-types: 262466b02cd27399a252f6a9457a3368bab8df8967c0f4ec0a01522777c4b8f1
+ * job-types: 9610e6d4865cfb81319cb20acadf846ad76516210f20e33c1357c59274cc2fea
  * list-views: 080c6f058105fbf386fc276f7fa72059fee9adb545f80397e6c92fa9853a8662
  * member-quotas: eeff4b50e991e61579ee619524eda6a7ae074f533a14898b8dc2d63b973f8da8
  * message-templates: e23feaa80887dbcd07bb5d1c4a053481722bcd244ff87429bd96154e4948d797
@@ -30,7 +30,7 @@
  * profile-object-permissions: 8bf476a63e0246ab3826a67ffd8cbd22510888c8d17e7d833969f376383ea0c5
  * profile-system-permissions: a7b80c11c8a4702ddf232b911119bb3eeb86ee477f05c4a87b907e9a207db4d5
  * profiles: 5b90496a8b5834521bb32d5aac3858286c780ac85eebe3eb7b90020e4d04d605
- * scheduled-jobs: 591140c4c11c75997c0a0d4a460ae9c124b769c4da421e3bffa1a3cd49b2bd2f
+ * scheduled-jobs: a81f5e889d1950d33d7578d3ba59a7d45f081270a3f8db46f010b638c81019ec
  * setting-values: 0d32f226ad2e39f08b6c33fae16d22f295d26dbc0af50b0f626eeec00d102baf
  * trigger-types: 389373f7e8c5d469378c8b481b64a9661ad3162e01b8cd336f785b5b68dcee6c
  * ui-hierarchies: cdb3a7bf52455202f0c56ce512fe8bc44d3875ed4ffb6bd28950e66d56fc90cc
@@ -3539,6 +3539,12 @@ export interface FlowsAttributes {
    */
   readonly runAs: string | null;
   /**
+   * runAt
+   * Where a record-, event- or schedule-triggered run binds (kn-dev spec p9/06 R16): trigger (the record's or event's node) or root. A root run needs runAs with a live root assignment; a manual or webhook flow takes trigger only (notApplicable).
+   * @default "trigger"
+   */
+  readonly runAt: "trigger" | "root" | null;
+  /**
    * stepLogging
    * What a run records per step: every step, failed steps only, or none.
    * @default "full"
@@ -3634,6 +3640,12 @@ export interface FlowsCreate {
    */
     readonly runAs?: string | null;
   /**
+   * runAt
+   * Where a record-, event- or schedule-triggered run binds (kn-dev spec p9/06 R16): trigger (the record's or event's node) or root. A root run needs runAs with a live root assignment; a manual or webhook flow takes trigger only (notApplicable).
+   * @default "trigger"
+   */
+    readonly runAt?: "trigger" | "root" | null;
+  /**
    * stepLogging
    * What a run records per step: every step, failed steps only, or none.
    * @default "full"
@@ -3714,6 +3726,12 @@ export interface FlowsUpdate {
    * @maxLength 320
    */
     readonly runAs?: string | null;
+  /**
+   * runAt
+   * Where a record-, event- or schedule-triggered run binds (kn-dev spec p9/06 R16): trigger (the record's or event's node) or root. A root run needs runAs with a live root assignment; a manual or webhook flow takes trigger only (notApplicable).
+   * @default "trigger"
+   */
+    readonly runAt?: "trigger" | "root" | null;
   /**
    * stepLogging
    * What a run records per step: every step, failed steps only, or none.
@@ -3892,6 +3910,12 @@ export interface JobTypesAttributes {
    * maxAttempts and backoffSeconds (doubled per attempt) for a transient failure.
    */
   readonly retry: NonNullable<JsonValue>;
+  /**
+   * fanOut
+   * Whether a schedule may fan this type out over the org nodes of a type (kn-dev spec p9/06 R22).
+   * @default false
+   */
+  readonly fanOut: boolean | null;
   /**
    * since
    * The slice that added it.
@@ -5619,6 +5643,11 @@ export interface ScheduledJobsAttributes {
    */
   readonly runAs: string | null;
   /**
+   * fanOut
+   * null, or {nodeType}: one run per active org node of that type, each at its node as runAs's nearest covering assignment (kn-dev spec p9/06 R22). The root's type is refused (rootTypeNotAllowed), as is a job type whose entry does not take a fan-out (fanOutNotSupported); deleting the named type is 409 IN_USE. Without it a user type's run is at the root, and runAs needs a live root assignment (runAsNotAtRoot).
+   */
+  readonly fanOut: NonNullable<JsonValue> | null;
+  /**
    * nextRunAt
    * The next slot; empty when inactive.
    * @readOnly true
@@ -5722,6 +5751,11 @@ export interface ScheduledJobsCreate {
    * @maxLength 320
    */
     readonly runAs?: string | null;
+  /**
+   * fanOut
+   * null, or {nodeType}: one run per active org node of that type, each at its node as runAs's nearest covering assignment (kn-dev spec p9/06 R22). The root's type is refused (rootTypeNotAllowed), as is a job type whose entry does not take a fan-out (fanOutNotSupported); deleting the named type is 409 IN_USE. Without it a user type's run is at the root, and runAs needs a live root assignment (runAsNotAtRoot).
+   */
+    readonly fanOut?: NonNullable<JsonValue> | null;
   };
   readonly relationships?: Readonly<Record<string, never>>;
 }
@@ -5798,6 +5832,11 @@ export interface ScheduledJobsUpdate {
    * @maxLength 320
    */
     readonly runAs?: string | null;
+  /**
+   * fanOut
+   * null, or {nodeType}: one run per active org node of that type, each at its node as runAs's nearest covering assignment (kn-dev spec p9/06 R22). The root's type is refused (rootTypeNotAllowed), as is a job type whose entry does not take a fan-out (fanOutNotSupported); deleting the named type is 409 IN_USE. Without it a user type's run is at the root, and runAs needs a live root assignment (runAsNotAtRoot).
+   */
+    readonly fanOut?: NonNullable<JsonValue> | null;
   };
   readonly relationships?: Readonly<Record<string, never>>;
 }

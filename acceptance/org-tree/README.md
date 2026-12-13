@@ -18,6 +18,8 @@ picked up the previous case's read, and now counts only events at A1. The server
 tool below the root read a `root` collection, because the record entry's tool path skipped
 `refused_off_root` (fixed in core-api).
 
+**p9/07's run (2026-12-13): with `KN_PHASE=9 KN_SLICES=p9/01,p9/02,p9/03,p9/04,p9/05,p9/07`, 131 cases passed and none failed, twice in a row,** on a local all-in-one test stack with `ADMIN_TOKEN` (a fresh one per spec file) and the sign-in variables only (188 skip: unbuilt slices and the cases that need `MEMBER_TOKEN`, tenant B, `PLATFORM_TOKEN` or `OIDC_REFRESH_CLIENT_ID`). All 26 runnable `@p9-07` cases pass; the branding case waits for p9/08. The first run found one fault in the server, fixed in the slice: a node admin's update of a node out of reach was admitted and a write to a user outside its directory answered `USER_NOT_OWNED`, not `404` (spec p9/07 R10's note). It found four in the suite: a hidden-field sort is `403` (p2/24), a user's token list takes no `page[size]`, `surface.spec.ts` now opens the directory and the subtree to a node admin, and an assignment's unknown `orgNode` is `orgNodeNotInReach` once `org_assignment` is tree-scoped (p9/07 R15).
+
 p9/05's run: with `KN_PHASE=9
 KN_SLICES=p9/01,p9/02,p9/03,p9/04,p9/05`, 105 cases passed and none failed, twice in a row, on a
 local all-in-one test stack with `ADMIN_TOKEN` and the sign-in variables (`OIDC_*`,

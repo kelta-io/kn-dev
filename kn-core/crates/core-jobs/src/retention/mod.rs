@@ -15,10 +15,13 @@
 //! - [`audit`]: `core.audit.retention`, the tenant's audit log (C10).
 //! - [`pats`]: `core.pats.retention`, ended personal access tokens (C12).
 //! - [`quota`]: `core.quota-usage.retention`, ended quota periods (C13).
+//! - [`invitations`]: `core.org-node-invitations.retention`, old org node invitations (kn-dev spec
+//!   p9/07 R23).
 
 pub mod audit;
 pub mod flow_runs;
 pub mod history;
+pub mod invitations;
 pub mod job_runs;
 pub mod pats;
 pub mod quota;
@@ -378,5 +381,6 @@ pub fn handlers(
         of(db, settings, audit::Audit::new(audit_queue)),
         of(db, settings, pats::Pats),
         of(db, settings, quota::QuotaUsage::new(monthly_quotas)),
+        of(db, settings, invitations::Invitations),
     ]
 }

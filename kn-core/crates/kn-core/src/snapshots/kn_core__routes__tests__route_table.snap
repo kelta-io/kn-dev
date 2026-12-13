@@ -29,6 +29,7 @@ POST /internal/users/{userId}/logins
 GET /internal/pats/{tenantId}/{sha256}
 POST /internal/org-assignments/{tenantId}/{id}/uses
 GET /internal/org-nodes/{tenantId}/{id}/subtree
+GET /internal/tenants/{tenantId}/org-node-invitations/{id}
 POST /internal/pats/last-used
 GET /internal/edge-routes
 GET /internal/edge-route-policies

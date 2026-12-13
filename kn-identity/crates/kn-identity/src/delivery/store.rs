@@ -236,13 +236,10 @@ pub async fn recognize(
     let actor = trigger.actor();
     sqlx::query("INSERT INTO identity.delivery_work (id,tenant_id,user_id,expected_generation,origin,credential_kind,actor_tenant_id,actor_user_id,producer,protected_at_creation,updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,clock_timestamp()) ON CONFLICT DO NOTHING")
         .bind(trigger.operation()).bind(trigger.tenant()).bind(trigger.user()).bind(trigger.generation().as_str())
-        .bind(match trigger.origin(){crate::core_client::security::Origin::RuntimeUser=>"RUNTIME_USER",crate::core_client::security::Origin::RuntimeFirstAdmin=>"RUNTIME_FIRST_ADMIN"})
+        .bind(trigger.origin().as_str())
         .bind(trigger.credential_kind()).bind(actor.map(|v|v.0)).bind(actor.map(|v|v.1)).bind(trigger.trusted_producer()).bind(protected).execute(tx.conn()).await?;
     let work = work(tx, trigger.operation()).await?.ok_or(Error::Integrity)?;
-    let origin = match trigger.origin() {
-        crate::core_client::security::Origin::RuntimeUser => "RUNTIME_USER",
-        crate::core_client::security::Origin::RuntimeFirstAdmin => "RUNTIME_FIRST_ADMIN",
-    };
+    let origin = trigger.origin().as_str();
     if work.user != trigger.user()
         || work.expected != *trigger.generation()
         || work.origin != origin
@@ -294,12 +291,17 @@ pub async fn decide(
     trigger
         .bind_deadline(tx, now, clock_started)
         .map_err(|_| Error::Invalid)?;
+    let node_invitation = trigger.origin() == crate::core_client::security::Origin::NodeInvitation;
     if decision == Decision::Pending
         || (decision == Decision::IntentCommitted) != intent.is_some()
         || (generation.is_none() && decision != Decision::Superseded)
         || (decision == Decision::SuppressedAutoDisabled && !policy.is_some_and(|policy| !policy.value()))
+        // Kn-dev spec p9/07 R22: a node invitation is the request to send and reads no P; an
+        // automatic creation commits an intent only under a true P.
+        || (node_invitation && policy.is_some())
         || (decision == Decision::IntentCommitted
-            && (!policy.is_some_and(AutomaticPolicy::value) || generation != Some(trigger.generation())))
+            && ((!node_invitation && !policy.is_some_and(AutomaticPolicy::value))
+                || generation != Some(trigger.generation())))
     {
         return Err(Error::Invalid);
     }
@@ -317,7 +319,7 @@ pub async fn decide(
     {
         return Err(Error::Invalid);
     }
-    let done=sqlx::query("UPDATE identity.delivery_work SET decision=$4,reason=$5,decided_generation=$6,policy_observation=$7,intent_id=$8,revision=revision+1,updated_at=clock_timestamp() WHERE tenant_id=$1 AND user_id=$2 AND id=$3 AND decision='PENDING' AND ($8::uuid IS NULL OR EXISTS (SELECT 1 FROM identity.delivery_intent i WHERE i.tenant_id=$1 AND i.user_id=$2 AND i.id=$8 AND i.work_id=$3 AND i.subject_generation=$6 AND i.purpose IN ('FIRST_PASSWORD','PORTAL_INVITE')))")
+    let done=sqlx::query("UPDATE identity.delivery_work SET decision=$4,reason=$5,decided_generation=$6,policy_observation=$7,intent_id=$8,revision=revision+1,updated_at=clock_timestamp() WHERE tenant_id=$1 AND user_id=$2 AND id=$3 AND decision='PENDING' AND ($8::uuid IS NULL OR EXISTS (SELECT 1 FROM identity.delivery_intent i WHERE i.tenant_id=$1 AND i.user_id=$2 AND i.id=$8 AND i.work_id=$3 AND i.subject_generation=$6 AND i.purpose IN ('FIRST_PASSWORD','PORTAL_INVITE','ACCESS_GRANTED')))")
         .bind(tx.tenant().as_uuid()).bind(lock.user()).bind(operation).bind(decision.as_str()).bind(reason.map(Reason::as_str)).bind(generation.map(Generation::as_str)).bind(policy).bind(intent).execute(tx.conn()).await?;
     if done.rows_affected() != 1 {
         return Err(Error::Integrity);

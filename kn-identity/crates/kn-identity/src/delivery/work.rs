@@ -121,9 +121,8 @@ fn resource(work: &store::Work, delivery: Option<store::DeliveryProjection>) -> 
         _ => return Err(Failure::Unavailable),
     }
     if let Some(policy) = &work.policy {
-        let origin = match work.origin.as_str() {
-            "RUNTIME_USER" => security::Origin::RuntimeUser,
-            "RUNTIME_FIRST_ADMIN" => security::Origin::RuntimeFirstAdmin,
+        let origin = match security::Origin::parse(&work.origin) {
+            Some(origin @ (security::Origin::RuntimeUser | security::Origin::RuntimeFirstAdmin)) => origin,
             _ => return Err(Failure::Unavailable),
         };
         let value = policy
@@ -138,10 +137,11 @@ fn resource(work: &store::Work, delivery: Option<store::DeliveryProjection>) -> 
         if let Some(evidence) = security::render_automatic_evidence(policy, origin).map_err(|_| Failure::Unavailable)? {
             result = result.attribute("autoInviteSetting", evidence);
         }
-    } else if matches!(
-        work.decision,
-        Decision::SuppressedAutoDisabled | Decision::IntentCommitted
-    ) {
+    } else if work.decision == Decision::SuppressedAutoDisabled
+        // Kn-dev spec p9/07 R22: a node invitation's intent is committed without P.
+        || (work.decision == Decision::IntentCommitted
+            && security::Origin::parse(&work.origin) != Some(security::Origin::NodeInvitation))
+    {
         return Err(Failure::Unavailable);
     }
     Ok(result)

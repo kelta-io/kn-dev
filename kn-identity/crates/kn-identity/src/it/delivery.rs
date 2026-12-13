@@ -2328,3 +2328,251 @@ async fn events_name_the_actors_node(pool: PgPoolOptions, connect: PgConnectOpti
     assert_eq!(envelope["orgNodeId"], json!(node));
     tx.rollback().await.unwrap();
 }
+
+/// Kn-dev spec p9/07 R22: a `NODE_INVITATION` trigger for `user` at its current generation, its
+/// receipt core's invitation read as `security::invitation` parses it.
+pub(crate) async fn node_invitation_trigger(
+    s: &Stack,
+    user: Uuid,
+    initiator: core_events::invitations::Initiator,
+    deadline: tokio::time::Instant,
+) -> crate::delivery::trigger::Trigger {
+    let scope = crate::store::scope(s.tenant_id());
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
+    let _lock = crate::delivery::fence::lock(&mut tx, user, deadline).await.unwrap();
+    let generation = core_identity_data::security::target(&mut tx, user)
+        .await
+        .unwrap()
+        .unwrap()
+        .subject_generation;
+    let now = sql::fresh_now(&mut tx).await.unwrap();
+    tx.rollback().await.unwrap();
+    let operation = Uuid::now_v7();
+    let initiator = serde_json::to_value(&initiator).unwrap();
+    let event = json!({
+        "schemaVersion": 1, "operationId": operation, "tenantId": s.tenant, "userId": user,
+        "subjectGeneration": generation, "origin": "NODE_INVITATION", "initiator": initiator,
+    });
+    let receipt = json!({
+        "schemaVersion": 1, "id": operation, "tenantId": s.tenant, "userId": user,
+        "orgNodeId": Uuid::now_v7(), "orgNodeName": "North region", "userType": "INTERNAL",
+        "subjectGeneration": generation, "origin": "NODE_INVITATION", "initiator": initiator,
+        "createdAt": now.to_string(), "observedAt": now.to_string(),
+        "expiresAt": (now + Duration::from_secs(30)).to_string(),
+    });
+    let receipt =
+        crate::core_client::security::invitation(&serde_json::to_vec(&receipt).unwrap(), s.tenant, operation, deadline)
+            .unwrap();
+    crate::delivery::trigger::Candidate::parse(
+        &serde_json::to_vec(&event).unwrap(),
+        65536,
+        "identity.invitation-requested",
+        s.tenant,
+        s.tenant,
+        &format!("kn.identity.invitation-requested.{}", s.tenant),
+    )
+    .unwrap()
+    .verify(receipt)
+    .unwrap()
+}
+
+/// The purpose of the intent a node invitation committed, or `None`.
+async fn node_purpose(s: &Stack, trigger: &crate::delivery::trigger::Trigger) -> Option<(String, String)> {
+    let mut admin = s.tdb.admin().await;
+    sqlx::query_as(
+        "SELECT i.purpose, i.template_key FROM identity.delivery_work w \
+         JOIN identity.delivery_intent i ON i.tenant_id = w.tenant_id AND i.id = w.intent_id \
+         WHERE w.tenant_id = $1 AND w.id = $2",
+    )
+    .bind(s.tenant)
+    .bind(trigger.operation())
+    .fetch_optional(&mut admin)
+    .await
+    .unwrap()
+}
+
+async fn set_status(s: &Stack, user: Uuid, status: &str) {
+    let mut admin = s.tdb.admin().await;
+    sqlx::query(
+        "UPDATE platform_user SET status=$3,status_changed_at=clock_timestamp(),updated_at=clock_timestamp() \
+         WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(s.tenant)
+    .bind(user)
+    .bind(status)
+    .execute(&mut admin)
+    .await
+    .unwrap();
+}
+
+/// A stack whose tenant offers the password to internal users and a magic link to portal users.
+async fn node_stack(pool: PgPoolOptions, connect: PgConnectOptions) -> Stack {
+    let s = stack_with_pool_max(pool, connect, Vec::new(), false, Some(1)).await;
+    let mut data = crate::testing::seeded_sign_in();
+    data["methods"][0]["userTypes"] = json!(["INTERNAL"]);
+    data["methods"].as_array_mut().unwrap().push(json!({
+        "name": "email-link", "kind": "magic-link", "label": null, "position": 200,
+        "userTypes": ["PORTAL"], "provider": null, "mfa": {"required": "never"},
+    }));
+    s.h.core.set_sign_in(crate::testing::SignInStub::Data(data));
+    s
+}
+
+#[sqlx::test(migrations = false)]
+async fn node_invitation_purposes(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use core_events::invitations::Initiator;
+    let s = node_stack(pool, connect).await;
+    let caller = fixture_command_manager(&s).await;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+    let context = kn_nats::EventContext::default();
+    let oidc = Initiator::Oidc {
+        tenant_id: s.tenant,
+        user_id: caller.user_id,
+    };
+    let fresh = s.user("node-fresh@example.test").await;
+    let password = s
+        .user_with_password("node-password@example.test", "a long enough password 1")
+        .await;
+    let portal = s.user_with_kind("node-portal@example.test", "PORTAL").await;
+    let inactive = s.user("node-inactive@example.test").await;
+    set_status(&s, inactive.user_id, "INACTIVE").await;
+    let locked = s.user("node-locked@example.test").await;
+    set_status(&s, locked.user_id, "LOCKED").await;
+    // Kn-dev spec p9/07 R20 creates the invitee PENDING_ACTIVATION, which no link redeems yet
+    // (the open question in the PR body): today it gets nothing.
+    let pending = s.user("node-pending@example.test").await;
+    set_status(&s, pending.user_id, "PENDING_ACTIVATION").await;
+    let cases = [
+        (fresh.user_id, Some(("FIRST_PASSWORD", "user.invite"))),
+        (password.user_id, Some(("ACCESS_GRANTED", "user.access_granted"))),
+        (portal.user_id, Some(("PORTAL_INVITE", "user.portal_invite"))),
+        (inactive.user_id, None),
+        (locked.user_id, None),
+        (pending.user_id, None),
+    ];
+    for (user, expected) in cases {
+        let trigger = node_invitation_trigger(&s, user, oidc.clone(), deadline).await;
+        let decision = crate::delivery::automatic::decide(&s.h.state, &trigger, deadline, &context)
+            .await
+            .unwrap();
+        let expected_decision = if expected.is_some() {
+            delivery::Decision::IntentCommitted
+        } else {
+            delivery::Decision::SuppressedIneligible
+        };
+        assert_eq!(decision, expected_decision, "{user}");
+        assert_eq!(
+            node_purpose(&s, &trigger).await,
+            expected.map(|(p, t)| (p.to_owned(), t.to_owned())),
+            "{user}"
+        );
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn node_invitation_ignores_auto_invite(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use core_events::invitations::Initiator;
+    let s = node_stack(pool, connect).await;
+    let caller = fixture_command_manager(&s).await;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+    let context = kn_nats::EventContext::default();
+    s.h.core.automatic_policy_value(false);
+    let before = s.h.core.automatic_policy_calls();
+    let user = s.user("node-auto@example.test").await;
+    let trigger = node_invitation_trigger(
+        &s,
+        user.user_id,
+        Initiator::Oidc {
+            tenant_id: s.tenant,
+            user_id: caller.user_id,
+        },
+        deadline,
+    )
+    .await;
+    assert_eq!(
+        crate::delivery::automatic::decide(&s.h.state, &trigger, deadline, &context)
+            .await
+            .unwrap(),
+        delivery::Decision::IntentCommitted
+    );
+    assert_eq!(s.h.core.automatic_policy_calls(), before, "no policy P is read");
+    // A PAT never issues a link: the same user invited by a PAT is suppressed.
+    let other = s.user("node-auto-pat@example.test").await;
+    let trigger = node_invitation_trigger(
+        &s,
+        other.user_id,
+        Initiator::Pat {
+            tenant_id: s.tenant,
+            user_id: caller.user_id,
+        },
+        deadline,
+    )
+    .await;
+    assert_eq!(
+        crate::delivery::automatic::decide(&s.h.state, &trigger, deadline, &context)
+            .await
+            .unwrap(),
+        delivery::Decision::SuppressedIneligible
+    );
+    let scope = crate::store::scope(s.tenant_id());
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
+    let work = delivery::work(&mut tx, trigger.operation()).await.unwrap().unwrap();
+    assert_eq!(work.reason, Some(delivery::Reason::PatOrigin));
+    assert!(work.policy.is_none());
+    tx.rollback().await.unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn two_invitations_of_one_user_deliver_twice(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use core_events::invitations::Initiator;
+    let s = node_stack(pool, connect).await;
+    let caller = fixture_command_manager(&s).await;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+    let context = kn_nats::EventContext::default();
+    let user = s
+        .user_with_password("node-twice@example.test", "a long enough password 1")
+        .await;
+    let oidc = Initiator::Oidc {
+        tenant_id: s.tenant,
+        user_id: caller.user_id,
+    };
+    let first = node_invitation_trigger(&s, user.user_id, oidc.clone(), deadline).await;
+    let second = node_invitation_trigger(&s, user.user_id, oidc, deadline).await;
+    assert_eq!(
+        first.generation(),
+        second.generation(),
+        "one generation, two invitations"
+    );
+    for trigger in [&first, &second] {
+        assert_eq!(
+            crate::delivery::automatic::decide(&s.h.state, trigger, deadline, &context)
+                .await
+                .unwrap(),
+            delivery::Decision::IntentCommitted
+        );
+        assert_eq!(
+            node_purpose(&s, trigger).await,
+            Some(("ACCESS_GRANTED".to_owned(), "user.access_granted".to_owned()))
+        );
+    }
+    let mut admin = s.tdb.admin().await;
+    let intents: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM identity.delivery_intent WHERE tenant_id=$1 AND user_id=$2 AND purpose='ACCESS_GRANTED'",
+    )
+    .bind(s.tenant)
+    .bind(user.user_id)
+    .fetch_one(&mut admin)
+    .await
+    .unwrap();
+    assert_eq!(intents, 2);
+}

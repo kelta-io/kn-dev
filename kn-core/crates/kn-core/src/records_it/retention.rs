@@ -8,6 +8,7 @@
 use core_jobs::retention::audit::Audit;
 use core_jobs::retention::flow_runs::FlowRuns;
 use core_jobs::retention::history::History;
+use core_jobs::retention::invitations::Invitations;
 use core_jobs::retention::job_runs::JobRuns;
 use core_jobs::retention::pats::Pats;
 use core_jobs::retention::quota::QuotaUsage;
@@ -20,13 +21,14 @@ use super::*;
 /// Every core retention type and its seeded job row (spec p3/04 §1, C2; kn-dev spec p6/09 C15's
 /// bulk jobs, kn-dev spec p6/12's documents), and kn-identity's, which the platform package
 /// installs in every tenant (kn-dev spec p5/08 C24).
-const SEEDED_ROWS: [(&str, &str); 9] = [
+const SEEDED_ROWS: [(&str, &str); 10] = [
     ("job-runs-retention", "core.job-runs.retention"),
     ("flow-runs-retention", "core.flow-runs.retention"),
     ("history-retention", "core.history.retention"),
     ("audit-retention", "core.audit.retention"),
     ("pats-retention", "core.pats.retention"),
     ("quota-usage-retention", "core.quota-usage.retention"),
+    ("org-node-invitations-retention", "core.org-node-invitations.retention"),
     ("bulk-jobs-retention", "core.bulk-jobs.retention"),
     ("documents-retention", "core.documents.retention"),
     ("authorization-retention", "kn-identity.authorization.retention"),
@@ -207,6 +209,7 @@ async fn every_type(h: &Harness) -> Vec<(&'static str, Vec<&'static str>, Vec<&'
         of(h, Audit::new(crate::testing::audit_queue_on(&h.db).await)).await,
         of(h, Pats).await,
         of(h, QuotaUsage::new(Vec::new())).await,
+        of(h, Invitations).await,
     ]
 }
 
@@ -236,6 +239,7 @@ fn index_of(table: &str) -> &'static str {
         "audit_event" => "audit_event_tenant_occurred",
         "personal_access_token" => "personal_access_token_ended",
         "quota_usage" => "quota_usage_period",
+        "org_node_invitation" => "org_node_invitation_created",
         other => panic!("no index named for {other}"),
     }
 }
@@ -265,6 +269,7 @@ async fn each_predicate_uses_its_index(pool: PgPoolOptions, connect: PgConnectOp
             QuotaUsage::new(Vec::new()).tables().to_vec(),
             Extra::Texts(vec!["records".to_owned()]),
         ),
+        (Invitations.tables().to_vec(), Extra::None),
     ];
     for (tables, extra) in logs {
         for table in tables {
@@ -644,6 +649,58 @@ async fn ended_tokens_go_after_the_window_live_ones_never(pool: PgPoolOptions, c
             .unwrap()
     };
     assert_eq!(names, ["expired-lately", "live", "live-for-years", "revoked-lately"]);
+    h.stop().await;
+}
+
+/// An invitation row of the harness admin to the root, written `days` days ago.
+async fn invitation(h: &Harness, days: i32) -> Uuid {
+    let id = Uuid::now_v7();
+    let tenant = h.scope.id().as_uuid();
+    h.tdb
+        .run_as_platform(&format!(
+            "INSERT INTO org_node_invitation (id, tenant_id, org_node_id, inviter_id, binding_node_id, \
+             profile_id, org_assignment_id, user_id, existing_user, user_type, subject_generation, \
+             initiator, created_at) \
+             VALUES ('{id}', '{tenant}', '{tenant}', '{user}', '{tenant}', gen_random_uuid(), \
+             gen_random_uuid(), '{user}', true, 'INTERNAL', repeat('A', 130), '{{}}'::jsonb, \
+             now() - make_interval(days => {days}))",
+            user = h.admin,
+        ))
+        .await;
+    id
+}
+
+/// Kn-dev spec p9/07 R23: an invitation row goes once it is older than the window (30 days by
+/// default, not a dry run); a newer one stays.
+#[sqlx::test(migrations = false)]
+async fn invitations_go_after_the_window(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    invitation(&h, 45).await;
+    invitation(&h, 31).await;
+    let kept = [invitation(&h, 29).await, invitation(&h, 0).await];
+    let sweep = sweep_of(&h, Invitations).await;
+    let (read, _) = sweep.bounds(&h.scope).await;
+    assert_eq!((read.max_age_days, read.dry_run), (30, false));
+    let out = sweep
+        .sweep(
+            &h.scope,
+            Bounds {
+                max_age_days: read.max_age_days,
+                ..armed()
+            },
+            &Extra::None,
+        )
+        .await
+        .unwrap();
+    assert_eq!(out.deleted, 2);
+    let left: Vec<Uuid> = {
+        let mut admin = h.tdb.admin().await;
+        sqlx::query_scalar("SELECT id FROM org_node_invitation ORDER BY created_at DESC")
+            .fetch_all(&mut admin)
+            .await
+            .unwrap()
+    };
+    assert_eq!(left, [kept[1], kept[0]]);
     h.stop().await;
 }
 

@@ -18,13 +18,20 @@
 //! directory yet and a user create is refused (R19); every other stage of both collections runs,
 //! the quota stage included (R21: a full `quota.max-users` is `409` for a new email).
 //!
-//! Not here: the delivery of R22 (kn-identity's `NODE_INVITATION` origin and its internal read)
-//! and the 30-day retention of the rows; the row is written so both can follow.
+//! R22: the row is the delivery trigger's receipt. It keeps the user's spec p2/17 subject
+//! generation and the inviter's credential, and the same transaction enqueues
+//! `identity.invitation-requested` with origin `NODE_INVITATION` and the row's id as its
+//! operation id; kn-identity reads the row back through [`internal`]'s
+//! `GET /internal/tenants/{tenantId}/org-node-invitations/{id}`. The rows are kept
+//! `org-tree.invitations.retention.max-age-days` (core-jobs `core.org-node-invitations.retention`).
+//!
+//! [`internal`]: crate::internal
 
 use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::Response;
+use core_events::invitations::{Initiator, WorkReference};
 use core_metadata::store::{Record, Tx};
 use core_metadata::{Actor, PlatformWriter, Request};
 use core_settings::api::RequestHead;
@@ -353,8 +360,8 @@ const FIND_USER: &str = "SELECT id FROM platform_user WHERE tenant_id = $1 AND e
      AND user_type <> 'SERVICE' AND status <> 'ANONYMIZED' FOR UPDATE";
 const NODE_EXISTS: &str = "SELECT EXISTS (SELECT 1 FROM org_node WHERE tenant_id = $1 AND id = $2)";
 const INSERT: &str = "INSERT INTO org_node_invitation (id, tenant_id, org_node_id, inviter_id, binding_node_id, \
-     profile_id, org_assignment_id, user_id, existing_user, user_type) \
-     VALUES ($2, $1, $3, $4, $5, $6, $7, $8, $9, $10)";
+     profile_id, org_assignment_id, user_id, existing_user, user_type, subject_generation, initiator) \
+     VALUES ($2, $1, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb)";
 
 /// R23: the inviter's invitations of the last hour, counted under its advisory lock; past `max`
 /// the `429` with the seconds until the oldest leaves the window.
@@ -464,6 +471,9 @@ pub(crate) async fn create(
     let tenant = caller.tenant.id.as_uuid();
     let correlation = request_id.to_string();
     let mut tx = begin(&state, &caller).await?;
+    // R22: the user's generation is read under the tenant's metadata fence, as a users write
+    // takes it, before any lock or row.
+    Tx::Tenant(&mut tx).security_fence(&users).await.map_err(refused)?;
     rate_limit(&mut tx, inviter, max).await?;
     judge_binding(&mut tx, &caller, &invitation).await?;
     if tx.is_root() {
@@ -530,6 +540,24 @@ pub(crate) async fn create(
     let assignment = id_of(&written.record)?;
     let id = Uuid::now_v7();
     let binding_node = tx.node();
+    // R22: the delivery trigger's receipt is this row: the user's generation now, and the
+    // inviter's credential (only a session's is issuance authority; any other is held as a PAT).
+    let generation = core_identity_data::security::target(&mut tx, user)
+        .await
+        .map_err(database)?
+        .ok_or_else(|| ApiError::internal(&"the invited user has no generation"))?
+        .subject_generation;
+    let initiator = match caller.amr {
+        Some(kn_service::assertion::Amr::Oidc) => Initiator::Oidc {
+            tenant_id: tenant,
+            user_id: inviter,
+        },
+        _ => Initiator::Pat {
+            tenant_id: tenant,
+            user_id: inviter,
+        },
+    };
+    let initiator_json = serde_json::to_string(&initiator).map_err(|e| ApiError::internal(&e))?;
     sqlx::query(INSERT)
         .bind(tenant)
         .bind(id)
@@ -541,6 +569,8 @@ pub(crate) async fn create(
         .bind(user)
         .bind(found.is_some())
         .bind(&invitation.user_type)
+        .bind(&generation)
+        .bind(&initiator_json)
         .execute(tx.conn())
         .await
         .map_err(database)?;
@@ -567,6 +597,22 @@ pub(crate) async fn create(
         .build()
         .map_err(|e| ApiError::internal(&e))?;
     pending.push(core_metadata::audit::record(audit, &mut Tx::Tenant(&mut tx), event).await?);
+    // Kn-dev spec p9/06 R36: an event about a node names it; the invited node is in the
+    // transaction's reach (`judge_binding`), which the emitter probes (R38).
+    let context = kn_nats::EventContext {
+        correlation_id: Some(correlation.clone()),
+        user_id: Some(inviter),
+        org_node: Some(invitation.org_node),
+    };
+    let work = WorkReference {
+        id,
+        subject_generation: generation,
+    };
+    pending.push(
+        core_events::invitations::emit_node_invitation(pipeline.emitter(), &mut tx, &context, user, &work, &initiator)
+            .await
+            .map_err(|e| ApiError::internal(&e))?,
+    );
     let receipts = pipeline
         .emitter()
         .outbox()
@@ -597,6 +643,88 @@ fn id_of(record: &Record) -> Result<Uuid, ApiError> {
         .and_then(Value::as_str)
         .and_then(|id| Uuid::parse_str(id).ok())
         .ok_or_else(|| ApiError::internal(&"a written row has no id"))
+}
+
+/// R22: kn-identity's read of one invitation, the receipt of its `identity.invitation-requested`.
+pub const INTERNAL_PATH: &str = "/internal/tenants/{tenantId}/org-node-invitations/{id}";
+
+/// The receipt row and the invited node's name.
+const RECEIPT: &str = "SELECT i.user_id, i.org_node_id, n.name, i.user_type, i.subject_generation, \
+     i.initiator::text, i.created_at::text, \
+     (extract(epoch FROM clock_timestamp()) * 1000000)::bigint \
+     FROM org_node_invitation i JOIN org_node n ON n.tenant_id = i.tenant_id AND n.id = i.org_node_id \
+     WHERE i.tenant_id = $1 AND i.id = $2";
+
+/// One receipt row.
+type ReceiptRow = (Uuid, Uuid, String, String, String, String, String, i64);
+
+/// `GET /internal/tenants/{tenantId}/org-node-invitations/{id}` (R22; kn-protocol
+/// `openapi/internal/org-node-invitations.yaml`): `KN_INTERNAL_TOKEN` (`401`, no body), then the
+/// invitation of a routable tenant, read in that tenant's `TenantTx` at its root (`404` for any
+/// other id or tenant, a malformed one included). The answer is uncacheable and carries a lease
+/// of 30 seconds from the database clock, as spec p2/17's creation receipts do.
+pub(crate) async fn internal_read(
+    State(state): State<crate::internal::InternalState>,
+    headers: axum::http::HeaderMap,
+    Path((tenant, id)): Path<(String, String)>,
+) -> Result<Response, ApiError> {
+    crate::internal::check(&state, &headers)?;
+    let not_found = || ApiError::not_found("Org node invitation not found");
+    let (Some(tenant), Ok(id)) = (
+        Uuid::parse_str(&tenant)
+            .ok()
+            .and_then(|t| kn_db::TenantId::from_uuid(t).ok()),
+        Uuid::parse_str(&id),
+    ) else {
+        return Err(not_found());
+    };
+    let Some(found) = crate::internal::named(&state, tenant).await? else {
+        return Err(not_found());
+    };
+    let mut tx = state
+        .db
+        .begin_tenant(
+            &found.scope(),
+            kn_db::NodeBinding::root("core-authz:internal/org-node-invitations"),
+        )
+        .await?;
+    let row: Option<ReceiptRow> = sqlx::query_as(RECEIPT)
+        .bind(tenant.as_uuid())
+        .bind(id)
+        .fetch_optional(tx.conn())
+        .await?;
+    tx.commit().await?;
+    let Some((user, node, name, user_type, generation, initiator, created_at, now)) = row else {
+        return Err(not_found());
+    };
+    let initiator: Initiator =
+        serde_json::from_str(&initiator).map_err(|_| ApiError::busy(&"invitation provenance unavailable"))?;
+    let observed = jiff::Timestamp::from_microsecond(now).map_err(|_| ApiError::busy(&"database clock unavailable"))?;
+    let expires = observed
+        .checked_add(jiff::SignedDuration::from_secs(30))
+        .map_err(|_| ApiError::busy(&"database clock unavailable"))?;
+    let created_at: jiff::Timestamp = created_at
+        .parse()
+        .map_err(|_| ApiError::busy(&"invitation time unavailable"))?;
+    let body = json!({
+        "schemaVersion": 1,
+        "id": id,
+        "tenantId": tenant.as_uuid(),
+        "userId": user,
+        "orgNodeId": node,
+        "orgNodeName": name,
+        "userType": user_type,
+        "subjectGeneration": generation,
+        "origin": "NODE_INVITATION",
+        "initiator": initiator,
+        "createdAt": created_at.to_string(),
+        "observedAt": observed.to_string(),
+        "expiresAt": expires.to_string(),
+    });
+    Ok(crate::identity_security::no_store(crate::error::json(
+        StatusCode::OK,
+        body,
+    )))
 }
 
 #[cfg(test)]
