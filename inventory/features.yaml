@@ -2921,7 +2921,7 @@
     - "kn-dev:acceptance/org-tree/tests/branding.spec.ts"
     - "kn-dev:acceptance/org-tree/tests/node-settings.spec.ts"
   notes: |
-    planned: slice p9/08 (spec draft 2026-12-12, security; §5 Q1–Q4 open for Craig; black-box cases in acceptance/org-tree/, tagged @p9-08)
+    planned: slice p9/08 (spec reviewed 2026-12-13, security; §5 Q1–Q4 decided as recommended; black-box cases in acceptance/org-tree/, tagged @p9-08)
 
 - id: core.tenancy.org-node-quotas
   name: "Quotas, rate-limit shares and usage metering per org node, rolled up the tree"
