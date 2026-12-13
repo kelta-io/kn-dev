@@ -64,7 +64,7 @@ const IDENTITY = 'kn-identity';
 const NOTIFY = 'kn-notify';
 
 /**
- * Every operation a non-root binding may call (spec R4, §5 Q1–Q2 as recommended), as
+ * Every operation a non-root binding may call (spec R4, §5 Q1–Q2, decided), as
  * `<owner> <method> <pattern>`: 02 R28's, 03 R34's and 08 R10's lists, Q1's and Q2's caller routes,
  * and kn-identity's self-verifying bearer routes (R3a).
  */
@@ -171,7 +171,7 @@ test.describe('P9.04 surface tagging', forSlice('p9/04'), () => {
   });
 
   test('the caller\'s own routes admit a non-root binding', async ({ request }) => {
-    // C8, §5 Q1 as recommended: the caller's own permissions, list views, menus, setting values
+    // C8, §5 Q1 (decided): the caller's own permissions, list views, menus, setting values
     // and push devices are self
     for (const path of ['/api/me/permissions', '/api/me/list-views', '/api/me/ui-menus', '/api/me/setting-values', '/api/me/tokens']) {
       expectStatus(await call(request, w().atA, 'GET', path), 200);
@@ -182,7 +182,7 @@ test.describe('P9.04 surface tagging', forSlice('p9/04'), () => {
   });
 
   test('a personal access token minted at a node keeps its binding', async ({ request }) => {
-    // R18, §5 Q2 as recommended: the PAT carries the assignment it was minted under
+    // R18, §5 Q2 (decided): the PAT carries the assignment it was minted under
     const minted = await call(request, w().atA, 'POST', '/api/me/tokens', {
       data: { type: 'personal-access-tokens', attributes: { name: `acc-p904-${RUN}`, expiresAt: new Date(Date.now() + 86_400_000).toISOString() } },
     });

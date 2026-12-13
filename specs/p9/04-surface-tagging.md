@@ -1,6 +1,8 @@
 # P9.04 — Fail-closed surface tagging
 
-> **Status:** ⚪ Draft. §5 Q1–Q3 are open. The reviewer bot reviewed it at `06c3c5ea3` (4 blockers,
+> **Status:** 🟡 Spec reviewed. Craig decided §5 Q1–Q3 as recommended ("accept all three
+> recommendations", 2026-12-13): the caller's own routes open as `self`, a person bound below the
+> root may mint a PAT, and telemetry and mail and push logs stay `root-only`. The reviewer bot reviewed it at `06c3c5ea3` (4 blockers,
 > 8 should fix, 7 nits); every finding is answered (§9). No code, no contract and no passing test
 > exists.
 > **Security slice:** it decides which operations a caller bound below the root reaches, at the
@@ -118,7 +120,7 @@ or spec p8/04, whose machinery this slice reuses.
 The review surface for Craig, as in p8/04: the implementer applies this table, and a row that does
 not fit an operation is raised in the PR. Every operation not listed with another value is
 `root-only` with no `until` (DC 7: config, modules, the vault, setup, platform-facing admin).
-"Q1"/"Q2" mark the values that follow §5's recommendations.
+"Q1"/"Q2" mark the values that follow §5's decisions.
 
 | File | Operations | Tag |
 |---|---|---|
@@ -185,7 +187,7 @@ because kn-notify already limits each one to the caller's own devices (p8/04 tag
 | C5 | **Core and the edge ask the same question.** Both match the concrete path to the most specific entry (R9, R11, R14). R16 keeps core's routes and the table in step. | no | A template lookup in core would answer a literal operation served by a generic route (`/api/credentials`) with the generic route's `reach` (reviewer bot B1). One matcher means one answer. |
 | C6 | **`signed_in_at_node` is deleted** (R15). | no | The tag is the one declaration. The second key that stays, `signed_in` checking the gate's extension, guards against a missing layer, not a wrong tag. Tags are guarded by review (R6's file is a security path, §8) and by the black-box sweep (§6). |
 | C7 | **Seven served routes get contract operations** (R16). | no (they exist; the contract describes them) | Rule 9. Without them they are gaps between core's router and the table, which the edge would match to a record operation. |
-| C8 | **Q1's and Q2's caller routes open to a non-root binding** (if Craig decides as recommended). | yes | §5. |
+| C8 | **Q1's and Q2's caller routes open to a non-root binding** (§5 Q1, Q2, decided). | yes | §5. |
 
 ### The shape
 
@@ -227,9 +229,11 @@ pub mod tree {
 
 ## 5. Questions for Craig
 
-Product calls only, each with a recommendation. Design calls are made above.
+Product calls only, each with a recommendation. Design calls are made above. All three are decided
+as recommended: Craig, 2026-12-13, "accept all three recommendations".
 
-1. **Q1 — Open the caller's own routes that 02 left closed?** 02 R28 admitted only the shell's
+1. **Q1 — Open the caller's own routes that 02 left closed?** ✅ Decided as recommended (Craig,
+   2026-12-13): open now as `self`. 02 R28 admitted only the shell's
    boot loads and kn-identity's per-user routes. A person bound at a customer node still cannot
    read their own permissions (`GET /api/me/permissions`), keep personal list views and menu
    favourites (`/api/me/list-views`, `/api/me/ui-menus`), set their own preferences
@@ -238,12 +242,14 @@ Product calls only, each with a recommendation. Design calls are made above.
    goes through the records routes and their reach. **Recommendation: open them now as `self`.**
    The shell needs them for a node-bound person to work normally, and closing them protects
    nothing.
-2. **Q2 — May a person bound below the root mint a personal access token?** A PAT is bound to the
+2. **Q2 — May a person bound below the root mint a personal access token?** ✅ Decided as
+   recommended (Craig, 2026-12-13): yes, `self`. A PAT is bound to the
    assignment it was minted under (02 R25), carries the same reach, and dies with the assignment
    or its node (02 R25, R34). Until slice 07, only a root admin can list or revoke another user's
    PATs (`/api/admin/users/{userId}/tokens`, `until: p9/07`). **Recommendation: yes, `self`.** A
    PAT can do nothing its owner's session cannot, and the binding check already ends it.
-3. **Q3 — Do telemetry and mail and push logs stay root-only through Phase 9?**
+3. **Q3 — Do telemetry and mail and push logs stay root-only through Phase 9?** ✅ Decided as
+   recommended (Craig, 2026-12-13): yes, `root-only` with no `until`.
    `kn-observability`'s logs, requests and metrics, and kn-notify's email and push message logs,
    hold rows with no node: spans carry `kn.org_node.id` only from slice 06, and usage per node
    arrives with slice 11. **Recommendation: yes, `root-only` with no `until`.** A provider's
