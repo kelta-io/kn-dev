@@ -342,6 +342,7 @@ fn mismatch_reasons() {
         (Mismatch::Actor, "actor"),
         (Mismatch::Operation, "operation"),
         (Mismatch::Digest, "digest"),
+        (Mismatch::Binding, "binding"),
     ] {
         let error = core_authz::error::ApiError::from(mismatch.error());
         assert_eq!(error.status(), StatusCode::CONFLICT);
@@ -383,6 +384,7 @@ fn a_plan_renders_as_operation_plan_v1() {
         state: "pending".to_owned(),
         requested_by: Uuid::now_v7(),
         via: Some(Uuid::now_v7()),
+        org_assignment: None,
         created_at: "2026-12-01T00:00:00.000000Z".to_owned(),
         expires_at: "2026-12-01T01:00:00.000000Z".to_owned(),
         decided_at: None,

@@ -1056,6 +1056,7 @@ dependencies = [
  "core-authz",
  "core-metadata",
  "core-model",
+ "core-org-tree",
  "core-storage",
  "futures",
  "jiff",

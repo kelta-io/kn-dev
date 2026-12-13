@@ -22,6 +22,8 @@
     "reason": "platform",
     "detail": "The bulk job records each row's result."
   },
+  "treeScope": "node",
+  "treeReads": "down",
   "fields": [
     {
       "name": "job",

@@ -300,11 +300,61 @@ impl Stamp {
             .await
             .map_err(internal("the bulk lock"))?;
         let counts = active_counts(tx, owner).await.map_err(internal("count active jobs"))?;
-        match limit_reached(&limits, counts) {
-            Some(refusal) => Err(refusal),
-            None => Ok(()),
+        if let Some(refusal) = limit_reached(&limits, counts) {
+            return Err(refusal);
         }
+        // Kn-dev spec p9/06 R30, R2: the job sits at the creator's bound node and acts through
+        // their assignment there, checked alive now; nobody chooses another node.
+        let work = context_error(core_org_tree::hop::caller_context(tx, Some(owner)).await)?;
+        body.insert(
+            core_model::tree::ORG_NODE_FIELD.to_owned(),
+            json!(work.node().to_string()),
+        );
+        body.insert(
+            ORG_ASSIGNMENT.to_owned(),
+            work.assignment().map_or(Value::Null, |a| json!(a.to_string())),
+        );
+        body.insert(BOUND_AT.to_owned(), json!(work.bound_at().to_string()));
+        Ok(())
     }
+}
+
+/// The served `orgAssignment` and `boundAt` of a job (server-only fields, kn-dev spec p9/06 R30).
+const ORG_ASSIGNMENT: &str = "orgAssignment";
+const BOUND_AT: &str = "boundAt";
+
+/// A node context, or the write's answer: an ended context is `403 ORG_CONTEXT_ENDED` (kn-dev spec
+/// p9/06 R2).
+fn context_error(
+    context: Result<kn_jobs::NodeContext, kn_jobs::ContextError>,
+) -> Result<kn_jobs::NodeContext, WriteError> {
+    match context {
+        Ok(context) => Ok(context),
+        Err(kn_jobs::ContextError::Ended(reason)) => Err(WriteError::Refused {
+            code: ORG_CONTEXT_ENDED,
+            detail: format!("the org node context of this request has ended: {reason}"),
+        }),
+        Err(e) => Err(WriteError::Internal(format!("the bulk job's node context: {e}"))),
+    }
+}
+
+/// `403`: the request's node context ended before its work was queued (kn-dev spec p9/06 R2).
+pub(crate) const ORG_CONTEXT_ENDED: &str = "ORG_CONTEXT_ENDED";
+
+/// The stored context of job `job` (kn-dev spec p9/06 R30): its node, assignment and `boundAt`,
+/// narrowed in `tx` (the creating transaction, bound at that node).
+pub(crate) async fn stored_context(tx: &mut TenantTx<'_>, job: Uuid) -> Result<kn_jobs::NodeContext, WriteError> {
+    let (node, assignment, bound_us): (Uuid, Option<Uuid>, i64) = sqlx::query_as(
+        "SELECT org_node_id, org_assignment_id, (extract(epoch FROM bound_at) * 1000000)::bigint \
+         FROM bulk_job WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tx.tenant().as_uuid())
+    .bind(job)
+    .fetch_one(tx.conn())
+    .await
+    .map_err(internal("the job's node context"))?;
+    let bound_at = Timestamp::from_microsecond(bound_us).unwrap_or(Timestamp::UNIX_EPOCH);
+    context_error(kn_jobs::NodeContext::narrowed(tx, node, assignment, bound_at).await)
 }
 
 impl PreStoreHook for Stamp {
@@ -430,11 +480,9 @@ impl StartOrCancel {
             .await
             .map_err(internal("the job's rows"))?;
         let limits = BulkSettings::of(&self.settings, t.tenant()).await;
-        // Kn-dev spec p9/06 R26: the job runs at the creator's binding, as their assignment there.
-        let user = context.actor.stamp(t.tenant());
-        let work = core_org_tree::hop::caller_context(t, user)
-            .await
-            .map_err(|e| WriteError::Internal(format!("the bulk job's node context: {e}")))?;
+        // Kn-dev spec p9/06 R30, R31: the batches run at the job's stored context, the one its
+        // create checked.
+        let work = stored_context(t, job).await?;
         self.queue
             .enqueue(
                 t,

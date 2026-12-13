@@ -28,6 +28,8 @@
     "reason": "refused",
     "detail": "A bulk job's caller is a person, never a delegation: BULK_RECORD_JOBS is not delegation-grantable (kn-dev spec p6/09 C4), so no delegated create or cancel could pass."
   },
+  "treeScope": "node",
+  "treeReads": "down",
   "fields": [
     {
       "name": "operation",
@@ -133,14 +135,15 @@
         "COLLECTION_GONE",
         "TIMEOUT",
         "EXHAUSTED",
-        "ABANDONED"
+        "ABANDONED",
+        "ORG_CONTEXT_ENDED"
       ],
       "validation": {
         "maxLength": 18,
-        "pattern": "^(ACTOR_UNAVAILABLE|CREDENTIAL_REVOKED|COLLECTION_GONE|TIMEOUT|EXHAUSTED|ABANDONED)$"
+        "pattern": "^(ACTOR_UNAVAILABLE|CREDENTIAL_REVOKED|COLLECTION_GONE|TIMEOUT|EXHAUSTED|ABANDONED|ORG_CONTEXT_ENDED)$"
       },
       "systemMaintained": true,
-      "description": "Why a FAILED job failed: ACTOR_UNAVAILABLE, CREDENTIAL_REVOKED, COLLECTION_GONE, TIMEOUT, EXHAUSTED or ABANDONED (C2, C9, C11)."
+      "description": "Why a FAILED job failed: ACTOR_UNAVAILABLE, CREDENTIAL_REVOKED, COLLECTION_GONE, TIMEOUT, EXHAUSTED, ABANDONED (C2, C9, C11) or ORG_CONTEXT_ENDED (kn-dev spec p9/06 R4)."
     },
     {
       "name": "rowsTotal",
@@ -200,6 +203,25 @@
       "serverOnly": true,
       "description": "The creating PAT or connected app, {kind, id}; null for a browser session (C2). Never served.",
       "systemMaintained": true
+    },
+    {
+      "name": "orgAssignment",
+      "type": "LOOKUP",
+      "column": "org_assignment_id",
+      "reference": {
+        "collection": "org-assignments"
+      },
+      "serverOnly": true,
+      "systemMaintained": true,
+      "description": "The assignment the job acts through (kn-dev spec p9/06 R30, R31): the creator's at the bound node; none only at the root. Never served."
+    },
+    {
+      "name": "boundAt",
+      "type": "DATETIME",
+      "column": "bound_at",
+      "serverOnly": true,
+      "systemMaintained": true,
+      "description": "When the job's node context was last seen alive (kn-dev spec p9/06 R2): its create's check. Never served."
     }
   ]
 }

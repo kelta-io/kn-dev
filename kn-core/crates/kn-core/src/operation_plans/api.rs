@@ -21,7 +21,7 @@ use uuid::Uuid;
 
 use super::audit::{Event, Who, record};
 use super::catalog::{self, CATALOG, NotPlannable, ParameterProblem};
-use super::store::{self, Listing, NewPlan};
+use super::store::{self, Listing, NewPlan, Plan};
 use super::{
     CROSS_TENANT_PLAN, OPERATION_NOT_PLANNABLE, OPERATION_PLANS, OperationPlans, PlanSettings, TOO_MANY_PENDING_PLANS,
     resource,
@@ -384,6 +384,7 @@ pub(crate) async fn create(
             request_digest: &digest,
             requested_by: user,
             via: caller.principal.via(),
+            org_assignment: Some(caller.binding.assignment),
             ttl_seconds: limits.ttl_seconds,
         },
     )
@@ -408,14 +409,28 @@ pub(crate) async fn create(
     Ok(no_store(created(json!({ "data": resource(&plan, &links) }))))
 }
 
-/// Whose plans `caller` reads (R10): `None` for every plan of the tenant.
+/// Whose plans `caller` reads (R10): `None` for every plan of the tenant. Below the root only the
+/// caller's own (kn-dev spec p9/06 R33: `VIEW_SETUP`'s branch is the root's).
 pub(crate) fn readable_requester(caller: &Caller) -> Option<Uuid> {
     let delegated = caller.principal.via().is_some();
-    if !delegated && caller.principal.has_write(VIEW_SETUP) {
+    let root = caller.binding.is_root(caller.tenant.id.as_uuid());
+    if root && !delegated && caller.principal.has_write(VIEW_SETUP) {
         None
     } else {
         Some(caller.principal.user_id)
     }
+}
+
+/// The assignment whose plans `caller` reads (kn-dev spec p9/06 R33): below the root, only plans
+/// drafted at the caller's own assignment; `None` at the root.
+pub(crate) fn readable_assignment(caller: &Caller) -> Option<Uuid> {
+    (!caller.binding.is_root(caller.tenant.id.as_uuid())).then_some(caller.binding.assignment)
+}
+
+/// Whether `caller` reads `plan` (R10, kn-dev spec p9/06 R33).
+pub(crate) fn readable(caller: &Caller, plan: &Plan) -> bool {
+    readable_requester(caller).is_none_or(|user| user == plan.requested_by)
+        && readable_assignment(caller).is_none_or(|assignment| plan.org_assignment == Some(assignment))
 }
 
 fn state_filter(query: &QueryParams) -> Result<Option<String>, ApiError> {
@@ -465,6 +480,7 @@ pub(crate) async fn list(
         &mut tx,
         Listing {
             requester: readable_requester(&caller),
+            assignment: readable_assignment(&caller),
             state: filter.as_deref(),
             limit: i64::try_from(page.size).unwrap_or(i64::MAX),
             offset: i64::try_from(offset).unwrap_or(i64::MAX),
@@ -510,9 +526,7 @@ pub(crate) async fn get(
         .await?;
     let plan = store::get(&mut tx, id, false).await?;
     tx.commit().await?;
-    let plan = plan
-        .filter(|plan| readable_requester(&caller).is_none_or(|user| user == plan.requested_by))
-        .ok_or_else(plan_not_found)?;
+    let plan = plan.filter(|plan| readable(&caller, plan)).ok_or_else(plan_not_found)?;
     Ok(no_store(document(
         StatusCode::OK,
         json!({ "data": resource(&plan, &LinkBuilder::new(&slug)) }),

@@ -113,11 +113,9 @@ pub(crate) async fn open<'db>(state: &'db Documents, head: &RequestHead, write: 
     let scope = gate.scope(&identity);
     let db = state.records.db();
     let mut tx = if write {
-        db.begin_tenant(&scope, kn_db::NodeBinding::root("kn-core:documents/read"))
-            .await
+        db.begin_tenant(&scope, gate.binding(&identity)).await
     } else {
-        db.begin_tenant_read(&scope, kn_db::NodeBinding::root("kn-core:documents/read"))
-            .await
+        db.begin_tenant_read(&scope, gate.binding(&identity)).await
     }
     .map_err(|e| ApiError::internal(&e))?;
     let caller = gate.caller(&identity, &mut tx).await?;

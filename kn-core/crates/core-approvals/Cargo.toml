@@ -16,6 +16,7 @@ core-api.workspace = true
 core-authz.workspace = true
 core-metadata.workspace = true
 core-model.workspace = true
+core-org-tree.workspace = true
 core-storage.workspace = true
 futures.workspace = true
 jiff.workspace = true

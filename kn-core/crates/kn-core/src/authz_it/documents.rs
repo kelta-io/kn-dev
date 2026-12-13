@@ -63,6 +63,18 @@ async fn store(
     field_id: Option<Uuid>,
     extra_record: Option<Uuid>,
 ) -> Stored {
+    store_at(h, record, key, field_id, extra_record, h.b.uuid()).await
+}
+
+/// [`store`] of a record at `node`: the document sits at its record's node (kn-dev spec p9/06 R32).
+async fn store_at(
+    h: &Harness,
+    record: &str,
+    key: Option<&str>,
+    field_id: Option<Uuid>,
+    extra_record: Option<Uuid>,
+    node: Uuid,
+) -> Stored {
     let id = Uuid::now_v7();
     let record: Uuid = record.parse().unwrap();
     let tenant = h.b.uuid();
@@ -71,8 +83,9 @@ async fn store(
     let pdf = b"%PDF-1.7 test".to_vec();
     sqlx::query(
         "INSERT INTO document (id, tenant_id, name, template, template_version, collection, record, locale, time_zone, \
-         page_count, byte_size, sha256, viewer_pages, generated_by, generated_via, idempotency_key, stored_bytes) \
-         VALUES ($1, $2, 'Invoice 2026-1.pdf', 'invoice', 1, 'invoices', $3, 'en_US', 'UTC', 1, $4, $5, 1, $6, 'api', $7, 1000)",
+         page_count, byte_size, sha256, viewer_pages, generated_by, generated_via, idempotency_key, stored_bytes, \
+         org_node_id) \
+         VALUES ($1, $2, 'Invoice 2026-1.pdf', 'invoice', 1, 'invoices', $3, 'en_US', 'UTC', 1, $4, $5, 1, $6, 'api', $7, 1000, $8)",
     )
     .bind(id)
     .bind(tenant)
@@ -81,6 +94,7 @@ async fn store(
     .bind(core_documents::sha256_hex(&pdf))
     .bind(generator)
     .bind(key)
+    .bind(node)
     .execute(&mut admin)
     .await
     .unwrap();
@@ -888,4 +902,207 @@ async fn document_generate_checks_flow_access_at_run(pool: PgPoolOptions, connec
         body["errors"][0]["source"]["pointer"], "/data/attributes/definition/states/Generate/parameters/template",
         "{body}"
     );
+}
+
+/// A member of `b` on System Administrator assigned at a new region `North`, and the regions:
+/// (the member, North's binding, North, South).
+async fn north_member(h: &Harness) -> (Uuid, kn_service::assertion::Binding, Uuid, Uuid) {
+    let north = h.region_node(&h.b, "North").await;
+    let south = h.region_node(&h.b, "South").await;
+    let member = h
+        .user(&h.b, "member@tenant-b.example.com", "System Administrator")
+        .await;
+    let administrator = h.profile(&h.b, "System Administrator").await;
+    let (status, body) = h.assign(&h.b, h.b.admin, member, north, administrator).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let binding = kn_service::assertion::Binding {
+        node: north,
+        assignment: Uuid::parse_str(body["data"]["id"].as_str().unwrap()).unwrap(),
+    };
+    (member, binding, north, south)
+}
+
+/// An `invoices` record of `b` at `node`, written by its admin at the root: its id.
+async fn invoice_at(h: &Harness, number: &str, node: Uuid) -> String {
+    let body = json!({"data": {"type": "invoices", "attributes": {"title": "Acme", "number": number},
+        "relationships": {"orgNode": {"data": {"type": "org-nodes", "id": node}}}}});
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &api_path(&h.b, "invoices"),
+            &h.b,
+            Some(h.b.admin),
+            Some(body),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    body["data"]["id"].as_str().unwrap().to_owned()
+}
+
+/// Kn-dev spec p9/06 R32: a document sits at its record's node. A generation runs in the caller's
+/// bound transaction, so a record outside its reach is `404` and one inside gets past every check
+/// (to the renderer, which the test service never compiles: `503`). Step 9 stores the record's
+/// node (`store::record_node`). A stored document is read only in reach: `404` from a sibling,
+/// absent from its list, served at its node and to the root.
+#[sqlx::test(migrations = false)]
+async fn document_sits_at_the_records_node(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    invoice(&h).await;
+    template(&h, "invoice", true).await;
+    let (member, at_north, north, south) = north_member(&h).await;
+    let in_north = invoice_at(&h, "N-1", north).await;
+    let in_south = invoice_at(&h, "S-1", south).await;
+    let path = documents_path(&h, "");
+
+    let (status, body) = h
+        .call_bound(
+            at_north,
+            Method::POST,
+            &path,
+            &h.b,
+            member,
+            Some(generate("invoice", &in_south, None)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "a sibling's record: {body}");
+    let (status, body) = h
+        .call_bound(
+            at_north,
+            Method::POST,
+            &path,
+            &h.b,
+            member,
+            Some(generate("invoice", &in_north, None)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    assert_eq!(body["errors"][0]["code"], "DOCUMENT_RENDER_BUSY", "{body}");
+
+    // Step 9's node: the record's, read in the generation's transaction.
+    let scope = h.scope(&h.b).await;
+    let mut tx =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
+    for (record, node) in [(&in_north, north), (&in_south, south)] {
+        let found = crate::documents::store::record_node(&mut tx, "invoices", record.parse().unwrap())
+            .await
+            .unwrap();
+        assert_eq!(found, Some(node));
+    }
+    assert_eq!(
+        crate::documents::store::record_node(&mut tx, "invoices", Uuid::now_v7())
+            .await
+            .unwrap(),
+        None
+    );
+    tx.rollback().await.unwrap();
+
+    let north_doc = store_at(&h, &in_north, None, None, None, north).await;
+    let south_doc = store_at(&h, &in_south, None, None, None, south).await;
+    let (status, body) = h
+        .call_bound(
+            at_north,
+            Method::GET,
+            &documents_path(&h, &format!("/{}", south_doc.id)),
+            &h.b,
+            member,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    let (status, body) = h
+        .call_bound(
+            at_north,
+            Method::GET,
+            &documents_path(&h, &format!("/{}", north_doc.id)),
+            &h.b,
+            member,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let list = |record: &str| documents_path(&h, &format!("?filter[collection]=invoices&filter[record]={record}"));
+    let (status, body) = h
+        .call_bound(at_north, Method::GET, &list(&in_north), &h.b, member, None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let listed: Vec<&str> = body["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|d| d["id"].as_str())
+        .collect();
+    assert_eq!(listed, [north_doc.id.to_string()], "{body}");
+    let (status, body) = h
+        .call_bound(at_north, Method::GET, &list(&in_south), &h.b, member, None)
+        .await;
+    assert!(
+        status == StatusCode::NOT_FOUND || body["data"].as_array().is_some_and(Vec::is_empty),
+        "a sibling's documents are not listed: {status} {body}"
+    );
+    let (status, body) = h
+        .get(&documents_path(&h, &format!("/{}", south_doc.id)), &h.b, h.b.admin)
+        .await;
+    assert_eq!(status, StatusCode::OK, "the root reads it: {body}");
+}
+
+/// Kn-dev spec p9/06 R32, R18: `document.generate` runs at the run's node, as its assignment: a
+/// step of a run at North (its transaction bound there, as the engine binds it) finds no South
+/// record (`Document.NotFound`) and gets past every check for a North one (`Document.Busy`, the
+/// renderer never compiled here).
+#[sqlx::test(migrations = false)]
+async fn flow_tool_reads_at_the_runs_node(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    invoice(&h).await;
+    template(&h, "invoice", true).await;
+    let (member, at_north, north, south) = north_member(&h).await;
+    let in_north = invoice_at(&h, "N-1", north).await;
+    let in_south = invoice_at(&h, "S-1", south).await;
+    let (records, _) = super::run_identity::state(&h).await;
+    let sandbox = core_wasm::Sandbox::start(&crate::testing::test_wasm_bootstrap()).unwrap();
+    let renderers = core_documents::engine::Renderers::new(sandbox);
+    let tool =
+        crate::record_tools::documents::tool(crate::documents::Documents::new(records, h.emitter.clone(), renderers));
+    let scope = h.scope(&h.b).await;
+    let mut tx =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
+    let context = kn_jobs::NodeContext::narrowed(&mut tx, north, Some(at_north.assignment), jiff::Timestamp::now())
+        .await
+        .unwrap();
+    tx.rollback().await.unwrap();
+    let generate = |record: String| {
+        let tool = tool.clone();
+        let scope = &scope;
+        let db = h.db.clone();
+        async move {
+            let parameters = json!({"template": "invoice", "record": record});
+            let call = core_flow_runs::ToolCall {
+                tenant: scope,
+                run_id: Uuid::now_v7(),
+                step_id: Uuid::now_v7(),
+                call_id: Uuid::now_v7(),
+                flow_id: None,
+                record: None,
+                deadline: tokio::time::Instant::now() + Duration::from_secs(30),
+                root_run_id: Uuid::now_v7(),
+                actor: Some(member),
+                parameters: &parameters,
+                written: Some(&parameters),
+                context: Some(context),
+                actor_via: None,
+            };
+            let prepared = tool.prepare(call).await?;
+            let mut tx = db.begin_tenant(scope, context.binding()).await.unwrap();
+            let answer = prepared.call(&mut tx).await;
+            tx.rollback().await.unwrap();
+            answer
+        }
+    };
+    let error = generate(in_south).await.err().unwrap();
+    assert_eq!(error.name, crate::record_tools::documents::NOT_FOUND, "{error:?}");
+    let error = generate(in_north).await.err().unwrap();
+    assert_eq!(error.name, crate::record_tools::documents::BUSY, "{error:?}");
 }

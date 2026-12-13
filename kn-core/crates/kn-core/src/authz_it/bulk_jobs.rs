@@ -370,8 +370,9 @@ async fn the_active_limit_holds(pool: PgPoolOptions, connect: PgConnectOptions) 
     created(&h, job("insert", "name\nZ\n", json!({}))).await;
 }
 
-/// C2: a batch checks the owner again; an owner deactivated mid-job fails it
-/// `ACTOR_UNAVAILABLE` and no later row is written.
+/// C2: a batch checks the owner again; an owner deactivated mid-job fails it and no later row is
+/// written. Kn-dev spec p9/06 R3 (c), R4: the job acts through the owner's assignment, which is
+/// no longer live, so the hop before the batch ends it `ORG_CONTEXT_ENDED`.
 #[sqlx::test(migrations = false)]
 async fn the_owner_is_checked_at_every_batch(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::with_settings(
@@ -394,7 +395,7 @@ async fn the_owner_is_checked_at_every_batch(pool: PgPoolOptions, connect: PgCon
     let job = finished(&h, &id).await;
     assert_eq!(
         (&job["status"], &job["errorCode"]),
-        (&json!("FAILED"), &json!("ACTOR_UNAVAILABLE")),
+        (&json!("FAILED"), &json!("ORG_CONTEXT_ENDED")),
         "{job}"
     );
     assert!(job["rowsProcessed"].as_i64().unwrap() < 30, "{job}");
@@ -1099,4 +1100,124 @@ async fn the_definition_serves_file_as_a_write_only_input(pool: PgPoolOptions, c
     assert_eq!(property["writeOnly"], json!(true), "{property}");
     let required = attributes["schema"]["required"].as_array().cloned().unwrap_or_default();
     assert!(!required.contains(&json!("file")), "{required:?}");
+}
+
+/// A contact of `b` named `name` at `node`, written by its admin at the root; its id.
+async fn contact_at(h: &Harness, name: &str, node: Uuid) -> Uuid {
+    let body = json!({"data": {"type": "contacts", "attributes": {"name": name},
+        "relationships": {"orgNode": {"data": {"type": "org-nodes", "id": node}}}}});
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &api_path(&h.b, "contacts"),
+            &h.b,
+            Some(h.b.admin),
+            Some(body),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    Uuid::parse_str(&resource_id(&body)).unwrap()
+}
+
+/// Kn-dev spec p9/06 R30, R31: a job sits at its creator's bound node and acts through their
+/// assignment there; its batches read and write only that node's reach, so a row naming a sibling
+/// node's record is `NOT_FOUND` and changes nothing. The job, its rows and its results sit at the
+/// node, and a binding there reads no job outside its reach (`404`, absent from the list).
+#[sqlx::test(migrations = false)]
+async fn batch_checks_the_context(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let t = &h.b;
+    contacts(&h).await;
+    let north = h.region_node(t, "North").await;
+    let south = h.region_node(t, "South").await;
+    let member = h.user(t, "member@tenant-b.example.com", "Standard User").await;
+    let administrator = h.profile(t, "System Administrator").await;
+    let (status, body) = h.assign(t, t.admin, member, north, administrator).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let at_north = kn_service::assertion::Binding {
+        node: north,
+        assignment: Uuid::parse_str(&resource_id(&body)).unwrap(),
+    };
+    let in_north = contact_at(&h, "N", north).await;
+    let in_south = contact_at(&h, "S", south).await;
+
+    let csv = format!("id,name\n{in_south},S2\n{in_north},N2\n");
+    let (status, body) = h
+        .call_bound(
+            at_north,
+            Method::POST,
+            &api_path(t, JOBS),
+            t,
+            member,
+            Some(job("update", &csv, json!({}))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(
+        body["data"]["relationships"]["orgNode"]["data"]["id"],
+        json!(north.to_string()),
+        "{body}"
+    );
+    let id = resource_id(&body);
+    let ended = finished(&h, &id).await;
+    assert_eq!(
+        (&ended["status"], &ended["rowsSucceeded"], &ended["rowsFailed"]),
+        (&json!("COMPLETED"), &json!(1), &json!(1)),
+        "{ended}"
+    );
+    let (status, body) = results(&h, t.admin, &id).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let outcomes: Vec<(&Value, &Value)> = body["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| (&r["attributes"]["outcome"], &r["attributes"]["errors"]))
+        .collect();
+    assert_eq!(outcomes[0].0, &json!("FAILED"), "{body}");
+    assert_eq!(outcomes[0].1[0]["code"], json!("NOT_FOUND"), "{body}");
+    assert_eq!(outcomes[1], (&json!("SUCCEEDED"), &json!([])), "{body}");
+    assert_eq!(contacts_named(&h).await, ["N2", "S"], "the south record is untouched");
+
+    let mut admin = h.tdb.admin().await;
+    let (node, assignment): (Uuid, Option<Uuid>) =
+        sqlx::query_as("SELECT org_node_id, org_assignment_id FROM bulk_job WHERE id = $1::uuid")
+            .bind(&id)
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+    assert_eq!((node, assignment), (north, Some(at_north.assignment)));
+    let elsewhere: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM bulk_job_result WHERE job_id = $1::uuid AND org_node_id <> $2")
+            .bind(&id)
+            .bind(north)
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+    assert_eq!(elsewhere, 0, "every result sits at the job's node");
+    drop(admin);
+
+    // A job made at the root is outside North's reach: not listed, and `404` with its results.
+    let at_root = created(&h, job("insert", "name\nR\n", json!({}))).await;
+    finished(&h, &at_root).await;
+    for path in [format!("{JOBS}/{at_root}"), format!("{JOBS}/{at_root}/results")] {
+        let (status, body) = h
+            .call_bound(at_north, Method::GET, &api_path(t, &path), t, member, None)
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{path}: {body}");
+    }
+    let (status, body) = h
+        .call_bound(at_north, Method::GET, &api_path(t, JOBS), t, member, None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let listed: Vec<&str> = body["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|j| j["id"].as_str())
+        .collect();
+    assert_eq!(listed, [id.as_str()], "{body}");
+    // The root reads both.
+    let (status, body) = h.get(&api_path(t, JOBS), t, t.admin).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"].as_array().unwrap().len(), 2, "{body}");
 }
