@@ -847,4 +847,65 @@ mod tests {
             ["ENTERPRISE", "FREE", "PROFESSIONAL", "UNLIMITED"].map(|code| (code.to_owned(), "SEEDED".to_owned()))
         );
     }
+
+    /// Kn-dev spec p9/06 R37: migration 0134 gives every queued and dead event of core's outbox and
+    /// audit queue its tenant's root as its node.
+    #[sqlx::test(migrations = false)]
+    async fn outbox_backfills_root(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = TestDatabase::provision(pool, connect).await;
+        let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations");
+        let dir = std::env::temp_dir().join(format!("kn-core-p9-06-{}", uuid::Uuid::now_v7().simple()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for entry in std::fs::read_dir(&source).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_str().unwrap().to_owned();
+            if name.as_str() < "0134" {
+                std::fs::copy(&path, dir.join(&name)).unwrap();
+            }
+        }
+        let migrator = sqlx::migrate::Migrator::new(dir.as_path()).await.unwrap();
+        let before = [kn_db::migrate::Migrations::new("core", migrator)];
+        let result = kn_db::migrate::run(&tdb.database(), &before, &[], &DbOptions::default()).await;
+        std::fs::remove_dir_all(&dir).unwrap();
+        result.unwrap();
+
+        let mut admin = tdb.admin().await;
+        let tenant = uuid::Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO tenant (id, slug, name, edition, status, updated_at) \
+             VALUES ($1, 'queued', 'queued', 'PROFESSIONAL', 'ACTIVE', now())",
+        )
+        .bind(tenant)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+        for insert in [
+            "INSERT INTO public.outbox (partition, id, tenant_id, kind, headers, payload) \
+             VALUES (0, $1, $2, 'kn.test', '{}', '\\x00')",
+            "INSERT INTO audit_queue.outbox (partition, id, tenant_id, kind, headers, payload) \
+             VALUES (0, $1, $2, 'kn.test', '{}', '\\x00')",
+            "INSERT INTO public.outbox_dead (partition, seq, id, tenant_id, kind, headers, payload, reason) \
+             VALUES (0, 1, $1, $2, 'kn.test', '{}', '\\x00', 'test')",
+            "INSERT INTO audit_queue.outbox_dead (partition, seq, id, tenant_id, kind, headers, payload, reason) \
+             VALUES (0, 1, $1, $2, 'kn.test', '{}', '\\x00', 'test')",
+        ] {
+            sqlx::query(insert)
+                .bind(uuid::Uuid::now_v7())
+                .bind(tenant)
+                .execute(&mut admin)
+                .await
+                .unwrap();
+        }
+
+        crate::testing::migrate(&tdb).await;
+        for select in [
+            "SELECT org_node_id FROM public.outbox WHERE kind = 'kn.test'",
+            "SELECT org_node_id FROM public.outbox_dead WHERE kind = 'kn.test'",
+            "SELECT org_node_id FROM audit_queue.outbox WHERE kind = 'kn.test'",
+            "SELECT org_node_id FROM audit_queue.outbox_dead WHERE kind = 'kn.test'",
+        ] {
+            let nodes: Vec<uuid::Uuid> = sqlx::query_scalar(select).fetch_all(&mut admin).await.unwrap();
+            assert_eq!(nodes, [tenant], "{select}");
+        }
+    }
 }
