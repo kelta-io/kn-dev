@@ -282,6 +282,10 @@ collection closed (C17).
   and the `OwnerRule` and answers a row condition or all rows, per action. `ALL` scopes every
   caller; `PORTAL` scopes only `PORTAL` callers and guests, and `VIEW_ALL_DATA` or
   `MODIFY_ALL_DATA` do not lift it for them. For anyone else each permission lifts its own action.
+  A collection a module's package created (provenance `module:<id>`, `CREATED`) is not scoped for
+  that module's install principals, its `custodians` (kn-dev spec p6/02 C7b): their consented object
+  grants decide each action alone; every other caller, a delegated side included, stays scoped
+  (`loader::MODULE_CREATED`).
   The user type comes from the principal row; a value outside the closed set refuses the principal.
 - **Reads** carry the condition in `ReadScope`, so counts, includes, aggregates and realtime images
   see only the scoped rows. A row with no owner is outside every scope.

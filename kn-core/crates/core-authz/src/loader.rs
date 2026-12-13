@@ -57,6 +57,12 @@ pub const MODULE_WRITTEN: &str = "SELECT c.id, p.package_key FROM collection c \
     LEFT JOIN package_resource p ON p.tenant_id = c.tenant_id AND p.resource_type = 'collections' \
     AND p.resource_id = c.id AND p.package_key LIKE 'module:%' \
     WHERE c.tenant_id = $1 AND c.writable_by = 'module' ORDER BY c.id, p.package_key";
+/// The collections a module's package created (not adopted), each with that package's key
+/// (`module:<id>`): their owner scope does not narrow that module's install principals (kn-dev spec
+/// p6/02 C7b).
+pub const MODULE_CREATED: &str = "SELECT p.resource_id, p.package_key FROM package_resource p \
+    WHERE p.tenant_id = $1 AND p.resource_type = 'collections' AND p.package_key LIKE 'module:%' \
+    AND p.ownership = 'CREATED' ORDER BY p.resource_id, p.package_key";
 /// Each install's module and its principal's profile.
 pub const MODULE_PROFILES: &str = "SELECT m.module_id, u.profile_id FROM tenant_module m \
     JOIN platform_user u ON u.tenant_id = m.tenant_id AND u.id = m.principal_id \
@@ -330,6 +336,18 @@ where
     for (collection, package) in module_written {
         writers.insert(collection, module_writers(package.as_deref(), &module_profiles));
     }
+    let module_created: Vec<(Uuid, String)> = sqlx::query_as(MODULE_CREATED)
+        .bind(id)
+        .fetch_all(tx.conn())
+        .await
+        .map_err(refused)?;
+    let mut custodians: BTreeMap<Uuid, BTreeSet<Uuid>> = BTreeMap::new();
+    for (collection, package) in module_created {
+        custodians
+            .entry(collection)
+            .or_default()
+            .extend(module_writers(Some(&package), &module_profiles));
+    }
     let mut collections = Vec::new();
     let mut served = BTreeMap::new();
     for (id, name, system) in rows {
@@ -368,6 +386,11 @@ where
             scope: owner.scope,
             reads: owner.scope_reads,
             ownerless_readable: owner.null_owner_readable,
+            custodians: if system {
+                BTreeSet::new()
+            } else {
+                custodians.remove(&id).unwrap_or_default()
+            },
         });
         // Kn-dev spec p4/13 C2: a core-package collection `writableBy: modules` is written by the
         // install principals of every module, under the grants each one's consent holds.

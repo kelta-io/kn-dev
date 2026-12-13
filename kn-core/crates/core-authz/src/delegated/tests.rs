@@ -158,6 +158,7 @@ fn owned(reads: bool) -> OwnerRule {
         scope: OwnerScope::All,
         reads,
         ownerless_readable: false,
+        custodians: BTreeSet::new(),
     }
 }
 

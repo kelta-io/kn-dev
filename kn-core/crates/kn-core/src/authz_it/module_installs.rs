@@ -1342,6 +1342,64 @@ async fn a_module_permission_is_granted_on_a_built_in_profile(pool: PgPoolOption
     assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
 }
 
+/// Kn-dev spec p6/02 C7b: the owner scope of a collection a module's package created does not
+/// narrow that module's install principal: it reads the rows other users own, under its consented
+/// read grant, while an `ALL` scope still holds for everyone else without an exemption.
+#[sqlx::test(migrations = false)]
+async fn a_module_principal_reads_every_row_of_its_owner_scoped_collection(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let f = Fixture::new(pool, connect, &[]).await;
+    let mut owned = collection_row("acc_kept_notes", "Kept notes");
+    owned["ownerField"] = json!("createdBy");
+    owned["ownerScope"] = json!("ALL");
+    owned["ownerScopeReads"] = json!(true);
+    let version = f
+        .stored(&Version {
+            id: "acc-kept",
+            version: "1.0.0",
+            files: vec![records("collections", json!([owned]))],
+            permissions: json!({ "system": [], "objects": [
+                { "collection": "acc_kept_notes", "actions": ["read"] }] }),
+        })
+        .await;
+    // Owner scope is an access attribute, so the plan asks for the admin's explicit allowance.
+    let applied = f.applied(&install_of(&version), true).await;
+    let install: Uuid = applied["data"]["relationships"]["tenantModule"]["data"]["id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let row = f.settled(install).await;
+    assert_eq!(row.status, "active", "{row:?}");
+
+    let path = api_path(&f.h.b, "acc_kept_notes");
+    let body = json!({ "data": { "type": "acc_kept_notes", "attributes": {} } });
+    let mut created = (StatusCode::SERVICE_UNAVAILABLE, Value::Null);
+    for _ in 0..100 {
+        created =
+            f.h.call(Method::POST, &path, &f.h.b, Some(f.h.b.admin), Some(body.clone()))
+                .await;
+        if created.0 != StatusCode::SERVICE_UNAVAILABLE {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(created.0, StatusCode::CREATED, "{}", created.1);
+    let note = resource_id(&created.1);
+
+    let (status, listed) = f.h.call(Method::GET, &path, &f.h.b, Some(row.principal), None).await;
+    assert_eq!(status, StatusCode::OK, "{listed}");
+    let ids: Vec<&str> = listed["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|resource| resource["id"].as_str())
+        .collect();
+    assert_eq!(ids, vec![note.as_str()], "{listed}");
+}
+
 /// Kn-dev spec p4/12 C32: a module's package marks a collection `writableBy: module`. The tenant
 /// admin reads it and cannot write its records or clear the mark; the loader's writer set is the
 /// install's own principal profile.
