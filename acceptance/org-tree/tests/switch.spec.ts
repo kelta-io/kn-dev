@@ -54,7 +54,7 @@ import {
   type Tokens,
   userinfoStatus,
 } from '../support/sign-in';
-import { forSlice } from '../support/slices';
+import { forSlice, sliceBuilt } from '../support/slices';
 
 /** A built-in profile that holds API_ACCESS and is not Standard User (spec §6). */
 const OTHER_PROFILE = 'Marketing User';
@@ -251,7 +251,9 @@ test.describe('P9.02 switch', forSlice('p9/02'), () => {
       for (const path of ['/device-sessions', `/mfa-factors?filter%5Buser%5D=${setup.person.id}`]) {
         expect((await issuerCall(request, 'GET', path, token)).status, `${path} is the caller's own`).toBe(200);
       }
-      for (const path of ['/api/org-node-types', '/api/users', '/api/me/permissions']) {
+      // slice p9/04 opens the caller's own permissions (its §5 Q1, `self`)
+      const closed = ['/api/org-node-types', '/api/users', ...(sliceBuilt('p9/04') ? [] : ['/api/me/permissions'])];
+      for (const path of closed) {
         expectError(await call(request, bearer, 'GET', path), 403, 'ORG_NODE_NOT_ENFORCED');
       }
       const claimLink = await issuerCall(request, 'POST', '/claim-links', token, {
