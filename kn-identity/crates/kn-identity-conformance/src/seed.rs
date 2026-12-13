@@ -33,7 +33,7 @@ use crate::cli::{BUILD, MIGRATE_COMMAND};
 pub const SEED_TX: &str = "conformance seed";
 
 /// The definition fields kn-identity's package uses, and the column each fills.
-const FIELDS: [(&str, &str); 11] = [
+const FIELDS: [(&str, &str); 12] = [
     ("key", "key"),
     ("label", "label"),
     ("description", "description"),
@@ -45,6 +45,8 @@ const FIELDS: [(&str, &str); 11] = [
     ("writePermission", "write_permission"),
     ("protected", "protected"),
     ("guard", "guard"),
+    // kn-core's migration 0142 (spec p9/09 R24): absent is NULL, the nearest value.
+    ("combine", "combine"),
 ];
 
 /// The arguments of `seed-clients`.
@@ -179,12 +181,12 @@ pub async fn seed(db: &Db, clients: &Value) -> Result<u64, SeedError> {
             .collect();
         let done = sqlx::query(
             "INSERT INTO setting_definition (id, key, label, description, category, schema, default_value, \
-                 allowed_scopes, exposure, write_permission, protected, guard, owner, updated_at) \
+                 allowed_scopes, exposure, write_permission, protected, guard, combine, owner, updated_at) \
              SELECT $1, f->>'key', f->>'label', COALESCE(f->>'description', ''), f->>'category', \
                  f->'schema', f->'default_value', f->'allowed_scopes', f->>'exposure', \
                  COALESCE(f->>'write_permission', 'CUSTOMIZE_APPLICATION'), \
                  COALESCE((f->>'protected')::boolean, false), \
-                 COALESCE((f->>'guard')::boolean, false), $3, now() \
+                 COALESCE((f->>'guard')::boolean, false), f->>'combine', $3, now() \
              FROM (SELECT $2::jsonb AS f) AS fields \
              ON CONFLICT (key) DO NOTHING",
         )
