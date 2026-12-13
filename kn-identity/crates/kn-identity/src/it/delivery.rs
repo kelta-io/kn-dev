@@ -2358,7 +2358,12 @@ async fn newest_intent(s: &Stack, user: Uuid) -> (Uuid, Option<Uuid>, Value) {
     .unwrap();
     drop(admin);
     let scope = crate::store::scope(s.tenant_id());
-    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let lock = sql::lock_user(&mut tx, user).await.unwrap();
     let intent = delivery::intent(&mut tx, &lock, id, 65536).await.unwrap().unwrap();
     let request =
