@@ -29,11 +29,14 @@ fn sources() -> Vec<(String, String)> {
 
 /// Every `NodeBinding::root` label in kn-jobs' non-test sources, with why (kn-dev spec p9/03 R38).
 /// Test code's label is `test`.
-const ROOT_BINDINGS: &[(&str, &str)] = &[(
-    "kn-jobs:worker",
-    "a claimed job runs in its tenant's `TenantTx` with no verified caller: the load, the lease, \
-     the handler and the settle bind the root until slice 06 gives a job its node (R38)",
-)];
+/// Every `NodeBinding::root` label in kn-jobs' non-test sources, with why (kn-dev spec p9/03 R38).
+/// Test code's label is `test`. Kn-dev spec p9/06 R7: none is left; every transaction of a job
+/// binds the job's node.
+const ROOT_BINDINGS: &[(&str, &str)] = &[];
+
+/// The sources that may bind a node (kn-dev spec p9/06 R7): the worker binds a claimed job's
+/// node, and a context names its binding.
+const NODE_BINDERS: [&str; 2] = ["context.rs", "worker.rs"];
 
 /// Kn-dev spec p9/03 R38: every root binding's label in kn-jobs is listed with its reason, none
 /// is stale, and no source binds a node.
@@ -76,11 +79,24 @@ fn root_bindings() {
     let node = ["NodeBinding::", "node("].concat();
     let binding_nodes: Vec<&String> = files
         .iter()
-        .filter(|(_, code)| code.contains(node.as_str()))
+        .filter(|(path, code)| code.contains(node.as_str()) && !NODE_BINDERS.contains(&path.as_str()))
         .map(|(path, _)| path)
         .collect();
     assert!(
         binding_nodes.is_empty(),
-        "kn-jobs binds a node (R38 lists none): {binding_nodes:?}"
+        "only the worker and the context bind a node (kn-dev spec p9/06 R7): {binding_nodes:?}"
     );
+}
+
+/// Kn-dev spec p9/06 R2: a `NodeContext` is built only in `context.rs`, by its three
+/// constructors (and the worker's read of a stored row through `NodeContext::stored`).
+#[test]
+fn context_has_three_constructors() {
+    let literal = ["NodeContext", " {\n"].concat();
+    let outside: Vec<String> = sources()
+        .into_iter()
+        .filter(|(path, code)| path != "context.rs" && code.matches(literal.as_str()).count() != code.matches(["&", literal.as_str()].concat().as_str()).count())
+        .map(|(path, _)| path)
+        .collect();
+    assert!(outside.is_empty(), "a NodeContext built outside context.rs: {outside:?}");
 }
