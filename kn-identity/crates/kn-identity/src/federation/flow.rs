@@ -207,7 +207,7 @@ pub async fn hinted(
     pending: &Pending,
     hint: &str,
 ) -> Option<Response> {
-    let data = form_data(state, ctx, headers, &pending.authorize_url).await?;
+    let data = form_data(state, ctx, headers, pending.branding()).await?;
     let (method, provider) = data.oidc_method(hint)?;
     let tenant_values = state.settings.tenant(ctx.tenant_id()?).await.ok()?;
     begin(state, ctx, &tenant_values, auth_request, pending, method, provider).await
@@ -301,7 +301,7 @@ async fn start_attempt(
         Found::Other => return tenant_pages(&state, &ctx, &headers).await.sign_in_error(OTHER_BROWSER),
         Found::Unavailable => return unavailable(),
     };
-    let Some(data) = form_data(&state, &ctx, &headers, &pending.authorize_url).await else {
+    let Some(data) = form_data(&state, &ctx, &headers, pending.branding()).await else {
         return unavailable();
     };
     let pages = state.pages.for_data(&ctx.tenant.name, &data);
@@ -395,7 +395,7 @@ impl Taken<'_> {
             return self.done(pages.unavailable());
         }
         let response = match self.pending {
-            Some(pending) => match form_data(self.state, self.ctx, self.headers, &pending.value.authorize_url).await {
+            Some(pending) => match form_data(self.state, self.ctx, self.headers, pending.value.branding()).await {
                 Some(data) => {
                     let pages = self.state.pages.for_data(&self.ctx.tenant.name, &data);
                     failed_page(
@@ -510,10 +510,7 @@ async fn callback_attempt(
         &state,
         &ctx,
         &headers,
-        pending
-            .as_ref()
-            .map(|p| p.value.authorize_url.as_str())
-            .unwrap_or_default(),
+        pending.as_ref().map(|p| p.value.branding()).unwrap_or_default(),
     )
     .await;
     let supported = data
@@ -1181,7 +1178,7 @@ async fn confirm_attempt(
             .refuse(Stop::Refused(reasons::STATE_INVALID, Some(request.user_id)), base)
             .await;
     };
-    let Some(data) = form_data(&state, &ctx, &headers, &pending.value.authorize_url).await else {
+    let Some(data) = form_data(&state, &ctx, &headers, pending.value.branding()).await else {
         return taken.done(unavailable());
     };
     let offered = data

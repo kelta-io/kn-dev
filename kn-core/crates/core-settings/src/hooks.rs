@@ -27,6 +27,10 @@ use crate::service::{self, SettingsFailure};
 
 /// The field of a value's profile.
 pub const PROFILE_FIELD: &str = "profileId";
+/// The field of a value's org node (kn-dev spec p9/08 R3): the collection's `nodeField`.
+pub const NODE_FIELD: &str = "orgNodeId";
+/// The field code of a value at the root node (kn-dev spec p9/08 R2).
+pub const ORG_NODE_IS_ROOT: &str = "orgNodeIsRoot";
 /// The field of a value's user: the collection's `personalField`.
 pub const USER_FIELD: &str = "userId";
 /// The `users` collection.
@@ -55,7 +59,17 @@ pub fn bind(builder: HooksBuilder, settings: &Settings) -> HooksBuilder {
         .validator(
             SETTING_VALUES,
             "setting-value-checks",
-            Arc::new(ValueValidator(settings)),
+            Arc::new(ValueValidator(settings.clone())),
+        )
+        // Kn-dev spec p9/08 R3, R4: what a node value holds keeps.
+        .delete_guard(
+            crate::node_guards::ORG_NODES,
+            crate::node_guards::NODE_VALUES_HOOK,
+            Arc::new(crate::node_guards::NodeValues),
+        )
+        .delete_guard_every(
+            crate::node_guards::NODE_REFERENCES_HOOK,
+            Arc::new(crate::node_guards::NodeReferences(settings)),
         )
 }
 
@@ -87,7 +101,7 @@ async fn view_on(registry: Arc<Registry>, tx: &mut Tx<'_, '_>) -> Result<View, W
     let Some(tenant) = tenant_of(tx) else {
         return Ok(View::new(registry, None));
     };
-    let query=sqlx::query_scalar::<_,String>("SELECT jsonb_build_object('tenantId',id,'edition',edition,'values',(SELECT COALESCE(jsonb_agg(jsonb_strip_nulls(jsonb_build_object('scope',scope,'profileId',profile_id,'key',key))||jsonb_build_object('value',value)),'[]'::jsonb) FROM setting_value WHERE tenant_id=$1 AND user_id IS NULL))::text FROM tenant WHERE id=$1").bind(tenant.as_uuid());
+    let query=sqlx::query_scalar::<_,String>("SELECT jsonb_build_object('tenantId',id,'edition',edition,'values',(SELECT COALESCE(jsonb_agg(jsonb_strip_nulls(jsonb_build_object('scope',scope,'profileId',profile_id,'orgNodeId',org_node_id,'key',key))||jsonb_build_object('value',value)),'[]'::jsonb) FROM setting_value WHERE tenant_id=$1 AND user_id IS NULL))::text FROM tenant WHERE id=$1").bind(tenant.as_uuid());
     let text = match tx {
         Tx::Tenant(t) => query.fetch_optional(t.conn()).await?,
         Tx::PlatformFor(t, _) | Tx::Platform(t) => query.fetch_optional(t.conn()).await?,
@@ -297,6 +311,17 @@ pub fn field_errors(failure: &SettingsFailure) -> Vec<FieldError> {
         SettingsFailure::UnknownTier { key, code } => {
             vec![FieldError::new("tier", "enum", format!("{code} names no tier")).with_meta(meta(key))]
         }
+        SettingsFailure::UnknownOrgNode { key, id } => {
+            vec![FieldError::new(NODE_FIELD, "enum", format!("{id} names no org node")).with_meta(meta(key))]
+        }
+        SettingsFailure::OrgNodeIsRoot { key } => vec![
+            FieldError::new(
+                NODE_FIELD,
+                ORG_NODE_IS_ROOT,
+                "The root's values are the tenant values: write it at scope tenant",
+            )
+            .with_meta(meta(key)),
+        ],
         SettingsFailure::UnknownProfile { key, id } => {
             vec![FieldError::new(PROFILE_FIELD, "enum", format!("{id} names no profile")).with_meta(meta(key))]
         }
@@ -348,6 +373,24 @@ impl ValidatorHook for ValueValidator {
                     "A profile value names its profile, and no other value names one",
                 )]);
             }
+            // Kn-dev spec p9/08 R2, R3: an org-node value names one node below the root, and no
+            // other value names one.
+            if (scope == Scope::OrgNode) != names(NODE_FIELD) {
+                return Ok(vec![FieldError::new(
+                    NODE_FIELD,
+                    "required",
+                    "An org-node value names its node, and no other value names one",
+                )]);
+            }
+            if let (Some(node), Some(tenant)) = (after.get(NODE_FIELD).and_then(Value::as_str), tenant_of(tx))
+                && node.parse::<uuid::Uuid>().ok() == Some(tenant.as_uuid())
+            {
+                return Ok(vec![FieldError::new(
+                    NODE_FIELD,
+                    ORG_NODE_IS_ROOT,
+                    "The root's values are the tenant values: write it at scope tenant",
+                )]);
+            }
             // Under an apply the frozen map decides, never the live registry (spec p2/31 R30).
             let frozen = context.pipeline.apply().and_then(|apply| apply.definitions());
             let registry = frozen.map_or_else(|| self.0.registry(), |frozen| frozen.registry());
@@ -383,7 +426,7 @@ impl ValidatorHook for ValueValidator {
         let mut reads = StoredRead::each(
             &Trigger::AnyUpdate,
             SETTING_VALUES,
-            &["key", "scope", "value", "profileId", "userId"],
+            &["key", "scope", "value", "profileId", "orgNodeId", "userId"],
         );
         reads.push(StoredRead::new(Trigger::Field("value".into()), SETTING_VALUES, "value"));
         reads.push(StoredRead::new(Trigger::Field("value".into()), TENANTS, "edition"));

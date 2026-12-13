@@ -82,6 +82,7 @@ fn freeze_writes_the_v2_body() {
         id,
         "vector@example.test",
         BTreeMap::from([("changedAt", "2027-01-01T00:00:00Z"), ("firstName", "Renée")]),
+        None,
         65536,
     )
     .unwrap();
@@ -94,6 +95,20 @@ fn freeze_writes_the_v2_body() {
         body["input"].as_object().unwrap().keys().collect::<Vec<_>>(),
         ["to", "templateKey", "variables", "record"]
     );
+}
+
+/// Kn-dev spec p9/08 R17: a non-root node is the input's `orgNode`; the root is never sent.
+#[test]
+fn freeze_carries_a_node_but_never_the_root() {
+    let vector = &vectors_v2()["vectors"][2];
+    let id = identity(vector);
+    let variables = || BTreeMap::from([("changedAt", "2027-01-01T00:00:00Z")]);
+    let node = Uuid::now_v7();
+    let frozen = FrozenRequest::freeze(id, "vector@example.test", variables(), Some(node), 65536).unwrap();
+    let body: Value = serde_json::from_slice(frozen.bytes()).unwrap();
+    assert_eq!(body["input"]["orgNode"], node.to_string());
+    assert!(FrozenRequest::freeze(id, "vector@example.test", variables(), Some(id.tenant()), 65536).is_err());
+    assert!(FrozenRequest::freeze(id, "vector@example.test", variables(), Some(Uuid::nil()), 65536).is_err());
 }
 
 /// Spec p4/07 C25: a pending version-1 row (sealed before the upgrade) is opened with its own

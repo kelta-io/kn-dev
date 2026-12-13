@@ -7,6 +7,7 @@
 use kn_db::TenantTx;
 use kn_settings::Settings;
 use serde_json::{Map, Value, json};
+use uuid::Uuid;
 
 use crate::error::ApiError;
 
@@ -32,10 +33,66 @@ pub struct Theme {
     pub logo: Value,
 }
 
+/// The effective brand name (kn-dev spec p9/08 R14, R18).
+pub const BRAND_NAME: &str = "ui.brand.name";
+
+/// What a page or a mail wears at one node (kn-dev spec p9/08 R14, R18).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Branding {
+    /// The node the read used, `None` for the root (an unknown node is the root, C11).
+    pub org_node: Option<Uuid>,
+    /// The active theme's row.
+    pub theme: Option<Theme>,
+    /// The effective `edge.image-origins`.
+    pub origins: Vec<String>,
+    /// The effective `ui.brand.name`.
+    pub brand_name: Option<String>,
+    /// The effective `ui.messages.set`.
+    pub message_set: Option<String>,
+}
+
+/// The node `node` names in `tx`'s tenant and its path below the root (kn-dev spec p9/08 C11):
+/// `(None, [])` for none, the root, or an id that names no node of the tenant, never an error.
+pub async fn node_in(tx: &mut TenantTx<'_>, node: Option<Uuid>) -> Result<(Option<Uuid>, Vec<Uuid>), ApiError> {
+    let Some(node) = node.filter(|node| *node != tx.tenant().as_uuid()) else {
+        return Ok((None, Vec::new()));
+    };
+    match core_settings::nodes::path_in(tx, node)
+        .await
+        .map_err(|e| ApiError::from(core_metadata::WriteError::Database(e)))?
+    {
+        Some(path) if !path.is_empty() => Ok((Some(node), path)),
+        _ => Ok((None, Vec::new())),
+    }
+}
+
+/// The branding at `node` (kn-dev spec p9/08 R14, R18): the tenant's values and the node path's,
+/// never a profile's or a user's (no one is signed in), then the theme row in `tx`.
+pub async fn at(settings: &Settings, tx: &mut TenantTx<'_>, node: Option<Uuid>) -> Result<Branding, ApiError> {
+    let (org_node, path) = node_in(tx, node).await?;
+    let view = settings
+        .tenant(tx.tenant())
+        .await
+        .map_err(|e| ApiError::internal(&e))?
+        .with_nodes(path);
+    let (theme, origins) = theme_of(&view, tx).await?;
+    Ok(Branding {
+        org_node,
+        theme,
+        origins,
+        brand_name: view.get_or(BRAND_NAME, None),
+        message_set: view.get_or(core_metadata::ui_messages::MESSAGE_SET_KEY, None),
+    })
+}
+
 /// The theme the tenant-scope `ui.theme.active` names and the effective `edge.image-origins`,
 /// both from the tenant's settings view (fed by `ConfigChanged`), then the row in `tx`.
 pub async fn active(settings: &Settings, tx: &mut TenantTx<'_>) -> Result<(Option<Theme>, Vec<String>), ApiError> {
     let view = settings.tenant(tx.tenant()).await.map_err(|e| ApiError::internal(&e))?;
+    theme_of(&view, tx).await
+}
+
+async fn theme_of(view: &kn_settings::View, tx: &mut TenantTx<'_>) -> Result<(Option<Theme>, Vec<String>), ApiError> {
     let name: Option<String> = view.get_or(THEME_SETTING, None);
     let origins: Vec<String> = view.get_or(IMAGE_ORIGINS, Vec::new());
     let Some(name) = name else {
@@ -100,15 +157,15 @@ fn color(value: Option<&Value>) -> Option<String> {
         .then(|| text.to_owned())
 }
 
-/// The template variants answer's `brand` (C17): the light logo from an allowed origin and the
-/// light `primary`, each `null` when unset or not allowed.
-pub fn brand(theme: Option<&Theme>, origins: &[String]) -> Value {
+/// The template variants answer's `brand` (C17; kn-dev spec p9/08 R18): the light logo from an
+/// allowed origin, the light `primary` and the brand name, each `null` when unset or not allowed.
+pub fn brand(theme: Option<&Theme>, origins: &[String], name: Option<&str>) -> Value {
     let logo = theme
         .and_then(|t| t.logo.get("light"))
         .and_then(Value::as_str)
         .and_then(|url| allowed_url(url, origins));
     let primary = theme.and_then(|t| color(t.tokens.get("light").and_then(|light| light.get(PRIMARY))));
-    json!({ "logoUrl": logo, "primaryColor": primary })
+    json!({ "logoUrl": logo, "primaryColor": primary, "name": name })
 }
 
 #[cfg(test)]
@@ -133,15 +190,18 @@ mod tests {
         let origins = vec!["https://cdn.example.com".to_owned()];
         let logo = json!({"light": "https://cdn.example.com/logo.svg", "dark": "https://cdn.example.com/dark.svg"});
         assert_eq!(
-            brand(Some(&theme(logo.clone())), &origins),
-            json!({"logoUrl": "https://cdn.example.com/logo.svg", "primaryColor": "#1d4ed8"})
+            brand(Some(&theme(logo.clone())), &origins, Some("Northwind")),
+            json!({"logoUrl": "https://cdn.example.com/logo.svg", "primaryColor": "#1d4ed8", "name": "Northwind"})
         );
         assert_eq!(
-            brand(Some(&theme(logo.clone())), &[]),
-            json!({"logoUrl": null, "primaryColor": "#1d4ed8"}),
+            brand(Some(&theme(logo.clone())), &[], None),
+            json!({"logoUrl": null, "primaryColor": "#1d4ed8", "name": null}),
             "an origin edge.image-origins does not list gives no logo"
         );
-        assert_eq!(brand(None, &origins), json!({"logoUrl": null, "primaryColor": null}));
+        assert_eq!(
+            brand(None, &origins, None),
+            json!({"logoUrl": null, "primaryColor": null, "name": null})
+        );
         for url in [
             "http://cdn.example.com/logo.svg",
             "https://user:pw@cdn.example.com/logo.svg",
@@ -149,14 +209,14 @@ mod tests {
             "https://cdn.example.com:8443/logo.svg",
             "not a url",
         ] {
-            let found = brand(Some(&theme(json!({"light": url}))), &origins);
+            let found = brand(Some(&theme(json!({"light": url}))), &origins, None);
             assert_eq!(found["logoUrl"], Value::Null, "{url}");
         }
         let mut bad = theme(Value::Null);
         bad.tokens = json!({"light": {"primary": "red; background:url(x)"}});
         assert_eq!(
-            brand(Some(&bad), &origins),
-            json!({"logoUrl": null, "primaryColor": null})
+            brand(Some(&bad), &origins, None),
+            json!({"logoUrl": null, "primaryColor": null, "name": null})
         );
         // The serialized URL is written, never the raw string.
         assert_eq!(

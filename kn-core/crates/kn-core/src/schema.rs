@@ -296,6 +296,200 @@ mod tests {
         refused(Some(tenant), "region").execute(&mut admin).await.unwrap();
     }
 
+    /// A tenant with its root and one `region` node below it, inserted as the superuser:
+    /// (tenant, node).
+    async fn tree(admin: &mut sqlx::PgConnection, slug: &str) -> (uuid::Uuid, uuid::Uuid) {
+        let (tenant, node) = (uuid::Uuid::now_v7(), uuid::Uuid::now_v7());
+        sqlx::query(
+            "INSERT INTO tenant (id, slug, name, edition, status, updated_at) \
+             VALUES ($1, $2, $2, 'PROFESSIONAL', 'ACTIVE', now())",
+        )
+        .bind(tenant)
+        .bind(slug)
+        .execute(&mut *admin)
+        .await
+        .unwrap();
+        for name in ["root", "region"] {
+            sqlx::query(
+                "INSERT INTO org_node_type (id, tenant_id, name, display_name, allowed_parents) \
+                 VALUES ($1, $2, $3, $3, '[]')",
+            )
+            .bind(uuid::Uuid::now_v7())
+            .bind(tenant)
+            .bind(name)
+            .execute(&mut *admin)
+            .await
+            .unwrap();
+        }
+        let insert = "INSERT INTO org_node (id, tenant_id, parent_id, name, node_type) VALUES ($1, $2, $3, $4, $5)";
+        sqlx::query(insert)
+            .bind(tenant)
+            .bind(tenant)
+            .bind(None::<uuid::Uuid>)
+            .bind("root")
+            .bind("root")
+            .execute(&mut *admin)
+            .await
+            .unwrap();
+        sqlx::query(insert)
+            .bind(node)
+            .bind(tenant)
+            .bind(Some(tenant))
+            .bind("North")
+            .bind("region")
+            .execute(&mut *admin)
+            .await
+            .unwrap();
+        (tenant, node)
+    }
+
+    /// `(sqlstate, constraint)` of a refused statement.
+    fn refusal(e: &sqlx::Error) -> (String, Option<String>) {
+        let db = e
+            .as_database_error()
+            .unwrap_or_else(|| panic!("not a database error: {e}"));
+        (
+            db.code().unwrap_or_default().into_owned(),
+            db.constraint().map(str::to_owned),
+        )
+    }
+
+    const SETTING_VALUE: &str = "INSERT INTO setting_value (id, tenant_id, scope, org_node_id, key, value, updated_at) \
+         VALUES ($1, $2, $3, $4, 'ui.brand.name', '\"North\"', now())";
+
+    /// Kn-dev spec p9/08 R2, R3: the database refuses a node value at the root (whose id is the
+    /// tenant's), an `org-node` value without a node and a node on any other scope; one value per
+    /// `(key, node)`.
+    #[sqlx::test(migrations = false)]
+    async fn setting_value_refuses_the_root_node(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = migrated(pool, connect).await;
+        let mut admin = tdb.admin().await;
+        let (tenant, node) = tree(&mut admin, "node-values").await;
+        let insert = |scope: &'static str, node: Option<uuid::Uuid>| {
+            sqlx::query(SETTING_VALUE)
+                .bind(uuid::Uuid::now_v7())
+                .bind(tenant)
+                .bind(scope)
+                .bind(node)
+        };
+        let check = ("23514".to_owned(), Some("setting_value_org_node_scope".to_owned()));
+        for (scope, at) in [("org-node", Some(tenant)), ("org-node", None), ("tenant", Some(node))] {
+            let e = insert(scope, at).execute(&mut admin).await.unwrap_err();
+            assert_eq!(refusal(&e), check, "{scope} at {at:?}");
+        }
+        insert("org-node", Some(node)).execute(&mut admin).await.unwrap();
+        insert("tenant", None).execute(&mut admin).await.unwrap();
+        let e = insert("org-node", Some(node)).execute(&mut admin).await.unwrap_err();
+        assert_eq!(
+            refusal(&e),
+            ("23505".into(), Some("setting_value_one_per_scope".into()))
+        );
+    }
+
+    /// Kn-dev spec p9/08 R4, R22: the foreign key keeps a node that has values (`RESTRICT`), and
+    /// a value names only a node of its own tenant.
+    #[sqlx::test(migrations = false)]
+    async fn a_node_with_values_is_not_deleted_by_sql(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = migrated(pool, connect).await;
+        let mut admin = tdb.admin().await;
+        let (tenant, node) = tree(&mut admin, "node-kept").await;
+        let (other, foreign) = tree(&mut admin, "node-other").await;
+        let fkey = ("23503".to_owned(), Some("setting_value_org_node_fkey".to_owned()));
+        let e = sqlx::query(SETTING_VALUE)
+            .bind(uuid::Uuid::now_v7())
+            .bind(tenant)
+            .bind("org-node")
+            .bind(foreign)
+            .execute(&mut admin)
+            .await
+            .unwrap_err();
+        assert_eq!(refusal(&e), fkey, "another tenant's node");
+        let value = uuid::Uuid::now_v7();
+        sqlx::query(SETTING_VALUE)
+            .bind(value)
+            .bind(tenant)
+            .bind("org-node")
+            .bind(node)
+            .execute(&mut admin)
+            .await
+            .unwrap();
+        let delete = "DELETE FROM org_node WHERE tenant_id = $1 AND id = $2";
+        let e = sqlx::query(delete)
+            .bind(tenant)
+            .bind(node)
+            .execute(&mut admin)
+            .await
+            .unwrap_err();
+        assert_eq!(refusal(&e), fkey);
+        sqlx::query("DELETE FROM setting_value WHERE id = $1")
+            .bind(value)
+            .execute(&mut admin)
+            .await
+            .unwrap();
+        sqlx::query(delete)
+            .bind(tenant)
+            .bind(node)
+            .execute(&mut admin)
+            .await
+            .unwrap();
+        // The other tenant's node, which holds nothing, goes too.
+        sqlx::query(delete)
+            .bind(other)
+            .bind(foreign)
+            .execute(&mut admin)
+            .await
+            .unwrap();
+    }
+
+    /// Kn-dev spec p9/08 R11: the message index's name is the one core-query computes from the
+    /// natural key, so a duplicate row answers `409` at a field, never `500`.
+    #[test]
+    fn the_message_index_maps_to_a_field() {
+        let registry = crate::wiring::registry().unwrap();
+        let collection = registry.get("ui-messages").unwrap();
+        assert_eq!(
+            core_query::constraint::unique_field(collection, "ui_message_tenant_id_key_locale_message_set_key"),
+            Some("messageSet")
+        );
+    }
+
+    /// Kn-dev spec p9/08 R11: `ui_message_tenant_id_key_locale_message_set_key` keeps a key's locales unique
+    /// ignoring case within each set (the base catalog is one set), and a set may repeat a base
+    /// row's key and locale.
+    #[sqlx::test(migrations = false)]
+    async fn ui_message_set_unique_ignores_locale_case(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = migrated(pool, connect).await;
+        let mut admin = tdb.admin().await;
+        let (tenant, _) = tree(&mut admin, "message-sets").await;
+        let insert = |locale: &'static str, set: Option<&'static str>| {
+            sqlx::query(
+                "INSERT INTO ui_message (id, tenant_id, key, locale, area, text, message_set, updated_at) \
+                 VALUES ($1, $2, 'tenant.greeting', $3, 'app', '\"Hello\"', $4, now())",
+            )
+            .bind(uuid::Uuid::now_v7())
+            .bind(tenant)
+            .bind(locale)
+            .bind(set)
+        };
+        let unique = (
+            "23505".to_owned(),
+            Some("ui_message_tenant_id_key_locale_message_set_key".to_owned()),
+        );
+        insert("en-US", None).execute(&mut admin).await.unwrap();
+        let e = insert("en-us", None).execute(&mut admin).await.unwrap_err();
+        assert_eq!(refusal(&e), unique, "the base catalog");
+        insert("en-us", Some("north")).execute(&mut admin).await.unwrap();
+        let e = insert("en-US", Some("north")).execute(&mut admin).await.unwrap_err();
+        assert_eq!(refusal(&e), unique, "one set");
+        insert("en-US", Some("south")).execute(&mut admin).await.unwrap();
+        let e = insert("en", Some("North")).execute(&mut admin).await.unwrap_err();
+        assert_eq!(
+            refusal(&e),
+            ("23514".into(), Some("ui_message_message_set_check".into())),
+            "a set name is lower case"
+        );
+    }
+
     #[sqlx::test(migrations = false)]
     async fn no_admin_bypass_policy(pool: PgPoolOptions, connect: PgConnectOptions) {
         let tdb = migrated(pool, connect).await;

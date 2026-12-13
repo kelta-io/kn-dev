@@ -400,11 +400,11 @@ Immutable: `name`.
 
 ## `setting-values`
 
-A value of one setting at the tenant, a profile or one user (spec p1/04, p2/23). A user value is a personal row: `/api/me/setting-values` is the one way to it.
+A value of one setting at the tenant, an org node, a profile or one user (spec p1/04, p2/23; kn-dev spec p9/08). A user value is a personal row: `/api/me/setting-values` is the one way to it. An org-node value is the node's data, never in a config tree (`nodeField`).
 
 Setting values · table `setting_value` · core package · kind `config` · tenancy `tenant` · natural key `scope`, `profileId`, `key`
 
-Immutable: `scope`, `profileId`, `userId`, `key`.
+Immutable: `scope`, `profileId`, `orgNodeId`, `userId`, `key`.
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
@@ -412,8 +412,9 @@ Immutable: `scope`, `profileId`, `userId`, `key`.
 | `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
 | `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
-| `scope` | `STRING` | `scope` | required, one of tenant, profile, user | Where the value applies. `user` values are written only through `/api/me/setting-values`. |
+| `scope` | `STRING` | `scope` | required, one of tenant, org-node, profile, user | Where the value applies. `user` values are written only through `/api/me/setting-values`. |
 | `profileId` | `LOOKUP` → `profiles` | `profile_id` |  | The profile of a `profile` value; empty otherwise. |
+| `orgNodeId` | `LOOKUP` → `org-nodes` | `org_node_id` |  | The org node of an `org-node` value, never the root; empty otherwise (kn-dev spec p9/08 R3). |
 | `userId` | `LOOKUP` → `users` | `user_id` |  | The user of a `user` value; empty otherwise. The server sets it. |
 | `key` | `STRING` | `key` | required, ≤ 128 chars | The setting key: a defined key whose allowedScopes holds scope. |
 | `value` | `JSON` | `value` | required | The value; it passes the definition's schema and is at most settings.value-max-bytes as compact JSON. |
@@ -752,11 +753,11 @@ Immutable: `user`, `orgNode`.
 
 ## `ui-messages`
 
-Admin and app copy, per locale (spec p2/41 → Copy). The core package seeds the setup copy from kn-shell's mfe/setup/messages/en.json; a tenant edits a packaged row, adds a locale variant of a packaged key, or adds keys under tenant. and label. (label.<type>.<natural key>.<field> retitles a ui-* row in the manifest). GET /api/ui/messages serves the caller's catalog: area app for everyone, area setup only with setup access.
+Admin and app copy, per locale (spec p2/41 → Copy). The core package seeds the setup copy; a tenant edits a packaged row, adds a locale variant, or adds keys under tenant. and label. GET /api/ui/messages serves the caller's catalog: app for everyone, setup only with setup access. A row with a messageSet belongs to that message set (kn-dev spec p9/08 R11).
 
-UI messages · table `ui_message` · core package · kind `config` · tenancy `tenant` · natural key `key`, `locale`
+UI messages · table `ui_message` · core package · kind `config` · tenancy `tenant` · natural key `key`, `locale`, `messageSet`
 
-Immutable: `key`, `locale`.
+Immutable: `key`, `locale`, `messageSet`.
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
@@ -766,6 +767,7 @@ Immutable: `key`, `locale`.
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
 | `key` | `STRING` | `key` | required, ≤ 120 chars, pattern `^[a-z][a-zA-Z0-9]*(\.[a-zA-Z0-9-]+)+$` | The message key block code passes to t(). A key the package does not ship starts tenant. or label. (messageKeyReserved). Immutable. |
 | `locale` | `STRING` | `locale` | required, ≤ 20 chars, pattern `^[a-z]{2,3}([_-][A-Za-z0-9]{2,8})*$` | The locale. Authored spelling is kept; the variants of a key are unique ignoring case. Immutable. |
+| `messageSet` | `STRING` | `message_set` | ≤ 100 chars, pattern `^[a-z][a-z0-9-]*$` | The message set (kn-dev spec p9/08 R11): empty is the base catalog. Immutable. |
 | `area` | `STRING` | `area` | required, default `"setup"`, one of setup, app, identity | setup copy reaches only callers with setup access; app copy reaches every member; identity copy reaches only kn-identity's tenant pages (never GET /api/ui/messages) and is written only with MANAGE_USERS, on a key kn-identity's package ships (spec p5/02 C9). |
 | `text` | `JSON` | `text` | required | Plain text, never HTML: a string, or a plural map (zero, one, two, few, many, other) that holds other; each text at most 2000 characters. A key with a packaged row keeps exactly the packaged text's {placeholders} (messagePlaceholders). |
 

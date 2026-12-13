@@ -414,9 +414,12 @@ fn check_writable(inputs: &Inputs<'_>) -> Result<(), PlanError> {
     let mut refused = Vec::new();
     for (node, file) in &inputs.desired.items {
         let collection = inputs.types.collection(&node.kind);
-        let personal = collection
-            .and_then(|c| c.spec.personal_field.as_deref())
-            .is_some_and(|f| file.get(f).is_some_and(|v| !v.is_null()));
+        // A personal row (spec p2/22) or an org node's (kn-dev spec p9/08 C14).
+        let personal = collection.is_some_and(|c| {
+            c.spec
+                .row_owner_fields()
+                .any(|f| file.get(f).is_some_and(|v| !v.is_null()))
+        });
         let platform = inputs
             .snapshot
             .items

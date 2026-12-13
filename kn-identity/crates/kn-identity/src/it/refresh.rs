@@ -278,6 +278,7 @@ async fn tenant_value_applies_to_new_tokens_only(pool: PgPoolOptions, connect: P
             values: vec![kn_settings::TenantValue {
                 scope: kn_settings::Scope::Tenant,
                 profile_id: None,
+                org_node_id: None,
                 key: REFRESH_IDLE.into(),
                 value: json!(600),
             }],

@@ -71,6 +71,12 @@ pub(crate) struct StubCore {
     grant_key_fetches: AtomicUsize,
     sign_in: Mutex<SignInStub>,
     sign_in_reads: Mutex<Vec<(Uuid, Vec<String>)>>,
+    /// Every `orgNode` a sign-in data read sent, in order (`None`: the root; kn-dev spec p9/08
+    /// R14).
+    sign_in_nodes: Mutex<Vec<Option<Uuid>>>,
+    /// The brand name (`ui.brand.name`) the sign-in data answers, by node; the tenant's id is the
+    /// root's (kn-dev spec p9/08 R14).
+    brands: Mutex<HashMap<Uuid, String>>,
     apps: Mutex<Vec<crate::core_client::ConnectedApp>>,
     apps_failing: std::sync::atomic::AtomicBool,
     covers: Mutex<HashMap<Uuid, bool>>,
@@ -373,6 +379,17 @@ impl StubCore {
     /// Every sign-in data read, as `(tenant, locales)`.
     pub(crate) fn sign_in_reads(&self) -> Vec<(Uuid, Vec<String>)> {
         self.sign_in_reads.lock().unwrap().clone()
+    }
+
+    /// Every `orgNode` the sign-in data reads sent, in order (`None`: none).
+    pub(crate) fn sign_in_nodes(&self) -> Vec<Option<Uuid>> {
+        self.sign_in_nodes.lock().unwrap().clone()
+    }
+
+    /// Sets the brand name the sign-in data answers at `node` (a node of [`Self::add_node`], or
+    /// the tenant's id for the root).
+    pub(crate) fn set_brand(&self, node: Uuid, name: &str) {
+        self.brands.lock().unwrap().insert(node, name.to_owned());
     }
 
     /// Changes what the receipt lookup answers.
@@ -1419,12 +1436,14 @@ impl CoreApi for StubCore {
     fn sign_in_data<'a>(
         &'a self,
         tenant: Uuid,
+        org_node: Option<Uuid>,
         locales: &'a [String],
     ) -> BoxFuture<'a, Result<crate::core_client::sign_in::SignInData, crate::core_client::sign_in::SignInDataError>>
     {
         use crate::core_client::sign_in::SignInDataError;
         Box::pin(async move {
             self.sign_in_reads.lock().unwrap().push((tenant, locales.to_vec()));
+            self.sign_in_nodes.lock().unwrap().push(org_node);
             if *self.failing.lock().unwrap() {
                 return Err(SignInDataError::Unavailable("stub failing".to_owned()));
             }
@@ -1445,6 +1464,18 @@ impl CoreApi for StubCore {
                 SignInStub::RouteMissing => return Err(crate::core_client::sign_in::not_found(b"")),
             };
             value["tenantId"] = serde_json::json!(tenant);
+            // R14, C11: a node the stub knows answers its own brand and names itself; any other
+            // (none, the root, an unknown id) answers the root's.
+            let at = org_node.filter(|node| self.nodes.lock().unwrap().contains_key(node));
+            let brands = self.brands.lock().unwrap();
+            let brand = brands.get(&at.unwrap_or(tenant)).cloned();
+            if value.get("orgNodeId").is_none() || at.is_some() {
+                value["orgNodeId"] = serde_json::json!(at);
+            }
+            if value.get("brandName").is_none() || brand.is_some() {
+                value["brandName"] = serde_json::json!(brand);
+            }
+            drop(brands);
             serde_json::from_value(value).map_err(|e| SignInDataError::Unavailable(e.to_string()))
         })
     }

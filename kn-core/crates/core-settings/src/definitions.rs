@@ -47,6 +47,15 @@ pub fn parse(record: &Map<String, Value>, owner: &str) -> Result<Definition, Str
     for flag in ["secret", "restartRequired"] {
         with_owner.remove(flag);
     }
+    // The SDK reader drops a scope it does not know (kn-dev spec p9/08 C1, for older readers);
+    // a package that names one is refused here.
+    if let Some(Value::Array(scopes)) = record.get("allowedScopes") {
+        for scope in scopes {
+            if serde_json::from_value::<kn_settings::Scope>(scope.clone()).is_err() {
+                return Err(format!("allowedScopes: {scope} is not a scope"));
+            }
+        }
+    }
     serde_json::from_value(Value::Object(with_owner)).map_err(|e| e.to_string())
 }
 

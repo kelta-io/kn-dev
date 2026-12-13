@@ -315,6 +315,9 @@ struct Input {
     locale: Option<String>,
     variables: Variables,
     record: Record,
+    /// The recipient's default node (kn-dev spec p9/08 R17), never the root.
+    #[serde(default)]
+    org_node: Option<Uuid>,
 }
 
 #[derive(Deserialize)]
@@ -489,6 +492,13 @@ fn validate(identity: Identity, bytes: &[u8], limit: usize) -> Result<(), Error>
         return Err(Error);
     }
     let input = &request.input;
+    // Kn-dev spec p9/08 R17: the root is never sent as a node.
+    if input
+        .org_node
+        .is_some_and(|node| node == identity.tenant || node.is_nil())
+    {
+        return Err(Error);
+    }
     check_input(
         identity,
         &input.to,
@@ -548,16 +558,22 @@ impl fmt::Debug for FrozenRequest {
 impl FrozenRequest {
     /// Serializes trusted recipient/template variables exactly once and validates the complete
     /// closed port-call shape. `variables` must contain only the fixed purpose's system fields.
+    /// `org_node` is the recipient's default node (kn-dev spec p9/08 R17, [`super::node`]): the
+    /// input `orgNode`, absent for the root (`None`).
     pub fn freeze(
         identity: Identity,
         recipient: &str,
         variables: BTreeMap<&str, &str>,
+        org_node: Option<Uuid>,
         limit: usize,
     ) -> Result<Self, Error> {
-        let input = serde_json::json!({
+        let mut input = serde_json::json!({
             "to": recipient, "templateKey": identity.purpose.template(), "variables": variables,
             "record": {"type":"users","id":identity.user}
         });
+        if let Some(node) = org_node {
+            input["orgNode"] = serde_json::json!(node);
+        }
         Self::checked(identity, body(identity, input)?, limit)
     }
 

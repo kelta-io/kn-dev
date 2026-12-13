@@ -333,6 +333,13 @@
             "null"
           ]
         },
+        "nodeField": {
+          "description": "A `LOOKUP` to `org-nodes`: an item with a value there is one org node's data, never in a\nconfig tree, an export, a plan or the config graph (kn-dev spec p9/08 C14).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "owner": {
           "anyOf": [
             {
@@ -32451,7 +32458,7 @@
         "read": true,
         "write": "plan"
       },
-      "description": "A value of one setting at the tenant, a profile or one user (spec p1/04, p2/23). A user value is a personal row: `/api/me/setting-values` is the one way to it.",
+      "description": "A value of one setting at the tenant, an org node, a profile or one user (spec p1/04, p2/23; kn-dev spec p9/08). A user value is a personal row: `/api/me/setting-values` is the one way to it. An org-node value is the node's data, never in a config tree (`nodeField`).",
       "displayName": "Setting values",
       "fieldGrants": false,
       "fields": [
@@ -32459,6 +32466,7 @@
           "description": "Where the value applies. `user` values are written only through `/api/me/setting-values`.",
           "enum": [
             "tenant",
+            "org-node",
             "profile",
             "user"
           ],
@@ -32472,6 +32480,15 @@
           "reference": {
             "collection": "profiles",
             "onDelete": "cascade"
+          },
+          "type": "LOOKUP"
+        },
+        {
+          "description": "The org node of an `org-node` value, never the root; empty otherwise (kn-dev spec p9/08 R3).",
+          "name": "orgNodeId",
+          "reference": {
+            "collection": "org-nodes",
+            "onDelete": "restrict"
           },
           "type": "LOOKUP"
         },
@@ -32509,6 +32526,7 @@
       "immutableFields": [
         "scope",
         "profileId",
+        "orgNodeId",
         "userId",
         "key"
       ],
@@ -32518,6 +32536,7 @@
         "profileId",
         "key"
       ],
+      "nodeField": "orgNodeId",
       "personalField": "userId",
       "readPermission": [
         "VIEW_SETUP"
@@ -37274,7 +37293,7 @@
         "read": true,
         "write": "direct"
       },
-      "description": "Admin and app copy, per locale (spec p2/41 → Copy). The core package seeds the setup copy from kn-shell's mfe/setup/messages/en.json; a tenant edits a packaged row, adds a locale variant of a packaged key, or adds keys under tenant. and label. (label.<type>.<natural key>.<field> retitles a ui-* row in the manifest). GET /api/ui/messages serves the caller's catalog: area app for everyone, area setup only with setup access.",
+      "description": "Admin and app copy, per locale (spec p2/41 → Copy). The core package seeds the setup copy; a tenant edits a packaged row, adds a locale variant, or adds keys under tenant. and label. GET /api/ui/messages serves the caller's catalog: app for everyone, setup only with setup access. A row with a messageSet belongs to that message set (kn-dev spec p9/08 R11).",
       "displayField": "key",
       "displayName": "UI messages",
       "fieldGrants": false,
@@ -37300,6 +37319,15 @@
           }
         },
         {
+          "description": "The message set (kn-dev spec p9/08 R11): empty is the base catalog. Immutable.",
+          "name": "messageSet",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100,
+            "pattern": "^[a-z][a-z0-9-]*$"
+          }
+        },
+        {
           "default": "setup",
           "description": "setup copy reaches only callers with setup access; app copy reaches every member; identity copy reaches only kn-identity's tenant pages (never GET /api/ui/messages) and is written only with MANAGE_USERS, on a key kn-identity's package ships (spec p5/02 C9).",
           "enum": [
@@ -37320,13 +37348,15 @@
       ],
       "immutableFields": [
         "key",
-        "locale"
+        "locale",
+        "messageSet"
       ],
       "moduleWrite": "user",
       "name": "ui-messages",
       "naturalKey": [
         "key",
-        "locale"
+        "locale",
+        "messageSet"
       ],
       "readPermission": [
         "VIEW_SETUP"
@@ -62686,11 +62716,12 @@
         {
           "allowedScopes": [
             "tenant",
+            "org-node",
             "profile"
           ],
           "category": "ui.theme",
           "default": null,
-          "description": "The ui-themes row a tenant or profile uses (spec p2/23). Null is the built-in theme. A theme this names cannot be deleted.",
+          "description": "The ui-themes row a tenant, an org node or a profile uses (spec p2/23; kn-dev spec p9/08). Null is the built-in theme. A theme this names cannot be deleted.",
           "exposure": "client",
           "key": "ui.theme.active",
           "label": "Theme",
@@ -62707,6 +62738,73 @@
               "scope": "tenant",
               "type": "ui-themes"
             }
+          }
+        },
+        {
+          "allowedScopes": [
+            "tenant",
+            "org-node"
+          ],
+          "category": "ui.theme",
+          "default": null,
+          "description": "The ui-messages set a tenant or an org node reads (kn-dev spec p9/08 R11): per key, the set's row in the caller's locale, else the base catalog's. Null: the base catalog.",
+          "exposure": "client",
+          "key": "ui.messages.set",
+          "label": "Message set",
+          "schema": {
+            "maxLength": 100,
+            "pattern": "^[a-z][a-z0-9-]*$",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        {
+          "allowedScopes": [
+            "tenant",
+            "org-node",
+            "profile"
+          ],
+          "category": "ui.theme",
+          "default": null,
+          "description": "The ui-routes row the shell opens first (kn-dev spec p9/08 R12), when it has no path parameters and the caller may open it; else core.app for internal users and core.portal for portal users. Null: that rule. A route this names cannot be deleted.",
+          "exposure": "client",
+          "key": "ui.home.route",
+          "label": "Home route",
+          "schema": {
+            "maxLength": 100,
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
+          }
+        },
+        {
+          "allowedScopes": [
+            "tenant",
+            "org-node"
+          ],
+          "category": "ui.theme",
+          "default": null,
+          "description": "The name a tenant's or an org node's users see on the sign-in pages, in the shell's brand and in mail (kn-dev spec p9/08 C7). Null: the tenant's name.",
+          "exposure": "client",
+          "key": "ui.brand.name",
+          "label": "Brand name",
+          "schema": {
+            "maxLength": 100,
+            "minLength": 1,
+            "pattern": "^[^\\p{Cc}\\p{Cf}]*$",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         {

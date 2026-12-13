@@ -204,7 +204,7 @@ async fn run(
                 let methods = if portal {
                     let data = state
                         .core
-                        .sign_in_data(trigger.tenant(), &[])
+                        .sign_in_data(trigger.tenant(), None, &[])
                         .await
                         .map_err(|_| Unavailable)?;
                     let email = current.as_ref().and_then(|value| value.recipient());
@@ -286,11 +286,14 @@ async fn run(
         let expires_at = current.now + *ttl;
         let identity = IntentIdentity::new(trigger.tenant(), intent, trigger.user(), Some(link), purpose)
             .map_err(|_| Unavailable)?;
+        // Kn-dev spec p9/08 R17: the recipient's node, on the mail and on its link.
+        let node = super::node::of_recipient(&mut tx, &lock).await?;
         let action = if portal {
             crate::magic_link::url(issuer, &token.token)
         } else {
             crate::claim::url(issuer, &token.token)
         };
+        let action = super::node::link(action, node);
         let expires = expires_at.to_string();
         let mut variables = BTreeMap::from([("actionUrl", action.expose().as_str()), ("expiresAt", expires.as_str())]);
         if let Some(name) = current.row.first_name.as_deref().filter(|name| !name.trim().is_empty()) {
@@ -299,7 +302,7 @@ async fn run(
         let Some(recipient) = current.recipient() else {
             return Err(Unavailable);
         };
-        let request = FrozenRequest::freeze(identity, recipient, variables, controls.max_request_bytes)
+        let request = FrozenRequest::freeze(identity, recipient, variables, node, controls.max_request_bytes)
             .map_err(|_| Unavailable)?;
         let envelope = state.delivery_key.seal(identity, &request).map_err(|_| Unavailable)?;
         let actor = trigger.actor();
@@ -338,6 +341,7 @@ async fn run(
                 protected: current.protected || work.protected,
                 envelope: &envelope,
                 expires_at: Some(expires_at),
+                org_node: node,
             },
         )
         .await?;
@@ -451,7 +455,7 @@ async fn node_reads(
     let offer = if portal {
         let data = state
             .core
-            .sign_in_data(trigger.tenant(), &[])
+            .sign_in_data(trigger.tenant(), None, &[])
             .await
             .map_err(|_| Unavailable)?;
         let email = current.and_then(|value| value.recipient());
@@ -580,6 +584,8 @@ async fn node_invitation(
     let first_name = current.row.first_name.as_deref().filter(|name| !name.trim().is_empty());
     let node_name = trigger.node_name().ok_or(Unavailable)?;
     let epoch = store::credential_epoch(tx, lock).await?;
+    // Kn-dev spec p9/08 R17: the recipient's node, on the mail and on its link.
+    let node = super::node::of_recipient(tx, lock).await?;
     let intent = Uuid::now_v7();
     let Some(purpose) = link_purpose else {
         let identity = IntentIdentity::new(trigger.tenant(), intent, trigger.user(), None, Purpose::AccessGranted)
@@ -588,7 +594,7 @@ async fn node_invitation(
         if let Some(name) = first_name {
             variables.insert("firstName", name);
         }
-        let request = FrozenRequest::freeze(identity, recipient, variables, controls.max_request_bytes)
+        let request = FrozenRequest::freeze(identity, recipient, variables, node, controls.max_request_bytes)
             .map_err(|_| Unavailable)?;
         let envelope = state.delivery_key.seal(identity, &request).map_err(|_| Unavailable)?;
         store::insert_intent(
@@ -602,6 +608,7 @@ async fn node_invitation(
                 protected,
                 envelope: &envelope,
                 expires_at: None,
+                org_node: node,
             },
         )
         .await?;
@@ -626,13 +633,14 @@ async fn node_invitation(
     } else {
         crate::claim::url(&reads.issuer, &token.token)
     };
+    let action = super::node::link(action, node);
     let expires = expires_at.to_string();
     let mut variables = BTreeMap::from([("actionUrl", action.expose().as_str()), ("expiresAt", expires.as_str())]);
     if let Some(name) = first_name {
         variables.insert("firstName", name);
     }
-    let request =
-        FrozenRequest::freeze(identity, recipient, variables, controls.max_request_bytes).map_err(|_| Unavailable)?;
+    let request = FrozenRequest::freeze(identity, recipient, variables, node, controls.max_request_bytes)
+        .map_err(|_| Unavailable)?;
     let envelope = state.delivery_key.seal(identity, &request).map_err(|_| Unavailable)?;
     let actor = trigger.actor();
     let revoked = store::insert_link(
@@ -668,6 +676,7 @@ async fn node_invitation(
             protected: false,
             envelope: &envelope,
             expires_at: Some(expires_at),
+            org_node: node,
         },
     )
     .await?;

@@ -766,6 +766,7 @@ impl SystemCollectionRegistry {
                 read_permission: None,
                 write_permission: None,
                 personal_field: None,
+                node_field: None,
                 grants: false,
                 read_through: None,
                 flow_access: crate::FlowAccess::None,
@@ -1839,7 +1840,9 @@ fn check_record_file(
 }
 
 /// The natural key of a package record. Its reference parts are already natural keys (the
-/// record file's form); a stored row's key resolves them first (core-metadata's loader).
+/// record file's form); a stored row's key resolves them first (core-metadata's loader). An
+/// optional part with no value adds no part, as core-metadata's `natural_key::parts` (kn-dev spec
+/// p9/08 R11: `ui-messages`' `messageSet`).
 pub fn record_key(collection: &Collection, record: &Map<String, Value>) -> Option<String> {
     let key = collection.natural_key();
     if key.is_empty() {
@@ -1847,14 +1850,22 @@ pub fn record_key(collection: &Collection, record: &Map<String, Value>) -> Optio
     }
     let mut parts = Vec::with_capacity(key.len());
     for field in &key {
-        parts.push(match record.get(field)? {
+        let value = record.get(field).filter(|v| !v.is_null());
+        let Some(value) = value else {
+            if collection.field(field).is_some_and(|f| f.spec.required != Some(true)) {
+                continue;
+            }
+            return None;
+        };
+        parts.push(match value {
             Value::String(s) => s.clone(),
             Value::Number(n) => n.to_string(),
             Value::Bool(b) => b.to_string(),
             _ => return None,
         });
     }
-    Some(parts.join(collection.spec.natural_key_separator()))
+    // A key with no part at all names nothing.
+    (!parts.is_empty()).then(|| parts.join(collection.spec.natural_key_separator()))
 }
 
 #[cfg(test)]

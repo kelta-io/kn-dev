@@ -120,6 +120,10 @@ pub struct Pending {
     /// its profile, and the step binds it when it is still live.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub org_assignment: Option<Uuid>,
+    /// The node of `org_assignment` (kn-dev spec p9/08 R15 (a)): it brands the pages of the
+    /// sign-in for the pick and nothing else. It never binds: the step reads the assignment live.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org_node: Option<Uuid>,
     /// `max_age`, forwarded the same way.
     #[serde(default)]
     pub max_age: Option<u64>,
@@ -136,6 +140,20 @@ pub struct Pending {
 impl Expires for Pending {
     fn expires_at(&self) -> Timestamp {
         self.expires_at
+    }
+}
+
+impl Pending {
+    /// What brands this request's pages (kn-dev spec p9/08 R15 (a), (b)): the picked node, else
+    /// the request's `kn_org_node`.
+    pub fn branding(&self) -> crate::pages::Branding<'_> {
+        crate::pages::Branding::request(&self.authorize_url, self.org_node)
+    }
+
+    /// The node that brands this request's pages ([`crate::pages::branding_node`]); `None`: the
+    /// root.
+    pub fn branding_node(&self) -> Option<Uuid> {
+        crate::pages::branding_node(self.tenant_id, self.branding())
     }
 }
 

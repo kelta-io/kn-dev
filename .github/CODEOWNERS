@@ -487,3 +487,13 @@
 /kn-protocol/schemas/internal/identity-security.v1.schema.json @cklinker
 # spec p9/07: org_assignment's reach policies and the assignment_count trigger: node-admin ownership and the directory rest on them (kn-dev spec p9/07 R14, R18).
 /kn-core/crates/kn-core/migrations/0133_delegated_node_admin.sql @cklinker
+# spec p9/08: the resolver decides which org node's value applies, and slice 09 puts sign-in policy on it
+/kn-sdk-rust/crates/kn-settings/src/resolve.rs @cklinker
+# spec p9/08: the scope list and a node value's source, which a caller reads to learn its node
+/kn-sdk-rust/crates/kn-settings/src/model.rs @cklinker
+# spec p9/08: the effective-settings route serves any key's value at any org node to an internal caller
+/kn-core/crates/core-settings/src/internal.rs @cklinker
+# spec p9/08: who writes values at which scope, and the node field that keeps node values out of config
+/kn-core/metadata/system/collections/setting-values.json @cklinker
+# spec p9/08: the message set in the natural key, and identity copy per set
+/kn-core/metadata/system/collections/ui-messages.json @cklinker

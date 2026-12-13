@@ -293,6 +293,7 @@ impl Authenticator {
                 permissions,
                 platform_admin: caller.principal.platform_admin,
                 portal: caller.principal.user_type == "PORTAL",
+                org_node: bound_below_root(&caller),
             },
             authorization,
             amr: caller.amr,
@@ -341,9 +342,31 @@ impl PrincipalSource for Authenticator {
                 permissions,
                 platform_admin: caller.principal.platform_admin,
                 portal: caller.principal.user_type == "PORTAL",
+                org_node: bound_below_root(&caller),
             })
         })
     }
+}
+
+/// The path of the node `caller` is bound to, nearest first and without the root (kn-dev spec
+/// p9/08 R10, C4), read in `tx` per request; empty for a root binding, or a node deleted since.
+pub async fn node_path(tx: &mut kn_db::TenantTx<'_>, caller: &Caller) -> Result<Vec<uuid::Uuid>, sqlx::Error> {
+    if caller.binding.is_root(caller.tenant.id.as_uuid()) {
+        return Ok(Vec::new());
+    }
+    Ok(core_settings::nodes::path_in(tx, caller.binding.node)
+        .await?
+        .unwrap_or_default())
+}
+
+/// The node a caller's bound assignment names, when it is below the root (kn-dev spec p9/08 R10).
+fn bound_below_root(caller: &Caller) -> Option<uuid::Uuid> {
+    caller
+        .principal
+        .assignment
+        .as_ref()
+        .filter(|a| !a.is_root(caller.tenant.id))
+        .map(|a| a.org_node_id)
 }
 
 #[cfg(test)]

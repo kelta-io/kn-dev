@@ -1,7 +1,7 @@
 {
   "name": "setting-values",
   "displayName": "Setting values",
-  "description": "A value of one setting at the tenant, a profile or one user (spec p1/04, p2/23). A user value is a personal row: `/api/me/setting-values` is the one way to it.",
+  "description": "A value of one setting at the tenant, an org node, a profile or one user (spec p1/04, p2/23; kn-dev spec p9/08). A user value is a personal row: `/api/me/setting-values` is the one way to it. An org-node value is the node's data, never in a config tree (`nodeField`).",
   "table": "setting_value",
   "fieldGrants": false,
   "naturalKey": [
@@ -12,10 +12,12 @@
   "immutableFields": [
     "scope",
     "profileId",
+    "orgNodeId",
     "userId",
     "key"
   ],
   "personalField": "userId",
+  "nodeField": "orgNodeId",
   "readPermission": [
     "VIEW_SETUP"
   ],
@@ -34,6 +36,7 @@
       "required": true,
       "enum": [
         "tenant",
+        "org-node",
         "profile",
         "user"
       ],
@@ -47,6 +50,15 @@
         "onDelete": "cascade"
       },
       "description": "The profile of a `profile` value; empty otherwise."
+    },
+    {
+      "name": "orgNodeId",
+      "type": "LOOKUP",
+      "reference": {
+        "collection": "org-nodes",
+        "onDelete": "restrict"
+      },
+      "description": "The org node of an `org-node` value, never the root; empty otherwise (kn-dev spec p9/08 R3)."
     },
     {
       "name": "userId",

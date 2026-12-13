@@ -25,6 +25,68 @@ mod oauth_resources {
     }
 }
 
+/// Kn-dev spec p9/08 R21: `GET /internal/settings/effective/{tenantId}`, the effective values at
+/// a node. The bodies live with the node settings fixture (`crate::authz_it::node_settings`).
+mod settings {
+    use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+
+    use crate::authz_it::node_settings as cases;
+
+    #[sqlx::test(migrations = false)]
+    async fn effective_at_a_node(pool: PgPoolOptions, connect: PgConnectOptions) {
+        cases::effective_at_a_node(pool, connect).await;
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_unknown_node_answers_the_root(pool: PgPoolOptions, connect: PgConnectOptions) {
+        cases::effective_at_an_unknown_node(pool, connect).await;
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn refuses_more_than_twenty_keys(pool: PgPoolOptions, connect: PgConnectOptions) {
+        cases::effective_refuses_more_than_twenty_keys(pool, connect).await;
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn refuses_a_key_without_the_org_node_scope(pool: PgPoolOptions, connect: PgConnectOptions) {
+        cases::effective_refuses_a_key_without_the_org_node_scope(pool, connect).await;
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn reads_the_database_not_the_snapshot(pool: PgPoolOptions, connect: PgConnectOptions) {
+        cases::effective_reads_the_database_not_the_snapshot(pool, connect).await;
+    }
+}
+
+/// Kn-dev spec p9/08 R14: the sign-in data at a node.
+mod sign_in {
+    use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+
+    use crate::authz_it::node_settings as cases;
+
+    #[sqlx::test(migrations = false)]
+    async fn resolves_at_the_node_without_profiles(pool: PgPoolOptions, connect: PgConnectOptions) {
+        cases::sign_in_at_the_node(pool, connect).await;
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_unknown_node_answers_the_root(pool: PgPoolOptions, connect: PgConnectOptions) {
+        cases::sign_in_at_an_unknown_node(pool, connect).await;
+    }
+}
+
+/// Kn-dev spec p9/08 R18: the template variants' brand at a node.
+mod templates {
+    use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+
+    use crate::authz_it::node_settings as cases;
+
+    #[sqlx::test(migrations = false)]
+    async fn brand_at_the_node(pool: PgPoolOptions, connect: PgConnectOptions) {
+        cases::template_brand_at_the_node(pool, connect).await;
+    }
+}
+
 /// Kn-dev spec p9/07 R22: kn-identity's read of an org node invitation, its delivery's receipt.
 mod org_node_invitations {
     use sqlx::postgres::{PgConnectOptions, PgPoolOptions};

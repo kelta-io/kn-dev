@@ -91,6 +91,7 @@ const KN_VOCABULARY = [
   'x-kn-natural-key-separator',
   'x-kn-display-field',
   'x-kn-personal',
+  'x-kn-node',
   'x-kn-order',
   'x-kn-field-type',
   'x-kn-ref',

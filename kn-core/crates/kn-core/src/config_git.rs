@@ -231,7 +231,8 @@ where
 }
 
 /// The tenant's `key` message in its default locale (`users.locale.default`, then its language,
-/// then `en`), read in `tx`; `fallback` when the tenant has no such row, or the row is not text.
+/// then `en`), read in `tx` from the base catalog (kn-dev spec p9/08 R11: a tenant-wide text takes
+/// no node's set); `fallback` when the tenant has no such row, or the row is not text.
 pub(crate) async fn message(
     tx: &mut TenantTx<'_>,
     locale: Option<&str>,
@@ -241,7 +242,8 @@ pub(crate) async fn message(
     let chain = core_metadata::ui_messages::locale_chain(locale);
     let rows: Vec<(String, serde_json::Value)> = sqlx::query_as(
         "SELECT replace(lower(locale), '_', '-'), text FROM ui_message \
-         WHERE tenant_id = $1 AND key = $2 AND replace(lower(locale), '_', '-') = ANY($3)",
+         WHERE tenant_id = $1 AND key = $2 AND replace(lower(locale), '_', '-') = ANY($3) \
+         AND message_set IS NULL",
     )
     .bind(tx.tenant().as_uuid())
     .bind(key)

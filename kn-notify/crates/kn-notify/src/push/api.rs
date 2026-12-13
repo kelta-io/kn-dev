@@ -500,6 +500,8 @@ pub async fn send(
                     locale,
                     variables: Secret::new(input.variables.expose().clone()),
                     record: None,
+                    // Push renders at the root (kn-dev spec p9/08 brands mail only).
+                    org_node: None,
                 },
                 &caller.tenant,
                 &caller.values,

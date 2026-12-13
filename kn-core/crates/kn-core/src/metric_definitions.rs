@@ -272,12 +272,17 @@ impl<G: Gate> Session<'_, G> {
         let mut rows = Vec::new();
         for key in keys {
             for record in store::find_by(&mut Tx::Tenant(&mut self.tx), &collection, "key", &json!(key)).await? {
+                // Kn-dev spec p9/08 R11: a metric's labels are the base catalog's (messageSet null).
+                if record.get("messageSet").is_some_and(|set| !set.is_null()) {
+                    continue;
+                }
                 let text = |name: &str| record.get(name).and_then(Value::as_str).unwrap_or_default().to_owned();
                 rows.push(Row {
                     key: text("key"),
                     locale: text("locale"),
                     area: text("area"),
                     text: record.get("text").cloned().unwrap_or(Value::Null),
+                    set: false,
                 });
             }
         }

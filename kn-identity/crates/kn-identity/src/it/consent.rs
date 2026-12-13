@@ -49,7 +49,7 @@ fn app_path(client: &str, scope: &str, extra: &[(&str, &str)]) -> String {
 }
 
 /// The consent request id of a `Location` to the consent page, else `None`.
-fn request_of(answer: &Answer) -> Option<String> {
+pub(crate) fn request_of(answer: &Answer) -> Option<String> {
     let location = answer.location();
     let path = location.strip_prefix(ISSUER_BASE)?;
     path.starts_with(&format!("/{SLUG}/consent?"))
@@ -83,7 +83,7 @@ impl Stack {
     }
 
     /// Authorize `client`, then the sign-in form: the form post's answer.
-    async fn app_sign_in(
+    pub(crate) async fn app_sign_in(
         &self,
         jar: &mut Jar,
         email: &str,

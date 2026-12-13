@@ -38,8 +38,9 @@ use crate::delivery::crypto::{FrozenRequest, Identity as IntentIdentity, Purpose
 use crate::delivery::notify::Stamp;
 use crate::delivery::{fence, store};
 use crate::oidc::{PENDING_OVERHEAD_BYTES, Pending, pending_key};
-use crate::pages::ForgotForm;
-use crate::pages::read::{request_locales, sign_in_data, tenant_pages};
+use crate::pages::branding::with_node;
+use crate::pages::read::{request_locales, sign_in_data_at, tenant_pages_at};
+use crate::pages::{Branding, ForgotForm, branding_node};
 use crate::settings::Values;
 use crate::store::kv::{Bucket, Expires};
 use crate::store::revoke::Revocations;
@@ -119,7 +120,7 @@ pub async fn unrecoverable(state: &Identity, tenant: TenantId, user: Uuid) -> Re
     };
     let data = state
         .core
-        .sign_in_data(tenant.as_uuid(), &[])
+        .sign_in_data(tenant.as_uuid(), None, &[])
         .await
         .map_err(|_| CoreError::Unavailable("sign-in data".to_owned()))?;
     let live = crate::assignments::live_of(state, tenant.as_uuid(), user, principal.email.as_deref()).await?;
@@ -314,7 +315,9 @@ pub async fn forgot_page(
         Ok(ctx) => ctx,
         Err(refusal) => return refusal.into_response(),
     };
-    let Ok(data) = sign_in_data(&state, &ctx, &request_locales(&headers, None)).await else {
+    // Kn-dev spec p9/08 R15 (c): the page's own `kn_org_node` brands it.
+    let node = branding_node(ctx.id(), Branding::page(uri.query()));
+    let Ok(data) = sign_in_data_at(&state, &ctx, node, &request_locales(&headers, None)).await else {
         return state.pages.for_tenant(&ctx.tenant.name).unavailable();
     };
     let pages = state.pages.for_data(&ctx.tenant.name, &data);
@@ -333,7 +336,7 @@ pub async fn forgot_page(
     } else {
         open_pending(&state, &ctx, requested).await.map(|_| requested)
     };
-    let action = ctx.path(FORGOT_PATH);
+    let action = with_node(&ctx.path(FORGOT_PATH), data.org_node_id);
     let back = back_link(&ctx, &values, pending);
     let form = ForgotForm {
         action: &action,
@@ -346,9 +349,10 @@ pub async fn forgot_page(
 }
 
 /// `#forgot-password`'s target for the pending request `id`, or `""` while recovery is off.
-pub fn forgot_url(ctx: &TenantCtx, values: &Values, id: &str) -> String {
+pub fn forgot_url(ctx: &TenantCtx, values: &Values, id: &str, node: Option<Uuid>) -> String {
     if values.recovery().enabled {
-        format!("{}?auth_request={id}", ctx.path(FORGOT_PATH))
+        // Kn-dev spec p9/08 R15 (c): the page keeps the sign-in form's brand.
+        crate::pages::branding::with_node(&format!("{}?auth_request={id}", ctx.path(FORGOT_PATH)), node)
     } else {
         String::new()
     }
@@ -393,12 +397,15 @@ pub async fn forgot_submit(
     let tenant_name = ctx.tenant.name.clone();
     let task = state.clone();
     let correlation = request_id.as_str().to_owned();
+    // R15 (c): the form's action carries the page's node; it brands only the answer page, never
+    // the mail (C8: the mail follows the recipient).
+    let node = branding_node(ctx.id(), Branding::page(uri.query()));
     detach(
         &state,
         started,
         &request_id,
         || state.pages.for_tenant(&tenant_name).unavailable(),
-        move |attempt| forgot_attempt(task, attempt, ctx, headers, body, correlation),
+        move |attempt| forgot_attempt(task, attempt, ctx, headers, body, correlation, node),
     )
     .await
 }
@@ -416,8 +423,9 @@ async fn forgot_attempt(
     headers: HeaderMap,
     body: String,
     correlation: String,
+    node: Option<Uuid>,
 ) -> Response {
-    let Ok(data) = sign_in_data(&state, &ctx, &request_locales(&headers, None)).await else {
+    let Ok(data) = sign_in_data_at(&state, &ctx, node, &request_locales(&headers, None)).await else {
         return state.pages.for_tenant(&ctx.tenant.name).unavailable();
     };
     let pages = state.pages.for_data(&ctx.tenant.name, &data);
@@ -440,7 +448,7 @@ async fn forgot_attempt(
         open_pending(&state, &ctx, &requested).await
     };
     let auth_request = pending.as_ref().map(|_| requested.as_str());
-    let action = ctx.path(FORGOT_PATH);
+    let action = with_node(&ctx.path(FORGOT_PATH), data.org_node_id);
     let back = back_link(&ctx, &values, auth_request);
     let answer = |invalid: bool, sent: Option<(&str, u64)>| {
         let form = ForgotForm {
@@ -647,7 +655,11 @@ impl Request<'_> {
         let expires_at = current.now + self.values.recovery().ttl;
         let identity = IntentIdentity::new(tenant, id, user, Some(link), Purpose::PasswordReset).map_err(|_| Failed)?;
         let issuer = self.state.issuer.tenant_issuer(&self.ctx.tenant.slug);
-        let action = crate::claim::url(&issuer, &token.token);
+        // Kn-dev spec p9/08 R17, C8: the recipient's node, never the forgot-password page's.
+        let node = crate::delivery::node::of_recipient(&mut tx, &lock)
+            .await
+            .map_err(|_| Failed)?;
+        let action = crate::delivery::node::link(crate::claim::url(&issuer, &token.token), node);
         let expires = expires_at.to_string();
         let mut variables = std::collections::BTreeMap::from([
             ("actionUrl", action.expose().as_str()),
@@ -656,8 +668,8 @@ impl Request<'_> {
         if let Some(name) = current.row.first_name.as_deref().filter(|name| !name.trim().is_empty()) {
             variables.insert("firstName", name);
         }
-        let request =
-            FrozenRequest::freeze(identity, recipient, variables, controls.max_request_bytes).map_err(|_| Failed)?;
+        let request = FrozenRequest::freeze(identity, recipient, variables, node, controls.max_request_bytes)
+            .map_err(|_| Failed)?;
         let envelope = self.state.delivery_key.seal(identity, &request).map_err(|_| Failed)?;
         let revoked = store::insert_link(
             &mut tx,
@@ -693,6 +705,7 @@ impl Request<'_> {
                 protected: current.protected,
                 envelope: &envelope,
                 expires_at: Some(expires_at),
+                org_node: node,
             },
         )
         .await
@@ -782,8 +795,10 @@ pub async fn verify_page(
         Ok(ctx) => ctx,
         Err(refusal) => return refusal.into_response(),
     };
-    let pages = tenant_pages(&state, &ctx, &headers).await;
-    no_store(pages.verify_email(&ctx.path(VERIFY_PATH), ""))
+    // Kn-dev spec p9/08 R15 (c): the mailed link's `kn_org_node` brands the page and its post.
+    let node = branding_node(ctx.id(), Branding::page(uri.query()));
+    let pages = tenant_pages_at(&state, &ctx, &headers, node).await;
+    no_store(pages.verify_email(&with_node(&ctx.path(VERIFY_PATH), pages.node()), ""))
 }
 
 /// `POST I/verify-email`: one attempt detached from the request, under the pre-authentication
@@ -804,12 +819,13 @@ pub async fn verify_submit(
     };
     let tenant_name = ctx.tenant.name.clone();
     let task = state.clone();
+    let node = branding_node(ctx.id(), Branding::page(uri.query()));
     detach(
         &state,
         started,
         &request_id,
         || state.pages.for_tenant(&tenant_name).unavailable(),
-        move |attempt| async move { no_store(verify_attempt(task, attempt, ctx, headers, body).await) },
+        move |attempt| async move { no_store(verify_attempt(task, attempt, ctx, headers, body, node).await) },
     )
     .await
 }
@@ -828,8 +844,9 @@ async fn verify_attempt(
     ctx: TenantCtx,
     headers: HeaderMap,
     body: String,
+    node: Option<Uuid>,
 ) -> Response {
-    let pages = tenant_pages(&state, &ctx, &headers).await;
+    let pages = tenant_pages_at(&state, &ctx, &headers, node).await;
     if !attempt.admit(&ctx, &headers).await {
         return pages.unavailable();
     }

@@ -29,6 +29,10 @@
 //!   of messages the calling module sent. Only the call's tenant's messages with `source` `module`
 //!   and `module` the caller's id are answered; any other id is absent. One read by primary key;
 //!   no cap, no dedupe. `send` is version 2's.
+//! - **The message's node** (kn-dev spec p9/08 R19): kn-identity's system call may name `orgNode`
+//!   (v1 and v2), stored as given (the tenant's own id is the root, stored as `NULL`); the brand is
+//!   read at it (R18) and each attempt's From name too (R20). Any other caller naming it is
+//!   `Notify.Invalid`, `unknown at /orgNode`.
 //! - The input, the variables and the rendered parts are never logged, nor put in an error.
 use crate::{admission, api::Api, core_client, metrics, module_calls, store, tools};
 use core_api::ApiError;
@@ -60,6 +64,9 @@ pub const STATUSES_PATH: &str = "/modules/kn-notify/ports/kn-notify.send/statuse
 pub const MAX_STATUS_IDS: usize = 200;
 /// The `source` of the mail of a caller that is not a system module.
 pub const SOURCE_MODULE: &str = "module";
+/// The one system module whose calls may name the message's org node (`orgNode`, kn-dev spec
+/// p9/08 R19): kn-identity passes the recipient's default node.
+pub const IDENTITY: &str = "kn-identity";
 /// The longest deadline of a port call (`port-call.v1`).
 const MAX_TIMEOUT_MS: u64 = 30_000;
 
@@ -193,11 +200,19 @@ pub async fn send(
     sent_by: Option<Uuid>,
 ) -> Result<Value, ApiError> {
     let platform = api.settings.platform();
-    let (input, headers) =
-        match admission::port(call.input.expose(), platform.variable_bytes(), call.version) {
-            Ok(input) => input,
-            Err(refusal) => return tools::refusal(refusal).map(refused),
-        };
+    // Kn-dev spec p9/08 R19: only kn-identity's system call names the message's node.
+    let names_node = matches!(&call.caller, Caller::System(id) if id == IDENTITY);
+    let (mut input, headers) = match admission::port_from(
+        call.input.expose(),
+        platform.variable_bytes(),
+        call.version,
+        names_node,
+    ) {
+        Ok(input) => input,
+        Err(refusal) => return tools::refusal(refusal).map(refused),
+    };
+    // The root's id is the tenant's (spec p9/01 C2): a message there is the root's, as before.
+    input.org_node = input.org_node.filter(|node| *node != tenant.id);
     let typed = TenantId::from_uuid(tenant.id).map_err(|_| crate::api::unavailable())?;
     let values = api
         .settings
@@ -282,6 +297,7 @@ pub async fn send(
             suppressed,
             headers: Some(&headers),
             message_id: message_id.as_deref(),
+            org_node: input.org_node,
         },
         &EventContext {
             correlation_id: Some(key.clone()),

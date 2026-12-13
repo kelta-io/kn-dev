@@ -950,15 +950,21 @@ async fn manifest(
         .map_err(|e| ApiError::internal(&e))?;
     // Spec p2/37 R18: the pages show the mode; the hook, not the UI, is the control.
     let managed_by_git: String = tenant_view.get_or(crate::hooks::MANAGED_BY_GIT, "off".to_owned());
-    let theme_name: Option<String> = tenant_view
-        .with_profile(caller.principal.profile_id)
-        .get_or(ui_manifest::THEME_SETTING, None);
     let mut tx = state
         .db
         .begin_tenant(&caller.tenant.scope(), kn_db::NodeBinding::root("core-authz:api"))
         .await?;
     let read = async {
         let row_reads_start = Instant::now();
+        // Kn-dev spec p9/08 R10–R12: the theme, the home and the copy at the caller's profile and
+        // its bound node's path, read in this transaction.
+        let path = crate::caller::node_path(&mut tx, &caller)
+            .await
+            .map_err(core_metadata::WriteError::Database)?;
+        let view = tenant_view.with_profile(caller.principal.profile_id).with_nodes(path);
+        let theme_name: Option<String> = view.get_or(ui_manifest::THEME_SETTING, None);
+        let home_route: Option<String> = view.get_or(ui_manifest::HOME_SETTING, None);
+        let message_set: Option<String> = view.get_or(core_metadata::ui_messages::MESSAGE_SET_KEY, None);
         let route_rows = store::list(&mut Tx::Tenant(&mut tx), routes).await?;
         let category_rows = store::list(&mut Tx::Tenant(&mut tx), categories).await?;
         let menu_rows = store::list_shared(&mut Tx::Tenant(&mut tx), menus).await?;
@@ -988,7 +994,7 @@ async fn manifest(
         .await?;
         let row_reads = row_reads_start.elapsed();
         // Spec p2/41: the caller's catalog, for `messagesVersion` and the label overlay.
-        let messages = crate::ui_messages::read(&mut tx, &caller, registry)
+        let messages = crate::ui_messages::read(&mut tx, &caller, registry, message_set.as_deref())
             .await
             .map_err(core_metadata::WriteError::Database)?;
         let inputs = crate::access::load(&mut tx, registry, &caller.principal)
@@ -1015,6 +1021,7 @@ async fn manifest(
             inputs,
             module_routes,
             row_reads,
+            home_route,
         ))
     }
     .await;
@@ -1033,6 +1040,7 @@ async fn manifest(
         inputs,
         module_routes,
         row_reads,
+        home_route,
     ) = match read {
         Ok(rows) => rows,
         Err(error) => {
@@ -1170,7 +1178,7 @@ async fn manifest(
     // Kn-dev spec p5/10 C15: the route the caller lands on after sign-in, by its type.
     extra.insert(
         "home".into(),
-        ui_manifest::home(&route_rows, &caller.principal.user_type, held),
+        ui_manifest::home(&route_rows, home_route.as_deref(), &caller.principal.user_type, held),
     );
     let body = ui_manifest::with_attributes(body, extra);
     let response = crate::error::metadata_document(&head, body);

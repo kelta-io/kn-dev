@@ -1366,6 +1366,10 @@ expression: to_canonical_pretty(schema)
           "minLength": 1,
           "type": "string"
         },
+        "x-kn-node": {
+          "$ref": "#/$defs/propertyName",
+          "description": "The field (a lookup to org-nodes) that makes an item one org node's (kn-dev spec p9/08 C14): an item with a non-null value there is data, never in a config tree, an export, a plan or the config graph."
+        },
         "x-kn-package": {
           "$ref": "#/$defs/packageKey",
           "description": "The package that defines the type (not who made an item: that is the item's provenance)."

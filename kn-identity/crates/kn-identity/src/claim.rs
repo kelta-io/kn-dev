@@ -24,8 +24,10 @@ use crate::audit::attempt::{Attempt, detach};
 use crate::audit::links::{self, Acting};
 use crate::audit::outcome::{Refused, settle_redeem};
 use crate::core_client::{CoreError, Principal};
-use crate::pages::read::tenant_pages;
+use crate::pages::branding::with_node;
+use crate::pages::read::tenant_pages_at;
 use crate::pages::security_headers;
+use crate::pages::{Branding, branding_node};
 use crate::store::sql;
 use crate::util::{b64url, b64url_decode, random_bytes, sha256};
 use crate::web::{
@@ -412,9 +414,10 @@ pub async fn page(
         Ok(ctx) => ctx,
         Err(refusal) => return refusal.into_response(),
     };
-    tenant_pages(&state, &ctx, &headers)
-        .await
-        .claim(StatusCode::OK, &ctx.path("/claim"), "", &[])
+    // Kn-dev spec p9/08 R15 (c): the mailed link's `kn_org_node` brands the page and its post.
+    let node = branding_node(ctx.id(), Branding::page(uri.query()));
+    let pages = tenant_pages_at(&state, &ctx, &headers, node).await;
+    pages.claim(StatusCode::OK, &with_node(&ctx.path("/claim"), pages.node()), "", &[])
 }
 
 /// `POST I/claim`: steps 1 to 5 of the claim page, as one attempt detached from the request.
@@ -434,12 +437,13 @@ pub async fn redeem(
     };
     let tenant_name = ctx.tenant.name.clone();
     let task = state.clone();
+    let node = branding_node(ctx.id(), Branding::page(uri.query()));
     detach(
         &state,
         started,
         &request_id,
         || state.pages.for_tenant(&tenant_name).unavailable(),
-        move |attempt| redeem_attempt(task, attempt, ctx, headers, body),
+        move |attempt| redeem_attempt(task, attempt, ctx, headers, body, node),
     )
     .await
 }
@@ -452,9 +456,10 @@ async fn redeem_attempt(
     ctx: crate::web::TenantCtx,
     headers: HeaderMap,
     body: String,
+    node: Option<Uuid>,
 ) -> Response {
     // A tenant page: themed when the sign-in data reads, the built-in look otherwise (fail open).
-    let pages = tenant_pages(&state, &ctx, &headers).await;
+    let pages = tenant_pages_at(&state, &ctx, &headers, node).await;
     if !attempt.admit(&ctx, &headers).await {
         return pages.unavailable();
     }
@@ -466,7 +471,7 @@ async fn redeem_attempt(
     let field = |name: &str| single(&form, name).ok().flatten().unwrap_or_default().to_owned();
     let token = field("token");
     let (new_password, confirm) = (field("newPassword"), field("confirmPassword"));
-    let action = ctx.path("/claim");
+    let action = with_node(&ctx.path("/claim"), pages.node());
     let (Some(scope), Some(tenant_id)) = (ctx.scope(), ctx.tenant_id()) else {
         attempt.pad().await;
         return pages.unavailable();

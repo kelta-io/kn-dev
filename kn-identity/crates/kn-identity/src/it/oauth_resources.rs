@@ -179,6 +179,7 @@ impl Stack {
                     .map(|(key, value)| kn_settings::TenantValue {
                         scope: kn_settings::Scope::Tenant,
                         profile_id: None,
+                        org_node_id: None,
                         key: (*key).into(),
                         value: value.clone(),
                     })

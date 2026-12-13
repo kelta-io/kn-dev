@@ -939,6 +939,10 @@ pub struct CollectionSpec {
     /// (spec p2/08).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub personal_field: Option<String>,
+    /// A `LOOKUP` to `org-nodes`: an item with a value there is one org node's data, never in a
+    /// config tree, an export, a plan or the config graph (kn-dev spec p9/08 C14).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node_field: Option<String>,
     /// Every item of the type grants access: a plan lists it and needs consent (spec p2/31 R21).
     #[serde(default, skip_serializing_if = "is_false")]
     pub grants: bool,
@@ -970,6 +974,15 @@ pub struct CollectionSpec {
 }
 
 impl CollectionSpec {
+    /// The fields that put a row outside every config tree when set: `personalField` (one user's
+    /// row, spec p2/22) and `nodeField` (one org node's, kn-dev spec p9/08 C14).
+    pub fn row_owner_fields(&self) -> impl Iterator<Item = &str> {
+        self.personal_field
+            .as_deref()
+            .into_iter()
+            .chain(self.node_field.as_deref())
+    }
+
     /// The API path, always `/api/<name>`.
     pub fn path(&self) -> String {
         format!("/api/{}", self.name)

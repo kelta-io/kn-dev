@@ -6,6 +6,7 @@ import { completeCallback } from '../auth/callback.ts';
 import { tenantIssuer } from '../auth/issuer.ts';
 import { rememberReturnPath } from '../auth/login.ts';
 import type { IssuerCallError } from '../auth/oidc.ts';
+import { storeBoundNode } from '../auth/orgNode.ts';
 import { type RefreshOutcome, refreshSession } from '../auth/refresh.ts';
 import { backoffMs, MAX_RETRIES } from '../auth/retry.ts';
 import { type ApiSession, createApiSession, endSessionAndSignIn, type SessionDeps } from '../auth/session.ts';
@@ -278,6 +279,8 @@ export async function runBoot(deps: BootDeps, signal?: AbortSignal): Promise<Boo
   if (timeout !== null) {
     deps.setTimeoutMs(timeout);
   }
+  // The next sign-in names this node's brand (kn-dev spec p9/08 R13); a root binding clears it.
+  storeBoundNode(deps.localStorage, slug, loads.principal.orgNodeId);
   const current = readSession(deps.localStorage, slug, issuer) ?? session;
   const email = loads.principal.email ?? sessionEmail(current);
   rememberWorkspace(deps.localStorage, {

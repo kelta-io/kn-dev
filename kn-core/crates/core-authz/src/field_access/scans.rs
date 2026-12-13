@@ -593,6 +593,9 @@ fn raw_sql_reads_are_the_checked_list() {
             "core-search/src/jobs.rs",
             "core-settings/src/hooks.rs",
             "core-settings/src/layers.rs",
+            // Kn-dev spec p9/08: the node-value delete guards and the caller's node path.
+            "core-settings/src/node_guards.rs",
+            "core-settings/src/nodes.rs",
             "core-settings/src/quota.rs",
             "core-settings/src/service.rs",
             "core-settings/src/tiers.rs",

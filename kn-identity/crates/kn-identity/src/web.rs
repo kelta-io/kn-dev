@@ -627,6 +627,7 @@ mod tests {
                 values: vec![kn_settings::TenantValue {
                     scope: kn_settings::Scope::Tenant,
                     profile_id: None,
+                    org_node_id: None,
                     key: crate::settings::MAX_BODY_BYTES.to_owned(),
                     value: json!(64),
                 }],
