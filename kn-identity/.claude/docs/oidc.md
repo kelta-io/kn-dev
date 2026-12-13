@@ -121,6 +121,33 @@ a failure is only logged. Direct login and the headless link code take the defau
 a picker (the first created allowed one last); the device grant takes the approving token's
 grant's binding, recorded with the approval and re-read at redemption.
 
+### Sign-in by node (kn-dev spec p9/09)
+
+- **The node check (R18, R26).** `assignments::allowed` passes when the method offers the
+  assignment's profile, the method's node is the assignment's node or an ancestor
+  (`orgNodePath`, nearest first; a tenant-wide method passes everywhere), and the node's
+  `signInPolicy.allowedMethods` (core's combination along the path, `null` for all) names it.
+  `assignments::verdict` answers `Allowed`, `NotOffered` or `NotAllowed`; a password sign-in
+  refused `NotAllowed` fails like a wrong password (`method-not-allowed`, equal work, not counted
+  toward the lockout).
+- **The recorded method (R34).** A session and a grant record the method by id and node
+  (`Session.auth_method_id`, `auth_method_node`; `grant.sign_in_method_id`, `sign_in_method_node`,
+  migration `0023`, the tenant's id for a tenant-wide method). The picker, a silent sign-in and a
+  switch find the method again by that record (`picker::method_of`, `MethodRecord::matches`),
+  never by name: a method re-created under the same name allows nothing (a switch is
+  `400 insufficient_user_authentication`, a silent sign-in shows the sign-in page, `prompt=none`
+  `login_required`). A session older than the slice (no id) is matched by name to a tenant-wide
+  method only; migration `0023` fills every live grant's id by name. Deleting a node-bound method
+  revokes its grants and purges its sessions (`method_removal::ended`, reason `method-removed`)
+  from the `auth-methods` `ConfigChanged` handler on `Deleted` (`wiring::method_removal_handler`).
+- **The other-method link (R28).** A picker row the session's method does not allow is disabled
+  and links to `GET I/assignment-picker/other?request=&assignment=`. Bound to the picker's
+  browser, it sets the session aside (nothing is purged) and shows the sign-in page discovering
+  at that assignment's node, so its node-bound method is offered; an id that is not a live
+  assignment of the request's user discovers at the root.
+- **Policy at a bind only (R30).** The node policy is judged at a sign-in's pick, a non-interactive
+  default pick and a switch. A refresh re-checks liveness only.
+
 ## Sign-in form
 
 `I/login` reads the tenant's sign-in data per request (spec p5/02): its methods, theme and copy.
