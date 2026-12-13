@@ -202,6 +202,10 @@ pub struct Code {
     /// the grant keeps it for a switch's method check.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sign_in_method: Option<String>,
+    /// (kn-dev spec p9/09 R34) The session's method by id and node, the password method's
+    /// included: the grant records it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sign_in_method_id: Option<crate::session::MethodId>,
     /// Issued or redeemed.
     pub state: CodeState,
     /// The grant of the redemption.

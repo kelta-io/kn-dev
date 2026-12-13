@@ -1628,6 +1628,66 @@ pub(crate) mod tests {
         }
     }
 
+    /// Kn-dev spec p9/09 R24: the node-scoped keys. `identity.sign-in.allowed-methods` and
+    /// `identity.mfa.required` are `org-node` only (`intersect`, `any`); the six person password
+    /// keys gain `org-node` beside platform, tier and tenant, each with its strictest combine;
+    /// the four credential keys stay tenant-wide. Every one is a guard, category as the spec
+    /// says, written with `MANAGE_USERS`.
+    #[test]
+    fn node_policy_definitions() {
+        use kn_settings::Combine;
+        let all = definitions();
+        let find = |key: &str| {
+            all.iter()
+                .find(|d| d.key == key)
+                .unwrap_or_else(|| panic!("{key} is defined"))
+        };
+        for (key, combine, default) in [
+            ("identity.sign-in.allowed-methods", Combine::Intersect, Value::Null),
+            ("identity.mfa.required", Combine::Any, json!(false)),
+        ] {
+            let d = find(key);
+            assert_eq!(d.allowed_scopes, [Scope::OrgNode], "{key}");
+            assert_eq!(d.combine, Some(combine), "{key}");
+            assert_eq!(d.default, default, "{key}");
+            assert_eq!(d.category, "sign-in-policy", "{key}");
+            assert!(d.guard, "{key}");
+            assert_eq!(d.write_permission, "MANAGE_USERS", "{key}");
+        }
+        let methods = &find("identity.sign-in.allowed-methods").schema;
+        assert_eq!(methods["minItems"], json!(1));
+        assert_eq!(methods["maxItems"], json!(20));
+        assert_eq!(methods["uniqueItems"], json!(true));
+        assert!(methods["items"].get("x-kn-ref").is_some(), "names auth-methods rows");
+        for (key, combine) in [
+            ("identity.password.min-length", Combine::Max),
+            ("identity.password.required-character-classes", Combine::Union),
+            ("identity.password.history-depth", Combine::Max),
+            ("identity.password.max-age-days", Combine::MinNonzero),
+            ("identity.password.dictionary-check", Combine::Any),
+            ("identity.password.personal-data-check", Combine::Any),
+        ] {
+            let d = find(key);
+            assert_eq!(
+                d.allowed_scopes,
+                [Scope::Platform, Scope::Tier, Scope::Tenant, Scope::OrgNode],
+                "{key}"
+            );
+            assert_eq!(d.combine, Some(combine), "{key}");
+            assert!(d.guard, "{key}");
+        }
+        for key in [
+            "identity.password.max-length",
+            "identity.password.lockout-threshold",
+            "identity.password.lockout-duration-seconds",
+            "identity.password.history-refusal-limit",
+        ] {
+            let d = find(key);
+            assert!(!d.allowed_scopes.contains(&Scope::OrgNode), "{key}");
+            assert_eq!(d.combine, None, "{key}");
+        }
+    }
+
     /// Spec p1/09a §9 item 3: the package's `x-kn-check` annotations (kn-protocol's copy) name
     /// the value checks this crate implements, on exactly the keys they cover: `oidc-clients`
     /// ([`clients::problems`]) on `identity.clients`, `at-most-inherited`

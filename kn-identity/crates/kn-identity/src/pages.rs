@@ -1743,6 +1743,9 @@ mod tests {
                 .collect(),
             org_node_id: None,
             brand_name: None,
+            discovery_path: Vec::new(),
+            home_realm_form: false,
+            home_realm: None,
         }
     }
 
@@ -1853,6 +1856,8 @@ mod tests {
             provider: None,
             mfa: json!({ "required": "never" }),
             oidc: None,
+            id: uuid::Uuid::from_u128(u128::from(position) + 1),
+            org_node_id: None,
         }
     }
 

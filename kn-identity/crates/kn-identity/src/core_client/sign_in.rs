@@ -64,6 +64,52 @@ pub struct SignInData {
     /// tenant's name. Read through [`SignInData::brand_name`], which re-checks it.
     #[serde(default)]
     pub brand_name: Option<String>,
+    /// (v1.6, kn-dev spec p9/09 R20) The discovery node's path, nearest first, the root last:
+    /// `[root]` without a discovery node. An empty path (an older core) holds only the root.
+    #[serde(default)]
+    pub discovery_path: Vec<Uuid>,
+    /// (v1.6, R21) The tenant has an `ACTIVE` email domain with a `signInMethod`: the page renders
+    /// `form#home-realm`.
+    #[serde(default)]
+    pub home_realm_form: bool,
+    /// (v1.6, R21, R22) The answer to the `homeRealmDomain` parameter, `None` on every miss.
+    #[serde(default)]
+    pub home_realm: Option<HomeRealm>,
+}
+
+/// A discovered email domain (kn-protocol `sign-in-data.v1` `homeRealm`, kn-dev spec p9/09 R21).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HomeRealm {
+    /// The domain.
+    pub domain: String,
+    /// Its node.
+    pub org_node_id: Uuid,
+    /// The `signInMethod` it names: an enabled, ready method of the answer.
+    pub method: String,
+}
+
+/// What a sign-in data read asks for besides the tenant and the locales (kn-dev spec p9/08 R14,
+/// p9/09 R20, R21).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Query<'a> {
+    /// The branding node (`orgNode`): theme, copy and brand name. Never chooses a method.
+    pub org_node: Option<Uuid>,
+    /// The discovery node (`discoveryNode`): only from trusted inputs (R20).
+    pub discovery_node: Option<Uuid>,
+    /// A mail domain to discover (`homeRealmDomain`, R21): the part after an email's last `@`,
+    /// lower-cased, never the address.
+    pub home_realm_domain: Option<&'a str>,
+}
+
+impl<'a> Query<'a> {
+    /// Branding at `node`.
+    pub fn branded(node: Option<Uuid>) -> Self {
+        Self {
+            org_node: node,
+            ..Self::default()
+        }
+    }
 }
 
 /// The text of one `messages` value: a string, or a plural map's `other`.
@@ -87,6 +133,8 @@ fn texts<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<BTreeMap<S
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SignInMethod {
+    /// (v1.6, kn-dev spec p9/09 R34) The `auth-methods` row's id: a session and a grant record it.
+    pub id: Uuid,
     /// The natural key: the section's anchor and the audit entries' `authMethod`.
     pub name: String,
     /// The kind (`password`).
@@ -107,6 +155,10 @@ pub struct SignInMethod {
     /// An `oidc` method's provider, ready (kn-dev spec p5/06 → Sign-in data).
     #[serde(default)]
     pub oidc: Option<OidcProvider>,
+    /// (v1.6, kn-dev spec p9/09 R12) The node a node-bound `oidc` method is bound to (the method
+    /// node); `None` for a tenant-wide method, whose method node is the root.
+    #[serde(default)]
+    pub org_node_id: Option<Uuid>,
 }
 
 /// The provider an `oidc` method names (kn-protocol `sign-in-data.v1` `$defs/oidc`): its settings
@@ -143,6 +195,10 @@ pub struct OidcProvider {
     /// makes and which claims it sends; core evaluates the rules.
     #[serde(default)]
     pub provisioning: Option<super::provisioning::Provisioning>,
+    /// (v1.6, kn-dev spec p9/09 R15) A node-bound provider's `ACTIVE` email domains at its node
+    /// or below; `None` on a tenant-wide provider.
+    #[serde(default)]
+    pub email_domains: Option<Vec<String>>,
 }
 
 impl SignInMethod {
@@ -170,6 +226,7 @@ impl SignInMethod {
     #[cfg(test)]
     pub(crate) fn seeded_password() -> Self {
         Self {
+            id: Uuid::from_u128(0x5e_ed),
             name: "password".to_owned(),
             kind: PASSWORD_KIND.to_owned(),
             label: None,
@@ -179,6 +236,7 @@ impl SignInMethod {
             provider: None,
             mfa: serde_json::json!({ "required": "never" }),
             oidc: None,
+            org_node_id: None,
         }
     }
 }
@@ -218,6 +276,26 @@ impl SignInData {
             .find(|m| m.kind == PASSWORD_KIND && m.signs_in(INTERNAL))
     }
 
+    /// The method whose id is `id` (kn-dev spec p9/09 R34): a recorded method is found by id,
+    /// never again by name.
+    pub fn method_by_id(&self, id: Uuid) -> Option<&SignInMethod> {
+        self.methods.iter().find(|m| m.id == id)
+    }
+
+    /// Whether a page whose discovery path is [`Self::discovery_path`] offers `method` (kn-dev
+    /// spec p9/09 R20): a tenant-wide method always; a node-bound one only when its node is the
+    /// discovery node or an ancestor of it.
+    pub fn offered_here(&self, method: &SignInMethod) -> bool {
+        method
+            .org_node_id
+            .is_none_or(|node| self.discovery_path.contains(&node))
+    }
+
+    /// The methods the page offers ([`Self::offered_here`]).
+    pub fn page_methods(&self) -> Vec<SignInMethod> {
+        self.methods.iter().filter(|m| self.offered_here(m)).cloned().collect()
+    }
+
     /// The enabled `magic-link` method `name` (kn-dev spec p5/10 → The request, step 2).
     pub fn magic_link_method(&self, name: &str) -> Option<&SignInMethod> {
         self.methods
@@ -225,17 +303,26 @@ impl SignInData {
             .find(|m| m.name == name && m.kind == MAGIC_LINK_KIND)
     }
 
-    /// The enabled `magic-link` method offered to a user of `user_type` holding assignments of
-    /// these `profiles`, if any (kn-dev spec p5/10 → Terms, offered; spec p9/02 R33: it allows at
-    /// least one, [`crate::assignments::method_allows`]). A tenant has at most one.
-    pub fn magic_link_allowing<'p>(
+    /// The enabled `magic-link` method offered to a user of `user_type` holding the live
+    /// assignments `live`, if any (kn-dev spec p5/10 → Terms, offered; spec p9/02 R33, p9/09 R26:
+    /// it allows at least one, [`crate::assignments::allows_any`]). A tenant has at most one.
+    pub fn magic_link_allowing(
         &self,
         user_type: &str,
-        profiles: impl IntoIterator<Item = &'p str> + Clone,
+        live: &[crate::core_client::LiveAssignment],
     ) -> Option<&SignInMethod> {
         self.methods
             .iter()
-            .find(|m| m.kind == MAGIC_LINK_KIND && crate::assignments::method_allows(m, user_type, profiles.clone()))
+            .find(|m| m.kind == MAGIC_LINK_KIND && crate::assignments::allows_any(m, user_type, live))
+    }
+
+    /// The enabled `magic-link` method offered to a user of `user_type` with the profile
+    /// `profile` and no assignment yet (the portal signup, kn-dev spec p5/11), judged on the
+    /// profile alone ([`crate::assignments::method_allows`]).
+    pub fn magic_link_for_profile(&self, user_type: &str, profile: &str) -> Option<&SignInMethod> {
+        self.methods
+            .iter()
+            .find(|m| m.kind == MAGIC_LINK_KIND && crate::assignments::method_allows(m, user_type, [profile]))
     }
 
     /// The enabled `oidc` method `name` offered to `INTERNAL` users, with its ready provider
@@ -316,12 +403,13 @@ pub(crate) fn not_found(body: &[u8]) -> SignInDataError {
     }
 }
 
-/// `GET /internal/identity/sign-in/{tenant}?locales=…[&orgNode=…]` over HTTP. `orgNode` is sent
+/// `GET /internal/identity/sign-in/{tenant}?locales=…[&orgNode=…][&discoveryNode=…][&homeRealmDomain=…]`
+/// over HTTP. `orgNode` is sent
 /// only for a node other than the root (kn-dev spec p9/08 R14: an older core refuses it).
 pub(crate) async fn read(
     core: &HttpCore,
     tenant: Uuid,
-    org_node: Option<Uuid>,
+    query: Query<'_>,
     locales: &[String],
 ) -> Result<SignInData, SignInDataError> {
     let mut url = core
@@ -330,8 +418,16 @@ pub(crate) async fn read(
     if !locales.is_empty() {
         url.query_pairs_mut().append_pair("locales", &locales.join(","));
     }
-    if let Some(node) = org_node.filter(|node| *node != tenant) {
+    if let Some(node) = query.org_node.filter(|node| *node != tenant) {
         url.query_pairs_mut().append_pair("orgNode", &node.to_string());
+    }
+    // Kn-dev spec p9/09 R20, R21: the discovery node (a trusted input only) and a mail domain,
+    // never an address.
+    if let Some(node) = query.discovery_node.filter(|node| *node != tenant) {
+        url.query_pairs_mut().append_pair("discoveryNode", &node.to_string());
+    }
+    if let Some(domain) = query.home_realm_domain {
+        url.query_pairs_mut().append_pair("homeRealmDomain", domain);
     }
     let request = core
         .client
@@ -392,7 +488,7 @@ mod tests {
     fn reads_the_protocol_example() {
         let data: SignInData = serde_json::from_str(
             r#"{"tenantId":"019a4b2c-3d4e-7f50-8a61-000000000001","seeded":true,
-            "methods":[{"name":"password","kind":"password","label":null,"position":100,
+            "methods":[{"id":"00000000-0000-0000-0000-000000005eed","name":"password","kind":"password","label":null,"position":100,
             "userTypes":["INTERNAL","PORTAL"],"provider":null,"mfa":{"required":"never"}}],
             "theme":null,"locale":"en","messages":{"module.kn-identity.sign-in.heading":"Sign In"}}"#,
         )
@@ -407,7 +503,7 @@ mod tests {
     fn reads_an_oidc_method_and_its_profiles() {
         let data: SignInData = serde_json::from_str(
             r#"{"tenantId":"019a4b2c-3d4e-7f50-8a61-000000000001","seeded":true,
-            "methods":[{"name":"acme-sso","kind":"oidc","label":null,"position":50,
+            "methods":[{"id":"019a4b2c-3d4e-7f50-8a61-0000000000a1","name":"acme-sso","kind":"oidc","label":null,"position":50,
             "userTypes":["INTERNAL"],"profiles":["Standard"],"provider":"acme","mfa":{"required":"never"},
             "oidc":{"displayName":"Acme SSO","issuer":"https://login.example.com/acme","clientId":"kelta",
             "scopes":["email","openid","profile"],"linkRule":"confirm-password","emailTrust":"claim",

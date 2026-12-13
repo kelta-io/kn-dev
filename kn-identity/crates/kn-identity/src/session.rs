@@ -198,6 +198,76 @@ pub struct Session {
     /// completed with; the ID token carries it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub amr: Vec<String>,
+    /// (kn-dev spec p9/09 R34) The `auth-methods` row's id that signed the session in, the
+    /// password method's included. Absent on a session older than the slice: it is judged by its
+    /// name, and only a tenant-wide method of that name counts ([`MethodRecord`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auth_method_id: Option<Uuid>,
+    /// (R34) That method's node: the tenant's id for a tenant-wide method.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auth_method_node: Option<Uuid>,
+}
+
+/// A sign-in method as a sign-in proved it (kn-dev spec p9/09 R34): its `auth-methods` id and its
+/// method node (`None`: tenant-wide). A session and a grant record it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MethodId {
+    /// The row's id.
+    pub id: Uuid,
+    /// Its node, `None` for a tenant-wide method.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node: Option<Uuid>,
+}
+
+impl MethodId {
+    /// The id and node of `method`.
+    pub fn of(method: &crate::core_client::sign_in::SignInMethod) -> Self {
+        Self {
+            id: method.id,
+            node: method.org_node_id,
+        }
+    }
+
+    /// The node as a session and a grant store it: the tenant's id for a tenant-wide method.
+    pub fn stored_node(self, tenant: Uuid) -> Uuid {
+        self.node.unwrap_or(tenant)
+    }
+}
+
+/// The sign-in method a session or a grant recorded (kn-dev spec p9/09 R34), as
+/// [`crate::assignments::picker::method_of`] finds it again: by `id` and `node` when it recorded
+/// them; else (a session or grant older than the slice, all tenant-wide) by `name` (`None`: the
+/// password method), a tenant-wide method only.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MethodRecord<'a> {
+    /// The method's name (`None`: a password session or grant).
+    pub name: Option<&'a str>,
+    /// The recorded id.
+    pub id: Option<Uuid>,
+    /// The recorded node as stored (the tenant's id for a tenant-wide method).
+    pub node: Option<Uuid>,
+}
+
+impl<'a> MethodRecord<'a> {
+    /// The record of a session or grant that stored `name`, `id` and `node`.
+    pub fn new(name: Option<&'a str>, id: Option<Uuid>, node: Option<Uuid>) -> Self {
+        Self { name, id, node }
+    }
+
+    /// Whether `method` is the recorded one: by id and node, or (no id) by name at the tenant.
+    pub fn matches(&self, tenant: Uuid, method: &crate::core_client::sign_in::SignInMethod) -> bool {
+        match self.id {
+            Some(id) => method.id == id && method.org_node_id.unwrap_or(tenant) == self.node.unwrap_or(tenant),
+            None => {
+                method.org_node_id.is_none()
+                    && match self.name {
+                        Some(name) => method.name == name,
+                        None => method.kind == crate::core_client::sign_in::PASSWORD_KIND,
+                    }
+            }
+        }
+    }
 }
 
 impl Expires for Session {
@@ -221,6 +291,8 @@ impl Session {
             auth_method: None,
             federated_identity: None,
             amr: Vec::new(),
+            auth_method_id: None,
+            auth_method_node: None,
         }
     }
 
@@ -247,7 +319,29 @@ impl Session {
             auth_method: Some(method.to_owned()),
             federated_identity: Some(identity),
             amr: Vec::new(),
+            auth_method_id: None,
+            auth_method_node: None,
         }
+    }
+
+    /// The method this session recorded (kn-dev spec p9/09 R34).
+    pub fn method_record(&self) -> MethodRecord<'_> {
+        MethodRecord::new(self.auth_method.as_deref(), self.auth_method_id, self.auth_method_node)
+    }
+
+    /// The recorded method as a code carries it to its grant (R34); `None` on a session older
+    /// than the slice.
+    pub fn method_id(&self, tenant: Uuid) -> Option<MethodId> {
+        self.auth_method_id.map(|id| MethodId {
+            id,
+            node: self.auth_method_node.filter(|node| *node != tenant),
+        })
+    }
+
+    /// Records the method that signed this session in, at `tenant` (R34).
+    pub fn record_method(&mut self, method: MethodId, tenant: Uuid) {
+        self.auth_method_id = Some(method.id);
+        self.auth_method_node = Some(method.stored_node(tenant));
     }
 
     /// Valid at `now` under the idle limit `idle`: `now < touchedAt + idle` and

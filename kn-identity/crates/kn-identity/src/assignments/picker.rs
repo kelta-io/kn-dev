@@ -94,20 +94,35 @@ pub enum Picked {
     Answer(String),
 }
 
-/// The sign-in method that signed `session` in (R33): its `auth-methods` row, or the password
-/// method for a password session. `None` when it is no longer enabled.
+/// The sign-in method that signed a session or a grant in (R33): its `auth-methods` row, or the
+/// password method for a password session. Kn-dev spec p9/09 R34: found by the id and node it
+/// recorded, never again by name, so a method re-created under the same name (tenant-wide or at
+/// another node) is not it; a session or grant older than the slice recorded no id and finds only
+/// a tenant-wide method by its name. `None` when it is gone or no longer enabled: it allows
+/// nothing.
 pub(crate) async fn method_of(
     state: &Identity,
     ctx: &TenantCtx,
-    method: Option<&str>,
+    recorded: crate::session::MethodRecord<'_>,
 ) -> Result<Option<SignInMethod>, StepError> {
     let data = crate::pages::read::sign_in_data(state, ctx, &[])
         .await
         .map_err(|_| StepError::Unavailable)?;
-    Ok(match method {
-        Some(name) => data.methods.iter().find(|m| m.name == name).cloned(),
-        None => data.password_method().cloned(),
-    })
+    Ok(recorded_in(&data, ctx.id(), recorded).cloned())
+}
+
+/// [`method_of`] in sign-in data already read.
+pub(crate) fn recorded_in<'d>(
+    data: &'d crate::core_client::sign_in::SignInData,
+    tenant: Uuid,
+    recorded: crate::session::MethodRecord<'_>,
+) -> Option<&'d SignInMethod> {
+    match (recorded.id, recorded.name) {
+        (Some(id), _) => data.method_by_id(id),
+        (None, Some(name)) => data.methods.iter().find(|m| m.name == name),
+        (None, None) => data.password_method(),
+    }
+    .filter(|m| recorded.matches(tenant, m))
 }
 
 /// Core's lookup of `user` by `email`, with its live assignments. `None` when it names no active
@@ -179,7 +194,7 @@ pub async fn pick(
 ) -> Result<Picked, StepError> {
     let at = state.clock.now();
     let found = live_of(state, ctx, subject.user_id, subject.email.as_deref()).await?;
-    let method = method_of(state, ctx, input.session.auth_method.as_deref()).await?;
+    let method = method_of(state, ctx, input.session.method_record()).await?;
     let (Some(found), Some(method)) = (found, method) else {
         return error_location(ctx, client, grant, "access_denied", NO_ACTIVE_ASSIGNMENT);
     };
@@ -215,8 +230,13 @@ pub async fn pick(
         }
         return picker_request(state, ctx, grant, input).await.map(Picked::Answer);
     };
-    // R33: a profile whose MFA rule the session has not met signs in again for it.
-    if needs_step_up(&method, &chosen.profile_name, &input.session.amr) {
+    // R33: a profile whose MFA rule the session has not met signs in again for it; kn-dev spec
+    // p9/09 R27, R28: and a node that requires a factor.
+    if needs_step_up(
+        &method,
+        crate::mfa::rule::Target::assignment(chosen),
+        &input.session.amr,
+    ) {
         if input.prompt_none {
             return error_location(
                 ctx,
@@ -359,7 +379,7 @@ async fn current(state: &Identity, ctx: &TenantCtx, checked: &Checked) -> Result
         .await
         .map_err(unavailable)?
         .ok_or(Refused::Page)?;
-    let method = method_of(state, ctx, checked.session.auth_method.as_deref())
+    let method = method_of(state, ctx, checked.session.method_record())
         .await
         .map_err(unavailable)?
         .ok_or(Refused::Page)?;

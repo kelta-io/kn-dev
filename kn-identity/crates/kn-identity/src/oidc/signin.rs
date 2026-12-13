@@ -346,8 +346,10 @@ pub async fn check_password<'a>(
     };
     // kn-dev spec p5/04 C7: after every other check, on the database clock. A federated sign-in
     // that confirmed a link with the password signs in with the IdP, not the password.
+    // Kn-dev spec p9/09 R29: the shortest non-zero age of the tenant and the user's nodes.
+    let max_age = crate::password::expiry::max_age_for(values.max_age(), &found.assignments);
     let expired =
-        how.federation.is_none() && crate::password::expiry::expired(current.password_set_at, values.max_age(), db_now);
+        how.federation.is_none() && crate::password::expiry::expired(current.password_set_at, max_age, db_now);
     // kn-dev spec p5/05 C4, C6: the MFA step, before the forced or expired change (C6 → Order).
     // A federated confirmation decides it with the oidc method (`federation::flow`).
     let done = if how.federation.is_none() {
@@ -894,6 +896,10 @@ pub(crate) async fn start_session_with(
     lock: &UserLock,
 ) -> Result<StartedSession, session::LockedWriteError> {
     new_session.amr = done.amr().to_vec();
+    // Kn-dev spec p9/09 R34: the method the sign-in proved, by id and node.
+    if let Some(method) = done.method() {
+        new_session.record_method(method, ctx.id());
+    }
     let now = state.clock.now();
     let id = random_token();
     let key = session::session_key(ctx.id(), user, &id);

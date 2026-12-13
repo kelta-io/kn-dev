@@ -97,11 +97,19 @@ async fn run(
     } else {
         None
     };
+    // Kn-dev spec p9/09 R29: the tenant's policy tightened by every live assignment's (core's
+    // lookup in any status: a claim's user is not active yet, and has none).
+    let live = match state.core.lookup_any(tenant.as_uuid(), &link.login).await {
+        Ok(found) if found.matched.user_id == link.user_id => found.matched.assignments,
+        Ok(_) | Err(crate::core_client::CoreError::NotFound) => Vec::new(),
+        Err(crate::core_client::CoreError::Unavailable(_)) => return Err(Unavailable),
+    };
     let policy = state
         .core
         .password_policy(tenant.as_uuid(), deadline)
         .await
-        .map_err(|_| Unavailable)?;
+        .map_err(|_| Unavailable)?
+        .for_person(&live);
     let values = state.settings.tenant(tenant).await.map_err(|_| Unavailable)?;
     let mut errors = policy::violations(&policy.rules(), password.expose(), "", "");
     if password.expose() != confirm {
@@ -300,13 +308,20 @@ async fn run(
                 &credential.password_hash,
                 &hashed,
                 policy.history_depth(),
+                policy.node_depth(),
             )
             .await
             .map_err(|_| Unavailable)?
         } else {
-            sql::insert_credential(&mut tx, link.user_id, &hashed, false)
+            let inserted = sql::insert_credential(&mut tx, link.user_id, &hashed, false)
                 .await
-                .map_err(|_| Unavailable)?
+                .map_err(|_| Unavailable)?;
+            if inserted {
+                sql::set_node_history_depth(&mut tx, &lock, policy.node_depth())
+                    .await
+                    .map_err(|_| Unavailable)?;
+            }
+            inserted
         };
         if !changed {
             return Ok(Outcome::Expired);

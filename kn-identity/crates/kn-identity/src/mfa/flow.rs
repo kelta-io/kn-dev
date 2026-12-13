@@ -119,6 +119,7 @@ pub(crate) async fn start(
         login: begin.found.email.clone(),
         method: begin.method.name.clone(),
         method_kind: begin.method.kind.clone(),
+        method_id: Some(begin.method.id),
         step,
         factor_id: begin.factor,
         seed,
@@ -597,6 +598,7 @@ async fn recheck<'d>(p: &Proved<'_>, locked: &'d mut Locked<'_>) -> Result<&'d S
         .find(|m| {
             m.name == value.method
                 && m.kind == value.method_kind
+                && value.method_id.is_none_or(|id| m.id == id)
                 && crate::assignments::allows_any(m, &found.user_type, &found.assignments)
         })
         .ok_or(Stop::Changed)
@@ -1152,7 +1154,8 @@ async fn complete(
     audit: Staged,
     done: SecondFactorDone,
 ) -> Response {
-    match complete_locked(p, locked, audit, &done).await {
+    let mut done = done;
+    match complete_locked(p, locked, audit, &mut done).await {
         Ok((Completed::Change(epoch, expired), found)) => {
             let value = &p.read.value;
             let cookie = session::read_cookie(p.headers, &p.spec.name).unwrap_or_default();
@@ -1208,10 +1211,13 @@ async fn complete_locked(
     p: &Proved<'_>,
     mut locked: Locked<'_>,
     mut audit: Staged,
-    done: &SecondFactorDone,
+    done: &mut SecondFactorDone,
 ) -> Result<(Completed, LoginMatch), Stop> {
     let value = &p.read.value;
-    recheck(p, &mut locked).await?;
+    let method = recheck(p, &mut locked).await?;
+    // Kn-dev spec p9/09 R34: the session (or the forced change's ticket) records this row.
+    done.set_method(crate::session::MethodId::of(method));
+    let done = &*done;
     match p.state.kv.take(Bucket::Tickets, &p.key, p.read.revision).await {
         Ok(()) => {}
         Err(KvError::Conflict) => return Err(Stop::Changed),

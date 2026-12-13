@@ -146,7 +146,7 @@ async fn a_failed_commit_leaves_neither_entry_nor_credential(pool: PgPoolOptions
             .unwrap();
     let lock = sql::lock_user(&mut tx, ada.user_id).await.unwrap();
     assert!(
-        sql::change_password(&mut tx, &lock, before.id, &before.password_hash, &next, 3)
+        sql::change_password(&mut tx, &lock, before.id, &before.password_hash, &next, 3, None)
             .await
             .unwrap()
     );
