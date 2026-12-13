@@ -44,7 +44,12 @@ pub fn max_nodes(value: u64) -> usize {
 
 /// The event's details for `rows` (one node per returned row) when `below` holds the distinct
 /// nodes strictly below the binding's: `None` when no row is below it.
-pub fn details(collection: &str, rows: &[Uuid], below: &BTreeSet<Uuid>, max_nodes: usize) -> Option<RecordsAncestorRead> {
+pub fn details(
+    collection: &str,
+    rows: &[Uuid],
+    below: &BTreeSet<Uuid>,
+    max_nodes: usize,
+) -> Option<RecordsAncestorRead> {
     let row_count = rows.iter().filter(|node| below.contains(node)).count();
     if row_count == 0 {
         return None;

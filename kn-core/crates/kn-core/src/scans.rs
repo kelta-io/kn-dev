@@ -388,7 +388,10 @@ fn root_bindings() {
 #[test]
 fn request_handlers_bind_the_caller() {
     // `assigned(`: a node with the caller's assignment (kn-dev spec p9/06 R56).
-    let needles = [["NodeBinding::", "node("].concat(), ["NodeBinding::", "assigned("].concat()];
+    let needles = [
+        ["NodeBinding::", "node("].concat(),
+        ["NodeBinding::", "assigned("].concat(),
+    ];
     let found: BTreeSet<String> = sources()
         .into_iter()
         .filter(|(_, text)| needles.iter().any(|needle| text.contains(needle.as_str())))

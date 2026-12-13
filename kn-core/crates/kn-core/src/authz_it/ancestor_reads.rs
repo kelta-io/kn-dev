@@ -40,7 +40,13 @@ impl Harness {
             let kind = json!({"data": {"type": "org-node-types",
                 "attributes": {"name": AREA, "displayName": "Area", "allowedParents": ["root", AREA]}}});
             let (status, body) = self
-                .call(Method::POST, &api_path(t, "org-node-types"), t, Some(t.admin), Some(kind))
+                .call(
+                    Method::POST,
+                    &api_path(t, "org-node-types"),
+                    t,
+                    Some(t.admin),
+                    Some(kind),
+                )
                 .await;
             assert_eq!(status, StatusCode::CREATED, "{body}");
         }
@@ -73,7 +79,8 @@ impl Harness {
             .unwrap()
             .insert(0, json!({"name": "title", "type": "STRING"}));
         let mut body = definition(name, fields);
-        if let (Value::Object(extra), Some(Value::Object(target))) = (attributes, body.pointer_mut("/data/attributes")) {
+        if let (Value::Object(extra), Some(Value::Object(target))) = (attributes, body.pointer_mut("/data/attributes"))
+        {
             target.extend(extra);
         }
         let (status, body) = self
@@ -119,7 +126,13 @@ impl Harness {
     }
 
     /// A record of `collection` at `node`, written by `b`'s admin at the root; its id.
-    pub(crate) async fn record_at(&self, collection: &str, node: Uuid, attributes: Value, relationships: Value) -> String {
+    pub(crate) async fn record_at(
+        &self,
+        collection: &str,
+        node: Uuid,
+        attributes: Value,
+        relationships: Value,
+    ) -> String {
         let t = &self.b;
         let mut relationships = relationships;
         relationships["orgNode"] = json!({"data": {"type": "org-nodes", "id": node}});
@@ -132,7 +145,12 @@ impl Harness {
     }
 
     /// A `GET` of `rest` (below `/b/api/`) as `user` bound by `binding`, headers included.
-    pub(crate) async fn read_bound(&self, binding: Binding, user: Uuid, rest: &str) -> (StatusCode, Value, reqwest::header::HeaderMap) {
+    pub(crate) async fn read_bound(
+        &self,
+        binding: Binding,
+        user: Uuid,
+        rest: &str,
+    ) -> (StatusCode, Value, reqwest::header::HeaderMap) {
         let path = api_path(&self.b, rest);
         let assertion =
             self.running
@@ -219,7 +237,8 @@ async fn read_below_is_audited(h: &Harness) {
 pub(crate) async fn down_and_up_ancestor_rows_do_not_count(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
     let tree = h.ancestor_tree().await;
-    h.readable("policies", json!([]), json!({"treeReads": "down-and-up"})).await;
+    h.readable("policies", json!([]), json!({"treeReads": "down-and-up"}))
+        .await;
     h.record_at("policies", tree.root, json!({"title": "root"}), json!({}))
         .await;
     h.record_at("policies", tree.a, json!({"title": "a"}), json!({})).await;
@@ -227,9 +246,13 @@ pub(crate) async fn down_and_up_ancestor_rows_do_not_count(pool: PgPoolOptions, 
     let (status, body, _) = h.read_bound(binding, reader, "policies").await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["data"].as_array().unwrap().len(), 2, "{body}");
-    assert!(h.events(ANCESTOR_READ).await.is_empty(), "rows at A and above count for nothing");
+    assert!(
+        h.events(ANCESTOR_READ).await.is_empty(),
+        "rows at A and above count for nothing"
+    );
 
-    h.record_at("policies", tree.a1, json!({"title": "a1"}), json!({})).await;
+    h.record_at("policies", tree.a1, json!({"title": "a1"}), json!({}))
+        .await;
     let (status, body, _) = h.read_bound(binding, reader, "policies").await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["data"].as_array().unwrap().len(), 3, "{body}");
@@ -248,7 +271,8 @@ pub(crate) async fn include_counts(pool: PgPoolOptions, connect: PgConnectOption
     let h = Harness::new(pool, connect).await;
     let tree = h.ancestor_tree().await;
     // A task below its project references it (R28): every node that reads a task reads it.
-    h.readable("projects", json!([]), json!({"treeReads": "down-and-up"})).await;
+    h.readable("projects", json!([]), json!({"treeReads": "down-and-up"}))
+        .await;
     h.readable(
         "tasks",
         json!([{"name": "project", "type": "LOOKUP", "reference": {"collection": "projects", "inverseName": "tasks"}}]),
@@ -279,7 +303,11 @@ pub(crate) async fn include_counts(pool: PgPoolOptions, connect: PgConnectOption
 
     // The root's admin reads every row below the root: A's project and the three tasks.
     let (status, body) = h
-        .get(&api_path(&h.b, &format!("projects/{project}?include=tasks")), &h.b, h.b.admin)
+        .get(
+            &api_path(&h.b, &format!("projects/{project}?include=tasks")),
+            &h.b,
+            h.b.admin,
+        )
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let events = h.events(ANCESTOR_READ).await;
@@ -392,5 +420,9 @@ pub(crate) async fn file_read_audit_has_the_node(pool: PgPoolOptions, connect: P
     assert_eq!(events.len(), 1, "{events:?}");
     let binding = kn_service::assertion::testing::default_binding(h.b.uuid(), h.b.admin);
     assert_eq!(events[0].node, Some(h.b.uuid()), "the admin reads at the root");
-    assert_eq!(events[0].assignment, Some(binding.assignment), "through its root assignment");
+    assert_eq!(
+        events[0].assignment,
+        Some(binding.assignment),
+        "through its root assignment"
+    );
 }

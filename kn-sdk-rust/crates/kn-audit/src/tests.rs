@@ -382,12 +382,20 @@ async fn actor_carries_the_node(pool: PgPoolOptions, connect: PgConnectOptions) 
 
     let actor = pending_actor(&f, ids[0]).await;
     assert_eq!(actor["orgNode"], node.to_string(), "a user acts at the binding's node");
-    assert_eq!(actor["orgAssignment"], assignment.to_string(), "through the binding's assignment");
+    assert_eq!(
+        actor["orgAssignment"],
+        assignment.to_string(),
+        "through the binding's assignment"
+    );
     let actor = pending_actor(&f, ids[1]).await;
     assert_eq!(actor["orgNode"], tenant.to_string(), "system work acts at the root");
     assert!(actor.get("orgAssignment").is_none(), "{actor}");
     let actor = pending_actor(&f, ids[2]).await;
-    assert_eq!(actor["orgNode"], elsewhere.to_string(), "a producer's own placement is kept");
+    assert_eq!(
+        actor["orgNode"],
+        elsewhere.to_string(),
+        "a producer's own placement is kept"
+    );
     assert!(actor.get("orgAssignment").is_none(), "{actor}");
 
     // Platform work for a tenant: the root, whoever the actor is.
@@ -435,7 +443,10 @@ async fn actor_carries_the_node(pool: PgPoolOptions, connect: PgConnectOptions) 
         )
         .map(|_| ())
     };
-    assert_eq!(check(&envelope), Err("only a user actor at a node has an org assignment"));
+    assert_eq!(
+        check(&envelope),
+        Err("only a user actor at a node has an org assignment")
+    );
     envelope.payload.actor.org_assignment = None;
     assert_eq!(check(&envelope), Ok(()));
 }

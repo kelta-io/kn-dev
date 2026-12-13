@@ -1032,7 +1032,10 @@ impl Gate for RecordGate {
             }
             let max_nodes = match &self.settings {
                 Some(settings) => {
-                    let view = settings.tenant(tenant).await.map_err(|e| ApiError::busy(&e.to_string()))?;
+                    let view = settings
+                        .tenant(tenant)
+                        .await
+                        .map_err(|e| ApiError::busy(&e.to_string()))?;
                     let switch = view.get::<String>(crate::audit::ANCESTOR_READS).ok();
                     if !crate::audit::enabled(switch.as_deref()) {
                         return Ok(());
@@ -1059,7 +1062,8 @@ impl Gate for RecordGate {
             // Fails closed: an event that is due and no audit log to take it is a `503`.
             let receipt = match emitter.audit() {
                 Some(queue) => {
-                    crate::audit::ancestor_read(&mut tx, queue, reader, &rows.collection, &rows.nodes, max_nodes).await?
+                    crate::audit::ancestor_read(&mut tx, queue, reader, &rows.collection, &rows.nodes, max_nodes)
+                        .await?
                 }
                 None => {
                     if !crate::audit::below(&mut tx, &rows.nodes).await?.is_empty() {

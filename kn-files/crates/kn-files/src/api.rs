@@ -276,7 +276,10 @@ pub fn caller(call: &RouteCall) -> Option<Caller> {
         None => None,
     };
     let binding = match (&claimed.org_node, &claimed.org_assignment) {
-        (Some(node), Some(assignment)) => Some((Uuid::parse_str(node).ok()?, Uuid::parse_str(assignment).ok()?)),
+        (Some(node), Some(assignment)) => Some((
+            Uuid::parse_str(node).ok()?,
+            Uuid::parse_str(assignment).ok()?,
+        )),
         _ => None,
     };
     Some(Caller {

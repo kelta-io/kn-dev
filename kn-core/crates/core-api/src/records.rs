@@ -1403,7 +1403,10 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
             tx.commit().await.map_err(db_error)?;
             // Kn-dev spec p9/06 R57, R58: audited before the answer is sent, or not sent.
             if let Some(rows) = answer.rows.take().filter(|rows| !rows.nodes.is_empty()) {
-                state.gate.ancestor_read(identity, state.engine.pipeline(), rows).await?;
+                state
+                    .gate
+                    .ancestor_read(identity, state.engine.pipeline(), rows)
+                    .await?;
             }
             return Ok(answer.respond(ctx));
         }
@@ -2219,7 +2222,14 @@ async fn perform<G: Gate>(
             }
             if let Some(included) = included {
                 included
-                    .compound(call, tx, collection, std::slice::from_ref(&record), &mut document, &mut rows)
+                    .compound(
+                        call,
+                        tx,
+                        collection,
+                        std::slice::from_ref(&record),
+                        &mut document,
+                        &mut rows,
+                    )
                     .await?;
             }
             // A record read without `updatedAt` has no tag (R12): its column was not selected.
