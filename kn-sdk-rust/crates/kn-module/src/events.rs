@@ -252,6 +252,7 @@ mod tests {
             "type": "record.updated",
             "occurredAt": "2026-11-12T10:00:00.123Z",
             "userId": "0193f59f-0000-7000-8000-000000000001",
+            "orgNodeId": "0193f59f-0000-7000-8000-0000000000aa",
             "record": {"type": "orders", "id": "o-1", "attributes": {"status": "paid"}, "references": {}},
             "change": "updated",
             "changedFields": ["status"],
@@ -292,6 +293,7 @@ mod tests {
             "type": "acc-billing.invoice-paid",
             "occurredAt": "2026-11-12T10:00:01Z",
             "userId": null,
+            "orgNodeId": "0193f59f-0000-7000-8000-0000000000aa",
             "record": {"type": "orders", "id": "o-1"},
             "change": "updated",
             "payload": {"invoice": "INV-17"}

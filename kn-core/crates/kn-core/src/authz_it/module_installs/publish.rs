@@ -6,7 +6,7 @@ use super::super::apply_prereqs::SERVICE;
 use super::*;
 
 const MODULE: &str = "acc-ledger";
-const PAID: &str = "acc-ledger.paid";
+pub(super) const PAID: &str = "acc-ledger.paid";
 const EVENTS: &str = "module-events";
 const RATE: &str = "modules.events.publish-max-per-minute";
 
@@ -20,7 +20,7 @@ fn paid_type() -> Value {
     })
 }
 
-fn publisher() -> Version<'static> {
+pub(super) fn publisher() -> Version<'static> {
     Version {
         id: MODULE,
         version: "1.0.0",
@@ -29,7 +29,7 @@ fn publisher() -> Version<'static> {
     }
 }
 
-fn event(id: Option<Uuid>, event_type: &str, payload: Value) -> Value {
+pub(super) fn event(id: Option<Uuid>, event_type: &str, payload: Value) -> Value {
     let mut data = json!({"type": EVENTS, "attributes": {"eventType": event_type, "payload": payload}});
     if let Some(id) = id {
         data["id"] = json!(id);
@@ -94,7 +94,7 @@ impl Fixture {
         }
     }
 
-    async fn publish(&self, user: Uuid, amr: &str, document: &Value) -> Answered {
+    pub(super) async fn publish(&self, user: Uuid, amr: &str, document: &Value) -> Answered {
         let path = api_path(&self.h.b, EVENTS);
         self.as_user(user, amr, Method::POST, &path, Some(document)).await
     }

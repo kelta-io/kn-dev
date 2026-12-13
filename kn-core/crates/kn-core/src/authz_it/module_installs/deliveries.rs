@@ -1088,3 +1088,51 @@ async fn a_replay_is_projected_under_the_grants_of_now(pool: PgPoolOptions, conn
     assert!(again["record"]["attributes"].get("secret").is_none(), "{again}");
     assert!(!again.to_string().contains("then"), "{again}");
 }
+
+/// Kn-dev spec p9/06 R40: a delivery's event names the node it is about, the envelope's
+/// `orgNodeId`: the node a module named when it published, and the tenant's root (its id) for an
+/// event that names none.
+#[sqlx::test(migrations = false)]
+async fn event_names_the_node(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use super::super::apply_prereqs::SERVICE;
+    use super::publish::{PAID, event, publisher};
+    let f = Fixture::new(pool, connect, FAST).await;
+    let version = f.stored_with(&publisher(), &json!({})).await;
+    let (install, _) = f.install(&version).await;
+    let row = f.settled(install).await;
+    assert_eq!(row.status, "active", "{row:?}");
+    let subscriber = Version {
+        id: "acc-billing",
+        version: "1.0.0",
+        files: Vec::new(),
+        permissions: json!({}),
+    };
+    let paid = json!({"subscriptions": [{"key": "paid", "eventTypes": [PAID], "timeoutMs": 5000}]});
+    let stored = f.stored_with(&subscriber, &paid).await;
+    let (billing, _) = f.install(&stored).await;
+    assert_eq!(f.settled(billing).await.status, "active");
+    f.consuming(billing).await;
+
+    let x = f.h.region_node(&f.h.b, "X").await;
+    let mut at_x = event(None, PAID, json!({"invoiceId": "inv-x"}));
+    at_x["data"]["relationships"] = json!({"orgNode": {"data": {"type": "org-nodes", "id": x}}});
+    let named = f.publish(row.principal, SERVICE, &at_x).await;
+    assert_eq!(named.status, StatusCode::CREATED, "{}", named.body);
+    let seen = f.delivered(1).await;
+    let sent = body_of(&seen[0]);
+    assert_eq!(sent["event"]["payload"]["invoiceId"], "inv-x");
+    assert_eq!(sent["event"]["orgNodeId"], json!(x), "the named node");
+
+    let root = f
+        .publish(
+            row.principal,
+            SERVICE,
+            &event(None, PAID, json!({"invoiceId": "inv-root"})),
+        )
+        .await;
+    assert_eq!(root.status, StatusCode::CREATED, "{}", root.body);
+    let seen = f.delivered(2).await;
+    let sent = body_of(&seen[1]);
+    assert_eq!(sent["event"]["payload"]["invoiceId"], "inv-root");
+    assert_eq!(sent["event"]["orgNodeId"], json!(f.h.b.uuid()), "none names the root");
+}

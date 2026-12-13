@@ -1496,8 +1496,13 @@ impl TestPlatform {
 
     /// The delivery of `event` (a record or catalog event, `event-delivery.v1`) to the
     /// subscription `key`: its `Idempotency-Key` the `deliveryId`, a token.
-    pub fn delivery_call(&self, key: &str, event: Value, options: &CallOptions) -> SignedCall {
+    pub fn delivery_call(&self, key: &str, mut event: Value, options: &CallOptions) -> SignedCall {
         let delivery_id = Uuid::new_v4();
+        // Kn-dev spec p9/06 R40: every event names its node; one that names none is about the
+        // tenant's root, whose id is the tenant's.
+        if let Some(members) = event.as_object_mut() {
+            members.entry("orgNodeId").or_insert_with(|| json!(self.tenant_id()));
+        }
         let body = json!({
             "deliveryId": delivery_id,
             "subscription": key,
