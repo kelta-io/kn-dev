@@ -1,8 +1,12 @@
 # P9.07 — Delegated node administration
 
-> **Status:** ⚪ Draft. §5 Q1–Q6 are open for Craig. The reviewer bot reviewed it at `f51f0d271`
-> (6 blockers, 13 should fix, 9 nits); every finding is answered (§9). No code, no contract and no
-> passing test exists.
+> **Status:** 🟡 Spec reviewed. Craig decided §5 Q1–Q6 as recommended ("accept all eight",
+> 2026-12-13, with p9/05's Q1–Q2): the ceiling is the list plus the system-permission subset;
+> account actions reach only owned users; a node admin never mints another user's token; no
+> node-authored themes or message sets in this slice; no node-admin `notify.from.name`; and the
+> one-bit "works elsewhere" disclosure is accepted (README Q3 reworded). The reviewer bot reviewed it
+> at `f51f0d271` (6 blockers, 13 should fix, 9 nits); every finding is answered (§9). No code, no
+> contract and no passing test exists.
 > **Security slice:** it lets a caller bound below the root create nodes, people and assignments,
 > reset accounts and revoke tokens. It changes core's authorization of `users`, `org-nodes` and
 > `org-assignments`, kn-identity's admission of its admin and per-user routes, the tree tags and
@@ -218,14 +222,14 @@ POST I/admin-password-resets {userId}   (node admin at A)
 | Per-node quotas (users, nodes) and a node's share of the tenant's limits; today a node admin spends the tenant's `quota.max-users` and `quota.max-org-nodes` | slice 11 |
 | Node templates, subtree offboarding | slice 12 |
 | The provider console (tree browser, usage, assignment management across customers) | slice 13 |
-| Themes, message sets and routes created by a node admin | §5 Q4 (recommended: later) |
+| Themes, message sets and routes created by a node admin | §5 Q4 (decided: not in this slice; node-placed config rows are a later slice's vocabulary) |
 | The inert permission `MANAGE_DELEGATED_ADMINS` (seeded, gating nothing since spec p2/04) | unchanged; retiring it is a catalog change for `core.authz.delegated-admin`'s row, which stays `later` |
 | Delegated (kn-mcp) node administration | slice 06 (A4) |
 | App routes and record pages at a node | slice 05 (A3) |
 
 ## 5. Open questions
 
-- **Q1. How strict is the ceiling?** R6 lets P grant Q when Q is listed and Q's system
+- **Q1. How strict is the ceiling?** ✅ Decided as recommended (Craig, 2026-12-13). R6 lets P grant Q when Q is listed and Q's system
   permissions and list are within P's. Object and field grants (what Q may do to each
   collection) are not compared. *Recommendation:* this rule. System permissions are what let a
   holder raise others (`MANAGE_USERS`, setup) and are a small set to compare; object grants only
@@ -233,34 +237,34 @@ POST I/admin-password-resets {userId}   (node admin at A)
   wrote P's list chose them. Comparing every object and field grant would refuse ordinary roles
   (a "Field engineer" who edits work orders the "Customer admin" never edits) and push providers
   to over-grant admin profiles.
-- **Q2. May a node admin act on a person's account only when it owns them?** R18 and R24 allow
+- **Q2. May a node admin act on a person's account only when it owns them?** ✅ Decided as recommended (Craig, 2026-12-13). R18 and R24 allow
   password reset, unlock, MFA reset, sessions, sign-out, re-invitation and deactivation only for
   users whose every assignment is below the admin. For a person who also works elsewhere, the admin
   manages only the assignments it sees. *Recommendation:* yes. An account action reaches every node
   the person works at; only an admin over all of them should take it. Whether a given node admin
   may reset passwords at all is then the provider's choice of permissions on its profile
   (`MANAGE_USERS` or not), with no per-action flags (C1).
-- **Q3. May a node admin mint a token for someone else?** R27 lets it list and revoke the PATs
+- **Q3. May a node admin mint a token for someone else?** ✅ Decided as recommended (Craig, 2026-12-13). R27 lets it list and revoke the PATs
   bound below it, never mint one for another user. *Recommendation:* no minting. Minting a
   credential for another person is acting as them; a root admin keeps that power, and a node admin
   who needs automation mints its own PAT, which is bound to its own node.
-- **Q4. May a node admin create its own theme (logo, colours) or message set?** R29 lets it pick,
+- **Q4. May a node admin create its own theme (logo, colours) or message set?** ✅ Decided as recommended (Craig, 2026-12-13). R29 lets it pick,
   for its nodes, among the themes, message sets and routes the provider created. *Recommendation:*
   not in this slice. Themes and message sets are tenant-wide config rows; one a node admin created
   would be visible to every node and count against the tenant. Node-owned config needs config rows
   placed at a node, which is new vocabulary for slice 13 (the provider console) or a later slice.
   08 Q2's "customers expect to upload their own logo" is met in this slice when the provider makes
   a theme per customer and places it at that customer's node (R30's `ui.theme.choices`).
-- **Q5. May a node admin set its node's mail From name (`notify.from.name`)?** *Recommendation:*
+- **Q5. May a node admin set its node's mail From name (`notify.from.name`)?** ✅ Decided as recommended (Craig, 2026-12-13). *Recommendation:*
   no. Unlike the shell's brand, the From name reaches inboxes outside the product, where a name
   such as "Security team" is a phishing tool; the provider sets it per node (08). The From address
   is already excluded (10 R34).
-- **Q6. May a node admin learn that a person in its directory also works elsewhere?** README Q3
+- **Q6. May a node admin learn that a person in its directory also works elsewhere?** ✅ Decided as recommended (Craig, 2026-12-13). README Q3
   says the inviter "learns nothing about the user's other assignments". But Q2's owned-user rule
   answers differently for a person it owns and one it does not (`USER_NOT_OWNED`, R24's `404`), so
   the node admin learns one bit: "this person has an assignment outside my subtree, or is a
   platform admin". It never learns where, or what. *Recommendation:* accept the bit and amend README
-  Q3's wording to "learns nothing about where or what the user's other assignments are". Hiding it
+  Q3's wording (done in this PR) to "learns nothing about where or what the user's other assignments are". Hiding it
   would mean answering an owned person's account actions as refused too, which removes the
   feature, or answering a not-owned one as done without doing it, which lies to the admin.
 
