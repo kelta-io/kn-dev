@@ -296,6 +296,17 @@ pub async fn in_directory(tx: &mut TenantTx<'_>, node: Uuid, user: Uuid) -> Resu
     Ok(held)
 }
 
+/// R10, R14: the stored row of an update or a delete must be in the binding's reach, else it
+/// is not found, as on a read. The write's locked read carries no subtree condition (the org
+/// tree's tables are not reach-policied for these reads, and `core_query::scope::in_scope`
+/// answers a subtree condition true), so the check is made here, in SQL.
+async fn target_in_reach(tx: &mut TenantTx<'_>, node: Uuid, target: Option<Uuid>) -> Result<(), WriteError> {
+    match target {
+        Some(target) if in_subtree(tx, node, target, false).await.map_err(db)? => Ok(()),
+        _ => Err(WriteError::NotFound),
+    }
+}
+
 /// R18 in one statement: the user's assignment count, its assignments strictly below `node`, its
 /// type and whether it holds a platform-admin grant. No out-of-reach row is read: the count is
 /// `platform_user.assignment_count`, kept by a trigger on every writer.
@@ -470,6 +481,11 @@ async fn assignment_rules(
 ) -> Result<Vec<FieldError>, WriteError> {
     need(tx, actor, ORG_ASSIGNMENTS).await?;
     let node = tx.node();
+    if let Some(before) = before
+        && id_of(before, "user") != Some(actor)
+    {
+        target_in_reach(tx, node, id_of(before, "orgNode")).await?;
+    }
     // R4 before R3.
     if id_of(after, "user") == Some(actor) || before.and_then(|b| id_of(b, "user")) == Some(actor) {
         return Err(own_user("/data/relationships/user"));
@@ -522,6 +538,9 @@ async fn node_rules(
 ) -> Result<Vec<FieldError>, WriteError> {
     need(tx, actor, ORG_NODES).await?;
     let node = tx.node();
+    if let Some(before) = before {
+        target_in_reach(tx, node, id_of(before, "id")).await?;
+    }
     // R12: the provider's key.
     if changed(before, after, "externalKey") && after.get("externalKey").is_some_and(|v| !v.is_null()) {
         return Err(not_for_node_admin("/data/attributes/externalKey"));
@@ -576,6 +595,10 @@ async fn user_rules(
     let Some(user) = user else {
         return Err(WriteError::NotFound);
     };
+    // R16: a user outside the directory is not found, as on a read.
+    if !in_directory(tx, node, user).await.map_err(db)? {
+        return Err(WriteError::NotFound);
+    }
     if !owns(tx, node, actor, user).await.map_err(db)? {
         return Err(refused_at(
             USER_NOT_OWNED,
@@ -726,13 +749,14 @@ impl DeleteGuard for NodeAdminHooks {
                     if id_of(record, "user") == Some(actor) {
                         return Err(own_user("/data/relationships/user"));
                     }
+                    target_in_reach(tx, node, id_of(record, "orgNode")).await?;
                     if id_of(record, "orgNode") == Some(node) {
                         return Err(not_below("/data/relationships/orgNode"));
                     }
                     Ok(())
                 }
                 ORG_NODES if id_of(record, "id") == Some(node) => Err(not_below("/data/id")),
-                ORG_NODES => Ok(()),
+                ORG_NODES => target_in_reach(tx, node, id_of(record, "id")).await,
                 _ => Err(WriteError::Forbidden("A node admin deletes no user".to_owned())),
             }
         }

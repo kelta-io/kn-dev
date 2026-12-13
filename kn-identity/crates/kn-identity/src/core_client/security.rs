@@ -57,6 +57,8 @@ pub const AUTOMATIC_POLICY: &str = "/internal/identity-security/automatic-policy
 pub const PASSWORD_POLICY: &str = "/internal/identity-security/password-policy";
 /// Authoritative durable source-creation receipt; ordinary subject facts are not authority.
 pub const CREATION_RECEIPTS: &str = "/internal/identity-security/creation-receipts";
+/// Kn-dev spec p9/07 R22: an org node invitation, the receipt of a `NODE_INVITATION` trigger.
+pub const NODE_INVITATIONS: &str = "/internal/tenants/{tenantId}/org-node-invitations/{id}";
 
 /// Closed, value-free failure vocabulary for the security seam.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
@@ -619,6 +621,28 @@ pub enum Origin {
     RuntimeUser,
     /// Runtime tenant's independently invited first administrator.
     RuntimeFirstAdmin,
+    /// An invitation to an org node (kn-dev spec p9/07 R22): its receipt is core's
+    /// `org_node_invitation` row, and `identity.auto-invite-on-create` does not apply.
+    NodeInvitation,
+}
+impl Origin {
+    /// Canonical SQL/protocol name.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::RuntimeUser => "RUNTIME_USER",
+            Self::RuntimeFirstAdmin => "RUNTIME_FIRST_ADMIN",
+            Self::NodeInvitation => "NODE_INVITATION",
+        }
+    }
+    /// Parses a stored name.
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "RUNTIME_USER" => Some(Self::RuntimeUser),
+            "RUNTIME_FIRST_ADMIN" => Some(Self::RuntimeFirstAdmin),
+            "NODE_INVITATION" => Some(Self::NodeInvitation),
+            _ => None,
+        }
+    }
 }
 
 /// Verified initiating credential provenance recorded in the Core source transaction.
@@ -717,8 +741,15 @@ pub struct CreationReceipt {
     initiator: Initiator,
     expires_at: Timestamp,
     deadline: Instant,
+    /// The invited node's name, on a `NODE_INVITATION` receipt only.
+    node_name: Option<String>,
 }
 impl CreationReceipt {
+    /// The invited node's display name (kn-dev spec p9/07 R22), on a node invitation's receipt.
+    pub fn node_name(&self) -> Option<&str> {
+        self.node_name.as_deref()
+    }
+
     /// Narrows the actual SQL transaction/commit budget to both this Core lease and the
     /// original request deadline. `clock_started` must precede the supplied fresh DB-clock read.
     pub fn bind_deadline(
@@ -759,6 +790,7 @@ fn creation(bytes: &[u8], request: &CreationRequest, deadline: Instant) -> Resul
         || raw.tenant_id != request.tenant_id
         || raw.user_id != request.user_id
         || raw.operation_id != request.operation_id
+        || raw.origin == Origin::NodeInvitation
         || !raw.initiator.valid()
         || Instant::now() >= deadline
     {
@@ -775,6 +807,66 @@ fn creation(bytes: &[u8], request: &CreationRequest, deadline: Instant) -> Resul
         initiator: raw.initiator,
         expires_at,
         deadline,
+        node_name: None,
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct RawInvitation {
+    schema_version: u8,
+    id: Uuid,
+    tenant_id: Uuid,
+    user_id: Uuid,
+    org_node_id: Uuid,
+    org_node_name: String,
+    user_type: String,
+    subject_generation: String,
+    origin: Origin,
+    initiator: Initiator,
+    created_at: String,
+    observed_at: String,
+    expires_at: String,
+}
+/// Kn-dev spec p9/07 R22: an org node invitation read back as the trigger's receipt. The
+/// invitation's id is the operation; its user, generation and initiator are what the trigger must
+/// equal ([`CreationReceipt::matches`]); the user is checked there, so a trigger that names
+/// another user is a binding mismatch.
+pub(crate) fn invitation(
+    bytes: &[u8],
+    tenant: Uuid,
+    operation: Uuid,
+    deadline: Instant,
+) -> Result<CreationReceipt, Error> {
+    let raw: RawInvitation = serde_json::from_slice(bytes).map_err(|_| Error::Unavailable)?;
+    if raw.schema_version != 1
+        || raw.id != operation
+        || raw.tenant_id != tenant
+        || raw.user_id.is_nil()
+        || raw.org_node_id.is_nil()
+        || raw.origin != Origin::NodeInvitation
+        || !matches!(raw.user_type.as_str(), "INTERNAL" | "PORTAL")
+        || raw.org_node_name.is_empty()
+        || raw.org_node_name.chars().count() > 200
+        || raw.created_at.parse::<Timestamp>().is_err()
+        || !raw.initiator.valid()
+        || raw.initiator.producer().is_some()
+        || Instant::now() >= deadline
+    {
+        return Err(Error::Unavailable);
+    }
+    let generation = Generation::parse(&raw.subject_generation, raw.tenant_id, raw.user_id)?;
+    let (_, expires_at) = times(&raw.observed_at, &raw.expires_at)?;
+    Ok(CreationReceipt {
+        tenant: raw.tenant_id,
+        user: raw.user_id,
+        operation: raw.id,
+        generation,
+        origin: raw.origin,
+        initiator: raw.initiator,
+        expires_at,
+        deadline,
+        node_name: Some(raw.org_node_name),
     })
 }
 
@@ -1172,18 +1264,33 @@ async fn post(
     deadline: Instant,
 ) -> Result<Vec<u8>, Error> {
     let body = serde_json::to_vec(request).map_err(|_| Error::Unavailable)?;
+    let url = core.base.join(route).map_err(|_| Error::Unavailable)?;
+    send(
+        core,
+        core.client
+            .post(url)
+            .header("content-type", "application/json")
+            .body(body),
+        deadline,
+    )
+    .await
+}
+
+/// One bounded `GET` of `path` (already built from validated UUIDs).
+async fn get(core: &HttpCore, path: &str, deadline: Instant) -> Result<Vec<u8>, Error> {
+    let url = core.base.join(path).map_err(|_| Error::Unavailable)?;
+    send(core, core.client.get(url), deadline).await
+}
+
+async fn send(core: &HttpCore, request: reqwest::RequestBuilder, deadline: Instant) -> Result<Vec<u8>, Error> {
     let timeout = deadline
         .checked_duration_since(Instant::now())
         .ok_or(Error::Unavailable)?
         .min(core.timeout.get());
     let call = async {
-        let mut response = core
-            .client
-            .post(core.base.join(route).map_err(|_| Error::Unavailable)?)
+        let mut response = request
             .header("authorization", format!("Bearer {}", core.token.expose()))
-            .header("content-type", "application/json")
             .header("cache-control", "no-store")
-            .body(body)
             .send()
             .await
             .map_err(|_| Error::Unavailable)?;
@@ -1246,6 +1353,10 @@ pub async fn automatic_policy(
     origin: Origin,
     deadline: Instant,
 ) -> Result<AutomaticPolicy, Error> {
+    // A node invitation is the request to send; it has no policy P (kn-dev spec p9/07 R22).
+    if origin == Origin::NodeInvitation {
+        return Err(Error::Unavailable);
+    }
     let deadline = deadline.min(Instant::now() + MAX_OBSERVATION_TTL);
     let request = PolicyRequest {
         schema_version: 1,
@@ -1299,6 +1410,24 @@ pub async fn creation_receipt(
         &request,
         deadline,
     )
+}
+
+/// Kn-dev spec p9/07 R22: reads core's org node invitation `operation` of `tenant`, the receipt of
+/// a `NODE_INVITATION` trigger, outside every target lock.
+pub async fn node_invitation(
+    core: &HttpCore,
+    tenant: Uuid,
+    operation: Uuid,
+    deadline: Instant,
+) -> Result<CreationReceipt, Error> {
+    let deadline = deadline.min(Instant::now() + MAX_OBSERVATION_TTL);
+    if tenant.is_nil() || operation.is_nil() {
+        return Err(Error::Unavailable);
+    }
+    let path = NODE_INVITATIONS
+        .replace("{tenantId}", &tenant.to_string())
+        .replace("{id}", &operation.to_string());
+    invitation(&get(core, &path, deadline).await?, tenant, operation, deadline)
 }
 
 #[cfg(test)]

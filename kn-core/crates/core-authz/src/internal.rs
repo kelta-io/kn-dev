@@ -114,6 +114,10 @@ where
         .get("/internal/pats/{tenantId}/{sha256}", pat_lookup)
         .post("/internal/org-assignments/{tenantId}/{id}/uses", assignment_used)
         .get("/internal/org-nodes/{tenantId}/{id}/subtree", node_subtree)
+        .get(
+            crate::org_invitations::INTERNAL_PATH,
+            crate::identity_security::uncached(crate::org_invitations::internal_read),
+        )
         .post("/internal/pats/last-used", pat_last_used)
 }
 
