@@ -22142,7 +22142,8 @@
                       "egress-host",
                       "bulk-job",
                       "document",
-                      "org-node"
+                      "org-node",
+                      "org-assignment"
                     ]
                   }
                 },
@@ -22425,7 +22426,8 @@
                       "egress-host",
                       "bulk-job",
                       "document",
-                      "org-node"
+                      "org-node",
+                      "org-assignment"
                     ]
                   }
                 },
@@ -22636,7 +22638,8 @@
                       "egress-host",
                       "bulk-job",
                       "document",
-                      "org-node"
+                      "org-node",
+                      "org-assignment"
                     ]
                   }
                 },
@@ -22859,7 +22862,8 @@
                       "egress-host",
                       "bulk-job",
                       "document",
-                      "org-node"
+                      "org-node",
+                      "org-assignment"
                     ]
                   }
                 },
@@ -23147,7 +23151,8 @@
                       "egress-host",
                       "bulk-job",
                       "document",
-                      "org-node"
+                      "org-node",
+                      "org-assignment"
                     ]
                   }
                 },
@@ -23192,6 +23197,47 @@
           "stream": "KN_AUDIT",
           "subject": "kn.audit.<tenantId>.token.reuse-detected",
           "triggerable": true
+        },
+        {
+          "audit": true,
+          "category": "session",
+          "description": "A first-party client's refresh named another assignment (`org_assignment`) and the grant was rebound to it (kn-dev spec p9/02 R19-R22). The target is the grant, `user` the signed-in user; details hold the old and new assignment ids and the client id. The grant's old access tokens were revoked by token.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "clientId": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "fromAssignment": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "toAssignment": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "clientId",
+              "fromAssignment",
+              "toAssignment"
+            ],
+            "type": "object"
+          },
+          "displayName": "Switched assignment",
+          "lane": "ordinary",
+          "name": "session.assignment-switched",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-identity"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p9/02",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.session.assignment-switched"
         },
         {
           "audit": true,
@@ -23370,7 +23416,8 @@
                       "egress-host",
                       "bulk-job",
                       "document",
-                      "org-node"
+                      "org-node",
+                      "org-assignment"
                     ]
                   }
                 },
@@ -23599,7 +23646,8 @@
                       "egress-host",
                       "bulk-job",
                       "document",
-                      "org-node"
+                      "org-node",
+                      "org-assignment"
                     ]
                   }
                 },
@@ -23828,7 +23876,8 @@
                       "egress-host",
                       "bulk-job",
                       "document",
-                      "org-node"
+                      "org-node",
+                      "org-assignment"
                     ]
                   }
                 },
@@ -24041,7 +24090,8 @@
                       "egress-host",
                       "bulk-job",
                       "document",
-                      "org-node"
+                      "org-node",
+                      "org-assignment"
                     ]
                   }
                 },
@@ -24254,7 +24304,8 @@
                       "egress-host",
                       "bulk-job",
                       "document",
-                      "org-node"
+                      "org-node",
+                      "org-assignment"
                     ]
                   }
                 },
@@ -25155,7 +25206,8 @@
                       "egress-host",
                       "bulk-job",
                       "document",
-                      "org-node"
+                      "org-node",
+                      "org-assignment"
                     ]
                   }
                 },
@@ -25380,7 +25432,8 @@
                       "egress-host",
                       "bulk-job",
                       "document",
-                      "org-node"
+                      "org-node",
+                      "org-assignment"
                     ]
                   }
                 },
@@ -25613,7 +25666,8 @@
                       "egress-host",
                       "bulk-job",
                       "document",
-                      "org-node"
+                      "org-node",
+                      "org-assignment"
                     ]
                   }
                 },
@@ -25834,7 +25888,8 @@
                       "egress-host",
                       "bulk-job",
                       "document",
-                      "org-node"
+                      "org-node",
+                      "org-assignment"
                     ]
                   }
                 },
@@ -26181,7 +26236,8 @@
                       "egress-host",
                       "bulk-job",
                       "document",
-                      "org-node"
+                      "org-node",
+                      "org-assignment"
                     ]
                   }
                 },
@@ -26490,7 +26546,8 @@
                       "egress-host",
                       "bulk-job",
                       "document",
-                      "org-node"
+                      "org-node",
+                      "org-assignment"
                     ]
                   }
                 },
@@ -27849,7 +27906,8 @@
                       "egress-host",
                       "bulk-job",
                       "document",
-                      "org-node"
+                      "org-node",
+                      "org-assignment"
                     ]
                   }
                 },
@@ -30391,7 +30449,8 @@
                       "egress-host",
                       "bulk-job",
                       "document",
-                      "org-node"
+                      "org-node",
+                      "org-assignment"
                     ]
                   }
                 },
@@ -30616,7 +30675,8 @@
                       "egress-host",
                       "bulk-job",
                       "document",
-                      "org-node"
+                      "org-node",
+                      "org-assignment"
                     ]
                   }
                 },
