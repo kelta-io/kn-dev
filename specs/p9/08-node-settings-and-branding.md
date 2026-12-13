@@ -201,7 +201,7 @@ ORDER BY depth;                                                     -- nearest f
 | A node created from a template with its settings and message set | Node lifecycle | slice 12 |
 | Node values in the config tree (exports, plans, bundles) | Nodes are data (R7) | slice 12's templates |
 | Per-node mail template text | No job yet (C13) | a later slice, when a provider asks |
-| A per-node From address | It needs a verified sending domain per node | slice 10's verified domains (§5 Q4, decided) |
+| A per-node From address | It needs a sender the relay accepts | slice 10 (its R34: through the tenant's own relay, which verifies its senders; §5 Q4, decided) |
 | The provider console's branding editor | Console | slice 13; until then the generic settings editor and the theme editor (spec p2/23) serve |
 | A live re-theme of open shells when a node value changes | Shells pick it up at their next manifest read, as for tenant values today (spec p2/23) | spec p2/33's live rebuild |
 | A sign-out page branded by node | The shell's end-session redirect carries no node; the page says only that the user signed out | slice 10's host node |

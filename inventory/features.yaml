@@ -2882,7 +2882,7 @@
     - "kn-dev:acceptance/org-tree/tests/custom-hosts.spec.ts"
     - "kn-dev:acceptance/org-tree/tests/domains.spec.ts"
   notes: |
-    planned: slice p9/10 (spec draft, security; §5 Q1–Q4 open; black-box cases in acceptance/org-tree/, tagged @p9-10)
+    planned: slice p9/10 (spec reviewed 2026-12-13, security; §5 Q1–Q4 decided as recommended; black-box cases in acceptance/org-tree/, tagged @p9-10)
     Resolution happens at the edge (edge.custom-domain-routing).
 
 - id: core.tenancy.org-tree
@@ -3766,7 +3766,7 @@
   tests:
     - "kn-dev:acceptance/org-tree/tests/custom-hosts.spec.ts"
   notes: |
-    planned: slice p9/10 (spec draft, security; the edge's registry of custom hosts and a TLS listener for them, fed by core's /internal/custom-hosts; the reference's /internal/domains/resolve is not ported)
+    planned: slice p9/10 (spec reviewed 2026-12-13, security; the edge's registry of custom hosts and a TLS listener for them, fed by core's /internal/custom-hosts; the reference's /internal/domains/resolve is not ported)
 
 - id: edge.jwt-auth
   name: "JWT authentication and public path lists"

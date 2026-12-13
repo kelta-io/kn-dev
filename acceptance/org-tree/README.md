@@ -76,6 +76,14 @@ CA and `pebble-challtestsrv` as the DNS the platform asks for proofs
 - `OIDC_SPA_CLIENT_ID`: the platform SPA's client id, for the callback, brand and preferred
   assignment cases, beside the `OIDC_*` variables p9/02 uses.
 - `CERT_BOUND_MS` (120000): how long a case waits for a certificate.
+- `CHECK_SPACING_MS` (11000): the wait between two checks of one domain, past the stack's
+  `domains.check.min-interval-seconds`.
+
+Tenant A must allow the suite's domains: `domains.spec.ts` checks in `beforeAll` that
+`quota.max-custom-domains` and `quota.custom-domain-adds-per-day` leave room for 70 more (FREE
+allows none, the tier above 20 adds a day), and fails at once with the reason. Raise both tenant
+values for the run, or set them to `null`. The overlay's fixtures set `domains.takeover.confirm-seconds`
+to a few seconds, so the takeover case confirms within its checks.
 
 The test hosts are `<tag>-<run>.domains.example.test`, which resolve nowhere: the cases name the host
 in `Host` and SNI and never look it up. Every case deletes its domains and clears its TXT records.
@@ -122,7 +130,7 @@ with node type names that carry a per-run suffix, and deletes what it built, lea
 | `tests/branding.spec.ts` | Playwright `request` spec, slice p9/08; needs `OIDC_*`; the foreign-node part needs tenant B | p9/08 R10–R12, R14–R16, R22, R23, C11 |
 | `support/domains.ts` | custom domains, the DNS stand-in, and requests by `Host` and SNI (slice p9/10) | — |
 | `tests/domains.spec.ts` | Playwright `request` spec, slice p9/10; the check cases need `DNS_STAND_IN_URL`; the quota case `PLATFORM_TOKEN`; the takeover and isolation cases tenant B | p9/10 R1–R12, R35, C2, C4, C16 |
-| `tests/custom-hosts.spec.ts` | Playwright `request` spec, slice p9/10; needs `DNS_STAND_IN_URL`; the TLS cases `EDGE_TLS_URL`; the sign-in cases `OIDC_*` and `OIDC_SPA_CLIENT_ID` | p9/10 R6, R15, R19–R22, R24, R25, R27, R29–R31, R35, C5, C6, C8–C10, C12, C14 |
+| `tests/custom-hosts.spec.ts` | Playwright `request` spec, slice p9/10; needs `DNS_STAND_IN_URL`; the TLS cases `EDGE_TLS_URL`; the sign-in cases `OIDC_*` and `OIDC_SPA_CLIENT_ID` | p9/10 R6, R15, R19–R22, R24, R25, R27–R31, R35, C5–C10, C12, C14, C19 |
 
 ## Inventory rows
 
