@@ -99,7 +99,8 @@ scripts/gate.sh merge <gate.json> <verdict.json|gate.json>…
 ```
 
 - **A run** (`out/<topology>/run-<n>/`, `acceptance/gate/README.md` → The run directory):
-  remove the project's leftover stack (`kn-gate-<topology>`), `meta.json`, `up --no-build
+  remove the project's leftover stack (`kn-gate-<topology>`, every compose profile: `--profile '*'`,
+  so a conformance twin or an `oidf` service goes too, as at teardown), `meta.json`, `up --no-build
   --wait` of the gate stack, the running digests against the pins (`images.json`; a mismatch
   fails before the fixtures), then one runner container on the stack's network: the stack files
   copied in (`docker cp`), `loopback.mjs` to the edge, `fixtures.sh`, every step of `verdict.mjs
