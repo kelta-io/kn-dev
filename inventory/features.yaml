@@ -1620,7 +1620,8 @@
     - "kn-dev:acceptance/org-tree/tests/node-invitations.spec.ts"
   notes: |
     planned: slice p9/07 (built 2026-12-13: core_authz::node_admin (the literal subtree-admin operations, the reach of nodes, the directory and assignments, the assignableProfiles ceiling, owned users, suspensions undone only from above), org_assignment under the reach policy (migration 0133), invitations to a node, admin token list and revoke below the node, kn-identity's other-user branches judged by core's admission, ui-routes.nodeAdmin and the core.org.* pages; cases tagged @p9-07).
-    Missing: kn-identity's NODE_INVITATION delivery and the internal invitation read (R22), the 30-day retention of invitations, and R28–R30 (node-admin setting values, choices, branding), which build on slice p9/08's org-node setting scope.
+    R22 and the retention built since: the NODE_INVITATION delivery (core's internal read GET /internal/tenants/{tenantId}/org-node-invitations/{id}, kn-identity's ACCESS_GRANTED notice and migration 0021, core migration 0136) and core.org-node-invitations.retention.
+    Missing: R28–R30 (node-admin setting values, choices, branding) and R22's branding at the node, which build on slice p9/08's org-node setting scope; R22's mail to a PENDING_ACTIVATION invitee (open question).
 
 - id: core.authz.system-maintained-fields
   name: "System-maintained fields (flow-writable, API read-only)"

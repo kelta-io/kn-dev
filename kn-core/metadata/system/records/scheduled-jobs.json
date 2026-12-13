@@ -68,6 +68,17 @@
       "missedRuns": "once"
     },
     {
+      "name": "org-node-invitations-retention",
+      "description": "Removes org node invitations older than the window (kn-dev spec p9/07 R23).",
+      "jobType": "core.org-node-invitations.retention",
+      "parameters": {},
+      "cron": "49 3 * * *",
+      "timeZone": "UTC",
+      "active": true,
+      "overlap": "skip",
+      "missedRuns": "once"
+    },
+    {
       "name": "quota-usage-retention",
       "description": "Removes ended quota usage periods (spec p3/04 C13).",
       "jobType": "core.quota-usage.retention",

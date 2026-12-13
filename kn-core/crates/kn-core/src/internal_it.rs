@@ -119,3 +119,13 @@ mod custom_hosts {
         cases::certificate_read_is_audited(pool, connect).await;
     }
 }
+
+/// Kn-dev spec p9/07 R22: kn-identity's read of an org node invitation, its delivery's receipt.
+mod org_node_invitations {
+    use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+
+    #[sqlx::test(migrations = false)]
+    async fn answers_the_receipt(pool: PgPoolOptions, connect: PgConnectOptions) {
+        crate::authz_it::node_admin::internal_org_node_invitation_read(pool, connect).await;
+    }
+}

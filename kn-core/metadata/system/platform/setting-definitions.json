@@ -5060,6 +5060,42 @@
       "guard": true
     },
     {
+      "key": "org-tree.invitations.retention.max-age-days",
+      "label": "Org node invitation retention",
+      "description": "Org node invitations written longer ago than this are deleted by core.org-node-invitations.retention (kn-dev spec p9/07 R23). The hourly invitation limit counts the last hour only.",
+      "category": "retention",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 3650
+      },
+      "default": 30,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS",
+      "guard": true
+    },
+    {
+      "key": "org-tree.invitations.retention.dry-run",
+      "label": "Org node invitation retention dry run",
+      "description": "core.org-node-invitations.retention counts what it would delete and deletes nothing.",
+      "category": "retention",
+      "schema": {
+        "type": "boolean"
+      },
+      "default": false,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS",
+      "guard": true
+    },
+    {
       "key": "quota.retention.max-age-days",
       "label": "Quota usage retention",
       "description": "Quota usage periods that ended longer ago than this are deleted by core.quota-usage.retention; a key's current period never is (spec p3/04 C13).",

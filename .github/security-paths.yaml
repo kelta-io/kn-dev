@@ -720,6 +720,12 @@ paths:
   - path: /kn-core/crates/core-model/src/kernel.rs
     spec: p9/07
     reason: "profiles is a kernel collection, and its assignableProfiles bounds what a node admin grants (kn-dev spec p9/07 R5)."
+  - path: /kn-protocol/openapi/internal/org-node-invitations.yaml
+    spec: p9/07
+    reason: "the receipt kn-identity trusts before it mails an invitation to a node, a first-password or portal link included (kn-dev spec p9/07 R22)."
+  - path: /kn-protocol/schemas/internal/org-node-invitation.v1.schema.json
+    spec: p9/07
+    reason: "the receipt kn-identity trusts before it mails an invitation to a node, a first-password or portal link included (kn-dev spec p9/07 R22)."
   - path: /kn-protocol/schemas/internal/identity-security.v1.schema.json
     spec: p9/07
     reason: "the admission contract carries the binding that decides kn-identity's authority over other users (kn-dev spec p9/07 R24)."

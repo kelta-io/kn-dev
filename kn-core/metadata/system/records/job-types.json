@@ -344,6 +344,57 @@
       "since": "p3/04"
     },
     {
+      "key": "core.org-node-invitations.retention",
+      "displayName": "Org node invitation retention",
+      "description": "Deletes org node invitations written longer ago than org-tree.invitations.retention.max-age-days (kn-dev spec p9/07 R23). Dry-run counts only (org-tree.invitations.retention.dry-run).",
+      "owner": "core",
+      "scopes": [
+        "tenant"
+      ],
+      "runsAs": "system",
+      "parametersSchema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "dryRun",
+          "cutoff",
+          "matched",
+          "deleted",
+          "remaining"
+        ],
+        "properties": {
+          "dryRun": {
+            "type": "boolean"
+          },
+          "cutoff": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "matched": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "deleted": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "remaining": {
+            "type": "boolean"
+          }
+        }
+      },
+      "timeoutSeconds": 600,
+      "retry": {
+        "maxAttempts": 3,
+        "backoffSeconds": 60
+      },
+      "since": "p9/07"
+    },
+    {
       "key": "core.quota-usage.retention",
       "displayName": "Quota usage retention",
       "description": "Deletes quota usage periods that ended longer ago than quota.retention.max-age-days; a key's current period stays. Dry-run counts only (quota.retention.dry-run).",

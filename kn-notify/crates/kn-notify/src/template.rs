@@ -465,6 +465,8 @@ mod tests {
             "unlockedAt": "2030-01-01T00:00:00Z",
             "email": "ada@example.com",
             "lockedUntil": "2030-01-01T00:00:00Z",
+            "nodeName": "Northwind",
+            "signInUrl": "https://acme.example.com/sign-in",
         });
         let (html, text) = packaged(key);
         render(
@@ -485,7 +487,7 @@ mod tests {
         )
         .unwrap()
     }
-    const IDENTITY: [&str; 13] = [
+    const IDENTITY: [&str; 14] = [
         "user.invite",
         "user.password_reset",
         "user.password_changed",
@@ -499,6 +501,7 @@ mod tests {
         "user.mfa_enrolled",
         "user.mfa_reset",
         "user.mfa_locked",
+        "user.access_granted",
     ];
     /// kn-dev spec p6/07 C16: the UI base URL first, else the public one, then the slug.
     #[test]

@@ -253,6 +253,7 @@ const ROOT_BINDINGS: &[(&str, &str)] = &[
     ("core-authz:grant", ROUTE),
     ("core-authz:internal", INTERNAL),
     ("core-authz:internal/sign_in", INTERNAL),
+    ("core-authz:internal/org-node-invitations", INTERNAL),
     ("core-authz:loader", BACKGROUND),
     ("core-authz:package_apply", ROUTE),
     ("core-authz:pats", ENTRY),

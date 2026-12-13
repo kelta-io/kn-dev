@@ -600,6 +600,15 @@ pub trait CoreApi: Send + Sync + 'static {
     ) -> BoxFuture<'_, Result<security::CreationReceipt, security::Error>> {
         Box::pin(async { Err(security::Error::Unavailable) })
     }
+    /// Kn-dev spec p9/07 R22: core's org node invitation, a `NODE_INVITATION` trigger's receipt.
+    fn node_invitation(
+        &self,
+        _tenant: Uuid,
+        _operation: Uuid,
+        _deadline: tokio::time::Instant,
+    ) -> BoxFuture<'_, Result<security::CreationReceipt, security::Error>> {
+        Box::pin(async { Err(security::Error::Unavailable) })
+    }
     /// `GET /internal/tenants`.
     fn tenants(&self) -> BoxFuture<'_, Result<Vec<TenantDoc>, CoreError>>;
     /// `GET /internal/tenants/{id}`.
@@ -871,6 +880,14 @@ impl CoreApi for HttpCore {
         deadline: tokio::time::Instant,
     ) -> BoxFuture<'_, Result<security::CreationReceipt, security::Error>> {
         Box::pin(security::creation_receipt(self, tenant, user, operation, deadline))
+    }
+    fn node_invitation(
+        &self,
+        tenant: Uuid,
+        operation: Uuid,
+        deadline: tokio::time::Instant,
+    ) -> BoxFuture<'_, Result<security::CreationReceipt, security::Error>> {
+        Box::pin(security::node_invitation(self, tenant, operation, deadline))
     }
     fn security_admit(
         &self,
