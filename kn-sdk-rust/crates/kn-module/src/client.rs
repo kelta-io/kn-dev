@@ -1150,7 +1150,7 @@ impl Query {
 /// Which flow run an event names (spec p4/05 C23).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum RunLink {
-    /// The action call's `runId`, when it has one.
+    /// The flow run of the call, when it is a flow action's step (`CallMeta::flow_run`).
     #[default]
     Call,
     /// This run.
