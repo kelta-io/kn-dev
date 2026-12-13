@@ -1229,7 +1229,9 @@ mod tests {
     }
 
     /// `serve` refuses a database whose root role breaks the contract (here: the app role cannot
-    /// take it, then it is a member of the app role), as `migrate` does.
+    /// take it), as `migrate` does. The test changes only its own app role's membership: a change
+    /// to the cluster's `kn_org_root` itself would reach every test running beside it (the shape
+    /// cases use a role of their own, `own_root`).
     #[sqlx::test(migrations = false)]
     async fn serve_refuses_a_bad_root_role(pool: PgPoolOptions, connect: PgConnectOptions) {
         let tdb = TestDatabase::provision(pool, connect).await;
@@ -1241,18 +1243,7 @@ mod tests {
             serve(&tdb).await,
             &format!("the app role {app} is not a member of kn_org_root"),
         );
-        // Postgres refuses a membership loop: the app role stays without the root role.
-        admin(&tdb, &format!("GRANT {quoted} TO kn_org_root")).await;
-        let result = serve(&tdb).await;
-        admin(
-            &tdb,
-            &format!("REVOKE {quoted} FROM kn_org_root; GRANT kn_org_root TO {quoted}"),
-        )
-        .await;
-        refused(
-            result,
-            &format!("the role kn_org_root is a member of the app role {app}"),
-        );
+        admin(&tdb, &format!("GRANT kn_org_root TO {quoted}")).await;
         serve(&tdb).await.unwrap();
     }
 

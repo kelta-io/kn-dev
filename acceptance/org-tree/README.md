@@ -6,8 +6,15 @@ slice (`forSlice('p9/NN')`, [`support/slices.ts`](support/slices.ts)) and skips 
 under test has built it, so the Phase 1–8 gate lists ignore them (README → Definition of done).
 Phase 9's gate (slice 14) adds this suite to `acceptance/gate/p9.yaml`; no gate list names it yet.
 
-**Status (2026-12-12, slices p9/01 and p9/02 built; p9/03's 26 cases written, not yet run: its slice is not built; p9/06's 30 written, not built): 43 cases pass and 8 skip**, twice in a row,
-with `KN_PHASE=9 KN_SLICES=p9/01,p9/02` against a local all-in-one test stack (`compose.yaml`,
+**Status (2026-12-13, slices p9/01, p9/02 and p9/03 built; p9/06's 30 written, not built): with
+`KN_PHASE=9 KN_SLICES=p9/01,p9/02,p9/03`, 73 cases pass and none fail**, twice in a row, against a local
+all-in-one test stack with tenant B and `PLATFORM_TOKEN`/`ALLOW_MUTATION=1` set: all 26 of p9/03's,
+and p9/01's and p9/02's but the cases that need `MEMBER_TOKEN` and the third-party switch case
+(`OIDC_REFRESH_CLIENT_ID`), which that run did not set. p9/03's first run found one fault in the
+suite: `placement.spec.ts` "unique per node" set a field's `unique`, which `fields` does not have;
+it sets `uniqueConstraint` now.
+
+The earlier p9/02 run (2026-12-12): 43 cases passed and 8 skipped with `KN_PHASE=9 KN_SLICES=p9/01,p9/02` against a local all-in-one test stack (`compose.yaml`,
 `compose/overlays/test.yaml`) on tenants above FREE (the default tier, PROFESSIONAL): p9/02's 25
 of 27, p9/01's 18. The skips are the cases that need `MEMBER_TOKEN` or tenant B, which that run
 did not set (slice p9/01's run passed its 24 with them). The first p9/01 run found one fault in

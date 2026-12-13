@@ -426,13 +426,18 @@ async fn require_c_collation(admin: &mut PgConnection, database: &str) {
 
 /// Creates the app role (LOGIN NOINHERIT, member of `kn_platform` and of `kn_org_root`) and gives
 /// `kn_platform` the database. The cluster's `kn_org_root` is created here when it is missing
-/// (kn-dev spec p9/03 R5: `scripts/test-db.sh` and CI's test services create it too).
+/// (kn-dev spec p9/03 R5: `scripts/test-db.sh` and CI's test services create it too). Every test
+/// database runs this at once on a shared cluster: the role is altered only when it is not yet
+/// `NOINHERIT`, and a concurrent alter of the same role (`tuple concurrently updated`) is another
+/// test's, which made the same change.
 async fn create_app_role(admin: &mut PgConnection, database: &str, role: &str, password: &str) {
     let root = crate::policy::ROOT_ROLE;
     let sql = format!(
         "DO $$ BEGIN CREATE ROLE {root} NOLOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT NOCREATEROLE NOCREATEDB; \
          EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END $$; \
-         ALTER ROLE {root} NOINHERIT; \
+         DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '{root}' AND rolinherit) \
+         THEN ALTER ROLE {root} NOINHERIT; END IF; \
+         EXCEPTION WHEN internal_error THEN NULL; END $$; \
          DROP ROLE IF EXISTS {role}; \
          CREATE ROLE {role} LOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB PASSWORD '{password}'; \
          GRANT {PLATFORM_ROLE} TO {role}; \
