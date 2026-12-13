@@ -29,6 +29,7 @@ paths:
       operationId: listTiers
       x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
+      x-kn-tree: {scope: root-only}
       summary: Every tier, ordered by code. Not paged; `sort`, `page[…]` and `include` answer `400`.
       responses:
         '200':
@@ -44,6 +45,7 @@ paths:
       operationId: createTier
       x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
+      x-kn-tree: {scope: root-only}
       summary: Creates a tier.
       description: '`code` required, then trimmed and upper-cased, then `^[A-Z][A-Z0-9_]{0,63}$` (`400` `pattern`); `label` required, 1–200 characters. An existing code answers `409` `DUPLICATE` with `meta.id`.'
       requestBody:
@@ -76,6 +78,7 @@ paths:
       operationId: getTier
       x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
+      x-kn-tree: {scope: root-only}
       responses:
         '200':
           description: The tier.
@@ -90,6 +93,7 @@ paths:
       operationId: updateTier
       x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
+      x-kn-tree: {scope: root-only}
       summary: Renames a tier; a different `code` answers `400` `immutable`.
       requestBody:
         required: true
@@ -112,6 +116,7 @@ paths:
       operationId: deleteTier
       x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
+      x-kn-tree: {scope: root-only}
       summary: Deletes a tier and its tier values in one transaction.
       description: '`409` `TIER_IN_USE` (`meta.tenants`, `meta.defaultTier`) while a tenant''s `edition` names it, in any status, or the effective platform value of `tenancy.default-tier` names it.'
       responses:

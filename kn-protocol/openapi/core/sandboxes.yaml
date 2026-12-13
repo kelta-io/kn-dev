@@ -21,6 +21,7 @@ paths:
       operationId: listSandboxes
       x-kn-agent: {expose: tool, tier: read, gate: {system: MANAGE_SANDBOXES}, toolset: admin}
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       summary: The tenant's sandboxes, newest first.
       parameters:
       - name: filter[status][eq]
@@ -62,6 +63,7 @@ paths:
       operationId: createSandbox
       x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_SANDBOXES}, toolset: admin}
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       summary: Create a sandbox of the caller's tenant (a session only).
       description: 'In order: admission and the session rule; the caller''s tenant is not a sandbox (`409 SANDBOX_OF_SANDBOX`); the name''s pattern and length (`400` at `/data/attributes/name`); the slug `<parent slug>--<name>` against the reserved slugs (`400 reserved`); a name any row of the tenant holds (`409 unique` with `meta.conflicting` `{id, name, status}`) and a slug any tenant holds (`409 unique`); `quota.max-sandboxes` (`409 QUOTA_EXCEEDED`). One transaction writes the `PROVISIONING` row and enqueues its provision; the answer is at once. The provision creates the tenant, invites the caller as its first admin and, unless `copyConfig` is false, copies the tree; the row then becomes `ACTIVE`, or `FAILED` with `failure`. No password is in any answer.'
       requestBody:
@@ -114,6 +116,7 @@ paths:
       operationId: getSandbox
       x-kn-agent: {expose: tool, tier: read, gate: {system: MANAGE_SANDBOXES}, toolset: admin}
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       summary: One sandbox; another tenant's is `404`.
       responses:
         '200':
@@ -145,6 +148,7 @@ paths:
       operationId: updateSandbox
       x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_SANDBOXES}, toolset: admin}
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       summary: Change a sandbox's description (a session only).
       description: Any attribute but `description` is `400 immutable` at its pointer.
       requestBody:
@@ -189,6 +193,7 @@ paths:
       operationId: deleteSandbox
       x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_SANDBOXES}, toolset: admin}
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       summary: "Not allowed: a sandbox is archived, never deleted (C13)."
       responses:
         '401':
@@ -209,6 +214,7 @@ paths:
       operationId: planSandboxRefresh
       x-kn-agent: {expose: tool, tier: read, detail: "Computes the refresh plan; stores nothing.", gate: {system: MANAGE_SANDBOXES}}
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       x-kn-no-location: a plan is not stored
       summary: The plan of a refresh (the owner, a session only); writes nothing.
       description: 'The owner only (`403 SANDBOX_OWNER_REQUIRED`). The parent''s tree is exported with the caller''s authority (`403 EXPORT_INCOMPLETE_VISIBILITY`), the exclusions are left out, principal emails are rebound, and spec p2/31''s scoped `full` plan is made in the sandbox as the owner''s sandbox user (`403 SANDBOX_OWNER_INACTIVE`). `409 SANDBOX_BUSY`, `SANDBOX_ARCHIVED` or `SANDBOX_NOT_PROVISIONED` by the row''s status.'
@@ -261,6 +267,7 @@ paths:
       operationId: refreshSandbox
       x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_SANDBOXES}, toolset: admin}
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       x-kn-no-location: the answer is the sandbox's apply log row, read in the sandbox
       summary: Apply a refresh whose plan the owner saw (the owner, a session only).
       description: 'As spec p2/31 R29: `planDigest`, `touchesAdministrators` and `allowDestructive`. The digest binds the parent''s tree, the exclusions and the sandbox''s state: any change since the plan is `409 PLAN_STALE` with `meta.currentPlanDigest`. Destructive steps (the sandbox''s own changes the parent lacks) need `allowDestructive` (`409 DESTRUCTIVE_NOT_ALLOWED`). A sandbox archived meanwhile is `409 SANDBOX_ARCHIVED` and nothing is written.'
@@ -315,6 +322,7 @@ paths:
       operationId: archiveSandbox
       x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_SANDBOXES}, toolset: admin}
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       x-kn-no-location: an archive is the row's status change
       summary: Archive a sandbox (any MANAGE_SANDBOXES holder, a session only).
       description: 'The row must be `ACTIVE` or `FAILED` (`409 SANDBOX_BUSY` while `PROVISIONING` or `ARCHIVING`, `409 SANDBOX_ARCHIVED` when archived). The row becomes `ARCHIVING` and its archive run is enqueued: it decommissions the sandbox tenant (its slug stays taken) and the row becomes `ARCHIVED`.'

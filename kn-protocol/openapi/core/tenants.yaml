@@ -1,0 +1,166 @@
+# The tenant view (spec p1/06 R8, C2, X5; spec p1/08 Q9), stated in the contract by kn-dev spec
+# p9/04 R16 (rule 9: core served these routes without an operation). Documents are
+# `schemas/jsonapi/document.schema.json`; codes are in `errors.yaml`.
+openapi: 3.1.0
+info:
+  title: Kelta Next tenant view
+  version: 1.0.0
+  description: |-
+    The URL's own tenant as a one-row collection `tenants`, with `name` and `slug` only: never its settings, limits, edition or status. The client reads it before sign-in, so the reads take any assertion for the URL's tenant, with or without a signed-in user (routes `core.api.tenants` and `core.api.tenants.one`, auth `optional`). The collection is read-only through this API: every write answers `403 READ_ONLY_COLLECTION` to every signed-in caller, a platform admin included, before the body is read. Tenants change through the platform tenant API (`openapi/core/platform-admin.yaml`, `/api/admin/tenants`).
+servers:
+- url: /{tenantSlug}
+  variables:
+    tenantSlug:
+      default: acme
+security:
+- bearer: []
+paths:
+  /api/tenants:
+    get:
+      operationId: listTenantView
+      x-kn-agent: {expose: never, reason: transport, detail: "The client's read of its tenant's name and slug, before sign-in."}
+      x-kn-caller: member
+      x-kn-tree: {scope: root-only}
+      summary: The URL's tenant, as a list of one; one page whatever `page[…]` asks.
+      parameters:
+      - $ref: ../common/jsonapi.yaml#/components/parameters/pageNumber
+      - $ref: ../common/jsonapi.yaml#/components/parameters/pageSize
+      responses:
+        '200':
+          description: The URL's tenant.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument
+                - type: object
+                  properties:
+                    data:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/tenant'
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+    post:
+      operationId: createTenantView
+      x-kn-agent: {expose: never, reason: refused, detail: "The tenant view is read-only: every write is 403 READ_ONLY_COLLECTION."}
+      x-kn-caller: member
+      x-kn-tree: {scope: root-only}
+      summary: Refused to every signed-in caller (`403 READ_ONLY_COLLECTION`).
+      responses:
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '415':
+          $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType
+  /api/tenants/{id}:
+    parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+    get:
+      operationId: getTenantView
+      x-kn-agent: {expose: never, reason: transport, detail: "The client's read of its tenant's name and slug, before sign-in."}
+      x-kn-caller: member
+      x-kn-tree: {scope: root-only}
+      summary: The URL's tenant by its id; any other id is `404 NOT_FOUND`.
+      responses:
+        '200':
+          description: The URL's tenant.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data:
+                      $ref: '#/components/schemas/tenant'
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+    patch:
+      operationId: updateTenantView
+      x-kn-agent: {expose: never, reason: refused, detail: "The tenant view is read-only: every write is 403 READ_ONLY_COLLECTION."}
+      x-kn-caller: member
+      x-kn-tree: {scope: root-only}
+      summary: Refused to every signed-in caller (`403 READ_ONLY_COLLECTION`).
+      responses:
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '415':
+          $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType
+    delete:
+      operationId: deleteTenantView
+      x-kn-agent: {expose: never, reason: refused, detail: "The tenant view is read-only: every write is 403 READ_ONLY_COLLECTION."}
+      x-kn-caller: member
+      x-kn-tree: {scope: root-only}
+      summary: Refused to every signed-in caller (`403 READ_ONLY_COLLECTION`).
+      responses:
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: An OIDC access token, a personal access token, or none (a guest assertion), verified by the edge.
+  schemas:
+    tenant:
+      type: object
+      additionalProperties: false
+      required: [type, id, attributes, links]
+      properties:
+        type:
+          const: tenants
+        id:
+          type: string
+          format: uuid
+        attributes:
+          type: object
+          additionalProperties: false
+          required: [name, slug]
+          properties:
+            name:
+              type: string
+            slug:
+              type: string
+        links:
+          type: object
+          properties:
+            self:
+              type: string

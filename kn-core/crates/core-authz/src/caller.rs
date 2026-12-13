@@ -119,7 +119,14 @@ impl Authenticator {
         self.tenants.get(id).filter(|tenant| tenant.is_routable())
     }
 
-    /// Steps 1 to 3: the verified assertion and the URL's routable tenant.
+    /// The verifier, for the tree gate (kn-dev spec p9/04 R14: it verifies as the handlers do).
+    pub(crate) fn verifier(&self) -> Arc<Verifier> {
+        Arc::clone(&self.verifier)
+    }
+
+    /// Steps 1 to 3: the verified assertion and the URL's routable tenant. A binding below the
+    /// tenant's root passes only inside the tree gate's admission of this request (kn-dev spec
+    /// p9/04 R15): `403 ORG_NODE_NOT_ENFORCED` on a route mounted without the gate.
     pub fn tenant(&self, head: &RequestHead) -> Result<(Arc<Tenant>, Assertion), Refusal> {
         let assertion = self
             .verifier
@@ -137,13 +144,17 @@ impl Authenticator {
         if tenant.id.as_uuid() != assertion.tenant {
             return Err(Refusal::Unauthorized);
         }
+        if !crate::tree_gate::admitted(assertion.tenant, &assertion) {
+            return Err(Refusal::OrgNodeNotEnforced);
+        }
         Ok((tenant, assertion))
     }
 
     /// The verified assertion and the routable tenant its `tid` names, never the URL's: a public
     /// route whose tenant must come only from the edge's assertion (spec p3/14 C6, the webhook
     /// receiver). A tenant this process does not know, or one that is not routable, is refused
-    /// like a bad assertion.
+    /// like a bad assertion. A binding below the root passes only inside the tree gate's
+    /// admission (kn-dev spec p9/04 R15), as in [`Authenticator::tenant`].
     pub fn asserted_tenant(&self, head: &RequestHead) -> Result<(Arc<Tenant>, Assertion), Refusal> {
         let assertion = self
             .verifier
@@ -158,35 +169,22 @@ impl Authenticator {
             .get(id)
             .filter(|t| t.is_routable())
             .ok_or(Refusal::Unauthorized)?;
+        if !crate::tree_gate::admitted(assertion.tenant, &assertion) {
+            return Err(Refusal::OrgNodeNotEnforced);
+        }
         Ok((tenant, assertion))
     }
 
-    /// Steps 1 to 4: a signed-in caller bound at the root. A credential bound to another node is
-    /// `403 ORG_NODE_NOT_ENFORCED` (kn-dev spec p9/03 R35): this route does not scope its reads
-    /// to a node's reach.
+    /// Steps 1 to 4: a signed-in caller. A binding below the root reaches here only where the
+    /// tree gate admitted it (kn-dev spec p9/04 R14, R15, through [`Authenticator::tenant`]);
+    /// [`Caller::node_binding`] names the caller's node.
     pub async fn signed_in(&self, head: &RequestHead) -> Result<Caller, Refusal> {
-        self.signed_in_bound(head, false).await
-    }
-
-    /// [`Authenticator::signed_in`] that also admits a credential bound below the root: only for
-    /// the routes kn-dev spec p9/02 R28 opens to every binding (`/api/me`, the UI manifest and
-    /// copy, the caller's own settings and assignments), which read nothing of a node's reach
-    /// (kn-dev spec p9/03 R35). [`Caller::node_binding`] names the caller's node.
-    pub async fn signed_in_at_node(&self, head: &RequestHead) -> Result<Caller, Refusal> {
-        self.signed_in_bound(head, true).await
-    }
-
-    async fn signed_in_bound(&self, head: &RequestHead, at_node: bool) -> Result<Caller, Refusal> {
         let request_head = head;
         let (tenant, assertion) = self.tenant(head)?;
         let user = assertion.subject.ok_or(Refusal::NoCredential)?;
         // Kn-dev spec p9/02 R26: `sub` comes with `nid` and `aid` (the verifier refuses one without
         // both; this keeps it closed).
         let binding = assertion.binding.ok_or(Refusal::Unauthorized)?;
-        // Kn-dev spec p9/03 R35: before any read.
-        if !at_node && !binding.is_root(tenant.id.as_uuid()) {
-            return Err(Refusal::OrgNodeNotEnforced);
-        }
         if let (Some(authorization), Some(settings)) = (&self.authorization, &self.settings) {
             let wait = settings
                 .platform()
@@ -267,12 +265,8 @@ impl Authenticator {
 }
 
 impl Authenticator {
-    async fn authenticated_bound(
-        &self,
-        head: &RequestHead,
-        at_node: bool,
-    ) -> Result<core_settings::api::Authenticated, Refusal> {
-        let caller = self.signed_in_bound(head, at_node).await?;
+    async fn authenticated_caller(&self, head: &RequestHead) -> Result<core_settings::api::Authenticated, Refusal> {
+        let caller = self.signed_in(head).await?;
         let (permissions, authorization) = if let Some(source) = &self.authorization {
             let evidence = crate::records::verified_evidence(source, &caller.principal, caller.amr)
                 .ok_or_else(|| Refusal::Unavailable("authorization bundle unavailable".into()))?;
@@ -327,14 +321,7 @@ impl PrincipalSource for Authenticator {
         &'a self,
         head: &'a RequestHead,
     ) -> BoxFuture<'a, Result<core_settings::api::Authenticated, Refusal>> {
-        Box::pin(self.authenticated_bound(head, false))
-    }
-
-    fn authenticated_at_node<'a>(
-        &'a self,
-        head: &'a RequestHead,
-    ) -> BoxFuture<'a, Result<core_settings::api::Authenticated, Refusal>> {
-        Box::pin(self.authenticated_bound(head, true))
+        Box::pin(self.authenticated_caller(head))
     }
 
     fn principal<'a>(&'a self, head: &'a RequestHead) -> BoxFuture<'a, Result<authz::Principal, Refusal>> {

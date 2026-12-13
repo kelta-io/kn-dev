@@ -19,6 +19,7 @@ paths:
       operationId: createModuleQuotaConsumption
       x-kn-agent: {expose: never, reason: module-principal}
       x-kn-caller: member
+      x-kn-tree: {scope: root-only}
       x-kn-no-location: Nonpersisted answer; the consume adds to the period's usage and has no GET, list or retained representation.
       summary: A module consumes an amount of one of its quotas.
       description: |-

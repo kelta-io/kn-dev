@@ -1,10 +1,13 @@
 # P9.04 — Fail-closed surface tagging
 
-> **Status:** 🟡 Spec reviewed. Craig decided §5 Q1–Q3 as recommended ("accept all three
-> recommendations", 2026-12-13): the caller's own routes open as `self`, a person bound below the
-> root may mint a PAT, and telemetry and mail and push logs stay `root-only`. The reviewer bot reviewed it at `06c3c5ea3` (4 blockers,
-> 8 should fix, 7 nits); every finding is answered (§9). No code, no contract and no passing test
-> exists.
+> **Status:** ✅ Built in #1050 (stacked on p9/03's #1048). The org-tree suite with
+> `KN_SLICES=p9/01,p9/02,p9/03,p9/04` passed 74 cases, failed none and skipped 148 on a local all-in-one test
+> stack (all 8 of this slice's, and `switch.spec.ts`'s allow-list case with `/api/me/permissions`
+> open). Craig decided
+> §5 Q1–Q3 as recommended ("accept all three recommendations", 2026-12-13): the caller's own
+> routes open as `self`, a person bound below the root may mint a PAT, and telemetry and mail and
+> push logs stay `root-only`. The reviewer bot reviewed it at `06c3c5ea3` (4 blockers, 8 should
+> fix, 7 nits); every finding is answered (§9). §10 lists what the build changed here.
 > **Security slice:** it decides which operations a caller bound below the root reaches, at the
 > edge and in kn-core (CLAUDE.md rule 10; §8 lists the new security paths). Craig reviews this
 > spec and the implementation PR.
@@ -93,7 +96,7 @@ or spec p8/04, whose machinery this slice reuses.
 
 | # | Rule | Reference |
 |---|---|---|
-| R9 | **`kn_routes::tree::TreeTable` parses `tree-operations.json`** and answers with one matching function: <br>• `scope_of(owner, base, method, rest)`: the question the edge and core both ask (R11, R14); `rest` is the request's segments after the base and the slug. It answers the tag of the one most specific matching entry, or `None`; <br>• `entry_of_shape(owner, method, template)`: the exact-shape lookup R16 (a) uses in core's test, never at runtime. <br>• `HEAD` takes its `GET`'s entry, unless the table has an explicit `HEAD` entry for the path (the module JWKS, notify's unsubscribe page), which wins. An explicit `HEAD` and a derived one are never a tie. <br>• `OPTIONS` has no entry, so it is never admitted. It carries no credential, so it never reaches a guard. <br>• A `{name}` segment matches exactly one non-empty segment that does not start with `_`, so `/api/{collection}` never matches `/api/_search` (03 C14's rule, kept). <br>• When several entries match, the most specific wins: at the first segment where they differ, a literal beats a parameter. <br>The table refuses to load when two entries of one owner and method match the same path with equal specificity. The parser fails on an unknown member or scope, so a binary never runs on a table it misreads. | rule 7; 03 C14 |
+| R9 | **`kn_routes::tree::TreeTable` parses `tree-operations.json`** and answers with one matching function: <br>• `scope_of(owner, base, method, rest)`: the question the edge and core both ask (R11, R14); `rest` is the request's segments after the base and the slug. It answers the tag of the one most specific matching entry, or `None`. It asks only entries whose path starts at a tenant slug (`tenant: true`): a tenantless route carries no binding. `public` does not admit a non-root binding: no credential is verified on a public route, so it never reaches a guard, and R3a keeps a public entry off verified routes; <br>• `entry_of_shape(owner, method, template)`: the exact-shape lookup R16 (a) uses in core's test, never at runtime. <br>• `HEAD` takes its `GET`'s entry, unless the table has an explicit `HEAD` entry for the path (the module JWKS, notify's unsubscribe page), which wins. An explicit `HEAD` and a derived one are never a tie. <br>• `OPTIONS` has no entry, so it is never admitted. It carries no credential, so it never reaches a guard. <br>• A `{name}` segment matches exactly one non-empty segment that does not start with `_`, so `/api/{collection}` never matches `/api/_search` (03 C14's rule, kept). <br>• When several entries match, the most specific wins: at the first segment where they differ, a literal beats a parameter. <br>The table refuses to load when two entries of one owner and method match the same path with equal specificity. The parser fails on an unknown member or scope, so a binary never runs on a table it misreads. | rule 7; 03 C14 |
 | R10 | **The edge and core embed the same file.** Each includes `kn-protocol/generated/tree-operations.json` at compile time, through a link listed in `monorepo/symlinks.txt`. `monorepo/affects.toml` makes the file affect `kn-edge-core` and `core-authz`. A platform version is one commit (CLAUDE.md → Releases), so the edge and core never disagree on a tag. | ops/monorepo D6 |
 
 ### The edge
@@ -108,9 +111,9 @@ or spec p8/04, whose machinery this slice reuses.
 
 | # | Rule | Reference |
 |---|---|---|
-| R14 | **Core refuses a non-root caller on `root-only` before any handler runs.** The tree gate is the outermost layer of core's `/{slug}/…` routes in `routes.rs`. It wraps `operation_plans::consume::layer` and every other route layer, so a refused request reserves no operation plan and runs no extractor. The gate does not wrap `/internal/**`, `/actuator/**` or the tenantless JWKS, which share the router. For each request, the gate: <br>• verifies the `Kn-Assertion` with the verifier `Authenticator::tenant` uses, once per request, and keeps the result in the request's extensions for the handler; <br>• asks the table with the **concrete path**, exactly as the edge does: `scope_of(owner, Base::Root, method, rest)`, with `rest` the segments after `/{slug}`. The owner is `core`, except under `/{slug}/modules/<id>/…`, where it is `module:<id>` (core's module catch-all forwards there, R16). The router's template is never used: a literal contract operation that core serves through a generic template (`/api/credentials` through `/{slug}/api/{collection}`) keeps its own tag; <br>• answers `403 ORG_NODE_NOT_ENFORCED` for a non-root binding when the answer is not `reach`, `self` or `subtree-admin`. <br>A request with no assertion, with an assertion that carries no binding (a guest's `tid`-only assertion), or with a root binding, passes untouched. An assertion that fails verification also passes, and the handler answers `401` as it does today: the gate only refuses. | DC 7 |
-| R15 | **The assertion's verification keeps a second key.** `Authenticator::tenant` and `asserted_tenant` are the one place core verifies an assertion; `signed_in`, `RecordGate::identify` (records and module routes), the `/api/tenants` handlers, concurrency and plan consumption all reach it. They refuse a non-root binding (`403 ORG_NODE_NOT_ENFORCED`) unless the gate's extension shows the request was admitted. A route mounted without the gate therefore still refuses a non-root caller (fail closed). `signed_in_at_node` (03 C13) is deleted, with its scan test: the tag decides, and a second hand-kept list would drift from it. | 03 R35, C13 |
-| R16 | **Core's routes and the table agree both ways.** `core_authz::tree_gate::tests::routes_and_table_agree` takes core's route table (the `route_table` snapshot's `/{slug}/…` entries) and the table's `core` entries: <br>(a) each route template has an entry of exactly its method and shape (parameter names blanked, `kn_service::RouteEntry`'s shape), so a literal route is never answered by a parameterised entry; <br>(b) the two catch-alls are named, not matched: `/{slug}/modules/{*rest}` is looked up as `module:<id>` (R14), and `/{slug}/hooks/{*flow}` takes `POST /hooks/{flow}` (`public`); <br>(c) each `core` entry, with its parameters filled, is routed by core's router to a served route (a literal operation may be served by a generic template, R14). <br>There is no other exception. The routes core serves without a contract operation get one in this PR (rule 9), tagged `root-only`. At `1945705aa` these are the five `/{slug}/api/tenants` routes (core-authz `api.rs`), `GET /api/bulk-jobs` and `DELETE /api/tenant-modules/{id}`. The edge would otherwise match each to a `reach` record operation. | rule 9; p8/06 R1 (`agent_tier_matches_the_contract`) |
+| R14 | **Core refuses a non-root caller on `root-only` before any handler runs.** The tree gate is the outermost layer of core's `/{slug}/…` routes in `routes.rs`. It wraps `operation_plans::consume::layer` and every other route layer, so a refused request reserves no operation plan and runs no extractor. The gate does not wrap `/internal/**`, `/actuator/**` or the tenantless JWKS, which share the router. For each request, the gate: <br>• verifies the `Kn-Assertion` with the verifier `Authenticator::tenant` uses; <br>• asks the table with the **concrete path**, exactly as the edge does: `scope_of(owner, Base::Root, method, rest)`, with `rest` the segments after `/{slug}`, each percent-decoded as the handlers' `Path` extractors see it (so `%5Faggregate` is still `_aggregate`). The owner is `core`, except under `/{slug}/modules/<id>/…`, where it is `module:<id>` (core's module catch-all forwards there, R16). The router's template is never used: a literal contract operation that core serves through a generic template (`/api/credentials` through `/{slug}/api/{collection}`) keeps its own tag; <br>• answers `403 ORG_NODE_NOT_ENFORCED` for a non-root binding when the answer is not `reach`, `self` or `subtree-admin`, and otherwise runs the rest of the request inside its admission of that binding (a task-local, R15). <br>A request with no assertion, with an assertion that carries no binding (a guest's `tid`-only assertion), or with a root binding, passes untouched. An assertion that fails verification also passes, and the handler answers `401` as it does today: the gate only refuses. | DC 7 |
+| R15 | **The assertion's verification keeps a second key.** `Authenticator::tenant` and `asserted_tenant` are the one place core verifies an assertion; `signed_in`, `RecordGate::identify` (records and module routes), the `/api/tenants` handlers, concurrency and plan consumption all reach it. They refuse a non-root binding (`403 ORG_NODE_NOT_ENFORCED`) unless the request runs inside the gate's admission of that binding's tenant and assignment. A route mounted without the gate therefore still refuses a non-root caller (fail closed). `signed_in_at_node` (03 C13) is deleted, with its scan test: the tag decides, and a second hand-kept list would drift from it. | 03 R35, C13 |
+| R16 | **Core's routes and the table agree both ways.** `kn_core::routes::tests::routes_and_table_agree` takes core's route table (the `route_table` snapshot's `/{slug}/…` entries) and the table's `core` entries: <br>(a) each route template has an entry of exactly its method and shape (parameter names blanked, `kn_service::RouteEntry`'s shape), so a literal route is never answered by a parameterised entry; <br>(b) the two catch-alls are named, not matched: `/{slug}/modules/{*rest}` is looked up as `module:<id>` (R14), and `/{slug}/hooks/{*flow}` takes `POST /hooks/{flow}` (`public`); <br>(c) each `core` entry, with its parameters filled, is routed by core's router to a served route (a literal operation may be served by a generic template, R14). <br>There is no other exception. The routes core serves without a contract operation get one in this PR (rule 9), tagged `root-only`. At `1945705aa` these are the five `/{slug}/api/tenants` routes (core-authz `api.rs`), `GET /api/bulk-jobs` and `DELETE /api/tenant-modules/{id}`. The edge would otherwise match each to a `reach` record operation. | rule 9; p8/06 R1 (`agent_tier_matches_the_contract`) |
 | R17 | **The answer stays `403 ORG_NODE_NOT_ENFORCED`** (02 R28), from the edge and from core alike. Its description in `errors.yaml` changes to "the operation is `root-only` for this binding (`x-kn-tree`)". There is no new code: a client acts the same way on both (switch to a root assignment, 02 C16's "Choose where to work"). | 02 R28, C16 |
 | R18 | **A delegated token and a PAT carry their binding** (02 R25, DC 8), so the gate applies to them as to a session's access token. A module's own service principal holds a root assignment, so its calls pass. | DC 8; 02 R25 |
 | R19 | **A root binding is unchanged everywhere** (03 R37): every route, every collection, `platform_admin`. | 03 R37 |
@@ -185,7 +188,7 @@ because kn-notify already limits each one to the caller's own devices (p8/04 tag
 | C3 | **`enforcingOwners`.** `reach` and `subtree-admin` are allowed only on owners that enforce the reach (R3 (e), R5). | no | 02 C12's reason for the edge list was that every service but core ignores `nid`. This keeps that fact as data the lint checks: slice 06 cannot tag a kn-files route `reach` before kn-files enforces it without also adding kn-files to the list, in the same reviewed file. |
 | C4 | **The edge reads the tags, not the registry.** The registry stays the edge's one source of routes (rule 7). Which binding may use an operation comes from the generated table. | no | Registry routes are coarse: core's `/api/**` covers 200 operations with different scopes. A `tree` member per registry route would need a "the upstream decides" value for core, and a second hand-kept statement beside the tags. The table is generated from the contracts, and nobody keeps it by hand. |
 | C5 | **Core and the edge ask the same question.** Both match the concrete path to the most specific entry (R9, R11, R14). R16 keeps core's routes and the table in step. | no | A template lookup in core would answer a literal operation served by a generic route (`/api/credentials`) with the generic route's `reach` (reviewer bot B1). One matcher means one answer. |
-| C6 | **`signed_in_at_node` is deleted** (R15). | no | The tag is the one declaration. The second key that stays, `signed_in` checking the gate's extension, guards against a missing layer, not a wrong tag. Tags are guarded by review (R6's file is a security path, §8) and by the black-box sweep (§6). |
+| C6 | **`signed_in_at_node` is deleted** (R15). | no | The tag is the one declaration. The second key that stays, `Authenticator::tenant` checking the gate's admission, guards against a missing layer, not a wrong tag. Tags are guarded by review (R6's file is a security path, §8) and by the black-box sweep (§6). |
 | C7 | **Seven served routes get contract operations** (R16). | no (they exist; the contract describes them) | Rule 9. Without them they are gaps between core's router and the table, which the edge would match to a record operation. |
 | C8 | **Q1's and Q2's caller routes open to a non-root binding** (§5 Q1, Q2, decided). | yes | §5. |
 
@@ -209,12 +212,17 @@ pub mod tree {
 **kn-edge.** `tree_guard::admits(binding, tenant, route, verb, rest)` becomes
 `binding.is_root(tenant) || TREE.scope_of(&route.owner, route.base, verb, rest).is_some_and(Scope::admits_non_root)`
 (`route.owner` is the registry's field: `core`, `kn-notify`, `module:<id>`, …).
-`TREE` is a `LazyLock<TreeTable>` over the embedded file; a parse failure panics at startup
-(`startup.rs`), so a bad table is caught by every edge test.
+`TREE` is a `LazyLock<Result<TreeTable, String>>` over the embedded file. `Edge::new` asks for it
+(`tree_guard::table()?`), so an edge whose table does not load refuses to start and every edge
+test catches it; `admits` answers `false` below the root if it ever ran without one.
 
-**kn-core.** `core_authz::tree_gate::{layer, Admitted}`. `routes.rs` applies `layer` last to the
-`/{slug}/…` routes, so it is outermost (R14). `Admitted` is the extension R15 reads in
-`Authenticator::tenant` and `asserted_tenant`, and only the gate constructs it (a private field).
+**kn-core.** `core_authz::tree_gate::{layer, TreeGate, Admitted, table}`. `routes.rs` applies, in
+order, the plan layer, the per-tenant concurrency limit and `layer`, so the gate is the
+outermost layer of every route; it acts only on a route whose template starts `/{slug}/` (R14).
+`Admitted` (the tenant and the assignment of the binding it let in) is a private
+`tokio::task_local!` the gate sets around the rest of the request, which R15 reads in
+`Authenticator::tenant` and `asserted_tenant`; nothing outside `tree_gate` can set it. kn-core's
+`service()` refuses to start when the table does not load.
 
 ## 4. Not in this slice
 
@@ -281,7 +289,7 @@ in place: the generated table is the expectation, so a tag change changes the te
 | R13 | kn-edge `tree_guard::tests::every_former_entry_is_admitted`, `every_root_only_entry_is_refused` (a concrete path for each `root-only` entry of the real table) | kn-edge unit |
 | R14 | kn-core `core_authz::tree_gate::tests::root_only_refused_before_the_handler` (a handler that records a call is never called), `a_literal_operation_keeps_its_tag_through_a_generic_route` (`GET /api/credentials` is refused at a node), `module_catch_all_asks_the_module_owner`, `gate_runs_before_plan_consume` (a refused request with `Kn-Operation-Plan` reserves nothing), `admits_reach_self_and_subtree_admin`, `no_binding_passes_through` (a guest's `tid`-only assertion), `a_bad_assertion_passes_to_the_handler`, `internal_routes_are_not_gated` | kn-core unit |
 | R15 | kn-core `core_authz::caller::tests::tenant_needs_the_gate_for_a_non_root_binding`, `asserted_tenant_needs_the_gate_for_a_non_root_binding` (a router without the layer refuses on `signed_in`, a record route and a module route); the deleted `scan::signed_in_at_node_callers` | kn-core unit |
-| R16 | kn-core `core_authz::tree_gate::tests::routes_and_table_agree` ((a), (b), (c)) | kn-core unit |
+| R16 | kn-core `routes::tests::routes_and_table_agree` ((a), (b), (c)) | kn-core unit |
 | R17 | case "every root-only operation is refused off the root" (the code); kn-protocol `org-tree-contract.test.mjs` (the description) | black-box; kn-protocol test |
 | R18 | case "a personal access token minted at a node keeps its binding" (Q2); kn-core `tree_gate::tests::delegated_token_takes_its_binding` | black-box; kn-core unit |
 | R19 | case "the root binding is unchanged"; kn-core's existing suites | black-box |
@@ -369,3 +377,32 @@ Security slice: the reviewer bot reviewed this spec and its cases at `06c3c5ea3`
 | N5 | `userinfo` and password change are on no old list | Fixed: stated in R4. |
 | N6 | The refused-write case evidences R11, not R14; method coverage of any-method entries | Fixed (test map R11, R14, R4). |
 | N7 | The lint's off-list reason | Fixed: `tree-operations.json` is the protected artifact (§8). |
+
+## 10. Build notes
+
+What the implementation PR changed in this spec, and why:
+
+- **R14, R15: a task-local, not a request extension.** The gate marks its admission with a private
+  `tokio::task_local!` (`core_authz::tree_gate`), which `Authenticator::tenant` and
+  `asserted_tenant` read. The handlers pass core-settings' `RequestHead` on, and it carries no
+  extensions (eleven struct literals build one), so an extension would not reach the second key.
+  Nothing outside `tree_gate` can set the task-local, which keeps R15's guarantee: a route mounted
+  without the gate refuses a non-root caller. The gate verifies the assertion itself; the handler
+  verifies again (a stateless signature check, no replay state).
+- **R14: the concurrency limit is inside the gate.** It too reads the caller through
+  `Authenticator::tenant`, so it moved from `service()` into `routes.rs`, between the plan layer
+  and the gate. A refused request takes no concurrency slot.
+- **R14: percent-decoded segments.** Core decodes each segment before it asks, as the handlers'
+  `Path` extractors do, so an encoded `_` stays a sub-resource. The edge refuses a percent-encoded
+  unreserved character before routing, so it asks with the raw segments.
+- **R16: the test is kn-core's.** `routes_and_table_agree` needs core's route table, which
+  core-authz cannot see; it is `kn_core::routes::tests::routes_and_table_agree`.
+- **R9: tenant entries only**, and `public` does not admit a non-root binding (R9's text).
+- **R6: kn-notify's public pages** are on the registry's `root` base but their contract's server
+  is `{issuer}`, so their entries take base `issuer`. They are `public`, so no guard asks for them, and
+  `tree-parity.mjs` (R3a) matches only non-`public` entries to registry routes.
+- **The edge's table** is a `LazyLock<Result<…>>` that `Edge::new` asks for (§3), not a panic in
+  `startup.rs`.
+- **The root-binding scan** (03 R38) classifies its reasons by tag: a `ROUTE` serves only
+  `root-only` operations; core-authz's `pats` and `personal` join the `self` entries.
+

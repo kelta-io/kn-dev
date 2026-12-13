@@ -23,6 +23,7 @@ paths:
       operationId: createFormulaCheck
       x-kn-agent: {expose: tool, tier: read, detail: "Compiles and checks the formula; stores nothing.", gate: {system: CUSTOMIZE_APPLICATION}, toolset: checks}
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       x-kn-no-location: Nonpersisted check; its fresh resource id has no GET, list or retained representation.
       summary: Check a typed record-local formula and optionally preview caller-supplied attributes.
       description: |

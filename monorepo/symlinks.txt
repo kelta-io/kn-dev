@@ -5,6 +5,7 @@ kn-apple/Sources/KeltaKit/Resources/catalog-messages.json
 kn-apple/Sources/KeltaKit/Resources/catalog-shell.json
 kn-cli/src/commands/agent-tools.json
 kn-cli/src/commands/mcp/mcp-clients.json
+kn-core/crates/core-authz/tree-operations.json
 kn-core/crates/core-query/date-range-presets.json
 kn-core/crates/core-query/date-range-vectors
 kn-core/crates/core-wasm/wit
@@ -15,6 +16,7 @@ kn-core/modules
 kn-core/schemas
 kn-edge/crates/kn-edge-core/fixtures/notify-routes.json
 kn-edge/crates/kn-edge-core/package
+kn-edge/crates/kn-edge-core/tree-operations.json
 kn-files/crates/kn-files/module
 kn-identity/crates/kn-identity-admin/tests/fixtures/modules/kn-notify
 kn-identity/crates/kn-identity/package
@@ -39,6 +41,7 @@ kn-sdk-rust/crates/kn-module/protocol/module
 kn-sdk-rust/crates/kn-module/protocol/modules
 kn-sdk-rust/crates/kn-module/protocol/schemas
 kn-sdk-rust/crates/kn-routes/public-api
+kn-sdk-rust/crates/kn-routes/tree-operations.json
 kn-sdk-web/packages/blocks/src/date-range/conformance
 kn-sdk-web/packages/blocks/src/date-range/presets.json
 kn-sdk-web/packages/blocks/src/format/conformance

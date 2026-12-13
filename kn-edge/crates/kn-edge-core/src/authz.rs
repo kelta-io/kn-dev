@@ -739,12 +739,12 @@ mod tests {
         let mut feed = testing::route_feed(2);
         let routes = feed["routes"].as_array_mut().unwrap();
         routes.push(
-            serde_json::json!({"id": "core.api.reports", "owner": "kn-core", "base": "root",
+            serde_json::json!({"id": "core.api.reports", "owner": "core", "base": "root",
             "tenant": true, "path": "/api/reports/**", "target": {"service": "kn-core"}, "auth": "required",
             "permission": "VIEW_REPORTS"}),
         );
         routes.push(
-            serde_json::json!({"id": "core.api.platform", "owner": "kn-core", "base": "root",
+            serde_json::json!({"id": "core.api.platform", "owner": "core", "base": "root",
             "tenant": true, "path": "/api/platform/**", "target": {"service": "kn-core"}, "auth": "required",
             "permission": "MANAGE_TENANTS"}),
         );

@@ -39,6 +39,7 @@ paths:
       operationId: listMetricDefinitions
       x-kn-agent: {expose: tool, tier: read, gate: none, toolset: metrics}
       x-kn-caller: member
+      x-kn-tree: {scope: root-only, until: p9/05}
       summary: The metrics you may query, with their descriptions, synonyms, dimensions and format.
       description: |
         The active metrics whose collection and named fields the caller may read (R7), sorted by
@@ -77,6 +78,7 @@ paths:
       operationId: getMetricDefinition
       x-kn-agent: {expose: tool, tier: read, gate: none, toolset: metrics}
       x-kn-caller: member
+      x-kn-tree: {scope: root-only, until: p9/05}
       summary: One metric you may query.
       description: |
         As one resource of `GET /api/metric-definitions`. An unknown, inactive or unreadable
@@ -104,6 +106,7 @@ paths:
       operationId: getMetricResults
       x-kn-agent: {expose: tool, tier: read, gate: none, toolset: metrics}
       x-kn-caller: member
+      x-kn-tree: {scope: root-only, until: p9/05}
       summary: A metric's value over a range, optionally by time bucket and dimension, with a comparison.
       description: |
         One `metric-results` resource (R9–R14): `total` over the whole range and `groups`, each
@@ -168,6 +171,7 @@ paths:
       operationId: listMetricDrivers
       x-kn-agent: {expose: tool, tier: read, gate: none, toolset: metrics}
       x-kn-caller: member
+      x-kn-tree: {scope: root-only, until: p9/05}
       summary: What moved a metric between a range and its comparison, per dimension.
       description: |
         One `metric-drivers` resource (R15): for each declared dimension, up to

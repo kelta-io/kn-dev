@@ -39,6 +39,7 @@ paths:
       x-kn-agent: {expose: tool, tier: read, gate: {system: KN_OBSERVABILITY__READ}, toolset: admin}
       summary: The tenant's requests (entry spans), newest first.
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       parameters:
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
@@ -66,6 +67,7 @@ paths:
       x-kn-agent: {expose: tool, tier: read, gate: {system: KN_OBSERVABILITY__READ}, toolset: admin}
       summary: One request's trace, the tenant's spans only.
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       parameters:
         - { name: traceId, in: path, required: true, schema: { type: string, pattern: '^[0-9A-Fa-f]{32}$' }, description: 'Either case, answered lower case; all zeros is `400 INVALID_TRACE_ID`.' }
       responses:
@@ -92,6 +94,7 @@ paths:
       summary: One request's spans, oldest first, each a spans resource.
       description: The rows of a request view's interval tree (kn-dev spec p4/16 C10). The trace id is checked as `getRequest` checks it; no query parameter is taken (`400 INVALID_QUERY`).
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       parameters:
         - { $ref: '#/components/parameters/traceId' }
       responses:
@@ -113,6 +116,7 @@ paths:
       summary: One span of a request's trace, with its exposed attributes.
       description: A span the tenant's trace does not hold is `404 SPAN_NOT_FOUND` (kn-dev spec p4/16 C10); a span id that is not 16 hexadecimal digits is `400 INVALID_SPAN_ID`.
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       parameters:
         - { $ref: '#/components/parameters/traceId' }
         - { name: spanId, in: path, required: true, schema: { type: string, pattern: '^[0-9A-Fa-f]{16}$' }, description: '16 hexadecimal digits, either case.' }
@@ -139,6 +143,7 @@ paths:
       x-kn-agent: {expose: tool, tier: read, gate: {system: KN_OBSERVABILITY__READ}, toolset: admin}
       summary: The tenant's visible log records (`kn.visible`, C7), newest first.
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       parameters:
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
@@ -163,6 +168,7 @@ paths:
       x-kn-agent: {expose: tool, tier: read, gate: {system: KN_OBSERVABILITY__READ}, toolset: admin}
       summary: The tenant's request counts, errors and latency over a range (spec p5/18 C8).
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       parameters:
         - { $ref: '#/components/parameters/metricFrom' }
         - { $ref: '#/components/parameters/to' }
@@ -182,6 +188,7 @@ paths:
       x-kn-agent: {expose: tool, tier: read, gate: {system: KN_OBSERVABILITY__READ}, toolset: admin}
       summary: One metric's time series, one point per step (spec p5/18 C8).
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       parameters:
         - { $ref: '#/components/parameters/metricFrom' }
         - { $ref: '#/components/parameters/to' }
@@ -204,6 +211,7 @@ paths:
       x-kn-agent: {expose: tool, tier: read, gate: {system: KN_OBSERVABILITY__READ}, toolset: admin}
       summary: The tenant's endpoints (route and method) with requests in the range (spec p5/18 C8).
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       parameters:
         - { $ref: '#/components/parameters/metricFrom' }
         - { $ref: '#/components/parameters/to' }

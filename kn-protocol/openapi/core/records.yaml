@@ -126,6 +126,7 @@ paths:
       operationId: listRecords
       x-kn-agent: {expose: records, tier: read, gate: {collection: '{collection}', action: read}}
       x-kn-caller: member
+      x-kn-tree: {scope: reach}
       summary: One page of a collection's records (spec p1/08 R8–R18).
       description: |
         The count and the page come from one read snapshot. When the offset is at or past
@@ -175,6 +176,7 @@ paths:
       operationId: createRecord
       x-kn-agent: {expose: records, tier: write, gate: {collection: '{collection}', action: create}}
       x-kn-caller: member
+      x-kn-tree: {scope: reach}
       summary: Creates a record through the write pipeline (spec p1/08 R19, R23, R24; spec p2/40 rule 6).
       description: |
         `data.type` must be the collection's name (`409` `TYPE_CONFLICT`); a `data.id` answers
@@ -222,6 +224,7 @@ paths:
       operationId: getRecord
       x-kn-agent: {expose: records, tier: read, gate: {collection: '{collection}', action: read}}
       x-kn-caller: member
+      x-kn-tree: {scope: reach}
       summary: One record, with its `ETag` (spec p1/08 R5, R6, R29).
       description: |
         An id with no record, a malformed id or another tenant's record answers `404` `NOT_FOUND`
@@ -255,6 +258,7 @@ paths:
       operationId: patchRecord
       x-kn-agent: {expose: records, tier: write, gate: {collection: '{collection}', action: edit}}
       x-kn-caller: member
+      x-kn-tree: {scope: reach}
       summary: Changes only the fields sent; answers the whole stored record (spec p1/08 R21, R30).
       description: |
         `data.type` must be the collection's name and `data.id` the URL's id (`409`
@@ -311,6 +315,7 @@ paths:
       operationId: deleteRecord
       x-kn-agent: {expose: records, tier: write, gate: {collection: '{collection}', action: delete}}
       x-kn-caller: member
+      x-kn-tree: {scope: reach}
       summary: Deletes a record and its master-detail children (spec p1/08 R22, R27, C22).
       description: |
         Children reached through `MASTER_DETAIL` fields are deleted with the record, each with its
@@ -356,6 +361,7 @@ paths:
       operationId: aggregateRecords
       x-kn-agent: {expose: records, tier: read, gate: {collection: '{collection}', action: read}, toolset: records}
       x-kn-caller: member
+      x-kn-tree: {scope: root-only, until: p9/05}
       summary: Counts and measures per group over the records a list would return (spec p2/03 → Aggregate contract).
       description: |
         Runs the list's steps 1–7 (the read scope of the collection: a caller who may not list it
@@ -463,6 +469,7 @@ paths:
       operationId: listCollectionVersions
       x-kn-agent: {expose: records, tier: read, gate: {collection: '{collection}', action: read}, toolset: records}
       x-kn-caller: member
+      x-kn-tree: {scope: root-only, until: p9/05}
       summary: A user collection's versions across records, newest first (spec p2/30 C15).
       description: |
         Needs an all-row read of the collection: any narrowed scope is `403`. This is how a deleted
@@ -505,6 +512,7 @@ paths:
       operationId: listRecordVersions
       x-kn-agent: {expose: records, tier: read, gate: {collection: '{collection}', action: read}, toolset: records}
       x-kn-caller: member
+      x-kn-tree: {scope: root-only, until: p9/05}
       summary: The record's versions, newest first (spec p1/03 → History contract, spec p2/30 → Read).
       description: |
         Authorized as a read of the record. A `config` collection's versions stay readable after
@@ -544,6 +552,7 @@ paths:
       operationId: getRecordVersion
       x-kn-agent: {expose: records, tier: read, gate: {collection: '{collection}', action: read}, toolset: records}
       x-kn-caller: member
+      x-kn-tree: {scope: root-only, until: p9/05}
       summary: One version of the record, under the same rules as the list.
       responses:
         '200':
@@ -568,6 +577,7 @@ paths:
       operationId: diffRecordVersions
       x-kn-agent: {expose: records, tier: read, gate: {collection: '{collection}', action: read}, toolset: records}
       x-kn-caller: member
+      x-kn-tree: {scope: root-only, until: p9/05}
       summary: The tracked attributes that differ between two versions, in field order.
       description: |
         Both sides are projected to what the caller may read before they are compared. A key one
@@ -610,6 +620,7 @@ paths:
       operationId: revertRecord
       x-kn-agent: {expose: records, tier: write, gate: {collection: '{collection}', action: edit}, toolset: records, destructive: true}
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only, until: p9/05}
       x-kn-no-location: The `metadata-reverts` resource records one write and has no read URL; the record it changed is in `included`.
       summary: Writes a version's snapshot as an ordinary update (spec p1/03 → History contract; spec p2/40 A14).
       description: |

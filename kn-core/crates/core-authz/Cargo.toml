@@ -50,6 +50,7 @@ kn-service.workspace = true
 kn-settings.workspace = true
 kn-telemetry.workspace = true
 opentelemetry.workspace = true
+percent-encoding.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
@@ -70,5 +71,7 @@ kn-nats = { workspace = true, features = ["testing"] }
 jsonschema.workspace = true
 kn-db = { workspace = true, features = ["testing"] }
 kn-service = { workspace = true, features = ["testing"] }
+kn-settings = { workspace = true, features = ["testing"] }
 insta.workspace = true
+tower.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "sync", "macros", "rt", "time"] }

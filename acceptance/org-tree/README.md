@@ -6,8 +6,16 @@ slice (`forSlice('p9/NN')`, [`support/slices.ts`](support/slices.ts)) and skips 
 under test has built it, so the Phase 1–8 gate lists ignore them (README → Definition of done).
 Phase 9's gate (slice 14) adds this suite to `acceptance/gate/p9.yaml`; no gate list names it yet.
 
-**Status (2026-12-13, slices p9/01, p9/02 and p9/03 built; p9/06's 30 written, not built): with
-`KN_PHASE=9 KN_SLICES=p9/01,p9/02,p9/03`, 73 cases pass and none fail**, twice in a row, against a local
+**Status (2026-12-13, slices p9/01 to p9/04 built): with `KN_PHASE=9
+KN_SLICES=p9/01,p9/02,p9/03,p9/04`, 74 cases pass and none fail** on a local all-in-one test stack
+with `ADMIN_TOKEN` and the sign-in variables only (148 skip: unbuilt slices and the cases that need
+`MEMBER_TOKEN`, tenant B, `PLATFORM_TOKEN` or `OIDC_REFRESH_CLIENT_ID`). All 8 of p9/04's cases
+pass. The first of two runs failed one p9/02 case, `revocation.spec.ts` "a profile change applies
+to the next request" (the picker did not show for `prompt=select_account`); the second run passed
+it.
+
+p9/03's run (p9/06's 30 cases written, not built then): with
+`KN_PHASE=9 KN_SLICES=p9/01,p9/02,p9/03`, 73 cases passed and none failed, twice in a row, against a local
 all-in-one test stack with tenant B and `PLATFORM_TOKEN`/`ALLOW_MUTATION=1` set: all 26 of p9/03's,
 and p9/01's and p9/02's but the cases that need `MEMBER_TOKEN` and the third-party switch case
 (`OIDC_REFRESH_CLIENT_ID`), which that run did not set. p9/03's first run found one fault in the
@@ -58,10 +66,10 @@ own fixture in `beforeAll` and removes it in `afterAll`. Run them with `KN_SLICE
 cd acceptance/org-tree && npm ci && KN_PHASE=9 KN_SLICES=p9/01,p9/02 npx playwright test
 ```
 
-Slice p9/04's cases (specified, not built yet) run on p9/03's fixture (`support/reach.ts`) and need
-nothing new. The sweep reads `kn-protocol/generated/tree-operations.json` from the checkout, so run
-the suite from a kn-dev checkout at the commit under test. Add `p9/04` to `KN_SLICES` once the slice
-is built; `switch.spec.ts`'s allow-list case then expects `/api/me/permissions` to pass (p9/04 §5 Q1).
+Slice p9/04's cases (built) run on p9/03's fixture (`support/reach.ts`) and need nothing new. The
+sweep reads `kn-protocol/generated/tree-operations.json` from the checkout, so run the suite from a
+kn-dev checkout at the commit under test, with `KN_SLICES=p9/01,p9/02,p9/03,p9/04`;
+`switch.spec.ts`'s allow-list case then expects `/api/me/permissions` to pass (p9/04 §5 Q1).
 
 Slice p9/05's cases (specified, not built yet) build their own fixture (`support/surfaces.ts`) on
 p9/03's: the same `OIDC_*` client, and `ADMIN_TOKEN` creates three collections with a searchable,

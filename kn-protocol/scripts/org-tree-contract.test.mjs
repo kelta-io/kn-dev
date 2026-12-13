@@ -90,6 +90,9 @@ test('assignment audit types name ids, never names (p9/02 R9, R22)', () => {
 test('the codes an assignment write and a non-root binding answer (p9/02 R2, R6, R28)', () => {
   const code = (c) => errors.codes.find((e) => e.code === c)
   assert.equal(code('ORG_NODE_NOT_ENFORCED').status, 403)
+  // p9/04 R17: the tags decide; no hand-kept list is named any more.
+  assert.match(code('ORG_NODE_NOT_ENFORCED').description, /^The operation is `root-only` for this binding \(`x-kn-tree`/)
+  assert.doesNotMatch(code('ORG_NODE_NOT_ENFORCED').description, /NON_ROOT_ROUTES/)
   assert.match(code('IN_USE').description, /org-assignments/)
   const constraint = (c) => errors.constraints.find((e) => e.code === c)
   for (const c of ['delegationProfileNotAssignable', 'servicePrincipalAssignment', 'reference', 'immutable']) {

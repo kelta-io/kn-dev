@@ -55,7 +55,11 @@ pull request, every push to `main`, `merge_group` and `workflow_dispatch`.
   `Browser` (`test:browser` in the Playwright image); `protocol` (`pnpm --filter kn-protocol run
   check`, which includes the agent parity guard of spec p8/04: the lint's rule `agent` and
   `agent-surface.mjs --check`; a change under `kn-core/metadata/system/` runs it too, and
-  core-model's tests check each system collection's `agent`; then `scripts/ui_portability.py` and its tests: spec ops/ui-portability R1–R3, R14, R15,
+  core-model's tests check each system collection's `agent`; and the tree guard of kn-dev spec
+  p9/04: the lint's rule `tree` (every operation's `x-kn-tree`, `generated/tree-operations.json`)
+  and `tree-parity.mjs --check` (each non-`public` entry on a verified registry route,
+  `reports/tree-parity.md`); a change to `tree-operations.json` also runs kn-routes, kn-edge-core
+  and core-authz, which embed it; then `scripts/ui_portability.py` and its tests: spec ops/ui-portability R1–R3, R14, R15,
   the catalog's `surface`/`renderers` against each renderer's manifest, equal sets, and no
   `className`/`style`/`html` prop on a runtime descriptor; `affects.toml` runs it when a
   descriptor, the catalog, a renderer manifest or the script changes); `CLI binaries`; `Formula WASM`.

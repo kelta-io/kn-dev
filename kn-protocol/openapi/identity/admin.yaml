@@ -18,6 +18,7 @@ paths:
       x-kn-agent: {expose: never, reason: secret, detail: "Its answer is a bearer link (kn-dev spec p8/06 R16); an agent drafts an invitation instead."}
       x-kn-jsonapi: true
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only, until: p9/07}
       x-kn-no-location: The link is shown once and has no read URL (spec p2/40 A23).
       description: '`data.type` must be `claim-links` (`409` `TYPE_CONFLICT`); a `data.id` is `403`
 
@@ -103,6 +104,7 @@ paths:
       x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_USERS}, toolset: admin}
       x-kn-jsonapi: true
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only, until: p9/07}
       description: P2/17. Current OIDC manager/platform admission, no PAT credential issuance. JSON:API202 queues
         a sealed intent, not confirmation of mail. No recipient/origin/purpose override; no token/URL response.
         CLIENT_ID_UNSUPPORTED for supplied data.id.
@@ -164,6 +166,7 @@ paths:
       x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_USERS}, toolset: admin}
       x-kn-jsonapi: true
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only, until: p9/07}
       description: P2/17. Current OIDC manager/platform admission, no PAT credential issuance. JSON:API202 queues
         a sealed intent, not confirmation of mail. No recipient/origin/purpose override; no token/URL response.
         CLIENT_ID_UNSUPPORTED for supplied data.id.
@@ -226,6 +229,7 @@ paths:
       x-kn-jsonapi: true
       x-kn-no-location: A command; its id is kept only in the answer and the audit entry, with no GET, list or retained representation.
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only, until: p9/07}
       description: kn-dev spec p5/04 C10, C11. Clears a lockout. Only a user's code-flow access token (no PAT, no
         service or delegated token); spec p2/17 R1's admission (MANAGE_USERS for the tenant, platform admin across
         tenants or for a platform-admin grant holder). A user who is not locked answers wasLocked false and nothing
@@ -287,6 +291,7 @@ paths:
       x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_USERS}, toolset: admin}
       x-kn-jsonapi: true
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only, until: p9/07}
       description: kn-dev spec p5/03 C11. Mails an EMAIL_VERIFICATION link to the user's current email. Only a
         user's code-flow access token (no PAT, no service or delegated token); core's EMAIL_VERIFICATION
         admission (the caller's own user in the same tenant, else MANAGE_USERS for the tenant or platform admin;
@@ -352,6 +357,7 @@ paths:
       x-kn-agent: {expose: tool, tier: read, gate: {system: MANAGE_USERS}, toolset: admin}
       x-kn-jsonapi: true
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only, until: p9/07}
       description: Authenticated OIDC-only read, not credential issuance. Coarse current caller/tenant admission
         before lookup; stronger protected-target check before projection. Unknown query keys/duplicates400; malformed/unknown
         work404 only after admission. GET never advances work.

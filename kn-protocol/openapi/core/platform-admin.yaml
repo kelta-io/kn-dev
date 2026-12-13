@@ -55,6 +55,7 @@ paths:
       operationId: listTenants
       x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
+      x-kn-tree: {scope: root-only}
       summary: Every tenant, ordered by slug (one `PlatformTx` labelled `tenants-list`).
       parameters:
       - name: filter[status][eq]
@@ -105,6 +106,7 @@ paths:
       operationId: createTenant
       x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
+      x-kn-tree: {scope: root-only}
       summary: Provisions a tenant in one `PlatformTx` labelled `tenant-provision` (C1).
       description: 'The write is built from an allow-list: `slug`, `name` and `edition` for the tenant, and
 
@@ -174,6 +176,7 @@ paths:
       operationId: getTenant
       x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
+      x-kn-tree: {scope: root-only}
       summary: One tenant.
       responses:
         '200':
@@ -199,6 +202,7 @@ paths:
       operationId: updateTenant
       x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
+      x-kn-tree: {scope: root-only}
       summary: Changes `name`, `edition` or `status`, in the target tenant's own `TenantTx`.
       description: "Built from the allow-list `name`, `edition` and `status`; every other attribute except\n`slug`\
         \ is ignored. `slug` is immutable: a different value answers `400` `immutable` (C5).\nAllowed status transitions:\
@@ -242,6 +246,7 @@ paths:
       operationId: listPlatformAdmins
       x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
+      x-kn-tree: {scope: root-only}
       summary: Every grant that is not revoked.
       description: 'Reads `platform_admin` in a `PlatformTx`, then each grantee''s email in that tenant''s own
 
@@ -270,6 +275,7 @@ paths:
       operationId: grantPlatformAdmin
       x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
+      x-kn-tree: {scope: root-only}
       summary: Grants a user the platform-admin role.
       description: 'The user must be an `ACTIVE` `INTERNAL` user of a routable tenant, else `400` with a
 
@@ -323,6 +329,7 @@ paths:
       operationId: getPlatformAdmin
       x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
+      x-kn-tree: {scope: root-only}
       summary: One grant that is not revoked (its `links.self`, the create's `Location`).
       description: A grant already revoked, or unknown, answers `404`.
       responses:
@@ -349,6 +356,7 @@ paths:
       operationId: revokePlatformAdmin
       x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
+      x-kn-tree: {scope: root-only}
       summary: Revokes a grant; the row stays with `revoked_at` and `revoked_by` (C26).
       description: 'A grant already revoked, or unknown, answers `404`. A revoke that would leave no
 
@@ -377,6 +385,7 @@ paths:
       operationId: listModuleSigningKeys
       x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
+      x-kn-tree: {scope: root-only}
       summary: Both signing rings' keys, without their private halves (kn-dev spec p4/02 C5).
       description: |
         Every row of `module_signing_key`: the `module-call` ring (published in the module JWKS)
@@ -422,6 +431,7 @@ paths:
       operationId: getModuleSigningKey
       x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
+      x-kn-tree: {scope: root-only}
       summary: One signing key (its `links.self`).
       description: |
         A key a rotation discarded answers `404`. Tagged `session-only` (kn-dev spec p4/02 C5): the edge's `pat-no-session-only` refuses a
@@ -457,6 +467,7 @@ paths:
       operationId: listModuleSigningKeyRotations
       x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
+      x-kn-tree: {scope: root-only}
       summary: Every rotation, newest first (kn-dev spec p4/02 C5).
       description: |
         Rotations by the schedule, this route and `kn modules keys rotate`. Tagged `session-only` (kn-dev spec p4/02 C5): the edge's `pat-no-session-only` refuses a
@@ -499,6 +510,7 @@ paths:
       operationId: rotateModuleSigningKey
       x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
+      x-kn-tree: {scope: root-only}
       summary: Rotates one ring (kn-dev spec p4/02 C3, C5).
       description: |
         In one `PlatformTx` under the purpose's advisory lock, after reading the ring again: a
@@ -553,6 +565,7 @@ paths:
       operationId: getModuleSigningKeyRotation
       x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
+      x-kn-tree: {scope: root-only}
       summary: One rotation (its `links.self`, the create's `Location`).
       description: |
         A rotation is kept and never edited or deleted (`PATCH` and `DELETE` answer `405` with

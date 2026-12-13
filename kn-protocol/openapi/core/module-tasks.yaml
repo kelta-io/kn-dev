@@ -25,6 +25,7 @@ paths:
       operationId: getModuleTask
       x-kn-agent: {expose: never, reason: module-principal}
       x-kn-caller: member
+      x-kn-tree: {scope: root-only}
       summary: One task. An install's principal reads its own; an admin (`VIEW_SETUP`) reads any of the tenant's.
       description: Route `core.module-tasks`. For a service principal, another install's task, another tenant's and an unknown id are the same `404 NOT_FOUND`.
       parameters:
@@ -66,6 +67,7 @@ paths:
       operationId: completeModuleTask
       x-kn-agent: {expose: never, reason: module-principal}
       x-kn-caller: member
+      x-kn-tree: {scope: root-only}
       summary: The module completes its task, once, as its install's principal.
       description: |-
         Route `core.module-tasks` (kn-dev spec p4/04 C12). Attributes `{status: "SUCCEEDED", output}` or `{status: "FAILED", error: {name, cause?}}`. Checks, in order: (1) the caller is the `SERVICE` principal of an install, else `403 FORBIDDEN`; (2) the task exists and is that install's, else `404 NOT_FOUND`; (3) the body: any other attribute or status is `400` at its pointer, an output that is not an object or is larger than `modules.actions.max-response-bytes` is `400 maxBytes`, an output outside the action's `outputSchema` or an error name its `flow-tools` row does not list is `422 MODULE_TASK_OUTCOME_INVALID` with the constraint in `meta`; (4) the task is `PENDING` and not past `expiresAt`, else `409 MODULE_TASK_FINAL` with `meta.status`. A refused completion changes nothing.
@@ -122,6 +124,7 @@ paths:
       operationId: createModuleTaskHeartbeat
       x-kn-agent: {expose: never, reason: module-principal}
       x-kn-caller: member
+      x-kn-tree: {scope: root-only}
       x-kn-no-location: Nonpersisted answer that carries a token; its fresh resource id has no GET, list or retained representation.
       summary: A waiting module gets a fresh principal token for its task.
       description: |-
@@ -171,6 +174,7 @@ paths:
       operationId: createModuleCredentialRead
       x-kn-agent: {expose: never, reason: module-principal}
       x-kn-caller: member
+      x-kn-tree: {scope: root-only}
       x-kn-no-location: Nonpersisted answer that carries a secret; its fresh resource id has no GET, list or retained representation.
       summary: A module reads a credential its install's consent lists (`modules.credential`).
       description: |-
@@ -224,6 +228,7 @@ paths:
       operationId: createTenantModuleHealthCheck
       x-kn-agent: {expose: tool, tier: read, detail: "Probes the install now and answers what it saw (VIEW_SETUP); the check is not persisted.", gate: {system: VIEW_SETUP}}
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       x-kn-no-location: Nonpersisted check; its fresh resource id has no GET, list or retained representation.
       summary: Checks one install's health now (`VIEW_SETUP`).
       description: |-

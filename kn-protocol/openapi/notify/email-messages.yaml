@@ -48,6 +48,7 @@ paths:
       x-kn-agent: {expose: tool, tier: read, gate: {system: VIEW_EMAIL_LOG}, toolset: admin}
       summary: The email log, newest first.
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       parameters:
         - { name: 'filter[status]', in: query, required: false, schema: { type: string }, description: 'One status or a comma-separated list: `QUEUED`, `SENDING`, `SENT`, `FAILED`, `SUPPRESSED` (kn-dev spec p5/13 C4).' }
         - { name: 'filter[templateKey]', in: query, required: false, schema: { type: string }, description: One key or a comma-separated list. }
@@ -77,6 +78,7 @@ paths:
       x-kn-agent: {expose: tool, tier: plan, gate: {system: SEND_EMAIL}, toolset: admin}
       summary: Queues one templated mail (steps 1–9 above).
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       requestBody:
         required: true
         content:
@@ -117,6 +119,7 @@ paths:
       x-kn-agent: {expose: tool, tier: read, gate: {system: VIEW_EMAIL_LOG}, toolset: admin}
       summary: One message of the log.
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       parameters:
         - { name: 'fields[email-messages]', in: query, required: false, schema: { type: string }, description: Exactly the named log attributes and relationships. }
       responses:

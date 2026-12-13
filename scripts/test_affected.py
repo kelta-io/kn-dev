@@ -61,6 +61,21 @@ class AffectedTest(unittest.TestCase):
         self.assertIn("kn-core", res.rust)
         self.assertIn("core", groups(res))
 
+    def test_tree_operations_affect_the_edge_and_core(self):
+        # Kn-dev spec p9/04 R10: the edge and core embed the tree table through their own links.
+        res = affected.compute(["kn-protocol/generated/tree-operations.json"])
+        self.assertFalse(res.everything)
+        self.assertIn("protocol", res.jobs)
+        for crate in ("kn-routes", "kn-edge-core", "kn-edge", "core-authz", "kn-core"):
+            self.assertIn(crate, res.rust)
+        self.assertIn("edge", groups(res))
+        self.assertIn("core", groups(res))
+
+    def test_core_routes_affect_the_tree_check(self):
+        # Kn-dev spec p9/04 R7: kn-protocol's check:tree reads core's routes file.
+        res = affected.compute(["kn-core/metadata/system/routes.json"])
+        self.assertIn("protocol", res.jobs)
+
     def test_a_root_file_affects_everything(self):
         for path in ("Cargo.lock", "rust-toolchain.toml", ".github/workflows/ci.yml", "pnpm-lock.yaml"):
             with self.subTest(path=path):

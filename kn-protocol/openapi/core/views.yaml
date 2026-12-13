@@ -22,6 +22,7 @@ paths:
       operationId: renderUiView
       x-kn-agent: {expose: never, reason: refused, detail: "Kn-dev spec p5/01 C11: the view admission proves on the caller's own profile, so a delegated request is refused. An agent shows a saved view or a record page through getAgentView and getAgentRecordPage (kn-dev spec p8/10)."}
       x-kn-caller: member
+      x-kn-tree: {scope: root-only, until: p9/05}
       summary: One admitted view definition.
       description: |
         Requires a signed-in tenant member with `API_ACCESS`, the view published and active, its
@@ -60,6 +61,7 @@ paths:
       operationId: createUiViewValidation
       x-kn-agent: {expose: never, reason: refused, detail: "Kn-dev spec p5/01 C11: the view writer's proofs read the caller's own profile, so a delegated request is refused."}
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       x-kn-no-location: Nonpersisted check; its fresh resource id has no GET, list or retained representation.
       summary: Validate a definition without saving it.
       description: |

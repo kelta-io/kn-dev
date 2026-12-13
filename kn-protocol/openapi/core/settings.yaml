@@ -43,6 +43,7 @@ paths:
       operationId: listMySettings
       x-kn-agent: {expose: tool, tier: read, gate: none, toolset: me}
       x-kn-caller: member
+      x-kn-tree: {scope: self}
       summary: The effective value of every `client` setting for the caller, user and profile values included.
       parameters:
         - $ref: '#/components/parameters/filterKeyIn'
@@ -64,6 +65,7 @@ paths:
       operationId: getMySetting
       x-kn-agent: {expose: tool, tier: read, gate: none, toolset: me}
       x-kn-caller: member
+      x-kn-tree: {scope: self}
       summary: One `client` setting. Any other key answers 404, so admin keys cannot be probed.
       responses:
         '200':
@@ -82,6 +84,7 @@ paths:
       operationId: listOwnSettingValues
       x-kn-agent: {expose: tool, tier: read, gate: none, toolset: me}
       x-kn-caller: member
+      x-kn-tree: {scope: self}
       summary: The caller's own values.
       parameters:
         - name: filter[key]
@@ -104,6 +107,7 @@ paths:
       operationId: createOwnSettingValue
       x-kn-agent: {expose: tool, tier: write, gate: none, toolset: me}
       x-kn-caller: member
+      x-kn-tree: {scope: self}
       summary: Stores the caller's own value of one setting.
       description: |
         A value already stored for that key answers `409` `CONFLICT` with `meta.id`, the stored
@@ -135,6 +139,7 @@ paths:
       operationId: getOwnSettingValue
       x-kn-agent: {expose: tool, tier: read, gate: none, toolset: me}
       x-kn-caller: member
+      x-kn-tree: {scope: self}
       summary: One of the caller's values. Another user's id answers 404.
       responses:
         '200':
@@ -152,6 +157,7 @@ paths:
       operationId: updateOwnSettingValue
       x-kn-agent: {expose: tool, tier: write, gate: none, toolset: me}
       x-kn-caller: member
+      x-kn-tree: {scope: self}
       summary: Changes the caller's value. The last write wins.
       requestBody:
         required: true
@@ -176,6 +182,7 @@ paths:
       operationId: deleteOwnSettingValue
       x-kn-agent: {expose: tool, tier: write, gate: none, toolset: me}
       x-kn-caller: member
+      x-kn-tree: {scope: self}
       summary: Removes the caller's value (the setting inherits again).
       responses:
         '204': { $ref: '../common/jsonapi.yaml#/components/responses/Deleted' }
@@ -188,6 +195,7 @@ paths:
       operationId: listAdminSettings
       x-kn-agent: {expose: tool, tier: read, gate: {system: VIEW_SETUP}, toolset: admin}
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       summary: Every `client` and `admin` setting (and `platform` ones for platform admins), effective at tenant level, with source and definition.
       description: '`include=values` adds the stored `setting-values` of each setting''s chain.'
       parameters:
@@ -216,6 +224,7 @@ paths:
       operationId: getAdminSetting
       x-kn-agent: {expose: tool, tier: read, gate: {system: VIEW_SETUP}, toolset: admin}
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       summary: One setting with its definition, its chain and the relationship `values`.
       description: '`profileId` previews the setting for that profile: an id that is no profile of the tenant answers `400`.'
       parameters:
@@ -242,6 +251,7 @@ paths:
       operationId: listSettingValues
       x-kn-agent: {expose: tool, tier: read, gate: {system: VIEW_SETUP}, toolset: admin}
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       summary: The stored values the caller may see (tenant and profile values; tier and platform values for a platform admin).
       parameters:
         - name: filter[key]
@@ -269,6 +279,7 @@ paths:
       operationId: createSettingValue
       x-kn-agent: {expose: tool, tier: plan, gate: {system: CUSTOMIZE_APPLICATION}, toolset: admin}
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       summary: Stores a value at one scope (tenant or profile; tier and platform in a `PlatformTx`, platform admin only).
       description: |
         A value already stored for that key and scope (and tier or profile) answers `409` `CONFLICT` with
@@ -301,6 +312,7 @@ paths:
       operationId: getSettingValue
       x-kn-agent: {expose: tool, tier: read, gate: {system: VIEW_SETUP}, toolset: admin}
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       summary: One stored value (its `links.self`).
       responses:
         '200':
@@ -319,6 +331,7 @@ paths:
       operationId: updateSettingValue
       x-kn-agent: {expose: tool, tier: plan, gate: {system: CUSTOMIZE_APPLICATION}, toolset: admin}
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       summary: Changes a stored value's `value`; `key`, `scope`, `tier` and the profile are immutable.
       requestBody:
         required: true
@@ -344,6 +357,7 @@ paths:
       operationId: deleteSettingValue
       x-kn-agent: {expose: tool, tier: plan, gate: {system: CUSTOMIZE_APPLICATION}, toolset: admin}
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       summary: Removes a stored value (the scope inherits again).
       responses:
         '204': { $ref: '../common/jsonapi.yaml#/components/responses/Deleted' }

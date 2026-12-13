@@ -429,6 +429,15 @@ paths:
   - path: /kn-protocol/generated/agent-tools.json
     spec: p8/05
     reason: "the operations kn-mcp embeds and calls as the caller: method, path, parameters and body schemas (kn-dev spec p8/05 C1, C3)."
+  - path: /kn-protocol/generated/tree-operations.json
+    spec: p9/04
+    reason: "every operation's x-kn-tree tag, generated: the edge's guard and core's tree gate embed it, so each tag change is a change of what a binding below the root reaches (kn-dev spec p9/04 R6, R10)."
+  - path: /kn-protocol/schemas/tree/
+    spec: p9/04
+    reason: "the x-kn-tree schema and tree-state.json: enforcingOwners, selfVerifying and pendingSlices decide which tags the lint admits (kn-dev spec p9/04 R1, R3, R3a, R5)."
+  - path: /kn-core/crates/kn-core/src/routes.rs
+    spec: p9/04
+    reason: "core's router applies the tree gate as the outermost layer of every tenant route (kn-dev spec p9/04 R14)."
   - path: /kn-protocol/generated/agent-surface.json
     spec: p8/06
     reason: "each system collection's agent tags and read permission, generated: kn-mcp's delegated grant is generated from it (kn-dev spec p8/06 R2)."

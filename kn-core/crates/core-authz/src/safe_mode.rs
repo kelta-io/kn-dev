@@ -68,14 +68,10 @@ fn not_found() -> ApiError {
     ApiError::not_found("Not found")
 }
 
-/// A signed-in eligible caller, or the uniform `404`. `at_node` admits a credential bound below
-/// the root (kn-dev spec p9/03 R35): only the safe manifest and copy, which p9/02 R28 opens.
-async fn eligible_caller(state: &AuthzState, head: &RequestHead, at_node: bool) -> Result<Caller, ApiError> {
-    let caller = if at_node {
-        state.auth.signed_in_at_node(head).await?
-    } else {
-        state.auth.signed_in(head).await?
-    };
+/// A signed-in eligible caller, or the uniform `404`. A credential bound below the root comes
+/// this far only where the tree gate admitted it (kn-dev spec p9/04 R14).
+async fn eligible_caller(state: &AuthzState, head: &RequestHead) -> Result<Caller, ApiError> {
+    let caller = state.auth.signed_in(head).await?;
     if eligible(&caller) {
         Ok(caller)
     } else {
@@ -145,7 +141,7 @@ pub(crate) async fn manifest(
     head: RequestHead,
     Path(slug): Path<String>,
 ) -> Result<Response, ApiError> {
-    let caller = eligible_caller(&state, &head, true).await?;
+    let caller = eligible_caller(&state, &head).await?;
     let registry = state.pipeline.registry();
     let (definitions, components) = (collection(registry, COLLECTIONS)?, collection(registry, COMPONENTS)?);
     // The tenant's collections and component catalog (not `ui-*` rows) and the caller's access.
@@ -237,7 +233,7 @@ pub(crate) async fn view(
 
 async fn render(state: &AuthzState, head: &RequestHead, slug: String, name: &str) -> Result<Response, ApiError> {
     let deadline = Instant::now() + crate::views::BUDGET;
-    let caller = eligible_caller(state, head, false).await?;
+    let caller = eligible_caller(state, head).await?;
     let registry = state.pipeline.registry();
     let refused = || ApiError::new(StatusCode::NOT_FOUND, "VIEW_NOT_FOUND", "View not found");
     let row = rows(registry, UI_VIEWS)
@@ -277,7 +273,7 @@ pub(crate) async fn catalog(
     head: RequestHead,
     Path(slug): Path<String>,
 ) -> Result<Response, ApiError> {
-    eligible_caller(&state, &head, true).await?;
+    eligible_caller(&state, &head).await?;
     let links = LinkBuilder::new(&slug);
     let data = Resource::new(UI_MESSAGE_CATALOGS, PACKAGED_LOCALE)
         .attribute("locale", json!(PACKAGED_LOCALE))
@@ -299,7 +295,7 @@ pub(crate) async fn enter(
     Path(slug): Path<String>,
     body: axum::body::Bytes,
 ) -> Result<Response, ApiError> {
-    let caller = eligible_caller(&state, &head, false).await?;
+    let caller = eligible_caller(&state, &head).await?;
     let parsed: Value = serde_json::from_slice(&body).map_err(|_| ApiError::invalid("The body is not JSON"))?;
     // A foreign type is `409 TYPE_CONFLICT`, as on every create (spec p2/40).
     resource_object_value(parsed.clone(), Target::Create(UI_SAFE_ENTRIES))?;

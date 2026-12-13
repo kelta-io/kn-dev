@@ -646,11 +646,7 @@ impl Gate for RecordGate {
     }
 
     fn identify<'a>(&'a self, head: &'a RequestHead) -> BoxFuture<'a, Result<Identity, ApiError>> {
-        Box::pin(self.identify_bound(head, false))
-    }
-
-    fn identify_at_node<'a>(&'a self, head: &'a RequestHead) -> BoxFuture<'a, Result<Identity, ApiError>> {
-        Box::pin(self.identify_bound(head, true))
+        Box::pin(self.identify_caller(head))
     }
 
     fn preflight(
@@ -1872,18 +1868,11 @@ impl AccessHook for CedarPermission {
 }
 
 impl RecordGate {
-    /// Step 2 (kn-dev spec p9/03 R35): the identity; a binding below the root only `at_node`, on
-    /// the record routes (`403 ORG_NODE_NOT_ENFORCED` elsewhere, before anything is read).
-    async fn identify_bound(&self, head: &RequestHead, at_node: bool) -> Result<Identity, ApiError> {
+    /// Step 2: the identity. A binding below the root passes only where core's tree gate admitted
+    /// the request (kn-dev spec p9/04 R14, R15: `Authenticator::tenant` refuses it otherwise,
+    /// `403 ORG_NODE_NOT_ENFORCED` before anything is read).
+    async fn identify_caller(&self, head: &RequestHead) -> Result<Identity, ApiError> {
         let (tenant, assertion) = self.auth.tenant(head).map_err(refusal)?;
-        if !at_node
-            && assertion
-                .binding
-                .as_ref()
-                .is_some_and(|b| !b.is_root(tenant.id.as_uuid()))
-        {
-            return Err(ApiError::org_node_not_enforced());
-        }
         // The grant is read here, before step 4 opens the request's transaction: reading it
         // while that transaction holds a pooled connection would take a second one, and
         // as many concurrent requests as the pool has connections would each wait for a

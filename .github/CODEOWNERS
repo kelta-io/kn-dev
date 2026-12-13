@@ -285,6 +285,12 @@
 /kn-protocol/generated/agent-operations.json @cklinker
 # spec p8/05: the operations kn-mcp embeds and calls as the caller: method, path, parameters and body schemas (kn-dev spec p8/05 C1, C3).
 /kn-protocol/generated/agent-tools.json @cklinker
+# spec p9/04: every operation's x-kn-tree tag, generated: the edge's guard and core's tree gate embed it, so each tag change is a change of what a binding below the root reaches (kn-dev spec p9/04 R6, R10).
+/kn-protocol/generated/tree-operations.json @cklinker
+# spec p9/04: the x-kn-tree schema and tree-state.json: enforcingOwners, selfVerifying and pendingSlices decide which tags the lint admits (kn-dev spec p9/04 R1, R3, R3a, R5).
+/kn-protocol/schemas/tree/ @cklinker
+# spec p9/04: core's router applies the tree gate as the outermost layer of every tenant route (kn-dev spec p9/04 R14).
+/kn-core/crates/kn-core/src/routes.rs @cklinker
 # spec p8/06: each system collection's agent tags and read permission, generated: kn-mcp's delegated grant is generated from it (kn-dev spec p8/06 R2).
 /kn-protocol/generated/agent-surface.json @cklinker
 # spec p8/06: generates agent-tools.json and agent-surface.json: which operations an agent gets, their tier and gate, and the inputs of kn-mcp's grant (kn-dev spec p8/06 R2, R17).

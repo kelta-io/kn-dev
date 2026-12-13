@@ -32,7 +32,7 @@ pub const SLUG: &str = "acme";
 
 /// A public tenant route to kn-core.
 pub fn public_route(id: &str, path: &str) -> Value {
-    json!({"id": id, "owner": "kn-core", "base": "root", "tenant": true, "path": path,
+    json!({"id": id, "owner": "core", "base": "root", "tenant": true, "path": path,
         "target": {"service": "kn-core"}, "auth": "public"})
 }
 
