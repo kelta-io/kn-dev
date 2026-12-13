@@ -142,6 +142,19 @@ its permission case needs `MEMBER_TOKEN`. `node-rate-shares.spec.ts`'s admission
 puts it back). `node-billing.spec.ts` skips unless `KN_BILLING_INSTALLED=1`: kn-billing, at the
 version with node plans, installed in tenant A. Add `p9/11` to `KN_SLICES` once the slice is built.
 
+Slice p9/12's cases (specified, not built yet) need nothing new. `provisioning.spec.ts` builds
+p9/07's node-admin fixture and p9/03's person at A and A1 with the `OIDC_*` variables p9/02 uses;
+`ADMIN_TOKEN` writes `org-node-templates` (it needs `MANAGE_ORG_TREE`) and launches flows whose
+runs end on a suspension. `offboarding.spec.ts` runs on `ADMIN_TOKEN`, which must hold `OFFBOARD_ORG_NODES` at a root
+binding (System Administrator does) and be a signed-in session, not a PAT (p9/12 R58: fetching
+the export and confirming the purge need one); with the `OIDC_*` variables it also signs in a
+second System Administrator at the root for the requester-only cases, which skip without them: it offboards a subtree it
+built twice, cancels the first while its purge is scheduled and purges the second, so it sets the
+tenant's own `org-tree.offboarding.purge-delay-hours` to 1, then 0, and puts the old value back.
+Its cases run in order (`test.describe.serial`). `OFFBOARDING_WAIT_MS` (120000) bounds each wait
+for an export or a purge. The attachment case skips on a stack without kn-files; the member and
+tenant B cases need those tokens. Add `p9/12` to `KN_SLICES` once the slice is built.
+
 Tenant A must give the suite room, and every file checks this in `beforeAll`
 (`checkHeadroom`, spec §9 S9), failing at once with the reason:
 
@@ -199,6 +212,9 @@ with node type names that carry a per-run suffix, and deletes what it built, lea
 | `tests/node-usage.spec.ts` | Playwright `request` spec, slice p9/11; needs `OIDC_*`; the permission case `MEMBER_TOKEN` | p9/11 R2, R11, R23–R26 |
 | `tests/node-rate-shares.spec.ts` | Playwright `request` spec, slice p9/11; needs `OIDC_*`; the platform case `PLATFORM_TOKEN`, the admission case also `ALLOW_MUTATION=1` | p9/11 R17, R18, R20–R22 |
 | `tests/node-billing.spec.ts` | Playwright `request` spec, slice p9/11; needs `OIDC_*` and `KN_BILLING_INSTALLED=1` | p9/11 R40, R42, R47 |
+| `support/lifecycle.ts` | templates, provisions, offboardings, their export files (raw bytes, gzip JSON Lines) and tombstones (slice p9/12) | — |
+| `tests/provisioning.spec.ts` | Playwright `request` spec, slice p9/12; needs `OIDC_*`; the member case `MEMBER_TOKEN` | p9/12 R1–R4, R6–R14, R16–R18, R20–R22, R56 |
+| `tests/offboarding.spec.ts` | Playwright `request` spec, slice p9/12; `ADMIN_TOKEN` a signed-in session; the second-admin cases `OIDC_*`; the member and tenant B cases those tokens; the attachment case kn-files | p9/12 R22–R26, R28, R29, R31–R33, R35–R37, R39, R40, R43, R44, R48, R49, R51–R53, R56, R57 |
 
 ## Inventory rows
 
@@ -234,3 +250,5 @@ with node type names that carry a per-run suffix, and deletes what it built, lea
 | `tests/node-usage.spec.ts` | `core.tenancy.org-node-quotas` | `@p9-11` |
 | `tests/node-rate-shares.spec.ts` | `core.tenancy.org-node-quotas` | `@p9-11` |
 | `tests/node-billing.spec.ts` | `billing.org-node-plans` | `@p9-11` |
+| `tests/provisioning.spec.ts` | `core.tenancy.org-node-lifecycle` | `@p9-12` |
+| `tests/offboarding.spec.ts` | `core.tenancy.org-node-lifecycle` | `@p9-12` |
