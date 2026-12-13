@@ -20,8 +20,8 @@ async fn items(h: &Harness, n: u32) -> Uuid {
     let schema = h.scope.data_schema().as_str().to_owned();
     h.tdb
         .run_as_platform(&format!(
-            "INSERT INTO \"{schema}\".items (id, tenant_id, created_at, updated_at, title) \
-             SELECT gen_random_uuid(), '{t}', timestamptz '2026-01-01' + make_interval(secs => g), now(), 'item ' || g \
+            "INSERT INTO \"{schema}\".items (id, tenant_id, org_node_id, created_at, updated_at, title) \
+             SELECT gen_random_uuid(), '{t}', '{t}', timestamptz '2026-01-01' + make_interval(secs => g), now(), 'item ' || g \
              FROM generate_series(1, {n}) g; ANALYZE \"{schema}\".items",
             t = h.scope.id()
         ))
