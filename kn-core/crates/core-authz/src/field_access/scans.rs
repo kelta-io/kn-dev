@@ -412,6 +412,9 @@ fn raw_sql_reads_are_the_checked_list() {
             // The approval projection exposes a name for each visible submitter relationship.
             // The lookup selects names by tenant and by the IDs in those projected relationships.
             "core-authz/src/approvals.rs",
+            // Kn-dev spec p9/06 R57: the closure rows strictly below the binding's node, by node
+            // id only; no field of a record is read.
+            "core-authz/src/audit.rs",
             "core-authz/src/audit_log.rs",
             "core-authz/src/author.rs",
             "core-authz/src/caller.rs",

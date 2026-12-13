@@ -339,6 +339,118 @@ async fn a_platform_transaction_writes_a_tenant_event(pool: PgPoolOptions, conne
     assert_eq!(pending_count(&f).await, 1);
 }
 
+/// The payload's actor of the pending record `id`.
+async fn pending_actor(f: &Fixture, id: Uuid) -> serde_json::Value {
+    let mut tx =
+        f.t.db
+            .begin_tenant(&f.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
+    let payload: Vec<u8> = sqlx::query_scalar("SELECT payload FROM audit_pending WHERE event_id = $1")
+        .bind(id)
+        .fetch_one(tx.conn())
+        .await
+        .unwrap();
+    tx.rollback().await.unwrap();
+    let body: serde_json::Value = serde_json::from_slice(&payload).unwrap();
+    body["payload"]["actor"].clone()
+}
+
+/// Kn-dev spec p9/06 R56: a user actor names the transaction's node and assignment; every other
+/// actor, and platform work for a tenant, names the root with no assignment; a producer's own
+/// placement is kept. The writer's check refuses an assignment beside a non-user actor.
+#[sqlx::test(migrations = false)]
+async fn actor_carries_the_node(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = fixture(pool, connect, CapacitySettings::default()).await;
+    let tenant = f.scope.id().as_uuid();
+    let (user, node, assignment, elsewhere) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+
+    let by_user = pat_revoked(Actor::user(user), user);
+    let by_system = profile(Actor::system(), user);
+    let placed = pat_revoked(Actor::user(user).at(elsewhere, None), user);
+    let ids = [by_user.id(), by_system.id(), placed.id()];
+    let mut tx =
+        f.t.db
+            .begin_tenant(&f.scope, kn_db::NodeBinding::assigned(node, assignment))
+            .await
+            .unwrap();
+    let mut pending = Vec::new();
+    for event in [by_user, by_system, placed] {
+        pending.push(enqueue(&f.queue, &mut tx, event).await.unwrap());
+    }
+    commit(&f, tx, pending).await;
+
+    let actor = pending_actor(&f, ids[0]).await;
+    assert_eq!(actor["orgNode"], node.to_string(), "a user acts at the binding's node");
+    assert_eq!(
+        actor["orgAssignment"],
+        assignment.to_string(),
+        "through the binding's assignment"
+    );
+    let actor = pending_actor(&f, ids[1]).await;
+    assert_eq!(actor["orgNode"], tenant.to_string(), "system work acts at the root");
+    assert!(actor.get("orgAssignment").is_none(), "{actor}");
+    let actor = pending_actor(&f, ids[2]).await;
+    assert_eq!(
+        actor["orgNode"],
+        elsewhere.to_string(),
+        "a producer's own placement is kept"
+    );
+    assert!(actor.get("orgAssignment").is_none(), "{actor}");
+
+    // Platform work for a tenant: the root, whoever the actor is.
+    let event = profile(Actor::user(user), user);
+    let id = event.id();
+    let mut tx = f.t.db.begin_platform("test").await.unwrap();
+    let receipt = enqueue_for(&f.queue, &mut tx, f.scope.id(), event).await.unwrap();
+    f.queue.outbox().commit_platform(tx, vec![receipt]).await.unwrap();
+    let actor = pending_actor(&f, id).await;
+    assert_eq!(actor["orgNode"], tenant.to_string());
+    assert!(actor.get("orgAssignment").is_none(), "{actor}");
+
+    // A root binding without an assignment: the root and none.
+    let event = pat_revoked(Actor::user(user), user);
+    let id = event.id();
+    let mut tx =
+        f.t.db
+            .begin_tenant(&f.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
+    let receipt = enqueue(&f.queue, &mut tx, event).await.unwrap();
+    commit(&f, tx, vec![receipt]).await;
+    let actor = pending_actor(&f, id).await;
+    assert_eq!(actor["orgNode"], tenant.to_string());
+    assert!(actor.get("orgAssignment").is_none(), "{actor}");
+
+    // The writer's check: an assignment only beside a user at a node.
+    let mut envelope: crate::AuditEnvelope = serde_json::from_value(serde_json::json!({
+        "eventId": Uuid::now_v7(), "eventType": "user.profile-changed", "tenantId": tenant,
+        "correlationId": null, "userId": null, "timestamp": "2026-12-13T12:00:00.000000Z",
+        "payload": {"actor": {"type": "system", "userId": null, "tenantId": null, "login": null,
+            "orgNode": tenant, "orgAssignment": assignment},
+            "user": user, "target": null, "client": null, "details": {"from": null, "to": "a"}}
+    }))
+    .unwrap();
+    let subject = format!("kn.audit.{tenant}.user.profile-changed");
+    let check = |envelope: &crate::AuditEnvelope| {
+        crate::check_received(
+            envelope,
+            &subject,
+            Some(&tenant.to_string()),
+            Some("kn-core"),
+            Some("audit-event.v1"),
+            None,
+        )
+        .map(|_| ())
+    };
+    assert_eq!(
+        check(&envelope),
+        Err("only a user actor at a node has an org assignment")
+    );
+    envelope.payload.actor.org_assignment = None;
+    assert_eq!(check(&envelope), Ok(()));
+}
+
 #[sqlx::test(migrations = false)]
 async fn intake_takes_the_item_id_stamps_the_edge_and_drops_alone(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = fixture(pool, connect, CapacitySettings::default()).await;

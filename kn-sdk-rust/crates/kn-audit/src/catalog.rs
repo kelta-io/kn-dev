@@ -1164,6 +1164,23 @@ pub const ENTRIES: &[CatalogEntry] = &[
         lane: Some(Lane::Ordinary),
         producers: &["kn-core"],
     },
+    // Kn-dev spec p9/06 R57, R4: ancestor reads and work whose org context ended.
+    CatalogEntry {
+        name: "records.ancestor-read",
+        category: "record",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "work.org-context-ended",
+        category: "access",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
     // Kn-dev spec p6/04 → Events: kn-files' attachments.
     CatalogEntry {
         name: "files.attachment.created",
@@ -1260,7 +1277,7 @@ mod tests {
     #[test]
     fn entries_match_the_vendored_catalog() {
         let file: Vec<FileEntry> = file_entries().unwrap().into_iter().filter(|e| e.audit).collect();
-        assert_eq!(file.len(), 137);
+        assert_eq!(file.len(), 139);
         assert_eq!(file.len(), ENTRIES.len());
         for found in file {
             let entry = entry(&found.event_type).unwrap();

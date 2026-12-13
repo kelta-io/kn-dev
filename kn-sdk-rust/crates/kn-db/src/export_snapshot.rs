@@ -408,6 +408,7 @@ impl<'db> ExportPreparingRead<'db> {
             id: self.id,
             scope: self.target,
             node: bound,
+            assignment: node.assignment(),
             span: self.span,
             poisoned: self.security,
             bound: None,

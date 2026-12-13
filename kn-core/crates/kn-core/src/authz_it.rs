@@ -148,8 +148,17 @@ async fn provisioned(pool: PgPoolOptions, connect: PgConnectOptions, platform: &
         })
         .await;
     }
-    let tdb = migrated(pool, connect).await;
-    crate::testing::register_kn_notify(&tdb.db()).await;
+    // Its own template: this process's distribution set holds kn-notify, so a migrate here is not
+    // what `migrated`'s template holds, and must never become it (a later test of another binary
+    // would copy kn-notify's routes and a package hash its registry does not have).
+    let sets = [crate::schema::migrations()];
+    let fingerprint =
+        kn_db::testing::migrations_fingerprint(&sets, &crate::testing::template_extra("\nauthz_it with kn-notify"));
+    let tdb = TestDatabase::provision_from_template(pool, connect, &fingerprint, async |tdb| {
+        crate::testing::migrate(tdb).await;
+        crate::testing::register_kn_notify(&tdb.db()).await;
+    })
+    .await;
     for (key, value) in platform {
         tdb.run_as_platform(&format!(
             "DELETE FROM setting_platform_value WHERE key = '{key}'; \
@@ -3296,6 +3305,7 @@ mod revisions;
 
 mod tenant_documents;
 
+pub(crate) mod ancestor_reads;
 pub(crate) mod apis;
 mod apply_prereqs;
 mod approvals;

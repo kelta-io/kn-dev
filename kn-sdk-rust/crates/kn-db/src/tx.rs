@@ -54,14 +54,21 @@ pub struct NodeBinding(Binding);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Binding {
-    Node(Uuid),
+    Node(Uuid, Option<Uuid>),
     Root(&'static str),
 }
 
 impl NodeBinding {
     /// A verified caller's node. The tenant's own id is its root: a root binding, without a label.
     pub fn node(id: Uuid) -> Self {
-        Self(Binding::Node(id))
+        Self(Binding::Node(id, None))
+    }
+
+    /// A verified caller's node and the assignment the caller is bound through (kn-dev spec p9/02
+    /// R26): the assertion's `nid` and `aid`. The assignment is a fact the transaction carries
+    /// for its audit events (kn-dev spec p9/06 R56); it changes no setting and no policy.
+    pub fn assigned(id: Uuid, assignment: Uuid) -> Self {
+        Self(Binding::Node(id, Some(assignment)))
     }
 
     /// The tenant's root, for a path with no verified caller; `label` names the path.
@@ -69,11 +76,19 @@ impl NodeBinding {
         Self(Binding::Root(label))
     }
 
+    /// The bound assignment, for a [`NodeBinding::assigned`].
+    pub fn assignment(&self) -> Option<Uuid> {
+        match self.0 {
+            Binding::Node(_, assignment) => assignment,
+            Binding::Root(_) => None,
+        }
+    }
+
     /// The root label, for a [`NodeBinding::root`].
     pub fn label(&self) -> Option<&'static str> {
         match self.0 {
             Binding::Root(label) => Some(label),
-            Binding::Node(_) => None,
+            Binding::Node(..) => None,
         }
     }
 
@@ -81,8 +96,8 @@ impl NodeBinding {
     pub(crate) fn resolve(self, tenant: TenantId) -> Result<uuid::Uuid> {
         match self.0 {
             Binding::Root(_) => Ok(tenant.as_uuid()),
-            Binding::Node(id) if id.is_nil() => Err(DbError::InvalidTenantId("the nil UUID is not a node")),
-            Binding::Node(id) => Ok(id),
+            Binding::Node(id, _) if id.is_nil() => Err(DbError::InvalidTenantId("the nil UUID is not a node")),
+            Binding::Node(id, _) => Ok(id),
         }
     }
 }
@@ -90,7 +105,13 @@ impl NodeBinding {
 impl fmt::Debug for NodeBinding {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.0 {
-            Binding::Node(id) => write!(f, "NodeBinding::node({})", id.hyphenated()),
+            Binding::Node(id, None) => write!(f, "NodeBinding::node({})", id.hyphenated()),
+            Binding::Node(id, Some(assignment)) => write!(
+                f,
+                "NodeBinding::assigned({}, {})",
+                id.hyphenated(),
+                assignment.hyphenated()
+            ),
             Binding::Root(label) => write!(f, "NodeBinding::root({label:?})"),
         }
     }
@@ -294,7 +315,15 @@ impl Db {
                 .instrument(span.clone())
                 .await
                 .map_err(|_| DbError::PoolTimeout)??;
-            let mut tenant = TenantTx::new(tx, scope, bound, span, began_at, self.options.long_transaction_warning);
+            let mut tenant = TenantTx::new(
+                tx,
+                scope,
+                bound,
+                node.assignment(),
+                span,
+                began_at,
+                self.options.long_transaction_warning,
+            );
             tenant.poisoned.statement_limit = Some(statement);
             Ok(tenant)
         }
@@ -394,6 +423,7 @@ impl Db {
             tx,
             scope.clone(),
             bound,
+            node.assignment(),
             span,
             Location::caller(),
             self.options.long_transaction_warning,
@@ -420,6 +450,8 @@ pub struct TenantTx<'db> {
     scope: TenantScope,
     /// The bound node (kn-dev spec p9/03 R1): the tenant's id for a root binding.
     node: Uuid,
+    /// The bound assignment of a [`NodeBinding::assigned`] (kn-dev spec p9/06 R56).
+    assignment: Option<Uuid>,
     span: Span,
     /// Set while a [`DdlSession`] is open, and left set when one is dropped unfinished or fails
     /// to open: every later statement and the commit are refused (spec p1/07 Q4).
@@ -463,6 +495,7 @@ impl<'db> TenantTx<'db> {
         tx: Transaction<'static, Postgres>,
         scope: TenantScope,
         node: Uuid,
+        assignment: Option<Uuid>,
         span: Span,
         began_at: &'static Location<'static>,
         warn_after: Duration,
@@ -473,6 +506,7 @@ impl<'db> TenantTx<'db> {
             _watchdog: Watchdog::start("tenant", "tenant", began_at, warn_after, &span),
             scope,
             node,
+            assignment,
             span,
             poisoned: TransactionSecurity::default(),
             bound: None,
@@ -499,6 +533,12 @@ impl<'db> TenantTx<'db> {
     /// The bound node (kn-dev spec p9/03 R2): the tenant's id for a root binding.
     pub fn node(&self) -> Uuid {
         self.node
+    }
+
+    /// The bound assignment (kn-dev spec p9/06 R56): the caller's `aid` when the transaction was
+    /// begun with [`NodeBinding::assigned`], else `None` (a root binding, a run, a guest).
+    pub fn assignment(&self) -> Option<Uuid> {
+        self.assignment
     }
 
     /// Whether the bound node is the tenant's root (kn-dev spec p9/03 R2, R3).

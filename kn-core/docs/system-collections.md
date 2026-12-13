@@ -304,6 +304,8 @@ Audit events · table `audit_event` · core package · kind `log` · tenancy `te
 | `actorType` | `STRING` | `actor_type` | required, ≤ 20 chars | user, platform-admin, operator, system or anonymous. |
 | `actor` | `LOOKUP` → `users` | `actor_id` |  | The acting user; null unless actorType is user. |
 | `actorVia` | `LOOKUP` → `users` | `actor_via_id` |  | The module install's service principal the actor acted through with a delegated token (kn-dev spec p5/01 C18); null otherwise. |
+| `actorOrgNode` | `LOOKUP` → `org-nodes` | `actor_org_node_id` | required | The org node the actor acted at (kn-dev spec p9/06 R56): a user's bound node, the root for every other actor and for system work. |
+| `actorOrgAssignment` | `LOOKUP` → `org-assignments` | `actor_org_assignment_id` |  | The assignment a user acted through (kn-dev spec p9/06 R56); null for system work and every other actor. |
 | `actorLogin` | `STRING` | `actor_login` | ≤ 320 chars | The typed login, on sign-in.failed only. |
 | `user` | `LOOKUP` → `users` | `user_id` |  | The account the event is about. |
 | `targetType` | `STRING` | `target_type` | ≤ 50 chars |  |

@@ -290,7 +290,6 @@ const ROOT_BINDINGS: &[(&str, &str)] = &[
     ("kn-core:connected_apps", INTERNAL),
     ("kn-core:documents/generate", ROUTE),
     ("kn-core:documents/preview", ROUTE),
-    ("kn-core:documents/read", ROUTE),
     ("kn-core:documents/retention", BACKGROUND),
     ("kn-core:federation", ROUTE),
     ("kn-core:federation/job", BACKGROUND),
@@ -388,10 +387,14 @@ fn root_bindings() {
 /// binding, and every other request handler's root binding is one of [`ROOT_BINDINGS`]' reasons.
 #[test]
 fn request_handlers_bind_the_caller() {
-    let needle = ["NodeBinding::", "node("].concat();
+    // `assigned(`: a node with the caller's assignment (kn-dev spec p9/06 R56).
+    let needles = [
+        ["NodeBinding::", "node("].concat(),
+        ["NodeBinding::", "assigned("].concat(),
+    ];
     let found: BTreeSet<String> = sources()
         .into_iter()
-        .filter(|(_, text)| text.contains(needle.as_str()))
+        .filter(|(_, text)| needles.iter().any(|needle| text.contains(needle.as_str())))
         .map(|(path, _)| path)
         .collect();
     let listed: BTreeSet<String> = NODE_BINDINGS.iter().map(|(path, _)| (*path).to_owned()).collect();

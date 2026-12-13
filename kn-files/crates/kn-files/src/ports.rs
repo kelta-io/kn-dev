@@ -103,6 +103,7 @@ pub fn caller<B>(call: &Call<B>) -> Result<Caller, PortError> {
         tenant,
         creator: Creator::Module(principal),
         via: None,
+        binding: None,
         assertion: call.context().assertion().clone(),
     })
 }

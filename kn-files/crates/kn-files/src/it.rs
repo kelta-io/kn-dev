@@ -492,6 +492,7 @@ impl Stack {
             tenant: self.tenant,
             creator: Creator::User(self.user),
             via: None,
+            binding: None,
             assertion: Secret::new("assertion".to_owned()),
         }
     }

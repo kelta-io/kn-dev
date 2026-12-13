@@ -412,7 +412,7 @@ written only by the module host (`core_modules::principals`):
 | Table | Holds |
 |---|---|
 | `event_type` | the `event-types` catalog, read-only |
-| `audit_event`, `platform_audit_event` | the log; nothing updates or deletes a row in Phase 2 |
+| `audit_event`, `platform_audit_event` | the log; nothing updates or deletes a row in Phase 2. `0133` adds `audit_event.actor_org_node_id` (not null; the root, the tenant id, for rows from before) and `actor_org_assignment_id`, the actor's org node and assignment (kn-dev spec p9/06 R56; index `audit_event_tenant_actor_node`) |
 | `audit_receipt`, `platform_audit_receipt` | the writer's dedup ledger: event id, digest, source |
 | `audit_intake_key` | intake's retry key per edge item: digest, window, phase |
 | `audit_storage_usage` | per tenant, the stored bytes and rows the watermark reads, changed in the insert's transaction |
