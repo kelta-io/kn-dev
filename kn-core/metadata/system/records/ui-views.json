@@ -5860,6 +5860,190 @@
           }
         ]
       }
+    },
+    {
+      "name": "core.org.people",
+      "displayName": "People",
+      "description": "The people with an assignment at your node or below (kn-dev spec p9/07 R16, R34).",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "record-list",
+            "type": "kn.record-list",
+            "componentVersion": "1.7.0",
+            "props": {
+              "collection": "users",
+              "columnLayout": [
+                {
+                  "field": "email"
+                },
+                {
+                  "field": "firstName"
+                },
+                {
+                  "field": "lastName"
+                },
+                {
+                  "field": "status"
+                }
+              ],
+              "routes": {
+                "list": "core.org.people",
+                "detail": "core.org.people.detail"
+              },
+              "filters": [
+                {
+                  "field": "email",
+                  "control": "text",
+                  "op": "icontains",
+                  "label": "Email"
+                }
+              ]
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.org.people.detail",
+      "displayName": "Person",
+      "description": "A person in your organization: their attributes and the account actions on a user you own.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "record-detail",
+            "type": "kn.record-detail",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "users",
+              "id": {
+                "$route": "id"
+              },
+              "routes": {
+                "list": "core.org.people",
+                "detail": "core.org.people.detail"
+              },
+              "actions": [
+                "core.users.invite",
+                "core.users.reset-password",
+                "core.users.verify-email",
+                "core.users.unlock",
+                "core.users.mfa",
+                "core.users.sessions",
+                "core.users.sign-out-everywhere",
+                "core.users.api-tokens"
+              ]
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.org.nodes",
+      "displayName": "Nodes",
+      "description": "Your node and the nodes below it (kn-dev spec p9/07 R10, R34).",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "record-list",
+            "type": "kn.record-list",
+            "componentVersion": "1.7.0",
+            "props": {
+              "collection": "org-nodes",
+              "columnLayout": [
+                {
+                  "field": "name"
+                },
+                {
+                  "field": "nodeType"
+                },
+                {
+                  "field": "status"
+                },
+                {
+                  "field": "parent"
+                }
+              ],
+              "routes": {
+                "list": "core.org.nodes",
+                "detail": "core.org.nodes.detail"
+              },
+              "filters": [
+                {
+                  "field": "name",
+                  "control": "text",
+                  "op": "icontains",
+                  "label": "Name"
+                }
+              ]
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.org.nodes.detail",
+      "displayName": "Node",
+      "description": "A node at or below yours.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "record-detail",
+            "type": "kn.record-detail",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "org-nodes",
+              "id": {
+                "$route": "id"
+              },
+              "routes": {
+                "list": "core.org.nodes",
+                "detail": "core.org.nodes.detail"
+              }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
     }
   ]
 }

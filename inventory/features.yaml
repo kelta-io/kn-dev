@@ -1601,13 +1601,17 @@
   decisionSource: reviewed
   why: "Kelta Next only (Craig, 2026-12-11): a customer's admins manage their own sub-nodes, users and assignments inside their subtree, assigning only profiles their own profile allows; does the job of core.authz.delegated-admin"
   target: { repo: kn-core, phase: 9 }
-  status: planned
+  status: partial
   owns: []
   docs:
     - "kn-dev:specs/p9/README.md"
-  tests: []
+    - "kn-dev:specs/p9/07-delegated-node-admin.md"
+  tests:
+    - "kn-dev:acceptance/org-tree/tests/node-admin.spec.ts"
+    - "kn-dev:acceptance/org-tree/tests/node-invitations.spec.ts"
   notes: |
-    planned: slice p9/07
+    planned: slice p9/07 (built 2026-12-13: core_authz::node_admin (the literal subtree-admin operations, the reach of nodes, the directory and assignments, the assignableProfiles ceiling, owned users, suspensions undone only from above), org_assignment under the reach policy (migration 0132), invitations to a node, admin token list and revoke below the node, kn-identity's other-user branches judged by core's admission, ui-routes.nodeAdmin and the core.org.* pages; cases tagged @p9-07).
+    Missing: kn-identity's NODE_INVITATION delivery and the internal invitation read (R22), the 30-day retention of invitations, and R28–R30 (node-admin setting values, choices, branding), which build on slice p9/08's org-node setting scope.
 
 - id: core.authz.system-maintained-fields
   name: "System-maintained fields (flow-writable, API read-only)"

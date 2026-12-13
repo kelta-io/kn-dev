@@ -97,6 +97,8 @@ pub enum Action {
     /// List or end another user's device sessions, or sign them out everywhere (kn-dev spec
     /// p8/03 R21–R23).
     DeviceSessions,
+    /// List or unlink another user's federated identities (kn-dev spec p9/07 R24).
+    FederatedIdentity,
 }
 
 /// Typed request target. A work UUID is never interpreted as a user UUID.
@@ -116,6 +118,10 @@ pub enum Resource {
         /// The exact authorized work UUID.
         #[serde(rename = "workId")]
         work_id: Uuid,
+        /// The work's user (kn-dev spec p9/07 R24): core judges a binding below the root by it.
+        /// Sent only for such a binding; a root binding's request is unchanged.
+        #[serde(rename = "userId", default, skip_serializing_if = "Option::is_none")]
+        user_id: Option<Uuid>,
     },
     /// Coarse authorization exclusively for malformed-path unconditional404/no lookup.
     /// This never authorizes a valid work resource read or any credential issuance.
@@ -127,7 +133,7 @@ impl Resource {
     fn id(self) -> Option<Uuid> {
         match self {
             Self::User { user_id } => Some(user_id),
-            Self::DeliveryWork { work_id } => Some(work_id),
+            Self::DeliveryWork { work_id, .. } => Some(work_id),
             Self::DeliveryWorkCollection {} => None,
         }
     }
@@ -138,12 +144,18 @@ impl Resource {
 struct Actor {
     tenant_id: Uuid,
     user_id: Uuid,
-    credential_kind: Oidc,
+    /// The assignment the credential is bound to (the assertion's `aid`, kn-dev spec p9/07
+    /// R24): core judges its profile and node.
+    org_assignment_id: Uuid,
+    credential_kind: Kind,
 }
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-enum Oidc {
+/// The caller's credential: an OIDC session or a PAT, each bound to an assignment (R24).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+enum Kind {
     #[serde(rename = "OIDC")]
     Oidc,
+    #[serde(rename = "PAT")]
+    Pat,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -171,21 +183,31 @@ impl AdmissionRequest {
         self.action
     }
 
-    pub(crate) fn is_own_verification(&self) -> bool {
-        self.action == Action::EmailVerification
-            && self.actor.tenant_id == self.target.tenant_id
+    /// Kn-dev spec p9/07 R24 (1): the own branch, admitted at every binding without
+    /// `MANAGE_USERS`: the caller's own verification mail and its own sessions.
+    pub(crate) fn is_own(&self) -> bool {
+        matches!(self.action, Action::EmailVerification | Action::DeviceSessions) && self.is_own_target()
+    }
+
+    fn is_own_target(&self) -> bool {
+        self.actor.tenant_id == self.target.tenant_id
             && self.target.resource
                 == Resource::User {
                     user_id: self.actor.user_id,
                 }
     }
-    /// PAT/anonymous assertions are refused locally, before privileged lookup. `amr`, not the
-    /// optional WebSocket credential claims, establishes authenticated credential provenance.
+    /// A session (`amr` `oidc`) or a PAT (`amr` `pat`), with the assignment its assertion binds
+    /// (kn-dev spec p9/07 R24); every other credential, and an assertion without a binding, is
+    /// refused locally, before privileged lookup. `amr`, not the optional WebSocket credential
+    /// claims, establishes authenticated credential provenance.
     pub fn for_context(ctx: &TenantCtx, action: Action, tenant: Uuid, resource: Resource) -> Result<Self, Error> {
         let user = ctx.assertion.subject.ok_or(Error::Unauthorized)?;
-        if ctx.assertion.amr != Some(Amr::Oidc) {
-            return Err(Error::Forbidden);
-        }
+        let kind = match ctx.assertion.amr {
+            Some(Amr::Oidc) => Kind::Oidc,
+            Some(Amr::Pat) => Kind::Pat,
+            _ => return Err(Error::Forbidden),
+        };
+        let binding = ctx.assertion.binding.ok_or(Error::Unauthorized)?;
         if user.is_nil()
             || ctx.id().is_nil()
             || tenant.is_nil()
@@ -204,7 +226,8 @@ impl AdmissionRequest {
             actor: Actor {
                 tenant_id: ctx.id(),
                 user_id: user,
-                credential_kind: Oidc::Oidc,
+                org_assignment_id: binding.assignment,
+                credential_kind: kind,
             },
             action,
             target: Target {
@@ -226,6 +249,7 @@ impl AdmissionRequest {
         resource: Resource,
     ) -> Result<Self, Error> {
         let user = ctx.assertion.subject.ok_or(Error::Unauthorized)?;
+        let binding = ctx.assertion.binding.ok_or(Error::Unauthorized)?;
         if ctx.assertion.amr != Some(Amr::Delegated)
             || ctx.assertion.actor.is_none()
             || action != Action::ViewDeliveryWork
@@ -249,7 +273,8 @@ impl AdmissionRequest {
             actor: Actor {
                 tenant_id: ctx.id(),
                 user_id: user,
-                credential_kind: Oidc::Oidc,
+                org_assignment_id: binding.assignment,
+                credential_kind: Kind::Oidc,
             },
             action,
             target: Target {
@@ -257,6 +282,11 @@ impl AdmissionRequest {
                 resource,
             },
         })
+    }
+    /// Whether the request's binding is the tenant's root: a binding below it is judged by core
+    /// on the target (kn-dev spec p9/07 R24).
+    pub fn root_binding(ctx: &TenantCtx) -> bool {
+        ctx.assertion.binding.is_some_and(|b| b.is_root(ctx.id()))
     }
     /// The target tenant; it cannot be rebound after A.
     pub fn tenant(&self) -> Uuid {
@@ -401,7 +431,7 @@ fn admission(bytes: &[u8], request: AdmissionRequest, deadline: Instant) -> Resu
         || decimal(&raw.caller.authorization.revision, 9007199254740991, true).is_none()
         || !hash(&raw.caller.authorization.input_hash)
         || (!raw.caller.platform_admin
-            && !request.is_own_verification()
+            && !request.is_own()
             && (request.actor.tenant_id != request.target.tenant_id || !raw.caller.manage_users))
         || (request.action == Action::EmailVerification && request.actor.tenant_id != request.target.tenant_id)
         || Instant::now() >= deadline

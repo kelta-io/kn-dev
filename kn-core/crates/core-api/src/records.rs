@@ -114,7 +114,8 @@ impl Operation {
         }
     }
 
-    fn is_write(self) -> bool {
+    /// Whether the operation writes.
+    pub fn is_write(self) -> bool {
         self != Operation::Read
     }
 }
@@ -159,6 +160,15 @@ pub trait Gate: Send + Sync + 'static {
     /// is.
     fn at_root(&self, _identity: &Self::Identity) -> bool {
         true
+    }
+
+    /// Whether this request reaches the system collection `name` as a node admin (kn-dev spec
+    /// p9/07 R33): the tree gate admitted a binding below the root on one of the literal
+    /// `subtree-admin` operations of `users`, `org-nodes`, `org-node-types` or `org-assignments`.
+    /// Off those operations the collection stays refused below the root (p9/03 R36). The default
+    /// admits none.
+    fn node_admin(&self, _name: &str) -> bool {
+        false
     }
 
     /// Open a write transaction with request-local immutable security evidence. The default
@@ -1318,7 +1328,7 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
     if refused_off_root(
         state.gate.at_root(identity),
         op,
-        state.engine.pipeline().registry().get(call.name).is_some(),
+        state.engine.pipeline().registry().get(call.name).is_some() && !state.gate.node_admin(call.name),
     ) {
         return Err(ApiError::org_node_not_enforced().into());
     }
@@ -2430,7 +2440,9 @@ impl<G: Gate> include::Targets for RequestTargets<'_, '_, '_, G> {
                 Err(other) => return Err(other.into()),
             };
             let collection = resolved.collection;
-            if let Err(refused) = include_reaches(self.tx.is_root(), name, &collection) {
+            // Kn-dev spec p9/07 R33: a node admin's operation includes the collections it opens.
+            let at_root = self.tx.is_root() || self.gate.node_admin(name);
+            if let Err(refused) = include_reaches(at_root, name, &collection) {
                 return Err(refused.into());
             }
             let scope = match self

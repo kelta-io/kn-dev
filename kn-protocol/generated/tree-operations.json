@@ -935,8 +935,7 @@
       "operationId": "listUserTokens",
       "file": "openapi/core/tokens.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/07"
+        "scope": "subtree-admin"
       }
     },
     {
@@ -948,8 +947,7 @@
       "operationId": "mintUserToken",
       "file": "openapi/core/tokens.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/07"
+        "scope": "root-only"
       }
     },
     {
@@ -961,8 +959,7 @@
       "operationId": "getUserToken",
       "file": "openapi/core/tokens.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/07"
+        "scope": "subtree-admin"
       }
     },
     {
@@ -974,8 +971,7 @@
       "operationId": "revokeUserToken",
       "file": "openapi/core/tokens.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/07"
+        "scope": "subtree-admin"
       }
     },
     {
@@ -1106,6 +1102,18 @@
       "tree": {
         "scope": "root-only",
         "until": "p9/06"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/assignable-profiles",
+      "method": "GET",
+      "operationId": "listAssignableProfiles",
+      "file": "openapi/core/org-admin.yaml",
+      "tree": {
+        "scope": "self"
       }
     },
     {
@@ -2230,6 +2238,198 @@
       "owner": "core",
       "base": "root",
       "tenant": true,
+      "pattern": "/api/org-assignments",
+      "method": "GET",
+      "operationId": "listOrgAssignmentsAsNodeAdmin",
+      "file": "openapi/core/org-admin.yaml",
+      "tree": {
+        "scope": "subtree-admin"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-assignments",
+      "method": "POST",
+      "operationId": "createOrgAssignmentAsNodeAdmin",
+      "file": "openapi/core/org-admin.yaml",
+      "tree": {
+        "scope": "subtree-admin"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-assignments/{id}",
+      "method": "GET",
+      "operationId": "getOrgAssignmentAsNodeAdmin",
+      "file": "openapi/core/org-admin.yaml",
+      "tree": {
+        "scope": "subtree-admin"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-assignments/{id}",
+      "method": "PATCH",
+      "operationId": "updateOrgAssignmentAsNodeAdmin",
+      "file": "openapi/core/org-admin.yaml",
+      "tree": {
+        "scope": "subtree-admin"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-assignments/{id}",
+      "method": "DELETE",
+      "operationId": "deleteOrgAssignmentAsNodeAdmin",
+      "file": "openapi/core/org-admin.yaml",
+      "tree": {
+        "scope": "subtree-admin"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-invitations",
+      "method": "POST",
+      "operationId": "createOrgNodeInvitation",
+      "file": "openapi/core/org-admin.yaml",
+      "tree": {
+        "scope": "subtree-admin"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-types",
+      "method": "GET",
+      "operationId": "listOrgNodeTypesAsNodeAdmin",
+      "file": "openapi/core/org-admin.yaml",
+      "tree": {
+        "scope": "subtree-admin"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-types",
+      "method": "POST",
+      "operationId": "createOrgNodeTypeAtRoot",
+      "file": "openapi/core/org-admin.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-types/{id}",
+      "method": "GET",
+      "operationId": "getOrgNodeTypeAsNodeAdmin",
+      "file": "openapi/core/org-admin.yaml",
+      "tree": {
+        "scope": "subtree-admin"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-types/{id}",
+      "method": "PATCH",
+      "operationId": "updateOrgNodeTypeAtRoot",
+      "file": "openapi/core/org-admin.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-types/{id}",
+      "method": "DELETE",
+      "operationId": "deleteOrgNodeTypeAtRoot",
+      "file": "openapi/core/org-admin.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-nodes",
+      "method": "GET",
+      "operationId": "listOrgNodesAsNodeAdmin",
+      "file": "openapi/core/org-admin.yaml",
+      "tree": {
+        "scope": "subtree-admin"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-nodes",
+      "method": "POST",
+      "operationId": "createOrgNodeAsNodeAdmin",
+      "file": "openapi/core/org-admin.yaml",
+      "tree": {
+        "scope": "subtree-admin"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-nodes/{id}",
+      "method": "GET",
+      "operationId": "getOrgNodeAsNodeAdmin",
+      "file": "openapi/core/org-admin.yaml",
+      "tree": {
+        "scope": "subtree-admin"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-nodes/{id}",
+      "method": "PATCH",
+      "operationId": "updateOrgNodeAsNodeAdmin",
+      "file": "openapi/core/org-admin.yaml",
+      "tree": {
+        "scope": "subtree-admin"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-nodes/{id}",
+      "method": "DELETE",
+      "operationId": "deleteOrgNodeAsNodeAdmin",
+      "file": "openapi/core/org-admin.yaml",
+      "tree": {
+        "scope": "subtree-admin"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
       "pattern": "/api/port-calls",
       "method": "POST",
       "operationId": "createPortCall",
@@ -2555,6 +2755,54 @@
       "owner": "core",
       "base": "root",
       "tenant": true,
+      "pattern": "/api/users",
+      "method": "GET",
+      "operationId": "listUsersAsNodeAdmin",
+      "file": "openapi/core/org-admin.yaml",
+      "tree": {
+        "scope": "subtree-admin"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/users",
+      "method": "POST",
+      "operationId": "createUserAtRoot",
+      "file": "openapi/core/org-admin.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/users/{id}",
+      "method": "GET",
+      "operationId": "getUserAsNodeAdmin",
+      "file": "openapi/core/org-admin.yaml",
+      "tree": {
+        "scope": "subtree-admin"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/users/{id}",
+      "method": "PATCH",
+      "operationId": "updateUserAsNodeAdmin",
+      "file": "openapi/core/org-admin.yaml",
+      "tree": {
+        "scope": "subtree-admin"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
       "pattern": "/api/{collection}",
       "method": "GET",
       "operationId": "listRecords",
@@ -2759,8 +3007,7 @@
       "operationId": "requestAccountUnlock",
       "file": "openapi/identity/admin.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/07"
+        "scope": "subtree-admin"
       }
     },
     {
@@ -2772,8 +3019,7 @@
       "operationId": "requestAdminPasswordReset",
       "file": "openapi/identity/admin.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/07"
+        "scope": "subtree-admin"
       }
     },
     {
@@ -2893,8 +3139,7 @@
       "operationId": "mintClaimLink",
       "file": "openapi/identity/admin.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/07"
+        "scope": "root-only"
       }
     },
     {
@@ -3062,7 +3307,7 @@
       "operationId": "listDeviceSessions",
       "file": "openapi/identity/device-sessions.yaml",
       "tree": {
-        "scope": "self"
+        "scope": "subtree-admin"
       }
     },
     {
@@ -3074,7 +3319,7 @@
       "operationId": "getDeviceSession",
       "file": "openapi/identity/device-sessions.yaml",
       "tree": {
-        "scope": "self"
+        "scope": "subtree-admin"
       }
     },
     {
@@ -3086,7 +3331,7 @@
       "operationId": "endDeviceSession",
       "file": "openapi/identity/device-sessions.yaml",
       "tree": {
-        "scope": "self"
+        "scope": "subtree-admin"
       }
     },
     {
@@ -3098,8 +3343,7 @@
       "operationId": "requestEmailVerification",
       "file": "openapi/identity/admin.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/07"
+        "scope": "subtree-admin"
       }
     },
     {
@@ -3111,7 +3355,7 @@
       "operationId": "listFederatedIdentities",
       "file": "openapi/identity/federated-identities.yaml",
       "tree": {
-        "scope": "self"
+        "scope": "subtree-admin"
       }
     },
     {
@@ -3123,7 +3367,7 @@
       "operationId": "deleteFederatedIdentity",
       "file": "openapi/identity/federated-identities.yaml",
       "tree": {
-        "scope": "self"
+        "scope": "subtree-admin"
       }
     },
     {
@@ -3159,7 +3403,7 @@
       "operationId": "listMfaFactors",
       "file": "openapi/identity/mfa-factors.yaml",
       "tree": {
-        "scope": "self"
+        "scope": "subtree-admin"
       }
     },
     {
@@ -3171,7 +3415,7 @@
       "operationId": "resetMfaFactor",
       "file": "openapi/identity/mfa-factors.yaml",
       "tree": {
-        "scope": "self"
+        "scope": "subtree-admin"
       }
     },
     {
@@ -3339,8 +3583,7 @@
       "operationId": "getUserDeliveryWork",
       "file": "openapi/identity/admin.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/07"
+        "scope": "subtree-admin"
       }
     },
     {
@@ -3352,8 +3595,7 @@
       "operationId": "requestUserInvitation",
       "file": "openapi/identity/admin.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/07"
+        "scope": "subtree-admin"
       }
     },
     {
@@ -3365,7 +3607,7 @@
       "operationId": "signOutEverywhere",
       "file": "openapi/identity/device-sessions.yaml",
       "tree": {
-        "scope": "self"
+        "scope": "subtree-admin"
       }
     },
     {

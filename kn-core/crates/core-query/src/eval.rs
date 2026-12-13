@@ -45,7 +45,11 @@ pub fn condition(condition: &Condition, image: &Image) -> Option<bool> {
         // Kn-dev spec p9/03 R21, C12 (reviewer B3): reach is decided in SQL only. Every image
         // judged here came from a statement that carried the reach (a list, a get) or the point
         // probe (a write's lock), so it is in reach; a move is placement's to judge (R26).
-        Condition::Reach(_) => Some(true),
+        // Kn-dev spec p9/07 R10, R14, R16: a node admin's reach over the org tree's system
+        // collections, decided in SQL only for the same reason.
+        Condition::Reach(_) | Condition::Subtree { .. } | Condition::Directory { .. } | Condition::Column { .. } => {
+            Some(true)
+        }
         Condition::Any(conditions) => {
             let mut decided = true;
             for c in conditions {

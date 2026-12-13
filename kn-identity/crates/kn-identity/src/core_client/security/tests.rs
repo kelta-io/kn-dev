@@ -28,7 +28,8 @@ pub(super) fn request() -> AdmissionRequest {
         actor: Actor {
             tenant_id: id(2),
             user_id: id(3),
-            credential_kind: Oidc::Oidc,
+            org_assignment_id: id(6),
+            credential_kind: Kind::Oidc,
         },
         action: Action::InviteFirstPassword,
         target: Target {
@@ -359,7 +360,10 @@ fn coarse_collection_admission_never_authorizes_a_work_lookup_or_issuance() {
     assert!(!proof.current(
         Action::ViewDeliveryWork,
         id(2),
-        Resource::DeliveryWork { work_id: id(20) },
+        Resource::DeliveryWork {
+            work_id: id(20),
+            user_id: None,
+        },
         now
     ));
     assert!(!proof.current(

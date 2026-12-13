@@ -928,6 +928,16 @@ pub struct CollectionSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(length(min = 1, max = 50))]
     pub icon: Option<String>,
+    /// A package collection's `treeScope` (kn-dev spec p9/07 R14): absent is `root`, the place of
+    /// every system collection; `node` only on a collection whose table carries `org_node_id` and
+    /// the tree policies (`org-assignments`). A user collection's comes from its row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(regex(pattern = "^node$"))]
+    pub tree_scope: Option<String>,
+    /// With `treeScope: node`, its `treeReads` (`down` or `down-and-up`); absent is `down`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(regex(pattern = "^(down|down-and-up)$"))]
+    pub tree_reads: Option<String>,
     /// The fields, in order; the four audit fields are implicit (R2).
     #[schemars(length(min = 1))]
     pub fields: Vec<FieldSpec>,

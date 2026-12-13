@@ -33,11 +33,12 @@ fields are in [`system-collections.md`](system-collections.md) (generated); thei
 | `setupCategory` | A `ui-setup-categories` name: the route is an entry of the setup hub. |
 | `enabled` | Default `true`. A disabled row is not routed and is ignored by the pattern check. |
 | `sortOrder` | Default `0`. Order on the hub. |
+| `nodeAdmin` | Default `false`. A `setup` row a binding below the root sees: the node-admin area (kn-dev spec p9/07 R35). Every other setup row is the root's. |
 
 ## Seeded rows
 
 `metadata/system/records/ui-routes.json` and `records/ui-setup-categories.json`
-(`dataModel`, `administration`, group `core`):
+(`dataModel`, `administration`, `organization`, group `core`):
 
 | Route | Path | Target |
 |---|---|---|
@@ -57,6 +58,8 @@ fields are in [`system-collections.md`](system-collections.md) (generated); thei
 | `core.profiles` (hub: `administration`), `.new`, `.detail` | `/profiles[/new \| /:id]` | `kn.record-list`, `kn.record-form`, `core.profile-editor` (`MANAGE_USERS`, …; spec p2/04) |
 | `core.auth-methods` (hub: `administration`), `.new`, `.edit` | `/auth-methods[/new \| /:id]` | `kn.record-list`, `kn.config-editor` (`MANAGE_USERS`; spec p5/02 C13) |
 | `core.oidc-providers` (hub: `administration`), `.new`, `.edit` | `/oidc-providers[/new \| /:id]` | `kn.record-list`, `kn.config-editor` (`MANAGE_USERS`; spec p5/06) |
+| `core.org.people` (hub: `organization`), `.detail` | `/org/people[/:id]` | views `core.org.people` (`kn.record-list` of `users`: the directory's members) and `core.org.people.detail` (`kn.record-detail` with the account actions) (`MANAGE_USERS`, `nodeAdmin`; kn-dev spec p9/07 R34) |
+| `core.org.nodes` (hub: `organization`), `.detail` | `/org/nodes[/:id]` | views `core.org.nodes` (`kn.record-list` of `org-nodes`) and `core.org.nodes.detail` (`kn.record-detail`) (`MANAGE_ORG_TREE`, `nodeAdmin`; kn-dev spec p9/07 R34) |
 
 ## The manifest (`GET /{slug}/api/ui/manifest`)
 
@@ -70,6 +73,9 @@ ETag after authorization and returns `304` if the current representation matches
   no query parameter (`400 INVALID_QUERY` with `source.parameter`).
 - `routes`: the tenant's enabled rows the caller may open (an empty `permissions`, or any one of
   them held among the caller's effective system permissions), by `sortOrder`, then `name`.
+- Kn-dev spec p9/07 R35 (`ui_manifest::at_binding`): for a binding below the root, a `setup` row
+  is listed only when it sets `nodeAdmin` (the `core.org.*` area); a root binding sees every row.
+  The safe-mode manifest applies the same rule.
 - `setupCategories`: only the categories a returned route names, in the same order.
 - Each included resource has its schema's fields only (no `id`, `enabled` or audit field in
   `attributes`) and `links.self` its record URL. `included` follows each relationship's order.

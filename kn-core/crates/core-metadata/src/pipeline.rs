@@ -1165,6 +1165,7 @@ impl Pipeline {
         sandbox_scope(request.actor, collection)?;
         api_tools_scope(request.actor, collection)?;
         bulk_jobs_scope(request.actor, collection)?;
+        org_invitations_scope(request.actor, collection)?;
         if !request.actor.is_api_caller() {
             return Ok(());
         }
@@ -2594,6 +2595,20 @@ fn bulk_jobs_scope(actor: &Actor, collection: &Collection) -> Result<(), WriteEr
     }
     Err(WriteError::Forbidden(format!(
         "The bulk jobs writer does not write {}",
+        collection.name()
+    )))
+}
+
+/// Kn-dev spec p9/07 R20: `ORG_INVITATIONS`' scope is closed: an invitation's new `users` row and
+/// its `org-assignments` row only, never an update or a delete.
+fn org_invitations_scope(actor: &Actor, collection: &Collection) -> Result<(), WriteError> {
+    if *actor != Actor::Platform(PlatformWriter::ORG_INVITATIONS)
+        || matches!(collection.name(), "users" | "org-assignments")
+    {
+        return Ok(());
+    }
+    Err(WriteError::Forbidden(format!(
+        "The invitations writer does not write {}",
         collection.name()
     )))
 }

@@ -981,3 +981,29 @@ fn principal_locale_falls_back_to_tenant_default() {
     assert_eq!(super::principal_locale(Some(" "), Some("fr")).as_deref(), Some("fr"));
     assert_eq!(super::principal_locale(None, None), None);
 }
+
+/// Kn-dev spec p9/07 R35: below the root a `setup` route is listed only when it sets `nodeAdmin`;
+/// `app` routes are unchanged, and the root sees every row.
+#[test]
+fn non_root_sees_only_node_admin_setup_routes() {
+    let setup = json!({"area": "setup", "chrome": "setup"});
+    let rows = vec![
+        route(1, "core.users", &["MANAGE_USERS"], setup.clone()),
+        route(
+            2,
+            "core.org.people",
+            &["MANAGE_USERS"],
+            json!({"area": "setup", "chrome": "setup", "nodeAdmin": true}),
+        ),
+        route(
+            3,
+            "core.org.off",
+            &["MANAGE_USERS"],
+            json!({"area": "setup", "chrome": "setup", "nodeAdmin": false}),
+        ),
+        route(4, "app.home", &[], json!({})),
+    ];
+    let names = |rows: &[Row]| rows.iter().map(|r| text(r, "name").to_owned()).collect::<Vec<_>>();
+    assert_eq!(names(&at_binding(rows.clone(), false)), ["core.org.people", "app.home"]);
+    assert_eq!(names(&at_binding(rows.clone(), true)), names(&rows));
+}

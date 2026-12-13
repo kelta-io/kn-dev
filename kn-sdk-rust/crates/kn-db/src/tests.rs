@@ -1099,6 +1099,41 @@ async fn begin_is_one_message(pool: PgPoolOptions, connect: PgConnectOptions) {
     assert_eq!(sent(&proxy), [('Q', expected)]);
     tx.commit().await.unwrap();
 
+    // Kn-dev spec p9/07 R14: a non-root node with its user, the user's setting too; at the root
+    // the user is never set.
+    proxy.take();
+    let user = Uuid::now_v7();
+    let tx = db
+        .begin_tenant(&f.a, NodeBinding::node_of_user(node, user))
+        .await
+        .unwrap();
+    let expected = format!(
+        "BEGIN; SELECT set_config('app.current_tenant_id', '{}', true), \
+         set_config('app.current_org_node', '{node}', true), \
+         set_config('app.current_user_id', '{user}', true), \
+         set_config('statement_timeout', '30000', true), \
+         set_config('idle_in_transaction_session_timeout', '60000', true)",
+        f.a.id()
+    );
+    assert_eq!(sent(&proxy), [('Q', expected)]);
+    tx.commit().await.unwrap();
+
+    proxy.take();
+    let tx = db
+        .begin_tenant(&f.a, NodeBinding::node_of_user(f.a.id().as_uuid(), user))
+        .await
+        .unwrap();
+    let expected = format!(
+        "BEGIN; SELECT set_config('app.current_tenant_id', '{t}', true), \
+         set_config('app.current_org_node', '{t}', true), \
+         set_config('statement_timeout', '30000', true), \
+         set_config('idle_in_transaction_session_timeout', '60000', true); \
+         SET LOCAL ROLE kn_org_root",
+        t = f.a.id()
+    );
+    assert_eq!(sent(&proxy), [('Q', expected)]);
+    tx.commit().await.unwrap();
+
     proxy.take();
     let tx = db.begin_tenant_read(&f.a, NodeBinding::root("test")).await.unwrap();
     let expected = format!(

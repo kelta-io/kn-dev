@@ -392,11 +392,22 @@ impl Gate for RecordGate {
     type Identity = Identity;
     type Caller = RecordCaller;
 
+    fn node_admin(&self, name: &str) -> bool {
+        crate::node_admin::admits(name)
+    }
+
     /// Kn-dev spec p9/03 R39: a verified user's request binds the user's node; a run, a guest
     /// (§5 Q2) and an anonymous request bind the root.
     fn binding(&self, identity: &Identity) -> kn_db::NodeBinding {
-        match identity.user.and_then(|user| user.binding) {
-            Some(binding) => kn_db::NodeBinding::node(binding.node),
+        // Kn-dev spec p9/07 R14: the bound user, whose own assignments it reads at every node.
+        match identity
+            .user
+            .and_then(|user| user.binding.map(|binding| (user.id, binding)))
+        {
+            Some((_, binding)) if binding.is_root(identity.tenant.id.as_uuid()) => {
+                kn_db::NodeBinding::node(binding.node)
+            }
+            Some((user, binding)) => kn_db::NodeBinding::node_of_user(binding.node, user),
             None => kn_db::NodeBinding::root("core-authz:records"),
         }
     }
@@ -577,9 +588,11 @@ impl Gate for RecordGate {
                 remaining,
                 tx_id,
             };
+            // Kn-dev spec p9/07 R14: the write runs at the caller's binding, so a node admin's
+            // writes keep its reach (RLS) and its rules (`node_admin`'s hooks).
             let tx = completed
                 .preparing
-                .narrow(kn_db::NodeBinding::root("core-authz:records"))
+                .narrow(self.binding(identity))
                 .await
                 .map_err(|e| ApiError::internal(&e))?;
             let evidence: Arc<dyn core_metadata::UserAuthorization> = Arc::new(VerifiedUser {
@@ -765,7 +778,10 @@ impl Gate for RecordGate {
                         core_org_tree::REACH_ARRAY_MAX_DEFAULT,
                     )
                 });
-            crate::read_scope::with_reach(tx, collection, scope, max).await
+            let scope = crate::read_scope::with_reach(tx, collection, scope, max).await?;
+            // Kn-dev spec p9/07 R10, R14, R16, R17: a node admin's reach over the org tree.
+            let at = (!tx.is_root()).then(|| (tx.tenant().as_uuid(), tx.node()));
+            crate::read_scope::node_admin(at, caller, collection, operation, scope)
         })
     }
 

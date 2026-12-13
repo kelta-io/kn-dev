@@ -1146,8 +1146,9 @@ async fn api(f: &Fed, method: &str, path: &str, caller: Uuid) -> Answer {
     .await
 }
 
-/// C14: a user lists their own links; another user's need `MANAGE_USERS` (`404` without); an
-/// unlink ends the sessions the identity opened, with their markers, audited.
+/// C14: a user lists their own links; another user's need core's admission (kn-dev spec p9/07
+/// R25: without `MANAGE_USERS` an empty list, an unlink `404`); an unlink ends the sessions the
+/// identity opened, with their markers, audited.
 #[sqlx::test(migrations = false)]
 async fn unlinking_ends_the_sessions_the_identity_opened(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = fed(pool, connect).await;
@@ -1164,7 +1165,9 @@ async fn unlinking_ends_the_sessions_the_identity_opened(pool: PgPoolOptions, co
     assert_eq!(data[0]["attributes"]["provider"], PROVIDER);
     assert!(data[0]["attributes"].get("subject").is_none());
     assert!(!own.body.contains(SUBJECT));
-    assert_eq!(api(&f, "GET", &listing, member.user_id).await.status, 404);
+    let refused = api(&f, "GET", &listing, member.user_id).await;
+    assert_eq!(refused.status, 200, "{}", refused.body);
+    assert!(refused.json()["data"].as_array().unwrap().is_empty());
     let id: Uuid = data[0]["id"].as_str().unwrap().parse().unwrap();
     assert_eq!(api(&f, "DELETE", &path_of(id), member.user_id).await.status, 404);
     let mut admin = f.s.user("admin@example.test").await;

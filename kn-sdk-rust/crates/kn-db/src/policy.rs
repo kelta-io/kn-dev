@@ -28,6 +28,10 @@ pub const POLICY: &str = "tenant_isolation";
 /// p9/03 R1). Set in the same message as [`crate::tx`]'s tenant binding.
 pub const ORG_NODE_SETTING: &str = "app.current_org_node";
 
+/// The setting `org_assignment`'s bound-user policy branch reads (kn-dev spec p9/07 R14): the
+/// user of a binding below the root ([`crate::NodeBinding::node_of_user`]). Unset otherwise.
+pub const USER_SETTING: &str = "app.current_user_id";
+
 /// The NOLOGIN, NOBYPASSRLS role a root binding takes with `SET LOCAL ROLE` (kn-dev spec p9/03
 /// R3, R5; spike 00 C10). It holds the app role's grants and is not a member of it, so the reach
 /// policies, which are `TO` the app role, do not apply to it; its own two write checks do.
@@ -298,6 +302,54 @@ pub fn tree_policies(scope: TreeScope) -> Vec<PolicyDef> {
     }
 }
 
+/// The column of a table's bound-user branch (kn-dev spec p9/07 R14): `org_assignment.user_id`.
+pub const BOUND_USER_COLUMN: &str = "user_id";
+
+/// `<user>`: the binding's user ([`USER_SETTING`]), read once per statement; unset matches no row.
+pub fn user_setting() -> String {
+    format!("(SELECT NULLIF(current_setting('{USER_SETTING}', true), '')::uuid)")
+}
+
+/// The bound-user tree set (kn-dev spec p9/07 R14): `org_assignment`'s, a [`TreeScope::Node`]
+/// `down` set whose `org_node_reach` also reads the bound user's own rows at every node
+/// (`<reach> OR user_id = <user>`), while every write keeps the reach: an update and a delete need
+/// the row in reach (`org_node_reach_update`, `org_node_reach_delete`), an insert and an update's
+/// new row the point probe. A root binding takes [`ROOT_ROLE`] and the two root write checks.
+pub fn bound_user_tree_policies() -> Vec<PolicyDef> {
+    let (tenant, node) = (tenant_setting(), node_setting());
+    let e1 = point_probe(ORG_NODE_COLUMN, &tenant, &node, false);
+    let e2 = reach_expression(ORG_NODE_COLUMN, &tenant, &node, false);
+    let mut set = vec![
+        PolicyDef {
+            name: "org_node_reach",
+            command: PolicyCommand::All,
+            to: PolicyRole::App,
+            using: Some(format!("({e2} OR {BOUND_USER_COLUMN} = {})", user_setting())),
+            check: Some(e1.clone()),
+        },
+        PolicyDef {
+            name: "org_node_reach_update",
+            command: PolicyCommand::Update,
+            to: PolicyRole::App,
+            using: Some(e2.clone()),
+            check: None,
+        },
+        PolicyDef {
+            name: "org_node_reach_delete",
+            command: PolicyCommand::Delete,
+            to: PolicyRole::App,
+            using: Some(e2),
+            check: None,
+        },
+    ];
+    set.extend(
+        tree_policies(TreeScope::Node { up: false })
+            .into_iter()
+            .filter(|p| p.to == PolicyRole::Root),
+    );
+    set
+}
+
 /// One tree policy as the catalog holds it: name, `polcmd`, role names, and `USING` and `WITH
 /// CHECK` as `pg_get_expr` deparses them.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -321,8 +373,8 @@ pub struct PolicyForm {
 /// `org_node_id` with the relation's name; it is dropped, so two tables' sets compare equal.
 pub(crate) const TREE_POLICY_QUERY: &str = "SELECT p.polname::text, p.polcmd::text, NOT p.polpermissive, \
      ARRAY(SELECT CASE WHEN r = 0 THEN 'public' ELSE pg_get_userbyid(r)::text END FROM unnest(p.polroles) r ORDER BY 1), \
-     replace(pg_get_expr(p.polqual, p.polrelid), quote_ident(c.relname) || '.org_node_id', 'org_node_id'), \
-     replace(pg_get_expr(p.polwithcheck, p.polrelid), quote_ident(c.relname) || '.org_node_id', 'org_node_id') \
+     replace(replace(pg_get_expr(p.polqual, p.polrelid), quote_ident(c.relname) || '.org_node_id', 'org_node_id'), quote_ident(c.relname) || '.user_id', 'user_id'), \
+     replace(replace(pg_get_expr(p.polwithcheck, p.polrelid), quote_ident(c.relname) || '.org_node_id', 'org_node_id'), quote_ident(c.relname) || '.user_id', 'user_id') \
      FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid \
      WHERE p.polrelid = $1::oid AND p.polname = ANY($2) ORDER BY p.polname";
 
@@ -362,10 +414,17 @@ pub(crate) async fn tree_policy_forms(
 ) -> std::result::Result<Vec<(TreeScope, Vec<PolicyForm>)>, sqlx::Error> {
     conn.execute("SAVEPOINT kn_tree_probe").await?;
     let mut forms = Vec::new();
-    for (i, scope) in TreeScope::ALL.into_iter().enumerate() {
+    // Kn-dev spec p9/07 R14: the bound-user set is a `node` (`down`) set too.
+    let sets = TreeScope::ALL
+        .into_iter()
+        .map(|scope| (scope, tree_policies(scope)))
+        .chain([(TreeScope::Node { up: false }, bound_user_tree_policies())]);
+    for (i, (scope, set)) in sets.enumerate() {
         let table = format!("pg_temp.kn_tree_probe_{i}");
-        let mut sql = format!("CREATE TEMP TABLE kn_tree_probe_{i} (tenant_id uuid, org_node_id uuid) ON COMMIT DROP");
-        for policy in tree_policies(scope) {
+        let mut sql = format!(
+            "CREATE TEMP TABLE kn_tree_probe_{i} (tenant_id uuid, org_node_id uuid, {BOUND_USER_COLUMN} uuid) ON COMMIT DROP"
+        );
+        for policy in set {
             sql.push_str("; ");
             sql.push_str(&policy.create(&table));
         }

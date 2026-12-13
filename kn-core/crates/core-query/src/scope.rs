@@ -71,6 +71,28 @@ impl ReadScope {
         self
     }
 
+    /// The same scope with one more row condition, intersected with every other (kn-dev spec
+    /// p9/07 R10, R14, R16: a node admin's reach over the org tree's system collections).
+    #[doc(hidden)]
+    #[must_use]
+    pub fn with_condition(mut self, condition: Condition) -> Self {
+        self.rows.get_or_insert_with(Vec::new).push(condition);
+        self
+    }
+
+    /// The same scope serving at most `allowed` (kn-dev spec p9/07 R17), intersected with the
+    /// fields it already serves.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn restrict_fields(mut self, allowed: &[&str]) -> Self {
+        let allowed: BTreeSet<String> = allowed.iter().map(|f| (*f).to_owned()).collect();
+        self.fields = Some(match self.fields.take() {
+            Some(fields) => fields.intersection(&allowed).cloned().collect(),
+            None => allowed,
+        });
+        self
+    }
+
     /// The same scope with the access stage's readable identities and governance answer.
     #[doc(hidden)]
     #[must_use]

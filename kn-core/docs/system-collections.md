@@ -141,6 +141,7 @@ Profiles · table `profile` · kernel · kind `config` · tenancy `tenant` · na
 | `delegatedUserCollections` | `JSON` | `delegated_user_collections` | system-maintained | On a delegation profile: the record actions its module may use for a caller on every collection that is not a system collection, including collections created later (permissions.delegated.userCollections). Null otherwise; only its module changes it. |
 | `delegatedDirectActions` | `BOOLEAN` | `delegated_direct_actions` | system-maintained, default `false` | On a delegation profile: whether its module may call, for a caller, every module action whose module lets users call it directly and whose permission is delegation-grantable, never one the caller may not call (permissions.delegated.directActions). Only its module changes it. |
 | `delegatedReadOnlySystem` | `JSON` | `delegated_read_only_system` | system-maintained | On a delegation profile: the system permissions its module may use for a caller on reads only, never on a write (permissions.delegated.readOnlySystem). Each decision keeps only those the permission catalog still marks delegationReadable. Null otherwise; only its module changes it. |
+| `assignableProfiles` | `JSON` | `assignable_profiles` | default `[]` | The profiles a binding below the tenant's root holding this profile may grant: names, sorted on write. A grant passes only when the granted profile is listed, its system permissions are within this profile's and its own list within this one. |
 
 ## `collections`
 
@@ -571,6 +572,7 @@ UI routes · table `ui_route` · core package · kind `config` · tenancy `tenan
 | `setupCategory` | `STRING` | `setup_category` | ≤ 100 chars | A ui-setup-categories name: the route is a setup hub entry. |
 | `enabled` | `BOOLEAN` | `enabled` | default `true` | A disabled row is not routed. |
 | `sortOrder` | `INTEGER` | `sort_order` | default `0` | Order on the setup hub and in collisions. |
+| `nodeAdmin` | `BOOLEAN` | `node_admin` | default `false` | A setup route a binding below the root sees (kn-dev spec p9/07 R35): the node-admin area. Every other setup route is the root's. |
 
 ## `ui-views`
 

@@ -1,0 +1,121 @@
+#![allow(clippy::unwrap_used)]
+
+use super::*;
+
+fn profile(name: &str, permissions: &[&str], assignable: &[&str]) -> ProfileFacts {
+    ProfileFacts {
+        id: Uuid::now_v7(),
+        name: name.to_owned(),
+        permissions: permissions.iter().map(|p| (*p).to_owned()).collect(),
+        assignable: assignable.iter().map(|p| (*p).to_owned()).collect(),
+        service: false,
+    }
+}
+
+/// Kn-dev spec p9/07 R6: (a) listed, (b) no permission the granter lacks, (c) no wider ceiling;
+/// a service or delegation profile is never granted.
+#[test]
+fn ceiling_table() {
+    let admin = profile("admin", &["API_ACCESS", "MANAGE_USERS"], &["member", "over", "wide"]);
+    let member = profile("member", &["API_ACCESS"], &[]);
+    assert_eq!(judge(&admin, &member), None);
+    assert_eq!(judge(&admin, &profile("other", &[], &[])), Some(Ceiling::NotListed));
+    let over = profile("over", &["API_ACCESS", "MODIFY_ALL_DATA"], &[]);
+    assert_eq!(
+        judge(&admin, &over),
+        Some(Ceiling::ExceedsPermissions(vec!["MODIFY_ALL_DATA".into()]))
+    );
+    let wide = profile("wide", &["API_ACCESS"], &["member", "secret"]);
+    assert_eq!(
+        judge(&admin, &wide),
+        Some(Ceiling::ExceedsCeiling(vec!["secret".into()]))
+    );
+    let mut service = member.clone();
+    service.service = true;
+    assert_eq!(judge(&admin, &service), Some(Ceiling::NotListed));
+    assert_eq!(Ceiling::NotListed.reason(), "not-listed");
+    assert_eq!(Ceiling::ExceedsPermissions(vec![]).reason(), "exceeds-permissions");
+    assert_eq!(Ceiling::ExceedsCeiling(vec![]).reason(), "exceeds-ceiling");
+    let refused = Ceiling::ExceedsPermissions(vec!["MODIFY_ALL_DATA".into()]).refusal("profile");
+    assert_eq!(refused.status(), 403);
+    assert_eq!(refused.code(), PROFILE_NOT_ASSIGNABLE);
+}
+
+/// R1: `MODIFY_ALL_DATA` does not administer people, assignments or nodes below the root.
+#[test]
+fn modify_all_data_does_not_administer_below_the_root() {
+    let only = |held: &'static [&'static str]| move |p: &str| held.contains(&p);
+    for collection in [USERS, ORG_ASSIGNMENTS] {
+        assert!(!holds(collection, false, only(&["MODIFY_ALL_DATA", "VIEW_ALL_DATA"])));
+        assert!(!holds(collection, true, only(&["MODIFY_ALL_DATA"])));
+        assert!(holds(collection, true, only(&["MANAGE_USERS"])));
+    }
+    assert!(!holds(ORG_NODES, true, only(&["MODIFY_ALL_DATA", "VIEW_SETUP"])));
+    assert!(holds(ORG_NODES, false, only(&["VIEW_SETUP"])));
+    assert!(holds(ORG_NODES, true, only(&["MANAGE_ORG_TREE"])));
+    assert!(holds(ORG_NODE_TYPES, false, only(&["MANAGE_ORG_TREE"])));
+    assert!(!holds(ORG_NODE_TYPES, false, only(&["VIEW_SETUP"])));
+    assert!(holds("accounts", true, only(&[])), "not a node admin's collection");
+}
+
+/// R17: the directory is an allow-list; a member `users` gains is hidden until listed here.
+#[test]
+fn user_members_are_an_allow_list() {
+    let users = core_model::kernel::collections()
+        .into_iter()
+        .find(|c| c.name == USERS)
+        .unwrap();
+    let fields: Vec<&str> = users.fields.iter().map(|f| f.name.as_str()).collect();
+    for member in [
+        "profileId",
+        "managerId",
+        "lastLoginAt",
+        "loginCount",
+        "signupPendingUntil",
+    ] {
+        assert!(fields.contains(&member), "{member} is a member of users");
+        assert!(!DIRECTORY_FIELDS.contains(&member), "{member} is shown");
+    }
+    for member in USER_WRITABLE {
+        assert!(DIRECTORY_FIELDS.contains(&member), "{member} is written but not read");
+    }
+}
+
+/// R18: owned when every assignment is below, at least one, and the user is no principal or
+/// platform admin.
+#[test]
+fn ownership_rules() {
+    let owned = Ownership {
+        assignments: 2,
+        below: 2,
+        service: false,
+        platform_admin: false,
+    };
+    assert!(owned.owned());
+    assert!(!Ownership { below: 1, ..owned }.owned());
+    assert!(
+        !Ownership {
+            assignments: 0,
+            below: 0,
+            ..owned
+        }
+        .owned()
+    );
+    assert!(!Ownership { service: true, ..owned }.owned());
+    assert!(
+        !Ownership {
+            platform_admin: true,
+            ..owned
+        }
+        .owned()
+    );
+}
+
+/// R33: outside the tree gate's `subtree-admin` admission nothing opens.
+#[test]
+fn only_literal_operations_admit() {
+    for collection in COLLECTIONS {
+        assert!(!admits(collection), "{collection} outside the gate");
+    }
+    assert!(!admits("profiles"));
+}

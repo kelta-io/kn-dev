@@ -340,6 +340,54 @@ fn reaches(at_root: bool, collection: &Collection) -> bool {
     !at_root && collection.origin == core_model::Origin::User && collection.tree.scope == core_model::TreeScope::Node
 }
 
+/// `scope` narrowed for a node admin (kn-dev spec p9/07): below the root, on the org tree's system
+/// collections the tree gate opened ([`crate::node_admin::admits`]), the bound profile needs the
+/// slice's permission (R1: `MANAGE_USERS` for users and assignments, `MANAGE_ORG_TREE` for nodes
+/// and their types, or `VIEW_SETUP` to read nodes), and the rows are the reach: the bound node
+/// and below for nodes (R10), the assignments below plus the caller's own (R14), the users with
+/// an assignment in reach and only the directory's members (R16, R17). At the root, and on every
+/// other collection, `scope` as it is.
+pub fn node_admin(
+    at: Option<(uuid::Uuid, uuid::Uuid)>,
+    caller: &RecordCaller,
+    collection: &Collection,
+    operation: Operation,
+    scope: ReadScope,
+) -> Result<ReadScope, ApiError> {
+    use crate::node_admin::{DIRECTORY_FIELDS, ORG_ASSIGNMENTS, ORG_NODES, USERS};
+    let Some((tenant, node)) = at else {
+        return Ok(scope);
+    };
+    let name = collection.name();
+    if crate::node_admin::needed(name, operation.is_write()).is_none() {
+        return Ok(scope);
+    }
+    let RecordCaller::User(principal) = caller else {
+        return Err(ApiError::forbidden(operation.action(), name));
+    };
+    if !crate::node_admin::holds(name, operation.is_write(), |p| principal.has(p)) {
+        return Err(ApiError::forbidden(operation.action(), name));
+    }
+    Ok(match name {
+        ORG_NODES => scope.with_condition(Condition::Subtree { tenant, node }),
+        USERS => scope
+            .with_condition(Condition::Directory { tenant, node })
+            .restrict_fields(&DIRECTORY_FIELDS),
+        ORG_ASSIGNMENTS => scope.with_condition(Condition::Any(vec![
+            Condition::Reach(core_query::Reach::Subtree {
+                tenant,
+                node,
+                up: false,
+            }),
+            Condition::Column {
+                column: "user_id".to_owned(),
+                id: principal.user_id,
+            },
+        ])),
+        _ => scope,
+    })
+}
+
 /// `scope` with `reach`'s row condition `AND`ed to its own (R20): the array of ids, or the
 /// closure subquery of the bound node in `tenant`; the root's `All` adds none.
 fn narrowed(scope: ReadScope, reach: core_org_tree::Reach, tenant: uuid::Uuid) -> ReadScope {

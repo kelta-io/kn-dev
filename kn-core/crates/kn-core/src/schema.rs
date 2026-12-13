@@ -108,6 +108,22 @@ mod tests {
         assert_eq!(comment, "kept as written: ${tenant} ${flyway:user}");
     }
 
+    /// Kn-dev spec p9/07 R14: migration 0132 renders `org_assignment`'s policies exactly as kn-db's
+    /// `bound_user_tree_policies` does, and `org_node_invitation`'s as `tree_policies` does.
+    #[test]
+    fn org_assignment_policies_are_rendered() {
+        use kn_db::policy::{TreeScope, bound_user_tree_policies, tree_policies};
+        let migration = include_str!("../migrations/0132_delegated_node_admin.sql");
+        for policy in bound_user_tree_policies() {
+            let text = policy.create("public.org_assignment");
+            assert!(migration.contains(&text), "0132 lacks {text}");
+        }
+        for policy in tree_policies(TreeScope::Node { up: false }) {
+            let text = policy.create("public.org_node_invitation");
+            assert!(migration.contains(&text), "0132 lacks {text}");
+        }
+    }
+
     /// A tenant with one profile and one user without a profile, inserted as the superuser:
     /// (tenant, profile, user).
     async fn bare_user(admin: &mut sqlx::PgConnection, slug: &str) -> (uuid::Uuid, uuid::Uuid, uuid::Uuid) {
@@ -369,6 +385,7 @@ mod tests {
             "org_assignment",
             "org_node",
             "org_node_closure",
+            "org_node_invitation",
             "org_node_type",
             "outbox",
             "outbox_dead",
@@ -419,8 +436,25 @@ mod tests {
         ]
         .iter()
         .map(|table| ((*table).to_owned(), "tenant_isolation".to_owned()))
+        // Kn-dev spec p9/07 R14, R20: the two tree-scoped `public` tables add the reach set,
+        // each policy restrictive (`schema::tests::org_assignment_policies_are_rendered`).
+        .chain(
+            kn_db::policy::bound_user_tree_policies()
+                .into_iter()
+                .map(|p| ("org_assignment".to_owned(), p.name.to_owned())),
+        )
+        .chain(
+            kn_db::policy::tree_policies(kn_db::policy::TreeScope::Node { up: false })
+                .into_iter()
+                .map(|p| ("org_node_invitation".to_owned(), p.name.to_owned())),
+        )
         .collect();
-        assert_eq!(policies, expected, "tenant_isolation only, on the tenant tables");
+        let mut expected = expected;
+        expected.sort();
+        assert_eq!(
+            policies, expected,
+            "tenant_isolation, and the reach set of a tree-scoped table"
+        );
     }
 
     /// Spec p1/05: `0002_outbox.sql` made the tables the linked kn-outbox expects (columns,
@@ -565,6 +599,7 @@ mod tests {
             "org_assignment",
             "org_node",
             "org_node_closure",
+            "org_node_invitation",
             "org_node_type",
             "outbox",
             "outbox_dead",

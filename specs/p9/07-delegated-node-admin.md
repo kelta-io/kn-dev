@@ -1,12 +1,9 @@
 # P9.07 — Delegated node administration
 
-> **Status:** 🟡 Spec reviewed. Craig decided §5 Q1–Q6 as recommended ("accept all eight",
-> 2026-12-13, with p9/05's Q1–Q2): the ceiling is the list plus the system-permission subset;
-> account actions reach only owned users; a node admin never mints another user's token; no
-> node-authored themes or message sets in this slice; no node-admin `notify.from.name`; and the
-> one-bit "works elsewhere" disclosure is accepted (README Q3 reworded). The reviewer bot reviewed it
-> at `f51f0d271` (6 blockers, 13 should fix, 9 nits); every finding is answered (§9). No code, no
-> contract and no passing test exists.
+> **Status:** 🟢 Built (2026-12-13), except R22's kn-identity delivery and R28–R30, which wait for
+> slice p9/08's org-node setting scope (the PR body lists what differs). Craig decided §5 Q1–Q6 as
+> recommended ("accept all eight", 2026-12-13, with p9/05's Q1–Q2). The reviewer bot reviewed it at
+> `f51f0d271`; every finding is answered (§9).
 > **Security slice:** it lets a caller bound below the root create nodes, people and assignments,
 > reset accounts and revoke tokens. It changes core's authorization of `users`, `org-nodes` and
 > `org-assignments`, kn-identity's admission of its admin and per-user routes, the tree tags and
