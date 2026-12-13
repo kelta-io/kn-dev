@@ -114,6 +114,15 @@ which includes `BULK_RECORD_JOBS`. The kn-files cases skip on a stack that does 
 and the kn-mcp cases skip unless kn-mcp is installed in tenant A and slice p9/05 is built (spec A5). `RUN_WAIT_MS` (60000) bounds each
 wait for a run, a job run or a bulk job. Add `p9/06` to `KN_SLICES` once the slice is built.
 
+Slice p9/11's cases (specified, not built yet) run on p9/03's fixture (`support/reach.ts`) with
+the same `OIDC_*` client. `ADMIN_TOKEN` writes `node-quotas` rows (`CUSTOMIZE_APPLICATION`), node
+`entitlementOverrides` (`MANAGE_ORG_TREE`) and node values of `edge.rate-limit.node-share`, and
+deletes them. `node-usage.spec.ts` waits up to `USAGE_WAIT_MS` (60000) for the edge's usage report;
+its permission case needs `MEMBER_TOKEN`. `node-rate-shares.spec.ts`'s admission case needs
+`PLATFORM_TOKEN` and `ALLOW_MUTATION=1` (it gives tenant A a finite `quota.api-calls-per-day` and
+puts it back). `node-billing.spec.ts` skips unless `KN_BILLING_INSTALLED=1`: kn-billing, at the
+version with node plans, installed in tenant A. Add `p9/11` to `KN_SLICES` once the slice is built.
+
 Tenant A must give the suite room, and every file checks this in `beforeAll`
 (`checkHeadroom`, spec §9 S9), failing at once with the reason:
 
@@ -163,6 +172,11 @@ with node type names that carry a per-run suffix, and deletes what it built, lea
 | `tests/async-surfaces.spec.ts` | Playwright `request` spec, slice p9/06; needs `OIDC_*` | p9/06 R26, R27, R29–R31, R33, R34, R49, R66 |
 | `tests/files-mcp.spec.ts` | Playwright `request` spec, slice p9/06; needs `OIDC_*`; kn-files, or kn-mcp and slice p9/05, else its cases skip | p9/06 R50–R52, R54 |
 | `tests/audit.spec.ts` | Playwright `request` spec, slice p9/06; needs `OIDC_*` | p9/06 R56, R57, R59, R60 |
+| `support/node-quotas.ts` | node quotas, overrides, the usage read and record fills (slice p9/11) | — |
+| `tests/node-quotas.spec.ts` | Playwright `request` spec, slice p9/11; needs `OIDC_*` | p9/11 R1–R8, R11, R13, R14, R29 |
+| `tests/node-usage.spec.ts` | Playwright `request` spec, slice p9/11; needs `OIDC_*`; the permission case `MEMBER_TOKEN` | p9/11 R2, R11, R23–R26 |
+| `tests/node-rate-shares.spec.ts` | Playwright `request` spec, slice p9/11; needs `OIDC_*`; the platform case `PLATFORM_TOKEN`, the admission case also `ALLOW_MUTATION=1` | p9/11 R17, R18, R20–R22 |
+| `tests/node-billing.spec.ts` | Playwright `request` spec, slice p9/11; needs `OIDC_*` and `KN_BILLING_INSTALLED=1` | p9/11 R40, R42, R47 |
 
 ## Inventory rows
 
@@ -192,3 +206,7 @@ with node type names that carry a per-run suffix, and deletes what it built, lea
 | `tests/async-surfaces.spec.ts` | `core.authz.org-reach` | `@p9-06` |
 | `tests/files-mcp.spec.ts` | `core.authz.org-reach` | `@p9-06` |
 | `tests/audit.spec.ts` | `core.authz.org-reach` | `@p9-06` |
+| `tests/node-quotas.spec.ts` | `core.tenancy.org-node-quotas` | `@p9-11` |
+| `tests/node-usage.spec.ts` | `core.tenancy.org-node-quotas` | `@p9-11` |
+| `tests/node-rate-shares.spec.ts` | `core.tenancy.org-node-quotas` | `@p9-11` |
+| `tests/node-billing.spec.ts` | `billing.org-node-plans` | `@p9-11` |
