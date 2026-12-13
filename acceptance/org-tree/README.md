@@ -112,6 +112,20 @@ profiles of the run and a node admin signed in bound at A) with the `OIDC_*` var
 System Administrator bound at A with a member profile). The branding case of `node-admin.spec.ts`
 (R28–R30) is tagged `p9/08` too: it runs once slice 08's node setting scope is built.
 
+**p9/10's first runs (2026-12-13), without the `domains` overlay:** the machine's Docker could
+not pull Pebble's images from ghcr.io, so the stack was `compose.yaml` with
+`compose/overlays/test.yaml`, written with `KN_DOMAINS=1 scripts/stack-origin.sh`, with tenant B,
+`PLATFORM_TOKEN`, `ALLOW_MUTATION=1` and a fresh `ADMIN_TOKEN` per spec file. With `KN_PHASE=9
+KN_SLICES=p9/01,p9/02,p9/03,p9/04,p9/05,p9/07,p9/08,p9/10`, 170 cases passed, 1 failed and 148 were
+skipped, twice in a row. All 12 runnable `@p9-10` cases pass; the 17 that need the DNS stand-in,
+`EDGE_TLS_URL` or Pebble skip. The one failure is `node-admin.spec.ts › brands its own node and below`
+(`@p9-07 @p9-08`): `/api/admin/setting-values` is `root-only` on main too, so a node admin's write at
+its node waits for p9/07 R6. The first run found one fault in the server, fixed in the slice: a
+missing `orgNode` answered the generic `nullable`, not R3's `required`. It found two in the suite:
+the removal case needs the DNS stand-in (`DNS_ERROR`, not `RECORD_MISSING`, without it), and tenant
+B's cross-tenant node is `orgNodeNotInReach` once p9/07 is built. The overlay's cases still need a
+run on a machine that can pull Pebble.
+
 Slice p9/10's cases (built) need the `domains` overlay
 ([`compose/overlays/domains.yaml`](../../compose/overlays/domains.yaml), `.claude/docs/stacks.md` →
 Custom domains overlay): Pebble as the test ACME CA and `pebble-challtestsrv` as the DNS the platform
