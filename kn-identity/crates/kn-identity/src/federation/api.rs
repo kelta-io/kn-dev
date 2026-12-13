@@ -11,6 +11,9 @@
 //!   `federated-identity.unlinked`. `204`.
 //!
 //! A signed-in session (`amr` `oidc`) or a PAT; a service, delegated or app caller is `403`.
+//! Anything but the caller's own (a `filter[user]` that is not the caller, a link that is not
+//! theirs or none) needs a credential bound at the tenant's root, else `403`
+//! `ORG_NODE_NOT_ENFORCED` (kn-dev spec p9/07 C9, until slice p9/07).
 //! Another tenant's id, or one the caller may not see, is `404`. Core is read before any
 //! transaction opens (rule 8).
 
@@ -154,6 +157,10 @@ pub async fn list(
     let answer = async {
         let caller = caller(&state, &ctx).await?;
         let user = user_filter(&params)?;
+        if user != Some(caller.user_id) {
+            // Kn-dev spec p9/07 C9: another user's links only from the root.
+            crate::authority::other_user_at_root(&ctx.assertion, ctx.id())?;
+        }
         let rows = match user {
             Some(user) if user == caller.user_id || manages(&caller) => {
                 let scope = ctx.scope().ok_or_else(unavailable)?;
@@ -206,8 +213,13 @@ async fn unlink(state: &Identity, ctx: &TenantCtx, id: &str) -> Result<(), Error
         let mut tx = state.db.begin_tenant(&scope).await.map_err(storage)?;
         let row = links::by_id(&mut tx, id).await.map_err(storage)?;
         tx.commit().await.map_err(storage)?;
-        row.ok_or_else(not_found)?
+        row
     };
+    // Kn-dev spec p9/07 C9: a link that is not the caller's, known or not, only from the root.
+    if row.as_ref().is_none_or(|row| row.user_id != caller.user_id) {
+        crate::authority::other_user_at_root(&ctx.assertion, ctx.id())?;
+    }
+    let row = row.ok_or_else(not_found)?;
     let own = row.user_id == caller.user_id;
     if !own {
         if !manages(&caller) {

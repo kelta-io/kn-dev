@@ -978,6 +978,7 @@ mod provisioning;
 mod recovery;
 mod refresh;
 mod revoke;
+mod routes;
 pub(crate) mod secrets;
 mod sessions;
 mod sign_in;
@@ -2356,8 +2357,22 @@ impl Stack {
     /// One request as `user` holding the access token `jti`: the edge's assertion carries
     /// `cexp` and `cjti`, as on a route tagged `credential-issuance`.
     pub(crate) async fn send_as(&self, method: &str, path: &str, user: Uuid, jti: Uuid, body: Option<Value>) -> Answer {
+        self.send_claims(method, path, user, jti, json!({}), body).await
+    }
+
+    /// [`Self::send_as`] with `extra` over the assertion's claims (a binding's `nid` and `aid`,
+    /// another `amr`).
+    pub(crate) async fn send_claims(
+        &self,
+        method: &str,
+        path: &str,
+        user: Uuid,
+        jti: Uuid,
+        extra: Value,
+        body: Option<Value>,
+    ) -> Answer {
         let now = Timestamp::now().as_second();
-        let assertion = self.h.signer.sign_claims(&json!({
+        let mut claims = json!({
             "iss": kn_service::assertion::ISSUER,
             "aud": crate::AUDIENCE,
             "iat": now,
@@ -2371,7 +2386,11 @@ impl Stack {
             "amr": "oidc",
             "cexp": now + 600,
             "cjti": jti.to_string(),
-        }));
+        });
+        for (key, value) in extra.as_object().unwrap() {
+            claims[key] = value.clone();
+        }
+        let assertion = self.h.signer.sign_claims(&claims);
         let url = format!("http://{}{path}", self.served.addr);
         let mut request = self
             .http

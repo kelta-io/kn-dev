@@ -78,7 +78,7 @@ paths:
           description: No authenticated caller.
         '403':
           $ref: '#/components/responses/Error'
-          description: '`FORBIDDEN`: anything but a user''s code-flow access token.'
+          description: '`FORBIDDEN`: anything but a user''s code-flow access token. `ORG_NODE_NOT_ENFORCED`: a `filter[user]` that is not the caller and the caller''s credential is not bound at the tenant''s root (kn-dev spec p9/07 C9, until slice p9/07).'
         '404':
           $ref: '#/components/responses/Error'
           description: '`filter[user]` names another user and the caller may not manage users.'
@@ -120,7 +120,7 @@ paths:
           description: No authenticated caller.
         '403':
           $ref: '#/components/responses/Error'
-          description: '`FORBIDDEN`: anything but a user''s code-flow access token.'
+          description: '`FORBIDDEN`: anything but a user''s code-flow access token. `ORG_NODE_NOT_ENFORCED`: a session that is not the caller''s, or an unknown id, and the caller''s credential is not bound at the tenant''s root (kn-dev spec p9/07 C9, until slice p9/07).'
         '404':
           $ref: '#/components/responses/Error'
           description: No such live session, another tenant's, or another user's without `MANAGE_USERS`.
@@ -153,7 +153,7 @@ paths:
           description: No authenticated caller.
         '403':
           $ref: '#/components/responses/Error'
-          description: '`FORBIDDEN`: anything but a user''s code-flow access token.'
+          description: '`FORBIDDEN`: anything but a user''s code-flow access token. `ORG_NODE_NOT_ENFORCED`: a session that is not the caller''s, or an unknown id, and the caller''s credential is not bound at the tenant''s root (kn-dev spec p9/07 C9, until slice p9/07).'
         '404':
           $ref: '#/components/responses/Error'
           description: No such live session (an ended one included), another tenant's, or another user's without `MANAGE_USERS`.
@@ -231,7 +231,7 @@ paths:
           description: No authenticated caller.
         '403':
           $ref: '#/components/responses/Error'
-          description: '`FORBIDDEN`: anything but a user''s code-flow access token.'
+          description: '`FORBIDDEN`: anything but a user''s code-flow access token. `ORG_NODE_NOT_ENFORCED`: a `userId` that is not the caller and the caller''s credential is not bound at the tenant''s root (kn-dev spec p9/07 C9, until slice p9/07).'
         '404':
           $ref: '#/components/responses/Error'
           description: Another user, and the caller may not manage users.

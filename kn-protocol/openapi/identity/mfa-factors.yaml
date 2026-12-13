@@ -74,7 +74,7 @@ paths:
         '403':
           $ref: '#/components/responses/Error'
           description: '`FORBIDDEN`: a delegated, connected app or service token, or another user''s factor
-            and the caller has no `MANAGE_USERS`.'
+            and the caller has no `MANAGE_USERS`. `ORG_NODE_NOT_ENFORCED`: another user''s `filter[user]` and the caller''s credential is not bound at the tenant''s root (kn-dev spec p9/07 C9, until slice p9/07).'
         '406':
           $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
         '503':
@@ -113,7 +113,7 @@ paths:
             `MANAGE_USERS` (the caller''s own factor included); or a platform-admin grant holder''s
             factor and the caller is not an effective platform admin. `REAUTHENTICATION_REQUIRED`:
             the caller''s session signed in longer ago than `identity.mfa.reset-max-auth-age-seconds`,
-            `meta.maxAuthAge` the seconds.'
+            `meta.maxAuthAge` the seconds. `ORG_NODE_NOT_ENFORCED`: a factor that is not the caller''s, or an unknown id, before the admission, and the caller''s credential is not bound at the tenant''s root (kn-dev spec p9/07 C9, until slice p9/07).'
         '404':
           $ref: '#/components/responses/Error'
           description: No such factor in the caller's tenant.

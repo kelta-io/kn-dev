@@ -107,6 +107,10 @@ hour.
   `identity.mfa.reset-max-auth-age-seconds`. A stale session answers `REAUTHENTICATION_REQUIRED`
   with `meta.maxAuthAge`.
 - A grant holder's factor needs a platform admin.
+- Another user's factor, and an unknown id, need a credential bound at the tenant's root, else
+  `403 ORG_NODE_NOT_ENFORCED` before the admission (kn-dev spec p9/07 C9, until slice p9/07 has
+  core judge the binding). `GET I/mfa-factors` with another user's `filter[user]` answers the
+  same.
 - The route is tagged `credential-issuance`, so the edge checks `cjti`.
 - It deletes the factor and its codes, then revokes the user's grants and sessions (reason
   `mfa-reset`).

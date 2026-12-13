@@ -66,7 +66,7 @@ paths:
           description: No authenticated caller.
         '403':
           $ref: '#/components/responses/Error'
-          description: A service or delegated token.
+          description: '`FORBIDDEN`: a service or delegated token. `ORG_NODE_NOT_ENFORCED`: a `filter[user]` that is not the caller and the caller''s credential is not bound at the tenant''s root (kn-dev spec p9/07 C9, until slice p9/07).'
         '404':
           $ref: '#/components/responses/Error'
           description: Another user, and the caller has no `MANAGE_USERS`.
@@ -101,8 +101,8 @@ paths:
           description: No authenticated caller.
         '403':
           $ref: '#/components/responses/Error'
-          description: A service or delegated token, or a grant holder's identity and the caller is neither that
-            user nor a platform admin.
+          description: '`FORBIDDEN`: a service or delegated token, or a grant holder''s identity and the caller is
+            neither that user nor a platform admin. `ORG_NODE_NOT_ENFORCED`: a link that is not the caller''s, or an unknown id, and the caller''s credential is not bound at the tenant''s root (kn-dev spec p9/07 C9, until slice p9/07).'
         '404':
           $ref: '#/components/responses/Error'
           description: No such identity in the caller's tenant, or another user's and the caller has no `MANAGE_USERS`.
