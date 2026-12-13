@@ -58,8 +58,34 @@ function treeOperations(): TreeOperation[] {
 /** A well-formed id that names nothing: the refusal comes before any lookup (spec R11, R14). */
 const NOBODY = '00000000-0000-7000-8000-000000000000';
 
-/** The owners the sweep calls directly: the platform services every stack runs. */
-const SWEPT_OWNERS = new Set(['kn-core', 'kn-identity', 'kn-notify']);
+/** The owners the sweep calls directly, as the registry names them (spec Terms, R6). */
+const CORE = 'core';
+const IDENTITY = 'kn-identity';
+const NOTIFY = 'kn-notify';
+
+/**
+ * Every operation a non-root binding may call (spec R4, §5 Q1–Q2 as recommended), as
+ * `<owner> <method> <pattern>`: 02 R28's, 03 R34's and 08 R10's lists, Q1's and Q2's caller routes,
+ * and kn-identity's self-verifying bearer routes (R3a).
+ */
+const OPEN = [
+  ...['GET /api/{collection}', 'POST /api/{collection}', 'GET /api/{collection}/{id}', 'PATCH /api/{collection}/{id}', 'DELETE /api/{collection}/{id}'],
+  ...['GET /api/me', 'GET /api/me/org-assignments', 'GET /api/me/permissions', 'GET /api/me/settings', 'GET /api/me/settings/{key}'],
+  ...['GET /api/ui/manifest', 'GET /api/ui/messages', 'GET /api/ui/safe/manifest', 'GET /api/ui/safe/messages'],
+  ...['setting-values', 'list-views', 'ui-menus'].flatMap((r) => [
+    `GET /api/me/${r}`, `POST /api/me/${r}`, `GET /api/me/${r}/{id}`, `PATCH /api/me/${r}/{id}`, `DELETE /api/me/${r}/{id}`,
+  ]),
+  ...['GET /api/me/tokens', 'POST /api/me/tokens', 'GET /api/me/tokens/{id}', 'DELETE /api/me/tokens/{id}'],
+].map((op) => `${CORE} ${op}`)
+  .concat(['GET /api/notify/push-devices', 'POST /api/notify/push-devices', 'DELETE /api/notify/push-devices/{id}'].map((op) => `${NOTIFY} ${op}`))
+  .concat(
+    [
+      'POST /device-approvals', 'GET /device-sessions', 'GET /device-sessions/{id}', 'DELETE /device-sessions/{id}', 'POST /user-sign-outs',
+      'GET /mfa-factors', 'DELETE /mfa-factors/{id}', 'GET /federated-identities', 'DELETE /federated-identities/{id}',
+      'GET /app-consents', 'GET /app-consents/{id}', 'DELETE /app-consents/{id}', 'POST /auth/password/change', 'GET /userinfo', 'POST /userinfo',
+    ].map((op) => `${IDENTITY} ${op}`),
+  )
+  .sort();
 
 const ORG_NODE_NOT_ENFORCED = 'ORG_NODE_NOT_ENFORCED';
 
@@ -82,6 +108,14 @@ test.describe('P9.04 surface tagging', forSlice('p9/04'), () => {
     return world as World;
   }
 
+  /**
+   * Whether kn-notify serves this stack: without it `/api/notify/**` falls to core's `/api/**`,
+   * which answers a record route's 404 (reviewer bot S6).
+   */
+  async function notifyServes(request: Parameters<typeof call>[0]): Promise<boolean> {
+    return (await call(request, admin, 'GET', '/api/notify/email-messages?page[size]=1')).status !== 404;
+  }
+
   /** The pattern with every `{name}` filled: the fixture's collection, else an id that names nothing. */
   function concrete(pattern: string): string {
     return pattern.replace(/\{([^}]+)\}/g, (_, name: string) => (name === 'collection' ? w().nodeCol.name : NOBODY));
@@ -90,8 +124,9 @@ test.describe('P9.04 surface tagging', forSlice('p9/04'), () => {
   test('every root-only operation is refused off the root', async ({ request }) => {
     // R11, R13, R14, R17: the edge and core refuse a non-root binding on every root-only operation
     // of the table, every method, before any handler (so no body is needed)
+    const owners = new Set([CORE, IDENTITY, ...((await notifyServes(request)) ? [NOTIFY] : [])]);
     const operations = treeOperations().filter(
-      (op) => SWEPT_OWNERS.has(op.owner) && op.tree.scope === 'root-only' && op.tenant && !op.pattern.startsWith('/ws/'),
+      (op) => owners.has(op.owner) && op.tree.scope === 'root-only' && op.tenant && !op.pattern.startsWith('/ws/'),
     );
     expect(operations.length, 'the table names root-only operations').toBeGreaterThan(50);
     const misses: string[] = [];
@@ -124,11 +159,15 @@ test.describe('P9.04 surface tagging', forSlice('p9/04'), () => {
     for (const path of ['/device-sessions', `/mfa-factors?filter%5Buser%5D=${w().person.id}`]) {
       expect((await issuerCall(request, 'GET', path, w().atA.token)).status, `${path} is the caller's own`).toBe(200);
     }
-    // every reach and self entry of the table is one of these shapes or Q1's, never a root-only one
-    const open = treeOperations().filter((op) => ['reach', 'self'].includes(op.tree.scope));
-    for (const op of open) {
-      expect(['kn-core', 'kn-identity', 'kn-notify'], `${op.operationId} is served by a platform owner`).toContain(op.owner);
-    }
+  });
+
+  test('the open operations are exactly the expected set', () => {
+    // R4, C8 (reviewer bot S5): every reach and self entry of the table, no more and no fewer
+    const open = treeOperations()
+      .filter((op) => op.tree.scope === 'reach' || op.tree.scope === 'self' || op.tree.scope === 'subtree-admin')
+      .map((op) => `${op.owner} ${op.method} ${op.pattern}`)
+      .sort();
+    expect(open).toEqual(OPEN);
   });
 
   test('the caller\'s own routes admit a non-root binding', async ({ request }) => {
@@ -137,9 +176,9 @@ test.describe('P9.04 surface tagging', forSlice('p9/04'), () => {
     for (const path of ['/api/me/permissions', '/api/me/list-views', '/api/me/ui-menus', '/api/me/setting-values', '/api/me/tokens']) {
       expectStatus(await call(request, w().atA, 'GET', path), 200);
     }
-    // kn-notify is optional in a stack: whatever it answers, the tree does not refuse it
-    const devices = await call(request, w().atA, 'GET', '/api/notify/push-devices');
-    expect(errorsOf(devices)[0]?.code ?? null, 'push devices are self').not.toBe(ORG_NODE_NOT_ENFORCED);
+    if (await notifyServes(request)) {
+      expectStatus(await call(request, w().atA, 'GET', '/api/notify/push-devices'), 200);
+    }
   });
 
   test('a personal access token minted at a node keeps its binding', async ({ request }) => {
@@ -162,12 +201,14 @@ test.describe('P9.04 surface tagging', forSlice('p9/04'), () => {
   test('a path no operation names is refused off the root', async ({ request }) => {
     // R9, R11: no entry is a refusal. A kn-notify path never takes core's record entries (the
     // owner limits a match), and a parameter never matches an underscore segment
-    expectError(await call(request, w().atA, 'GET', '/api/notify/no-such-thing'), 403, ORG_NODE_NOT_ENFORCED);
+    if (await notifyServes(request)) {
+      expectError(await call(request, w().atA, 'GET', '/api/notify/no-such-thing'), 403, ORG_NODE_NOT_ENFORCED);
+    }
     expectError(await call(request, w().atA, 'GET', `/api/${w().nodeCol.name}/_no-such-thing`), 403, ORG_NODE_NOT_ENFORCED);
   });
 
   test('a refused write changes nothing', async ({ request }) => {
-    // R14: the refusal comes before any handler. A well-formed admin mint of a PAT for the
+    // R11 (the edge answers first; core's own refusal is R14's unit tests): a well-formed admin mint of a PAT for the
     // person, from A, is refused, and the person holds no token an admin did not see minted
     const body = {
       data: { type: 'personal-access-tokens', attributes: { name: `acc-p904-admin-${RUN}`, expiresAt: new Date(Date.now() + 86_400_000).toISOString() } },
