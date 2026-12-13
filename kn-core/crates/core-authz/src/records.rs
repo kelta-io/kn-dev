@@ -1642,6 +1642,9 @@ impl CedarPermission {
             match decided.edit {
                 crate::compiler::Decision::All(_) => {}
                 crate::compiler::Decision::Deny if decided.collection.spec.owner.is_none() => {}
+                // Kn-dev spec p6/02 C7b: the target's owner scope does not narrow its custodian, so
+                // its row is one the custodian hangs a row on as on an unscoped collection's.
+                crate::compiler::Decision::Deny if decided.custodian => {}
                 crate::compiler::Decision::Deny => return Err(refused()),
                 crate::compiler::Decision::Conditions(condition) => {
                     let Ok(id) = Uuid::parse_str(value) else {

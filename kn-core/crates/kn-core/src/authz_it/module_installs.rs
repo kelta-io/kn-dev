@@ -1352,16 +1352,33 @@ async fn a_module_principal_reads_every_row_of_its_owner_scoped_collection(
 ) {
     let f = Fixture::new(pool, connect, &[]).await;
     let mut owned = collection_row("acc_kept_notes", "Kept notes");
-    owned["ownerField"] = json!("createdBy");
+    owned["ownerField"] = json!("member");
     owned["ownerScope"] = json!("ALL");
     owned["ownerScopeReads"] = json!(true);
+    let member = json!({ "collectionId": "acc_kept_notes", "name": "member", "fieldType": "LOOKUP",
+        "displayName": "Member", "referenceCollectionId": "users" });
+    // A second owned collection that references the first, as kn-alerting's alerts name a watch.
+    let mut marks = collection_row("acc_kept_marks", "Kept marks");
+    marks["ownerField"] = json!("member");
+    marks["ownerScope"] = json!("ALL");
+    marks["ownerScopeReads"] = json!(true);
+    let marks_member = json!({ "collectionId": "acc_kept_marks", "name": "member", "fieldType": "LOOKUP",
+        "displayName": "Member", "referenceCollectionId": "users" });
+    // Required, so spec p2/25 C24 asks for the target in the writer's edit scope: the module
+    // holds only read on notes, as kn-alerting holds only read on watches.
+    let marks_note = json!({ "collectionId": "acc_kept_marks", "name": "note", "fieldType": "LOOKUP",
+        "displayName": "Note", "referenceCollectionId": "acc_kept_notes", "required": true });
     let version = f
         .stored(&Version {
             id: "acc-kept",
             version: "1.0.0",
-            files: vec![records("collections", json!([owned]))],
+            files: vec![
+                records("collections", json!([owned, marks])),
+                records("fields", json!([member, marks_member, marks_note])),
+            ],
             permissions: json!({ "system": [], "objects": [
-                { "collection": "acc_kept_notes", "actions": ["read"] }] }),
+                { "collection": "acc_kept_notes", "actions": ["read", "create"] },
+                { "collection": "acc_kept_marks", "actions": ["read", "create"] }] }),
         })
         .await;
     // Owner scope is an access attribute, so the plan asks for the admin's explicit allowance.
@@ -1398,6 +1415,31 @@ async fn a_module_principal_reads_every_row_of_its_owner_scoped_collection(
         .filter_map(|resource| resource["id"].as_str())
         .collect();
     assert_eq!(ids, vec![note.as_str()], "{listed}");
+
+    // It writes a row a member owns (kn-alerting's alert of a watch's member, C8): the owner field
+    // is the body's, not stamped to the principal.
+    let theirs = json!({ "data": { "type": "acc_kept_notes", "attributes": {}, "relationships": {
+        "member": { "data": { "type": "users", "id": f.h.b.admin.to_string() } } } } });
+    let (status, written) =
+        f.h.call(Method::POST, &path, &f.h.b, Some(row.principal), Some(theirs))
+            .await;
+    assert_eq!(status, StatusCode::CREATED, "{written}");
+    assert_eq!(
+        written["data"]["relationships"]["member"]["data"]["id"],
+        json!(f.h.b.admin.to_string()),
+        "{written}"
+    );
+
+    // A row of its other collection that references the member's note (kn-alerting's alert of a
+    // member's watch): the reference resolves, though the note is not the principal's.
+    let marks_path = api_path(&f.h.b, "acc_kept_marks");
+    let mark = json!({ "data": { "type": "acc_kept_marks", "attributes": {}, "relationships": {
+        "member": { "data": { "type": "users", "id": f.h.b.admin.to_string() } },
+        "note": { "data": { "type": "acc_kept_notes", "id": resource_id(&written) } } } } });
+    let (status, marked) =
+        f.h.call(Method::POST, &marks_path, &f.h.b, Some(row.principal), Some(mark))
+            .await;
+    assert_eq!(status, StatusCode::CREATED, "{marked}");
 }
 
 /// Kn-dev spec p4/12 C32: a module's package marks a collection `writableBy: module`. The tenant

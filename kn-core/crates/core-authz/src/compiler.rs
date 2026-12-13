@@ -1303,6 +1303,19 @@ impl Compiled {
         }
     }
 
+    /// Whether `subject` is a custodian of `collection` (kn-dev spec p6/02 C7b): an install
+    /// principal of the module whose package created it, whom its owner scope does not narrow.
+    pub fn custodian_of(&self, subject: Subject<'_>, collection: Uuid) -> bool {
+        let Subject::User(principal) = subject else {
+            return false;
+        };
+        principal.profile_id.is_some_and(|id| {
+            self.owners
+                .get(&collection)
+                .is_some_and(|rule| rule.custodians.contains(&id))
+        })
+    }
+
     /// Whether `subject`'s profile is owner-exempt for `action` (spec p2/25 R2): a catalog
     /// permission with that data action. A guest never is.
     pub fn owner_exempt(&self, subject: Subject<'_>, action: Action) -> bool {

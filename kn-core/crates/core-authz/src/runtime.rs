@@ -39,6 +39,9 @@ pub struct TargetDecision {
     pub read: bool,
     /// The subject's `edit` decision on it.
     pub edit: Decision,
+    /// Whether the subject is one of its custodians (kn-dev spec p6/02 C7b): its owner scope does
+    /// not narrow them.
+    pub custodian: bool,
 }
 
 #[derive(Debug)]
@@ -835,10 +838,15 @@ impl TenantAuthorization {
         let collection = self
             .snapshots
             .with_usable(tenant, |bundle, _| {
-                (bundle.metadata.version == stamp).then(|| bundle.served.get(target).map(|(_, c)| c.clone()))
+                (bundle.metadata.version == stamp).then(|| {
+                    bundle
+                        .served
+                        .get(target)
+                        .map(|(id, c)| (c.clone(), bundle.compiled.custodian_of(subject, *id)))
+                })
             })
             .flatten()?;
-        let Some(mut collection) = collection else {
+        let Some((mut collection, custodian)) = collection else {
             return Some(None);
         };
         collection.authorization_version = Some(stamp);
@@ -847,6 +855,7 @@ impl TenantAuthorization {
             read: decided.read,
             edit: decided.decision,
             collection,
+            custodian,
         }))
     }
 
