@@ -329,6 +329,9 @@ count for the current UTC day. A refused request does not count.
 - The background task `quota usage` sends the counts to `POST /internal/quota-usage` as entries
   of the `period` quota `quota.api-calls-per-day`, every `edge.quota.usage-window-seconds` and
   once more at shutdown.
+- The count is per tenant, org node and UTC day (kn-dev spec p9/11 R26): the node is the verified
+  credential's `nid`, the tenant's root for a call with no binding. Each entry carries it as
+  `orgNodeId`; core records the tenant's total and, beside it, the node's row.
 - Each call holds at most 1000 entries (the contract's limit).
 - A report is a delta, so a batch is sent once. A failed batch logs a `warn`, is dropped, and
   counts its calls in `kn_edge_quota_usage_dropped_total`. The number is advisory: it feeds the
@@ -490,6 +493,14 @@ authorize rule (below), and an unlimited path never calls core.
   answers `503 RATE_LIMIT_UNAVAILABLE` with `Retry-After: 1`. Readiness and unlimited paths are not
   affected. `kn rate-admission check` shows the state, and `kn rate-admission clear` writes `null`
   over a finite value with only the database.
+- **Node shares** (kn-dev spec p9/11 R17–R22). The postauth body carries the credential's `nid`
+  (`orgNodeId`). Core adds a third key when the nearest org node at or above it holds a value of
+  `edge.rate-limit.node-share` (an `org-node` setting; a `null` there is no cap for the subtree):
+  `node:<that node>`, at the tenant's rate and burst times the share. The edge never computes it
+  and the share is not in the edge's revision, so a share change needs no edge reload. A denial
+  on it is an ordinary `429` whose `X-RateLimit-Limit` is the node key's burst; the edge holds no
+  memo for it, so the next request asks core again. An exempt address omits the bundle, the node
+  key with it.
 - A denial is `429 RATE_LIMIT_EXCEEDED` with `X-RateLimit-Limit`, `X-RateLimit-Remaining` and, when
   the wait is finite, `Retry-After` and `X-RateLimit-Reset`. A budget of zero has no retry header.
 - The guest in-flight cap answers `429` with `Retry-After: 1` and no rate headers.

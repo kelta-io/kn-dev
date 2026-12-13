@@ -1458,7 +1458,16 @@ impl Edge {
             && is_api_target(&head.target)
         {
             match self
-                .postauth(doc.id, verified.user, &values, &platform, client, &head.method, &rest)
+                .postauth(
+                    doc.id,
+                    verified.user,
+                    verified.binding.node,
+                    &values,
+                    &platform,
+                    client,
+                    &head.method,
+                    &rest,
+                )
                 .instrument(tracing::info_span!("edge.rate.postauth"))
                 .await
             {
@@ -1602,7 +1611,9 @@ impl Edge {
             && guest_slot.is_none()
             && !(module_route && route.auth == Auth::Public)
         {
-            self.inner.api_calls.record(doc.id, Timestamp::now());
+            // Kn-dev spec p9/11 R26: at the credential's node; a call with no binding at the root.
+            let node = verified.as_ref().map_or(doc.id, |verified| verified.binding.node);
+            self.inner.api_calls.record(doc.id, node, Timestamp::now());
         }
         Decision::Forward(Box::new(ForwardPlan {
             route_id: if module_route {
@@ -1831,6 +1842,7 @@ impl Edge {
         &self,
         tenant: Uuid,
         user: Uuid,
+        node: Uuid,
         values: &Values,
         platform: &Values,
         client: IpAddr,
@@ -1858,7 +1870,7 @@ impl Edge {
         match self
             .inner
             .admission
-            .postauth(&keys, &policy.revision(), &request, user)
+            .postauth(&keys, &policy.revision(), &request, user, node)
             .await
         {
             RateAnswer::Allow(allowance) => Ok(Some(allowance)),

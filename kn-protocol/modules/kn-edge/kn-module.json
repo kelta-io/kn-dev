@@ -7,6 +7,6 @@
   "tier": "system",
   "package": {
     "path": "kn-package.json",
-    "sha256": "30779f1776880790bdcb0ae7915cf6c320cdd5c673548bbb63ee3561e2fcea41"
+    "sha256": "671d2c20aa6328b6a1124ffd4c606506a9242bdf8fa64a65b3daf4da5e657249"
   }
 }

@@ -901,6 +901,26 @@
       "protected": true
     },
     {
+      "key": "edge.rate-limit.node-share",
+      "label": "Org node share of the tenant budget",
+      "description": "The share of a tenant's API rate and burst one org node's subtree may use together (kn-dev spec p9/11). Set on an org node; the nearest node at or above a request's node that holds a value decides, and empty (null) there means no node cap for that subtree. It does nothing until quota.api-calls-per-day is finite.",
+      "category": "edge",
+      "schema": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "minimum": 0.001,
+        "exclusiveMaximum": 1
+      },
+      "default": null,
+      "allowedScopes": [
+        "org-node"
+      ],
+      "exposure": "admin",
+      "protected": false
+    },
+    {
       "key": "edge.rate-limit.burst-seconds",
       "label": "Rate burst",
       "description": "How many seconds of a finite rate may arrive at once, shared by every replica (kn-dev spec p2/18). A value of D calls a day allows D / 86400 a second with a burst of about D x this / 86400. A shape, not a budget.",

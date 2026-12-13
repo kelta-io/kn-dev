@@ -847,6 +847,19 @@ the generic once-only migrate step. The algorithm, policy parsing and wire types
   `modules/`, read in place) first, since
   their strict readers refuse a key they cannot read. Core checks the `rate-limit-rules` value with
   `kn_rate::policy::rule_problems`.
+- **Node key** (kn-dev spec p9/11 R19–R22): a postauth body's `orgNodeId` (the credential's `nid`)
+  and a flow tool's run node (`ledger::spend(…, node)`) add a third key to the bundle,
+  `node:<share node>` (`kn_rate::node_key`, kind `node`, migration `0156_rate_node_key.sql`).
+  `ledger::node_keys` reads it in the admission transaction, under the policy guard: the stored
+  `org-node` values of `edge.rate-limit.node-share` on the node's path (`org_node_closure`),
+  nearest first; `ledger::nearest_share` takes the first, a `null` there means no key, no value
+  means no key, a value outside the schema answers stale. It is not in the edge's revision. No
+  daily budget, no key (R19). A denial on it is `LimitingKey::Node`.
+- **Usage per node** (R26): `POST /internal/quota-usage` entries may carry `orgNodeId`; core
+  records the tenant's total in `quota_usage` as always and the node's row in
+  `org_node_period_usage` (migration `0155`, `QuotaMeter::record_node_at`); a node the tenant no
+  longer has keeps only the total. `core.quota-usage.retention` sweeps both tables. DB tests
+  `quota::it::{usage_report_records_the_node, unknown_node_records_only_the_tenant}`.
 - `admission/it.rs` holds the ledger's database tests (`postgres: true`).
 
 ## Dependencies

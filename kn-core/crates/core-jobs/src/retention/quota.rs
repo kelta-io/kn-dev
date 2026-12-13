@@ -3,7 +3,8 @@
 //! quota's (`day`, or `month` for the keys [`QuotaUsage::new`] names; a key no quota defines any
 //! more counts as a day). The current period of a key has not ended, so it is never selected.
 //! Platform and tier scopes only: usage is the operator's evidence. The select goes through
-//! `quota_usage_period`.
+//! `quota_usage_period`. Kn-dev spec p9/11 R26: the per-node rows of `org_node_period_usage` go by
+//! the same rule, through `org_node_period_usage_period`.
 
 use kn_settings::View;
 
@@ -16,10 +17,10 @@ pub const MAX_AGE_KEY: &str = "quota.retention.max-age-days";
 /// Dry-run.
 pub const DRY_RUN_KEY: &str = "quota.retention.dry-run";
 
-/// Periods that ended before the cutoff; `$6` the monthly keys.
+/// Periods of `$table` that ended before the cutoff; `$6` the monthly keys.
 macro_rules! select {
-    () => {
-        "SELECT (extract(epoch FROM q.period_start) * 1000000)::bigint, q.id FROM quota_usage q \
+    ($table:literal) => {
+        concat!("SELECT (extract(epoch FROM q.period_start) * 1000000)::bigint, q.id FROM ", $table, " q \
          WHERE q.tenant_id = $1 \
            AND q.period_start < timestamptz 'epoch' + $2::bigint * interval '1 microsecond' \
            AND (q.period_start, q.id) > (timestamptz 'epoch' + $3::bigint * interval '1 microsecond', $4) \
@@ -27,17 +28,26 @@ macro_rules! select {
                <= timestamptz 'epoch' + $2::bigint * interval '1 microsecond' \
            AND q.period_start + CASE WHEN q.key = ANY($6::text[]) THEN interval '1 month' ELSE interval '1 day' END \
                <= now() \
-         ORDER BY q.period_start, q.id LIMIT $5"
+         ORDER BY q.period_start, q.id LIMIT $5")
     };
 }
 
-const TABLES: &[Table] = &[Table {
-    name: "quota_usage",
-    select: select!(),
-    select_locked: concat!(select!(), " FOR UPDATE OF q SKIP LOCKED"),
-    delete: "DELETE FROM quota_usage WHERE tenant_id = $1 AND id = ANY($2) RETURNING id",
-    extra: true,
-}];
+const TABLES: &[Table] = &[
+    Table {
+        name: "quota_usage",
+        select: select!("quota_usage"),
+        select_locked: concat!(select!("quota_usage"), " FOR UPDATE OF q SKIP LOCKED"),
+        delete: "DELETE FROM quota_usage WHERE tenant_id = $1 AND id = ANY($2) RETURNING id",
+        extra: true,
+    },
+    Table {
+        name: "org_node_period_usage",
+        select: select!("org_node_period_usage"),
+        select_locked: concat!(select!("org_node_period_usage"), " FOR UPDATE OF q SKIP LOCKED"),
+        delete: "DELETE FROM org_node_period_usage WHERE tenant_id = $1 AND id = ANY($2) RETURNING id",
+        extra: true,
+    },
+];
 
 /// Ended quota periods.
 #[derive(Clone, Debug, Default)]

@@ -90,6 +90,7 @@ org_assignment
 org_node
 org_node_closure
 org_node_invitation
+org_node_period_usage
 org_node_type
 outbox
 outbox_dead

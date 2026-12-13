@@ -48,6 +48,10 @@ paths:
                         format: date-time
                         description: A UTC period boundary of the key (midnight; the first of the month for `month`), not after the current period.
                       amount: { type: integer, minimum: 1, maximum: 1000000000 }
+                      orgNodeId:
+                        type: string
+                        format: uuid
+                        description: The org node the calls were made at (kn-dev spec p9/11 R26), the tenant's root for a call with no binding. Core records the tenant's total as always and, beside it, the node's row; a node the tenant no longer has records the total only.
       responses:
         '200':
           description: Recorded.
