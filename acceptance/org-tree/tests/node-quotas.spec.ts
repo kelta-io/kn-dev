@@ -50,7 +50,7 @@ test.describe('P9.11 node quotas', forSlice('p9/11'), () => {
   const shape = shapeTypes('nq');
 
   test('node-quotas checks its rows', async ({ request }) => {
-    // R1: collection only for records, a valid collection, no root type, meter immutable
+    // R1: collection and where only for records, a valid collection, no root type, meter immutable
     const base = { meter: 'records' as const, nodeTypes: [shape.customer], entitlement: 'acc.records', default: 5 };
     expectError(await postQuota(request, { ...base, name: quotaName('v1') }), 400, 'required', '/data/attributes/collection');
     expectError(
@@ -70,6 +70,12 @@ test.describe('P9.11 node quotas', forSlice('p9/11'), () => {
       400,
       'rootTypeNotAllowed',
       '/data/attributes/nodeTypes/0',
+    );
+    expectError(
+      await postQuota(request, { ...base, name: quotaName('v6'), meter: 'seats', where: { name: { eq: 'x' } } }),
+      400,
+      'notApplicable',
+      '/data/attributes/where',
     );
     const id = await createQuota(request, { ...base, name: quotaName('v5'), collection: w().nodeCol.name });
     try {
@@ -252,6 +258,7 @@ test.describe('P9.11 node quotas', forSlice('p9/11'), () => {
     const nodes: string[] = [];
     try {
       const third = await postNode(request, admin, `A3 nq ${RUN}`, shape.customer, w().tree.a);
+      if (third.status === 201) nodes.push(resourceOf(third).id);
       expectError(third, 409, 'QUOTA_EXCEEDED');
       expect(metaOf(third)).toMatchObject({ kind: 'node', orgNode: w().tree.a, limit: 2, used: 2 });
       const atB = await createNode(request, admin, `B1 nq ${RUN}`, shape.customer, w().tree.b);
@@ -276,6 +283,10 @@ test.describe('P9.11 node quotas', forSlice('p9/11'), () => {
     try {
       const profile = await profileIdOf(request, ADMIN_PROFILE);
       const third = await postAssignment(request, admin, w().person.id, w().tree.a2, profile);
+      if (third.status === 201) {
+        const id = resourceOf(third).id;
+        await call(request, admin, 'DELETE', `/api/org-assignments/${id}`);
+      }
       expectError(third, 409, 'QUOTA_EXCEEDED');
       expect(metaOf(third)).toMatchObject({ kind: 'node', orgNode: w().tree.a, limit: 2, used: 2 });
     } finally {
@@ -300,6 +311,29 @@ test.describe('P9.11 node quotas', forSlice('p9/11'), () => {
     // R1, R14, R29: a caller bound below the root is refused both
     for (const path of [`/api/${NODE_QUOTAS}`, `/api/${NODE_ENTITLEMENTS}`]) {
       expectError(await call(request, w().atA1, 'GET', path), 403, 'ORG_NODE_NOT_ENFORCED');
+    }
+  });
+
+  test('a node admin cannot raise an override', async ({ request }) => {
+    // R13: bound at A, the person may lower A1's cap under the quota's default of 2, not raise
+    // it or lift it with null
+    const entitlement = `acc.b1-${RUN}`.toLowerCase();
+    const quota = await createQuota(request, {
+      name: quotaName('b1'),
+      meter: 'records',
+      collection: w().nodeCol.name,
+      nodeTypes: [shape.customer],
+      entitlement,
+      default: 2,
+    });
+    try {
+      const pointer = `/data/attributes/entitlementOverrides/${entitlement}`;
+      expectError(await setOverrides(request, w().atA, w().tree.a1, { [entitlement]: 5 }), 403, 'ORG_NODE_OVERRIDE_EXCEEDS', pointer);
+      expectError(await setOverrides(request, w().atA, w().tree.a1, { [entitlement]: null }), 403, 'ORG_NODE_OVERRIDE_EXCEEDS', pointer);
+      expectStatus(await setOverrides(request, w().atA, w().tree.a1, { [entitlement]: 1 }), 200);
+    } finally {
+      await clearOverrides(request, [w().tree.a1]);
+      await dropQuotas(request, [quota]);
     }
   });
 

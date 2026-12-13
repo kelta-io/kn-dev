@@ -21,6 +21,8 @@ import {
   restoreTenantValue,
   setTenantValue,
   tenantValue,
+  sleep,
+  until,
   type ApiResult,
 } from '../support/org-tree';
 import { buildWorld, tearDown, type World } from '../support/reach';
@@ -89,6 +91,12 @@ test.describe('P9.11 node rate shares', forSlice('p9/11'), () => {
       await setTenantValue(request, platform, tenant, API_CALLS_PER_DAY, 8_640_000);
       values.push(await setNodeValue(request, NODE_SHARE, w().tree.a1, 0.001));
       const path = `/api/${w().nodeCol.name}?page[size]=1`;
+      // Past the stale-revision 503 of the budget change (spec p2/18 Admission item 6)
+      await until(
+        () => call(request, w().atA, 'GET', path),
+        (result) => result.status !== 503,
+      );
+      await sleep(1_000);
       const fromA1: ApiResult[] = [];
       for (let n = 0; n < 3; n += 1) fromA1.push(await call(request, w().atA1, 'GET', path));
       const refused = fromA1.filter((result) => result.status === 429);

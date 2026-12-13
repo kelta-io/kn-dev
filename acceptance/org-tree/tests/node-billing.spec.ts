@@ -75,6 +75,16 @@ test.describe('P9.11 node plans', forSlice('p9/11'), () => {
     expectError(result, 400, 'required', '/data/attributes/nodeTypes');
   });
 
+  test('a plan cannot be created below the root', async ({ request }) => {
+    // R40: plans are tenant-scoped; bound at A1, even a System Administrator cannot write one
+    const code = `acc-node-a1-${RUN}`.toLowerCase();
+    const result = await call(request, w().atA1, 'POST', `/api/${PLANS}`, {
+      data: { type: PLANS, attributes: { code, name: code, kind: 'subscription', active: true, audience: 'node', nodeTypes: [shape.customer] } },
+    });
+    if (result.status === 201) plans.push(resourceOf(result).id);
+    expectError(result, 403, 'ORG_NODE_READ_ONLY');
+  });
+
   test('a node checkout at the root is refused', async ({ request }) => {
     // R42 (2): tenant A's admin is bound at the root
     expectError(await routeCall(request, admin, 'node-checkout-sessions', customerPlan), 422, 'BILLING_NODE_REQUIRED');
