@@ -335,6 +335,20 @@ pub async fn change_password(
     }
 }
 
+/// Kn-dev spec p9/09 R34: the users with a live grant recorded with the node-bound method
+/// `method` (its node is not the tenant).
+pub async fn users_of_method(tx: &mut TenantTx<'_>, method: Uuid) -> Result<Vec<Uuid>, sqlx::Error> {
+    let rows = sqlx::query(
+        "SELECT DISTINCT user_id FROM identity.grant WHERE tenant_id = $1 AND sign_in_method_id = $2 \
+         AND sign_in_method_node <> $1 AND revoked_at IS NULL ORDER BY user_id",
+    )
+    .bind(tx.tenant().as_uuid())
+    .bind(method)
+    .fetch_all(tx.conn())
+    .await?;
+    rows.iter().map(|row| row.try_get("user_id")).collect()
+}
+
 /// Kn-dev spec p9/09 R29: records on the locked user's credential the history depth the
 /// person's nodes ask (`None`: the tenant's), which the tenant's prune keeps.
 pub async fn set_node_history_depth(
