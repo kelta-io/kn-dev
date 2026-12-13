@@ -92,8 +92,8 @@ test.describe('P2.45 input and composite controls', forSlice('p2/45'), () => {
     collection: name(), routes: { list: 'core.app.records', detail: 'core.app.record' }, ...extra,
   });
   /** A record form over the first site with `controls` in one section. */
-  const form = (controls: Json[], id = ids[0]): Json => node('form', 'kn.record-form', { collection: name(), id }, {
-    sections: [node('main', 'kn.record-section', { title: 'Site' }, { children: controls })],
+  const form = (controls: Json[], id = ids[0], columns?: number): Json => node('form', 'kn.record-form', { collection: name(), id }, {
+    sections: [node('main', 'kn.record-section', { title: 'Site', ...(columns === undefined ? {} : { columns }) }, { children: controls })],
   });
   async function attributesOf(request: APIRequestContext, id: string): Promise<Json> {
     const read = await api(request, 'GET', `/api/${name()}/${id}`);
@@ -162,7 +162,9 @@ test.describe('P2.45 input and composite controls', forSlice('p2/45'), () => {
   });
 
   test('tag input over a multi-picklist field adds chips, removes with Backspace and saves', async ({ request, page }) => {
-    const key = await view(request, definition([form([node('tags', 'kn.tag-input', { field: 'labels', label: 'Labels' })])]));
+    // One column: the field is wider than 600 px, the medium-and-up combobox (R10, R11; a field of the
+    // default two columns is compact in a 1280 px window and opens a sheet instead).
+    const key = await view(request, definition([form([node('tags', 'kn.tag-input', { field: 'labels', label: 'Labels' })], ids[0], 1)]));
     await signIn(page);
     await page.goto(path(key));
     const tags = page.getByTestId('view-node-tags');
