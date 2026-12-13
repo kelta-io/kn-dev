@@ -21,7 +21,7 @@ paths:
       operationId: listBulkJobs
       x-kn-agent: {expose: never, reason: refused, detail: "Kn-dev spec p6/09: a bulk job's caller is a user, never a delegation; BULK_RECORD_JOBS is not delegation-grantable."}
       x-kn-caller: member
-      x-kn-tree: {scope: root-only, until: p9/06}
+      x-kn-tree: {scope: reach}
       summary: 'One page of the caller''s bulk jobs: the generic list of `bulk-jobs` (C1).'
       description: |-
         The generic record list (`openapi/core/records.yaml` `listRecords`) of the collection `bulk-jobs`, served on this path because the create's static path would otherwise answer a `GET` `405` (kn-dev spec p9/04 R16 states it here). `BULK_RECORD_JOBS` and owner scope apply as on every read of the collection.
@@ -51,7 +51,7 @@ paths:
       operationId: createBulkJob
       x-kn-agent: {expose: never, reason: refused, detail: "Kn-dev spec p6/09: a bulk job's caller is a user, never a delegation; BULK_RECORD_JOBS is not delegation-grantable."}
       x-kn-caller: member
-      x-kn-tree: {scope: root-only, until: p9/06}
+      x-kn-tree: {scope: reach}
       summary: Creates a bulk record job from a file (`BULK_RECORD_JOBS`).
       description: |-
         Checks run in this order, the first failure answering and nothing written (C6): the body's shape (`400` at the member's pointer); `collection` names a user collection the caller may read (`400 reference` at `/data/attributes/collection`, one answer for one that does not exist and one the caller cannot read; a system collection is `400 bulkCollectionNotAllowed`); the operation's object grant on the collection (`create` for `insert`, `edit` for `update`, both for `upsert`, `delete` for `delete`; else `403 FORBIDDEN`); `matchField` (C7: `400 reference`, `bulkMatchFieldNotUnique`, `bulkMatchFieldNotAllowed`); the active-job limits (`409 BULK_JOB_LIMIT`, `meta.limit`, `meta.scope`); then the file (C5, C8).
@@ -105,7 +105,7 @@ paths:
       operationId: listBulkJobResults
       x-kn-agent: {expose: never, reason: refused, detail: "Kn-dev spec p6/09: a bulk job's caller is a user, never a delegation; BULK_RECORD_JOBS is not delegation-grantable."}
       x-kn-caller: member
-      x-kn-tree: {scope: root-only, until: p9/06}
+      x-kn-tree: {scope: reach}
       summary: 'A job''s per-row results: the `results` related link (`bulk-job-results` of the job), as JSON:API or CSV.'
       description: |-
         A caller without `BULK_RECORD_JOBS` is `403 FORBIDDEN`; a job the caller cannot read (owner scope, the collection's `readThrough`) is `404 NOT_FOUND` (C12). Results are ordered by `row` and served per reader (C22): `recordId` is `null` for a record outside the reader's read scope, and an `errors` entry whose pointer names a field the reader may not see is left out. No value from the file is ever served.

@@ -987,8 +987,7 @@
       "operationId": "getAgentRecordPage",
       "file": "openapi/core/agent-views.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/06"
+        "scope": "self"
       }
     },
     {
@@ -1000,8 +999,7 @@
       "operationId": "listAgentViews",
       "file": "openapi/core/agent-views.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/06"
+        "scope": "self"
       }
     },
     {
@@ -1013,8 +1011,7 @@
       "operationId": "getAgentView",
       "file": "openapi/core/agent-views.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/06"
+        "scope": "self"
       }
     },
     {
@@ -1026,8 +1023,7 @@
       "operationId": "listApprovalAssignments",
       "file": "openapi/core/approvals.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/06"
+        "scope": "reach"
       }
     },
     {
@@ -1039,8 +1035,7 @@
       "operationId": "getApprovalAssignment",
       "file": "openapi/core/approvals.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/06"
+        "scope": "reach"
       }
     },
     {
@@ -1052,8 +1047,7 @@
       "operationId": "decideApprovalAssignment",
       "file": "openapi/core/approvals.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/06"
+        "scope": "reach"
       }
     },
     {
@@ -1065,8 +1059,7 @@
       "operationId": "listApprovalRequests",
       "file": "openapi/core/approvals.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/06"
+        "scope": "reach"
       }
     },
     {
@@ -1078,8 +1071,7 @@
       "operationId": "createApprovalRequest",
       "file": "openapi/core/approvals.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/06"
+        "scope": "reach"
       }
     },
     {
@@ -1091,8 +1083,7 @@
       "operationId": "getApprovalRequest",
       "file": "openapi/core/approvals.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/06"
+        "scope": "reach"
       }
     },
     {
@@ -1104,8 +1095,7 @@
       "operationId": "updateApprovalRequest",
       "file": "openapi/core/approvals.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/06"
+        "scope": "reach"
       }
     },
     {
@@ -1117,8 +1107,7 @@
       "operationId": "listBulkJobs",
       "file": "openapi/core/bulk-jobs.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/06"
+        "scope": "reach"
       }
     },
     {
@@ -1130,8 +1119,7 @@
       "operationId": "createBulkJob",
       "file": "openapi/core/bulk-jobs.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/06"
+        "scope": "reach"
       }
     },
     {
@@ -1143,8 +1131,7 @@
       "operationId": "listBulkJobResults",
       "file": "openapi/core/bulk-jobs.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/06"
+        "scope": "reach"
       }
     },
     {
@@ -1362,8 +1349,7 @@
       "operationId": "listDocumentTemplateOptions",
       "file": "openapi/core/documents.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/06"
+        "scope": "reach"
       }
     },
     {
@@ -1375,8 +1361,7 @@
       "operationId": "listDocuments",
       "file": "openapi/core/documents.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/06"
+        "scope": "reach"
       }
     },
     {
@@ -1388,8 +1373,7 @@
       "operationId": "generateDocument",
       "file": "openapi/core/documents.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/06"
+        "scope": "reach"
       }
     },
     {
@@ -1401,8 +1385,7 @@
       "operationId": "getDocument",
       "file": "openapi/core/documents.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/06"
+        "scope": "reach"
       }
     },
     {
@@ -1414,8 +1397,7 @@
       "operationId": "updateDocument",
       "file": "openapi/core/documents.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/06"
+        "scope": "reach"
       }
     },
     {
@@ -1427,8 +1409,7 @@
       "operationId": "deleteDocument",
       "file": "openapi/core/documents.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/06"
+        "scope": "reach"
       }
     },
     {
@@ -1440,8 +1421,7 @@
       "operationId": "downloadDocument",
       "file": "openapi/core/documents.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/06"
+        "scope": "reach"
       }
     },
     {
@@ -1453,8 +1433,7 @@
       "operationId": "getDocumentPage",
       "file": "openapi/core/documents.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/06"
+        "scope": "reach"
       }
     },
     {
@@ -1466,8 +1445,7 @@
       "operationId": "getFlowRunStep",
       "file": "openapi/core/flow-runs.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/06"
+        "scope": "reach"
       }
     },
     {
@@ -1479,8 +1457,7 @@
       "operationId": "listFlowRuns",
       "file": "openapi/core/flow-runs.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/06"
+        "scope": "reach"
       }
     },
     {
@@ -1492,8 +1469,7 @@
       "operationId": "createFlowRun",
       "file": "openapi/core/flow-runs.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/06"
+        "scope": "reach"
       }
     },
     {
@@ -1505,8 +1481,7 @@
       "operationId": "aggregateFlowRuns",
       "file": "openapi/core/flow-runs.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/06"
+        "scope": "reach"
       }
     },
     {
@@ -1518,8 +1493,7 @@
       "operationId": "getFlowRun",
       "file": "openapi/core/flow-runs.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/06"
+        "scope": "reach"
       }
     },
     {
@@ -1531,8 +1505,7 @@
       "operationId": "cancelFlowRun",
       "file": "openapi/core/flow-runs.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/06"
+        "scope": "reach"
       }
     },
     {
@@ -1544,8 +1517,7 @@
       "operationId": "listFlowRunSignals",
       "file": "openapi/core/flow-runs.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/06"
+        "scope": "reach"
       }
     },
     {
@@ -1557,8 +1529,7 @@
       "operationId": "listFlowRunSteps",
       "file": "openapi/core/flow-runs.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/06"
+        "scope": "reach"
       }
     },
     {
@@ -1570,8 +1541,7 @@
       "operationId": "listFlowSignals",
       "file": "openapi/core/flow-runs.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/06"
+        "scope": "reach"
       }
     },
     {
@@ -1583,8 +1553,7 @@
       "operationId": "createFlowSignal",
       "file": "openapi/core/flow-runs.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/06"
+        "scope": "reach"
       }
     },
     {
@@ -1596,8 +1565,7 @@
       "operationId": "getFlowSignal",
       "file": "openapi/core/flow-runs.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/06"
+        "scope": "reach"
       }
     },
     {
@@ -1621,8 +1589,7 @@
       "operationId": "listLaunchableFlows",
       "file": "openapi/core/launchable-flows.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/06"
+        "scope": "self"
       }
     },
     {
@@ -1634,8 +1601,7 @@
       "operationId": "getLaunchableFlow",
       "file": "openapi/core/launchable-flows.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/06"
+        "scope": "self"
       }
     },
     {
@@ -1988,7 +1954,7 @@
       "file": "openapi/core/module-action-calls.yaml",
       "tree": {
         "scope": "root-only",
-        "until": "p9/06"
+        "detail": "The module acts as its install principal; a caller below the root would reach the whole tenant through it (kn-dev spec p9/06 R49)."
       }
     },
     {
@@ -2001,7 +1967,7 @@
       "file": "openapi/core/module-actions.yaml",
       "tree": {
         "scope": "root-only",
-        "until": "p9/06"
+        "detail": "The module acts as its install principal; a caller below the root would reach the whole tenant through it (kn-dev spec p9/06 R49)."
       }
     },
     {
@@ -2014,7 +1980,7 @@
       "file": "openapi/core/module-actions.yaml",
       "tree": {
         "scope": "root-only",
-        "until": "p9/06"
+        "detail": "The module acts as its install principal; a caller below the root would reach the whole tenant through it (kn-dev spec p9/06 R49)."
       }
     },
     {
@@ -2183,8 +2149,7 @@
       "operationId": "listOperationPlans",
       "file": "openapi/core/operation-plans.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/06"
+        "scope": "self"
       }
     },
     {
@@ -2196,8 +2161,7 @@
       "operationId": "createOperationPlan",
       "file": "openapi/core/operation-plans.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/06"
+        "scope": "self"
       }
     },
     {
@@ -2209,8 +2173,7 @@
       "operationId": "getOperationPlan",
       "file": "openapi/core/operation-plans.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/06"
+        "scope": "self"
       }
     },
     {
@@ -2222,8 +2185,7 @@
       "operationId": "withdrawOperationPlan",
       "file": "openapi/core/operation-plans.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/06"
+        "scope": "self"
       }
     },
     {
@@ -3545,8 +3507,7 @@
       "operationId": "listAttachments",
       "file": "openapi/modules/kn-files.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/06"
+        "scope": "reach"
       }
     },
     {
@@ -3558,8 +3519,7 @@
       "operationId": "createAttachment",
       "file": "openapi/modules/kn-files.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/06"
+        "scope": "reach"
       }
     },
     {
@@ -3571,8 +3531,7 @@
       "operationId": "getAttachment",
       "file": "openapi/modules/kn-files.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/06"
+        "scope": "reach"
       }
     },
     {
@@ -3584,8 +3543,7 @@
       "operationId": "deleteAttachment",
       "file": "openapi/modules/kn-files.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/06"
+        "scope": "reach"
       }
     },
     {
@@ -3597,8 +3555,7 @@
       "operationId": "completeAttachment",
       "file": "openapi/modules/kn-files.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/06"
+        "scope": "reach"
       }
     },
     {
@@ -3610,8 +3567,7 @@
       "operationId": "getAttachmentContent",
       "file": "openapi/modules/kn-files.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/06"
+        "scope": "reach"
       }
     },
     {
@@ -3623,8 +3579,7 @@
       "operationId": "createAttachmentDownloadLink",
       "file": "openapi/modules/kn-files.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/06"
+        "scope": "reach"
       }
     },
     {
@@ -3636,8 +3591,7 @@
       "operationId": "mcpStream",
       "file": "openapi/modules/kn-mcp.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/06"
+        "scope": "reach"
       }
     },
     {
@@ -3649,8 +3603,7 @@
       "operationId": "mcpMessage",
       "file": "openapi/modules/kn-mcp.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/06"
+        "scope": "reach"
       }
     },
     {
