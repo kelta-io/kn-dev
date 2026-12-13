@@ -63,7 +63,7 @@ import {
   watchCap,
   type Caller,
 } from '../support/alerting';
-import { browserConfigured, memberConfigured, signIn, test, uiPath } from '../support/browser';
+import { browserConfigured, portalConfigured, portalUser, signIn, signInPortal, test, uiPath } from '../support/browser';
 import { forSlice } from '../support/slices';
 import { expect } from '../support/test';
 
@@ -524,14 +524,9 @@ test.describe('kn-alerting: watches (spec p6/01)', forSlice('p6/01'), () => {
   // C10: the pages
   // -------------------------------------------------------------------------------------------
 
-  /** Gives the UI member's own profile the member grants for one case; returns the cleanup. */
-  async function grantUiMember(request: APIRequestContext): Promise<() => Promise<void>> {
-    const username = process.env.UI_MEMBER_USERNAME?.trim() ?? '';
-    const found = await call(request, admin, 'GET', `/api/users?filter[email]=${encodeURIComponent(username)}`);
-    expect(found.status, show(found)).toBe(200);
-    const rows = (found.body.data as unknown[] | undefined) ?? [];
-    expect(rows.length, `one user ${username}`).toBe(1);
-    const user = resourceOf({ ...found, body: { data: rows[0] } });
+  /** Gives the portal user's own profile the member grants for one case; returns the cleanup. */
+  async function grantPortalMember(request: APIRequestContext): Promise<() => Promise<void>> {
+    const user = await portalUser(request);
     const profile = relatedId(user, 'profileId') ?? String(user.attributes.profileId ?? '');
     const made = await grantOn(request, profile, MEMBER_GRANTS);
     return async () => {
@@ -540,11 +535,12 @@ test.describe('kn-alerting: watches (spec p6/01)', forSlice('p6/01'), () => {
   }
 
   test('(browser) a portal member lists their watches, creates one from a target and pauses it', async ({ page, request }) => {
-    test.skip(!browserConfigured() || !memberConfigured(), 'needs UI_BASE_URL, UI_TENANT_SLUG and UI_MEMBER_USERNAME, UI_MEMBER_PASSWORD (a portal user)');
+    test.skip(!browserConfigured() || !portalConfigured(), 'needs UI_BASE_URL, UI_TENANT_SLUG, UI_PORTAL_USER_ID (a portal user) and MAILPIT_URL');
     const target = await newTarget(request, { name: `Watchable ${Date.now().toString(36)}` });
-    const ungrant = await grantUiMember(request);
+    const ungrant = await grantPortalMember(request);
+    let unoffer: () => Promise<void> = async () => undefined;
     try {
-      await signIn(page, true);
+      unoffer = await signInPortal(page, request);
       await page.goto(uiPath('/m/kn-alerting/targets'));
       await page.getByText(String(target.attributes.name)).first().click();
       await page.getByRole('link', { name: /new watch/i }).or(page.getByRole('button', { name: /new watch/i })).first().click();
@@ -559,20 +555,23 @@ test.describe('kn-alerting: watches (spec p6/01)', forSlice('p6/01'), () => {
       await page.getByRole('button', { name: /save/i }).first().click();
       await expect(page.getByText(/paused/i).first()).toBeVisible();
     } finally {
+      await unoffer();
       await ungrant();
     }
   });
 
   test('(browser) a portal member sees only portal pages; the setup page needs VIEW_SETUP', async ({ page, request }) => {
-    test.skip(!browserConfigured() || !memberConfigured(), 'needs UI_BASE_URL, UI_TENANT_SLUG and UI_MEMBER_USERNAME, UI_MEMBER_PASSWORD (a portal user)');
-    const ungrant = await grantUiMember(request);
+    test.skip(!browserConfigured() || !portalConfigured(), 'needs UI_BASE_URL, UI_TENANT_SLUG, UI_PORTAL_USER_ID (a portal user) and MAILPIT_URL');
+    const ungrant = await grantPortalMember(request);
+    let unoffer: () => Promise<void> = async () => undefined;
     try {
-      await signIn(page, true);
+      unoffer = await signInPortal(page, request);
       await page.goto(uiPath('/m/kn-alerting/watches'));
       await expect(page.getByRole('heading').first()).toBeVisible();
       await page.goto(uiPath('/m/kn-alerting/setup'));
       await expect(page.getByText(/Alerting/).and(page.getByRole('heading'))).toHaveCount(0);
     } finally {
+      await unoffer();
       await ungrant();
     }
   });

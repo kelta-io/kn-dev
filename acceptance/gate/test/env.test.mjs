@@ -595,8 +595,8 @@ describe("env.sh", () => {
     assert.equal(vars.UI_TENANT_SLUG, "gate-a");
     assert.equal(vars.UI_SECURE_ORIGINS, "1");
     assert.equal(vars.UI_USERNAME, "gate-a@example.test");
-    assert.equal(vars.UI_MEMBER_USERNAME, "gate-member@example.test");
-    for (const name of ["KN_SLICES", "CUSTOMIZER_TOKEN", "API_PAT", "GIT_TENANT_TOKEN", "KEYCLOAK_ADMIN", "GATE_A_PASSWORD", "RELAY_USERNAME"]) {
+    assert.equal(vars.UI_PORTAL_USER_ID, FIXTURE_VALUES().PORTAL_USER_ID, "the PORTAL user, signed in by magic link (spec p5/10)");
+    for (const name of ["KN_SLICES", "CUSTOMIZER_TOKEN", "API_PAT", "GIT_TENANT_TOKEN", "KEYCLOAK_ADMIN", "GATE_A_PASSWORD", "RELAY_USERNAME", "UI_MEMBER_USERNAME", "UI_MEMBER_PASSWORD"]) {
       assert.equal(name in vars, false, name);
     }
   });

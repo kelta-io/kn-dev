@@ -422,7 +422,8 @@ case "$suite" in
     # its proxy (kn-alerting-previous: the upgrade case, spec p6/11 D5); MinIO with its root login
     # (compose/minio.yaml's test-only literal, registered as a run secret before use) and the SNS
     # fixture, which the worker serves as `sns-fixture` (gate.sh from phase 5); the browser cases'
-    # sign-ins, the member being tenant A's PORTAL user, as for kn-ui-runtime. MAILPIT_URL comes
+    # sign-ins: tenant A's admin by password, and tenant A's PORTAL user by magic link (spec p5/10:
+    # a portal user holds no password), whose mail the case reads from MAILPIT_URL, which comes
     # from gate.sh. AUTH_BASE_URL stays unset: the runner reaches each issuer at its own origin.
     unset AUTH_BASE_URL
     export API_BASE_URL="$A_BASE" OIDC_ISSUER="$GATE_A_ISSUER" TENANT_B_ISSUER="$GATE_B_ISSUER"
@@ -440,7 +441,8 @@ case "$suite" in
     test_cas
     export UI_BASE_URL="$ORIGIN" UI_TENANT_SLUG="$GATE_TENANT_A" UI_SECURE_ORIGINS=1
     export UI_USERNAME="$GATE_A_USERNAME" UI_PASSWORD="$GATE_A_PASSWORD"
-    export UI_MEMBER_USERNAME="$GATE_MEMBER_USERNAME" UI_MEMBER_PASSWORD="$GATE_MEMBER_PASSWORD" ;;
+    [[ -n "${GATE_PORTAL_USER_ID:-}" ]] || die "$suite needs the PORTAL user (fixtures.sh with KN_PHASE=2)"
+    export UI_PORTAL_USER_ID="$GATE_PORTAL_USER_ID" ;;
   kn-auth)
     # acceptance/auth (Phase 5, spec p5/23 C3): tenant A's issuer, API base and admin (also the
     # code-flow user, with the shell's platform client: its ID token has the claims the suite's
