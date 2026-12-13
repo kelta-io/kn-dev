@@ -163,7 +163,7 @@ test.describe('P6.03 sandboxes', forSlice('p6/03'), () => {
       test.skip(platformAdmin === null, 'needs PLATFORM_TOKEN');
       const slug = `${tenantSlug()}--${sandboxName()}`;
       const result = await call(request, 'POST', '/api/admin/tenants', {
-        data: { type: 'tenants', attributes: { slug, name: 'Sandbox slug', edition: 'PROFESSIONAL' } },
+        data: { type: 'tenants', attributes: { slug, name: 'Sandbox slug', edition: 'PROFESSIONAL', adminEmail: `acc-p603-${Date.now()}@example.com` } },
       }, platformAdmin ?? admin);
       const error = errorWithCode(result, 400, 'reserved');
       expect(error.source?.pointer).toBe('/data/attributes/slug');
