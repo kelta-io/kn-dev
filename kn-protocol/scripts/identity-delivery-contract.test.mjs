@@ -8,13 +8,17 @@ const ajv = new Ajv({strict: false}); addFormats(ajv)
 const security = read('schemas/internal/identity-security.v1.schema.json'); ajv.addSchema(security, 'security')
 const validate = name => ajv.compile({$ref:`security#/$defs/${name}`})
 const uuid = '019a3d6e-5f00-7c3a-9b1e-4d2f8a6c3003'
-test('admission binds action to resource and rejects PAT or omitted caller identity', () => {
+test('admission binds action to resource and the caller to its assignment', () => {
  const check=validate('admissionRequest')
- const req={schemaVersion:1,requestId:uuid,actor:{tenantId:uuid,userId:uuid,credentialKind:'OIDC'},action:'ADMIN_RESET',target:{tenantId:uuid,resource:{kind:'USER',userId:uuid}}}
+ const req={schemaVersion:1,requestId:uuid,actor:{tenantId:uuid,userId:uuid,orgAssignmentId:uuid,credentialKind:'OIDC'},action:'ADMIN_RESET',target:{tenantId:uuid,resource:{kind:'USER',userId:uuid}}}
  assert.equal(check(req),true,JSON.stringify(check.errors))
- for(const actor of [{...req.actor,credentialKind:'PAT'},{tenantId:uuid,credentialKind:'OIDC'}])assert.equal(check({...req,actor}),false)
+ // kn-dev spec p9/07 R24: a PAT is judged by its binding; the assignment is required.
+ assert.equal(check({...req,actor:{...req.actor,credentialKind:'PAT'}}),true)
+ assert.equal(check({...req,action:'FEDERATED_IDENTITY'}),true)
+ for(const actor of [{...req.actor,credentialKind:'SERVICE'},{tenantId:uuid,credentialKind:'OIDC'},{tenantId:uuid,userId:uuid,credentialKind:'OIDC'}])assert.equal(check({...req,actor}),false)
  assert.equal(check({...req,action:'VIEW_DELIVERY_WORK'}),false)
  assert.equal(check({...req,action:'VIEW_DELIVERY_WORK',target:{tenantId:uuid,resource:{kind:'DELIVERY_WORK',workId:uuid}}}),true)
+ assert.equal(check({...req,action:'VIEW_DELIVERY_WORK',target:{tenantId:uuid,resource:{kind:'DELIVERY_WORK',workId:uuid,userId:uuid}}}),true)
  assert.equal(check({...req,permissions:['MANAGE_USERS']}),false)
 })
 test('coordination revision is canonical positive PostgreSQL bigint',()=>{
@@ -53,7 +57,7 @@ test('tenant Identity settings retain user-management write authority', () => {
 
 test('coarse work admission is closed and cannot bind an issuance action or work ID',()=>{
  const check=validate('admissionRequest')
- const req={schemaVersion:1,requestId:uuid,actor:{tenantId:uuid,userId:uuid,credentialKind:'OIDC'},action:'VIEW_DELIVERY_WORK',target:{tenantId:uuid,resource:{kind:'DELIVERY_WORK_COLLECTION'}}}
+ const req={schemaVersion:1,requestId:uuid,actor:{tenantId:uuid,userId:uuid,orgAssignmentId:uuid,credentialKind:'OIDC'},action:'VIEW_DELIVERY_WORK',target:{tenantId:uuid,resource:{kind:'DELIVERY_WORK_COLLECTION'}}}
  assert.equal(check(req),true,JSON.stringify(check.errors))
  for(const action of ['ADMIN_RESET','INVITE_FIRST_PASSWORD','CLAIM_FIRST_PASSWORD'])assert.equal(check({...req,action}),false)
  for(const resource of [{kind:'DELIVERY_WORK_COLLECTION',workId:uuid},{kind:'DELIVERY_WORK_COLLECTION',path:'untrusted'},{kind:'DELIVERY_WORK_COLLECTION',userId:uuid}])assert.equal(check({...req,target:{...req.target,resource}}),false)

@@ -10,7 +10,7 @@
     "acceptance/identity": 18,
     "acceptance/metadata-contract": 10,
     "acceptance/modules": 13,
-    "acceptance/org-tree": 26,
+    "acceptance/org-tree": 35,
     "acceptance/platform": 25,
     "acceptance/platform-modules": 27,
     "acceptance/tenant-modules": 8,

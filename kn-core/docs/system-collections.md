@@ -141,6 +141,7 @@ Profiles · table `profile` · kernel · kind `config` · tenancy `tenant` · na
 | `delegatedUserCollections` | `JSON` | `delegated_user_collections` | system-maintained | On a delegation profile: the record actions its module may use for a caller on every collection that is not a system collection, including collections created later (permissions.delegated.userCollections). Null otherwise; only its module changes it. |
 | `delegatedDirectActions` | `BOOLEAN` | `delegated_direct_actions` | system-maintained, default `false` | On a delegation profile: whether its module may call, for a caller, every module action whose module lets users call it directly and whose permission is delegation-grantable, never one the caller may not call (permissions.delegated.directActions). Only its module changes it. |
 | `delegatedReadOnlySystem` | `JSON` | `delegated_read_only_system` | system-maintained | On a delegation profile: the system permissions its module may use for a caller on reads only, never on a write (permissions.delegated.readOnlySystem). Each decision keeps only those the permission catalog still marks delegationReadable. Null otherwise; only its module changes it. |
+| `assignableProfiles` | `JSON` | `assignable_profiles` | default `[]` | The profiles a binding below the tenant's root holding this profile may grant: names, sorted on write. A grant passes only when the granted profile is listed, its system permissions are within this profile's and its own list within this one. |
 
 ## `collections`
 
@@ -573,6 +574,7 @@ UI routes · table `ui_route` · core package · kind `config` · tenancy `tenan
 | `setupCategory` | `STRING` | `setup_category` | ≤ 100 chars | A ui-setup-categories name: the route is a setup hub entry. |
 | `enabled` | `BOOLEAN` | `enabled` | default `true` | A disabled row is not routed. |
 | `sortOrder` | `INTEGER` | `sort_order` | default `0` | Order on the setup hub and in collisions. |
+| `nodeAdmin` | `BOOLEAN` | `node_admin` | default `false` | A setup route a binding below the root sees (kn-dev spec p9/07 R35): the node-admin area. Every other setup route is the root's. |
 
 ## `ui-views`
 
@@ -1003,7 +1005,7 @@ Immutable: `flow`, `input`, `test`, `mode`, `retryOf`, `collection`, `record`.
 | `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
 | `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
-| `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` |  | The org node the record sits at. |
+| `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` |  | The org node the record sits at (kn-dev spec p9/06 R9): the context it was created in. |
 | `flow` | `LOOKUP` → `flows` | `flow_id` |  | The flow it runs; null once the flow is deleted (its name and version stay). A launch names it. |
 | `flowName` | `STRING` | `flow_name` | system-maintained, ≤ 63 chars | The flow's name when the run started. |
 | `flowDisplayName` | `STRING` | `flow_display_name` | system-maintained, ≤ 100 chars | The displayName of the flow version the run pinned, else its flowName (kn-dev spec p3/12 C7). |
@@ -1047,7 +1049,7 @@ Flow run steps · table `flow_run_step` · core package · kind `log` · tenancy
 | `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
 | `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
-| `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` |  | The org node the record sits at. |
+| `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` |  | The org node the record sits at (kn-dev spec p9/06 R9): the context it was created in. |
 | `run` | `LOOKUP` → `flow-runs` | `run_id` | required, system-maintained | The run. |
 | `sequence` | `INTEGER` | `sequence` | system-maintained | Its place in the run, from 1. |
 | `stateName` | `STRING` | `state_name` | system-maintained, ≤ 200 chars | The state. |
@@ -1079,7 +1081,7 @@ Immutable: `run`, `name`, `key`, `payload`.
 | `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
 | `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
-| `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` |  | The org node the record sits at. |
+| `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` |  | The org node the record sits at (kn-dev spec p9/06 R9): the context it was created in. |
 | `run` | `LOOKUP` → `flow-runs` | `run_id` | required | The root run it is sent to; a run another run started is refused (FLOW_RUN_NOT_ROOT). |
 | `name` | `STRING` | `name` | required, ≤ 63 chars, pattern `^[a-z][a-z0-9-]{0,62}$` | A signal the run's flow version declares in its signals (FLOW_SIGNAL_UNDECLARED otherwise). |
 | `key` | `STRING` | `key` | ≤ 200 chars | Tells apart waits for the same signal in one run tree; empty matches only a wait without a key. |
@@ -1261,7 +1263,7 @@ Immutable: `collection`, `record`, `process`, `comment`.
 | `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
 | `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
-| `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` |  | The org node the record sits at. |
+| `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` |  | The org node the record sits at (kn-dev spec p9/06 R9): the context it was created in. |
 | `collection` | `STRING` | `collection_name` | required, ≤ 63 chars | The record's collection, by name: the type of the record relationship. |
 | `record` | `LOOKUP` | `record_id` | required | The submitted record: polymorphic, its type is collection. |
 | `process` | `LOOKUP` → `approval-processes` | `process_id` |  | The process it started from: the one named at submit, else the collection's first active process that applies. |
@@ -1288,7 +1290,7 @@ Approval assignments · table `approval_assignment` · core package · kind `log
 | `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
 | `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
-| `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` |  | The org node the record sits at. |
+| `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` |  | The org node the record sits at (kn-dev spec p9/06 R9): the context it was created in. |
 | `request` | `LOOKUP` → `approval-requests` | `request_id` | required, system-maintained | The request. |
 | `approver` | `LOOKUP` → `users` | `approver_id` | required, system-maintained | The one user who may decide it. |
 | `status` | `STRING` | `status` | required, default `"PENDING"`, one of PENDING, APPROVED, REJECTED, CANCELLED | PENDING until its approver decides (APPROVED, REJECTED); CANCELLED when its step completed without it, its request ended or the record was deleted. |
@@ -1639,7 +1641,7 @@ Immutable: `operation`, `collection`, `matchField`, `delimiter`, `dryRun`.
 | `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
 | `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
-| `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` |  | The org node the record sits at. |
+| `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` |  | The org node the record sits at (kn-dev spec p9/06 R9): the context it was created in. |
 | `operation` | `STRING` | `operation` | required, one of insert, update, upsert, delete, ≤ 6 chars, pattern `^(insert\|update\|upsert\|delete)$` | insert, update, upsert or delete (C1). |
 | `collection` | `STRING` | `collection` | required, ≤ 63 chars | The API name of the user collection the job writes (C6). |
 | `collectionRef` | `LOOKUP` → `collections` | `collection_ref_id` | system-maintained | The collection's id at create: a job is readable only by a reader of its collection (readThrough), and each batch compares it with the live collection (C9). |
@@ -1674,7 +1676,7 @@ Bulk job results · table `bulk_job_result` · core package · kind `log` · ten
 | `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
 | `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
-| `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` |  | The org node the record sits at. |
+| `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` |  | The org node the record sits at (kn-dev spec p9/06 R9): the context it was created in. |
 | `job` | `LOOKUP` → `bulk-jobs` | `job_id` | required, system-maintained | The job. |
 | `collectionRef` | `LOOKUP` → `collections` | `collection_ref_id` | system-maintained | The job's collection: readThrough, as on the job. |
 | `owner` | `LOOKUP` → `users` | `owner_id` | system-maintained | The job's owner: the owner-scope field. |

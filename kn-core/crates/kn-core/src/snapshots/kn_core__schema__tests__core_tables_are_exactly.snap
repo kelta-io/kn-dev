@@ -1,5 +1,5 @@
 ---
-source: crates/kn-core/src/schema.rs
+source: kn-core/crates/kn-core/src/schema.rs
 expression: "tables.join(\"\\n\")"
 ---
 _kn_migrations_core
@@ -89,6 +89,7 @@ operation_plan
 org_assignment
 org_node
 org_node_closure
+org_node_invitation
 org_node_type
 outbox
 outbox_dead

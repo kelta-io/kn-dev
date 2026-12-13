@@ -349,9 +349,9 @@ async fn delegated_token_takes_its_binding() {
 #[tokio::test]
 async fn an_encoded_underscore_stays_a_sub_resource() {
     // `_history` is root-only (kn-dev spec p9/05 R13); `_aggregate` opened in p9/05.
-    assert!(!admits(&axum::http::Method::GET, "/acme/api/accounts/%5Fhistory"));
-    assert!(admits(&axum::http::Method::GET, "/acme/api/accounts/x01"));
-    assert!(!admits(&axum::http::Method::OPTIONS, "/acme/api/me"));
+    assert!(admits(&axum::http::Method::GET, "/acme/api/accounts/%5Fhistory").is_none());
+    assert!(admits(&axum::http::Method::GET, "/acme/api/accounts/x01").is_some());
+    assert!(admits(&axum::http::Method::OPTIONS, "/acme/api/me").is_none());
     assert_eq!(question("/"), None);
 }
 
@@ -395,4 +395,45 @@ async fn module_route_without_entry_reads_the_registry() {
     let f = Fixture::new();
     f.passed(f.signed(&f.below(), "GET", "/modules/acc-x/mine"), "module")
         .await;
+}
+
+/// Kn-dev spec p9/07 R31, R33: the literal operations of `org-admin.yaml` beat the generic
+/// `/api/{collection}` entry, so a node admin's request on them is `subtree-admin`; a user create
+/// and a node type write are `root-only`; a delegated request is refused every `subtree-admin`
+/// operation.
+#[test]
+fn literal_operations_are_subtree_admin() {
+    use axum::http::Method as M;
+    for (method, path) in [
+        (M::GET, "/acme/api/users"),
+        (M::PATCH, "/acme/api/users/x01"),
+        (M::GET, "/acme/api/org-nodes"),
+        (M::POST, "/acme/api/org-nodes"),
+        (M::DELETE, "/acme/api/org-nodes/x01"),
+        (M::GET, "/acme/api/org-node-types/x01"),
+        (M::POST, "/acme/api/org-assignments"),
+        (M::PATCH, "/acme/api/org-assignments/x01"),
+        (M::POST, "/acme/api/org-node-invitations"),
+        (M::GET, "/acme/api/admin/users/x01/tokens"),
+        (M::DELETE, "/acme/api/admin/users/x01/tokens/x02"),
+    ] {
+        assert_eq!(admits(&method, path), Some(Scope::SubtreeAdmin), "{method} {path}");
+    }
+    assert_eq!(admits(&M::GET, "/acme/api/assignable-profiles"), Some(Scope::Own));
+    for (method, path) in [
+        (M::POST, "/acme/api/users"),
+        (M::POST, "/acme/api/org-node-types"),
+        (M::PATCH, "/acme/api/org-node-types/x01"),
+        (M::POST, "/acme/api/admin/users/x01/tokens"),
+    ] {
+        assert_eq!(admits(&method, path), None, "{method} {path}");
+    }
+    // The generic history route is `reach` since p9/05 (R15); core refuses a system collection's
+    // history below the root (p9/05 R16), a node admin's included: it is not a literal operation.
+    assert_eq!(admits(&M::GET, "/acme/api/users/x01/_history"), Some(Scope::Reach));
+    use kn_service::assertion::Amr;
+    assert!(delegated_refused(Scope::SubtreeAdmin, Some(Amr::Delegated)));
+    assert!(!delegated_refused(Scope::SubtreeAdmin, Some(Amr::Oidc)));
+    assert!(!delegated_refused(Scope::Reach, Some(Amr::Delegated)));
+    assert_eq!(delegated_error().status(), axum::http::StatusCode::FORBIDDEN);
 }

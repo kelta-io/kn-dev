@@ -70,7 +70,13 @@ fn condition_in_reach(condition: &Condition, image: &Image, reach: Option<bool>)
         Condition::Nothing => Some(false),
         // Kn-dev spec p9/03 R21, C12; p9/05 R19: reach is decided in SQL or by the realtime probe,
         // never from the image, which holds no closure. Without an answer it is undecidable.
-        Condition::Reach(_) => reach,
+        // Kn-dev spec p9/07 R10, R14, R16: a node admin's conditions over the org tree's system
+        // collections are decided in SQL only too: true where the image came from a statement
+        // that carried them (`reach` answered true), undecidable without an answer, so realtime
+        // never delivers on them from the image.
+        Condition::Reach(_) | Condition::Subtree { .. } | Condition::Directory { .. } | Condition::Column { .. } => {
+            reach
+        }
         Condition::Any(conditions) => {
             let mut decided = true;
             for c in conditions {

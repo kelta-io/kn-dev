@@ -258,6 +258,17 @@ pub fn visible_routes(
         .collect()
 }
 
+/// Kn-dev spec p9/07 R35: a binding below the root gets a `setup` route only when its row sets
+/// `nodeAdmin` (the node-admin area); every other area, and every row at the root, is unchanged.
+pub fn at_binding(rows: Vec<Map<String, Value>>, at_root: bool) -> Vec<Map<String, Value>> {
+    if at_root {
+        return rows;
+    }
+    rows.into_iter()
+        .filter(|row| text(row, "area") != "setup" || row.get("nodeAdmin").and_then(Value::as_bool) == Some(true))
+        .collect()
+}
+
 /// A config type's generated schema with its `$ref` resources and pattern cache prepared once,
 /// so a manifest read checks its rows without copying the schema or compiling a pattern again.
 pub struct RowSchema {

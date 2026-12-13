@@ -76,6 +76,13 @@ const OPEN = [
     `GET /api/me/${r}`, `POST /api/me/${r}`, `GET /api/me/${r}/{id}`, `PATCH /api/me/${r}/{id}`, `DELETE /api/me/${r}/{id}`,
   ]),
   ...['GET /api/me/tokens', 'POST /api/me/tokens', 'GET /api/me/tokens/{id}', 'DELETE /api/me/tokens/{id}'],
+  // spec p9/07 R31, R32, R8, R20: the node admin's literal operations
+  ...['org-nodes', 'org-assignments'].flatMap((r) => [
+    `GET /api/${r}`, `POST /api/${r}`, `GET /api/${r}/{id}`, `PATCH /api/${r}/{id}`, `DELETE /api/${r}/{id}`,
+  ]),
+  ...['GET /api/org-node-types', 'GET /api/org-node-types/{id}', 'GET /api/users', 'GET /api/users/{id}', 'PATCH /api/users/{id}'],
+  ...['GET /api/admin/users/{userId}/tokens', 'GET /api/admin/users/{userId}/tokens/{id}', 'DELETE /api/admin/users/{userId}/tokens/{id}'],
+  ...['GET /api/assignable-profiles', 'POST /api/org-node-invitations'],
 ].map((op) => `${CORE} ${op}`)
   .concat(['GET /api/notify/push-devices', 'POST /api/notify/push-devices', 'DELETE /api/notify/push-devices/{id}'].map((op) => `${NOTIFY} ${op}`))
   .concat(
@@ -83,6 +90,9 @@ const OPEN = [
       'POST /device-approvals', 'GET /device-sessions', 'GET /device-sessions/{id}', 'DELETE /device-sessions/{id}', 'POST /user-sign-outs',
       'GET /mfa-factors', 'DELETE /mfa-factors/{id}', 'GET /federated-identities', 'DELETE /federated-identities/{id}',
       'GET /app-consents', 'GET /app-consents/{id}', 'DELETE /app-consents/{id}', 'POST /auth/password/change', 'GET /userinfo', 'POST /userinfo',
+      // spec p9/07 R32: kn-identity's admin operations ask core's admission (R24, R25)
+      'POST /user-invitations', 'POST /admin-password-resets', 'POST /account-unlocks', 'POST /email-verifications',
+      'GET /user-delivery-work/{operationId}',
     ].map((op) => `${IDENTITY} ${op}`),
   )
   .sort();
@@ -247,7 +257,7 @@ test.describe('P9.04 surface tagging', forSlice('p9/04'), () => {
     try {
       expectStatus(await call(request, pat, 'GET', `/api/${w().nodeCol.name}?page[size]=1`), 200);
       expectError(await call(request, pat, 'GET', '/api/admin/settings'), 403, ORG_NODE_NOT_ENFORCED);
-      expectError(await call(request, pat, 'GET', '/api/users'), 403, ORG_NODE_NOT_ENFORCED);
+      expectError(await call(request, pat, 'GET', '/api/profiles'), 403, ORG_NODE_NOT_ENFORCED);
     } finally {
       expectStatus(await call(request, w().atA, 'DELETE', `/api/me/tokens/${resource.id}`), 204);
     }

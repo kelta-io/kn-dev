@@ -21,12 +21,18 @@ use uuid::Uuid;
 struct Actor {
     tenant_id: Uuid,
     user_id: Uuid,
+    /// The assignment the caller's credential is bound to (kn-dev spec p9/07 R24): its profile and
+    /// node decide, never `platform_user.profile_id` (R2).
+    org_assignment_id: Uuid,
     credential_kind: Credential,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 enum Credential {
     #[serde(rename = "OIDC")]
     Oidc,
+    /// A personal access token, bound to an assignment like a session (kn-dev spec p9/02 R24).
+    #[serde(rename = "PAT")]
+    Pat,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -45,6 +51,8 @@ enum Action {
     /// List or end another user's device sessions, or sign them out everywhere (kn-dev spec
     /// p8/03 R21–R23): the same admission, on a user.
     DeviceSessions,
+    /// List or unlink another user's federated identities (kn-dev spec p9/07 R24).
+    FederatedIdentity,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "SCREAMING_SNAKE_CASE", deny_unknown_fields)]
@@ -56,6 +64,9 @@ enum Resource {
     DeliveryWork {
         #[serde(rename = "workId")]
         work_id: Uuid,
+        /// The work's user (kn-dev spec p9/07 R24): a non-root binding is judged by it.
+        #[serde(rename = "userId", default, skip_serializing_if = "Option::is_none")]
+        user_id: Option<Uuid>,
     },
     DeliveryWorkCollection {},
 }
@@ -151,11 +162,22 @@ pub(crate) async fn admit(
     let r: AdmissionRequest = parse(&bytes)?;
     valid(
         r.schema_version,
-        &[r.request_id, r.actor.tenant_id, r.actor.user_id, r.target.tenant_id],
+        &[
+            r.request_id,
+            r.actor.tenant_id,
+            r.actor.user_id,
+            r.actor.org_assignment_id,
+            r.target.tenant_id,
+        ],
     )?;
     let resource_id = match &r.target.resource {
         Resource::User { user_id } if r.action != Action::ViewDeliveryWork => Some(*user_id),
-        Resource::DeliveryWork { work_id } if r.action == Action::ViewDeliveryWork => Some(*work_id),
+        Resource::DeliveryWork { work_id, user_id } if r.action == Action::ViewDeliveryWork => {
+            if let Some(user) = user_id {
+                valid(1, &[*user])?;
+            }
+            Some(*work_id)
+        }
         Resource::DeliveryWorkCollection {} if r.action == Action::ViewDeliveryWork => None,
         _ => return Err(ApiError::invalid("Action and resource do not match")),
     };
@@ -203,33 +225,55 @@ async fn admit_once(
     if !eligible(&caller) {
         return Err(ApiError::unauthorized());
     }
+    // Kn-dev spec p9/07 R2, R24: the bound assignment, live and the actor's own, decides.
+    let (node, profile) = bound(&mut tx, caller_tenant, r.actor.user_id, r.actor.org_assignment_id)
+        .await?
+        .ok_or_else(ApiError::unauthorized)?;
+    let root = node == caller_tenant.as_uuid();
     let head: i64 = sqlx::query_scalar("SELECT revision FROM authz_revision WHERE tenant_id=$1")
         .bind(caller_tenant.as_uuid())
         .fetch_one(tx.conn())
         .await
         .map_err(|_| ApiError::busy(&"authorization head unavailable"))?;
     let (stamp, manage_users, api_access) = authorization
-        .identity_admission(
-            caller_tenant,
-            caller
-                .profile_id
-                .ok_or_else(|| ApiError::busy(&"caller profile unavailable"))?,
-        )
+        .identity_admission(caller_tenant, profile)
         .ok_or_else(|| ApiError::busy(&"authorization unavailable"))?;
     if i64::try_from(stamp.generation.value()).ok() != Some(head) {
         return Err(ApiError::busy(&"authorization revision is not current"));
     }
-    let platform_admin = grant(&mut tx, caller_tenant, r.actor.user_id).await?;
-    // kn-dev spec p5/03 C11: a user may ask for its own verification mail; another tenant's
-    // user is never a verification target, a platform admin's caller included.
-    let own = r.action == Action::EmailVerification
-        && caller_tenant == target_tenant
-        && matches!(r.target.resource, Resource::User { user_id } if user_id == r.actor.user_id);
-    if r.action == Action::EmailVerification && caller_tenant != target_tenant {
-        return Err(ApiError::forbidden("Another tenant's user cannot be asked for"));
-    }
-    if !api_access || (!own && !platform_admin && (caller_tenant != target_tenant || !manage_users)) {
-        return Err(ApiError::forbidden("MANAGE_USERS or platform administration required"));
+    // A platform-admin grant counts only at the root binding (kn-dev spec p9/02 R26).
+    let platform_admin = root && grant(&mut tx, caller_tenant, r.actor.user_id).await?;
+    let target_user = match r.target.resource {
+        Resource::User { user_id } => Some(user_id),
+        Resource::DeliveryWork { user_id, .. } => user_id,
+        Resource::DeliveryWorkCollection {} => None,
+    };
+    let same_tenant = caller_tenant == target_tenant;
+    // R18, asked only of a non-root binding that may administer here. The admission's transaction
+    // is read only (`begin_platform_read`), so ownership is read in one statement without R18's
+    // `FOR UPDATE`: the command that acts on the admission re-reads its target under its own lock.
+    let owned = match target_user {
+        Some(target) if !root && api_access && manage_users && same_tenant && target != r.actor.user_id => {
+            ownership(&mut tx, caller_tenant, node, target)
+                .await?
+                .is_some_and(crate::node_admin::Ownership::owned)
+        }
+        _ => false,
+    };
+    let facts = Facts {
+        action: r.action,
+        own: same_tenant && target_user == Some(r.actor.user_id),
+        root,
+        same_tenant,
+        api_access,
+        manage_users,
+        platform_admin,
+        owned,
+    };
+    match decide(&facts) {
+        Decision::Admit => {}
+        Decision::Forbidden(detail) => return Err(ApiError::forbidden(detail)),
+        Decision::NotFound => return Err(ApiError::not_found("Identity target not found")),
     }
     let (admitted_at, expires_at) = times(&mut tx).await?;
     let input_hash = stamp
@@ -240,11 +284,126 @@ async fn admit_once(
         .collect::<String>();
     let response = json!({"schemaVersion":1,"requestId":r.request_id,"actor":r.actor,"action":r.action,"target":r.target,
       "admissionId":Uuid::now_v7(),"admittedAt":admitted_at,"expiresAt":expires_at,
-      "caller":{"tenantActive":true,"userActiveInternal":true,"profileId":caller.profile_id,
+      "caller":{"tenantActive":true,"userActiveInternal":true,"profileId":profile,
         "manageUsers":manage_users,"platformAdmin":platform_admin,"coordination":caller.coordination,
         "authorization":{"revision":head.to_string(),"inputHash":input_hash}}});
     tx.commit().await?;
     Ok(no_store(answer(StatusCode::OK, response)))
+}
+
+/// The live assignment `assignment` of `user` in `tenant`: its node and profile. `None` for an
+/// assignment that is not the user's, not `ACTIVE`, or under a suspended node.
+const BOUND: &str = "SELECT a.org_node_id, a.profile_id FROM org_assignment a \
+     WHERE a.tenant_id = $1 AND a.user_id = $2 AND a.id = $3 AND a.status = 'ACTIVE' \
+     AND NOT EXISTS (SELECT 1 FROM org_node_closure c JOIN org_node s ON s.tenant_id = c.tenant_id \
+       AND s.id = c.ancestor_id WHERE c.tenant_id = a.tenant_id AND c.descendant_id = a.org_node_id \
+       AND s.status = 'SUSPENDED')";
+
+async fn bound(
+    tx: &mut PlatformTx<'_>,
+    tenant: TenantId,
+    user: Uuid,
+    assignment: Uuid,
+) -> Result<Option<(Uuid, Uuid)>, ApiError> {
+    Ok(sqlx::query_as(BOUND)
+        .bind(tenant.as_uuid())
+        .bind(user)
+        .bind(assignment)
+        .fetch_optional(tx.conn())
+        .await?)
+}
+
+/// R18's facts of `user` for a binding at `node`, in one statement (no out-of-reach row is
+/// needed: `platform_user.assignment_count` is kept by a trigger on every writer).
+const OWNERSHIP: &str = "SELECT u.assignment_count, \
+     (SELECT count(*) FROM org_assignment a JOIN org_node_closure c ON c.tenant_id = a.tenant_id \
+       AND c.descendant_id = a.org_node_id AND c.ancestor_id = $3 AND c.depth > 0 \
+       WHERE a.tenant_id = $1 AND a.user_id = $2), \
+     u.user_type, \
+     EXISTS (SELECT 1 FROM platform_admin WHERE grantee_tenant_id = $1 AND grantee_user_id = $2 \
+       AND revoked_at IS NULL) \
+     FROM platform_user u WHERE u.tenant_id = $1 AND u.id = $2";
+
+async fn ownership(
+    tx: &mut PlatformTx<'_>,
+    tenant: TenantId,
+    node: Uuid,
+    user: Uuid,
+) -> Result<Option<crate::node_admin::Ownership>, ApiError> {
+    let row: Option<(i32, i64, String, bool)> = sqlx::query_as(OWNERSHIP)
+        .bind(tenant.as_uuid())
+        .bind(user)
+        .bind(node)
+        .fetch_optional(tx.conn())
+        .await?;
+    Ok(row.map(
+        |(assignments, below, user_type, platform_admin)| crate::node_admin::Ownership {
+            assignments: i64::from(assignments),
+            below,
+            service: user_type == "SERVICE",
+            platform_admin,
+        },
+    ))
+}
+
+/// What R24's decision reads, every fact taken in the admission's one transaction.
+#[derive(Clone, Copy, Debug)]
+struct Facts {
+    action: Action,
+    /// The target is the actor itself, in its own tenant.
+    own: bool,
+    /// The credential is bound at the tenant's root.
+    root: bool,
+    same_tenant: bool,
+    api_access: bool,
+    /// `MANAGE_USERS` on the bound profile.
+    manage_users: bool,
+    /// A platform-admin grant, counted at the root binding only.
+    platform_admin: bool,
+    /// R18: a non-root binding owns the target user.
+    owned: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Decision {
+    Admit,
+    Forbidden(&'static str),
+    NotFound,
+}
+
+/// Kn-dev spec p9/07 R24, in order: the own branch, a root binding as before, a non-root binding
+/// without `MANAGE_USERS` `403`, then a non-root binding only on a user it owns and never
+/// `CLAIM_FIRST_PASSWORD`; any other target is `404`, as a missing one.
+fn decide(f: &Facts) -> Decision {
+    // Kn-dev spec p5/03 C11: another tenant's user is never a verification target.
+    if f.action == Action::EmailVerification && !f.same_tenant {
+        return Decision::Forbidden("Another tenant's user cannot be asked for");
+    }
+    if !f.api_access {
+        return Decision::Forbidden("MANAGE_USERS or platform administration required");
+    }
+    // (1) the own branch: the caller's own verification mail and its own sessions.
+    if f.own && matches!(f.action, Action::EmailVerification | Action::DeviceSessions) {
+        return Decision::Admit;
+    }
+    // (2) a root binding, as before.
+    if f.root {
+        return if f.platform_admin || (f.same_tenant && f.manage_users) {
+            Decision::Admit
+        } else {
+            Decision::Forbidden("MANAGE_USERS or platform administration required")
+        };
+    }
+    // (3) below the root, the bound profile's MANAGE_USERS.
+    if !f.manage_users {
+        return Decision::Forbidden("MANAGE_USERS required");
+    }
+    // (4) only an owned user, and never a claim link (R26).
+    if f.same_tenant && f.owned && f.action != Action::ClaimFirstPassword {
+        Decision::Admit
+    } else {
+        Decision::NotFound
+    }
 }
 
 pub(crate) async fn subject(
@@ -276,16 +435,217 @@ pub(crate) async fn subject(
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn closed_request_does_not_default_missing_protection_or_provenance() {
+
+    fn request() -> serde_json::Value {
         let t = Uuid::now_v7();
         let u = Uuid::now_v7();
-        let mut v = json!({"schemaVersion":1,"requestId":Uuid::now_v7(),"actor":{"tenantId":t,"userId":u,"credentialKind":"OIDC"},"action":"ADMIN_RESET","target":{"tenantId":t,"resource":{"kind":"USER","userId":u}}});
+        json!({"schemaVersion":1,"requestId":Uuid::now_v7(),
+          "actor":{"tenantId":t,"userId":u,"orgAssignmentId":Uuid::now_v7(),"credentialKind":"OIDC"},
+          "action":"ADMIN_RESET","target":{"tenantId":t,"resource":{"kind":"USER","userId":u}}})
+    }
+
+    #[test]
+    fn closed_request_does_not_default_missing_protection_or_provenance() {
+        let mut v = request();
         assert!(serde_json::from_value::<AdmissionRequest>(v.clone()).is_ok());
-        v["actor"]["credentialKind"] = json!("PAT");
+        v["actor"]["credentialKind"] = json!("SERVICE");
         assert!(serde_json::from_value::<AdmissionRequest>(v.clone()).is_err());
         v["actor"].as_object_mut().unwrap().remove("credentialKind");
         assert!(serde_json::from_value::<AdmissionRequest>(v).is_err());
+        let mut v = request();
+        v["actor"].as_object_mut().unwrap().remove("orgAssignmentId");
+        assert!(
+            serde_json::from_value::<AdmissionRequest>(v).is_err(),
+            "R24: the binding is required"
+        );
+    }
+
+    /// Kn-dev spec p9/07 R24: a PAT is judged by its binding like a session; the new action and
+    /// the work's user parse; the user is echoed exactly as sent.
+    #[test]
+    fn pat_is_judged_by_its_binding() {
+        let mut v = request();
+        v["actor"]["credentialKind"] = json!("PAT");
+        v["action"] = json!("FEDERATED_IDENTITY");
+        let parsed = serde_json::from_value::<AdmissionRequest>(v).unwrap();
+        assert!(matches!(parsed.actor.credential_kind, Credential::Pat));
+        assert_eq!(parsed.action, Action::FederatedIdentity);
+        let mut v = request();
+        let user = Uuid::now_v7();
+        v["action"] = json!("VIEW_DELIVERY_WORK");
+        v["target"]["resource"] = json!({"kind":"DELIVERY_WORK","workId":Uuid::now_v7(),"userId":user});
+        let parsed = serde_json::from_value::<AdmissionRequest>(v.clone()).unwrap();
+        assert!(matches!(parsed.target.resource, Resource::DeliveryWork { user_id: Some(u), .. } if u == user));
+        assert_eq!(serde_json::to_value(&parsed.target).unwrap(), v["target"]);
+        v["target"]["resource"].as_object_mut().unwrap().remove("userId");
+        let parsed = serde_json::from_value::<AdmissionRequest>(v.clone()).unwrap();
+        assert_eq!(
+            serde_json::to_value(&parsed.target).unwrap(),
+            v["target"],
+            "no userId is echoed"
+        );
+    }
+
+    fn facts(action: Action) -> Facts {
+        Facts {
+            action,
+            own: false,
+            root: false,
+            same_tenant: true,
+            api_access: true,
+            manage_users: true,
+            platform_admin: false,
+            owned: true,
+        }
+    }
+
+    /// (1): the caller's own verification and sessions pass at every binding, without
+    /// `MANAGE_USERS`; its other own actions are judged as any target.
+    #[test]
+    fn own_branch_first() {
+        for action in [Action::EmailVerification, Action::DeviceSessions] {
+            let f = Facts {
+                own: true,
+                manage_users: false,
+                owned: false,
+                ..facts(action)
+            };
+            assert_eq!(decide(&f), Decision::Admit, "{action:?} below");
+            assert_eq!(decide(&Facts { root: true, ..f }), Decision::Admit, "{action:?} root");
+        }
+        let f = Facts {
+            own: true,
+            owned: false,
+            ..facts(Action::AdminReset)
+        };
+        assert_eq!(decide(&f), Decision::NotFound, "a node admin never resets itself");
+    }
+
+    /// (2): a root binding as before: `MANAGE_USERS` in its tenant, a platform admin anywhere.
+    #[test]
+    fn judges_the_bound_assignment() {
+        let root = Facts {
+            root: true,
+            owned: false,
+            ..facts(Action::AdminReset)
+        };
+        assert_eq!(decide(&root), Decision::Admit);
+        assert!(matches!(
+            decide(&Facts {
+                manage_users: false,
+                ..root
+            }),
+            Decision::Forbidden(_)
+        ));
+        assert!(matches!(
+            decide(&Facts {
+                same_tenant: false,
+                ..root
+            }),
+            Decision::Forbidden(_)
+        ));
+        assert_eq!(
+            decide(&Facts {
+                same_tenant: false,
+                manage_users: false,
+                platform_admin: true,
+                ..root
+            }),
+            Decision::Admit
+        );
+        assert!(matches!(
+            decide(&Facts {
+                api_access: false,
+                ..root
+            }),
+            Decision::Forbidden(_)
+        ));
+    }
+
+    /// (3): below the root without `MANAGE_USERS` on the bound profile: `403`.
+    #[test]
+    fn non_root_without_manage_users_is_403() {
+        let f = Facts {
+            manage_users: false,
+            ..facts(Action::AdminReset)
+        };
+        assert!(matches!(decide(&f), Decision::Forbidden(_)));
+    }
+
+    /// (4): below the root, an owned user only; any other target is `404`.
+    #[test]
+    fn non_root_needs_an_owned_target() {
+        for action in [
+            Action::InviteFirstPassword,
+            Action::AdminReset,
+            Action::AccountUnlock,
+            Action::EmailVerification,
+            Action::MfaReset,
+            Action::DeviceSessions,
+            Action::FederatedIdentity,
+            Action::ViewDeliveryWork,
+        ] {
+            assert_eq!(decide(&facts(action)), Decision::Admit, "{action:?}");
+            assert_eq!(
+                decide(&Facts {
+                    owned: false,
+                    ..facts(action)
+                }),
+                Decision::NotFound,
+                "{action:?}"
+            );
+        }
+    }
+
+    /// R26: a claim link is never a node admin's, an owned user's included.
+    #[test]
+    fn claim_is_root_only() {
+        assert_eq!(decide(&facts(Action::ClaimFirstPassword)), Decision::NotFound);
+        let root = Facts {
+            root: true,
+            ..facts(Action::ClaimFirstPassword)
+        };
+        assert_eq!(decide(&root), Decision::Admit);
+    }
+
+    /// An unknown target, or another tenant's, is `404` below the root, not `403`.
+    #[test]
+    fn unknown_target_is_404() {
+        let f = Facts {
+            owned: false,
+            ..facts(Action::MfaReset)
+        };
+        assert_eq!(decide(&f), Decision::NotFound);
+        let f = Facts {
+            same_tenant: false,
+            platform_admin: true,
+            ..facts(Action::MfaReset)
+        };
+        assert_eq!(decide(&f), Decision::NotFound, "a grant does not count below the root");
+    }
+
+    /// A non-root binding never answers as a platform admin: the grant is counted at the root only.
+    #[test]
+    fn non_root_is_never_platform_admin() {
+        // `admit_once` computes `platform_admin = root && grant`; the decision never widens below.
+        let f = Facts {
+            platform_admin: true,
+            manage_users: false,
+            ..facts(Action::AdminReset)
+        };
+        assert!(matches!(decide(&f), Decision::Forbidden(_)));
+    }
+
+    /// `VIEW_DELIVERY_WORK` is judged by the work's user: without one a node admin is `404`.
+    #[test]
+    fn delivery_work_is_judged_by_its_user() {
+        // `owned` is false when the request names no user (`target_user` is `None`).
+        let f = Facts {
+            owned: false,
+            ..facts(Action::ViewDeliveryWork)
+        };
+        assert_eq!(decide(&f), Decision::NotFound);
+        assert_eq!(decide(&facts(Action::ViewDeliveryWork)), Decision::Admit);
     }
 }
 

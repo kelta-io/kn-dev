@@ -448,11 +448,24 @@ ancestors and inserts them to its new ones, a delete (of a leaf) removes the lea
 | Table | Holds |
 |---|---|
 | `org_assignment` | the `org-assignments` data rows: a profile a user holds at a node. `user_id` (→ `platform_user`), `org_node_id` (→ `org_node`), `profile_id` (→ `profile`), each `(tenant_id, …)` and restrict; `status` (`ACTIVE`/`SUSPENDED`), `last_used_at`; `UNIQUE (tenant_id, user_id, org_node_id)`; `ix_org_assignment_node`. The row at the root (`org_node_id = tenant_id`) is the user's **root assignment**. |
+| `org_node_invitation` | kn-dev spec p9/07 R20–R23: one row per invitation to a node: `org_node_id` (the invited node, tree-scoped: its `org_node_reach` set and `no_org_node_invitation`), `inviter_id`, `binding_node_id`, `profile_id`, `org_assignment_id`, `user_id`, `existing_user`, `user_type` (`INTERNAL`/`PORTAL`), `created_at`; `ix_org_node_invitation_inviter (tenant_id, inviter_id, created_at)` counts an inviter's hour, `ix_org_node_invitation_created` the retention. |
 
 Columns added: `org_node.access_cutoff_at` (R34: the trigger `org_node_cutoff` stamps it at the
 write's clock when a node becomes `SUSPENDED`, and core's `org-nodes` effect when a node moves under a
 suspended ancestor; never cleared) and `personal_access_token.org_assignment_id`, `org_node_id`
 (R24: the token's binding; partial indexes on the live rows).
+
+Kn-dev spec p9/07 (migration `0133_delegated_node_admin.sql`): `org_assignment` is tree-scoped
+(`treeScope: node`, `treeReads: down`) with kn-db's `bound_user_tree_policies`: a binding reads the
+rows of its subtree, through `app.current_user_id` its own user's rows at every node, and every
+service principal's root assignment (`service_principal`, set from the profile by the trigger
+`org_assignment_service_flag`: a capability's principal is read in a node-bound write); writes
+keep the reach (`schema::tests::org_assignment_policies_are_rendered`). `platform_user.assignment_count`
+is kept by the trigger `org_assignment_count` on every insert and delete (R18: ownership compares it
+with the assignments below a node). `org_node.suspended_by_node`, `org_assignment.suspended_by_node`
+and `platform_user.deactivated_by_node` name the binding node of the node admin that suspended or
+deactivated the row (R11, R15, R19). `profile.assignable_profiles` (R5) and `ui_route.node_admin`
+(R35) are new columns.
 
 **`platform_user.profile_id` is a projection** (C2). Its one writer is the trigger
 `org_assignment_project()` on `org_assignment`: on a root row it sets the column to the row's profile

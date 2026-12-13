@@ -8,43 +8,28 @@ A credential bound at the tenant root reaches every operation. One bound below i
 the `reach`, `self` and `subtree-admin` operations: the edge and core refuse the rest with
 `403 ORG_NODE_NOT_ENFORCED` before the owner sees the request.
 
-Owners that enforce the reach themselves: `core`, `module:kn-files`, `module:kn-mcp`.
+Owners that enforce the reach themselves: `core`, `kn-identity`, `module:kn-files`, `module:kn-mcp`.
 
 ## Counts
 
 | Owner | reach | self | subtree-admin | root-only | public | Total |
 |---|---:|---:|---:|---:|---:|---:|
-| core | 42 | 42 | 0 | 134 | 3 | 221 |
+| core | 42 | 43 | 19 | 135 | 3 | 242 |
 | kn-edge | 0 | 0 | 0 | 0 | 1 | 1 |
-| kn-identity | 0 | 15 | 0 | 13 | 27 | 55 |
+| kn-identity | 0 | 7 | 13 | 8 | 27 | 55 |
 | kn-notify | 0 | 3 | 0 | 5 | 4 | 12 |
 | module:kn-files | 7 | 0 | 0 | 0 | 0 | 7 |
 | module:kn-mcp | 2 | 0 | 0 | 0 | 0 | 2 |
 | module:kn-observability | 0 | 0 | 0 | 8 | 0 | 8 |
-| **All** | **51** | **60** | **0** | **160** | **35** | **306** |
+| **All** | **51** | **53** | **32** | **156** | **35** | **327** |
 
 ## What a non-root binding reaches today
 
-51 `reach` operations (on collections whose `treeScope` is not `root`: 8 of 65 system collections, and every user collection), 60 `self` operations and 0 `subtree-admin` operations.
+51 `reach` operations (on collections whose `treeScope` is not `root`: 9 of 65 system collections, and every user collection), 53 `self` operations and 32 `subtree-admin` operations.
 
 ## Pending, by slice
 
 The operations each slice is to open. A slice that opens none of them retags each with its reason.
-
-### p9/07 (10)
-
-| Owner | Method | Path | Operation |
-|---|---|---|---|
-| core | GET | `/{slug}/api/admin/users/{userId}/tokens` | listUserTokens |
-| core | POST | `/{slug}/api/admin/users/{userId}/tokens` | mintUserToken |
-| core | GET | `/{slug}/api/admin/users/{userId}/tokens/{id}` | getUserToken |
-| core | DELETE | `/{slug}/api/admin/users/{userId}/tokens/{id}` | revokeUserToken |
-| kn-identity | POST | `{issuer}/{slug}/account-unlocks` | requestAccountUnlock |
-| kn-identity | POST | `{issuer}/{slug}/admin-password-resets` | requestAdminPasswordReset |
-| kn-identity | POST | `{issuer}/{slug}/claim-links` | mintClaimLink |
-| kn-identity | POST | `{issuer}/{slug}/email-verifications` | requestEmailVerification |
-| kn-identity | GET | `{issuer}/{slug}/user-delivery-work/{operationId}` | getUserDeliveryWork |
-| kn-identity | POST | `{issuer}/{slug}/user-invitations` | requestUserInvitation |
 
 ### p9/09 (1)
 
@@ -301,6 +286,32 @@ The operations each slice is to open. A slice that opens none of them retags eac
 | GET | `/{slug}/api/operation-plans/{id}` | getOperationPlan | self |  |
 | PATCH | `/{slug}/api/operation-plans/{id}` | withdrawOperationPlan | self |  |
 
+#### `openapi/core/org-admin.yaml`
+
+| Method | Path | Operation | Scope | Until |
+|---|---|---|---|---|
+| GET | `/{slug}/api/assignable-profiles` | listAssignableProfiles | self |  |
+| GET | `/{slug}/api/org-assignments` | listOrgAssignmentsAsNodeAdmin | subtree-admin |  |
+| POST | `/{slug}/api/org-assignments` | createOrgAssignmentAsNodeAdmin | subtree-admin |  |
+| GET | `/{slug}/api/org-assignments/{id}` | getOrgAssignmentAsNodeAdmin | subtree-admin |  |
+| PATCH | `/{slug}/api/org-assignments/{id}` | updateOrgAssignmentAsNodeAdmin | subtree-admin |  |
+| DELETE | `/{slug}/api/org-assignments/{id}` | deleteOrgAssignmentAsNodeAdmin | subtree-admin |  |
+| POST | `/{slug}/api/org-node-invitations` | createOrgNodeInvitation | subtree-admin |  |
+| GET | `/{slug}/api/org-node-types` | listOrgNodeTypesAsNodeAdmin | subtree-admin |  |
+| POST | `/{slug}/api/org-node-types` | createOrgNodeTypeAtRoot | root-only |  |
+| GET | `/{slug}/api/org-node-types/{id}` | getOrgNodeTypeAsNodeAdmin | subtree-admin |  |
+| PATCH | `/{slug}/api/org-node-types/{id}` | updateOrgNodeTypeAtRoot | root-only |  |
+| DELETE | `/{slug}/api/org-node-types/{id}` | deleteOrgNodeTypeAtRoot | root-only |  |
+| GET | `/{slug}/api/org-nodes` | listOrgNodesAsNodeAdmin | subtree-admin |  |
+| POST | `/{slug}/api/org-nodes` | createOrgNodeAsNodeAdmin | subtree-admin |  |
+| GET | `/{slug}/api/org-nodes/{id}` | getOrgNodeAsNodeAdmin | subtree-admin |  |
+| PATCH | `/{slug}/api/org-nodes/{id}` | updateOrgNodeAsNodeAdmin | subtree-admin |  |
+| DELETE | `/{slug}/api/org-nodes/{id}` | deleteOrgNodeAsNodeAdmin | subtree-admin |  |
+| GET | `/{slug}/api/users` | listUsersAsNodeAdmin | subtree-admin |  |
+| POST | `/{slug}/api/users` | createUserAtRoot | root-only |  |
+| GET | `/{slug}/api/users/{id}` | getUserAsNodeAdmin | subtree-admin |  |
+| PATCH | `/{slug}/api/users/{id}` | updateUserAsNodeAdmin | subtree-admin |  |
+
 #### `openapi/core/platform-admin.yaml`
 
 | Method | Path | Operation | Scope | Until |
@@ -444,10 +455,10 @@ The operations each slice is to open. A slice that opens none of them retags eac
 
 | Method | Path | Operation | Scope | Until |
 |---|---|---|---|---|
-| GET | `/{slug}/api/admin/users/{userId}/tokens` | listUserTokens | root-only | p9/07 |
-| POST | `/{slug}/api/admin/users/{userId}/tokens` | mintUserToken | root-only | p9/07 |
-| GET | `/{slug}/api/admin/users/{userId}/tokens/{id}` | getUserToken | root-only | p9/07 |
-| DELETE | `/{slug}/api/admin/users/{userId}/tokens/{id}` | revokeUserToken | root-only | p9/07 |
+| GET | `/{slug}/api/admin/users/{userId}/tokens` | listUserTokens | subtree-admin |  |
+| POST | `/{slug}/api/admin/users/{userId}/tokens` | mintUserToken | root-only |  |
+| GET | `/{slug}/api/admin/users/{userId}/tokens/{id}` | getUserToken | subtree-admin |  |
+| DELETE | `/{slug}/api/admin/users/{userId}/tokens/{id}` | revokeUserToken | subtree-admin |  |
 | GET | `/{slug}/api/me/tokens` | listOwnTokens | self |  |
 | POST | `/{slug}/api/me/tokens` | mintOwnToken | self |  |
 | GET | `/{slug}/api/me/tokens/{id}` | getOwnToken | self |  |
@@ -507,12 +518,12 @@ The operations each slice is to open. A slice that opens none of them retags eac
 
 | Method | Path | Operation | Scope | Until |
 |---|---|---|---|---|
-| POST | `{issuer}/{slug}/account-unlocks` | requestAccountUnlock | root-only | p9/07 |
-| POST | `{issuer}/{slug}/admin-password-resets` | requestAdminPasswordReset | root-only | p9/07 |
-| POST | `{issuer}/{slug}/claim-links` | mintClaimLink | root-only | p9/07 |
-| POST | `{issuer}/{slug}/email-verifications` | requestEmailVerification | root-only | p9/07 |
-| GET | `{issuer}/{slug}/user-delivery-work/{operationId}` | getUserDeliveryWork | root-only | p9/07 |
-| POST | `{issuer}/{slug}/user-invitations` | requestUserInvitation | root-only | p9/07 |
+| POST | `{issuer}/{slug}/account-unlocks` | requestAccountUnlock | subtree-admin |  |
+| POST | `{issuer}/{slug}/admin-password-resets` | requestAdminPasswordReset | subtree-admin |  |
+| POST | `{issuer}/{slug}/claim-links` | mintClaimLink | root-only |  |
+| POST | `{issuer}/{slug}/email-verifications` | requestEmailVerification | subtree-admin |  |
+| GET | `{issuer}/{slug}/user-delivery-work/{operationId}` | getUserDeliveryWork | subtree-admin |  |
+| POST | `{issuer}/{slug}/user-invitations` | requestUserInvitation | subtree-admin |  |
 
 #### `openapi/identity/app-consents.yaml`
 
@@ -539,17 +550,17 @@ The operations each slice is to open. A slice that opens none of them retags eac
 | Method | Path | Operation | Scope | Until |
 |---|---|---|---|---|
 | POST | `{issuer}/{slug}/device-approvals` | approveDevice | self |  |
-| GET | `{issuer}/{slug}/device-sessions` | listDeviceSessions | self |  |
-| GET | `{issuer}/{slug}/device-sessions/{id}` | getDeviceSession | self |  |
-| DELETE | `{issuer}/{slug}/device-sessions/{id}` | endDeviceSession | self |  |
-| POST | `{issuer}/{slug}/user-sign-outs` | signOutEverywhere | self |  |
+| GET | `{issuer}/{slug}/device-sessions` | listDeviceSessions | subtree-admin |  |
+| GET | `{issuer}/{slug}/device-sessions/{id}` | getDeviceSession | subtree-admin |  |
+| DELETE | `{issuer}/{slug}/device-sessions/{id}` | endDeviceSession | subtree-admin |  |
+| POST | `{issuer}/{slug}/user-sign-outs` | signOutEverywhere | subtree-admin |  |
 
 #### `openapi/identity/federated-identities.yaml`
 
 | Method | Path | Operation | Scope | Until |
 |---|---|---|---|---|
-| GET | `{issuer}/{slug}/federated-identities` | listFederatedIdentities | self |  |
-| DELETE | `{issuer}/{slug}/federated-identities/{id}` | deleteFederatedIdentity | self |  |
+| GET | `{issuer}/{slug}/federated-identities` | listFederatedIdentities | subtree-admin |  |
+| DELETE | `{issuer}/{slug}/federated-identities/{id}` | deleteFederatedIdentity | subtree-admin |  |
 
 #### `openapi/identity/headless.yaml`
 
@@ -563,8 +574,8 @@ The operations each slice is to open. A slice that opens none of them retags eac
 
 | Method | Path | Operation | Scope | Until |
 |---|---|---|---|---|
-| GET | `{issuer}/{slug}/mfa-factors` | listMfaFactors | self |  |
-| DELETE | `{issuer}/{slug}/mfa-factors/{id}` | resetMfaFactor | self |  |
+| GET | `{issuer}/{slug}/mfa-factors` | listMfaFactors | subtree-admin |  |
+| DELETE | `{issuer}/{slug}/mfa-factors/{id}` | resetMfaFactor | subtree-admin |  |
 
 #### `openapi/identity/oidc.yaml`
 
@@ -708,7 +719,7 @@ A `reach` records operation reaches a collection only when its `treeScope` is no
 | metrics | root |  |
 | module-tasks | root |  |
 | oidc-providers | root |  |
-| org-assignments | root |  |
+| org-assignments | node | down |
 | org-node-types | root |  |
 | org-nodes | root |  |
 | permissions | root |  |

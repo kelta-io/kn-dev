@@ -16,6 +16,9 @@ pub const CONFIG_TYPES_BASE: &str = "https://schemas.kelta.io/kn-protocol/schema
 pub const META_SCHEMA_ID: &str =
     "https://schemas.kelta.io/kn-protocol/schemas/config/config-type-schema.v1.schema.json";
 
+/// `assignable-profiles.v1`: the value of `profiles.assignableProfiles` (kn-dev spec p9/07 R5).
+pub const ASSIGNABLE_PROFILES_SCHEMA_ID: &str =
+    "https://schemas.kelta.io/kn-protocol/schemas/authz/assignable-profiles.v1.schema.json";
 /// `unique-constraints.v1`: the value of `collections.uniqueConstraints` (spec p2/05, p2/08).
 pub const UNIQUE_CONSTRAINTS_SCHEMA_ID: &str =
     "https://schemas.kelta.io/kn-protocol/schemas/metadata/unique-constraints.v1.schema.json";
@@ -32,7 +35,7 @@ pub const COLUMN_DISPLAY_SCHEMA_ID: &str =
 pub const DERIVE_SCHEMA_ID: &str = "https://schemas.kelta.io/kn-protocol/schemas/metadata/derive.v1.schema.json";
 
 /// The embedded files: (path under kn-protocol's `schemas/`, contents).
-const FILES: [(&str, &str); 47] = [
+const FILES: [(&str, &str); 48] = [
     (
         "config/org-node-type-parents.v1.schema.json",
         include_str!("../../../schemas/config/org-node-type-parents.v1.schema.json"),
@@ -108,6 +111,11 @@ const FILES: [(&str, &str); 47] = [
     (
         "metadata/unique-constraints.v1.schema.json",
         include_str!("../../../schemas/metadata/unique-constraints.v1.schema.json"),
+    ),
+    // Kn-dev spec p9/07 R5: `profiles.assignableProfiles`.
+    (
+        "authz/assignable-profiles.v1.schema.json",
+        include_str!("../../../schemas/authz/assignable-profiles.v1.schema.json"),
     ),
     (
         "settings/definition-schema.v1.schema.json",

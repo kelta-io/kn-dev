@@ -45,11 +45,14 @@ pub fn table() -> Result<&'static TreeTable, String> {
     TREE.as_ref().map_err(Clone::clone)
 }
 
-/// What the gate admitted: the tenant and the assignment of a non-root binding.
+/// What the gate admitted: the tenant and the assignment of a non-root binding, and the scope of
+/// the operation it matched (kn-dev spec p9/07 R33: only a `subtree-admin` operation opens
+/// [`crate::node_admin`]'s collections).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Admitted {
     tenant: Uuid,
     assignment: Uuid,
+    scope: Scope,
 }
 
 tokio::task_local! {
@@ -65,6 +68,32 @@ pub(crate) fn admitted(tenant: Uuid, assertion: &Assertion) -> bool {
         || ADMITTED
             .try_with(|a| a.tenant == tenant && a.assignment == binding.assignment)
             .unwrap_or(false)
+}
+
+/// The scope of the operation the gate admitted this task's non-root binding on: `None` at the
+/// root, without a binding, or outside the gate.
+pub(crate) fn admitted_scope() -> Option<Scope> {
+    ADMITTED.try_with(|a| a.scope).ok()
+}
+
+/// Kn-dev spec p9/07 R31, p9/06 R67: a delegated (kn-mcp) request bound below the root is
+/// refused every `subtree-admin` operation, reads included; p9/06 R67 makes the refusal
+/// permanent (delegated node administration waits for a provider's ask).
+pub(crate) fn delegated_refused(scope: Scope, amr: Option<kn_service::assertion::Amr>) -> bool {
+    scope == Scope::SubtreeAdmin && amr == Some(kn_service::assertion::Amr::Delegated)
+}
+
+/// `403 FORBIDDEN` with `meta.reason` `delegated` (R31).
+pub(crate) fn delegated_error() -> core_api::ApiError {
+    core_api::ApiError::new(
+        axum::http::StatusCode::FORBIDDEN,
+        "FORBIDDEN",
+        "A delegated request does not administer below the root",
+    )
+    .with_meta(serde_json::Map::from_iter([(
+        "reason".to_owned(),
+        serde_json::json!("delegated"),
+    )]))
 }
 
 /// The gate's state: the verifier core's handlers use, and the settings its error answer reads.
@@ -107,11 +136,12 @@ pub(crate) fn question(path: &str) -> Option<(String, Vec<String>)> {
 /// What the table answers for a non-root binding on a request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Verdict {
-    /// An entry admits it.
-    Admitted,
+    /// An entry admits it, with its scope.
+    Admitted(Scope),
     /// A module route of an owner with no entry at all (an out-of-tree module, kn-dev spec p9/06
     /// R45): the module-route handler decides by the matched route's own `tree`
-    /// ([`module_route_admits`]), the one read that knows the route.
+    /// ([`module_route_admits`]), the one read that knows the route. Only a `self` route passes
+    /// there, so the gate admits it as `self`.
     Deferred,
     /// Refused.
     Refused,
@@ -127,11 +157,11 @@ pub(crate) fn verdict(method: &axum::http::Method, path: &str, matched: &str) ->
         return Verdict::Refused;
     };
     let rest: Vec<&str> = rest.iter().map(String::as_str).collect();
-    if table
+    if let Some(scope) = table
         .scope_of(&owner, Base::Root, method, &rest)
-        .is_some_and(Scope::admits_non_root)
+        .filter(|scope| scope.admits_non_root())
     {
-        return Verdict::Admitted;
+        return Verdict::Admitted(scope);
     }
     if matched == MODULE_ROUTES_PATH
         && owner.starts_with(kn_routes::tree::MODULE_OWNER_PREFIX)
@@ -142,10 +172,14 @@ pub(crate) fn verdict(method: &axum::http::Method, path: &str, matched: &str) ->
     Verdict::Refused
 }
 
-/// Whether the table admits a non-root binding on `method` `path`.
+/// The scope the table admits a non-root binding with on `method` `path`, if any (the layer asks
+/// [`verdict`], which also knows the matched route).
 #[cfg(test)]
-pub(crate) fn admits(method: &axum::http::Method, path: &str) -> bool {
-    verdict(method, path, "") == Verdict::Admitted
+pub(crate) fn admits(method: &axum::http::Method, path: &str) -> Option<Scope> {
+    match verdict(method, path, "") {
+        Verdict::Admitted(scope) => Some(scope),
+        Verdict::Deferred | Verdict::Refused => None,
+    }
 }
 
 /// Kn-dev spec p9/06 R45: whether a binding below the root may call the module route `route_tree`
@@ -183,7 +217,17 @@ pub async fn layer(State(gate): State<TreeGate>, request: Request, next: Next) -
     if binding.is_root(assertion.tenant) {
         return next.run(request).await;
     }
-    if verdict(request.method(), request.uri().path(), &matched) == Verdict::Refused {
+    let admitted_scope = match verdict(request.method(), request.uri().path(), &matched) {
+        Verdict::Admitted(scope) => Some(scope),
+        Verdict::Deferred => Some(Scope::Own),
+        Verdict::Refused => None,
+    };
+    let refused = match admitted_scope {
+        None => Some(core_api::ApiError::org_node_not_enforced()),
+        Some(scope) if delegated_refused(scope, assertion.amr) => Some(delegated_error()),
+        Some(_) => None,
+    };
+    let (Some(scope), None) = (admitted_scope, &refused) else {
         let head = core_settings::api::RequestHead {
             method: request.method().clone(),
             uri: request.uri().clone(),
@@ -194,12 +238,13 @@ pub async fn layer(State(gate): State<TreeGate>, request: Request, next: Next) -
             .get::<RequestId>()
             .cloned()
             .unwrap_or_else(RequestId::generate);
-        return core_api::records::context(request_id, &head, &gate.settings)
-            .error(core_api::ApiError::org_node_not_enforced());
-    }
+        let error = refused.unwrap_or_else(core_api::ApiError::org_node_not_enforced);
+        return core_api::records::context(request_id, &head, &gate.settings).error(error);
+    };
     let admitted = Admitted {
         tenant: assertion.tenant,
         assignment: binding.assignment,
+        scope,
     };
     ADMITTED.scope(admitted, next.run(request)).await
 }
@@ -207,10 +252,17 @@ pub async fn layer(State(gate): State<TreeGate>, request: Request, next: Next) -
 /// Runs `f` as the gate runs an admitted request: inside the admission of `assertion`'s binding.
 #[cfg(test)]
 pub(crate) async fn within_admission<F: std::future::Future>(assertion: &Assertion, f: F) -> F::Output {
+    within_scope(assertion, Scope::Reach, f).await
+}
+
+/// [`within_admission`] on an operation of `scope`.
+#[cfg(test)]
+pub(crate) async fn within_scope<F: std::future::Future>(assertion: &Assertion, scope: Scope, f: F) -> F::Output {
     let binding = assertion.binding.expect("a bound assertion");
     let admitted = Admitted {
         tenant: assertion.tenant,
         assignment: binding.assignment,
+        scope,
     };
     ADMITTED.scope(admitted, f).await
 }

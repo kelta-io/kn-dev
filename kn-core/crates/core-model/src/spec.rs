@@ -114,8 +114,9 @@ pub enum SystemTreeScope {
     Root,
     /// Every binding reads it; only a root binding writes its shared rows.
     RootWrite,
-    /// Rows belong to nodes (kn-dev spec p9/06 R9, R26, R30, R32): the collection serves
-    /// `orgNode`, and its table carries the tree policies of `treeReads`.
+    /// Placed in the tree (kn-dev spec p9/06 R9, p9/07 R14): only a collection whose table carries
+    /// `org_node_id` and the tree policies (`org-assignments`, and p9/06's runs, signals,
+    /// approvals and bulk jobs), read with its `treeReads`.
     Node,
 }
 
@@ -125,10 +126,7 @@ impl SystemTreeScope {
         match self {
             SystemTreeScope::Root => crate::Tree::ROOT,
             SystemTreeScope::RootWrite => crate::Tree::ROOT_WRITE,
-            SystemTreeScope::Node => crate::Tree {
-                scope: crate::TreeScope::Node,
-                reads: crate::TreeReads::Down,
-            },
+            SystemTreeScope::Node => crate::Tree::stored(Some("node"), None),
         }
     }
 }
@@ -885,10 +883,11 @@ pub struct CollectionSpec {
     pub writable_by: Option<WritableBy>,
     /// A system collection's place in the org tree (kn-dev spec p9/03 R13, p9/05 R26). Absent:
     /// `root`, reached only by a root binding. `root-write`: every binding reads it under the
-    /// profile's grants and only a root binding writes its shared rows. `node` (kn-dev spec p9/06
-    /// R9, R26, R30, R32): rows belong to nodes, the collection serves `orgNode`, and its table
-    /// carries the tree policies of `treeReads`. Core's own package only; a user collection's
-    /// comes from its `collections` row.
+    /// profile's grants and only a root binding writes its shared rows. Core's own package only;
+    /// a user collection's comes from its `collections` row. `node` (kn-dev spec p9/06 R9, p9/07
+    /// R14): only on a collection whose table carries `org_node_id` and the tree policies
+    /// (`org-assignments`, and p9/06's runs, signals, approvals and bulk jobs), read with its
+    /// `treeReads`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tree_scope: Option<SystemTreeScope>,
     /// The native distribution module that writes the records through core's internal
@@ -963,36 +962,21 @@ pub struct CollectionSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(length(min = 1, max = 50))]
     pub icon: Option<String>,
-    /// A `node` packaged collection's `treeReads` (absent: `down`).
+    /// With `treeScope: node` (kn-dev spec p9/07 R14), its `treeReads` (`down` or `down-and-up`); absent is `down`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tree_reads: Option<PackageTreeReads>,
+    #[schemars(regex(pattern = "^(down|down-and-up)$"))]
+    pub tree_reads: Option<String>,
     /// The fields, in order; the four audit fields are implicit (R2).
     #[schemars(length(min = 1))]
     pub fields: Vec<FieldSpec>,
 }
 
-/// A packaged `node` collection's `treeReads`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum PackageTreeReads {
-    /// The binding's node and below.
-    Down,
-    /// Also its ancestors' rows, read only.
-    DownAndUp,
-}
-
 impl CollectionSpec {
-    /// The tree settings a packaged collection declares: [`crate::Tree::ROOT`] unless it says
-    /// otherwise; a `node` collection reads `down` unless it says `treeReads: down-and-up`.
+    /// The tree settings a packaged collection declares (kn-dev spec p9/05 R26, p9/06 R9, p9/07
+    /// R14): [`crate::Tree::ROOT`] unless it says otherwise; `node` with its `treeReads`.
     pub fn package_tree(&self) -> crate::Tree {
         match self.tree_scope {
-            Some(SystemTreeScope::Node) => crate::Tree {
-                scope: crate::TreeScope::Node,
-                reads: match self.tree_reads {
-                    Some(PackageTreeReads::DownAndUp) => crate::TreeReads::DownAndUp,
-                    _ => crate::TreeReads::Down,
-                },
-            },
+            Some(SystemTreeScope::Node) => crate::Tree::stored(Some("node"), self.tree_reads.as_deref()),
             Some(scope) => scope.tree(),
             None => crate::Tree::ROOT,
         }

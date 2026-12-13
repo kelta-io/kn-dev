@@ -52,7 +52,14 @@ impl Caller {
     /// the caller's own node, and its assignment for the request's audit events (kn-dev spec
     /// p9/06 R56).
     pub fn node_binding(&self) -> kn_db::NodeBinding {
-        kn_db::NodeBinding::assigned(self.binding.node, self.binding.assignment)
+        let bound = kn_db::NodeBinding::assigned(self.binding.node, self.binding.assignment);
+        // Kn-dev spec p9/07 R14: below the root, with the bound user, whose own assignments it
+        // reads at every node.
+        if self.binding.is_root(self.tenant.id.as_uuid()) {
+            bound
+        } else {
+            bound.with_user(self.principal.user_id)
+        }
     }
 }
 

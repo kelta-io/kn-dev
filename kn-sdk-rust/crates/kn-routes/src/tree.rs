@@ -377,6 +377,11 @@ mod tests {
         );
         assert_eq!(
             t.scope_of("kn-identity", Base::Issuer, Method::Get, &["device-sessions"]),
+            Some(Scope::SubtreeAdmin),
+            "kn-dev spec p9/07 R32"
+        );
+        assert_eq!(
+            t.scope_of("kn-identity", Base::Issuer, Method::Get, &["app-consents"]),
             Some(Scope::Own)
         );
     }

@@ -768,3 +768,18 @@ paths:
   - path: /kn-core/metadata/system/collections/list-views.json
     spec: p9/05
     reason: "its treeScope root-write decides who reads and writes shared list views (kn-dev spec p9/05 R25, R26)."
+  - path: /kn-protocol/openapi/core/org-admin.yaml
+    spec: p9/07
+    reason: "the literal operations that open user, node and assignment administration below the root to a node admin (kn-dev spec p9/07 R31)."
+  - path: /kn-core/crates/core-model/src/ui_routes.rs
+    spec: p9/07
+    reason: "nodeAdmin decides which setup routes a binding below the root sees (kn-dev spec p9/07 R35)."
+  - path: /kn-core/crates/core-model/src/kernel.rs
+    spec: p9/07
+    reason: "profiles is a kernel collection, and its assignableProfiles bounds what a node admin grants (kn-dev spec p9/07 R5)."
+  - path: /kn-protocol/schemas/internal/identity-security.v1.schema.json
+    spec: p9/07
+    reason: "the admission contract carries the binding that decides kn-identity's authority over other users (kn-dev spec p9/07 R24)."
+  - path: /kn-core/crates/kn-core/migrations/0133_delegated_node_admin.sql
+    spec: p9/07
+    reason: "org_assignment's reach policies and the assignment_count trigger: node-admin ownership and the directory rest on them (kn-dev spec p9/07 R14, R18)."

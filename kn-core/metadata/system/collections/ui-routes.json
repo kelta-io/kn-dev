@@ -121,6 +121,12 @@
       "type": "INTEGER",
       "default": 0,
       "description": "Order on the setup hub and in collisions."
+    },
+    {
+      "name": "nodeAdmin",
+      "type": "BOOLEAN",
+      "default": false,
+      "description": "A setup route a binding below the root sees (kn-dev spec p9/07 R35): the node-admin area. Every other setup route is the root's."
     }
   ]
 }

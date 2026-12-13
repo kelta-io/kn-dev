@@ -252,7 +252,11 @@ test.describe('P9.02 switch', forSlice('p9/02'), () => {
         expect((await issuerCall(request, 'GET', path, token)).status, `${path} is the caller's own`).toBe(200);
       }
       // slice p9/04 opens the caller's own permissions (its §5 Q1, `self`)
-      const closed = ['/api/org-node-types', '/api/users', ...(sliceBuilt('p9/04') ? [] : ['/api/me/permissions'])];
+      // slice p9/07 opens nodes, types and users to a node admin (`subtree-admin`): the profiles stay closed
+      const closed = [
+        ...(sliceBuilt('p9/07') ? ['/api/profiles'] : ['/api/org-node-types', '/api/users']),
+        ...(sliceBuilt('p9/04') ? [] : ['/api/me/permissions']),
+      ];
       for (const path of closed) {
         expectError(await call(request, bearer, 'GET', path), 403, 'ORG_NODE_NOT_ENFORCED');
       }

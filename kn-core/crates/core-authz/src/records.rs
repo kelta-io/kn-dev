@@ -425,12 +425,28 @@ impl Gate for RecordGate {
     type Identity = Identity;
     type Caller = RecordCaller;
 
+    fn node_admin(&self, name: &str) -> bool {
+        crate::node_admin::admits(name)
+    }
+
     /// Kn-dev spec p9/03 R39: a verified user's request binds the user's node; a run, a guest
     /// (§5 Q2) and an anonymous request bind the root.
     fn binding(&self, identity: &Identity) -> kn_db::NodeBinding {
-        match identity.user.and_then(|user| user.binding) {
-            // Kn-dev spec p9/06 R56: the assignment rides along for the request's audit events.
-            Some(binding) => kn_db::NodeBinding::assigned(binding.node, binding.assignment),
+        match identity
+            .user
+            .and_then(|user| user.binding.map(|binding| (user.id, binding)))
+        {
+            // Kn-dev spec p9/06 R56: the assignment rides along for the request's audit events;
+            // kn-dev spec p9/07 R14: below the root, the bound user too, whose own assignments
+            // it reads at every node.
+            Some((user, binding)) => {
+                let bound = kn_db::NodeBinding::assigned(binding.node, binding.assignment);
+                if binding.is_root(identity.tenant.id.as_uuid()) {
+                    bound
+                } else {
+                    bound.with_user(user)
+                }
+            }
             None => kn_db::NodeBinding::root("core-authz:records"),
         }
     }
@@ -619,9 +635,11 @@ impl Gate for RecordGate {
                 remaining,
                 tx_id,
             };
+            // Kn-dev spec p9/07 R14: the write runs at the caller's binding, so a node admin's
+            // writes keep its reach (RLS) and its rules (`node_admin`'s hooks).
             let tx = completed
                 .preparing
-                .narrow(kn_db::NodeBinding::root("core-authz:records"))
+                .narrow(self.binding(identity))
                 .await
                 .map_err(|e| ApiError::internal(&e))?;
             let evidence: Arc<dyn core_metadata::UserAuthorization> = Arc::new(VerifiedUser {
@@ -806,7 +824,13 @@ impl Gate for RecordGate {
             // Kn-dev spec p9/05 A1, R26: the binding's admission first, so every surface that asks
             // the access stage sees a `root` collection refused below the root.
             let at_root = tx.is_root();
-            crate::read_scope::tree_admission(at_root, collection, operation)?;
+            // Kn-dev spec p9/07 R33: a node admin's literal operation reaches the org tree's
+            // collections below the root; every other surface is refused them.
+            crate::read_scope::tree_admission(
+                at_root || crate::node_admin::admits(collection.name()),
+                collection,
+                operation,
+            )?;
             let scope = match &self.authorization {
                 Some(authorization) => {
                     crate::read_scope::cedar_access(authorization, caller, collection, operation, at_root)?
@@ -823,7 +847,10 @@ impl Gate for RecordGate {
                         core_org_tree::REACH_ARRAY_MAX_DEFAULT,
                     )
                 });
-            crate::read_scope::with_reach(tx, collection, scope, max).await
+            let scope = crate::read_scope::with_reach(tx, collection, scope, max).await?;
+            // Kn-dev spec p9/07 R10, R14, R16, R17: a node admin's reach over the org tree.
+            let at = (!tx.is_root()).then(|| (tx.tenant().as_uuid(), tx.node()));
+            crate::read_scope::node_admin(at, caller, collection, operation, scope)
         })
     }
 

@@ -1518,7 +1518,9 @@ fn matched_in<'o>(
 }
 
 /// R14.4: a `read` operation outside every security area, by its file, its concrete path and its
-/// `{collection}`.
+/// `{collection}`. The concrete path's first segment is checked as a collection too: a
+/// collection's own literal operation (kn-dev spec p9/07's `/api/users`, served at a node) matches
+/// before `/api/{collection}` and must not leave the collection's area.
 ///
 /// # Errors
 /// [`Refusal`] `write-tier`, `plan-tier` or `security-area`.
@@ -1539,6 +1541,9 @@ pub fn tier_and_area(
     let concrete = format!("/api/{}", segments.join("/"));
     let area = operations::security_area_of(&op.file, &op.path).is_some()
         || operations::path_in_security_area(&concrete)
+        || segments
+            .first()
+            .is_some_and(|c| operations::collection_in_security_area(c))
         || params
             .get("collection")
             .is_some_and(|c| operations::collection_in_security_area(c));

@@ -57,6 +57,8 @@ pub mod list_views;
 pub mod loader;
 pub mod menu_counts;
 pub mod metrics;
+pub mod node_admin;
+pub mod org_invitations;
 pub mod package_apply;
 pub mod pats;
 pub mod personal;

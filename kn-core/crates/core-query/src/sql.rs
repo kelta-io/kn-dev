@@ -225,6 +225,11 @@ fn condition(condition: &Condition) -> Expr {
         // A walk needs its table: [`filtered_by`] builds it; anywhere else it matches no row.
         Condition::Hierarchy(_) => Expr::val(false),
         Condition::Reach(reach) => reach_condition(reach),
+        Condition::Subtree { tenant, node } => {
+            column_of("id").in_subquery(closure(*tenant, *node, "ancestor_id", "descendant_id"))
+        }
+        Condition::Directory { tenant, node } => directory(*tenant, *node),
+        Condition::Column { column, id } => column_of(column).eq(*id),
         Condition::Array { field, op, values } => {
             let column = column_of(&field.column);
             let values = Expr::val(values.clone());
@@ -299,6 +304,21 @@ fn pending_approver(tenant: Uuid, collection: &str, approver: Uuid) -> Expr {
         .and_where(r("status").eq("PENDING"))
         .and_where(a("approver_id").eq(approver))
         .and_where(a("status").eq("PENDING"));
+    Expr::exists(exists)
+}
+
+/// `EXISTS (SELECT 1 FROM public.org_assignment a WHERE a.tenant_id = $tenant AND a.user_id =
+/// "t"."id" AND a.org_node_id IN (<the closure of $node>))` (kn-dev spec p9/07 R16): the directory
+/// of a node admin carries the reach itself (03 R20), so the predicate isolates without RLS.
+fn directory(tenant: Uuid, node: Uuid) -> Expr {
+    let a = |column: &str| Expr::col((Alias::new("a"), Alias::new(column)));
+    let mut exists = Query::select();
+    exists
+        .expr(Expr::val(1))
+        .from_as((Alias::new("public"), Alias::new("org_assignment")), Alias::new("a"))
+        .and_where(a("tenant_id").eq(tenant))
+        .and_where(a("user_id").equals((Alias::new(T), Alias::new("id"))))
+        .and_where(a("org_node_id").in_subquery(closure(tenant, node, "ancestor_id", "descendant_id")));
     Expr::exists(exists)
 }
 

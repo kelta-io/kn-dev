@@ -54,21 +54,49 @@ pub struct NodeBinding(Binding);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Binding {
-    Node(Uuid, Option<Uuid>),
+    /// The node, the bound assignment (p9/06 R56) and the bound user (p9/07 R14).
+    Node(Uuid, Option<Uuid>, Option<Uuid>),
     Root(&'static str),
 }
 
 impl NodeBinding {
     /// A verified caller's node. The tenant's own id is its root: a root binding, without a label.
     pub fn node(id: Uuid) -> Self {
-        Self(Binding::Node(id, None))
+        Self(Binding::Node(id, None, None))
     }
 
     /// A verified caller's node and the assignment the caller is bound through (kn-dev spec p9/02
     /// R26): the assertion's `nid` and `aid`. The assignment is a fact the transaction carries
     /// for its audit events (kn-dev spec p9/06 R56); it changes no setting and no policy.
     pub fn assigned(id: Uuid, assignment: Uuid) -> Self {
-        Self(Binding::Node(id, Some(assignment)))
+        Self(Binding::Node(id, Some(assignment), None))
+    }
+
+    /// A verified caller's node, with the caller's user (kn-dev spec p9/07 R14): the transaction
+    /// also sets [`crate::policy::USER_SETTING`], which `org_assignment`'s reach policy reads for
+    /// its bound-user branch (a caller sees its own assignments at every node). Nothing else
+    /// reads it, and it is never set on a root binding.
+    pub fn node_of_user(id: Uuid, user: Uuid) -> Self {
+        Self::node(id).with_user(user)
+    }
+
+    /// This binding with the caller's user as well (kn-dev spec p9/07 R14), as
+    /// [`NodeBinding::node_of_user`] sets it: a bound caller below the root carries both its
+    /// assignment and its user. A root label's binding has no user and stays as it is.
+    #[must_use]
+    pub fn with_user(self, user: Uuid) -> Self {
+        match self.0 {
+            Binding::Node(id, assignment, _) => Self(Binding::Node(id, assignment, (!user.is_nil()).then_some(user))),
+            Binding::Root(_) => self,
+        }
+    }
+
+    /// The bound user of [`NodeBinding::node_of_user`] and [`NodeBinding::with_user`].
+    pub(crate) fn user(&self) -> Option<Uuid> {
+        match self.0 {
+            Binding::Node(_, _, user) => user,
+            Binding::Root(_) => None,
+        }
     }
 
     /// The tenant's root, for a path with no verified caller; `label` names the path.
@@ -79,7 +107,7 @@ impl NodeBinding {
     /// The bound assignment, for a [`NodeBinding::assigned`].
     pub fn assignment(&self) -> Option<Uuid> {
         match self.0 {
-            Binding::Node(_, assignment) => assignment,
+            Binding::Node(_, assignment, _) => assignment,
             Binding::Root(_) => None,
         }
     }
@@ -96,8 +124,8 @@ impl NodeBinding {
     pub(crate) fn resolve(self, tenant: TenantId) -> Result<uuid::Uuid> {
         match self.0 {
             Binding::Root(_) => Ok(tenant.as_uuid()),
-            Binding::Node(id, _) if id.is_nil() => Err(DbError::InvalidTenantId("the nil UUID is not a node")),
-            Binding::Node(id, _) => Ok(id),
+            Binding::Node(id, ..) if id.is_nil() => Err(DbError::InvalidTenantId("the nil UUID is not a node")),
+            Binding::Node(id, ..) => Ok(id),
         }
     }
 }
@@ -105,12 +133,25 @@ impl NodeBinding {
 impl fmt::Debug for NodeBinding {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.0 {
-            Binding::Node(id, None) => write!(f, "NodeBinding::node({})", id.hyphenated()),
-            Binding::Node(id, Some(assignment)) => write!(
+            Binding::Node(id, None, None) => write!(f, "NodeBinding::node({})", id.hyphenated()),
+            Binding::Node(id, Some(assignment), None) => write!(
                 f,
                 "NodeBinding::assigned({}, {})",
                 id.hyphenated(),
                 assignment.hyphenated()
+            ),
+            Binding::Node(id, None, Some(user)) => write!(
+                f,
+                "NodeBinding::node_of_user({}, {})",
+                id.hyphenated(),
+                user.hyphenated()
+            ),
+            Binding::Node(id, Some(assignment), Some(user)) => write!(
+                f,
+                "NodeBinding::assigned({}, {}).with_user({})",
+                id.hyphenated(),
+                assignment.hyphenated(),
+                user.hyphenated()
             ),
             Binding::Root(label) => write!(f, "NodeBinding::root({label:?})"),
         }
@@ -133,14 +174,23 @@ pub(crate) fn bound_role_statement(tenant: TenantId, node: uuid::Uuid) -> String
     }
 }
 
-/// The binding's settings: `set_config('app.current_tenant_id', …), set_config('app.current_org_node', …)`.
-/// Only validated UUIDs are interpolated.
-pub(crate) fn binding_settings(tenant: TenantId, node: uuid::Uuid) -> String {
-    format!(
+/// The binding's settings: `set_config('app.current_tenant_id', …), set_config('app.current_org_node', …)`,
+/// and `set_config('app.current_user_id', …)` for a binding below the root that names its user
+/// (kn-dev spec p9/07 R14). Only validated UUIDs are interpolated.
+pub(crate) fn binding_settings(tenant: TenantId, node: uuid::Uuid, user: Option<uuid::Uuid>) -> String {
+    let mut settings = format!(
         "set_config('{BINDING}', '{tenant}', true), set_config('{}', '{}', true)",
         crate::policy::ORG_NODE_SETTING,
         node.hyphenated()
-    )
+    );
+    if let Some(user) = user.filter(|_| node != tenant.as_uuid()) {
+        settings.push_str(&format!(
+            ", set_config('{}', '{}', true)",
+            crate::policy::USER_SETTING,
+            user.hyphenated()
+        ));
+    }
+    settings
 }
 
 /// Identifies one transaction within this process: a counter, never reused while the process
@@ -304,7 +354,7 @@ impl Db {
                 "{begin}; SELECT {}, \
                  set_config('statement_timeout', '{}', true), \
                  set_config('idle_in_transaction_session_timeout', '{}', true)",
-                binding_settings(scope.id(), bound),
+                binding_settings(scope.id(), bound, node.user()),
                 millis(statement),
                 millis(idle_in_transaction),
             );
@@ -416,7 +466,7 @@ impl Db {
         let bound = node.resolve(scope.id())?;
         let sql = format!(
             "BEGIN; SET LOCAL ROLE {PLATFORM_ROLE}; SELECT {}",
-            binding_settings(scope.id(), bound)
+            binding_settings(scope.id(), bound, node.user())
         );
         let tx = begin_detached(&self.pool, sql).await?;
         Ok(TenantTx::new(

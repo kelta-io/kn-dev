@@ -28,7 +28,7 @@ paths:
       x-kn-agent: {expose: never, reason: caller-credential}
       x-kn-jsonapi: true
       x-kn-caller: member
-      x-kn-tree: {scope: self}
+      x-kn-tree: {scope: subtree-admin}
       description: The user's federated identities, oldest first.
       parameters:
       - $ref: '#/components/parameters/slug'
@@ -67,7 +67,7 @@ paths:
           description: No authenticated caller.
         '403':
           $ref: '#/components/responses/Error'
-          description: '`FORBIDDEN`: a service or delegated token. `ORG_NODE_NOT_ENFORCED`: a `filter[user]` that is not the caller and the caller''s credential is not bound at the tenant''s root (kn-dev spec p9/07 C9, until slice p9/07).'
+          description: '`FORBIDDEN`: a service or delegated token. Another user is decided by core''s admission of the caller''s binding (kn-dev spec p9/07 R24, R25): a user a binding below the root does not own answers as an unknown user.'
         '404':
           $ref: '#/components/responses/Error'
           description: Another user, and the caller has no `MANAGE_USERS`.
@@ -82,7 +82,7 @@ paths:
       x-kn-agent: {expose: never, reason: caller-credential}
       x-kn-jsonapi: true
       x-kn-caller: member
-      x-kn-tree: {scope: self}
+      x-kn-tree: {scope: subtree-admin}
       description: 'Removes the link. The sessions it opened end (with the edge''s revocation markers),
 
         under the user''s lock, so a federated sign-in racing the delete cannot keep a session of
@@ -104,7 +104,7 @@ paths:
         '403':
           $ref: '#/components/responses/Error'
           description: '`FORBIDDEN`: a service or delegated token, or a grant holder''s identity and the caller is
-            neither that user nor a platform admin. `ORG_NODE_NOT_ENFORCED`: a link that is not the caller''s, or an unknown id, and the caller''s credential is not bound at the tenant''s root (kn-dev spec p9/07 C9, until slice p9/07).'
+            neither that user nor a platform admin. Another user is decided by core''s admission of the caller''s binding (kn-dev spec p9/07 R24, R25): a user a binding below the root does not own answers as an unknown user.'
         '404':
           $ref: '#/components/responses/Error'
           description: No such identity in the caller's tenant, or another user's and the caller has no `MANAGE_USERS`.

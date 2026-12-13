@@ -1155,6 +1155,21 @@ eventTypes:
     detailsSchema: {"type": "object", "additionalProperties": false, "required": ["user", "orgNode", "profile"], "properties": {"user": {"type": "string", "format": "uuid"}, "orgNode": {"type": "string", "format": "uuid"}, "profile": {"type": "string", "format": "uuid"}}}
     since: p9/02
     examples: [examples/audit.org-assignment.deleted.json]
+  - eventType: org-node-invitation.sent
+    displayName: "Org node invitation sent"
+    description: "An invitation to an org node was sent (kn-dev spec p9/07 R20, R36): the user was found or created and given an assignment at the node. The target is the assignment; details hold the inviter's binding node, the invited node, the profile, the user, the invitation and `existingUser`, never an email or a name. A root admin reads it; the inviter does not learn `existingUser` from the answer (R21)."
+    category: config
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.org-node-invitation.sent
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: warning
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["invitation", "bindingNode", "orgNode", "profile", "user", "existingUser"], "properties": {"invitation": {"type": "string", "format": "uuid"}, "bindingNode": {"type": "string", "format": "uuid"}, "orgNode": {"type": "string", "format": "uuid"}, "profile": {"type": "string", "format": "uuid"}, "user": {"type": "string", "format": "uuid"}, "existingUser": {"type": "boolean"}}}
+    since: p9/07
+    examples: [examples/audit.org-node-invitation.sent.json]
   - eventType: bulk-job.created
     displayName: "Bulk job created"
     description: "A bulk record job was created from an uploaded file and queued (kn-dev spec p6/09 C16). The target is the bulk-jobs row; the actor is the owner. Details never carry the file name, a cell or a match value."

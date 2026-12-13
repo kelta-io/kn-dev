@@ -7519,6 +7519,25 @@
       "exposure": "platform"
     },
     {
+      "key": "org-tree.invitations.max-per-hour",
+      "label": "Invitations per hour",
+      "description": "The most invitations to an org node one user sends in an hour, counted from the invitations of the last hour; past it the invitation answers 429 INVITATION_LIMIT_EXCEEDED with Retry-After (kn-dev spec p9/07 R23). A tenant may only lower it.",
+      "category": "org-tree",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 100,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
       "key": "org-tree.reach-array-max",
       "label": "Reach array size",
       "description": "The most org nodes a read below the root sends as an array of ids; a larger reach is read through the closure subquery instead (kn-dev spec p9/03 R20).",

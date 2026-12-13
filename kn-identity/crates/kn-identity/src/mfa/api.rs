@@ -4,14 +4,13 @@
 //! - `GET I/mfa-factors?filter[user]=<id>`: the user's factor as a list of 0 or 1. A signed-in
 //!   session or a PAT of the issuer's tenant; a delegated, app or service token is `403`.
 //!   `filter[user]` is required and a UUID (`400` `INVALID_PARAMETER`). Another user's needs
-//!   a credential bound at the tenant's root (`403` `ORG_NODE_NOT_ENFORCED`, kn-dev spec p9/07
-//!   C9, until slice p9/07) and `MANAGE_USERS` (`403`). The seed, `key_id`, `last_step` and the
-//!   codes are never served.
+//!   core's `MFA_RESET` admission for the credential's binding, root or not (kn-dev spec p9/07
+//!   R24, R25); a refusal lists nothing (`200`, an empty list). The seed, `key_id`, `last_step`
+//!   and the codes are never served.
 //! - `DELETE I/mfa-factors/{id}`: the reset. Only a user's code-flow access token, before the
-//!   factor is looked up; a factor that is not the caller's (another user's or none) needs a
-//!   credential bound at the tenant's root (`403` `ORG_NODE_NOT_ENFORCED`, spec p9/07 C9); core's
-//!   `MFA_RESET` admission (current `MANAGE_USERS`, the grant-holder
-//!   protection, a platform admin across tenants); the step-up (the caller's grant's `auth_time`
+//!   factor is looked up; core's `MFA_RESET` admission for the credential's binding (kn-dev spec
+//!   p9/07 R24, R25: at the root current `MANAGE_USERS`, the grant-holder protection, a platform
+//!   admin across tenants; below it an owned user only, else `404`); the step-up (the caller's grant's `auth_time`
 //!   within `identity.mfa.reset-max-auth-age-seconds`, else `403` `REAUTHENTICATION_REQUIRED`).
 //!   Under the user lock: the factor deleted (its codes cascade), the user's grants revoked and
 //!   sessions purged (`mfa-reset`), `user.mfa_reset` staged, `mfa.reset` written. `204`.
@@ -31,7 +30,6 @@ use uuid::Uuid;
 use super::store;
 use crate::audit::links::Acting;
 use crate::audit::{Staged, events};
-use crate::claim::MANAGE_USERS;
 use crate::core_client::security::{Action, AdmissionRequest, Resource as Target};
 use crate::core_client::{CoreError, Principal};
 use crate::delivery::commands::{Failure, code_flow_caller};
@@ -153,11 +151,13 @@ pub async fn list(
     let answer = async {
         let caller = reader(&state, &ctx).await?;
         let user = user_filter(&params)?;
+        // Kn-dev spec p9/07 R25: another user's factor on core's admission, root or not; a
+        // refusal lists nothing.
         if user != caller.user_id {
-            // Kn-dev spec p9/07 C9: another user's factor only from the root.
-            crate::authority::other_user_at_root(&ctx.assertion, ctx.id())?;
-            if !(caller.platform_admin || caller.has(MANAGE_USERS)) {
-                return Err(forbidden("MANAGE_USERS is required to read another user's factor"));
+            match crate::authority::other_user(&state, &ctx, Action::MfaReset, user).await {
+                Ok(()) => {}
+                Err(crate::core_client::security::Error::Unavailable) => return Err(unavailable()),
+                Err(_) => return Ok(Document::collection(Vec::new())),
             }
         }
         let scope = ctx.scope().ok_or_else(unavailable)?;
@@ -244,11 +244,6 @@ async fn reset(state: &Identity, ctx: &TenantCtx, id: &str) -> Result<(), ErrorO
         tx.commit().await.map_err(storage)?;
         (factor.map(|f| f.user_id), auth_time)
     };
-    // Kn-dev spec p9/07 C9: a factor that is not the caller's, known or not, only from the root
-    // (an unknown one answers the same, so a node binding learns nothing of other users' ids).
-    if owner != Some(caller) {
-        crate::authority::other_user_at_root(&ctx.assertion, ctx.id())?;
-    }
     let deadline = tokio::time::Instant::now() + state.settings.platform().delivery().decision_deadline;
     let tenant = ctx.id();
     // An unknown factor still passes the admission of the caller (a tenant user target is not
@@ -258,6 +253,8 @@ async fn reset(state: &Identity, ctx: &TenantCtx, id: &str) -> Result<(), ErrorO
     };
     let request =
         AdmissionRequest::for_context(ctx, Action::MfaReset, tenant, target).map_err(|e| Failure::from(e).object())?;
+    // Kn-dev spec p9/07 R24, R25: core judges the binding; below the root another user's factor
+    // passes only for an owned user, and an unknown one is `404` as well.
     let admission = state
         .core
         .security_admit(request, deadline)
