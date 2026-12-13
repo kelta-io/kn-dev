@@ -34,6 +34,7 @@ paths:
       operationId: listPlatformAuditEvents
       x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
+      x-kn-tree: {scope: root-only}
       summary: The platform audit log, newest first by default.
       parameters:
         - { name: 'filter[eventType][eq]', in: query, required: false, schema: { type: string } }
@@ -65,6 +66,7 @@ paths:
       operationId: getPlatformAuditEvent
       x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
+      x-kn-tree: {scope: root-only}
       summary: One platform audit event.
       responses:
         '200':

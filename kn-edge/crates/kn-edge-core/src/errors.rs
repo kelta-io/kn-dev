@@ -60,8 +60,9 @@ pub enum EdgeError {
     PolicyDenied(String),
     /// `403`: a disallowed CORS origin.
     InvalidCors,
-    /// `403 ORG_NODE_NOT_ENFORCED` (kn-dev spec p9/02 R28, C12): a credential bound to a non-root
-    /// org node, on an edge-verified route outside [`crate::tree_guard::NON_ROOT_ROUTES`]. Not a
+    /// `403 ORG_NODE_NOT_ENFORCED` (kn-dev spec p9/02 R28, p9/04 R11): a credential bound to a
+    /// non-root org node, on an operation [`crate::tree_guard`]'s table keeps at the root
+    /// (`root-only`, or no entry). Not a
     /// route-check decision: never an `access.denied` event, never confirmed against core.
     OrgNodeNotEnforced,
     /// `404 TENANT_NOT_FOUND` for this slug.

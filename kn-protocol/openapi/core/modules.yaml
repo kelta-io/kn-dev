@@ -20,6 +20,7 @@ paths:
       x-kn-jsonapi: false
       x-kn-standard: RFC 7517 JWK Set (media type application/jwk-set+json, §8.5)
       x-kn-caller: public
+      x-kn-tree: {scope: public}
       summary: The `module-call` ring's public keys.
       security: []
       parameters:
@@ -53,6 +54,7 @@ paths:
       x-kn-jsonapi: false
       x-kn-standard: RFC 9110 HEAD of the RFC 7517 JWK Set above
       x-kn-caller: public
+      x-kn-tree: {scope: public}
       summary: The same headers as `GET`, no body.
       security: []
       responses:

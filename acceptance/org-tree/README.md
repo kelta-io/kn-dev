@@ -51,10 +51,10 @@ own fixture in `beforeAll` and removes it in `afterAll`. Run them with `KN_SLICE
 cd acceptance/org-tree && npm ci && KN_PHASE=9 KN_SLICES=p9/01,p9/02 npx playwright test
 ```
 
-Slice p9/04's cases (specified, not built yet) run on p9/03's fixture (`support/reach.ts`) and need
-nothing new. The sweep reads `kn-protocol/generated/tree-operations.json` from the checkout, so run
-the suite from a kn-dev checkout at the commit under test. Add `p9/04` to `KN_SLICES` once the slice
-is built; `switch.spec.ts`'s allow-list case then expects `/api/me/permissions` to pass (p9/04 §5 Q1).
+Slice p9/04's cases (built) run on p9/03's fixture (`support/reach.ts`) and need nothing new. The
+sweep reads `kn-protocol/generated/tree-operations.json` from the checkout, so run the suite from a
+kn-dev checkout at the commit under test, with `KN_SLICES=p9/01,p9/02,p9/03,p9/04`;
+`switch.spec.ts`'s allow-list case then expects `/api/me/permissions` to pass (p9/04 §5 Q1).
 
 Slice p9/05's cases (specified, not built yet) build their own fixture (`support/surfaces.ts`) on
 p9/03's: the same `OIDC_*` client, and `ADMIN_TOKEN` creates three collections with a searchable,

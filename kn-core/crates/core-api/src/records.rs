@@ -204,12 +204,6 @@ pub trait Gate: Send + Sync + 'static {
     /// Step 2: verifies the request's identity and resolves the URL's tenant.
     fn identify<'a>(&'a self, head: &'a RequestHead) -> BoxFuture<'a, Result<Self::Identity, ApiError>>;
 
-    /// Step 2 of the record routes (kn-dev spec p9/03 R34, R35): as [`Self::identify`], which
-    /// refuses a binding below the root, but admits one. Only the record routes call it.
-    fn identify_at_node<'a>(&'a self, head: &'a RequestHead) -> BoxFuture<'a, Result<Self::Identity, ApiError>> {
-        self.identify(head)
-    }
-
     /// The preflight of a subject-less request (spec p2/25 → Guest answers, step 3): before any
     /// transaction, from the gate's own memory. A gate with no such caller has nothing to refuse.
     fn preflight(&self, _identity: &Self::Identity, _collection: &str, _route: GuestRoute) -> Result<(), ApiError> {
@@ -2853,7 +2847,7 @@ async fn serve<G: Gate>(
     params: &[(String, String)],
 ) -> Result<Response, ApiError> {
     // 2.
-    let identity = state.gate.identify_at_node(head).await?;
+    let identity = state.gate.identify(head).await?;
     // 3.
     state.gate.preflight(&identity, name, op.guest_route())?;
     let guest = state.gate.is_guest(&identity);

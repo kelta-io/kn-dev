@@ -8,6 +8,7 @@ pub mod module;
 mod pattern;
 pub mod policies;
 mod prefixes;
+pub mod tree;
 mod validate;
 
 use std::collections::BTreeMap;

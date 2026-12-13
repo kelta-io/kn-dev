@@ -199,10 +199,11 @@ fn no_reader_of_the_profile_id_claim() {
 }
 
 /// Why a transaction binds the root (kn-dev spec p9/03 R38, R39).
-const ROUTE: &str = "a route that refuses a binding below the root before it reads (R35: \
-    `Authenticator::signed_in` or `Gate::identify`), so its caller is at the root";
-const ENTRY: &str = "an R28 core entry (`signed_in_at_node`): it reads system tables only, \
-    which a binding below the root cannot read";
+const ROUTE: &str = "a route whose operations are `root-only` (`x-kn-tree`): core's tree gate and \
+    `Authenticator::tenant` refuse a binding below the root before it reads (kn-dev spec p9/04 \
+    R14, R15), so its caller is at the root";
+const ENTRY: &str = "a route that serves `self` operations (kn-dev spec p9/04): the caller's own \
+    rows in system tables only, which a binding below the root cannot read";
 const SIGN_IN: &str = "`Authenticator::signed_in`'s own lookup before the `Caller` exists (R38)";
 const GATE: &str = "the record gate without a bound user: the guest (§5 Q2), a run identity, \
     the trait's default (R38); a bound user takes `NodeBinding::node`";
@@ -230,8 +231,8 @@ const ROOT_BINDINGS: &[(&str, &str)] = &[
     ("core-authz:internal/sign_in", INTERNAL),
     ("core-authz:loader", BACKGROUND),
     ("core-authz:package_apply", ROUTE),
-    ("core-authz:pats", ROUTE),
-    ("core-authz:personal", ROUTE),
+    ("core-authz:pats", ENTRY),
+    ("core-authz:personal", ENTRY),
     ("core-authz:records", GATE),
     ("core-authz:safe_mode", ENTRY),
     ("core-authz:sandboxes", ROUTE),
@@ -337,14 +338,6 @@ const NODE_BINDINGS: &[(&str, &str)] = &[
     ),
 ];
 
-/// Every caller of `signed_in_at_node`, the R28 core entries (R35, C13).
-const AT_NODE_CALLERS: &[(&str, usize)] = &[
-    ("core-authz/src/api.rs", 3),
-    ("core-authz/src/safe_mode.rs", 1),
-    ("core-authz/src/ui_messages.rs", 1),
-    ("core-settings/src/api.rs", 1),
-];
-
 /// Every non-test source under `crates/`, by relative path, with its text.
 fn sources() -> Vec<(String, String)> {
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
@@ -406,24 +399,5 @@ fn request_handlers_bind_the_caller() {
     assert!(
         ROOT_BINDINGS.iter().filter(|(_, why)| *why == ROUTE).count() > 0,
         "request handlers that refuse below the root are classified"
-    );
-}
-
-/// R35, C13: the callers of `signed_in_at_node` are the R28 core entries.
-#[test]
-fn signed_in_at_node_callers() {
-    let needle = ["signed_in", "_at_node("].concat();
-    let definition = ["fn ", needle.as_str()].concat();
-    let found: BTreeSet<(String, usize)> = sources()
-        .into_iter()
-        .filter_map(|(path, text)| {
-            let calls = text.matches(needle.as_str()).count() - text.matches(definition.as_str()).count();
-            (calls > 0).then_some((path, calls))
-        })
-        .collect();
-    let listed: BTreeSet<(String, usize)> = AT_NODE_CALLERS.iter().map(|(p, n)| ((*p).to_owned(), *n)).collect();
-    assert_eq!(
-        found, listed,
-        "the callers of signed_in_at_node (kn-dev spec p9/03 R35)"
     );
 }

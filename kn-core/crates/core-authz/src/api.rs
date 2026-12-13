@@ -729,7 +729,7 @@ async fn me(
             .with_source(kn_jsonapi::Source::Parameter("include".into())),
         ));
     }
-    let caller = state.auth.signed_in_at_node(&head).await?;
+    let caller = state.auth.signed_in(&head).await?;
     let links = LinkBuilder::new(&slug);
     let principal = &caller.principal;
     let user_id = principal.user_id.to_string();
@@ -805,7 +805,7 @@ async fn me_org_assignments(
             .with_source(kn_jsonapi::Source::Parameter("include".into())),
         ));
     }
-    let caller = state.auth.signed_in_at_node(&head).await?;
+    let caller = state.auth.signed_in(&head).await?;
     if !caller.principal.has(API_ACCESS) {
         return Err(ApiError::forbidden("API access required"));
     }
@@ -892,7 +892,7 @@ async fn manifest(
     Path(slug): Path<String>,
 ) -> Result<Response, ApiError> {
     let start = Instant::now();
-    let caller = state.auth.signed_in_at_node(&head).await?;
+    let caller = state.auth.signed_in(&head).await?;
     let authenticated = Instant::now();
     if !caller.principal.has(API_ACCESS) {
         return Err(ApiError::forbidden("API access required"));

@@ -21,6 +21,7 @@ paths:
       x-kn-agent: {expose: never, reason: caller-credential}
       x-kn-jsonapi: true
       x-kn-caller: member
+      x-kn-tree: {scope: self}
       description: |
         The live sessions of the caller, or of `filter[user]`, latest use first
         (`sort=-lastUsedAt`, the only sort; ties by `-id`). Pages by cursor: `page[after]` (the
@@ -93,6 +94,7 @@ paths:
       x-kn-agent: {expose: never, reason: caller-credential}
       x-kn-jsonapi: true
       x-kn-caller: member
+      x-kn-tree: {scope: self}
       parameters:
       - $ref: '#/components/parameters/slug'
       - $ref: '#/components/parameters/id'
@@ -134,6 +136,7 @@ paths:
       x-kn-agent: {expose: never, reason: caller-credential}
       x-kn-jsonapi: true
       x-kn-caller: member
+      x-kn-tree: {scope: self}
       description: |
         Ends one session (R22). In one transaction under the owner's lock the grant is revoked
         (reason `user-revoke`, or `admin-revoke` for another user's), so its refresh token is
@@ -168,6 +171,7 @@ paths:
       x-kn-agent: {expose: never, reason: caller-credential}
       x-kn-jsonapi: true
       x-kn-caller: member
+      x-kn-tree: {scope: self}
       x-kn-no-location: A command; its id is kept only in the answer and the audit entry, with no GET, list or retained representation.
       description: |
         "Sign out everywhere" (R23). Under the user's lock every grant of the user is revoked
@@ -248,6 +252,7 @@ paths:
       x-kn-agent: {expose: never, reason: caller-credential}
       x-kn-jsonapi: true
       x-kn-caller: member
+      x-kn-tree: {scope: self}
       x-kn-no-location: A command; its id is kept only in the answer and the audit entry, with no GET, list or retained representation.
       description: |
         A user's decision on a device's code (R17, RFC 8628 §3.3), from the web form at

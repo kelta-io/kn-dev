@@ -10,7 +10,7 @@ where kn-mcp generates the operation's tool (spec [p8/05](../specs/p8/05-mcp-ope
 C7); a `tool`, `records` or `config` operation with none is not generated, unless a hand-written
 tool serves it.
 
-264 operations, 65 system collections.
+271 operations, 65 system collections.
 
 | Agent path | Operations |
 |---|---|
@@ -20,11 +20,11 @@ tool serves it.
 | never (caller-credential) | 24 |
 | tool write | 20 |
 | config read | 18 |
+| never (refused) | 11 |
 | never (secret) | 10 |
-| never (transport) | 8 |
+| never (transport) | 10 |
 | never (module-principal) | 7 |
 | records read | 7 |
-| never (refused) | 6 |
 | config plan | 4 |
 | never (public) | 4 |
 | records write | 4 |
@@ -63,6 +63,7 @@ tool serves it.
 
 | Method | Path | Operation | Agent path | Toolset | Detail |
 |---|---|---|---|---|---|
+| GET | `/api/bulk-jobs` | listBulkJobs | never (refused) |  | Kn-dev spec p6/09: a bulk job's caller is a user, never a delegation; BULK_RECORD_JOBS is not delegation-grantable. |
 | POST | `/api/bulk-jobs` | createBulkJob | never (refused) |  | Kn-dev spec p6/09: a bulk job's caller is a user, never a delegation; BULK_RECORD_JOBS is not delegation-grantable. |
 | GET | `/api/bulk-jobs/{id}/results` | listBulkJobResults | never (refused) |  | Kn-dev spec p6/09: a bulk job's caller is a user, never a delegation; BULK_RECORD_JOBS is not delegation-grantable. |
 
@@ -367,6 +368,7 @@ tool serves it.
 | GET | `/api/tenant-modules` | listTenantModules | tool read | admin |  |
 | GET | `/api/tenant-modules/{id}` | getTenantModule | tool read | admin |  |
 | PATCH | `/api/tenant-modules/{id}` | updateTenantModule | tool plan | admin |  |
+| DELETE | `/api/tenant-modules/{id}` | deleteTenantModule | never (refused) |  | tenant-modules is read-only to the records API: an install is removed by an uninstall apply. |
 
 ### core/tenant-settings
 
@@ -379,6 +381,16 @@ tool serves it.
 | DELETE | `/api/admin/tenants/{tenantId}/setting-values/{id}` | deleteTenantSettingValue | never (platform) |  |  |
 | GET | `/api/admin/tenants/{tenantId}/settings` | listTenantSettings | never (platform) |  |  |
 | GET | `/api/admin/tenants/{tenantId}/settings/{key}` | getTenantSetting | never (platform) |  |  |
+
+### core/tenants
+
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/api/tenants` | listTenantView | never (transport) |  | The client's read of its tenant's name and slug, before sign-in. |
+| POST | `/api/tenants` | createTenantView | never (refused) |  | The tenant view is read-only: every write is 403 READ_ONLY_COLLECTION. |
+| GET | `/api/tenants/{id}` | getTenantView | never (transport) |  | The client's read of its tenant's name and slug, before sign-in. |
+| PATCH | `/api/tenants/{id}` | updateTenantView | never (refused) |  | The tenant view is read-only: every write is 403 READ_ONLY_COLLECTION. |
+| DELETE | `/api/tenants/{id}` | deleteTenantView | never (refused) |  | The tenant view is read-only: every write is 403 READ_ONLY_COLLECTION. |
 
 ### core/tiers
 

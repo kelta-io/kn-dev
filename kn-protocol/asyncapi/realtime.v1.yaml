@@ -92,6 +92,7 @@ servers:
 channels:
   realtime:
     address: /{slug}/ws/realtime
+    x-kn-tree: {scope: root-only, until: p9/05}
     description: The socket of the tenant `slug`, speaking the subprotocol `kn.realtime.v1`.
     parameters:
       slug:

@@ -129,7 +129,8 @@ platform repo is a top-level directory named as the repo, with its own `CLAUDE.m
    reachable, values that cannot change while running, and secrets needed to reach the vault
    (spec p1/04 Q14). Every other knob is a runtime setting.
 7. **One explicit router per service** with a route-table snapshot test. Edge routes come from
-   the registry, never a hand-kept list.
+   the registry, and which binding may call an operation from its `x-kn-tree` tag (spec p9/04),
+   never a hand-kept list.
 8. **Every remote call has an enforced timeout**, and every event goes through the
    transactional outbox. A crash between commit and publish must not lose an event.
 9. **Contracts first.** An interface between services, modules or clients is OpenAPI / JSON

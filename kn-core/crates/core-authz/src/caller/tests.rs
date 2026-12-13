@@ -1,4 +1,4 @@
-//! The caller's binding (kn-dev spec p9/03 R2, R35): which node a request binds, and which
+//! The caller's binding (kn-dev spec p9/03 R2, p9/04 R15): which node a request binds, and which
 //! caller checks admit a binding below the root. The assertion checks run before any read, so a
 //! migrated database with one tenant row is the whole fixture.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -162,62 +162,90 @@ async fn node_binding_comes_from_the_assertion(pool: PgPoolOptions, connect: PgC
         "kn-org-node",
         HeaderValue::from_str(&f.tenant.as_uuid().to_string()).unwrap(),
     );
-    let identity = gate.identify_at_node(&head).await.unwrap();
+    let identity = admitted(&f, &head, gate.identify(&head)).await.unwrap();
     assert_eq!(gate.binding(&identity), NodeBinding::node(node));
     assert!(!gate.at_root(&identity));
     assert_eq!(gate.subject(&identity), Some(user));
 
     // A user bound at the root binds the root, through the same path.
     let identity = gate
-        .identify_at_node(&f.head(&f.signer, Some(user), "/api/gadgets"))
+        .identify(&f.head(&f.signer, Some(user), "/api/gadgets"))
         .await
         .unwrap();
     assert_eq!(gate.binding(&identity), NodeBinding::node(f.tenant.as_uuid()));
     assert!(gate.at_root(&identity));
 
     // No signed-in user: no binding, so the root, with the gate's label (R38).
-    let identity = gate
-        .identify_at_node(&f.head(&f.signer, None, "/api/gadgets"))
-        .await
-        .unwrap();
+    let identity = gate.identify(&f.head(&f.signer, None, "/api/gadgets")).await.unwrap();
     let binding = gate.binding(&identity);
     assert_eq!(binding.label(), Some("core-authz:records"));
     assert!(gate.at_root(&identity));
 }
 
-/// Kn-dev spec p9/03 R35: the caller check of every route outside the record routes and the R28
-/// entries (`Authenticator::signed_in`, the settings API's `authenticated` and `principal`, the
-/// record gate's `identify`) answers `403 ORG_NODE_NOT_ENFORCED` to an assertion bound below
-/// the root, before anything is read; the record routes' `identify_at_node` admits it.
+/// Kn-dev spec p9/04 R15: outside the tree gate's admission, `Authenticator::tenant` refuses an
+/// assertion bound below the root with `403 ORG_NODE_NOT_ENFORCED`, before anything is read, so a
+/// route mounted without the gate refuses it: `signed_in` (and the settings API's
+/// `authenticated` and `principal` above it) and the record gate's `identify` (the record routes
+/// and the module route proxy). Inside the admission of that binding each passes.
 #[sqlx::test(migrations = false)]
-async fn signed_in_refuses_a_non_root_binding(pool: PgPoolOptions, connect: PgConnectOptions) {
+async fn tenant_needs_the_gate_for_a_non_root_binding(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = Fixture::new(pool, connect).await;
     let (node, user) = (Uuid::now_v7(), Uuid::now_v7());
     let below = f.bound_at(node);
-    let head = f.head(&below, Some(user), "/api/collections");
-
-    let refused = f.auth.signed_in(&head).await.unwrap_err();
-    assert!(matches!(refused, Refusal::OrgNodeNotEnforced), "{refused:?}");
-    let refused = f.auth.authenticated(&head).await.err();
-    assert!(matches!(refused, Some(Refusal::OrgNodeNotEnforced)), "{refused:?}");
-    let refused = f.auth.principal(&head).await.unwrap_err();
-    assert!(matches!(refused, Refusal::OrgNodeNotEnforced), "{refused:?}");
-
     let gate = f.gate();
-    let Err(refused) = gate.identify(&head).await else {
-        panic!("identify refuses below the root");
-    };
-    assert_eq!(refused.status(), StatusCode::FORBIDDEN);
-    assert_eq!(refused.code(), "ORG_NODE_NOT_ENFORCED");
+    for path in ["/api/me", "/api/accounts", "/modules/acc-x/plans"] {
+        let head = f.head(&below, Some(user), path);
+        let refused = f.auth.tenant(&head).unwrap_err();
+        assert!(matches!(refused, Refusal::OrgNodeNotEnforced), "{refused:?}");
+        let refused = f.auth.signed_in(&head).await.unwrap_err();
+        assert!(matches!(refused, Refusal::OrgNodeNotEnforced), "{refused:?}");
+        let refused = f.auth.authenticated(&head).await.err();
+        assert!(matches!(refused, Some(Refusal::OrgNodeNotEnforced)), "{refused:?}");
+        let refused = f.auth.principal(&head).await.unwrap_err();
+        assert!(matches!(refused, Refusal::OrgNodeNotEnforced), "{refused:?}");
+        let Err(refused) = gate.identify(&head).await else {
+            panic!("identify refuses below the root without the gate: {path}");
+        };
+        assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+        assert_eq!(refused.code(), "ORG_NODE_NOT_ENFORCED");
 
-    // The record routes admit it, bound to the assertion's node.
-    let identity = gate.identify_at_node(&head).await.unwrap();
-    assert_eq!(gate.binding(&identity), NodeBinding::node(node));
+        // Inside the gate's admission of this binding, it passes, bound to its node.
+        assert!(admitted(&f, &head, async { f.auth.tenant(&head) }).await.is_ok());
+        let identity = admitted(&f, &head, gate.identify(&head)).await.unwrap();
+        assert_eq!(gate.binding(&identity), NodeBinding::node(node));
+        // The principal read comes next; the user does not exist, so the ordinary `401`.
+        let refused = admitted(&f, &head, f.auth.signed_in(&head)).await.unwrap_err();
+        assert!(matches!(refused, Refusal::Unauthorized), "{refused:?}");
+    }
 
-    // A root binding is not refused by the binding check: this one reads its principal next,
-    // and the user does not exist, so it is the ordinary `401`.
+    // A root binding needs no admission: it reads its principal next, which does not exist.
     let root = f.head(&f.signer, Some(user), "/api/collections");
     let refused = f.auth.signed_in(&root).await.unwrap_err();
     assert!(matches!(refused, Refusal::Unauthorized), "{refused:?}");
     assert!(gate.identify(&root).await.is_ok());
+}
+
+/// Kn-dev spec p9/04 R15: `asserted_tenant` (the webhook receiver's) keeps the same second key.
+#[sqlx::test(migrations = false)]
+async fn asserted_tenant_needs_the_gate_for_a_non_root_binding(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let head = f.head(&f.bound_at(Uuid::now_v7()), Some(Uuid::now_v7()), "/hooks/a-flow");
+    let refused = f.auth.asserted_tenant(&head).unwrap_err();
+    assert!(matches!(refused, Refusal::OrgNodeNotEnforced), "{refused:?}");
+    let (tenant, _) = admitted(&f, &head, async { f.auth.asserted_tenant(&head) })
+        .await
+        .unwrap();
+    assert_eq!(tenant.id, f.tenant);
+    let root = f.head(&f.signer, Some(Uuid::now_v7()), "/hooks/a-flow");
+    assert!(f.auth.asserted_tenant(&root).is_ok());
+    let guest = f.head(&f.signer, None, "/hooks/a-flow");
+    assert!(f.auth.asserted_tenant(&guest).is_ok());
+}
+
+/// Runs `f` inside the tree gate's admission of `head`'s binding.
+async fn admitted<F: std::future::Future>(fixture: &Fixture, head: &RequestHead, f: F) -> F::Output {
+    let assertion = Verifier::new(fixture.signer.keys(), AUDIENCE)
+        .verify(&head.headers, &head.method, &head.uri)
+        .unwrap();
+    crate::tree_gate::within_admission(&assertion, f).await
 }

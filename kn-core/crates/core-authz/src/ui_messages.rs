@@ -82,7 +82,7 @@ pub(crate) async fn catalog(
     head: RequestHead,
     Path(slug): Path<String>,
 ) -> Result<Response, ApiError> {
-    let caller = state.auth.signed_in_at_node(&head).await?;
+    let caller = state.auth.signed_in(&head).await?;
     if !caller.principal.has(API_ACCESS) {
         return Err(ApiError::forbidden("API access required"));
     }

@@ -29,6 +29,7 @@ paths:
       operationId: listModuleVersions
       x-kn-agent: {expose: tool, tier: read, gate: {system: VIEW_SETUP}, toolset: admin}
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       summary: The tenant's own module versions and the platform registry's, not withdrawn.
       description: Needs `VIEW_SETUP`. Bounded by `quota.module-versions` and `modules.registry.max-versions`.
       parameters:
@@ -63,6 +64,7 @@ paths:
       operationId: fetchModuleVersion
       x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_MODULES}, toolset: admin}
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       summary: Fetches a module version by its manifest's URL into the tenant's own store.
       description: 'Needs `MANAGE_MODULES`. `url` is the manifest''s own `https` URL (no userinfo, query or fragment, at most
         2048 characters; else `400 format` at `/data/attributes/url`). `sha256` pins the manifest the caller reviewed (a
@@ -120,6 +122,7 @@ paths:
       operationId: getModuleVersion
       x-kn-agent: {expose: tool, tier: read, gate: {system: VIEW_SETUP}, toolset: admin}
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       summary: One module version the tenant can see; a withdrawn registry version is still readable.
       description: Needs `VIEW_SETUP`. Another tenant's version is `404`.
       parameters:
@@ -148,6 +151,7 @@ paths:
       operationId: deleteModuleVersion
       x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_MODULES}, toolset: admin}
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       summary: Deletes one of the tenant's own versions and the blobs no other version references.
       description: Needs `MANAGE_MODULES`. A registry version is `409 MODULE_VERSION_READ_ONLY`. A version an install uses is `409 MODULE_VERSION_IN_USE` with `meta.tenantModule` (kn-dev spec p4/03 C26). Writes `module-version.deleted`.
       parameters:
@@ -166,6 +170,7 @@ paths:
       operationId: listPlatformModuleVersions
       x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
+      x-kn-tree: {scope: root-only}
       summary: The platform registry's module versions, withdrawn ones included.
       parameters:
       - { name: 'filter[moduleId]', in: query, required: false, schema: { type: string }, description: 'One module id or a comma-separated list.' }
@@ -200,6 +205,7 @@ paths:
       operationId: registerModuleVersion
       x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
+      x-kn-tree: {scope: root-only}
       summary: Registers a module version by its manifest's URL in the platform registry.
       description: 'Same request, fetch and errors as the tenant''s `POST /api/module-versions`, except: the manifest may be
         `tier: platform` or `tenant` and may use a `kn-` id (no `system` tier, no `native` capability); `409
@@ -252,6 +258,7 @@ paths:
       operationId: getPlatformModuleVersion
       x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
+      x-kn-tree: {scope: root-only}
       summary: One registry version.
       parameters:
       - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -279,6 +286,7 @@ paths:
       operationId: updatePlatformModuleVersion
       x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
+      x-kn-tree: {scope: root-only}
       summary: Withdraws a registry version, or puts it back.
       description: '`withdrawn` is the one writable attribute: any other is `400 immutable` at its pointer. A withdrawn version
         leaves the tenants'' lists and stays readable by id; it keeps serving the installs that use it, and a new install of it or an upgrade to it is `409 MODULE_VERSION_WITHDRAWN` (kn-dev spec p4/03 C26). A distribution version is `409 MODULE_VERSION_READ_ONLY`.
@@ -315,6 +323,7 @@ paths:
       operationId: deletePlatformModuleVersion
       x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
+      x-kn-tree: {scope: root-only}
       summary: Deletes a registered version and the blobs no other registry version references.
       description: 'A distribution version is `409 MODULE_VERSION_READ_ONLY`. A version any tenant''s install uses is `409 MODULE_VERSION_IN_USE`
         with no `meta`: the foreign key decides, so no read crosses tenants (kn-dev spec p4/03 C26). Writes `platform-module-version.deleted`.'

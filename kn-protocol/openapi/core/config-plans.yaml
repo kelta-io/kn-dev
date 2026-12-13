@@ -27,6 +27,7 @@ paths:
       operationId: planConfigTree
       x-kn-agent: {expose: config, tier: read, detail: "Computes the plan and its digest; stores nothing.", gate: {system: VIEW_SETUP}}
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       x-kn-no-location: a plan is not stored
       summary: Compare a config tree with the tenant, without writing.
       description: |
@@ -72,6 +73,7 @@ paths:
       operationId: listConfigApplies
       x-kn-agent: {expose: config, tier: read, gate: {system: VIEW_SETUP}, toolset: config}
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       summary: The tenant's apply log, newest first.
       parameters:
         - { name: 'page[size]', in: query, schema: { type: integer, minimum: 1, maximum: 200 } }
@@ -94,6 +96,7 @@ paths:
       operationId: applyConfigTree
       x-kn-agent: {expose: config, tier: plan, gate: {system: CUSTOMIZE_APPLICATION}, toolset: admin}
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       summary: Apply one reviewed plan, all or nothing.
       description: |
         Needs the plan's digest. A refusal, conflict, timeout or crash leaves the tenant as it was,
@@ -144,6 +147,7 @@ paths:
       operationId: getConfigApply
       x-kn-agent: {expose: config, tier: read, gate: {system: VIEW_SETUP}, toolset: config}
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       summary: One entry of the apply log.
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -166,6 +170,7 @@ paths:
       operationId: getConfigState
       x-kn-agent: {expose: config, tier: read, gate: {system: VIEW_SETUP}, toolset: config}
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       summary: Whether git manages the configuration, and what changed since the last apply.
       description: |
         A singleton (kn-dev spec p2/37 R19, R20), served to VIEW_SETUP. `changesSinceApply` counts
@@ -189,6 +194,7 @@ paths:
       operationId: approveConfigPlan
       x-kn-agent: {expose: never, reason: human-approval, detail: "Kn-dev spec p5/01 C12: a delegated caller never approves a config plan; the person approves (kelta approve)."}
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       x-kn-no-location: an approval has no read route; its row is not a resource
       summary: Record that a signed-in person approved one plan for a PAT apply.
       description: |

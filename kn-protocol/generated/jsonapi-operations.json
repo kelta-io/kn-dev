@@ -1899,6 +1899,39 @@
     },
     {
       "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/bulk-jobs",
+      "operationId": "listBulkJobs",
+      "caller": "member",
+      "body": false,
+      "families": [
+        "fields",
+        "filter",
+        "include",
+        "page",
+        "sort"
+      ],
+      "familyParameters": [
+        "fields[{type}]",
+        "filter[{field}]",
+        "filter[{field}][{op}]",
+        "include",
+        "page[after]",
+        "page[number]",
+        "page[size]",
+        "sort"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/bulk-jobs.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p6/09: a bulk job's caller is a user, never a delegation; BULK_RECORD_JOBS is not delegation-grantable."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
       "method": "POST",
       "path": "/api/bulk-jobs",
       "operationId": "createBulkJob",
@@ -4381,6 +4414,124 @@
           "system": "MANAGE_MODULES"
         },
         "toolset": "admin"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/tenant-modules/{id}",
+      "operationId": "deleteTenantModule",
+      "caller": "admin",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [
+        {
+          "name": "confirmDestructive",
+          "required": false
+        }
+      ],
+      "success": null,
+      "file": "openapi/core/tenant-modules.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "tenant-modules is read-only to the records API: an install is removed by an uninstall apply."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/tenants",
+      "operationId": "listTenantView",
+      "caller": "member",
+      "body": false,
+      "families": [
+        "page"
+      ],
+      "familyParameters": [
+        "page[number]",
+        "page[size]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/tenants.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "transport",
+        "detail": "The client's read of its tenant's name and slug, before sign-in."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/tenants",
+      "operationId": "createTenantView",
+      "caller": "member",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": null,
+      "file": "openapi/core/tenants.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "The tenant view is read-only: every write is 403 READ_ONLY_COLLECTION."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/tenants/{id}",
+      "operationId": "getTenantView",
+      "caller": "member",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/tenants.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "transport",
+        "detail": "The client's read of its tenant's name and slug, before sign-in."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/tenants/{id}",
+      "operationId": "updateTenantView",
+      "caller": "member",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": null,
+      "file": "openapi/core/tenants.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "The tenant view is read-only: every write is 403 READ_ONLY_COLLECTION."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/tenants/{id}",
+      "operationId": "deleteTenantView",
+      "caller": "member",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": null,
+      "file": "openapi/core/tenants.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "The tenant view is read-only: every write is 403 READ_ONLY_COLLECTION."
       }
     },
     {

@@ -35,6 +35,7 @@ paths:
       operationId: listCollectionDefinitions
       x-kn-agent: {expose: config, tier: read, gate: none}
       x-kn-caller: member
+      x-kn-tree: {scope: root-only, until: p9/05}
       summary: Every active collection's definition, with its JSON Schema (spec p2/10 K5).
       description: |
         The active collections the caller may see (the same set as `GET /api/collections`),
@@ -66,6 +67,7 @@ paths:
       operationId: createCollectionDefinition
       x-kn-agent: {expose: config, tier: plan, gate: {system: CUSTOMIZE_APPLICATION}}
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       summary: Create a collection, its fields and its table in one call, all or nothing (spec p1/07 C20).
       description: |
         `data.type` must be `collection-definitions` (`409` `TYPE_CONFLICT`); a `data.id` is `403`
@@ -103,6 +105,7 @@ paths:
       operationId: getCollectionDefinition
       x-kn-agent: {expose: config, tier: read, gate: none}
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only, until: p9/05}
       summary: A collection's definition and its active fields in field order (spec p1/07 R23).
       description: |
         No `included` unless `include` asks for `collection` or `fieldRecords`; any other path is

@@ -66,13 +66,6 @@ pub trait PrincipalSource: Send + Sync + 'static {
             })
         })
     }
-
-    /// [`Self::authenticated`], admitting a caller bound to any node (kn-dev spec p9/03 R35): only
-    /// a route that serves the caller's own data whatever its node (`GET /api/me/settings`, spec
-    /// p9/02 R28). The default is the root-only answer.
-    fn authenticated_at_node<'a>(&'a self, head: &'a RequestHead) -> BoxFuture<'a, Result<Authenticated, Refusal>> {
-        self.authenticated(head)
-    }
 }
 
 /// Typed authentication result; evidence is neither serialized nor supplied by a request body.
@@ -468,16 +461,11 @@ pub fn request_id(headers: &HeaderMap) -> String {
         .map_or_else(|| Uuid::now_v7().to_string(), str::to_owned)
 }
 
-/// Check 1: signed in, at the tenant's root (kn-dev spec p9/03 R35).
+/// Check 1: signed in. A binding below the root comes this far only where core's tree gate
+/// admitted it (kn-dev spec p9/04 R14, R15).
 pub(crate) async fn signed_in(state: &ApiState, head: &RequestHead, slug: &str) -> Result<Call, Errors> {
     let request = Request::of(head, slug);
     called(request, state.principals.authenticated(head).await)
-}
-
-/// Check 1 at any node: the caller's own settings (kn-dev spec p9/02 R28, p9/03 R35).
-pub(crate) async fn signed_in_at_node(state: &ApiState, head: &RequestHead, slug: &str) -> Result<Call, Errors> {
-    let request = Request::of(head, slug);
-    called(request, state.principals.authenticated_at_node(head).await)
 }
 
 fn called(request: Request, authenticated: Result<Authenticated, Refusal>) -> Result<Call, Errors> {
@@ -512,7 +500,8 @@ fn called(request: Request, authenticated: Result<Authenticated, Refusal>) -> Re
     }
 }
 
-/// The code of a route a non-root binding may not call yet (kn-dev spec p9/02 R28, p9/03 R35).
+/// The code of an operation the contract keeps at the root for a non-root binding (kn-dev spec
+/// p9/04 R14, R17).
 pub const ORG_NODE_NOT_ENFORCED: &str = "ORG_NODE_NOT_ENFORCED";
 
 /// Its detail, the same on every route that refuses a node binding.
@@ -716,7 +705,7 @@ async fn list_me(
     Path(slug): Path<String>,
     query: QueryParams,
 ) -> Result<Response, Errors> {
-    let call = signed_in_at_node(&state, &head, &slug).await?;
+    let call = signed_in(&state, &head, &slug).await?;
     let keys = keys_of(&filters(&call, &query, &[("key", "in")])?);
     let view = me_view(&state, &call).await?;
     let items = view

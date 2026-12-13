@@ -59,6 +59,7 @@ paths:
       operationId: listConfigAuditEntries
       x-kn-agent: {expose: config, tier: read, gate: {system: VIEW_SETUP}, toolset: config}
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       summary: One live page of the setup audit trail, newest first.
       parameters:
         - { name: 'filter[configType][eq]', in: query, required: false, schema: { $ref: '../../schemas/config/config-graph.v1.schema.json#/$defs/typeName' } }
@@ -99,6 +100,7 @@ paths:
       operationId: getConfigAuditEntry
       x-kn-agent: {expose: config, tier: read, gate: {system: VIEW_SETUP}, toolset: config}
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       summary: One setup audit entry, under the list's authorization.
       responses:
         '200':
