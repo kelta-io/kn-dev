@@ -37,12 +37,13 @@ async fn packaged_system_collections_are_root(pool: PgPoolOptions, connect: PgCo
     assert!(!scopes.is_empty());
     for (name, scope, reads) in scopes {
         // Kn-dev spec p9/05 R26: list views are read at every node and written at the root.
-        // Kn-dev spec p9/07 R14: assignments are placed in the tree (`treeReads` absent: `down`).
-        // Kn-dev spec p9/06: the async work's collections are placed, reading `down`.
+        // Kn-dev spec p9/07 R14: assignments are placed in the tree, reading `down`.
+        // Kn-dev spec p9/06: the async work's collections are placed, reading `down`; a placed
+        // system collection stores the `treeReads` its package declares.
         let expected = match name.as_str() {
             "list-views" => ("root-write", None),
-            "org-assignments" => ("node", None),
-            "approval-assignments"
+            "org-assignments"
+            | "approval-assignments"
             | "approval-requests"
             | "bulk-job-results"
             | "bulk-jobs"
