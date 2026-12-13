@@ -364,7 +364,8 @@ const NODE_BINDINGS: &[(&str, &str)] = &[
     ),
     (
         "core-authz/src/records.rs",
-        "the record gate's binding of a bound user (R34, R39)",
+        "the record gate's binding of a bound user (R34, R39), and of a guest on a custom host at \
+         the host's node (kn-dev spec p9/10 R33)",
     ),
 ];
 
@@ -463,5 +464,52 @@ fn ui_message_readers_name_the_set() {
     assert!(
         metrics.contains("messageSet"),
         "the metric labels keep the base catalog"
+    );
+}
+
+/// Kn-dev spec p9/10 R12, C4: `core_tenancy::domains::claim` is the one writer of `custom_host`
+/// (the claim, its release, move and contender writes, each in its labelled `PlatformTx`); every
+/// other source reads it.
+#[test]
+fn claim_is_the_only_path_to_custom_host() {
+    let writes = [
+        "insert into custom_host",
+        "update custom_host",
+        "delete from custom_host",
+    ];
+    let mut writers = BTreeSet::new();
+    for (path, text) in sources() {
+        let lower = text.to_ascii_lowercase();
+        for write in writes {
+            for (at, _) in lower.match_indices(write) {
+                let next = lower[at + write.len()..].chars().next();
+                if !next.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_') {
+                    writers.insert(path.clone());
+                }
+            }
+        }
+    }
+    assert_eq!(
+        writers,
+        BTreeSet::from(["core-tenancy/src/domains/claim.rs".to_owned()]),
+        "only the claim writes custom_host"
+    );
+    use core_tenancy::domains::claim;
+    assert_eq!(
+        [
+            claim::CLAIM,
+            claim::RELEASE,
+            claim::MOVE,
+            claim::REGISTRY,
+            claim::CERTIFICATE
+        ],
+        [
+            "domain claim",
+            "custom-host release",
+            "custom-host move",
+            "custom-host registry",
+            "custom-host certificate"
+        ],
+        "the labelled PlatformTxs of custom_host"
     );
 }

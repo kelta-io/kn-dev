@@ -202,10 +202,131 @@ async fn tcp(resolver: SocketAddr, id: u16, question: &[u8]) -> Result<Parsed, &
     parse(id, &message).ok_or("FORMAT")
 }
 
-/// Test doubles: answers built the way a resolver builds them.
-#[cfg(test)]
+/// Test doubles: answers built the way a resolver builds them, and a loopback resolver
+/// ([`testing::FakeDns`]) for kn-core's DB tests (feature `testing`).
+#[cfg(any(test, feature = "testing"))]
+#[allow(
+    clippy::expect_used,
+    reason = "a test double: a broken loopback socket or a poisoned table fails the test"
+)]
 pub mod testing {
+    use std::collections::HashMap;
+    use std::net::SocketAddr;
+    use std::sync::{Arc, Mutex};
+
+    use tokio::net::UdpSocket;
+    use tokio::task::JoinHandle;
+
     use super::{CLASS_IN, TYPE_TXT};
+
+    /// What [`FakeDns`] answers for one name.
+    #[derive(Clone, Debug)]
+    enum Entry {
+        Values(Vec<String>),
+        ServFail,
+    }
+
+    struct Task(JoinHandle<()>);
+
+    impl Drop for Task {
+        fn drop(&mut self) {
+            self.0.abort();
+        }
+    }
+
+    /// A resolver on a loopback UDP port: a TXT question for a name it holds answers its values,
+    /// one it marks [`FakeDns::fail`] `SERVFAIL`, any other `NXDOMAIN`. Names are matched folded
+    /// and without the trailing dot. It stops when the last clone is dropped.
+    #[derive(Clone)]
+    pub struct FakeDns {
+        addr: SocketAddr,
+        names: Arc<Mutex<HashMap<String, Entry>>>,
+        _task: Arc<Task>,
+    }
+
+    impl FakeDns {
+        /// Binds `127.0.0.1:0` and starts answering.
+        pub async fn start() -> Self {
+            let socket = UdpSocket::bind(("127.0.0.1", 0)).await.expect("a loopback UDP port");
+            let addr = socket.local_addr().expect("its address");
+            let names: Arc<Mutex<HashMap<String, Entry>>> = Arc::default();
+            let table = Arc::clone(&names);
+            let task = tokio::spawn(async move {
+                let mut buffer = vec![0_u8; 512];
+                loop {
+                    let Ok((read, from)) = socket.recv_from(&mut buffer).await else {
+                        continue;
+                    };
+                    let question = &buffer[..read];
+                    let Some(name) = question_name(question) else {
+                        continue;
+                    };
+                    let entry = table.lock().expect("the table").get(&name).cloned();
+                    let reply = match entry {
+                        Some(Entry::Values(values)) => {
+                            let records: Vec<Vec<&str>> = values.iter().map(|v| vec![v.as_str()]).collect();
+                            answer(question, 0, false, &records, false)
+                        }
+                        Some(Entry::ServFail) => answer(question, 2, false, &[], false),
+                        None => answer(question, 3, false, &[], false),
+                    };
+                    let _ = socket.send_to(&reply, from).await;
+                }
+            });
+            Self {
+                addr,
+                names,
+                _task: Arc::new(Task(task)),
+            }
+        }
+
+        /// Its address, for `domains.dns.resolvers`.
+        pub fn addr(&self) -> SocketAddr {
+            self.addr
+        }
+
+        /// `name` answers `values` (each one TXT record).
+        pub fn set(&self, name: &str, values: &[&str]) {
+            let values = values.iter().map(|v| (*v).to_owned()).collect();
+            self.names
+                .lock()
+                .expect("the table")
+                .insert(fold(name), Entry::Values(values));
+        }
+
+        /// `name` answers `SERVFAIL`.
+        pub fn fail(&self, name: &str) {
+            self.names
+                .lock()
+                .expect("the table")
+                .insert(fold(name), Entry::ServFail);
+        }
+
+        /// `name` answers `NXDOMAIN` again.
+        pub fn remove(&self, name: &str) {
+            self.names.lock().expect("the table").remove(&fold(name));
+        }
+    }
+
+    fn fold(name: &str) -> String {
+        name.trim_end_matches('.').to_ascii_lowercase()
+    }
+
+    /// The question's name, folded, from a query message.
+    fn question_name(message: &[u8]) -> Option<String> {
+        let mut at = 12;
+        let mut labels = Vec::new();
+        loop {
+            let len = usize::from(*message.get(at)?);
+            at += 1;
+            if len == 0 {
+                break;
+            }
+            labels.push(String::from_utf8_lossy(message.get(at..at + len)?).to_ascii_lowercase());
+            at += len;
+        }
+        Some(labels.join("."))
+    }
 
     /// An answer to `question` with `rcode`, `truncated`, and one TXT record per entry of
     /// `records` (each a list of character-strings), after a CNAME when `cname` is set.

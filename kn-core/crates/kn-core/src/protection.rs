@@ -688,6 +688,7 @@ pub async fn clear(
     Ok(Outcome::Done)
 }
 
+pub mod certificate_keys;
 pub mod module_keys;
 pub mod vault;
 

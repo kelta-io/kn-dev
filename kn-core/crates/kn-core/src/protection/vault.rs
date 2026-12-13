@@ -6,7 +6,9 @@
 //! `unopenable`. The slot's binding comes from the embedded credential types
 //! ([`crate::vault::embedded_types`]): every tenant catalog row is seeded from them. Without
 //! `--tenant`, `status` and `rewrap` also cover the module signing keys ([`super::module_keys`],
-//! kn-dev spec p4/02 C2). Output holds ids, key ids and counts, never a value, envelope or key.
+//! kn-dev spec p4/02 C2) and the custom hosts' ACME account and certificate keys
+//! ([`super::certificate_keys`], kn-dev spec p9/10 R15). Output holds ids, key ids and counts,
+//! never a value, envelope or key.
 
 use std::io::Write;
 
@@ -150,6 +152,7 @@ pub async fn status_lines(db: &Db, keys: &FieldKeys, slug: Option<&str>) -> Resu
     }
     if slug.is_none() {
         lines.extend(super::module_keys::status_lines(db, keys).await?);
+        lines.extend(super::certificate_keys::status_lines(db, keys).await?);
     }
     Ok(lines)
 }
@@ -222,6 +225,7 @@ pub async fn rewrap(
     }
     if slug.is_none() {
         remaining += super::module_keys::rewrap(db, keys, out).await?;
+        remaining += super::certificate_keys::rewrap(db, keys, out).await?;
     }
     Ok(remaining)
 }

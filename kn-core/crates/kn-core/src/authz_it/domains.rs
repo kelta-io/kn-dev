@@ -6,8 +6,8 @@
 
 use super::*;
 
-const DOMAINS: &str = "org-node-domains";
-const CHECKS: &str = "org-node-domain-checks";
+pub(super) const DOMAINS: &str = "org-node-domains";
+pub(super) const CHECKS: &str = "org-node-domain-checks";
 
 fn domain_body(host: Value, node: Uuid) -> Value {
     json!({"data": {"type": DOMAINS,
@@ -15,7 +15,7 @@ fn domain_body(host: Value, node: Uuid) -> Value {
         "relationships": {"orgNode": {"data": {"type": "org-nodes", "id": node}}}}})
 }
 
-async fn add(h: &Harness, t: &T, host: &str, node: Uuid) -> (StatusCode, Value) {
+pub(super) async fn add(h: &Harness, t: &T, host: &str, node: Uuid) -> (StatusCode, Value) {
     h.call(
         Method::POST,
         &api_path(t, DOMAINS),
@@ -26,13 +26,13 @@ async fn add(h: &Harness, t: &T, host: &str, node: Uuid) -> (StatusCode, Value) 
     .await
 }
 
-async fn added(h: &Harness, t: &T, host: &str) -> String {
+pub(super) async fn added(h: &Harness, t: &T, host: &str) -> String {
     let (status, body) = add(h, t, host, t.uuid()).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
     resource_id(&body)
 }
 
-fn check_body(domain: Option<&str>) -> Value {
+pub(super) fn check_body(domain: Option<&str>) -> Value {
     match domain {
         Some(id) => json!({"data": {"type": CHECKS,
             "relationships": {"domain": {"data": {"type": DOMAINS, "id": id}}}}}),
@@ -40,7 +40,7 @@ fn check_body(domain: Option<&str>) -> Value {
     }
 }
 
-fn error_of(body: &Value) -> (&str, &str) {
+pub(super) fn error_of(body: &Value) -> (&str, &str) {
     let error = &body["errors"][0];
     (
         error["code"].as_str().unwrap_or_default(),
@@ -49,7 +49,7 @@ fn error_of(body: &Value) -> (&str, &str) {
 }
 
 /// Writes the platform value `key` as the platform admin (an update when it has one).
-async fn platform_set(h: &Harness, key: &str, value: Value) {
+pub(super) async fn platform_set(h: &Harness, key: &str, value: Value) {
     let values = format!("/{}/api/admin/setting-values", h.a.slug);
     let body = json!({"data": {"type": "setting-values",
         "attributes": {"scope": "platform", "key": key, "value": value}}});
@@ -87,7 +87,7 @@ async fn no_dns(h: &Harness, t: &T, domain: &str) {
 }
 
 /// Makes `domain` of tenant `t` hold `host` in the registry, as a claim would.
-async fn hold(h: &Harness, t: &T, domain: &str, host: &str) {
+pub(super) async fn hold(h: &Harness, t: &T, domain: &str, host: &str) {
     let mut admin = h.tdb.admin().await;
     sqlx::query(
         "INSERT INTO custom_host (host, tenant_id, domain_id, org_node_id, generation, record_name, record_value) \
@@ -101,7 +101,7 @@ async fn hold(h: &Harness, t: &T, domain: &str, host: &str) {
     .unwrap();
 }
 
-async fn held(h: &Harness, host: &str) -> i64 {
+pub(super) async fn held(h: &Harness, host: &str) -> i64 {
     let mut admin = h.tdb.admin().await;
     sqlx::query_scalar("SELECT count(*) FROM custom_host WHERE host = $1")
         .bind(host)
@@ -318,4 +318,84 @@ pub(crate) async fn the_registry_lists_only_holders(pool: PgPoolOptions, connect
         .internal(Method::GET, "/internal/custom-hosts?page[size]=0", Some(TOKEN), None)
         .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+/// R4: only a root binding reaches the domains: a caller bound below the root is refused by the
+/// tree gate (`403 ORG_NODE_NOT_ENFORCED`), whatever its profile there holds.
+#[sqlx::test(migrations = false)]
+async fn domains_are_root_only(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let t = &h.b;
+    let id = added(&h, t, "shop.example.com").await;
+    let north = h.region_node(t, "North").await;
+    let member = h.user(t, "member@tenant-b.example.com", "Standard User").await;
+    let admin_profile = h.profile(t, "System Administrator").await;
+    let (status, body) = h.assign(t, t.admin, member, north, admin_profile).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let binding = kn_service::assertion::Binding {
+        node: north,
+        assignment: Uuid::parse_str(body["data"]["id"].as_str().unwrap()).unwrap(),
+    };
+    let one = format!("{}/{id}", api_path(t, DOMAINS));
+    for (method, path, body) in [
+        (Method::GET, api_path(t, DOMAINS), None),
+        (Method::GET, one.clone(), None),
+        (
+            Method::POST,
+            api_path(t, DOMAINS),
+            Some(domain_body(json!("other.example.com"), north)),
+        ),
+        (Method::DELETE, one.clone(), None),
+        (Method::GET, api_path(t, CHECKS), None),
+        (Method::POST, api_path(t, CHECKS), Some(check_body(Some(&id)))),
+    ] {
+        let (status, answer) = h.call_bound(binding, method.clone(), &path, t, member, body).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{method} {path}: {answer}");
+        assert_eq!(
+            answer["errors"][0]["code"], "ORG_NODE_NOT_ENFORCED",
+            "{method} {path}: {answer}"
+        );
+    }
+    let (status, body) = h.get(&one, t, t.admin).await;
+    assert_eq!(status, StatusCode::OK, "the root reads it: {body}");
+}
+
+/// R4: `VIEW_SETUP` reads the domains and their checks; every write needs `MANAGE_DOMAINS`.
+#[sqlx::test(migrations = false)]
+async fn view_setup_reads_domains(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let t = &h.b;
+    let id = added(&h, t, "shop.example.com").await;
+    let (status, body) = h.post(t, t.admin, "profiles", json!({"name": "Setup Reader"})).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let profile = resource_id(&body);
+    for permission in ["API_ACCESS", "VIEW_SETUP"] {
+        let grant = json!({"profileId": profile, "permissionName": permission});
+        let (status, body) = h.post(t, t.admin, "profile-system-permissions", grant).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+    }
+    let reader = h.user(t, "reader@tenant-b.example.com", "Setup Reader").await;
+    let (status, body) = h.get(&api_path(t, DOMAINS), t, reader).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"][0]["id"], id, "{body}");
+    let (status, body) = h.get(&api_path(t, CHECKS), t, reader).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, body) = add(&h, t, "other.example.com", t.uuid()).await;
+    assert_eq!(status, StatusCode::CREATED, "the admin adds: {body}");
+    let other = resource_id(&body);
+    for (method, path, body) in [
+        (
+            Method::POST,
+            api_path(t, DOMAINS),
+            Some(domain_body(json!("third.example.com"), t.uuid())),
+        ),
+        (Method::DELETE, format!("{}/{other}", api_path(t, DOMAINS)), None),
+        (Method::POST, api_path(t, CHECKS), Some(check_body(Some(&id)))),
+    ] {
+        let (status, answer) = h.call(method.clone(), &path, t, Some(reader), body).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{method} {path}: {answer}");
+    }
+    let (status, body) = h.get(&api_path(t, DOMAINS), t, t.admin).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"].as_array().unwrap().len(), 2, "nothing was written: {body}");
 }

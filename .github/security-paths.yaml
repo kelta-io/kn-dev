@@ -762,6 +762,9 @@ paths:
   - path: /kn-core/crates/kn-core/src/certificates/
     spec: p9/10
     reason: "certificate issuance, the private keys in the vault's platform envelope, and the certificate route only kn-edge may read"
+  - path: /kn-core/crates/kn-core/src/protection/certificate_keys.rs
+    spec: p9/10
+    reason: "kn-core protection opens and reseals the custom hosts' ACME account and certificate private keys"
   - path: /kn-core/crates/kn-core/migrations/0135_custom_domains.sql
     spec: p9/10
     reason: "custom_host decides which tenant a host routes to; the key tables hold sealed private keys"

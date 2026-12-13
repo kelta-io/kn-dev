@@ -443,6 +443,57 @@ mod tests {
             .unwrap();
     }
 
+    /// Kn-dev spec p9/10 R7, C1: the foreign key keeps a node a domain names (`RESTRICT`), and a
+    /// domain names only a node of its own tenant.
+    #[sqlx::test(migrations = false)]
+    async fn a_node_with_a_domain_is_not_deleted_by_sql(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = migrated(pool, connect).await;
+        let mut admin = tdb.admin().await;
+        let (tenant, node) = tree(&mut admin, "domain-kept").await;
+        let (_, foreign) = tree(&mut admin, "domain-other").await;
+        let fkey = (
+            "23503".to_owned(),
+            Some("org_node_domain_tenant_id_org_node_id_fkey".to_owned()),
+        );
+        let insert = "INSERT INTO org_node_domain (id, tenant_id, host, org_node_id, status, token, record_name) \
+             VALUES ($1, $2, 'shop.example.com', $3, 'PENDING', repeat('a', 43), '_kn-challenge.shop.example.com')";
+        let e = sqlx::query(insert)
+            .bind(uuid::Uuid::now_v7())
+            .bind(tenant)
+            .bind(foreign)
+            .execute(&mut admin)
+            .await
+            .unwrap_err();
+        assert_eq!(refusal(&e), fkey, "another tenant's node");
+        let domain = uuid::Uuid::now_v7();
+        sqlx::query(insert)
+            .bind(domain)
+            .bind(tenant)
+            .bind(node)
+            .execute(&mut admin)
+            .await
+            .unwrap();
+        let delete = "DELETE FROM org_node WHERE tenant_id = $1 AND id = $2";
+        let e = sqlx::query(delete)
+            .bind(tenant)
+            .bind(node)
+            .execute(&mut admin)
+            .await
+            .unwrap_err();
+        assert_eq!(refusal(&e), fkey);
+        sqlx::query("DELETE FROM org_node_domain WHERE id = $1")
+            .bind(domain)
+            .execute(&mut admin)
+            .await
+            .unwrap();
+        sqlx::query(delete)
+            .bind(tenant)
+            .bind(node)
+            .execute(&mut admin)
+            .await
+            .unwrap();
+    }
+
     /// Kn-dev spec p9/08 R11: the message index's name is the one core-query computes from the
     /// natural key, so a duplicate row answers `409` at a field, never `500`.
     #[test]

@@ -13,7 +13,7 @@ use crate::certificates::{Acme, Certificates, Parts, Summary};
 
 const DOMAINS: &str = "org-node-domains";
 
-fn acme() -> Acme {
+pub(super) fn acme() -> Acme {
     Acme {
         directory: fake::DIRECTORY.to_owned(),
         contact: vec!["mailto:ops@example.com".to_owned()],
@@ -27,7 +27,7 @@ fn acme() -> Acme {
     }
 }
 
-async fn certificates(h: &Harness, transport: Arc<dyn Transport>, acme: Option<Acme>) -> Certificates {
+pub(super) async fn certificates(h: &Harness, transport: Arc<dyn Transport>, acme: Option<Acme>) -> Certificates {
     let tenants = TenantRegistry::new(h.db.clone());
     tenants.load().await.unwrap();
     Certificates::with_config(
@@ -44,12 +44,12 @@ async fn certificates(h: &Harness, transport: Arc<dyn Transport>, acme: Option<A
     )
 }
 
-fn far() -> tokio::time::Instant {
+pub(super) fn far() -> tokio::time::Instant {
     tokio::time::Instant::now() + Duration::from_secs(3600)
 }
 
 /// An `ACTIVE` domain of `t` that holds `host`, as a verified claim leaves it; answers its id.
-async fn holding(h: &Harness, t: &T, host: &str) -> Uuid {
+pub(super) async fn holding(h: &Harness, t: &T, host: &str) -> Uuid {
     let body = json!({"data": {"type": DOMAINS, "attributes": {"host": host},
         "relationships": {"orgNode": {"data": {"type": "org-nodes", "id": t.uuid()}}}}});
     let (status, body) = h

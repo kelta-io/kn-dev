@@ -178,6 +178,116 @@ pub async fn set_account_url(tx: &mut PlatformTx<'_>, id: Uuid, url: &str) -> Re
 }
 
 // ---------------------------------------------------------------------------------------------
+// The field key ring (`kn-core protection status` and `rewrap`).
+
+/// The `purpose` of the account keys' status lines.
+pub const ACCOUNT_PURPOSE: &str = "acme-account";
+/// The `purpose` of the certificate keys' status lines.
+pub const TLS_PURPOSE: &str = "custom-host-tls";
+
+/// One sealed key as `rewrap` reads it: where it lives and the slot it opens under.
+pub struct StoredKey {
+    /// [`ACCOUNT_PURPOSE`] or [`TLS_PURPOSE`].
+    pub purpose: &'static str,
+    /// The row id (the slot's credential).
+    pub id: Uuid,
+    envelope: Vec<u8>,
+    binding: BTreeMap<String, String>,
+}
+
+impl StoredKey {
+    fn slot(&self) -> Slot<'static> {
+        let credential_type = if self.purpose == ACCOUNT_PURPOSE {
+            ACCOUNT_KEY_TYPE
+        } else {
+            TLS_KEY_TYPE
+        };
+        slot(self.id, credential_type, &self.binding)
+    }
+
+    /// The secret, opened under its slot.
+    pub fn open(&self, keys: &FieldKeys) -> Result<SecretValue, core_protection::OpenFailure> {
+        core_vault::open(keys, &self.slot(), &self.envelope)
+    }
+
+    /// `secret` sealed again under the current field key, same slot.
+    pub fn seal(&self, keys: &FieldKeys, secret: &SecretValue) -> Result<Vec<u8>, KeyError> {
+        core_vault::seal(keys, &self.slot(), secret, MAX_SECRET_BYTES)
+            .map(|sealed| sealed.envelope)
+            .map_err(|_| KeyError::Seal)
+    }
+}
+
+/// The vault key ids the account and certificate keys are sealed under, as 16 hex digits, with
+/// their counts: `(purpose, key id, rows)`.
+pub async fn kid_counts(tx: &mut PlatformTx<'_>) -> Result<Vec<(&'static str, String, i64)>, DbError> {
+    let accounts: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT encode(substring(envelope FROM 4 FOR 8), 'hex'), count(*) FROM acme_account GROUP BY 1 ORDER BY 1",
+    )
+    .fetch_all(tx.conn())
+    .await?;
+    let certificates: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT encode(substring(envelope FROM 4 FOR 8), 'hex'), count(*) FROM custom_host_key GROUP BY 1 ORDER BY 1",
+    )
+    .fetch_all(tx.conn())
+    .await?;
+    Ok(accounts
+        .into_iter()
+        .map(|(kid, rows)| (ACCOUNT_PURPOSE, kid, rows))
+        .chain(certificates.into_iter().map(|(kid, rows)| (TLS_PURPOSE, kid, rows)))
+        .collect())
+}
+
+/// Every key not sealed under `current`, locked for the transaction (a release that deletes one
+/// waits for the reseal).
+pub async fn off_current(tx: &mut PlatformTx<'_>, current: &[u8]) -> Result<Vec<StoredKey>, DbError> {
+    let accounts: Vec<(Uuid, String, Vec<u8>)> = sqlx::query_as(
+        "SELECT id, directory_url, envelope FROM acme_account \
+         WHERE substring(envelope FROM 4 FOR 8) <> $1 ORDER BY id FOR UPDATE",
+    )
+    .bind(current)
+    .fetch_all(tx.conn())
+    .await?;
+    let certificates: Vec<(Uuid, String, i64, Vec<u8>)> = sqlx::query_as(
+        "SELECT id, host, generation, envelope FROM custom_host_key \
+         WHERE substring(envelope FROM 4 FOR 8) <> $1 ORDER BY id FOR UPDATE",
+    )
+    .bind(current)
+    .fetch_all(tx.conn())
+    .await?;
+    Ok(accounts
+        .into_iter()
+        .map(|(id, directory, envelope)| StoredKey {
+            purpose: ACCOUNT_PURPOSE,
+            id,
+            envelope,
+            binding: account_binding(&directory),
+        })
+        .chain(
+            certificates
+                .into_iter()
+                .map(|(id, host, generation, envelope)| StoredKey {
+                    purpose: TLS_PURPOSE,
+                    id,
+                    envelope,
+                    binding: tls_binding(&host, generation),
+                }),
+        )
+        .collect())
+}
+
+/// Stores `key`'s new envelope.
+pub async fn reseal(tx: &mut PlatformTx<'_>, key: &StoredKey, envelope: &[u8]) -> Result<(), DbError> {
+    let sql = if key.purpose == ACCOUNT_PURPOSE {
+        "UPDATE acme_account SET envelope = $2 WHERE id = $1"
+    } else {
+        "UPDATE custom_host_key SET envelope = $2 WHERE id = $1"
+    };
+    sqlx::query(sql).bind(key.id).bind(envelope).execute(tx.conn()).await?;
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------------------------
 // Certificate keys.
 
 /// Seals a new certificate key for `host` at `generation` and stores it; answers its id. Its row
