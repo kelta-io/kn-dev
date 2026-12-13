@@ -1,8 +1,10 @@
 # P9.03 — Data-plane enforcement
 
-> **Status:** ⚪ Draft (extractor, 2026-12-12). It waits for Craig's answers to §5 Q1–Q3 and for
-> his review of this spec (CLAUDE.md rule 10). The reviewer bot reviewed it at `3068523f9` (3
-> blockers, 11 should fix, 9 nits); every finding is answered (§9).
+> **Status:** 🟡 Spec reviewed. Craig decided §5 Q1–Q3 as recommended ("accept all seven",
+> 2026-12-13): unique keys per node by default, a guest at the root until slice 10, and `409
+> TREE_SCOPE_IN_USE` for a `node` → `tenant` change with records off the root. The reviewer bot
+> reviewed it at `3068523f9` (3 blockers, 11 should fix, 9 nits); every finding is answered (§9).
+> No code, no contract and no passing test exists.
 > **Security slice:** it changes kn-db's `TenantTx`, the row-level security of every user table,
 > kn-core's read scope and write pipeline, and kn-edge's interim guard, all security paths
 > (§8 lists the new ones). Craig reviews this spec and the implementation PR.
@@ -134,7 +136,7 @@ privileges grant to (p1/02: the role `DATABASE_URL` names).
 
 | # | Rule | Reference |
 |---|---|---|
-| R38 | A transaction with no verified caller binds the root with a label: jobs (`kn-jobs` worker), NATS consumers, outbox and migrate steps, internal routes that act for no user, flow runs, the guest (unauthenticated) routes (§5 Q2), `Authenticator::signed_in`'s own lookup before the `Caller` exists, and kn-identity's, kn-notify's and kn-files' transactions on their own tables. Each service's scan test lists every `NodeBinding::root` label and every `NodeBinding::node` call site with its reason (`ROOT_BINDINGS`), and fails on an unlisted one. Slice 06 gives jobs, flows and consumers a node and shrinks the list. A root-labelled binding is an "all nodes" path that design call 2 did not foresee; it is listed in the README as a departure (§8). | — |
+| R38 | A transaction with no verified caller binds the root with a label: jobs (`kn-jobs` worker), NATS consumers, outbox and migrate steps, internal routes that act for no user, flow runs, the guest (unauthenticated) routes (§5 Q2, decided: the root until slice 10), `Authenticator::signed_in`'s own lookup before the `Caller` exists, and kn-identity's, kn-notify's and kn-files' transactions on their own tables. Each service's scan test lists every `NodeBinding::root` label and every `NodeBinding::node` call site with its reason (`ROOT_BINDINGS`), and fails on an unlisted one. Slice 06 gives jobs, flows and consumers a node and shrinks the list. A root-labelled binding is an "all nodes" path that design call 2 did not foresee; it is listed in the README as a departure (§8). | — |
 | R39 | `scan::request_handlers_bind_the_caller` in kn-core; `internal::record_access::tests::answers_within_the_users_reach` |
 
 ## 3. Deliberate changes
@@ -155,10 +157,10 @@ privileges grant to (p1/02: the role `DATABASE_URL` names).
 | C12 | The `Condition::Reach` variant in `core-query`'s grammar (`Nodes`, `Subtree { node, up }`), present only for a non-root binding. It is decided in SQL; `eval` treats it as satisfied for an image a reach-scoped statement returned (R21). Realtime, which evaluates events it did not read, gets no such image and stays refused to a non-root binding until slice 05 gives it its own check. | No | One condition type for SQL and memory. |
 | C13 | `Authenticator::signed_in_at_node`, beside `signed_in`, which now refuses a non-root binding (R35). | No | Core is the backstop behind the edge's list: a route a later slice forgets stays closed. |
 | C14 | kn-edge's guard entries gain an optional target (`Option<Service>`), and `*` no longer matches a `_`-prefixed segment (R34). | No | The record route shapes match kn-notify's and kn-files' `/api/…` routes too. |
-| C15 | Unique keys of `node` collections default to per node (R31), and `uniqueConstraints[].scope` is new. Existing keys are rebuilt per node by C10 (every row is at the root, so no existing pair changes meaning). The README said "an optional `perNode` scope" (tenant by default); §5 Q1 asks. | Yes | A tenant-wide `409` tells a writer at A1 that A2 holds the value: an existence leak across siblings. |
+| C15 | Unique keys of `node` collections default to per node (R31), and `uniqueConstraints[].scope` is new. Existing keys are rebuilt per node by C10 (every row is at the root, so no existing pair changes meaning). The README said "an optional `perNode` scope" (tenant by default); Craig decided per node by default (§5 Q1, 2026-12-13). | Yes | A tenant-wide `409` tells a writer at A1 that A2 holds the value: an existence leak across siblings. |
 | C16 | New error codes: `TREE_SCOPE_IN_USE` (409), `ORG_NODE_READ_ONLY` (403); field codes `orgNodeNotInReach`, `referenceNotInReach`, `orgNodeFollowsMaster`; `IN_USE` and `ORG_NODE_NOT_ENFORCED` descriptions extended (§7). | Yes | One code per refusal a client can act on. |
 | C17 | The database's `ON DELETE SET NULL` of a `LOOKUP` runs past the deleter's reach (R32): referential actions ignore row-level security. The alternative, clearing out-of-reach references through the pipeline, would need the deleter to see them. A dangling reference has no reader to protect. | No | Stated, not hidden: the only write across reach the platform makes. |
-| C18 | A `node` → `tenant` change with records off the root is refused (R17, §5 Q3). | Yes | It would widen every node's reads to every record. |
+| C18 | A `node` → `tenant` change with records off the root is refused (R17; §5 Q3, decided). | Yes | It would widen every node's reads to every record. |
 | C19 | Reach ids are read once per request transaction (`core_org_tree::reach(tx)`), not cached across requests: a move commits closure rows that the next transaction must see (01 C3). | No | No cache to invalidate (rule 3). |
 | C20 | The spike's folder `spikes/p9-00-closure-rls/` is deleted in the implementation PR (spec 00 §2.8); `RESULT.md`'s numbers move into this spec's §6 citations by name. | No | The spike's code is not production code. |
 | C21 | `MASTER_DETAIL` needs equal tree settings on both sides, and references follow "every reader of the record reads the target" (R28, R29), not design call 6's "visible from its own node". | Yes | Design call 6's rule lets a `down-and-up` or `tenant` record carry a sibling's id or derived values to readers who cannot see the target (reviewer bot B2). |
@@ -193,7 +195,7 @@ The binding message becomes:
 | Search documents' node, realtime's reach check, `_aggregate`, metrics, history, list views, exports for a non-root binding | slice 05 (refused until then, R36) |
 | A node on jobs, flows, approvals, consumers, events, the outbox, kn-files attachments, kn-mcp, the audit log | slice 06 (root-labelled until then, R38) |
 | Users, profiles and assignments managed from a node; `org-assignments` with a reach policy | slice 07 (`root` until then) |
-| Domains mapping a guest to a node | slice 10 (§5 Q2) |
+| Domains mapping a guest to a node | slice 10 (§5 Q2, decided: a guest reads at the root until then) |
 | A filter for "records under node X" (`filter[orgNode][under]`) | not planned: a root caller switches to X (design call 12) |
 | Re-checking incoming references when a record moves (a record at A that another record at A1 references, moved to A2) | not checked: the referencing record keeps a reference its node no longer sees, which reads as a missing record. Node moves (01 R11) never touch records. Stated as a limit. |
 | Auto-number gaps across nodes | an auto-number sequence is tenant-wide (spec p2/05): a writer sees that numbers were used elsewhere, not by what. Stated as a limit. |
@@ -202,9 +204,11 @@ The binding message becomes:
 
 ## 5. Open questions
 
-Product calls only, each with a recommendation. Design calls are made above.
+For Craig: product calls only, each with a recommendation. Design calls are made above. All three
+are decided as recommended: Craig, 2026-12-13, "accept all seven" (with slice 08's Q1–Q4).
 
-1. **Q1 — Unique keys on tree-scoped collections: per node or tenant-wide by default?**
+1. **Q1 — Unique keys on tree-scoped collections: per node or tenant-wide by default?** ✅ Decided
+   as recommended (Craig, 2026-12-13): per node by default, tenant-wide an opt-in per key (R31).
    Per node (C15, R31): two customers may each hold invoice number 1001, and a writer at A1 is never
    told that A2 holds a value. Tenant-wide stays available per key (`scope: tenant`), documented as
    telling every writer that the value exists somewhere in the tenant: a duplicate out of the writer's
@@ -212,11 +216,12 @@ Product calls only, each with a recommendation. Design calls are made above.
    said "an optional `perNode` scope", that is tenant-wide by default. **Recommendation: per node by
    default.**
 2. **Q2 — Which node does a guest (an unauthenticated caller of a `guest` route, spec p2/25) read
-   at?** The root, as today, through `NodeBinding::root("guest")`, until slice 10 maps a domain to a
+   at?** ✅ Decided as recommended (Craig, 2026-12-13): the root until slice 10 (R38). The root, as today, through `NodeBinding::root("guest")`, until slice 10 maps a domain to a
    node. Guest routes stay what each tenant published for its whole tenant. **Recommendation: the
    root until slice 10.**
 3. **Q3 — May a collection change from `treeScope: node` to `tenant` while records sit at other
-   nodes?** It would make every record readable by every node. **Recommendation: refuse with `409
+   nodes?** ✅ Decided as recommended (Craig, 2026-12-13): refused with `409 TREE_SCOPE_IN_USE`
+   (R17). It would make every record readable by every node. **Recommendation: refuse with `409
    TREE_SCOPE_IN_USE`** (R17); the admin moves the records to the root first, which is a deliberate
    act per record.
 
@@ -291,7 +296,7 @@ silent pass.
   `tenant`, `root`; default `node`), `treeReads` (`down`, `down-and-up`; default `down`); the
   system relationship `orgNode`; `orgNode`/`org_node_id` reserved.
 - `kn-protocol/schemas/metadata/unique-constraints.v1.schema.json`: `scope` (`node`, `tenant`;
-  default `node`, §5 Q1).
+  default `node`, §5 Q1 as decided).
 - `kn-protocol/schemas/metadata/package.v1.schema.json`: a system collection's `treeScope`.
 - `kn-protocol/openapi/core/` records and collections: the `orgNode` relationship, its filter
   operators, `treeScope`/`treeReads`, and the new errors on the record routes.
