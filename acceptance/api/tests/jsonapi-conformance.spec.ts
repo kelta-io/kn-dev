@@ -631,7 +631,9 @@ test.describe('P2.40 JSON:API conformance', forSlice('p2/40'), () => {
     });
 
     for (const op of OPERATIONS) {
-      test(`${op.method} ${op.path} (${op.operationId})`, async ({ request }) => {
+      // Tagged with the owning slice (`@p8-09` for p8/09), so a gate of an earlier phase counts an
+      // operation of a later phase's slice as a later-phase case, not as a skipped gate case.
+      test(`${op.method} ${op.path} (${op.operationId})`, { tag: `@${op.slice.replace('/', '-')}` }, async ({ request }) => {
         test.skip(!sliceBuilt(op.slice), `runs when ${op.slice} lands`);
         const path = await resolve(request, op);
         expect(path, `no resolver for ${op.path}`).not.toBeNull();
