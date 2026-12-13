@@ -354,7 +354,8 @@ docker compose -f compose.split.yaml -f compose/overlays/split.test.yaml -f comp
       fixture's `/kn-alerting`. The Phase 6 gate overlays run it by digest (below).
     - `kn-alerting-previous` (spec p6/11 D5), kn-alerting at the tag before the pinned one
       (`KN_DEV_ALERTING_PREVIOUS_REF`, default `v0.1.0`), for the upgrade case: install store on
-      `kn-alerting-previous-state`, its own port
+      `kn-alerting-state`, shared with `kn-alerting` (one module across the upgrade: the current
+      version answers the notices of an install the previous one took), its own port
       `127.0.0.1:${KN_DEV_ALERTING_PREVIOUS_PORT:-8095}` (`KN_ALERTING_PREVIOUS_URL`), reached at
       the fixture's `/kn-alerting-previous`.
     - `kn-support` (spec p6/05 C27), built the same way (`KN_DEV_SUPPORT_REF`, default `v0.3.0`),
