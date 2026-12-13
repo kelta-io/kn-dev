@@ -188,7 +188,7 @@ test.describe('P9.05 read surfaces', forSlice('p9/05'), () => {
   });
 
   test('history follows a moved record', async ({ request }) => {
-    // R12 (§5 Q1 as recommended): moved into reach, every version shows, the earlier ones too
+    // R12 (§5 Q1, decided 2026-12-13): moved into reach, every version shows, the earlier ones too
     const { nodeCol, tree, atA1 } = s();
     const id = await recordAt(request, nodeCol, `zqhist${RUN} before`, tree.a2);
     try {
@@ -279,7 +279,7 @@ test.describe('P9.05 read surfaces', forSlice('p9/05'), () => {
   }
 
   test('shared list views are read at a node, read-only', async ({ request }) => {
-    // R25, R26 (§5 Q2 as recommended): treeScope root-write
+    // R25, R26 (§5 Q2, decided 2026-12-13): treeScope root-write
     const view = await sharedView(request, 'lv');
     try {
       for (const client of [s().atA, s().atA1]) {

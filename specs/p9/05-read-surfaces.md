@@ -1,7 +1,7 @@
 # P9.05 — Read surfaces
 
-> **Status:** ⚪ Draft. §5 Q1–Q2 are open for Craig; the reviewer bot's 22 findings are answered in
-> §9. No code, no contract and no passing test exists.
+> **Status:** 🟡 Spec reviewed. §5 Q1–Q2 decided by Craig on 2026-12-13, as recommended; the
+> reviewer bot's 22 findings are answered in §9. No code, no contract and no passing test exists.
 > **Security slice:** it opens search, realtime, `_aggregate`, metrics, record history, collection
 > definitions, view renders and shared list views to a caller bound below the root. Each decides
 > what a provider's customer sees of another customer's data (CLAUDE.md rule 10; §8 lists the new
@@ -139,7 +139,7 @@ otherwise, the slice built second adapts.
 
 | # | Rule | Reference |
 |---|---|---|
-| R12 | **Per-record history follows the live record** (§5 Q1). At a node, `GET /api/{collection}/{id}/_history`, `…/_history/{version}` and `…/_diff` answer only when the record is readable at the binding: `history_record`'s `readable()` check runs the scope's conditions, reach included, against the live table (p2/30 C9). Otherwise they answer `404`, as for a record the caller cannot list: a sibling's record, an ancestor's record of a `down` collection, a record moved out of reach, a deleted record. A readable record shows every version, those written before it moved into reach included, with fields projected by the caller's scope as today. | p2/30 C9 |
+| R12 | **Per-record history follows the live record, when a record or a node moves** (§5 Q1, decided). At a node, `GET /api/{collection}/{id}/_history`, `…/_history/{version}` and `…/_diff` answer only when the record is readable at the binding: `history_record`'s `readable()` check runs the scope's conditions, reach included, against the live table (p2/30 C9). Otherwise they answer `404`, as for a record the caller cannot list: a sibling's record, an ancestor's record of a `down` collection, a record moved out of reach, a deleted record. A readable record shows every version, those written before it moved into reach included, with fields projected by the caller's scope as today. | p2/30 C9 |
 | R13 | **Collection history stays `root-only`.** `GET /api/{collection}/_history` needs an all-row read of the collection (p2/30 C15); a non-root binding's scope is never all-row (03 R20). It is tagged `root-only` with no `until` and the detail "needs an all-row read (spec p2/30 C15)", so the gate refuses it before the handler (04 R14) with `403 ORG_NODE_NOT_ENFORCED`, not the handler's `403 FORBIDDEN`. | p2/30 C15 |
 | R14 | **`_revert` stays `root-only`.** A user collection's revert answers `404` (p2/30 §4); a system collection's needs the system path R16 refuses. Tagged `root-only`, no `until`, detail "reverts system collections only (spec p2/30 §4)". | p2/30 §4 |
 | R15 | **A version is never served outside its record's reach**: R12's check runs before any version query, in the same transaction, and the version read names the record id the check admitted. So a move that commits between them cannot serve a version: the check and the read see one snapshot. | p2/30 C9 |
@@ -167,7 +167,7 @@ otherwise, the slice built second adapts.
 
 | # | Rule | Reference |
 |---|---|---|
-| R25 | **The provider's shared list views are read at every node, read-only** (§5 Q2). The system collection `list-views` takes `treeScope: root-write` (R26). At a node, `GET /api/list-views` and `/{id}` serve its shared rows (`ownerId` null) of the collections the caller reads at that binding (`readThrough`, p2/28). `readThrough`'s set comes from the Cedar bundle (`decided.readable_collections`, `core-authz/src/read_scope.rs:56-66, 160-163`), which knows nothing of `treeScope`; so at a non-root binding `read_scope` takes every collection whose `treeScope` is `root` out of that set. A shared view of `users`, `profiles` or `org-nodes` is then not listed, its `GET` answers `404`, and its realtime events are not delivered. A create, update or delete through `/api/list-views` at a node answers `403 ORG_NODE_READ_ONLY` (03 C16), before any other check of the write. A personal view stays the caller's own through `/api/me/list-views` (04 Q1, `self`), at every binding. Running a view is the record routes', so its rows are 03's reach. | p2/28; 04 Q1 |
+| R25 | **The provider's shared list views are read at every node, read-only** (§5 Q2, decided). The system collection `list-views` takes `treeScope: root-write` (R26). At a node, `GET /api/list-views` and `/{id}` serve its shared rows (`ownerId` null) of the collections the caller reads at that binding (`readThrough`, p2/28). `readThrough`'s set comes from the Cedar bundle (`decided.readable_collections`, `core-authz/src/read_scope.rs:56-66, 160-163`), which knows nothing of `treeScope`; so at a non-root binding `read_scope` takes every collection whose `treeScope` is `root` out of that set. A shared view of `users`, `profiles` or `org-nodes` is then not listed, its `GET` answers `404`, and its realtime events are not delivered. A create, update or delete through `/api/list-views` at a node answers `403 ORG_NODE_READ_ONLY` (03 C16), before any other check of the write. A personal view stays the caller's own through `/api/me/list-views` (04 Q1, `self`), at every binding. Running a view is the record routes', so its rows are 03's reach. | p2/28; 04 Q1 |
 | R26 | **`treeScope: root-write`** is a fourth value of 03's vocabulary, for a system collection only. Every binding reads it under the profile's grants. Through the record routes only a root binding writes it; when the collection has a `personalField`, its personal routes (`/api/me/list-views`, `pipeline.for_owner`, `personal.rs:101-102`) still write the caller's own rows at every binding, with the personal field set. <br>• **App check.** The access stage refuses a non-root `create`, `update` or `delete` of a `root-write` collection with `403 ORG_NODE_READ_ONLY`. The personal routes do not pass through that check, so it never catches them. <br>• **DB check** (design call 3, defence in depth). A `root-write` table carries no `org_node_id` and no reach policy, and instead the restrictive policies `org_root_write_insert`, `_update` and `_delete` `TO <app role>` (a root binding runs as `kn_org_root`, 03's R3, so they never bind the root): `WITH CHECK` / `USING (<personal column> IS NOT NULL)` when the collection has a `personalField`, `(false)` when not. Reads are not restricted. `check_catalog`'s convention 8 accepts a table as `root-write` only with those three policies. <br>• It is a `TreeScoped` exception of 03 R12 with the reason "configuration with no node; shared rows written only by a root binding (spec p9/05 R26)". A user collection never takes it (`400 enum`, as `root`, 03 R13). 03 R29's rule that a reference or master-detail pair has equal tree settings binds user collections only; `list-views`'s master-detail to `collections` is a system pair. In this slice only `list-views` takes it; every other packaged system collection stays `root`. | 03 R12, R13 |
 
 ### Exports
@@ -211,8 +211,8 @@ generic record routes, already `reach`; their collection's `treeScope` decides (
 | C1 | **No `search_document.org_node_id`.** README row 05 and design call 11 said search documents inherit the record's node. Search's existing restriction through the live table (R5) already carries the reach, so no document stores a node. | no | Spike 00 measured both shapes (Q6, round 3, `results/round2-r3.md`): today's shape S1 and a node-carrying copy S2 both meet their targets, and S1 is the faster one where most non-root callers sit: T-bal leaf p50 2.0 ms against 151 ms, T-skew mid-light 38 ms against 199 ms, T-bal mid 542 ms against 429 ms, T-skew mid-heavy 3,340 ms against 1,716 ms (both within the 3,446 ms bound; S1's mid-heavy p99 is 3,421 ms, under 1% headroom, `results/round2-r3.md:123`, so a regression there is a finding for Craig). S1 also has no copy to keep: a node move and a record move need no reindex and leave no window of stale reach (R7). |
 | C2 | **Realtime decides reach from the closure at delivery** (R19), one statement per event, not from the record (a re-read per subscriber) and not from a reach set held by the hub. 03 C12 left realtime refused until it had "its own check"; this is the check. | no | A re-read per binding costs one statement per subscribed customer on every event. A held reach set needs invalidating on every move (rule 3) and leaves a window after a move. The probe costs one statement per event, bounded by the targets, and reads the closure as it is (03 C19). |
 | C3 | **Realtime groups by binding, not user** (R18). | no | One person holding assignments at two customers would otherwise get the first socket's verdict on both. |
-| C4 | **`treeScope: root-write`** (R26), a value 03's vocabulary did not have, and `list-views` takes it (R25, §5 Q2). | yes: `list-views` reads at a node | `tenant` cannot serve shared views: its table carries nodes and its policies refuse every non-root write, and `list_view` also holds personal rows written at every binding. `root` hides the provider's views from every node. A list view is configuration (a config type, in config trees and plans), which has no node (01 C4). |
-| C5 | **Collection history and `_revert` stay `root-only` with no `until`** (R13, R14), not opened as 04's table expected. | no | Neither can answer a non-root binding anything today: one needs an all-row read, the other works only on system collections. Opening them as `reach` would only move the `403` into the handler. §5 Q1's other answer would open collection history. |
+| C4 | **`treeScope: root-write`** (R26), a value 03's vocabulary did not have, and `list-views` takes it (R25, §5 Q2, decided). | yes: `list-views` reads at a node | `tenant` cannot serve shared views: its table carries nodes and its policies refuse every non-root write, and `list_view` also holds personal rows written at every binding. `root` hides the provider's views from every node. A list view is configuration (a config type, in config trees and plans), which has no node (01 C4). |
+| C5 | **Collection history and `_revert` stay `root-only` with no `until`** (R13, R14), not opened as 04's table expected. | no | Neither can answer a non-root binding anything today: one needs an all-row read, the other works only on system collections. Opening them as `reach` would only move the `403` into the handler. §5 Q1's other answer, not taken, would have opened collection history. |
 | C6 | **03 R36's unit test list** loses "exports, list-view queries": neither is a route (§0). The implementation PR edits 03's spec line and the test. | no | The test cannot name routes that do not exist. |
 | C7 | **The 03 cases "_aggregate is refused off the root"** and **"root collections are refused off the root"** (its `collection-definitions/{name}` line, now R23's `200`) expect `403` only while p9/05 is not built, and the 04 case "the open operations are exactly the expected set" adds this slice's operations once `pendingSlices` no longer lists `p9/05`. Both changed in this spec's PR. | no | The cases of the earlier slices must stay true when this one is built. |
 
@@ -223,7 +223,7 @@ generic record routes, already `reach`; their collection's `treeScope` decides (
 | A record export | `dataops.data-export`, `later` (R27) |
 | Bulk job results, documents, flow runs, approvals, kn-files, kn-mcp, the audit log at a node | slice 06 |
 | Shared list views authored at a node, for its subtree | not planned. It needs per-node configuration rows, which config trees, plans and sandboxes do not carry (01 C4); a node user keeps personal views (R25) |
-| History of deleted records, and collection history, at a node | not with §5 Q1's recommendation (R13). Its other answer builds it |
+| History of deleted records, and collection history, at a node | not planned: §5 Q1 decided that history follows the record (R13) |
 | History of a system collection at a node | slice 07 if it opens one (A4, R16) |
 | A node on `search_document` | not planned (C1) |
 | A `filter[orgNode][under]` on search or `_aggregate` | not planned, as for lists (03 §4): a root caller switches to the node (design call 12) |
@@ -232,7 +232,8 @@ generic record routes, already `reach`; their collection's `treeScope` decides (
 
 ## 5. Questions for Craig
 
-Product calls only, each with a recommendation. Design calls are made above.
+Product calls only, each with a recommendation. Design calls are made above. **Both decided by
+Craig on 2026-12-13, as recommended** ("Accept all eight", with p9/07 Q1–Q6).
 
 1. **Q1 — When a record or a node moves, does the history move with it?** Two moves hand a
    record's past to new readers. A root or reseller caller moves a record from A1 to A2 (03 R26):
@@ -245,7 +246,8 @@ Product calls only, each with a recommendation. Design calls are made above.
    (deleted records) at a node, but not the node move: the versions are stamped A2, and A2 now sits
    under B. Covering the node move too would stamp the reseller as well, or freeze each version's
    ancestors. It needs a node column on `data_record_version`, its backfill, a reach policy and a
-   rule per `treeReads`. **Recommendation: yes, history follows the record.** Either move is a
+   rule per `treeReads`. **Recommendation: yes, history follows the record.** **Decided (Craig,
+   2026-12-13): as recommended; history follows the record when a record or a node moves (R12).** Either move is a
    deliberate act by someone who reaches both sides, the record's current values move with it
    anyway, and it is how a record handed over keeps its trail. It is also the simpler build.
 2. **Q2 — Do the provider's shared list views show at every node?** Shared list views ("Open
@@ -255,7 +257,8 @@ Product calls only, each with a recommendation. Design calls are made above.
    answer keeps them root-only, and a customer's people use personal views only. **Recommendation:
    yes, read-only at every node.** The views are the product's, a filter value that names one
    customer is the provider's to avoid (`docs/config-types.md` says so, §8), and running a view
-   returns only reach.
+   returns only reach. **Decided (Craig, 2026-12-13): as recommended; the provider's shared list
+   views show read-only at every node (R25, R26).**
 
 ## 6. Test map
 
@@ -277,7 +280,7 @@ history on (`support/surfaces.ts`). DB tests are `#[sqlx::test]` in the crate th
 | R9 | cases "_aggregate counts only reach" (A: 3, A1: 1, root: 5; `down-and-up` at A1: A1 + A + root), "an ancestor's aggregate rolls up its subtree"; kn-core DB `records_it::aggregate::hierarchy_walk_stays_in_reach`, `time_buckets_count_only_reach` | black-box; DB |
 | R10 | case "metric results count only reach" (A1's total is its own, A's its subtree's; A1's drivers name only A1's rows); kn-core DB `records_it::metrics::drivers_count_only_reach`, `out_of_reach_label_is_the_id` | black-box; DB |
 | R11 | case "metric definitions at a node answer as at the root" (a metric with a base filter: the filter is not served); kn-core DB `records_it::metrics::definitions_decided_at_the_binding` | black-box; DB |
-| R12 | cases "record history at a node: in reach readable, sibling and ancestor 404", "history follows a moved record" (§5 Q1 as recommended) | black-box |
+| R12 | cases "record history at a node: in reach readable, sibling and ancestor 404", "history follows a moved record" (§5 Q1, decided) | black-box |
 | R13 | case "collection history and revert are root-only" (`403 ORG_NODE_NOT_ENFORCED` at A; the root unchanged) | black-box |
 | R14 | as R13 | black-box |
 | R15 | kn-core DB `records_it::history::versions_read_in_the_checks_transaction` (the version query runs in the check's transaction, after it, naming the admitted id; a move committed between the check and the read is not seen) | DB |
@@ -290,7 +293,7 @@ history on (`support/surfaces.ts`). DB tests are `#[sqlx::test]` in the crate th
 | R22 | kn-core `core_realtime::protocol::tests::record_changed_carries_no_node` | kn-core unit |
 | R23 | case "collection definitions at a node leave root collections out"; kn-core `core_authz::collections::tests::definitions_drop_root_collections_off_root` | black-box; kn-core unit |
 | R24 | case "a view render at a node answers the definition" (an `app` view renders at A; a `setup` view and an unknown one are `404 VIEW_NOT_FOUND`, not `403`) | black-box |
-| R25 | cases "shared list views are read at a node, read-only" (§5 Q2 as recommended), "a shared view of a root collection is not served at a node", "a personal list view at a node stays the caller's"; kn-core `core_authz::read_scope::tests::read_through_drops_root_collections_off_root` | black-box; kn-core unit |
+| R25 | cases "shared list views are read at a node, read-only" (§5 Q2, decided), "a shared view of a root collection is not served at a node", "a personal list view at a node stays the caller's"; kn-core `core_authz::read_scope::tests::read_through_drops_root_collections_off_root` | black-box; kn-core unit |
 | R26 | kn-core `core_metadata::tree_scope::tests::root_write_is_system_only`; `schema::tests::catalog` (`list_view` excepted with R26's reason); DB `records_it::reach::root_write_refuses_a_node_write` (a non-root shared-row insert, update and delete fail on the policies with the app check bypassed), `root_write_admits_personal_rows` (the personal routes write at a node); kn-db `testing::tests::check_catalog_names_every_violation` (a `root-write` table without its three policies) | kn-core unit; DB; kn-db |
 | R27 | review: §0's table (no export route in `route_table`'s snapshot) | — |
 | R28 | case "the root binding is unchanged on every surface"; kn-core's existing suites | black-box |
@@ -334,7 +337,7 @@ R38) with R19's reason.
 - `kn-core/.claude/docs/realtime.md`: the per-binding decision, the probe, R21's table.
 - `kn-core/docs/query.md` → Search, Aggregate, Metrics, History: one paragraph each on a node.
 - `kn-core/docs/config-types.md` → List views: `root-write`, and that a shared view's filter
-  constants are read at every node (§5 Q2).
+  constants are read at every node (§5 Q2, decided).
 - `kn-core/docs/schema.md`: `list_view`'s exception; the search tables' reason (R7).
 - `specs/p9/README.md`: row 05; design call 11's "search documents … inherit the record's node"
   replaced by C1; design call 5 gains `root-write` (R26).
