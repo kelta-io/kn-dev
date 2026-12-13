@@ -19,7 +19,8 @@
 > `I/device-sessions` and `I/user-sign-outs` ask core, whose `admit_once` judges the *root
 > projection* (`platform_user.profile_id`): a person whose root profile holds `MANAGE_USERS` is
 > admitted there while bound at any node, even with a member profile (a node-only admin gets `503`).
-> C9 asks for a small fix now, independent of this slice, closing both.
+> C9 asked for a small fix now, independent of this slice, closing both: it is built
+> ([#1044](https://github.com/kelta-io/kn-dev/pull/1044), `authority::other_user_at_root`).
 > **Repos:** kn-core, kn-identity, kn-shell, kn-protocol; tests in kn-dev `acceptance/org-tree/` ·
 > **Extractor session:** the session that adds this file · **Implementer session:** a different
 > session (CLAUDE.md → Spec workflow). It needs slices 03 and 04 built (A1, A2).
@@ -186,7 +187,7 @@ A root binding keeps today's behavior everywhere (03 R37, 04 R19): no ceiling, t
 | C6 | **Users are added only by invitation**, which creates the user and the assignment together (R19, R20). | yes | A user created with no assignment would be invisible to the creator at once (R16), and could be created to probe emails. |
 | C7 | **One mail, three forms** (R22). | yes (new notice) | The invitee needs a first password, a portal link, or nothing but the news; the inviter never sees which (R21). |
 | C8 | **kn-identity enforces by asking core** (R24, R25). | no | Ownership needs the tree and every assignment; only core has both. kn-identity's local `MANAGE_USERS` checks were a second decision that disagreed with core's (C9). |
-| C9 | **Fix now: refuse a non-root binding on kn-identity's other-user branches.** Until this slice is built, the other-user branch of `I/mfa-factors`, `I/device-sessions`, `I/user-sign-outs` and `I/federated-identities` answers `403 ORG_NODE_NOT_ENFORCED` for a credential whose `org_node` is not the root. This is a small security PR, separate from and before this slice; R25 then replaces it. | yes | Found while extracting (status line): 02 R28 admits a non-root binding on these routes. The factor list and the federated-identity routes check `MANAGE_USERS` on the bound profile, so a customer-node admin reaches every user of the tenant; the routes that ask core are judged on the root projection, so a root admin bound at a node as a member keeps its root powers there. 04's `self` tag would keep both. |
+| C9 | **Fix now: refuse a non-root binding on kn-identity's other-user branches.** Until this slice is built, the other-user branch of `I/mfa-factors`, `I/device-sessions`, `I/user-sign-outs` and `I/federated-identities` answers `403 ORG_NODE_NOT_ENFORCED` for a credential whose `org_node` is not the root. This is a small security PR, separate from and before this slice; R25 then replaces it. **Built** in [#1044](https://github.com/kelta-io/kn-dev/pull/1044) (`authority::other_user_at_root`); an unknown id gets the same `403` as another user's, so the answer reveals no tenant id. | yes | Found while extracting (status line): 02 R28 admits a non-root binding on these routes. The factor list and the federated-identity routes check `MANAGE_USERS` on the bound profile, so a customer-node admin reaches every user of the tenant; the routes that ask core are judged on the root projection, so a root admin bound at a node as a member keeps its root powers there. 04's `self` tag would keep both. |
 | C10 | **`identity_security::admit` reads the bound assignment** (R24). | no | Today it judges `platform_user.profile_id`, the root projection (`core-authz/src/identity_security.rs`, `admit_once`). It is a live gap on `I/device-sessions`, `I/user-sign-outs` and the MFA reset, which 02 R28 admits at a node (C9), and the admin routes the edge still refuses (04: `root-only until: p9/07`) must not open without it. |
 
 ### The shape
@@ -310,7 +311,7 @@ root ─ A ─ {A1, A2}, root ─ B; a node admin bound at A). Every case is tag
 | R33 | `node-admin.spec.ts › the generic routes stay closed to a node admin` (`_history` of a user, `_aggregate` of assignments); kn-core `core_authz::node_admin::tests::{only_literal_operations_admit, includes_are_the_listed_ones}` | black-box; unit |
 | R34, R35 | `node-admin.spec.ts › the manifest shows the node-admin area at a node`; kn-core `core_model::ui_routes::tests::org_routes_are_node_admin`, `core_api::ui_manifest::tests::non_root_sees_only_node_admin_setup_routes` | black-box; unit |
 | R36 | kn-core DB `audit::it::node_invitation_is_audited`; kn-protocol `schemas/events/examples/audit.org-node-invitation.sent.json` validates | DB; protocol |
-| C9 | kn-identity `it::routes::other_user_branch_refuses_a_non_root_binding` (the interim fix's own PR) | kn-identity |
+| C9 | kn-identity `it::routes::other_user_branch_refuses_a_non_root_binding`, `authority::tests::only_a_root_binding_acts_on_another_user` (✅ #1044) | kn-identity |
 | C10 | as R2 | — |
 
 ## 7. Contracts touched
