@@ -137,11 +137,12 @@ test.describe('P9.06 flows and schedules at a node', forSlice('p9/06'), () => {
   });
 
   test('a signal outside reach finds no run', async ({ request }) => {
-    // R19: a waiting run at A; a signal from A1 does not reach it, one from A does
+    // R19: a waiting run at A; a signal from A1 does not reach it (the run is a reference A1 cannot
+    // see, as a missing run), one from A does
     const waiting = await flow(request, { signals: { go: {} }, definition: waitThenQuery(w().nodeCol) });
     const runId = await launched(request, w().atA, waiting.id);
     await runIn(request, w().atA, runId, ['WAITING']);
-    expect(await postSignal(request, w().atA1, runId).then((r) => r.status)).toBe(404);
+    expectError(await postSignal(request, w().atA1, runId), 400, 'reference', '/data/relationships/run');
     expectStatus(await postSignal(request, w().atA, runId), 201);
     const done = await runIn(request, w().atA, runId);
     expect(done.attributes.status, JSON.stringify(done.attributes)).toBe('SUCCEEDED');
@@ -161,6 +162,19 @@ test.describe('P9.06 flows and schedules at a node', forSlice('p9/06'), () => {
     const run = await runIn(request, admin, started.id);
     expect(relatedId(run, 'orgNode')).toBe(w().tree.a1);
     expect(namesRead(run)).toEqual(['at-a1', 'trig-a1']);
+  });
+
+  test('a run below the root cannot read a root collection', async ({ request }) => {
+    // R18 with 03 R36: a record tool on `users` from a run at A1 is refused, as over HTTP
+    const users = await flow(request, {
+      definition: {
+        startAt: 'Query',
+        states: { Query: { type: 'task', tool: 'record.query', parameters: { collection: 'users', pageSize: 1 }, resultPath: '$.result', end: true } },
+      },
+    });
+    const run = await runIn(request, w().atA1, await launched(request, w().atA1, users.id));
+    expect(run.attributes.status, JSON.stringify(run.attributes)).toBe('FAILED');
+    expect(errorOf(run)).toEqual({ name: 'Record.Forbidden', reason: 'root-collection' });
   });
 
   test('a root-run flow needs runAs at the root', async ({ request }) => {
@@ -218,12 +232,18 @@ test.describe('P9.06 flows and schedules at a node', forSlice('p9/06'), () => {
     expect(jobRun.attributes.output).toEqual({ started: 2, skipped: { suspended: 0, outOfReach: 0 } });
     const fresh = (await runsOf(request, admin, ids.queryFlow)).filter((run) => !before.has(run.id));
     const byNode = new Map<string, string[]>();
+    const runAt = new Map<string, string>();
     for (const started of fresh) {
       const run = await runIn(request, admin, started.id);
-      byNode.set(String(relatedId(run, 'orgNode')), namesRead(run));
+      const node = String(relatedId(run, 'orgNode'));
+      runAt.set(node, run.id);
+      // only the fixture's `at-` records: other cases may add their own (`trig-a1`)
+      byNode.set(node, namesRead(run).filter((name) => name.startsWith('at-')));
     }
-    // `trig-a1` is the record-triggered case's record
-    expect(Object.fromEntries(byNode)).toEqual({ [w().tree.a1]: ['at-a1', 'trig-a1'], [w().tree.a2]: ['at-a2'] });
+    expect(Object.fromEntries(byNode)).toEqual({ [w().tree.a1]: ['at-a1'], [w().tree.a2]: ['at-a2'] });
+    // the sibling's run is not seen from A1 (R9's negative)
+    expectError(await call(request, w().atA1, 'GET', `/api/flow-runs/${runAt.get(w().tree.a2)}`), 404, 'NOT_FOUND');
+    expect((await runsOf(request, w().atA1, ids.queryFlow)).map((run) => run.id)).not.toContain(runAt.get(w().tree.a2));
   });
 
   test('fan-out skips a node runAs does not cover', async ({ request }) => {
@@ -262,6 +282,10 @@ test.describe('P9.06 flows and schedules at a node', forSlice('p9/06'), () => {
       const [started] = await runsStarted(request, waiting.id, 1);
       await deactivate(request, waiting.id);
       await runIn(request, admin, started.id, ['WAITING']);
+      // R63: the waiting run blocks A3's delete
+      const blocked = await deleteNode(request, admin, a3);
+      expectError(blocked, 409, 'IN_USE');
+      expect(JSON.stringify(blocked.body), 'the dependants name flow-runs').toContain('flow-runs');
       expectStatus(await patchNode(request, admin, a3, { status: 'SUSPENDED' }), 200);
       expectStatus(await postSignal(request, admin, started.id), 201);
       const ended = await runIn(request, admin, started.id);

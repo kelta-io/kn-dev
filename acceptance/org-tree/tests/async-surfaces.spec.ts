@@ -109,6 +109,13 @@ test.describe('P9.06 bulk jobs, approvals and own surfaces at a node', forSlice(
     expect(decided.status, show(decided)).toBe(200);
     const record = resourceOf(await call(request, admin, 'GET', `/api/${w().nodeCol.name}/${ids['at-a2']}`));
     expect(record.attributes.stage).toBe('Approved');
+    // an ancestor's request (A's record) is not seen from A1 either; the root sees it
+    const atA = await submit(request, w().nodeCol, ids['at-a']);
+    expect(relatedId(atA, 'orgNode')).toBe(w().tree.a);
+    expectError(await call(request, w().atA1, 'GET', `/api/approval-requests/${atA.id}`), 404, 'NOT_FOUND');
+    const [ancestorAssignment] = await assignmentsOfRequest(request, atA.id);
+    expectError(await call(request, w().atA1, 'GET', `/api/approval-assignments/${ancestorAssignment.id}`), 404, 'NOT_FOUND');
+    expectStatus(await decide(request, w().atA, ancestorAssignment.id, 'REJECTED'), 200);
   });
 
   test("a pending request's record cannot move", async ({ request }) => {
@@ -128,6 +135,12 @@ test.describe('P9.06 bulk jobs, approvals and own surfaces at a node', forSlice(
     // R33, R34, R66: the caller's own surfaces answer below the root
     for (const path of ['/api/launchable-flows', '/api/agent-views', '/api/operation-plans']) {
       expectStatus(await call(request, w().atA1, 'GET', path), 200);
+    }
+    // R33: below the root, only the caller's own plans drafted at this binding are listed, never
+    // VIEW_SETUP's every plan of the tenant
+    const plans = await call(request, w().atA1, 'GET', '/api/operation-plans?page[size]=200');
+    for (const plan of resourcesOf(plans)) {
+      expect(relatedId(plan, 'requestedBy'), `plan ${plan.id}`).toBe(w().person.id);
     }
   });
 

@@ -8,8 +8,8 @@
  */
 import { expect, test } from '@playwright/test';
 
-import { ANCESTOR_READ, auditEvent, auditEvents, relatedId, show } from '../support/async';
-import { admin, call, checkHeadroom, expectError, expectStatus, isRecord, resourceOf, RUN, sleep } from '../support/org-tree';
+import { ANCESTOR_READ, auditEvent, auditEvents, poll, relatedId, show } from '../support/async';
+import { admin, adminSetting, call, checkHeadroom, expectError, expectStatus, isRecord, resourceOf, resourcesOf, RUN, sleep } from '../support/org-tree';
 import { buildWorld, recordAt, tearDown, type World } from '../support/reach';
 import { issuer, oidcClient, SIGN_IN_WAIT } from '../support/sign-in';
 import { forSlice } from '../support/slices';
@@ -59,9 +59,10 @@ test.describe('P9.06 the audit log at a node', forSlice('p9/06'), () => {
     const tokenId = resourceOf(minted).id;
     const event = await auditEvent(request, 'pat.created', since, (row) => row.attributes.targetId === tokenId);
     expect(event, 'pat.created is audited').not.toBeNull();
-    expect(relatedId(event!, 'orgNode')).toBe(w().tree.a1);
-    const filtered = await call(request, admin, 'GET', `/api/audit-events?filter[orgNode][eq]=${w().tree.a1}&filter[eventType][eq]=pat.created&page[size]=100`);
+    expect(relatedId(event!, 'actorOrgNode')).toBe(w().tree.a1);
+    const filtered = await call(request, admin, 'GET', `/api/audit-events?filter[actorOrgNode][eq]=${w().tree.a1}&filter[eventType][eq]=pat.created&page[size]=100`);
     expectStatus(filtered, 200);
+    expect(resourcesOf(filtered).map((row) => row.id)).toContain(event!.id);
     await call(request, w().atA1, 'DELETE', `/api/me/tokens/${tokenId}`);
   });
 
@@ -75,7 +76,22 @@ test.describe('P9.06 the audit log at a node', forSlice('p9/06'), () => {
     const details = event!.attributes.details as Record<string, unknown>;
     expect([...(details.nodes as string[])].sort()).toEqual([w().tree.a1, w().tree.a2].sort());
     expect(details).toMatchObject({ nodeCount: 2, rowCount: 2 });
-    expect(relatedId(event!, 'orgNode')).toBe(w().tree.a);
+    expect(relatedId(event!, 'actorOrgNode')).toBe(w().tree.a);
+  });
+
+  test("a read at the root of a customer's rows is audited", async ({ request }) => {
+    // R57, README decision Q2: the provider at the root reading rows below the root is the case
+    // the tenant wants on record. The world's collection holds rows at A, A1 and A2 only.
+    const since = new Date(Date.now() - 1000).toISOString();
+    expectStatus(await call(request, admin, 'GET', `/api/${w().nodeCol.name}?page[size]=200`), 200);
+    const event = await auditEvent(request, ANCESTOR_READ, since, (row) => {
+      const details = isRecord(row.attributes.details) ? row.attributes.details : {};
+      return details.collection === w().nodeCol.name && relatedId(row, 'actorOrgNode') === w().tree.root;
+    });
+    expect(event, `${ANCESTOR_READ} for the list at the root`).not.toBeNull();
+    const details = event!.attributes.details as Record<string, unknown>;
+    expect([...(details.nodes as string[])].sort()).toEqual([w().tree.a, w().tree.a1, w().tree.a2].sort());
+    expect(details).toMatchObject({ nodeCount: 3, rowCount: 3 });
   });
 
   test("a read of one's own node is not audited", async ({ request }) => {
@@ -92,12 +108,13 @@ test.describe('P9.06 the audit log at a node', forSlice('p9/06'), () => {
 
   test('the tenant can turn ancestor-read audits off', async ({ request }) => {
     // R59, §5 Q3: `audit.ancestor-reads` off skips R57
-    const set = await call(request, admin, 'POST', '/api/admin/setting-values', {
-      data: { type: 'setting-values', attributes: { key: SETTING, scope: 'tenant', value: 'off' } },
-    });
-    expect(set.status, show(set)).toBe(201);
-    const valueId = resourceOf(set).id;
+    const valueId = await putTenantValue(request, 'off');
     try {
+      // the value reaches readers through ConfigChanged (rule 3): wait until it is served
+      await poll(
+        async () => (await adminSetting(request, admin, SETTING)).resource.attributes.value,
+        (value) => value === 'off',
+      );
       const since = new Date(Date.now() - 1000).toISOString();
       expectStatus(await call(request, w().atA, 'GET', `/api/${w().nodeCol.name}?page[size]=200`), 200);
       await sleep(3000);
@@ -107,6 +124,25 @@ test.describe('P9.06 the audit log at a node', forSlice('p9/06'), () => {
       await call(request, admin, 'DELETE', `/api/admin/setting-values/${valueId}`);
     }
   });
+
+  /** Stores the tenant value of the setting (PATCH a leftover value, else POST); returns its id. */
+  async function putTenantValue(request: Parameters<typeof call>[0], value: string): Promise<string> {
+    const listed = await call(request, admin, 'GET', `/api/admin/setting-values?filter%5Bkey%5D=${encodeURIComponent(SETTING)}`);
+    expectStatus(listed, 200);
+    const stored = resourcesOf(listed).find((row) => row.attributes.key === SETTING && row.attributes.scope === 'tenant');
+    if (stored !== undefined) {
+      const patched = await call(request, admin, 'PATCH', `/api/admin/setting-values/${stored.id}`, {
+        data: { type: 'setting-values', id: stored.id, attributes: { value } },
+      });
+      expect(patched.status, show(patched)).toBe(200);
+      return stored.id;
+    }
+    const created = await call(request, admin, 'POST', '/api/admin/setting-values', {
+      data: { type: 'setting-values', attributes: { key: SETTING, scope: 'tenant', value } },
+    });
+    expect(created.status, show(created)).toBe(201);
+    return resourceOf(created).id;
+  }
 
   test('audit events stay at the root', async ({ request }) => {
     // R60: audit-events is a root collection, refused off the root

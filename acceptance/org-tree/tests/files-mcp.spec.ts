@@ -20,10 +20,10 @@ import {
 import { admin, call, checkHeadroom, expectStatus, isRecord, resourcesOf } from '../support/org-tree';
 import { buildWorld, patchRecord, recordAt, tearDown, toNode, type World } from '../support/reach';
 import { issuer, oidcClient, SIGN_IN_WAIT } from '../support/sign-in';
-import { forSlice } from '../support/slices';
+import { forSlice, sliceBuilt } from '../support/slices';
 
 const FILES_WAIT = 'needs kn-files on the stack under test';
-const MCP_WAIT = 'needs kn-mcp installed in the tenant';
+const MCP_WAIT = 'needs kn-mcp installed in the tenant, and slice p9/05 (its catalog reads, spec A5)';
 
 test.describe('P9.06 kn-files and kn-mcp at a node', forSlice('p9/06'), () => {
   test.describe.configure({ mode: 'serial' });
@@ -32,6 +32,7 @@ test.describe('P9.06 kn-files and kn-mcp at a node', forSlice('p9/06'), () => {
   let world: World | undefined;
   let files = false;
   let mcp = false;
+  let movedA2 = false;
   const ids: Record<string, string> = {};
   const w = (): World => world as World;
 
@@ -44,7 +45,7 @@ test.describe('P9.06 kn-files and kn-mcp at a node', forSlice('p9/06'), () => {
       ids[name] = await recordAt(request, nodeCol, name, node);
     }
     files = await filesServed(request, nodeCol, ids['at-a1']);
-    mcp = await mcpServed(request);
+    mcp = sliceBuilt('p9/05') && (await mcpServed(request));
     if (files) {
       for (const name of ['at-a', 'at-a1', 'at-a2']) {
         ids[`file-${name}`] = await storedAttachment(request, nodeCol, ids[name]);
@@ -72,6 +73,7 @@ test.describe('P9.06 kn-files and kn-mcp at a node', forSlice('p9/06'), () => {
     expectStatus(await listAttachments(request, w().atA, nodeCol, ids['at-a2']), 200);
     const moved = await patchRecord(request, admin, nodeCol, ids['at-a2'], {}, toNode(w().tree.a1));
     expect(moved.status, show(moved)).toBe(200);
+    movedA2 = true;
     const followed = await listAttachments(request, w().atA1, nodeCol, ids['at-a2']);
     expectStatus(followed, 200);
     expect(resourcesOf(followed).map((row) => row.id)).toEqual([ids['file-at-a2']]);
@@ -82,7 +84,8 @@ test.describe('P9.06 kn-files and kn-mcp at a node', forSlice('p9/06'), () => {
     test.skip(!files, FILES_WAIT);
     expect((await downloadLink(request, w().atA1, ids['file-at-a'])).status, "an ancestor's attachment from A1").toBe(404);
     const issued = await downloadLink(request, w().atA, ids['file-at-a']);
-    expect([200, 201], show(issued)).toContain(issued.status);
+    // the answer carries a presigned link: its status alone is printed
+    expect([200, 201], `download link from A: ${issued.status}`).toContain(issued.status);
   });
 
   test("kn-mcp's tool list below the root leaves out root-only tools", async ({ request }) => {
@@ -102,8 +105,9 @@ test.describe('P9.06 kn-files and kn-mcp at a node', forSlice('p9/06'), () => {
     const document = isRecord(answer) ? answer : {};
     const rows = Array.isArray(document.data) ? (document.data as Record<string, unknown>[]) : [];
     const names = rows.map((row) => (isRecord(row.attributes) ? String(row.attributes.name) : '')).sort();
-    // `at-a2` moved to A1 in the first case when kn-files is served; either way B's and A's stay out
+    // the sibling's (unless the kn-files case moved it to A1), the ancestor's and B's stay out
     expect(names).toContain('at-a1');
+    if (!movedA2) expect(names).not.toContain('at-a2');
     expect(names).not.toContain('at-a');
     expect(names).not.toContain('at-b');
   });
