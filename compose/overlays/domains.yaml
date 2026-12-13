@@ -34,7 +34,7 @@
 #                       CUSTOM_HOST_CA_FILE is that file, fetched after `up`.
 #
 # Core trusts Pebble's own HTTPS (its directory) through KN_DOMAINS_ACME_CA_FILE: Pebble's
-# published test root, compose/pebble/pebble.minica.test-only.pem (the image's
+# published test root, compose/pebble/pebble-minica-root.test-only.pem (the image's
 # test/certs/pebble.minica.pem; its key is public in Pebble's repository). Pebble's server
 # certificate names `localhost` and `pebble` and expires 2027-10-03: a newer image brings a new one.
 #
@@ -46,10 +46,10 @@ services:
   kn:
     environment:
       KN_EDGE_TLS_PORT: "8443"
-      KN_DOMAINS_ACME_CA_FILE: /etc/kn/pebble.minica.test-only.pem
+      KN_DOMAINS_ACME_CA_FILE: /etc/kn/pebble-minica-root.test-only.pem
     configs:
       - source: pebble-minica
-        target: /etc/kn/pebble.minica.test-only.pem
+        target: /etc/kn/pebble-minica-root.test-only.pem
     ports:
       - 127.0.0.1:${KN_DEV_EDGE_TLS_PORT:-8443}:8443
     networks:
@@ -114,6 +114,6 @@ networks:
 
 configs:
   pebble-minica:
-    file: ./compose/pebble/pebble.minica.test-only.pem
+    file: ./compose/pebble/pebble-minica-root.test-only.pem
   pebble-config:
     file: ./compose/pebble/pebble-config.test-only.json

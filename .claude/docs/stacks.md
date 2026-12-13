@@ -718,7 +718,7 @@ on a test stack) runs the two stand-ins the custom domains cases need, both pinn
   `CUSTOM_HOST_CA_FILE`.
 - **`kn`** gains `KN_EDGE_TLS_PORT=8443` (published as `127.0.0.1:${KN_DEV_EDGE_TLS_PORT:-8443}`,
   the suite's `EDGE_TLS_URL`) and `KN_DOMAINS_ACME_CA_FILE`, Pebble's published test root
-  (`compose/pebble/pebble.minica.test-only.pem`, the image's `test/certs/pebble.minica.pem`, whose
+  (`compose/pebble/pebble-minica-root.test-only.pem`, the image's `test/certs/pebble.minica.pem`, whose
   key is public; a security path), so core trusts the directory's HTTPS. Pebble's own server
   certificate names `localhost` and `pebble` and expires 2027-10-03; a newer image brings a new one.
 
@@ -735,7 +735,7 @@ at phase 9 yet: the gate (slice p9/14) adds the two images to `distribution.yaml
 docker compose -f compose.yaml -f compose/overlays/test.yaml -f compose/overlays/domains.yaml up --build --wait
 # after first access (compose/overlays/test.yaml):
 KN_DOMAINS=1 ADMIN_PASSWORD=… scripts/stack-origin.sh
-curl -sf --cacert compose/pebble/pebble.minica.test-only.pem https://localhost:15000/roots/0 >/tmp/pebble-root.pem
+curl -sf --cacert compose/pebble/pebble-minica-root.test-only.pem https://localhost:15000/roots/0 >/tmp/pebble-root.pem
 ```
 
 ## Gate stacks (`compose/overlays/gate.yaml`, `compose/overlays/split.gate.yaml`)

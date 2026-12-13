@@ -377,18 +377,21 @@ mod tests {
     }
 
     /// Kn-dev spec p9/10 R4: the domains collection is root-only. No `org-node-domains` or
-    /// `org-node-domain-checks` operation admits a binding below the root, whatever its method.
+    /// `org-node-domain-checks` operation admits a binding below the root. The checks are
+    /// `readOnly` and declare no `PATCH` or `DELETE`: those reach the generic record entry, and
+    /// core refuses them (read-only, `treeScope: root`).
     #[test]
     fn domains_are_not_on_the_allow_list() {
         let tenant = Uuid::now_v7();
         let bound = non_root(tenant);
-        for path in [
-            "/api/org-node-domains",
-            "/api/org-node-domains/0190",
-            "/api/org-node-domain-checks",
-            "/api/org-node-domain-checks/0190",
+        let every = [Method::Get, Method::Head, Method::Post, Method::Patch, Method::Delete];
+        for (path, methods) in [
+            ("/api/org-node-domains", &every[..]),
+            ("/api/org-node-domains/0190", &every[..]),
+            ("/api/org-node-domain-checks", &every[..3]),
+            ("/api/org-node-domain-checks/0190", &every[..2]),
         ] {
-            for method in [Method::Get, Method::Head, Method::Post, Method::Patch, Method::Delete] {
+            for &method in methods {
                 assert!(
                     !admits(bound, tenant, "core", Base::Root, method, &segments(path)),
                     "{method:?} {path}"

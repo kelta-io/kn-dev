@@ -123,7 +123,7 @@ variables (Environment, above):
 ```bash
 docker compose -f compose.yaml -f compose/overlays/test.yaml -f compose/overlays/domains.yaml up --build --wait
 KN_DOMAINS=1 ADMIN_PASSWORD=… scripts/stack-origin.sh
-curl -sf --cacert compose/pebble/pebble.minica.test-only.pem https://localhost:15000/roots/0 >/tmp/pebble-root.pem
+curl -sf --cacert compose/pebble/pebble-minica-root.test-only.pem https://localhost:15000/roots/0 >/tmp/pebble-root.pem
 cd acceptance/org-tree && DNS_STAND_IN_URL=http://localhost:8055 EDGE_TLS_URL=https://localhost:8443 \
   CUSTOM_HOST_CA_FILE=/tmp/pebble-root.pem OIDC_SPA_CLIENT_ID=kelta-platform \
   KN_PHASE=9 KN_SLICES=p9/01,p9/02,p9/10 npx playwright test tests/domains.spec.ts tests/custom-hosts.spec.ts
