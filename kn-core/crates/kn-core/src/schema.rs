@@ -915,7 +915,7 @@ mod tests {
         );
     }
 
-    /// Kn-dev spec p9/06 R37: migration 0134 gives every queued and dead event of core's outbox and
+    /// Kn-dev spec p9/06 R37: migration 0139 gives every queued and dead event of core's outbox and
     /// audit queue its tenant's root as its node.
     #[sqlx::test(migrations = false)]
     async fn outbox_backfills_root(pool: PgPoolOptions, connect: PgConnectOptions) {
@@ -926,7 +926,7 @@ mod tests {
         for entry in std::fs::read_dir(&source).unwrap() {
             let path = entry.unwrap().path();
             let name = path.file_name().unwrap().to_str().unwrap().to_owned();
-            if name.as_str() < "0134" {
+            if name.as_str() < "0139" {
                 std::fs::copy(&path, dir.join(&name)).unwrap();
             }
         }

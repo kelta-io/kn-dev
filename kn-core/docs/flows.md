@@ -277,7 +277,7 @@ Every run stores a **node context**: `org_node_id`, `org_assignment_id` (null on
 the root that acts through no assignment) and `bound_at`, the instant a check last saw that
 context alive (`flow_run_context_check`: no assignment only at the root). The API serves them as
 `orgNode`, `orgAssignment` and `boundAt` (read-only). `flow-runs`, `flow-run-steps` and
-`flow-signals` are `treeScope: node`, `treeReads: down` (migration `0134_p9_06_work_context.sql`
+`flow-signals` are `treeScope: node`, `treeReads: down` (migration `0137_p9_06_work_context.sql`
 installs `kn_db`'s policy text): a caller bound at node N lists and reads the runs of N's subtree.
 
 - **Where a run binds.** A launch (and a retry's new run) binds the caller's node, as the caller's
