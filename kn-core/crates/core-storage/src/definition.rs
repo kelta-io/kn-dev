@@ -337,6 +337,7 @@ impl UserCollection {
             flow_access: self.flow_access,
             agent: None,
             icon: self.icon.clone(),
+            tree_reads: None,
             fields,
         })
     }

@@ -763,6 +763,39 @@ impl StubCore {
         id
     }
 
+    /// Kn-dev spec p9/07 R18, as the stub knows it: `user` holds no platform-admin grant and at
+    /// least one assignment, each at a node strictly below `node`.
+    fn owned_below(&self, tenant: Uuid, node: Uuid, user: Uuid) -> bool {
+        let granted = self
+            .principals
+            .lock()
+            .unwrap()
+            .get(&(tenant, user))
+            .is_some_and(|p| p.platform_admin);
+        if granted {
+            return false;
+        }
+        let nodes = self.nodes.lock().unwrap();
+        let below = |mut at: Uuid| {
+            while let Some(parent) = nodes.get(&at).and_then(|n| n.parent) {
+                if parent == node {
+                    return true;
+                }
+                at = parent;
+            }
+            false
+        };
+        let held: Vec<Uuid> = self
+            .assignments
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|a| a.tenant == tenant && a.user == user)
+            .map(|a| a.node)
+            .collect();
+        !held.is_empty() && held.into_iter().all(below)
+    }
+
     /// Changes an assignment.
     pub(crate) fn change_assignment(&self, id: Uuid, change: impl FnOnce(&mut StubAssignment)) {
         if let Some(a) = self.assignments.lock().unwrap().iter_mut().find(|a| a.id == id) {
@@ -1046,17 +1079,51 @@ impl CoreApi for StubCore {
             if !caller.is_active_internal() {
                 return Err(Error::Unauthorized);
             }
-            // kn-dev spec p5/03 C11, as core decides: a user's own verification needs no
-            // MANAGE_USERS, and another tenant's user is never a verification target.
-            let own = request.is_own_verification();
-            if (request.action() == crate::core_client::security::Action::EmailVerification
-                && fixtures::target(&request) != tenant)
-                || (!own
-                    && ((!caller.platform_admin && !caller.has(crate::claim::MANAGE_USERS))
-                        || (fixtures::target(&request) != tenant && !caller.platform_admin)))
+            // Kn-dev spec p9/07 R24, as core decides: the bound assignment's node and profile.
+            // An assignment the stub does not hold is the root one (`default_binding`).
+            let bound = self
+                .assignments
+                .lock()
+                .unwrap()
+                .iter()
+                .find(|a| a.tenant == tenant && a.user == user && a.id == fixtures::assignment(&request))
+                .cloned();
+            let node = bound.as_ref().map_or(tenant, |a| a.node);
+            let root = node == tenant;
+            // (1) the own branch; kn-dev spec p5/03 C11: another tenant's user is never a
+            // verification target.
+            let own = request.is_own();
+            if request.action() == crate::core_client::security::Action::EmailVerification
+                && fixtures::target(&request) != tenant
             {
                 return Err(Error::Forbidden);
             }
+            if !own && root {
+                // (2) a root binding as before.
+                if (!caller.platform_admin && !caller.has(crate::claim::MANAGE_USERS))
+                    || (fixtures::target(&request) != tenant && !caller.platform_admin)
+                {
+                    return Err(Error::Forbidden);
+                }
+            } else if !own {
+                // (3) below the root, the bound profile's MANAGE_USERS; (4) an owned user only.
+                let manages = bound
+                    .as_ref()
+                    .and_then(|a| a.permissions.as_ref())
+                    .is_some_and(|p| p.iter().any(|p| p == crate::claim::MANAGE_USERS));
+                if !manages {
+                    return Err(Error::Forbidden);
+                }
+                let owned = fixtures::target_user(&request)
+                    .is_some_and(|target| target != user && self.owned_below(tenant, node, target));
+                if !owned
+                    || fixtures::target(&request) != tenant
+                    || request.action() == crate::core_client::security::Action::ClaimFirstPassword
+                {
+                    return Err(Error::NotFound);
+                }
+            }
+            let platform_admin = root && caller.platform_admin;
             let tenant = kn_db::TenantId::from_uuid(tenant).map_err(|_| Error::Unavailable)?;
             let scope = crate::store::scope(tenant);
             let mut tx = tokio::time::timeout_at(deadline, db.begin_tenant(&scope, kn_db::NodeBinding::root("test")))
@@ -1071,13 +1138,20 @@ impl CoreApi for StubCore {
                 .await
                 .map_err(|_| Error::Unavailable)?
                 .ok_or(Error::Unauthorized)?;
-            if !row.tenant_active || row.profile_id.is_none() || row.status != "ACTIVE" || row.user_type != "INTERNAL" {
+            // R2: the bound assignment's profile, never `platform_user.profile_id`.
+            if !row.tenant_active || row.status != "ACTIVE" || row.user_type != "INTERNAL" {
                 return Err(Error::Unauthorized);
             }
+            let profile = bound
+                .as_ref()
+                .and_then(|a| a.profile.as_ref().map(|(id, _)| *id))
+                .or(caller.profile_id)
+                .or(row.profile_id)
+                .unwrap_or_else(default_profile_id);
             let now = crate::store::sql::fresh_now(&mut tx)
                 .await
                 .map_err(|_| Error::Unavailable)?;
-            let admission = fixtures::admission_fixture(request, &row, caller.platform_admin, now, ttl, deadline)?;
+            let admission = fixtures::admission_fixture(request, &row, profile, platform_admin, now, ttl, deadline)?;
             tx.rollback().await.map_err(|_| Error::Unavailable)?;
             Ok(admission)
         })

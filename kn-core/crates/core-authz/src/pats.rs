@@ -96,6 +96,9 @@ struct Scope {
     owner: Uuid,
     links: LinkBuilder,
     admin: bool,
+    /// A node admin's binding node (kn-dev spec p9/07 R27): only the owner's tokens bound to an
+    /// assignment strictly below it are listed, read and revoked; `None` at the root.
+    below: Option<Uuid>,
 }
 
 impl Scope {
@@ -150,6 +153,7 @@ async fn own(state: &AuthzState, head: &RequestHead) -> Result<Scope, ApiError> 
         owner,
         links,
         admin: false,
+        below: None,
     })
 }
 
@@ -161,16 +165,36 @@ async fn admin(state: &AuthzState, head: &RequestHead, user: &str) -> Result<Sco
     }
     let not_found = || ApiError::not_found(format!("User '{user}' not found"));
     let owner = Uuid::parse_str(user).map_err(|_| not_found())?;
-    let mut tx = state
-        .db
-        .begin_tenant(&caller.tenant.scope(), kn_db::NodeBinding::root("core-authz:pats"))
-        .await?;
-    let exists: bool =
-        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM platform_user WHERE tenant_id = $1 AND id = $2)")
-            .bind(caller.tenant.id.as_uuid())
-            .bind(owner)
-            .fetch_one(tx.conn())
-            .await?;
+    let tenant = caller.tenant.id.as_uuid();
+    let below = (!caller.binding.is_root(tenant)).then_some(caller.binding.node);
+    let mut tx = match below {
+        Some(node) => {
+            state
+                .db
+                .begin_tenant(
+                    &caller.tenant.scope(),
+                    kn_db::NodeBinding::node_of_user(node, caller.principal.user_id),
+                )
+                .await?
+        }
+        None => {
+            state
+                .db
+                .begin_tenant(&caller.tenant.scope(), kn_db::NodeBinding::root("core-authz:pats"))
+                .await?
+        }
+    };
+    let exists: bool = match below {
+        // Kn-dev spec p9/07 R27: a node admin reaches the users of its directory (R16) only.
+        Some(node) => crate::node_admin::in_directory(&mut tx, node, owner).await?,
+        None => {
+            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM platform_user WHERE tenant_id = $1 AND id = $2)")
+                .bind(tenant)
+                .bind(owner)
+                .fetch_one(tx.conn())
+                .await?
+        }
+    };
     tx.commit().await?;
     if !exists {
         return Err(not_found());
@@ -181,6 +205,7 @@ async fn admin(state: &AuthzState, head: &RequestHead, user: &str) -> Result<Sco
         owner,
         links,
         admin: true,
+        below,
     })
 }
 
@@ -195,6 +220,18 @@ async fn grant_holder_check(state: &AuthzState, scope: &Scope) -> Result<(), Api
     Ok(())
 }
 
+/// Kn-dev spec p9/07 R27: whether a node admin's `scope` reaches `token`, bound to an assignment
+/// strictly below its node; every token at the root.
+async fn below(tx: &mut kn_db::TenantTx<'_>, scope: &Scope, token: &Token) -> Result<bool, ApiError> {
+    let Some(node) = scope.below else {
+        return Ok(true);
+    };
+    match token.org_node_id {
+        Some(at) => Ok(crate::node_admin::in_subtree(tx, node, at, true).await?),
+        None => Ok(false),
+    }
+}
+
 async fn list(state: &AuthzState, scope: &Scope) -> Result<Response, ApiError> {
     let mut tx = state
         .db
@@ -204,6 +241,13 @@ async fn list(state: &AuthzState, scope: &Scope) -> Result<Response, ApiError> {
         )
         .await?;
     let tokens = pats::list(&mut tx, scope.owner).await?;
+    let mut shown = Vec::with_capacity(tokens.len());
+    for token in tokens {
+        if below(&mut tx, scope, &token).await? {
+            shown.push(token);
+        }
+    }
+    let tokens = shown;
     tx.commit().await?;
     let data = tokens
         .iter()
@@ -223,6 +267,10 @@ async fn get(state: &AuthzState, scope: &Scope, id: &str) -> Result<Response, Ap
         )
         .await?;
     let token = pats::get(&mut tx, scope.owner, token_id).await?;
+    let token = match token {
+        Some(token) if below(&mut tx, scope, &token).await? => Some(token),
+        _ => None,
+    };
     tx.commit().await?;
     let token = token.ok_or_else(not_found)?;
     Ok(Document::resource(scope.resource(&token, None)?)
@@ -352,6 +400,21 @@ async fn revoke(state: &AuthzState, scope: &Scope, id: &str, reason: RevokeReaso
             kn_db::NodeBinding::root("core-authz:pats"),
         )
         .await?;
+    if scope.below.is_some() {
+        // Kn-dev spec p9/07 R27: a token not bound below the node admin's node is not found.
+        let token = Uuid::parse_str(id).ok();
+        let held = match token {
+            Some(token) => pats::get(&mut tx, scope.owner, token).await?,
+            None => None,
+        };
+        let reached = match held {
+            Some(token) => below(&mut tx, scope, &token).await?,
+            None => false,
+        };
+        if !reached {
+            return Err(refused(PatError::NotFound(id.to_owned())));
+        }
+    }
     let pending = {
         let mut marker_tx = MarkerTx::Tenant(&mut tx);
         pats::revoke(&mut marker_tx, outbox, &audit, scope.owner, id, &scope.actor(), reason)

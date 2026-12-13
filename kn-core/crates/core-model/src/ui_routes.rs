@@ -136,6 +136,9 @@ pub struct RouteRow {
     /// Order on the hub and in collisions.
     #[serde(default)]
     pub sort_order: i64,
+    /// A setup route a binding below the root sees (kn-dev spec p9/07 R35).
+    #[serde(default)]
+    pub node_admin: bool,
 }
 
 fn enabled_default() -> bool {

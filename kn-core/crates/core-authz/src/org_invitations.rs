@@ -1,0 +1,603 @@
+//! Invitations to an org node and the caller's assignable profiles (kn-dev spec p9/07 R8,
+//! R20–R23, R36).
+//!
+//! - `GET /{slug}/api/assignable-profiles` (R8, tag `self`): the profiles the caller may grant
+//!   now. At the root, every profile but service and delegation profiles; below it, the profiles
+//!   of the bound profile's `assignableProfiles` that pass R6 ([`crate::node_admin::judge`]).
+//!   Each resource serves `name` and `description` only, sorted by `name`.
+//! - `POST /{slug}/api/org-node-invitations` (R20–R23, tag `subtree-admin`): in one `TenantTx`
+//!   bound to the caller's node, the rate limit under the inviter's advisory lock (R23), the node
+//!   (below the binding node, R3) and the profile (the ceiling, R6), the user with the email (found
+//!   or created, R21; its own email is `403 NODE_ADMIN_SELF`, R4), the assignment, the
+//!   `org_node_invitation` row and the audit event `org-node-invitation.sent` (R36). It answers
+//!   `202` with the same shape whether the email had a user (R21).
+//!
+//! The user and the assignment are written through the pipeline as
+//! [`PlatformWriter::ORG_INVITATIONS`], after this route has judged the inviter's binding itself:
+//! `node_admin`'s hooks judge a node admin's own record writes, where a new user can be in no
+//! directory yet and a user create is refused (R19); every other stage of both collections runs,
+//! the quota stage included (R21: a full `quota.max-users` is `409` for a new email).
+//!
+//! Not here: the delivery of R22 (kn-identity's `NODE_INVITATION` origin and its internal read)
+//! and the 30-day retention of the rows; the row is written so both can follow.
+
+use axum::body::Bytes;
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use axum::response::Response;
+use core_metadata::store::{Record, Tx};
+use core_metadata::{Actor, PlatformWriter, Request};
+use core_settings::api::RequestHead;
+use kn_audit::Target as AuditTarget;
+use kn_audit::details::OrgNodeInvitationSent;
+use kn_db::TenantTx;
+use kn_jsonapi::{LinkBuilder, Policy, QueryParams};
+use serde_json::{Map, Value, json};
+use uuid::Uuid;
+
+use crate::api::AuthzState;
+use crate::caller::Caller;
+use crate::error::{ApiError, document};
+use crate::node_admin::{self, MANAGE_USERS, ProfileFacts};
+
+/// The resource type of R8's list.
+pub const ASSIGNABLE_PROFILES: &str = "assignable-profiles";
+/// The resource type of an invitation.
+pub const ORG_NODE_INVITATIONS: &str = "org-node-invitations";
+/// R23's setting.
+pub const MAX_PER_HOUR_KEY: &str = "org-tree.invitations.max-per-hour";
+/// R23's seeded default.
+pub const DEFAULT_MAX_PER_HOUR: u64 = 100;
+/// `429 INVITATION_LIMIT_EXCEEDED` (R23).
+pub const INVITATION_LIMIT_EXCEEDED: &str = "INVITATION_LIMIT_EXCEEDED";
+/// The audit event of R36.
+pub const SENT: &str = "org-node-invitation.sent";
+/// The advisory lock class of an inviter's invitations (`knni`, R23).
+const LOCK_CLASS: i32 = 0x6b6e_6e69;
+/// The audit target of an invitation: the assignment it created.
+const TARGET: &str = "org-assignment";
+
+/// `GET /{slug}/api/assignable-profiles`: number pages.
+pub const LIST: Policy = Policy::new().page();
+/// `POST /{slug}/api/org-node-invitations`: no parameter.
+pub const NONE: Policy = Policy::NONE;
+
+/// A profile as R8 lists it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Listed {
+    id: Uuid,
+    name: String,
+    description: Option<String>,
+}
+
+const ROOT_PROFILES: &str = "SELECT id, name, description FROM profile \
+     WHERE tenant_id = $1 AND NOT service_principal AND NOT delegation ORDER BY name, id";
+const NAMED_PROFILES: &str = "SELECT id, name, description FROM profile \
+     WHERE tenant_id = $1 AND name = ANY($2) ORDER BY name, id";
+
+fn database(error: sqlx::Error) -> ApiError {
+    ApiError::internal(&error)
+}
+
+/// The caller of a node-admin route: signed in, `MANAGE_USERS` on the bound profile (R1, R2), not
+/// a delegated request (R31).
+async fn open(state: &AuthzState, head: &RequestHead) -> Result<Caller, ApiError> {
+    let caller = state.auth.signed_in(head).await?;
+    if caller.principal.delegation.is_some() {
+        return Err(ApiError::forbidden(
+            "A delegated request does not administer users or assignments",
+        ));
+    }
+    if !caller.principal.has_write(MANAGE_USERS) {
+        return Err(ApiError::forbidden("Insufficient permissions: MANAGE_USERS required"));
+    }
+    Ok(caller)
+}
+
+/// The caller's transaction: bound to its node and user, so its own assignment is readable below
+/// the root (kn-dev spec p9/07 R14's self branch).
+async fn begin<'d>(state: &'d AuthzState, caller: &Caller) -> Result<TenantTx<'d>, ApiError> {
+    let binding = if caller.binding.is_root(caller.tenant.id.as_uuid()) {
+        caller.node_binding()
+    } else {
+        kn_db::NodeBinding::node_of_user(caller.binding.node, caller.principal.user_id)
+    };
+    Ok(state.db.begin_tenant(&caller.tenant.scope(), binding).await?)
+}
+
+/// R8: the profiles `caller` may grant, read in `tx`.
+async fn assignable(tx: &mut TenantTx<'_>, caller: &Caller) -> Result<Vec<Listed>, ApiError> {
+    let tenant = tx.tenant().as_uuid();
+    if tx.is_root() {
+        let rows: Vec<(Uuid, String, Option<String>)> = sqlx::query_as(ROOT_PROFILES)
+            .bind(tenant)
+            .fetch_all(tx.conn())
+            .await
+            .map_err(database)?;
+        return Ok(rows.into_iter().map(listed).collect());
+    }
+    let user = caller.principal.user_id;
+    let Some(bound) = node_admin::bound_profile(tx, user).await.map_err(database)? else {
+        return Ok(Vec::new());
+    };
+    let Some(granter) = node_admin::profile_facts(tx, bound).await.map_err(database)? else {
+        return Ok(Vec::new());
+    };
+    let names: Vec<String> = granter.assignable.iter().cloned().collect();
+    let rows: Vec<(Uuid, String, Option<String>)> = sqlx::query_as(NAMED_PROFILES)
+        .bind(tenant)
+        .bind(&names)
+        .fetch_all(tx.conn())
+        .await
+        .map_err(database)?;
+    let mut kept = Vec::with_capacity(rows.len());
+    for row in rows {
+        let Some(target) = node_admin::profile_facts(tx, row.0).await.map_err(database)? else {
+            continue;
+        };
+        if passes(&granter, &target) {
+            kept.push(listed(row));
+        }
+    }
+    Ok(kept)
+}
+
+fn passes(granter: &ProfileFacts, target: &ProfileFacts) -> bool {
+    node_admin::judge(granter, target).is_none()
+}
+
+fn listed((id, name, description): (Uuid, String, Option<String>)) -> Listed {
+    Listed { id, name, description }
+}
+
+/// `GET /{slug}/api/assignable-profiles` (R8).
+pub(crate) async fn list(
+    State(state): State<AuthzState>,
+    head: RequestHead,
+    Path(slug): Path<String>,
+    query: QueryParams,
+) -> Result<Response, ApiError> {
+    let caller = open(&state, &head).await?;
+    let settings = state
+        .settings
+        .tenant(caller.tenant.id)
+        .await
+        .map_err(|e| ApiError::busy(&e))?;
+    let page = crate::api::page(
+        &query,
+        settings.u64_or(crate::api::PAGE_SIZE_DEFAULT, 20),
+        settings.u64_or(crate::api::PAGE_SIZE_MAX, 200),
+    );
+    let mut tx = begin(&state, &caller).await?;
+    let rows = assignable(&mut tx, &caller).await?;
+    tx.commit().await?;
+    let links = LinkBuilder::new(&slug);
+    let total = rows.len() as u64;
+    let total_pages = total.div_ceil(page.size);
+    let start = usize::try_from(page.number.saturating_sub(1).saturating_mul(page.size)).unwrap_or(usize::MAX);
+    let take = usize::try_from(page.size).unwrap_or(usize::MAX);
+    let data: Vec<Value> = rows
+        .iter()
+        .skip(start)
+        .take(take)
+        .map(|row| {
+            json!({
+                "type": ASSIGNABLE_PROFILES,
+                "id": row.id.to_string(),
+                "attributes": {"name": row.name, "description": row.description},
+            })
+        })
+        .collect();
+    let path = links.path(&[ASSIGNABLE_PROFILES]);
+    let page_links = LinkBuilder::page_links(&path, query.pairs(), page.number, page.size, total_pages);
+    let meta = json!({"page": kn_jsonapi::page_meta(page.number, page.size, total, total_pages, page.requested)});
+    Ok(document(
+        StatusCode::OK,
+        json!({"data": data, "links": Value::Object(page_links), "meta": meta}),
+    ))
+}
+
+/// A parsed invitation (R20).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Invitation {
+    /// The email, trimmed and lower-cased.
+    pub email: String,
+    /// The attributes a created user takes: `firstName`, `lastName`, `locale`, `timezone`.
+    pub given: Map<String, Value>,
+    /// `INTERNAL` or `PORTAL`.
+    pub user_type: String,
+    /// The node.
+    pub org_node: Uuid,
+    /// The profile.
+    pub profile: Uuid,
+}
+
+const GIVEN: [&str; 4] = ["firstName", "lastName", "locale", "timezone"];
+
+fn payload(detail: impl Into<String>, pointer: &str) -> ApiError {
+    ApiError::at(StatusCode::BAD_REQUEST, "INVALID_PAYLOAD", detail, pointer)
+}
+
+fn relationship(relationships: &Map<String, Value>, name: &str, kind: &str) -> Result<Uuid, ApiError> {
+    let pointer = format!("/data/relationships/{name}");
+    let data = relationships
+        .get(name)
+        .and_then(|r| r.get("data"))
+        .ok_or_else(|| payload(format!("The invitation names its {name}"), &pointer))?;
+    if data.get("type").and_then(Value::as_str) != Some(kind) {
+        return Err(payload(format!("{name} is a {kind} resource"), &pointer));
+    }
+    data.get("id")
+        .and_then(Value::as_str)
+        .and_then(|id| Uuid::parse_str(id).ok())
+        .ok_or_else(|| payload(format!("{name} names no id"), &pointer))
+}
+
+/// The body of `POST /{slug}/api/org-node-invitations` (kn-protocol `org-node-invitation.v1`'s
+/// `create`): every other member is refused.
+pub fn parse(bytes: &[u8]) -> Result<Invitation, ApiError> {
+    let body: Value =
+        serde_json::from_slice(bytes).map_err(|_| ApiError::invalid("The body is not a JSON:API document"))?;
+    let data = body
+        .get("data")
+        .and_then(Value::as_object)
+        .ok_or_else(|| payload("The document has a resource object", "/data"))?;
+    if let Some(name) = data
+        .keys()
+        .find(|name| !matches!(name.as_str(), "type" | "attributes" | "relationships"))
+    {
+        return Err(payload(
+            "An invitation takes attributes and relationships",
+            &format!("/data/{name}"),
+        ));
+    }
+    if data.get("type").and_then(Value::as_str) != Some(ORG_NODE_INVITATIONS) {
+        return Err(ApiError::at(
+            StatusCode::CONFLICT,
+            "TYPE_MISMATCH",
+            "The resource is an org-node-invitations resource",
+            "/data/type",
+        ));
+    }
+    let empty = Map::new();
+    let attributes = match data.get("attributes") {
+        None => &empty,
+        Some(Value::Object(attributes)) => attributes,
+        Some(_) => return Err(payload("The attributes are an object", "/data/attributes")),
+    };
+    if let Some(name) = attributes
+        .keys()
+        .find(|name| name.as_str() != "email" && name.as_str() != "userType" && !GIVEN.contains(&name.as_str()))
+    {
+        return Err(ApiError::at(
+            StatusCode::BAD_REQUEST,
+            core_metadata::pipeline::UNKNOWN_ATTRIBUTE,
+            format!("An invitation has no attribute {name}"),
+            &format!("/data/attributes/{name}"),
+        ));
+    }
+    let email = attributes
+        .get("email")
+        .and_then(Value::as_str)
+        .map(|e| e.trim().to_lowercase())
+        .filter(|e| !e.is_empty() && e.len() <= 255 && e.contains('@'))
+        .ok_or_else(|| {
+            ApiError::at(
+                StatusCode::BAD_REQUEST,
+                "VALIDATION_FAILED",
+                "The invitation names an email",
+                "/data/attributes/email",
+            )
+        })?;
+    let user_type = match attributes.get("userType") {
+        None | Some(Value::Null) => "INTERNAL".to_owned(),
+        Some(Value::String(kind)) if kind == "INTERNAL" || kind == "PORTAL" => kind.clone(),
+        Some(_) => {
+            return Err(ApiError::at(
+                StatusCode::BAD_REQUEST,
+                "VALIDATION_FAILED",
+                "userType is INTERNAL or PORTAL",
+                "/data/attributes/userType",
+            ));
+        }
+    };
+    let mut given = Map::new();
+    for name in GIVEN {
+        match attributes.get(name) {
+            None | Some(Value::Null) => {}
+            Some(Value::String(value)) => {
+                given.insert(name.to_owned(), Value::String(value.clone()));
+            }
+            Some(_) => {
+                return Err(ApiError::at(
+                    StatusCode::BAD_REQUEST,
+                    "VALIDATION_FAILED",
+                    format!("{name} is a string"),
+                    &format!("/data/attributes/{name}"),
+                ));
+            }
+        }
+    }
+    let relationships = match data.get("relationships") {
+        Some(Value::Object(relationships)) => relationships,
+        _ => {
+            return Err(payload(
+                "The invitation names its orgNode and profile",
+                "/data/relationships",
+            ));
+        }
+    };
+    if let Some(name) = relationships
+        .keys()
+        .find(|name| name.as_str() != "orgNode" && name.as_str() != "profile")
+    {
+        return Err(payload(
+            format!("An invitation has no relationship {name}"),
+            &format!("/data/relationships/{name}"),
+        ));
+    }
+    Ok(Invitation {
+        email,
+        given,
+        user_type,
+        org_node: relationship(relationships, "orgNode", "org-nodes")?,
+        profile: relationship(relationships, "profile", "profiles")?,
+    })
+}
+
+const RECENT: &str = "SELECT count(*) FROM org_node_invitation \
+     WHERE tenant_id = $1 AND inviter_id = $2 AND created_at > now() - interval '1 hour'";
+const OLDEST_RECENT: &str = "SELECT ceil(extract(epoch FROM (min(created_at) + interval '1 hour' - now())))::bigint \
+     FROM org_node_invitation WHERE tenant_id = $1 AND inviter_id = $2 AND created_at > now() - interval '1 hour'";
+const FIND_USER: &str = "SELECT id FROM platform_user WHERE tenant_id = $1 AND email = $2 \
+     AND user_type <> 'SERVICE' AND status <> 'ANONYMIZED' FOR UPDATE";
+const NODE_EXISTS: &str = "SELECT EXISTS (SELECT 1 FROM org_node WHERE tenant_id = $1 AND id = $2)";
+const INSERT: &str = "INSERT INTO org_node_invitation (id, tenant_id, org_node_id, inviter_id, binding_node_id, \
+     profile_id, org_assignment_id, user_id, existing_user, user_type) \
+     VALUES ($2, $1, $3, $4, $5, $6, $7, $8, $9, $10)";
+
+/// R23: the inviter's invitations of the last hour, counted under its advisory lock; past `max`
+/// the `429` with the seconds until the oldest leaves the window.
+async fn rate_limit(tx: &mut TenantTx<'_>, inviter: Uuid, max: u64) -> Result<(), ApiError> {
+    let tenant = tx.tenant().as_uuid();
+    sqlx::query("SELECT pg_advisory_xact_lock($1, hashtext($2::text))")
+        .bind(LOCK_CLASS)
+        .bind(format!("{tenant}:{inviter}"))
+        .execute(tx.conn())
+        .await
+        .map_err(database)?;
+    let count: i64 = sqlx::query_scalar(RECENT)
+        .bind(tenant)
+        .bind(inviter)
+        .fetch_one(tx.conn())
+        .await
+        .map_err(database)?;
+    if u64::try_from(count).unwrap_or(0) < max {
+        return Ok(());
+    }
+    let wait: Option<i64> = sqlx::query_scalar(OLDEST_RECENT)
+        .bind(tenant)
+        .bind(inviter)
+        .fetch_one(tx.conn())
+        .await
+        .map_err(database)?;
+    let secs = u32::try_from(wait.unwrap_or(1).max(1)).unwrap_or(3600);
+    Err(limited(secs))
+}
+
+fn limited(secs: u32) -> ApiError {
+    ApiError::new(
+        StatusCode::TOO_MANY_REQUESTS,
+        INVITATION_LIMIT_EXCEEDED,
+        "This user sent the most invitations an hour allows",
+    )
+    .with_retry_after(secs)
+}
+
+fn refused(error: core_metadata::WriteError) -> ApiError {
+    ApiError::from(error)
+}
+
+/// R20 (1): a node admin's node strictly below its binding node and its profile within the
+/// ceiling; a root binding names any node of the tenant.
+async fn judge_binding(tx: &mut TenantTx<'_>, caller: &Caller, invitation: &Invitation) -> Result<(), ApiError> {
+    if tx.is_root() {
+        return Ok(());
+    }
+    let node = tx.node();
+    let pointer = "/data/relationships/orgNode";
+    if invitation.org_node == node {
+        return Err(ApiError::at(
+            StatusCode::FORBIDDEN,
+            node_admin::ORG_NODE_NOT_BELOW,
+            "A node admin invites only below its own node",
+            pointer,
+        ));
+    }
+    if !node_admin::in_subtree(tx, node, invitation.org_node, true)
+        .await
+        .map_err(database)?
+    {
+        return Err(ApiError::at(
+            StatusCode::BAD_REQUEST,
+            node_admin::ORG_NODE_NOT_IN_REACH,
+            "The node is not in this binding's reach",
+            pointer,
+        ));
+    }
+    if let Some(refused) = node_admin::ceiling(tx, caller.principal.user_id, invitation.profile)
+        .await
+        .map_err(database)?
+    {
+        return Err(refused.refusal("profile").into());
+    }
+    Ok(())
+}
+
+/// `POST /{slug}/api/org-node-invitations` (R20–R23, R36).
+pub(crate) async fn create(
+    State(state): State<AuthzState>,
+    request_id: kn_service::RequestId,
+    head: RequestHead,
+    Path(_slug): Path<String>,
+    bytes: Bytes,
+) -> Result<Response, ApiError> {
+    let caller = open(&state, &head).await?;
+    let invitation = parse(&bytes)?;
+    let max = state
+        .settings
+        .tenant(caller.tenant.id)
+        .await
+        .map_err(|e| ApiError::busy(&e))?
+        .u64_or(MAX_PER_HOUR_KEY, DEFAULT_MAX_PER_HOUR);
+    let pipeline = &state.pipeline;
+    let registry = pipeline.registry();
+    let users = registry
+        .get(node_admin::USERS)
+        .ok_or_else(|| ApiError::internal(&"the users collection is not registered"))?
+        .clone();
+    let assignments = registry
+        .get(node_admin::ORG_ASSIGNMENTS)
+        .ok_or_else(|| ApiError::internal(&"the org-assignments collection is not registered"))?
+        .clone();
+    let inviter = caller.principal.user_id;
+    let tenant = caller.tenant.id.as_uuid();
+    let correlation = request_id.to_string();
+    let mut tx = begin(&state, &caller).await?;
+    rate_limit(&mut tx, inviter, max).await?;
+    judge_binding(&mut tx, &caller, &invitation).await?;
+    if tx.is_root() {
+        let exists: bool = sqlx::query_scalar(NODE_EXISTS)
+            .bind(tenant)
+            .bind(invitation.org_node)
+            .fetch_one(tx.conn())
+            .await
+            .map_err(database)?;
+        if !exists {
+            return Err(ApiError::at(
+                StatusCode::BAD_REQUEST,
+                core_metadata::guards::references::REFERENCE,
+                "No such org node",
+                "/data/relationships/orgNode",
+            ));
+        }
+    }
+    let found: Option<Uuid> = sqlx::query_scalar(FIND_USER)
+        .bind(tenant)
+        .bind(&invitation.email)
+        .fetch_optional(tx.conn())
+        .await
+        .map_err(database)?;
+    if found == Some(inviter) {
+        return Err(ApiError::at(
+            StatusCode::FORBIDDEN,
+            node_admin::NODE_ADMIN_SELF,
+            "A node admin does not invite itself",
+            "/data/attributes/email",
+        ));
+    }
+    let request = Request::platform(
+        PlatformWriter::ORG_INVITATIONS,
+        Some(&correlation),
+        caller.client.as_ref(),
+    );
+    let mut pending = Vec::new();
+    let user = match found {
+        Some(user) => user,
+        None => {
+            // R21: only a created user takes the given attributes.
+            let mut record: Record = invitation.given.clone();
+            record.insert("email".into(), json!(invitation.email));
+            record.insert("userType".into(), json!(invitation.user_type));
+            record.insert("status".into(), json!("PENDING_ACTIVATION"));
+            let written = pipeline
+                .create(&mut Tx::Tenant(&mut tx), &request, &users, record)
+                .await
+                .map_err(refused)?;
+            pending.extend(written.pending);
+            id_of(&written.record)?
+        }
+    };
+    let mut assignment = Record::new();
+    assignment.insert("user".into(), json!(user.to_string()));
+    assignment.insert("orgNode".into(), json!(invitation.org_node.to_string()));
+    assignment.insert("profile".into(), json!(invitation.profile.to_string()));
+    let written = pipeline
+        .create(&mut Tx::Tenant(&mut tx), &request, &assignments, assignment)
+        .await
+        .map_err(refused)?;
+    pending.extend(written.pending);
+    let assignment = id_of(&written.record)?;
+    let id = Uuid::now_v7();
+    let binding_node = tx.node();
+    sqlx::query(INSERT)
+        .bind(tenant)
+        .bind(id)
+        .bind(invitation.org_node)
+        .bind(inviter)
+        .bind(binding_node)
+        .bind(invitation.profile)
+        .bind(assignment)
+        .bind(user)
+        .bind(found.is_some())
+        .bind(&invitation.user_type)
+        .execute(tx.conn())
+        .await
+        .map_err(database)?;
+    let audit = pipeline
+        .emitter()
+        .audit()
+        .ok_or_else(|| ApiError::internal(&"invitations need the audit queue"))?;
+    let actor = Actor::User {
+        tenant_id: caller.tenant.id,
+        user_id: inviter,
+        via: None,
+    };
+    let event = core_metadata::audit::builder(SENT, &actor, Some(&correlation), caller.client.as_ref())
+        .user(Some(user))
+        .target(Some(AuditTarget::new(TARGET, assignment.to_string(), None)))
+        .details(&OrgNodeInvitationSent {
+            invitation: id,
+            binding_node,
+            org_node: invitation.org_node,
+            profile: invitation.profile,
+            user,
+            existing_user: found.is_some(),
+        })
+        .build()
+        .map_err(|e| ApiError::internal(&e))?;
+    pending.push(core_metadata::audit::record(audit, &mut Tx::Tenant(&mut tx), event).await?);
+    let receipts = pipeline
+        .emitter()
+        .outbox()
+        .commit(tx, pending)
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    state.echo(&receipts).await;
+    Ok(document(StatusCode::ACCEPTED, answer(id, user, assignment)))
+}
+
+/// R20, R21: the `202` body, the same shape whether the email had a user.
+pub fn answer(id: Uuid, user: Uuid, assignment: Uuid) -> Value {
+    json!({
+        "data": {
+            "type": ORG_NODE_INVITATIONS,
+            "id": id.to_string(),
+            "relationships": {
+                "user": {"data": {"type": "users", "id": user.to_string()}},
+                "orgAssignment": {"data": {"type": node_admin::ORG_ASSIGNMENTS, "id": assignment.to_string()}},
+            },
+        }
+    })
+}
+
+fn id_of(record: &Record) -> Result<Uuid, ApiError> {
+    record
+        .get("id")
+        .and_then(Value::as_str)
+        .and_then(|id| Uuid::parse_str(id).ok())
+        .ok_or_else(|| ApiError::internal(&"a written row has no id"))
+}
+
+#[cfg(test)]
+mod tests;

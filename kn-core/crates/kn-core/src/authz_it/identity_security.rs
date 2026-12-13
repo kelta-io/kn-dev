@@ -3,6 +3,18 @@ use super::*;
 use core_identity_data::security;
 use kn_db::SchemaName;
 
+/// `user`'s root assignment in `tenant`, the binding an admission's actor names (kn-dev spec p9/07
+/// R24), read as the platform.
+async fn root_assignment(h: &Harness, tenant: Uuid, user: Uuid) -> Uuid {
+    let mut admin = h.tdb.admin().await;
+    sqlx::query_scalar("SELECT id FROM org_assignment WHERE tenant_id = $1 AND user_id = $2 AND org_node_id = $1")
+        .bind(tenant)
+        .bind(user)
+        .fetch_one(&mut admin)
+        .await
+        .unwrap()
+}
+
 async fn initialized(pool: PgPoolOptions, connect: PgConnectOptions) -> (TestDatabase, Db, TenantScope, Uuid, Uuid) {
     let tdb = migrated(pool, connect).await;
     let mut database = tdb.database();
@@ -206,7 +218,8 @@ async fn strict_admission_and_policy_rpcs_use_authoritative_current_sources(
         );
     }
     let request_id = Uuid::now_v7();
-    let request = json!({"schemaVersion":1,"requestId":request_id,"actor":{"tenantId":h.a.uuid(),"userId":h.a.admin,"credentialKind":"OIDC"},"action":"ADMIN_RESET","target":{"tenantId":h.b.uuid(),"resource":{"kind":"USER","userId":h.b.admin}}});
+    let bound = root_assignment(&h, h.a.uuid(), h.a.admin).await;
+    let request = json!({"schemaVersion":1,"requestId":request_id,"actor":{"tenantId":h.a.uuid(),"userId":h.a.admin,"orgAssignmentId":bound,"credentialKind":"OIDC"},"action":"ADMIN_RESET","target":{"tenantId":h.b.uuid(),"resource":{"kind":"USER","userId":h.b.admin}}});
     let (status, _) = h
         .internal(
             Method::POST,
@@ -268,14 +281,28 @@ async fn strict_admission_and_policy_rpcs_use_authoritative_current_sources(
         )
         .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
-    let mut pat = request;
+    // Kn-dev spec p9/07 R24: a PAT is judged by its binding, as a session is.
+    let mut pat = request.clone();
+    pat["requestId"] = json!(Uuid::now_v7());
     pat["actor"]["credentialKind"] = json!("PAT");
-    let (status, _) = h
+    let (status, body) = h
         .internal(
             Method::POST,
             "/internal/identity-security/admissions",
             Some(TOKEN),
             Some(pat),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    // An actor without its bound assignment is malformed.
+    let mut unbound = request;
+    unbound["actor"].as_object_mut().unwrap().remove("orgAssignmentId");
+    let (status, _) = h
+        .internal(
+            Method::POST,
+            "/internal/identity-security/admissions",
+            Some(TOKEN),
+            Some(unbound),
         )
         .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
@@ -875,7 +902,8 @@ async fn warm_admission_denies_profile_reassignment_and_delayed_api_access_revoc
     connect: PgConnectOptions,
 ) {
     let h = Harness::new(pool, connect).await;
-    let request = json!({"schemaVersion":1,"requestId":Uuid::now_v7(),"actor":{"tenantId":h.b.uuid(),"userId":h.b.admin,"credentialKind":"OIDC"},"action":"ADMIN_RESET","target":{"tenantId":h.b.uuid(),"resource":{"kind":"USER","userId":Uuid::now_v7()}}});
+    let bound = root_assignment(&h, h.b.uuid(), h.b.admin).await;
+    let request = json!({"schemaVersion":1,"requestId":Uuid::now_v7(),"actor":{"tenantId":h.b.uuid(),"userId":h.b.admin,"orgAssignmentId":bound,"credentialKind":"OIDC"},"action":"ADMIN_RESET","target":{"tenantId":h.b.uuid(),"resource":{"kind":"USER","userId":Uuid::now_v7()}}});
     let path = "/internal/identity-security/admissions";
     assert_eq!(
         h.internal(Method::POST, path, Some(TOKEN), Some(request.clone()))
@@ -1542,7 +1570,9 @@ async fn a_failed_provision_leaves_no_trigger_or_receipt(pool: PgPoolOptions, co
 #[sqlx::test(migrations = false)]
 async fn work_admission_binds_the_exact_id_and_refuses_foreign_tenants(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
-    let admission = |actor_tenant: Uuid, actor: Uuid, target: Uuid, resource: Value| json!({"schemaVersion":1,"requestId":Uuid::now_v7(),"actor":{"tenantId":actor_tenant,"userId":actor,"credentialKind":"OIDC"},"action":"VIEW_DELIVERY_WORK","target":{"tenantId":target,"resource":resource}});
+    let a_bound = root_assignment(&h, h.a.uuid(), h.a.admin).await;
+    let b_bound = root_assignment(&h, h.b.uuid(), h.b.admin).await;
+    let admission = |actor_tenant: Uuid, actor: Uuid, target: Uuid, resource: Value| json!({"schemaVersion":1,"requestId":Uuid::now_v7(),"actor":{"tenantId":actor_tenant,"userId":actor,"orgAssignmentId":if actor_tenant == h.a.uuid() { a_bound } else { b_bound },"credentialKind":"OIDC"},"action":"VIEW_DELIVERY_WORK","target":{"tenantId":target,"resource":resource}});
     let path = "/internal/identity-security/admissions";
     let work = Uuid::now_v7();
     let resource = json!({"kind":"DELIVERY_WORK","workId":work});

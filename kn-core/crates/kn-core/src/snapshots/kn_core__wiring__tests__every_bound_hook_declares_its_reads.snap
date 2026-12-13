@@ -21,6 +21,7 @@ users on AnyUpdate: users.userType
 users on Delete: profiles.name
 users on Delete: users.profileId
 users on Delete: users.userType
+profiles on write assignableProfiles: profiles.name
 profiles on write description: profiles.description
 profiles on write description: profiles.isSystem
 profiles on write description: profiles.name
@@ -29,10 +30,12 @@ profiles on write name: auth-methods.name
 profiles on write name: auth-methods.profiles
 profiles on write name: oidc-providers.name
 profiles on write name: oidc-providers.provisioning
+profiles on write name: profiles.assignableProfiles
 profiles on write name: profiles.isSystem
 profiles on write name: profiles.name
 profiles on write name: ui-slot-assignments.name
 profiles on write name: ui-slot-assignments.profile
+profiles on AnyUpdate: profiles.assignableProfiles
 profiles on AnyUpdate: profiles.name
 profiles on AnyUpdate: profiles.servicePrincipal
 profiles on Delete: auth-methods.mfa
@@ -43,6 +46,7 @@ profiles on Delete: oidc-providers.provisioning
 profiles on Delete: profile-field-permissions.profileId
 profiles on Delete: profile-object-permissions.profileId
 profiles on Delete: profile-system-permissions.profileId
+profiles on Delete: profiles.assignableProfiles
 profiles on Delete: profiles.isSystem
 profiles on Delete: profiles.name
 profiles on Delete: profiles.servicePrincipal
@@ -708,11 +712,14 @@ org-node-types on Delete: org-node-types.name
 org-nodes on AnyCreate: org-node-types.allowedParents
 org-nodes on AnyCreate: org-nodes.nodeType
 org-nodes on AnyUpdate: org-node-types.allowedParents
+org-nodes on AnyUpdate: org-nodes.externalKey
 org-nodes on AnyUpdate: org-nodes.nodeType
 org-nodes on AnyUpdate: org-nodes.parent
+org-nodes on AnyUpdate: org-nodes.status
 org-nodes on Delete: org-nodes.parent
 org-assignments on AnyUpdate: org-assignments.orgNode
 org-assignments on AnyUpdate: org-assignments.profile
+org-assignments on AnyUpdate: org-assignments.status
 org-assignments on AnyUpdate: org-assignments.user
 org-assignments on Delete: org-assignments.orgNode
 org-assignments on Delete: org-assignments.profile

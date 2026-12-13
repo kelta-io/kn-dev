@@ -1,0 +1,468 @@
+//! Kn-dev spec p9/07 (delegated node administration) on the core process as `serve` wires it.
+
+use kn_service::assertion::Binding;
+
+use super::*;
+
+const INVITATIONS: &str = "org-node-invitations";
+
+fn invitation(email: &str, node: Uuid, profile: Uuid) -> Value {
+    json!({"data": {"type": INVITATIONS,
+    "attributes": {"email": email, "firstName": "Invited"},
+    "relationships": {
+        "orgNode": {"data": {"type": "org-nodes", "id": node}},
+        "profile": {"data": {"type": "profiles", "id": profile}}
+    }}})
+}
+
+/// R23: an inviter's invitations past `org-tree.invitations.max-per-hour` in the last hour are
+/// `429 INVITATION_LIMIT_EXCEEDED` with `Retry-After`, and nothing is written. R20, R21: each
+/// accepted invitation answers `202` naming its user and assignment.
+#[sqlx::test(migrations = false)]
+async fn invitations_are_rate_limited(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let path = admin_path(&h.a, &format!("tenants/{}/setting-values", h.b.uuid()));
+    let limit = json!({"data": {"type": "setting-values", "attributes": {
+        "key": "org-tree.invitations.max-per-hour", "scope": "tenant", "value": 2}}});
+    let (status, body) = h.call(Method::POST, &path, &h.a, Some(h.a.admin), Some(limit)).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let node = h.region_node(&h.b, "east").await;
+    let profile = h.profile(&h.b, "Standard User").await;
+    let invite = api_path(&h.b, INVITATIONS);
+    for n in 0..2 {
+        let email = format!("invited-{n}@tenant-b.example.com");
+        let (status, body) = h
+            .call(
+                Method::POST,
+                &invite,
+                &h.b,
+                Some(h.b.admin),
+                Some(invitation(&email, node, profile)),
+            )
+            .await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+        assert_eq!(body["data"]["type"], INVITATIONS);
+        assert!(
+            body["data"]["relationships"]["user"]["data"]["id"].is_string(),
+            "{body}"
+        );
+        assert!(
+            body["data"]["relationships"]["orgAssignment"]["data"]["id"].is_string(),
+            "{body}"
+        );
+    }
+    let response = h
+        .send(
+            Method::POST,
+            &invite,
+            &h.b,
+            Some(h.b.admin),
+            Some(invitation("invited-2@tenant-b.example.com", node, profile)),
+        )
+        .await;
+    let retry_after = response
+        .headers()
+        .get("retry-after")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<u32>().ok());
+    let (status, body) = read(response).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{body}");
+    assert_eq!(body["errors"][0]["code"], "INVITATION_LIMIT_EXCEEDED", "{body}");
+    assert!(
+        retry_after.is_some_and(|secs| (1..=3600).contains(&secs)),
+        "{retry_after:?}"
+    );
+
+    let mut admin = h.tdb.admin().await;
+    let (invitations, users): (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM org_node_invitation WHERE tenant_id = $1), \
+                (SELECT count(*) FROM platform_user WHERE tenant_id = $1 AND email LIKE 'invited-%')",
+    )
+    .bind(h.b.uuid())
+    .fetch_one(&mut admin)
+    .await
+    .unwrap();
+    assert_eq!((invitations, users), (2, 2), "the refused invitation wrote nothing");
+}
+
+/// R5: `assignableProfiles` is sorted and deduplicated on write; an unknown name is `400` at its
+/// index; a listed profile cannot be deleted (`409 IN_USE`, G2 through `x-kn-ref`). R8 at the
+/// root lists every profile but service and delegation profiles, `name` and `description` only,
+/// sorted by name.
+#[sqlx::test(migrations = false)]
+async fn assignable_profiles_are_a_checked_set(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let (status, body) = h.post(&h.b, h.b.admin, "profiles", json!({"name": "Member"})).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let member = body["data"]["id"].as_str().unwrap().to_owned();
+    let (status, body) = h
+        .post(
+            &h.b,
+            h.b.admin,
+            "profiles",
+            json!({"name": "Lead", "assignableProfiles": ["Member", "Standard User", "Member"]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(
+        body["data"]["attributes"]["assignableProfiles"],
+        json!(["Member", "Standard User"]),
+        "sorted and deduplicated"
+    );
+    let (status, body) = h
+        .post(
+            &h.b,
+            h.b.admin,
+            "profiles",
+            json!({"name": "Odd", "assignableProfiles": ["Nobody"]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let pointer = body["errors"][0]["source"]["pointer"].as_str().unwrap_or_default();
+    assert!(pointer.starts_with("/data/attributes/assignableProfiles"), "{body}");
+
+    let (status, body) = h
+        .call(
+            Method::DELETE,
+            &api_path(&h.b, &format!("profiles/{member}")),
+            &h.b,
+            Some(h.b.admin),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["errors"][0]["code"], "IN_USE", "{body}");
+    assert!(body["errors"][0]["meta"].to_string().contains("profiles"), "{body}");
+
+    let (status, body) = h
+        .get(&api_path(&h.b, "assignable-profiles?page[size]=200"), &h.b, h.b.admin)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let rows = body["data"].as_array().unwrap();
+    let names: Vec<&str> = rows.iter().filter_map(|r| r["attributes"]["name"].as_str()).collect();
+    let mut sorted = names.clone();
+    sorted.sort_unstable();
+    assert_eq!(names, sorted, "sorted by name");
+    assert!(names.contains(&"Lead") && names.contains(&"Member"), "{body}");
+    for row in rows {
+        let mut keys: Vec<&String> = row["attributes"].as_object().unwrap().keys().collect();
+        keys.sort();
+        assert_eq!(keys, ["description", "name"], "{row}");
+    }
+}
+
+/// The tree and people of the node-admin cases in tenant `b`: root → North → North-1, and South;
+/// a `Member` profile (`API_ACCESS`), a `Lead` profile (`API_ACCESS`, `MANAGE_USERS`,
+/// `MANAGE_ORG_TREE`, `VIEW_SETUP`, ceiling `["Member"]`), a lead bound at North, a member at
+/// North-1 and an outsider at South.
+struct Tree {
+    north: Uuid,
+    north_1: Uuid,
+    south: Uuid,
+    member_profile: Uuid,
+    lead_profile: Uuid,
+    lead: Uuid,
+    at_north: Binding,
+    member: Uuid,
+    member_at_north_1: Uuid,
+    outsider: Uuid,
+}
+
+fn id_in(body: &Value) -> Uuid {
+    Uuid::parse_str(body["data"]["id"].as_str().unwrap()).unwrap()
+}
+
+fn ids(body: &Value) -> Vec<Uuid> {
+    body["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| Uuid::parse_str(row["id"].as_str().unwrap()).unwrap())
+        .collect()
+}
+
+async fn granted(h: &Harness, name: &str, permissions: &[&str], ceiling: Value) -> Uuid {
+    let t = &h.b;
+    let (status, body) = h
+        .post(
+            t,
+            t.admin,
+            "profiles",
+            json!({"name": name, "assignableProfiles": ceiling}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let profile = id_in(&body);
+    for permission in permissions {
+        let grant = json!({"profileId": profile, "permissionName": permission});
+        let (status, body) = h.post(t, t.admin, "profile-system-permissions", grant).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+    }
+    profile
+}
+
+impl Tree {
+    async fn new(h: &Harness) -> Self {
+        let t = &h.b;
+        let north = h.region_node(t, "North").await;
+        let south = h.region_node(t, "South").await;
+        let kind = json!({"data": {"type": "org-node-types",
+            "attributes": {"name": "branch", "displayName": "Branch", "allowedParents": ["region"]}}});
+        let (status, body) = h
+            .call(
+                Method::POST,
+                &api_path(t, "org-node-types"),
+                t,
+                Some(t.admin),
+                Some(kind),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let child = json!({"data": {"type": "org-nodes",
+            "attributes": {"name": "North-1", "nodeType": "branch"},
+            "relationships": {"parent": {"data": {"type": "org-nodes", "id": north}}}}});
+        let (status, body) = h
+            .call(Method::POST, &api_path(t, "org-nodes"), t, Some(t.admin), Some(child))
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let north_1 = id_in(&body);
+
+        let member_profile = granted(h, "Member", &["API_ACCESS"], json!([])).await;
+        let lead_profile = granted(
+            h,
+            "Lead",
+            &["API_ACCESS", "MANAGE_USERS", "MANAGE_ORG_TREE", "VIEW_SETUP"],
+            json!(["Member"]),
+        )
+        .await;
+
+        let lead = h.user(t, "lead@tenant-b.example.com", "Member").await;
+        let (status, body) = h.assign(t, t.admin, lead, north, lead_profile).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let at_north = Binding {
+            node: north,
+            assignment: id_in(&body),
+        };
+        let member = h.user(t, "member@tenant-b.example.com", "Member").await;
+        let (status, body) = h.assign(t, t.admin, member, north_1, member_profile).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let member_at_north_1 = id_in(&body);
+        let outsider = h.user(t, "outsider@tenant-b.example.com", "Member").await;
+        let (status, body) = h.assign(t, t.admin, outsider, south, member_profile).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+
+        let tree = Self {
+            north,
+            north_1,
+            south,
+            member_profile,
+            lead_profile,
+            lead,
+            at_north,
+            member,
+            member_at_north_1,
+            outsider,
+        };
+        // The bundle with the new profiles reaches the process.
+        let path = format!("{}?include=permissions", api_path(t, "me"));
+        for _ in 0..200 {
+            let (status, body) = tree.call(h, Method::GET, &path, None).await;
+            if status == StatusCode::OK
+                && body["included"][0]["attributes"]["systemPermissions"]["MANAGE_USERS"] == json!(true)
+            {
+                return tree;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("the lead's permissions never converged");
+    }
+
+    /// A request of the lead bound at North.
+    async fn call(&self, h: &Harness, method: Method, path: &str, body: Option<Value>) -> (StatusCode, Value) {
+        h.call_bound(self.at_north, method, path, &h.b, self.lead, body).await
+    }
+}
+
+/// R11, R13: a node admin reads its own node and below, never a node out of reach (`404`).
+#[sqlx::test(migrations = false)]
+async fn node_reads_follow_reach(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let tree = Tree::new(&h).await;
+    let t = &h.b;
+    let (status, body) = tree
+        .call(&h, Method::GET, &api_path(t, "org-nodes?page[size]=200"), None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let seen = ids(&body);
+    assert!(seen.contains(&tree.north) && seen.contains(&tree.north_1), "{body}");
+    assert!(!seen.contains(&tree.south) && !seen.contains(&t.uuid()), "{body}");
+    let (status, body) = tree
+        .call(
+            &h,
+            Method::GET,
+            &api_path(t, &format!("org-nodes/{}", tree.south)),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    // R11: the binding node itself is not below.
+    let rename = json!({"data": {"type": "org-nodes", "id": tree.north, "attributes": {"name": "N"}}});
+    let (status, body) = tree
+        .call(
+            &h,
+            Method::PATCH,
+            &api_path(t, &format!("org-nodes/{}", tree.north)),
+            Some(rename),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert_eq!(body["errors"][0]["code"], "ORG_NODE_NOT_BELOW", "{body}");
+}
+
+/// R14: assignments are read in the binding's subtree and, for the caller's own user, at every
+/// node; another user's assignment out of reach is not served.
+#[sqlx::test(migrations = false)]
+async fn assignments_are_reach_policied(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let tree = Tree::new(&h).await;
+    let t = &h.b;
+    let (status, body) = tree
+        .call(&h, Method::GET, &api_path(t, "org-assignments?page[size]=200"), None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let seen = ids(&body);
+    let lead_root = h.root_of(t, tree.lead).await;
+    let outsider_root = h.root_of(t, tree.outsider).await;
+    assert!(seen.contains(&tree.member_at_north_1), "below: {body}");
+    assert!(seen.contains(&tree.at_north.assignment), "at the binding: {body}");
+    assert!(seen.contains(&lead_root), "the caller's own at the root: {body}");
+    assert!(!seen.contains(&outsider_root), "another user's root: {body}");
+    let mut admin = h.tdb.admin().await;
+    let at_south: Uuid =
+        sqlx::query_scalar("SELECT id FROM org_assignment WHERE tenant_id = $1 AND user_id = $2 AND org_node_id = $3")
+            .bind(t.uuid())
+            .bind(tree.outsider)
+            .bind(tree.south)
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+    assert!(!seen.contains(&at_south), "South: {body}");
+}
+
+/// R17, R18: the directory lists the users with a live assignment in the subtree, with the
+/// directory's fields only; a user only out of reach is not served.
+#[sqlx::test(migrations = false)]
+async fn the_directory_is_the_subtree(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let tree = Tree::new(&h).await;
+    let t = &h.b;
+    let (status, body) = tree
+        .call(&h, Method::GET, &api_path(t, "users?page[size]=200"), None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let seen = ids(&body);
+    assert!(seen.contains(&tree.member) && seen.contains(&tree.lead), "{body}");
+    assert!(!seen.contains(&tree.outsider) && !seen.contains(&t.admin), "{body}");
+    let (status, body) = tree
+        .call(&h, Method::GET, &api_path(t, &format!("users/{}", tree.outsider)), None)
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+}
+
+/// R5, R6, R7: a node admin assigns a listed profile below its node, never one outside its
+/// ceiling, never at its own node for itself.
+#[sqlx::test(migrations = false)]
+async fn the_ceiling_bounds_a_grant(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let tree = Tree::new(&h).await;
+    let t = &h.b;
+    // R11: the lead makes North-2 below its node.
+    let child = json!({"data": {"type": "org-nodes",
+        "attributes": {"name": "North-2", "nodeType": "branch"},
+        "relationships": {"parent": {"data": {"type": "org-nodes", "id": tree.north}}}}});
+    let (status, body) = tree
+        .call(&h, Method::POST, &api_path(t, "org-nodes"), Some(child))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let north_2 = id_in(&body);
+    let path = api_path(t, "org-assignments");
+    let body = |profile: Uuid| {
+        json!({"data": {"type": "org-assignments", "relationships": {
+            "user": {"data": {"type": "users", "id": tree.member}},
+            "orgNode": {"data": {"type": "org-nodes", "id": north_2}},
+            "profile": {"data": {"type": "profiles", "id": profile}}}}})
+    };
+    let (status, refused) = tree.call(&h, Method::POST, &path, Some(body(tree.lead_profile))).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+    assert_eq!(refused["errors"][0]["code"], "PROFILE_NOT_ASSIGNABLE", "{refused}");
+    assert_eq!(
+        refused["errors"][0]["source"]["pointer"], "/data/relationships/profile",
+        "{refused}"
+    );
+    let (status, body) = tree
+        .call(&h, Method::POST, &path, Some(body(tree.member_profile)))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    // R3: never at the binding node.
+    let at_north = json!({"data": {"type": "org-assignments", "relationships": {
+        "user": {"data": {"type": "users", "id": tree.member}},
+        "orgNode": {"data": {"type": "org-nodes", "id": tree.north}},
+        "profile": {"data": {"type": "profiles", "id": tree.member_profile}}}}});
+    let (status, body) = tree.call(&h, Method::POST, &path, Some(at_north)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert_eq!(body["errors"][0]["code"], "ORG_NODE_NOT_BELOW", "{body}");
+    // R4: never its own assignment.
+    let own = json!({"data": {"type": "org-assignments", "id": tree.at_north.assignment,
+        "attributes": {"status": "SUSPENDED"}}});
+    let (status, body) = tree
+        .call(
+            &h,
+            Method::PATCH,
+            &api_path(t, &format!("org-assignments/{}", tree.at_north.assignment)),
+            Some(own),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert_eq!(body["errors"][0]["code"], "NODE_ADMIN_SELF", "{body}");
+}
+
+/// R12, R15: a node admin's suspension records its node; a node admin below that node cannot
+/// undo it, the one who made it (and the root) can.
+#[sqlx::test(migrations = false)]
+async fn a_suspension_is_undone_from_above_only(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let tree = Tree::new(&h).await;
+    let t = &h.b;
+    let path = api_path(t, &format!("org-assignments/{}", tree.member_at_north_1));
+    let status_of = |value: &str| {
+        json!({"data": {"type": "org-assignments", "id": tree.member_at_north_1,
+            "attributes": {"status": value}}})
+    };
+    let (status, body) = tree.call(&h, Method::PATCH, &path, Some(status_of("SUSPENDED"))).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let mut admin = h.tdb.admin().await;
+    let stamp: Option<Uuid> =
+        sqlx::query_scalar("SELECT suspended_by_node FROM org_assignment WHERE tenant_id = $1 AND id = $2")
+            .bind(t.uuid())
+            .bind(tree.member_at_north_1)
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+    assert_eq!(stamp, Some(tree.north));
+
+    // A second lead, bound at North-1, is below the stamp.
+    let low = h.user(t, "low-lead@tenant-b.example.com", "Member").await;
+    let (status, body) = h.assign(t, t.admin, low, tree.north_1, tree.lead_profile).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let at_north_1 = Binding {
+        node: tree.north_1,
+        assignment: id_in(&body),
+    };
+    let (status, body) = h
+        .call_bound(at_north_1, Method::PATCH, &path, t, low, Some(status_of("ACTIVE")))
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+
+    let (status, body) = tree.call(&h, Method::PATCH, &path, Some(status_of("ACTIVE"))).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}

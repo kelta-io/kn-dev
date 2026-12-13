@@ -102,13 +102,13 @@ and the suite passed 66 with none failing, twice in a row, with `KN_SLICES=p9/01
 Before that run, the slice's kn-core DB tests had found two server faults, both fixed in its PR:
 the preview route refused `?orgNodeId=`, and an export failed once any node value existed.
 
-Slice p9/07's cases (specified, not built yet) need nothing new: `node-admin.spec.ts` and
+Slice p9/07's cases (built) need nothing new: `node-admin.spec.ts` and
 `node-invitations.spec.ts` build their own fixture (`support/node-admin.ts`: p9/03's tree, three
 profiles of the run and a node admin signed in bound at A) with the `OIDC_*` variables p9/02 uses.
 `ADMIN_TOKEN` creates profiles and grants, so it needs `MANAGE_USERS` and `CUSTOMIZE_APPLICATION`
 (System Administrator holds both). Two cases sign in one more person each (a member at A1; a
-System Administrator bound at A with a member profile). Add `p9/07` to `KN_SLICES` once the slice
-is built.
+System Administrator bound at A with a member profile). The branding case of `node-admin.spec.ts`
+(R28–R30) is tagged `p9/08` too: it runs once slice 08's node setting scope is built.
 
 Slice p9/10's cases (specified, not built yet) need the `domains` overlay: Pebble as the test ACME
 CA and `pebble-challtestsrv` as the DNS the platform asks for proofs
@@ -234,6 +234,9 @@ with node type names that carry a per-run suffix, and deletes what it built, lea
 | `support/surfaces.ts` | slice p9/05's fixture: p9/03's tree and person, three tracked, searchable collections with a record at every node, metric and history helpers, and a small realtime socket | — |
 | `tests/read-surfaces.spec.ts` | Playwright `request` spec, slice p9/05; needs `OIDC_*` | p9/05 R2, R5, R7, R9–R14, R16, R23–R25, R28 |
 | `tests/realtime.spec.ts` | Playwright spec (WebSocket), slice p9/05; needs `OIDC_*`; the switch case `OIDC_SWITCH_*` | p9/05 R2, R17–R21 |
+| `support/node-admin.ts` | slice p9/07's fixture: p9/03's tree, three profiles of the run and a node admin signed in bound at A | — |
+| `tests/node-admin.spec.ts` | Playwright `request` spec, slice p9/07; needs `OIDC_*`; the branding case waits for p9/08 | p9/07 R1–R19, R27–R35 |
+| `tests/node-invitations.spec.ts` | Playwright `request` spec, slice p9/07; needs `OIDC_*` | p9/07 R20–R23 |
 | `support/branding.ts` | node values, the preview, themes, message sets and tokens bound at a node (slice p9/08) | — |
 | `tests/node-settings.spec.ts` | Playwright `request` spec, slice p9/08; the member and tenant B cases need those tokens | p9/08 R1–R6, R22, C2, C3 |
 | `tests/branding.spec.ts` | Playwright `request` spec, slice p9/08; needs `OIDC_*`; the foreign-node part needs tenant B | p9/08 R10–R12, R14–R16, R22, R23, C11 |
@@ -278,6 +281,8 @@ with node type names that carry a per-run suffix, and deletes what it built, lea
 | `tests/tagging.spec.ts` | `core.authz.org-reach` | `@p9-04` |
 | `tests/read-surfaces.spec.ts` | `core.authz.org-reach` | `@p9-05` |
 | `tests/realtime.spec.ts` | `core.authz.org-reach` | `@p9-05` |
+| `tests/node-admin.spec.ts` | `core.authz.delegated-node-admin` | `@p9-07` |
+| `tests/node-invitations.spec.ts` | `core.authz.delegated-node-admin` | `@p9-07` |
 | `tests/node-settings.spec.ts` | `core.tenancy.org-node-settings` | `@p9-08` |
 | `tests/branding.spec.ts` | `core.tenancy.org-node-settings` | `@p9-08` |
 | `tests/domains.spec.ts` | `core.tenancy.custom-domains` | `@p9-10` |

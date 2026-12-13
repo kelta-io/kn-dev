@@ -1304,6 +1304,8 @@ export type Profile = {
   /** The natural key: unique in the tenant. */
   name: string;
   description?: string | null;
+  /** The profiles a binding below the root holding this profile may grant (kn-dev spec p9/07 R5): names, sorted on write; default empty. */
+  assignableProfiles?: unknown;
   /** A built-in profile. System-maintained: only a package sets it. */
   isSystem?: boolean;
 };
@@ -3677,9 +3679,12 @@ export type IdentitySecurityAdmissionRequest = {
   actor: {
     tenantId: string;
     userId: string;
-    credentialKind: "OIDC";
+    /** The assignment the caller's credential is bound to (kn-dev spec p9/02 C1, p9/07 R24): core judges its profile and node, never the root projection. */
+    orgAssignmentId: string;
+    /** An OIDC session or a personal access token (kn-dev spec p9/07 R24): each is judged by its binding. */
+    credentialKind: "OIDC" | "PAT";
   };
-  action: "INVITE_FIRST_PASSWORD" | "ADMIN_RESET" | "CLAIM_FIRST_PASSWORD" | "VIEW_DELIVERY_WORK" | "ACCOUNT_UNLOCK" | "EMAIL_VERIFICATION" | "MFA_RESET" | "DEVICE_SESSIONS";
+  action: "INVITE_FIRST_PASSWORD" | "ADMIN_RESET" | "CLAIM_FIRST_PASSWORD" | "VIEW_DELIVERY_WORK" | "ACCOUNT_UNLOCK" | "EMAIL_VERIFICATION" | "MFA_RESET" | "DEVICE_SESSIONS" | "FEDERATED_IDENTITY";
   target: {
     tenantId: string;
     resource: ({
@@ -3688,6 +3693,8 @@ export type IdentitySecurityAdmissionRequest = {
     } | {
       kind: "DELIVERY_WORK";
       workId: string;
+      /** The work's user (kn-dev spec p9/07 R24): core judges a non-root binding by this user. kn-identity reads it from the work it holds. */
+      userId?: string;
     } | IdentitySecurityDeliveryWorkCollection);
   };
 };
@@ -3703,9 +3710,12 @@ export type IdentitySecurityAdmission = {
   actor: {
     tenantId: string;
     userId: string;
-    credentialKind: "OIDC";
+    /** The assignment the caller's credential is bound to (kn-dev spec p9/02 C1, p9/07 R24): core judges its profile and node, never the root projection. */
+    orgAssignmentId: string;
+    /** An OIDC session or a personal access token (kn-dev spec p9/07 R24): each is judged by its binding. */
+    credentialKind: "OIDC" | "PAT";
   };
-  action: "INVITE_FIRST_PASSWORD" | "ADMIN_RESET" | "CLAIM_FIRST_PASSWORD" | "VIEW_DELIVERY_WORK" | "ACCOUNT_UNLOCK" | "EMAIL_VERIFICATION" | "MFA_RESET" | "DEVICE_SESSIONS";
+  action: "INVITE_FIRST_PASSWORD" | "ADMIN_RESET" | "CLAIM_FIRST_PASSWORD" | "VIEW_DELIVERY_WORK" | "ACCOUNT_UNLOCK" | "EMAIL_VERIFICATION" | "MFA_RESET" | "DEVICE_SESSIONS" | "FEDERATED_IDENTITY";
   target: {
     tenantId: string;
     resource: ({
@@ -3714,6 +3724,8 @@ export type IdentitySecurityAdmission = {
     } | {
       kind: "DELIVERY_WORK";
       workId: string;
+      /** The work's user (kn-dev spec p9/07 R24): core judges a non-root binding by this user. kn-identity reads it from the work it holds. */
+      userId?: string;
     } | IdentitySecurityDeliveryWorkCollection);
   };
   admissionId: string;
@@ -5095,6 +5107,7 @@ export type UiManifestRoute = {
     icon?: (string | null);
     /** The natural key that pages and redirects refer to. The first segment names the package (core., <module id>.), or tenant. for a tenant's own row. */
     name: string;
+    nodeAdmin?: (boolean | null);
     /** Relative to /{slug}: / or segments, each a literal or a :parameter. The first segment is not api, auth, hooks, login, notify, ui, ws, internal or actuator. */
     path: string;
     permissions?: (unknown | null);

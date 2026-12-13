@@ -1,0 +1,630 @@
+# Delegated node administration (kn-dev spec p9/07 R31, R33): the literal operations through which a
+# credential bound below the tenant's root administers its subtree. Core serves the record
+# operations through its generic record routes (`records.yaml`); these literal entries exist so
+# the tree tag of each is its own (`x-kn-tree`, spec p9/04 C2: a literal operation wins over
+# `/api/{collection}`). A security path (rule 10): these operations open administration below the
+# root. Documents are `schemas/jsonapi/document.schema.json`; codes are in `errors.yaml`.
+openapi: 3.1.0
+info:
+  title: Kelta Next node administration
+  version: 1.0.0
+  description: |
+    A root binding keeps the generic record behavior on every operation here: no ceiling, the
+    whole tenant (spec p9/03 R37, p9/04 R19).
+
+    A caller bound below the root (a node admin) is admitted on the `subtree-admin` operations
+    and then judged by core's `core_authz::node_admin` before the write pipeline:
+
+    - **Who.** `MANAGE_USERS` on the bound profile manages users, assignments and invitations;
+      `MANAGE_ORG_TREE` manages nodes; reads keep their read permissions. `MODIFY_ALL_DATA`
+      administers nothing below the root (R1). The bound assignment's profile decides, never
+      `users.profileId` (R2).
+    - **Below.** Writes reach only targets strictly below the binding node: the binding node
+      itself is `403 ORG_NODE_NOT_BELOW`; a node out of reach is `400 orgNodeNotInReach`, a
+      record out of reach `404 NOT_FOUND` (R3).
+    - **Self.** Its own user and every assignment of its own user are `403 NODE_ADMIN_SELF` to
+      write (R4).
+    - **Ceiling.** A granted profile Q passes when Q is listed in the bound profile P's
+      `assignableProfiles`, Q's system permissions are within P's and Q's list within P's;
+      otherwise `403 PROFILE_NOT_ASSIGNABLE` at `/data/relationships/profile` with `meta.reason`
+      `not-listed`, `exceeds-permissions` (and `meta.permissions`) or `exceeds-ceiling` (R6).
+    - **The directory.** `users` lists the users holding an assignment in reach, never a
+      `SERVICE` user, and serves only `email`, `firstName`, `lastName`, `username`, `userType`,
+      `status`, `locale`, `timezone`, `emailVerifiedAt`, `mfaEnabled` and `createdAt` (R16, R17).
+    - **Owned users.** A node admin changes a user's `firstName`, `lastName`, `locale`,
+      `timezone` and `status` (`ACTIVE` ⇄ `INACTIVE`) only when every assignment of the user is
+      below its binding node (`403 USER_NOT_OWNED` otherwise; any other member `403 FORBIDDEN`,
+      `meta.reason: nodeAdmin`) (R18, R19).
+    - **Suspensions** of nodes, assignments and users are undone only from the node that made
+      them or above (`403 SUSPENDED_ABOVE`) (R11, R15, R19).
+
+    A delegated (kn-mcp) request bound below the root is `403 FORBIDDEN` with `meta.reason:
+    delegated` on every operation here, reads included (R31). The generic sub-resources
+    (`_history`, `_aggregate`, …) of these collections stay `403 ORG_NODE_NOT_ENFORCED` below the
+    root (R33).
+servers:
+  - url: /{tenantSlug}
+    variables:
+      tenantSlug:
+        default: acme
+security:
+  - bearer: []
+paths:
+  /api/org-nodes:
+    get:
+      operationId: listOrgNodesAsNodeAdmin
+      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root.'}
+      x-kn-caller: admin
+      x-kn-tree: {scope: subtree-admin}
+      summary: The org nodes in the caller's reach.
+      description: |
+        R10: `MANAGE_ORG_TREE` or `VIEW_SETUP`. Below the root, the binding node and every node below it; the
+        root, ancestors and siblings are absent from the page, `include` and `meta.page.total`.
+        `include` takes `parent` and `nodeType` (within reach).
+      responses:
+        '200':
+          description: One page of resources.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+    post:
+      operationId: createOrgNodeAsNodeAdmin
+      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root.'}
+      x-kn-caller: admin
+      x-kn-tree: {scope: subtree-admin}
+      summary: Creates a node below the binding node.
+      description: |
+        R11, R12: `MANAGE_ORG_TREE`. `parent` in reach (else `400 orgNodeNotInReach` at
+        `/data/relationships/parent`); `externalKey` is the provider's (`403 FORBIDDEN` at
+        `/data/attributes/externalKey`). Slice p9/01's rules apply unchanged.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+      responses:
+        '201':
+          description: The created resource; `Location` is its `links.self`.
+          headers:
+            Location: { $ref: '../common/jsonapi.yaml#/components/headers/Location' }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/org-nodes/{id}:
+    parameters:
+      - $ref: '#/components/parameters/id'
+    get:
+      operationId: getOrgNodeAsNodeAdmin
+      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root.'}
+      x-kn-caller: admin
+      x-kn-tree: {scope: subtree-admin}
+      summary: One org node in reach.
+      description: |
+        R10: a node out of reach is `404 NOT_FOUND`.
+      responses:
+        '200':
+          description: The resource.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+    patch:
+      operationId: updateOrgNodeAsNodeAdmin
+      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root.'}
+      x-kn-caller: admin
+      x-kn-tree: {scope: subtree-admin}
+      summary: Renames, moves, suspends or resumes a node below the binding node.
+      description: |
+        R11, R12: the binding node is `403 ORG_NODE_NOT_BELOW`; a new `parent` out of reach `400
+        orgNodeNotInReach`; a resume of a suspension made above `403 SUSPENDED_ABOVE` at
+        `/data/attributes/status`; a move out from under a suspended node `409 ORG_NODE_SUSPENDED`.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+      responses:
+        '200':
+          description: The changed resource.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '412': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+    delete:
+      operationId: deleteOrgNodeAsNodeAdmin
+      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root.'}
+      x-kn-caller: admin
+      x-kn-tree: {scope: subtree-admin}
+      summary: Deletes a node below the binding node.
+      description: |
+        R11: the binding node is `403 ORG_NODE_NOT_BELOW`; slice p9/01's and p9/02's delete guards apply.
+      responses:
+        '204': { $ref: '../common/jsonapi.yaml#/components/responses/Deleted' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/org-node-types:
+    get:
+      operationId: listOrgNodeTypesAsNodeAdmin
+      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root.'}
+      x-kn-caller: admin
+      x-kn-tree: {scope: subtree-admin}
+      summary: The tenant's node types, read only below the root.
+      description: |
+        R13: `MANAGE_ORG_TREE`; a node admin reads each type's `allowedParents`. Types are `root`
+        config.
+      responses:
+        '200':
+          description: One page of resources.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+    post:
+      operationId: createOrgNodeTypeAtRoot
+      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root.'}
+      x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
+      summary: Creates a node type, only at the root.
+      description: |
+        R13, R31: node types are root config; below the root `403 ORG_NODE_NOT_ENFORCED`.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+      responses:
+        '201':
+          description: The created resource; `Location` is its `links.self`.
+          headers:
+            Location: { $ref: '../common/jsonapi.yaml#/components/headers/Location' }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/org-node-types/{id}:
+    parameters:
+      - $ref: '#/components/parameters/id'
+    get:
+      operationId: getOrgNodeTypeAsNodeAdmin
+      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root.'}
+      x-kn-caller: admin
+      x-kn-tree: {scope: subtree-admin}
+      summary: One node type, read only below the root.
+      description: |
+        R13: as the list.
+      responses:
+        '200':
+          description: The resource.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+    patch:
+      operationId: updateOrgNodeTypeAtRoot
+      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root.'}
+      x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
+      summary: Changes a node type, only at the root.
+      description: |
+        R13, R31: as the create.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+      responses:
+        '200':
+          description: The changed resource.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '412': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+    delete:
+      operationId: deleteOrgNodeTypeAtRoot
+      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root.'}
+      x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
+      summary: Deletes a node type, only at the root.
+      description: |
+        R13, R31: as the create.
+      responses:
+        '204': { $ref: '../common/jsonapi.yaml#/components/responses/Deleted' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/org-assignments:
+    get:
+      operationId: listOrgAssignmentsAsNodeAdmin
+      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root.'}
+      x-kn-caller: admin
+      x-kn-tree: {scope: subtree-admin}
+      summary: The assignments in reach, and the caller's own.
+      description: |
+        R14: below the root, the assignments whose node is in reach (the database's reach policy
+        repeats it) and every assignment of the caller's own user. `MANAGE_USERS`, `VIEW_ALL_DATA`
+        or `MODIFY_ALL_DATA` read them at the root; below it `MANAGE_USERS`. `include` takes
+        `orgNode` and `user` (R33); `include=profile` is `400`, each `profile` relationship carries
+        `meta.label`.
+      responses:
+        '200':
+          description: One page of resources.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+    post:
+      operationId: createOrgAssignmentAsNodeAdmin
+      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root.'}
+      x-kn-caller: admin
+      x-kn-tree: {scope: subtree-admin}
+      summary: Assigns a user in the directory a profile at a node below.
+      description: |
+        R15: `MANAGE_USERS`. `orgNode` below (the binding node `403 ORG_NODE_NOT_BELOW`, out of reach
+        `400 orgNodeNotInReach`), `user` in the directory (else `400 reference`), `profile` within the
+        ceiling (R6), never the caller's own user (`403 NODE_ADMIN_SELF`).
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+      responses:
+        '201':
+          description: The created resource; `Location` is its `links.self`.
+          headers:
+            Location: { $ref: '../common/jsonapi.yaml#/components/headers/Location' }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/org-assignments/{id}:
+    parameters:
+      - $ref: '#/components/parameters/id'
+    get:
+      operationId: getOrgAssignmentAsNodeAdmin
+      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root.'}
+      x-kn-caller: admin
+      x-kn-tree: {scope: subtree-admin}
+      summary: One assignment in reach, or one of the caller's own.
+      description: |
+        R14: any other is `404 NOT_FOUND`.
+      responses:
+        '200':
+          description: The resource.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+    patch:
+      operationId: updateOrgAssignmentAsNodeAdmin
+      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root.'}
+      x-kn-caller: admin
+      x-kn-tree: {scope: subtree-admin}
+      summary: Changes the profile or status of an assignment below.
+      description: |
+        R6, R15: the ceiling on a profile change; a suspension stamps the suspender's node and is
+        undone only from there or above (`403 SUSPENDED_ABOVE`).
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+      responses:
+        '200':
+          description: The changed resource.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '412': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+    delete:
+      operationId: deleteOrgAssignmentAsNodeAdmin
+      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root.'}
+      x-kn-caller: admin
+      x-kn-tree: {scope: subtree-admin}
+      summary: Deletes an assignment below.
+      description: |
+        R15: as the update; the caller's own `403 NODE_ADMIN_SELF`.
+      responses:
+        '204': { $ref: '../common/jsonapi.yaml#/components/responses/Deleted' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/users:
+    get:
+      operationId: listUsersAsNodeAdmin
+      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root.'}
+      x-kn-caller: admin
+      x-kn-tree: {scope: subtree-admin}
+      summary: The directory, users with an assignment in reach.
+      description: |
+        R16, R17: below the root, the users holding an assignment (live or suspended) in reach,
+        never `SERVICE`, with R17's members only; a filter, sort or sparse field on any other member
+        is refused as on a hidden field. `include` is refused below the root.
+      responses:
+        '200':
+          description: One page of resources.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+    post:
+      operationId: createUserAtRoot
+      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root.'}
+      x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
+      summary: Creates a user, only at the root.
+      description: |
+        R19, R31: a node admin adds people only by invitation (`POST /api/org-node-invitations`);
+        below the root `403 ORG_NODE_NOT_ENFORCED`.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+      responses:
+        '201':
+          description: The created resource; `Location` is its `links.self`.
+          headers:
+            Location: { $ref: '../common/jsonapi.yaml#/components/headers/Location' }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/users/{id}:
+    parameters:
+      - $ref: '#/components/parameters/id'
+    get:
+      operationId: getUserAsNodeAdmin
+      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root.'}
+      x-kn-caller: admin
+      x-kn-tree: {scope: subtree-admin}
+      summary: One user of the directory.
+      description: |
+        R16, R17: any other is `404 NOT_FOUND`.
+      responses:
+        '200':
+          description: The resource.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+    patch:
+      operationId: updateUserAsNodeAdmin
+      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root.'}
+      x-kn-caller: admin
+      x-kn-tree: {scope: subtree-admin}
+      summary: Changes an owned user's names, locale, timezone or status.
+      description: |
+        R18, R19: an owned user only (`403 USER_NOT_OWNED`); its own user `403 NODE_ADMIN_SELF`;
+        any other member `403 FORBIDDEN` with `meta.reason: nodeAdmin`; a deactivation stamps the
+        deactivator's node and is undone only from there or above (`403 SUSPENDED_ABOVE`).
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+      responses:
+        '200':
+          description: The changed resource.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '412': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/org-node-invitations:
+    post:
+      operationId: createOrgNodeInvitation
+      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root.'}
+      x-kn-caller: admin
+      x-kn-tree: {scope: subtree-admin}
+      x-kn-no-location: An invitation is a command; its row has no read route (kn-dev spec p9/07 R20).
+      summary: Invites a person by email to a node, with a profile.
+      description: |
+        R20–R23, `MANAGE_USERS`. In one transaction: the node below the binding node (a root
+        binding names any node) and the profile within the ceiling; the user with that email
+        (case-insensitive) is found, or created with the given attributes, no `profileId` and
+        status `PENDING_ACTIVATION` (its own email is `403 NODE_ADMIN_SELF`); the assignment is
+        created (an existing one is `409 UNIQUE_VIOLATION`); the invitation is recorded, queued
+        for delivery through the outbox and audited (`org-node-invitation.sent`). The answer has
+        the same shape whether the email had a user (R21). At most
+        `org-tree.invitations.max-per-hour` per inviter (`429 INVITATION_LIMIT_EXCEEDED`, `Retry-After`).
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/core/org-node-invitation.v1.schema.json#/$defs/create' }
+      responses:
+        '202':
+          description: The invitation, with the user and the assignment it named.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+                  - { $ref: '../../schemas/core/org-node-invitation.v1.schema.json#/$defs/document' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+        '429': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/assignable-profiles:
+    get:
+      operationId: listAssignableProfiles
+      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root.'}
+      x-kn-caller: admin
+      x-kn-tree: {scope: self}
+      summary: The profiles the caller may grant now.
+      description: |
+        R8: `MANAGE_USERS`. Below the root, the profiles that pass the ceiling (R6) for the bound
+        profile; at the root every profile but service and delegation profiles. Each resource
+        serves `name` and `description` only, sorted by `name`.
+      parameters:
+        - $ref: '../common/jsonapi.yaml#/components/parameters/pageNumber'
+        - $ref: '../common/jsonapi.yaml#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: One page of resources.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: An OIDC access token or a PAT, verified by the edge; core reads the caller from the edge's `Kn-Assertion`.
+  parameters:
+    id:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }

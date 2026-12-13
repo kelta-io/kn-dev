@@ -363,6 +363,16 @@ details! {
     }
     /// `org-assignment.deleted`: the removed assignment's ids.
     "org-assignment.deleted" => OrgAssignmentDeleted { user: Uuid, org_node: Uuid, profile: Uuid }
+    /// `org-node-invitation.sent` (kn-dev spec p9/07 R36): the ids and whether the email had a
+    /// user, never an email or a name.
+    "org-node-invitation.sent" => OrgNodeInvitationSent {
+        invitation: Uuid,
+        binding_node: Uuid,
+        org_node: Uuid,
+        profile: Uuid,
+        user: Uuid,
+        existing_user: bool,
+    }
     /// `bulk-job.created` (kn-dev spec p6/09 C16): never the file name, a cell or a match value.
     "bulk-job.created" => BulkJobCreated {
         collection: String,

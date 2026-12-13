@@ -405,3 +405,40 @@ fn no_seeded_route_path_starts_m() {
         .collect();
     assert!(seeded.is_empty(), "{seeded:?}");
 }
+
+/// Kn-dev spec p9/07 R34, R35: the node-admin area is the `core.org.*` setup rows, each
+/// `nodeAdmin`, listing `MANAGE_USERS` or `MANAGE_ORG_TREE`; no other seeded row sets it, and a
+/// row without the member reads `false`.
+#[test]
+fn org_routes_are_node_admin() {
+    let routes = core_routes();
+    let org: Vec<&RouteRow> = routes.iter().filter(|r| r.name.starts_with("core.org.")).collect();
+    let names: BTreeSet<&str> = org.iter().map(|r| r.name.as_str()).collect();
+    for name in [
+        "core.org.people",
+        "core.org.people.detail",
+        "core.org.nodes",
+        "core.org.nodes.detail",
+    ] {
+        assert!(names.contains(name), "{name} is seeded");
+    }
+    for row in &org {
+        assert!(row.node_admin, "{} is node-admin", row.name);
+        assert_eq!(row.area, Area::Setup);
+        assert!(
+            row.permissions()
+                .iter()
+                .all(|p| p == "MANAGE_USERS" || p == "MANAGE_ORG_TREE"),
+            "{}",
+            row.name
+        );
+    }
+    assert!(
+        routes
+            .iter()
+            .filter(|r| r.node_admin)
+            .all(|r| r.name.starts_with("core.org.")),
+        "only the node-admin area"
+    );
+    assert!(!row(setup_row("x.y", "/x")).node_admin);
+}

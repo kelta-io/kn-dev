@@ -126,13 +126,15 @@ fn messages_version(messages: &Map<String, Value>) -> String {
 /// The packaged routes the caller may receive (`visible_routes` over the packaged catalog keys).
 fn routes_for(caller: &Caller, registry: &SystemCollectionRegistry, components: &[Record]) -> Vec<Record> {
     let names = setup_views(registry);
-    ui_manifest::visible_routes(
+    let routes = ui_manifest::visible_routes(
         rows(registry, UI_ROUTES),
         &caller.principal.user_type,
         &ui_manifest::setup_keys(components),
         &names.iter().map(String::as_str).collect(),
         |name| registry.is_setup_grade(name),
-    )
+    );
+    // Kn-dev spec p9/07 R35: below the root, the node-admin area's setup routes only.
+    ui_manifest::at_binding(routes, caller.binding.is_root(caller.principal.tenant_id.as_uuid()))
 }
 
 /// `GET /{slug}/api/ui/safe/manifest`.

@@ -22,11 +22,15 @@ error[E0599]: no associated function or constant named `default` found for struc
   |
 note: if you're trying to build a new `NodeBinding` consider using one of the following associated functions:
       NodeBinding::node
+      NodeBinding::node_of_user
       NodeBinding::root
  --> src/tx.rs
   |
   |     pub fn node(id: Uuid) -> Self {
   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+  |     pub fn node_of_user(id: Uuid, user: Uuid) -> Self {
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ...
   |     pub fn root(label: &'static str) -> Self {
   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -39,11 +43,15 @@ error[E0599]: no associated function or constant named `Node` found for struct `
   |
 note: if you're trying to build a new `NodeBinding` consider using one of the following associated functions:
       NodeBinding::node
+      NodeBinding::node_of_user
       NodeBinding::root
  --> src/tx.rs
   |
   |     pub fn node(id: Uuid) -> Self {
   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+  |     pub fn node_of_user(id: Uuid, user: Uuid) -> Self {
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ...
   |     pub fn root(label: &'static str) -> Self {
   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

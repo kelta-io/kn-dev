@@ -1,6 +1,6 @@
-//! Kn-dev spec p9/07 C9: until slice p9/07 has core judge the binding, the other-user branch of
-//! kn-identity's per-user routes answers `403 ORG_NODE_NOT_ENFORCED` to a credential bound below
-//! the tenant's root; the caller's own branch, and every branch at the root, are unchanged.
+//! Kn-dev spec p9/07 R24, R25: the other-user branch of kn-identity's per-user routes asks core's
+//! identity-security admission for the credential's binding, root or not, session or PAT; a
+//! refused list is empty, a refused get or command `404`. The caller's own branch is unchanged.
 
 use super::*;
 use crate::oidc::dpop::testing::DeviceKey;
@@ -66,23 +66,33 @@ async fn rows_of(s: &Stack, user: Uuid) -> (i64, i64) {
     (factors, links)
 }
 
-fn refused(answer: &Answer, what: &str) {
-    assert_eq!(answer.status, 403, "{what}: {}", answer.body);
-    assert_eq!(answer.json()["errors"][0]["code"], "ORG_NODE_NOT_ENFORCED", "{what}");
+/// A refused list: `200` and nothing in it (R25).
+fn empty(answer: &Answer, what: &str) {
+    assert_eq!(answer.status, 200, "{what}: {}", answer.body);
+    assert!(
+        answer.json()["data"].as_array().unwrap().is_empty(),
+        "{what}: {}",
+        answer.body
+    );
+}
+
+/// A refused get or command: `404`, as for an unknown user (R25).
+fn hidden(answer: &Answer, what: &str) {
+    assert_eq!(answer.status, 404, "{what}: {}", answer.body);
 }
 
 fn sign_out(user: Uuid) -> Option<Value> {
     Some(json!({"data": {"type": "user-sign-outs", "attributes": {"userId": user}}}))
 }
 
-/// C9: an admin bound at a customer node, whose node profile holds `MANAGE_USERS` and whose root
-/// profile does too, is refused every other-user branch (`I/mfa-factors` list and reset,
-/// `I/federated-identities` list and unlink, `I/device-sessions` list, get and end,
-/// `I/user-sign-outs`), by an access token and by a PAT, for a known target and an unknown id
-/// alike; nothing is removed or revoked. Its own branch still answers, and the same calls bound
-/// at the root pass as before.
+/// R24, R25: an admin bound at a customer node, whose node profile holds `MANAGE_USERS`, reaches
+/// every other-user branch (`I/mfa-factors` list and reset, `I/federated-identities` list and
+/// unlink, `I/device-sessions` list, get and end, `I/user-sign-outs`) through core's admission,
+/// which names the binding and the credential kind. A user it does not own is an empty list or
+/// `404`, nothing removed; without `MANAGE_USERS` on the bound profile a reset is `403`; a user
+/// whose every assignment is below the node is reached. The own branch and the root are unchanged.
 #[sqlx::test(migrations = false)]
-async fn other_user_branch_refuses_a_non_root_binding(pool: PgPoolOptions, connect: PgConnectOptions) {
+async fn other_user_branches_ask_core(pool: PgPoolOptions, connect: PgConnectOptions) {
     let s = stack(pool, connect).await;
     let ada = seed_target(&s).await;
     let admin = s.admin_caller().await;
@@ -110,36 +120,37 @@ async fn other_user_branch_refuses_a_non_root_binding(pool: PgPoolOptions, conne
     let links = |user: Uuid| format!("/{SLUG}/federated-identities?filter%5Buser%5D={user}");
     let sessions = |user: Uuid| format!("/{SLUG}/device-sessions?filter%5Buser%5D={user}");
     let unknown = Uuid::now_v7();
+    let factor = format!("/{SLUG}/mfa-factors/{}", ada.factor);
+    let link = format!("/{SLUG}/federated-identities/{}", ada.link);
+    let session = format!("/{SLUG}/device-sessions/{}", ada.session);
 
-    // Bound at the node: every other-user branch is refused, the unknown ids the same way.
+    // Ada is not owned (her assignment is the root's): lists are empty, the rest `404`.
+    let before = s.h.core.security_requests().len();
     for extra in [&at_node, &pat_at_node] {
-        refused(
+        empty(
             &send("GET", factors(ada.user.user_id), extra, None).await,
             "factor list",
         );
-        refused(&send("GET", links(ada.user.user_id), extra, None).await, "link list");
+        empty(&send("GET", links(ada.user.user_id), extra, None).await, "link list");
     }
+    // Core was asked with the binding and the credential kind (R24).
+    let asked = s.h.core.security_requests();
+    assert_eq!(asked.len() - before, 4);
+    for (request, kind) in asked[before..].iter().zip(["OIDC", "OIDC", "PAT", "PAT"]) {
+        assert_eq!(request["actor"]["orgAssignmentId"], json!(assignment), "{request}");
+        assert_eq!(request["actor"]["credentialKind"], kind, "{request}");
+    }
+    assert_eq!(asked[before]["action"], "MFA_RESET");
+    assert_eq!(asked[before + 1]["action"], "FEDERATED_IDENTITY");
     for (method, path, body, what) in [
-        ("GET", factors(ada.user.user_id), None, "factor list"),
-        (
-            "DELETE",
-            format!("/{SLUG}/mfa-factors/{}", ada.factor),
-            None,
-            "factor reset",
-        ),
+        ("DELETE", factor.clone(), None, "factor reset"),
         (
             "DELETE",
             format!("/{SLUG}/mfa-factors/{unknown}"),
             None,
             "unknown factor",
         ),
-        ("GET", links(ada.user.user_id), None, "link list"),
-        (
-            "DELETE",
-            format!("/{SLUG}/federated-identities/{}", ada.link),
-            None,
-            "unlink",
-        ),
+        ("DELETE", link.clone(), None, "unlink"),
         (
             "DELETE",
             format!("/{SLUG}/federated-identities/{unknown}"),
@@ -147,18 +158,8 @@ async fn other_user_branch_refuses_a_non_root_binding(pool: PgPoolOptions, conne
             "unknown link",
         ),
         ("GET", sessions(ada.user.user_id), None, "session list"),
-        (
-            "GET",
-            format!("/{SLUG}/device-sessions/{}", ada.session),
-            None,
-            "session",
-        ),
-        (
-            "DELETE",
-            format!("/{SLUG}/device-sessions/{}", ada.session),
-            None,
-            "session end",
-        ),
+        ("GET", session.clone(), None, "session"),
+        ("DELETE", session.clone(), None, "session end"),
         (
             "DELETE",
             format!("/{SLUG}/device-sessions/{unknown}"),
@@ -172,7 +173,7 @@ async fn other_user_branch_refuses_a_non_root_binding(pool: PgPoolOptions, conne
             "sign-out",
         ),
     ] {
-        refused(&send(method, path, &at_node, body).await, what);
+        hidden(&send(method, path, &at_node, body).await, what);
     }
     assert_eq!(rows_of(&s, ada.user.user_id).await, (1, 1));
     assert_eq!(s.live_grants(ada.user.user_id).await, 1);
@@ -190,43 +191,61 @@ async fn other_user_branch_refuses_a_non_root_binding(pool: PgPoolOptions, conne
     }
     let own = send("GET", factors(admin.user_id), &pat_at_node, None).await;
     assert_eq!(own.status, 200, "{}", own.body);
-    let own = send(
-        "POST",
-        format!("/{SLUG}/user-sign-outs"),
-        &at_node,
-        sign_out(admin.user_id),
-    )
-    .await;
-    assert_eq!(own.status, 201, "{}", own.body);
 
     // Bound at the root: the other-user branches answer as before.
     let root = json!({});
-    let listed = send("GET", factors(ada.user.user_id), &root, None).await;
-    assert_eq!(listed.status, 200, "{}", listed.body);
-    assert_eq!(listed.json()["data"].as_array().unwrap().len(), 1);
-    let listed = send("GET", links(ada.user.user_id), &root, None).await;
-    assert_eq!(listed.status, 200, "{}", listed.body);
-    assert_eq!(listed.json()["data"].as_array().unwrap().len(), 1);
-    let listed = send("GET", sessions(ada.user.user_id), &root, None).await;
-    assert_eq!(listed.status, 200, "{}", listed.body);
-    assert_eq!(listed.json()["data"].as_array().unwrap().len(), 1);
-    let path = format!("/{SLUG}/device-sessions/{}", ada.session);
-    assert_eq!(send("GET", path.clone(), &root, None).await.status, 200);
-    let unknown_answer = send("DELETE", format!("/{SLUG}/federated-identities/{unknown}"), &root, None).await;
-    assert_eq!(unknown_answer.status, 404, "{}", unknown_answer.body);
-    let ended = send("DELETE", path, &root, None).await;
+    for path in [
+        factors(ada.user.user_id),
+        links(ada.user.user_id),
+        sessions(ada.user.user_id),
+    ] {
+        let listed = send("GET", path.clone(), &root, None).await;
+        assert_eq!(listed.status, 200, "{path}: {}", listed.body);
+        assert_eq!(listed.json()["data"].as_array().unwrap().len(), 1, "{path}");
+    }
+    assert_eq!(send("GET", session.clone(), &root, None).await.status, 200);
+
+    // Ada's every assignment below the node: the node admin owns her (R18).
+    let team = s.h.core.add_node("Team", Some(node));
+    s.h.core
+        .change_assignment(crate::testing::root_assignment(s.tenant, ada.user.user_id), |a| {
+            a.node = team;
+        });
+    // Without MANAGE_USERS on the bound profile, a reset is `403` (R24 (3)).
+    s.h.core
+        .change_assignment(assignment, |a| a.permissions = Some(Vec::new()));
+    let refused = send("DELETE", factor.clone(), &at_node, None).await;
+    assert_eq!(refused.status, 403, "{}", refused.body);
+    empty(
+        &send("GET", links(ada.user.user_id), &at_node, None).await,
+        "no MANAGE_USERS",
+    );
+    s.h.core.change_assignment(assignment, |a| {
+        a.permissions = Some(vec![claim::MANAGE_USERS.to_owned()]);
+    });
+    for path in [
+        factors(ada.user.user_id),
+        links(ada.user.user_id),
+        sessions(ada.user.user_id),
+    ] {
+        let listed = send("GET", path.clone(), &at_node, None).await;
+        assert_eq!(listed.status, 200, "{path}: {}", listed.body);
+        assert_eq!(listed.json()["data"].as_array().unwrap().len(), 1, "{path}");
+    }
+    let listed = send("GET", links(ada.user.user_id), &pat_at_node, None).await;
+    assert_eq!(listed.json()["data"].as_array().unwrap().len(), 1, "{}", listed.body);
+    assert_eq!(send("GET", session.clone(), &at_node, None).await.status, 200);
+    let ended = send("DELETE", session, &at_node, None).await;
     assert_eq!(ended.status, 204, "{}", ended.body);
-    let path = format!("/{SLUG}/federated-identities/{}", ada.link);
-    let unlinked = send("DELETE", path, &root, None).await;
+    let unlinked = send("DELETE", link, &at_node, None).await;
     assert_eq!(unlinked.status, 204, "{}", unlinked.body);
-    let path = format!("/{SLUG}/mfa-factors/{}", ada.factor);
-    let reset = send("DELETE", path, &root, None).await;
+    let reset = send("DELETE", factor, &at_node, None).await;
     assert_eq!(reset.status, 204, "{}", reset.body);
     assert_eq!(rows_of(&s, ada.user.user_id).await, (0, 0));
     let signed_out = send(
         "POST",
         format!("/{SLUG}/user-sign-outs"),
-        &root,
+        &at_node,
         sign_out(ada.user.user_id),
     )
     .await;
