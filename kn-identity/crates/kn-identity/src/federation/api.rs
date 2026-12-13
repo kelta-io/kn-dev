@@ -1,19 +1,17 @@
 //! `GET` and `DELETE I/federated-identities` (kn-dev spec p5/06 C14), JSON:API like
 //! `I/connected-app-grants`.
 //!
-//! - `GET I/federated-identities?filter[user]=<id>`: the caller's own links, or any user's with
-//!   `MANAGE_USERS` (or a platform admin). `filter[user]` is required (`400`). `subject` is never
-//!   served.
-//! - `DELETE I/federated-identities/{id}`: the caller's own, or with `MANAGE_USERS` another
-//!   user's, except a grant holder's (`Principal.platform_admin`), which only that user or a
-//!   platform admin removes (`403`). Under the user's lock it deletes the row, ends the sessions
+//! - `GET I/federated-identities?filter[user]=<id>`: the caller's own links, or another user's
+//!   with core's `FEDERATED_IDENTITY` admission (kn-dev spec p9/07 R24, R25: at the root
+//!   `MANAGE_USERS` or a platform admin, below it an owned user only); a refusal lists nothing
+//!   (`200`, an empty list). `filter[user]` is required (`400`). `subject` is never served.
+//! - `DELETE I/federated-identities/{id}`: the caller's own, or another user's with the same
+//!   admission (a refusal `404`), except a grant holder's (`Principal.platform_admin`), which only
+//!   that user or a platform admin removes (`403`). Under the user's lock it deletes the row, ends the sessions
 //!   the identity opened (purged, with the edge's markers) and stages
 //!   `federated-identity.unlinked`. `204`.
 //!
 //! A signed-in session (`amr` `oidc`) or a PAT; a service, delegated or app caller is `403`.
-//! Anything but the caller's own (a `filter[user]` that is not the caller, a link that is not
-//! theirs or none) needs a credential bound at the tenant's root, else `403`
-//! `ORG_NODE_NOT_ENFORCED` (kn-dev spec p9/07 C9, until slice p9/07).
 //! Another tenant's id, or one the caller may not see, is `404`. Core is read before any
 //! transaction opens (rule 8).
 
@@ -29,7 +27,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::audit::{Staged, events};
-use crate::claim::MANAGE_USERS;
+use crate::core_client::security::{self, Action};
 use crate::core_client::{CoreError, Principal};
 use crate::session;
 use crate::store::revoke::{Reason, Revocations, Selector};
@@ -83,9 +81,14 @@ async fn caller(state: &Identity, ctx: &TenantCtx) -> Result<Principal, ErrorObj
     }
 }
 
-/// `MANAGE_USERS` in the tenant, or a platform admin.
-fn manages(caller: &Principal) -> bool {
-    caller.platform_admin || caller.has(MANAGE_USERS)
+/// Kn-dev spec p9/07 R25: core's `FEDERATED_IDENTITY` admission on another user, root or not.
+/// `Ok(true)` admitted, `Ok(false)` refused (the route's unknown-user answer), `Err` an outage.
+async fn admitted(state: &Identity, ctx: &TenantCtx, user: Uuid) -> Result<bool, ErrorObject> {
+    match crate::authority::other_user(state, ctx, Action::FederatedIdentity, user).await {
+        Ok(()) => Ok(true),
+        Err(security::Error::Unavailable) => Err(unavailable()),
+        Err(_) => Ok(false),
+    }
 }
 
 /// `filter[user]`, required: a user id. Another filter is `400`.
@@ -157,12 +160,13 @@ pub async fn list(
     let answer = async {
         let caller = caller(&state, &ctx).await?;
         let user = user_filter(&params)?;
-        if user != Some(caller.user_id) {
-            // Kn-dev spec p9/07 C9: another user's links only from the root.
-            crate::authority::other_user_at_root(&ctx.assertion, ctx.id())?;
-        }
-        let rows = match user {
-            Some(user) if user == caller.user_id || manages(&caller) => {
+        let shown = match user {
+            Some(user) if user == caller.user_id => Some(user),
+            Some(user) if admitted(&state, &ctx, user).await? => Some(user),
+            _ => None,
+        };
+        let rows = match shown {
+            Some(user) => {
                 let scope = ctx.scope().ok_or_else(unavailable)?;
                 let mut tx = state
                     .db
@@ -173,7 +177,6 @@ pub async fn list(
                 tx.commit().await.map_err(storage)?;
                 rows
             }
-            Some(_) => return Err(not_found()),
             None => Vec::new(),
         };
         let built: Result<Vec<Value>, _> = rows.iter().map(|row| resource(&ctx, row).build()).collect();
@@ -223,14 +226,10 @@ async fn unlink(state: &Identity, ctx: &TenantCtx, id: &str) -> Result<(), Error
         tx.commit().await.map_err(storage)?;
         row
     };
-    // Kn-dev spec p9/07 C9: a link that is not the caller's, known or not, only from the root.
-    if row.as_ref().is_none_or(|row| row.user_id != caller.user_id) {
-        crate::authority::other_user_at_root(&ctx.assertion, ctx.id())?;
-    }
     let row = row.ok_or_else(not_found)?;
     let own = row.user_id == caller.user_id;
     if !own {
-        if !manages(&caller) {
+        if !admitted(state, ctx, row.user_id).await? {
             return Err(not_found());
         }
         // A grant holder's link: only that user or a platform admin (spec p1/06 finding 1).

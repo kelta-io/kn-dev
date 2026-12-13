@@ -771,6 +771,7 @@ impl SystemCollectionRegistry {
                 flow_access: crate::FlowAccess::None,
                 agent: None,
                 icon: None,
+                tree_reads: None,
                 fields: resource.fields.clone(),
             };
             let collection = resolve(
@@ -1408,8 +1409,13 @@ fn resolve(
         tree: if origin == Origin::User {
             crate::Tree::default()
         } else {
-            // Kn-dev spec p9/05 R26: the package's `treeScope`, `root` when absent.
-            spec.tree_scope.map_or(crate::Tree::ROOT, crate::SystemTreeScope::tree)
+            // Kn-dev spec p9/05 R26, p9/07 R14: the package's `treeScope`, `root` when absent;
+            // `node` with its `treeReads`.
+            match spec.tree_scope {
+                Some(crate::SystemTreeScope::Node) => crate::Tree::stored(Some("node"), spec.tree_reads.as_deref()),
+                Some(scope) => scope.tree(),
+                None => crate::Tree::ROOT,
+            }
         },
         to_many: Vec::new(),
         rollups: Vec::new(),
@@ -1441,6 +1447,23 @@ fn resolve(
     }
     for f in spec.list_omit.iter().filter(|f| !has(f)) {
         report(format!("listOmit names {f}, which is not a field"));
+    }
+    // Kn-dev spec p9/07 R14: a package collection placed in the tree carries the `orgNode`
+    // LOOKUP on `org_node_id`, which its table's tree policies read; `treeReads` needs it.
+    if spec.tree_scope == Some(crate::SystemTreeScope::Node) || spec.tree_reads.is_some() {
+        let placed = spec.tree_scope == Some(crate::SystemTreeScope::Node)
+            && origin != Origin::User
+            && spec.fields.iter().any(|f| {
+                f.name == crate::tree::ORG_NODE_FIELD
+                    && f.column.as_deref() == Some(crate::tree::ORG_NODE_COLUMN)
+                    && f.reference
+                        .as_ref()
+                        .is_some_and(|r| r.collection.as_deref() == Some(crate::tree::ORG_NODES))
+            })
+            && matches!(spec.tree_reads.as_deref(), None | Some("down" | "down-and-up"));
+        if !placed {
+            report("treeScope node needs an orgNode LOOKUP to org-nodes on org_node_id".to_owned());
+        }
     }
     if let Some(owner) = &spec.owner {
         if spec.kind == Kind::Config {

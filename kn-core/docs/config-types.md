@@ -361,6 +361,16 @@ A narrowed list judges only later node writes: nodes already placed stay (R4). T
 themselves, `org-nodes`, are data, not config: in no tree, export, plan or bundle
 (`docs/schema.md` → Org tree).
 
+## Assignable profiles (kn-dev spec p9/07)
+
+`profiles.assignableProfiles` (`assignable-profiles.v1`: profile names, sorted on write, each an
+`x-kn-ref` by key, so G2 keeps a named profile) is the ceiling of a node admin bound with the
+profile: it grants only a listed profile whose system permissions are within its own and whose own
+list is within its own (`core_authz::node_admin::judge`, `403 PROFILE_NOT_ASSIGNABLE`). Empty by
+default: a profile without a list administers no one below the root. A root binding is not bounded
+by it. `GET /api/assignable-profiles` lists the caller's set (`docs/authorization.md` → Node
+administration).
+
 ## Icon names (kn-dev spec p8/14)
 
 A member whose generated schema carries `x-kn-icon: true` holds a name of the icon set

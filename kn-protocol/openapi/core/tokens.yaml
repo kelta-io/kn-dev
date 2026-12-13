@@ -123,7 +123,7 @@ paths:
       operationId: listUserTokens
       x-kn-agent: {expose: never, reason: caller-credential}
       x-kn-caller: admin
-      x-kn-tree: {scope: root-only, until: p9/07}
+      x-kn-tree: {scope: subtree-admin}
       summary: A user's tokens, as the self-service list shows them.
       description: '`MANAGE_USERS` (else `403` `FORBIDDEN`, detail `Insufficient permissions: MANAGE_USERS required`); `userId` a user of the URL''s tenant (else `404` `NOT_FOUND`, detail `User ''<userId>'' not found`).'
       responses:
@@ -143,7 +143,7 @@ paths:
       operationId: mintUserToken
       x-kn-agent: {expose: never, reason: caller-credential}
       x-kn-caller: admin
-      x-kn-tree: {scope: root-only, until: p9/07}
+      x-kn-tree: {scope: root-only}
       summary: Mints a token for a user of the tenant; `createdBy` is the admin.
       description: |
         `MANAGE_USERS`, then the user check as for the list, then: a user who holds the
@@ -175,7 +175,7 @@ paths:
       operationId: getUserToken
       x-kn-agent: {expose: never, reason: caller-credential}
       x-kn-caller: admin
-      x-kn-tree: {scope: root-only, until: p9/07}
+      x-kn-tree: {scope: subtree-admin}
       summary: One of a user's tokens that is not revoked (the checks of the admin list).
       description: The token's `links.self` and the mint's `Location`. The same `404` cases as the revoke. No `token` attribute.
       responses:
@@ -195,7 +195,7 @@ paths:
       operationId: revokeUserToken
       x-kn-agent: {expose: never, reason: caller-credential}
       x-kn-caller: admin
-      x-kn-tree: {scope: root-only, until: p9/07}
+      x-kn-tree: {scope: subtree-admin}
       summary: Revokes one of a user's tokens (the checks of the admin mint, then the self-service revoke).
       responses:
         '204': { $ref: '../common/jsonapi.yaml#/components/responses/Deleted' }

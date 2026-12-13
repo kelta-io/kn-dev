@@ -204,6 +204,9 @@ fn bind_authorization(
         Some(_) => core_authz::hooks::bind(builder, registry, settings),
         None => builder,
     };
+    // Kn-dev spec p9/07: a node admin's refusals (R3, R4, R6, R11, R12, R15, R19) answer before
+    // every other check of users, nodes and assignments.
+    let builder = core_authz::node_admin::bind(builder);
     // Spec p2/05: a packaged field type's read-only refusal answers before a reference guard's
     // `409 IN_USE`.
     let builder = core_metadata::field_types::FieldTypeRules::bind_delete_guard(SystemDefinitionGuard::bind(builder));

@@ -70,6 +70,7 @@ fn runs_bindings_classifies_every_purpose_and_source() {
         ("sandbox-lifecycle", false),
         ("api-tools", false),
         ("bulk-jobs", false),
+        ("org-invitations", false),
         ("testing", false),
     ];
     let all = PlatformWriter::all();

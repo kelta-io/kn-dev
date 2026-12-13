@@ -29,14 +29,14 @@
  * profile-field-permissions: 400da7cd2aaec684a651543cf8cce18dd2128b10ed53e7792d4f3d14751a6e13
  * profile-object-permissions: 8bf476a63e0246ab3826a67ffd8cbd22510888c8d17e7d833969f376383ea0c5
  * profile-system-permissions: a7b80c11c8a4702ddf232b911119bb3eeb86ee477f05c4a87b907e9a207db4d5
- * profiles: 3846e531f458a3290bf6e28efacdb153489a01324d639dc4e8d4645749562459
+ * profiles: 5b90496a8b5834521bb32d5aac3858286c780ac85eebe3eb7b90020e4d04d605
  * scheduled-jobs: 591140c4c11c75997c0a0d4a460ae9c124b769c4da421e3bffa1a3cd49b2bd2f
  * setting-values: 0d32f226ad2e39f08b6c33fae16d22f295d26dbc0af50b0f626eeec00d102baf
  * trigger-types: 389373f7e8c5d469378c8b481b64a9661ad3162e01b8cd336f785b5b68dcee6c
  * ui-hierarchies: cdb3a7bf52455202f0c56ce512fe8bc44d3875ed4ffb6bd28950e66d56fc90cc
  * ui-menus: 5176acbd3cdda4738be860af2423bfff87df72f50e45a2961e518761fca81e6d
  * ui-messages: 334490f4af62451a23a25e5463678abfd34e0e4ab2b177a4d68ff61dce75056a
- * ui-routes: 3f89dc385ec514fc4617359d54fcacd611842baeecc03f91f92ce1b720e1a36a
+ * ui-routes: 8a98d1f18a2921df08e6c09e4e534c1496a0cfe0ed13496d532c55964bdecfb1
  * ui-setup-categories: 9cc30e627bab06c0f171255909a89ccb3c56b3813ef3225659a40a652910a0c4
  * ui-slot-assignments: 67788571903707f55b9184eb28936aa4631aeea7515ca607bcf17baab307c6aa
  * ui-themes: 26876940be20b14b848e3fb110371ad6ca27c1a11a464bffd1b9b7d7c72830ec
@@ -5484,6 +5484,12 @@ export interface ProfilesAttributes {
    * @readOnly true
    */
   readonly delegatedReadOnlySystem: NonNullable<JsonValue> | null;
+  /**
+   * assignableProfiles
+   * The profiles a binding below the tenant's root holding this profile may grant: names, sorted on write. A grant passes only when the granted profile is listed, its system permissions are within this profile's and its own list within this one.
+   * @default []
+   */
+  readonly assignableProfiles: NonNullable<JsonValue> | null;
   readonly createdAt: string;
   readonly updatedAt: string;
 }
@@ -5508,6 +5514,12 @@ export interface ProfilesCreate {
    * Free-text description of what this record is for.
    */
     readonly description?: string | null;
+  /**
+   * assignableProfiles
+   * The profiles a binding below the tenant's root holding this profile may grant: names, sorted on write. A grant passes only when the granted profile is listed, its system permissions are within this profile's and its own list within this one.
+   * @default []
+   */
+    readonly assignableProfiles?: NonNullable<JsonValue> | null;
   };
   readonly relationships?: Readonly<Record<string, never>>;
 }
@@ -5525,6 +5537,12 @@ export interface ProfilesUpdate {
    * Free-text description of what this record is for.
    */
     readonly description?: string | null;
+  /**
+   * assignableProfiles
+   * The profiles a binding below the tenant's root holding this profile may grant: names, sorted on write. A grant passes only when the granted profile is listed, its system permissions are within this profile's and its own list within this one.
+   * @default []
+   */
+    readonly assignableProfiles?: NonNullable<JsonValue> | null;
   };
   readonly relationships?: Readonly<Record<string, never>>;
 }
@@ -6377,6 +6395,12 @@ export interface UiRoutesAttributes {
    * @maximum 2147483647
    */
   readonly sortOrder: number | null;
+  /**
+   * nodeAdmin
+   * A setup route a binding below the root sees (kn-dev spec p9/07 R35): the node-admin area. Every other setup route is the root's.
+   * @default false
+   */
+  readonly nodeAdmin: boolean | null;
   readonly createdAt: string;
   readonly updatedAt: string;
 }
@@ -6460,6 +6484,12 @@ export interface UiRoutesCreate {
    * @maximum 2147483647
    */
     readonly sortOrder?: number | null;
+  /**
+   * nodeAdmin
+   * A setup route a binding below the root sees (kn-dev spec p9/07 R35): the node-admin area. Every other setup route is the root's.
+   * @default false
+   */
+    readonly nodeAdmin?: boolean | null;
   };
   readonly relationships?: Readonly<Record<string, never>>;
 }
@@ -6536,6 +6566,12 @@ export interface UiRoutesUpdate {
    * @maximum 2147483647
    */
     readonly sortOrder?: number | null;
+  /**
+   * nodeAdmin
+   * A setup route a binding below the root sees (kn-dev spec p9/07 R35): the node-admin area. Every other setup route is the root's.
+   * @default false
+   */
+    readonly nodeAdmin?: boolean | null;
   };
   readonly relationships?: Readonly<Record<string, never>>;
 }

@@ -126,6 +126,21 @@ const CLASSIFIED: &[(&str, Reads, &str)] = &[
         "its tests of C2's one writer (`profile_id_has_one_writer`); no production read",
     ),
     (
+        "core-authz/src/node_admin.rs",
+        Reads::Bound,
+        "kn-dev spec p9/07 R2: the node admin's profile is the bound assignment's; it names platform_user only for ownership and status",
+    ),
+    (
+        "core-authz/src/identity_security.rs",
+        Reads::Bound,
+        "kn-dev spec p9/07 R24: kn-identity's admission judges the bound assignment's profile",
+    ),
+    (
+        "core-authz/src/org_invitations.rs",
+        Reads::Holders,
+        "kn-dev spec p9/07 R20: the invitation's assignment and its row name the granted profile",
+    ),
+    (
         "kn-core/src/migrate/org_tree.rs",
         Reads::Holders,
         "create-root-assignments reads the projection once to create the assignments",

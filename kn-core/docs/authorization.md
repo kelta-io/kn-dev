@@ -622,3 +622,49 @@ Tests: `authz_it::org_assignments`, `authz_it::federated_users::auth_methods_loc
 `org_tree_it::assignments`, `realtime::it::{a_suspended_assignment_closes_the_socket,
 a_node_event_recomputes}`, `schema::tests::{profile_id_has_one_writer,
 another_trigger_cannot_write_profile_id}`, `scans`, `wiring::tests::agent_tiers_match_the_write_permission`.
+
+## Node administration (kn-dev spec p9/07)
+
+A caller bound below the root administers its subtree through the `subtree-admin` operations of
+kn-protocol's `openapi/core/org-admin.yaml`, `core/tokens.yaml` and `identity/*.yaml`. The tree gate
+records the matched scope (`tree_gate::admitted_scope`); a `delegated` caller is refused on every
+`subtree-admin` operation (`403 FORBIDDEN`, `meta.reason: delegated`, R31). Node admin is
+`core_authz::node_admin` (`admits`, pipeline hooks `node-admin` on `users`, `org-nodes`,
+`org-assignments`) and `read_scope::node_admin`:
+
+- **Permissions** are the bound profile's, read on the assignment, never `platform_user.profile_id`
+  (R2): `users` and `org-assignments` need `MANAGE_USERS`; `org-nodes` reads `MANAGE_ORG_TREE` or
+  `VIEW_SETUP`, writes and `org-node-types` `MANAGE_ORG_TREE`. `MODIFY_ALL_DATA` administers nothing
+  below the root.
+- **Reach.** `org-nodes` are read in the binding's subtree and written strictly below it
+  (`403 ORG_NODE_NOT_BELOW`; a parent out of reach is `400 orgNodeNotInReach`). `users` are read as a
+  directory: users with a live assignment in the subtree, with `DIRECTORY_FIELDS` only.
+  `org-assignments` are `treeScope: node`, `treeReads: down` (migration
+  `0133_delegated_node_admin.sql`): a binding reads the subtree's rows and, through
+  `app.current_user_id` (`kn_db::NodeBinding::node_of_user`), the caller's own rows at every node.
+- **The ceiling** (R5, R6): a node admin grants only a profile its own profile lists in
+  `profiles.assignableProfiles`, whose permissions its own hold, and whose own ceiling is within its
+  own: `403 PROFILE_NOT_ASSIGNABLE` at the `profile` relationship, `meta.reason` `not-listed`,
+  `exceeds-permissions` (`meta.permissions`) or `exceeds-ceiling` (`meta.profiles`).
+  `GET /api/assignable-profiles` lists the caller's set.
+- **Owned users** (R8–R10): account changes (`firstName`, `lastName`, `locale`, `timezone`,
+  `status` `ACTIVE`↔`INACTIVE`) need every live assignment of the user strictly below the binding
+  and no service or platform-admin user: `403 USER_NOT_OWNED`. A node admin never changes itself or
+  its own assignment (`403 NODE_ADMIN_SELF`) and never creates a user except by invitation.
+- **Suspensions** a node admin makes record their node (`suspended_by_node`,
+  `deactivated_by_node`); only an admin at or above that node undoes them (R12).
+- **Invitations** (`POST /api/org-node-invitations`, `core_authz::org_invitations`): an existing or
+  new user gets an assignment at a node in reach with a ceiling-checked profile, written as
+  `PlatformWriter::ORG_INVITATIONS`, `org_node_invitation` row, audit `org-node-invitation.sent`,
+  limit `org-tree.invitations.max-per-hour` (`429 INVITATION_LIMIT_EXCEEDED`).
+- **Tokens** (R27): `/api/admin/users/{userId}/tokens` lists and revokes only tokens bound strictly
+  below the binding, of a user in the directory; minting stays `root-only`.
+- **kn-identity** asks core's admission for every other-user branch
+  (`core_authz::identity_security::decide`, `schemas/internal/identity-security.v1`), so its MFA,
+  federation, device-session and delivery routes follow the same ownership (R24, R25).
+- **UI**: `ui-routes.nodeAdmin` routes (`core.org.*`) are the only setup routes a non-root manifest
+  lists (`ui_manifest::at_binding`, R35).
+
+Tests: `core_authz::node_admin::tests`, `core_authz::tree_gate::tests::literal_operations_are_subtree_admin`,
+`core_authz::identity_security::tests`, DB tests `authz_it::node_admin`; black-box
+`acceptance/org-tree/tests/node-admin.spec.ts`, `node-invitations.spec.ts`.

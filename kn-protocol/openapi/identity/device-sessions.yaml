@@ -21,7 +21,7 @@ paths:
       x-kn-agent: {expose: never, reason: caller-credential}
       x-kn-jsonapi: true
       x-kn-caller: member
-      x-kn-tree: {scope: self}
+      x-kn-tree: {scope: subtree-admin}
       description: |
         The live sessions of the caller, or of `filter[user]`, latest use first
         (`sort=-lastUsedAt`, the only sort; ties by `-id`). Pages by cursor: `page[after]` (the
@@ -79,7 +79,7 @@ paths:
           description: No authenticated caller.
         '403':
           $ref: '#/components/responses/Error'
-          description: '`FORBIDDEN`: anything but a user''s code-flow access token. `ORG_NODE_NOT_ENFORCED`: a `filter[user]` that is not the caller and the caller''s credential is not bound at the tenant''s root (kn-dev spec p9/07 C9, until slice p9/07).'
+          description: '`FORBIDDEN`: anything but a user''s code-flow access token. Another user is decided by core''s admission of the caller''s binding (kn-dev spec p9/07 R24, R25): a user a binding below the root does not own answers as an unknown user.'
         '404':
           $ref: '#/components/responses/Error'
           description: '`filter[user]` names another user and the caller may not manage users.'
@@ -94,7 +94,7 @@ paths:
       x-kn-agent: {expose: never, reason: caller-credential}
       x-kn-jsonapi: true
       x-kn-caller: member
-      x-kn-tree: {scope: self}
+      x-kn-tree: {scope: subtree-admin}
       parameters:
       - $ref: '#/components/parameters/slug'
       - $ref: '#/components/parameters/id'
@@ -122,7 +122,7 @@ paths:
           description: No authenticated caller.
         '403':
           $ref: '#/components/responses/Error'
-          description: '`FORBIDDEN`: anything but a user''s code-flow access token. `ORG_NODE_NOT_ENFORCED`: a session that is not the caller''s, or an unknown id, and the caller''s credential is not bound at the tenant''s root (kn-dev spec p9/07 C9, until slice p9/07).'
+          description: '`FORBIDDEN`: anything but a user''s code-flow access token. Another user is decided by core''s admission of the caller''s binding (kn-dev spec p9/07 R24, R25): a user a binding below the root does not own answers as an unknown user.'
         '404':
           $ref: '#/components/responses/Error'
           description: No such live session, another tenant's, or another user's without `MANAGE_USERS`.
@@ -136,7 +136,7 @@ paths:
       x-kn-agent: {expose: never, reason: caller-credential}
       x-kn-jsonapi: true
       x-kn-caller: member
-      x-kn-tree: {scope: self}
+      x-kn-tree: {scope: subtree-admin}
       description: |
         Ends one session (R22). In one transaction under the owner's lock the grant is revoked
         (reason `user-revoke`, or `admin-revoke` for another user's), so its refresh token is
@@ -156,7 +156,7 @@ paths:
           description: No authenticated caller.
         '403':
           $ref: '#/components/responses/Error'
-          description: '`FORBIDDEN`: anything but a user''s code-flow access token. `ORG_NODE_NOT_ENFORCED`: a session that is not the caller''s, or an unknown id, and the caller''s credential is not bound at the tenant''s root (kn-dev spec p9/07 C9, until slice p9/07).'
+          description: '`FORBIDDEN`: anything but a user''s code-flow access token. Another user is decided by core''s admission of the caller''s binding (kn-dev spec p9/07 R24, R25): a user a binding below the root does not own answers as an unknown user.'
         '404':
           $ref: '#/components/responses/Error'
           description: No such live session (an ended one included), another tenant's, or another user's without `MANAGE_USERS`.
@@ -171,7 +171,7 @@ paths:
       x-kn-agent: {expose: never, reason: caller-credential}
       x-kn-jsonapi: true
       x-kn-caller: member
-      x-kn-tree: {scope: self}
+      x-kn-tree: {scope: subtree-admin}
       x-kn-no-location: A command; its id is kept only in the answer and the audit entry, with no GET, list or retained representation.
       description: |
         "Sign out everywhere" (R23). Under the user's lock every grant of the user is revoked
@@ -235,7 +235,7 @@ paths:
           description: No authenticated caller.
         '403':
           $ref: '#/components/responses/Error'
-          description: '`FORBIDDEN`: anything but a user''s code-flow access token. `ORG_NODE_NOT_ENFORCED`: a `userId` that is not the caller and the caller''s credential is not bound at the tenant''s root (kn-dev spec p9/07 C9, until slice p9/07).'
+          description: '`FORBIDDEN`: anything but a user''s code-flow access token. Another user is decided by core''s admission of the caller''s binding (kn-dev spec p9/07 R24, R25): a user a binding below the root does not own answers as an unknown user.'
         '404':
           $ref: '#/components/responses/Error'
           description: Another user, and the caller may not manage users.

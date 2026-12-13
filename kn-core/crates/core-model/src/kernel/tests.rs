@@ -139,6 +139,8 @@ fn kernel_matches_reference() {
                     "delegatedDirectActions",
                     // Kn-dev spec p8/06 R3.
                     "delegatedReadOnlySystem",
+                    // Kn-dev spec p9/07 R5: the node admin's ceiling.
+                    "assignableProfiles",
                 ] {
                     let flag = profiles["fields"]
                         .as_array()

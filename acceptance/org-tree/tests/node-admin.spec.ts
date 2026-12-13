@@ -239,8 +239,9 @@ test.describe('P9.07 node administration', forSlice('p9/07'), () => {
     const nodeBody = (name: string, type: string, parent: string, attributes: Record<string, unknown> = {}) => ({
       data: {
         type: 'org-nodes',
-        attributes: { name, ...attributes },
-        relationships: { nodeType: { data: { type: 'org-node-types', id: type } }, parent: { data: { type: 'org-nodes', id: parent } } },
+        // `nodeType` is the type's name, an attribute (spec p9/01)
+        attributes: { name, nodeType: type, ...attributes },
+        relationships: { parent: { data: { type: 'org-nodes', id: parent } } },
       },
     });
     const types = await call(request, w().atA, 'GET', '/api/org-node-types?page[size]=200');
@@ -248,7 +249,7 @@ test.describe('P9.07 node administration', forSlice('p9/07'), () => {
     const typeId = (name: string) => {
       const row = resourcesOf(types).find((t) => t.attributes.name === name);
       expect(row, `type ${name} is readable`).toBeDefined();
-      return (row as { id: string }).id;
+      return name;
     };
     const customer = await call(request, w().atA, 'POST', '/api/org-nodes', nodeBody(`A3 ${RUN}`, typeId(w().shape.customer), w().tree.a));
     expectStatus(customer, 201);
@@ -414,7 +415,8 @@ test.describe('P9.07 node administration', forSlice('p9/07'), () => {
   // Branding and the area
   // ---------------------------------------------------------------------------------------------
 
-  test('brands its own node and below, marked keys only', async ({ request }) => {
+  // R28–R30 build on slice p9/08's org-node setting scope, which is not built yet.
+  test('brands its own node and below, marked keys only', forSlice('p9/08'), async ({ request }) => {
     // R28, R29: ui.brand.name at A (the binding node: R3's one exception) and at A1; not at B, not
     // at the tenant scope, and never notify.from.name (unmarked, §5 Q5)
     const value = (key: string, node: string | null, v: unknown, scope = 'org-node') => ({

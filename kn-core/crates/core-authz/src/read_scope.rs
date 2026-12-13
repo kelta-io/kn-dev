@@ -107,10 +107,21 @@ pub fn tree_admission(at_root: bool, collection: &Collection, operation: Operati
     if at_root {
         return Ok(());
     }
-    match collection.tree.scope {
+    match system_tree_scope(collection) {
         core_model::TreeScope::Root => Err(ApiError::org_node_not_enforced()),
         core_model::TreeScope::RootWrite if operation != Operation::Read => Err(ApiError::org_node_read_only()),
         core_model::TreeScope::Node | core_model::TreeScope::Tenant | core_model::TreeScope::RootWrite => Ok(()),
+    }
+}
+
+/// A collection's tree scope as the admission below the root reads it (kn-dev spec p9/07 R33): a
+/// system collection placed in the tree (`org-assignments`) is reached below the root only
+/// through a node admin's literal operations, which admit their caller as at the root, so it is
+/// refused as a `root` one everywhere else. A user collection's is its own.
+pub fn system_tree_scope(collection: &Collection) -> core_model::TreeScope {
+    match collection.tree.scope {
+        core_model::TreeScope::Node if collection.origin != core_model::Origin::User => core_model::TreeScope::Root,
+        scope => scope,
     }
 }
 
@@ -374,6 +385,54 @@ pub async fn with_reach(
 /// and a system collection is refused below the root before it is read (R36).
 fn reaches(at_root: bool, collection: &Collection) -> bool {
     !at_root && collection.origin == core_model::Origin::User && collection.tree.scope == core_model::TreeScope::Node
+}
+
+/// `scope` narrowed for a node admin (kn-dev spec p9/07): below the root, on the org tree's system
+/// collections the tree gate opened ([`crate::node_admin::admits`]), the bound profile needs the
+/// slice's permission (R1: `MANAGE_USERS` for users and assignments, `MANAGE_ORG_TREE` for nodes
+/// and their types, or `VIEW_SETUP` to read nodes), and the rows are the reach: the bound node
+/// and below for nodes (R10), the assignments below plus the caller's own (R14), the users with
+/// an assignment in reach and only the directory's members (R16, R17). At the root, and on every
+/// other collection, `scope` as it is.
+pub fn node_admin(
+    at: Option<(uuid::Uuid, uuid::Uuid)>,
+    caller: &RecordCaller,
+    collection: &Collection,
+    operation: Operation,
+    scope: ReadScope,
+) -> Result<ReadScope, ApiError> {
+    use crate::node_admin::{DIRECTORY_FIELDS, ORG_ASSIGNMENTS, ORG_NODES, USERS};
+    let Some((tenant, node)) = at else {
+        return Ok(scope);
+    };
+    let name = collection.name();
+    if crate::node_admin::needed(name, operation.is_write()).is_none() {
+        return Ok(scope);
+    }
+    let RecordCaller::User(principal) = caller else {
+        return Err(ApiError::forbidden(operation.action(), name));
+    };
+    if !crate::node_admin::holds(name, operation.is_write(), |p| principal.has(p)) {
+        return Err(ApiError::forbidden(operation.action(), name));
+    }
+    Ok(match name {
+        ORG_NODES => scope.with_condition(Condition::Subtree { tenant, node }),
+        USERS => scope
+            .with_condition(Condition::Directory { tenant, node })
+            .restrict_fields(&DIRECTORY_FIELDS),
+        ORG_ASSIGNMENTS => scope.with_condition(Condition::Any(vec![
+            Condition::Reach(core_query::Reach::Subtree {
+                tenant,
+                node,
+                up: false,
+            }),
+            Condition::Column {
+                column: "user_id".to_owned(),
+                id: principal.user_id,
+            },
+        ])),
+        _ => scope,
+    })
 }
 
 /// `scope` with `reach`'s row condition `AND`ed to its own (R20): the array of ids, or the
@@ -670,6 +729,30 @@ mod tests {
                 assert_eq!(code(true, tree, operation), None, "the root admits {tree:?}");
             }
         }
+    }
+
+    /// Kn-dev spec p9/07 R33 with p9/05 A1: a system collection placed in the tree
+    /// (`org-assignments`) is refused below the root like a `root` one; only a node admin's
+    /// literal operation, which the access stage admits as at the root, reaches it.
+    #[test]
+    fn a_placed_system_collection_is_refused_below_the_root() {
+        let mut placed = collection(None);
+        placed.origin = core_model::Origin::Package;
+        placed.tree = core_model::Tree::default();
+        assert_eq!(placed.tree.scope, core_model::TreeScope::Node);
+        for operation in [Operation::Read, Operation::Create, Operation::Update, Operation::Delete] {
+            assert_eq!(
+                tree_admission(false, &placed, operation)
+                    .err()
+                    .map(|e| e.code().to_owned()),
+                Some("ORG_NODE_NOT_ENFORCED".to_owned()),
+            );
+            assert!(tree_admission(true, &placed, operation).is_ok());
+        }
+        assert_eq!(
+            system_tree_scope(&user_collection(core_model::Tree::default())),
+            core_model::TreeScope::Node
+        );
     }
 
     fn narrowed_open(reach: core_org_tree::Reach) -> ReadScope {

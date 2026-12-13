@@ -139,7 +139,7 @@ impl Harness {
     }
 
     /// A signed request bound to `binding` instead of the subject's default.
-    async fn call_bound(
+    pub(super) async fn call_bound(
         &self,
         binding: Binding,
         method: Method,
@@ -687,7 +687,7 @@ async fn platform_admin_needs_the_root_binding(pool: PgPoolOptions, connect: PgC
 }
 
 /// R26: the caller's profile is the bound assignment's. Read through `/api/me`'s permissions,
-/// which a non-root binding may call (kn-dev spec p9/03 R35); `users` is a `root` collection, so
+/// which a non-root binding may call (kn-dev spec p9/03 R35); `profiles` is a `root` collection, so
 /// it is refused off the root (R36) whatever the profile.
 #[sqlx::test(migrations = false)]
 async fn profile_comes_from_the_assignment(pool: PgPoolOptions, connect: PgConnectOptions) {
@@ -712,8 +712,10 @@ async fn profile_comes_from_the_assignment(pool: PgPoolOptions, connect: PgConne
     let (status, body) = h.call_bound(binding, Method::GET, &me, t, member, None).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert!(manages_users(&body), "at North, System Administrator: {body}");
-    let users = api_path(t, "users");
-    let (status, body) = h.call_bound(binding, Method::GET, &users, t, member, None).await;
+    // Kn-dev spec p9/07: `users` is a node admin's directory below the root; `profiles` stays
+    // root-only.
+    let profiles = api_path(t, "profiles");
+    let (status, body) = h.call_bound(binding, Method::GET, &profiles, t, member, None).await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
     assert_eq!(body["errors"][0]["code"], json!("ORG_NODE_NOT_ENFORCED"), "{body}");
 }

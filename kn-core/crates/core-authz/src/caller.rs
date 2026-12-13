@@ -51,7 +51,13 @@ impl Caller {
     /// The binding a transaction of this caller's request opens with (kn-dev spec p9/03 R39):
     /// the caller's own node.
     pub fn node_binding(&self) -> kn_db::NodeBinding {
-        kn_db::NodeBinding::node(self.binding.node)
+        // Kn-dev spec p9/07 R14: below the root, with the bound user, whose own assignments it
+        // reads at every node.
+        if self.binding.is_root(self.tenant.id.as_uuid()) {
+            kn_db::NodeBinding::node(self.binding.node)
+        } else {
+            kn_db::NodeBinding::node_of_user(self.binding.node, self.principal.user_id)
+        }
     }
 }
 

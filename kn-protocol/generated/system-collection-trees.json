@@ -192,8 +192,8 @@
     },
     {
       "name": "org-assignments",
-      "treeReads": null,
-      "treeScope": "root"
+      "treeReads": "down",
+      "treeScope": "node"
     },
     {
       "name": "org-node-types",
