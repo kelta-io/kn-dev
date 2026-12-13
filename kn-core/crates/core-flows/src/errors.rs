@@ -100,8 +100,9 @@ pub struct FlowError {
     /// does not replay this one. Not stored.
     pub definite: bool,
     /// The tree errors' `details` object (kn-dev spec p9/06 R4, R14, R18): `reason` and, for
-    /// some, `node`. Served as `details` when there is no record tool entry.
-    pub facts: Map<String, Value>,
+    /// some, `node`. Served as `details` when there is no record tool entry. Boxed, so the error
+    /// stays small (most errors carry none).
+    pub facts: Option<Box<Map<String, Value>>>,
 }
 
 /// One error object of a record tool's refusal: where and what, never a value.
@@ -154,7 +155,7 @@ impl FlowError {
             details: Vec::new(),
             retry_after: None,
             definite: false,
-            facts: Map::new(),
+            facts: None,
         }
     }
 
@@ -175,7 +176,9 @@ impl FlowError {
     /// With the `details` object's members `facts` (kn-dev spec p9/06).
     #[must_use]
     pub fn with_facts<'k>(mut self, facts: impl IntoIterator<Item = (&'k str, Value)>) -> Self {
-        self.facts.extend(facts.into_iter().map(|(k, v)| (k.to_owned(), v)));
+        self.facts
+            .get_or_insert_with(Box::default)
+            .extend(facts.into_iter().map(|(k, v)| (k.to_owned(), v)));
         self
     }
 
@@ -194,7 +197,7 @@ impl FlowError {
             details: Vec::new(),
             retry_after: None,
             definite: false,
-            facts: Map::new(),
+            facts: None,
         }
     }
 
@@ -213,8 +216,8 @@ impl FlowError {
         if !self.details.is_empty() {
             let details = self.details.iter().map(Detail::to_json).collect();
             error.insert("details".into(), Value::Array(details));
-        } else if !self.facts.is_empty() {
-            error.insert("details".into(), Value::Object(self.facts.clone()));
+        } else if let Some(facts) = self.facts.as_deref().filter(|facts| !facts.is_empty()) {
+            error.insert("details".into(), Value::Object(facts.clone()));
         }
         Value::Object(error)
     }
@@ -243,11 +246,7 @@ impl FlowError {
             details,
             retry_after: None,
             definite: false,
-            facts: value
-                .get("details")
-                .and_then(Value::as_object)
-                .cloned()
-                .unwrap_or_default(),
+            facts: value.get("details").and_then(Value::as_object).cloned().map(Box::new),
         })
     }
 }

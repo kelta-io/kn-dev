@@ -1247,7 +1247,11 @@ async fn record_tool_below_the_root_is_refused_a_root_collection(pool: PgPoolOpt
     };
     let error = query(member, Some(at_north)).await.err().unwrap();
     assert_eq!(error.name, crate::record_tools::FORBIDDEN, "{error:?}");
-    assert_eq!(error.facts["reason"], crate::record_tools::ROOT_COLLECTION, "{error:?}");
+    assert_eq!(
+        error.facts.as_ref().map(|f| &f["reason"]),
+        Some(&serde_json::json!(crate::record_tools::ROOT_COLLECTION)),
+        "{error:?}"
+    );
     let mut attempts = 0;
     loop {
         match query(h.b.admin, None).await {
