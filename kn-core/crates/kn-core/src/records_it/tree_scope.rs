@@ -19,7 +19,8 @@ fn conflict(error: WriteError) -> (&'static str, serde_json::Map<String, Value>)
     }
 }
 
-/// R13: every packaged system collection is `root`, but `list-views` (`root-write`, kn-dev spec p9/05).
+/// R13: every packaged system collection is `root`, but `list-views` (`root-write`, kn-dev spec p9/05)
+/// and `org-assignments` (`node`, kn-dev spec p9/07 R14: the loader stores the package's value).
 #[sqlx::test(migrations = false)]
 async fn packaged_system_collections_are_root(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
@@ -36,7 +37,12 @@ async fn packaged_system_collections_are_root(pool: PgPoolOptions, connect: PgCo
     assert!(!scopes.is_empty());
     for (name, scope, reads) in scopes {
         // Kn-dev spec p9/05 R26: list views are read at every node and written at the root.
-        let expected = if name == "list-views" { "root-write" } else { "root" };
+        // Kn-dev spec p9/07 R14: assignments are placed in the tree (`treeReads` absent: `down`).
+        let expected = match name.as_str() {
+            "list-views" => "root-write",
+            "org-assignments" => "node",
+            _ => "root",
+        };
         assert_eq!((scope.as_deref(), reads), (Some(expected), None), "{name}");
     }
     h.stop().await;
