@@ -614,6 +614,7 @@ mod tests {
             guard: false,
             protected: false,
             local: false,
+            combine: None,
             owner: "core".into(),
         }
     }

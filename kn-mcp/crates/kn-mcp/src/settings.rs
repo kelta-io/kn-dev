@@ -216,6 +216,7 @@ mod tests {
             protected: false,
             guard: false,
             local: false,
+            combine: None,
             owner: "core".to_owned(),
         }
     }

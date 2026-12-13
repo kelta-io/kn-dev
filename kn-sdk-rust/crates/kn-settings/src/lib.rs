@@ -32,7 +32,7 @@ pub use cache::{
 };
 pub use http::{HttpLayers, LAYERS_PATH};
 pub use model::{
-    DEFAULT_WRITE_PERMISSION, Definition, Exposure, Layers, PlatformValue, RESOLUTION_ORDER, Scope, TenantLayer,
+    Combine, DEFAULT_WRITE_PERMISSION, Definition, Exposure, Layers, PlatformValue, RESOLUTION_ORDER, Scope, TenantLayer,
     TenantValue, Tier, edition_code, under_prefixes,
 };
 pub use registry::{DEFAULT_TIER_KEY, Registry, TenantSnapshot};

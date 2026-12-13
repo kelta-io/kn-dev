@@ -41,6 +41,23 @@ paths:
             node that is not the tenant's answers the root's data, with `orgNodeId` `null`, never
             an error. kn-identity sends it only for a non-root node; core deploys first.
           schema: { type: string, format: uuid }
+        - name: discoveryNode
+          in: query
+          required: false
+          description: |
+            (kn-dev spec p9/09 R20) The page's discovery node: the request's host node, or the node
+            of the assignment the picker's other-method link names; never the unsigned
+            `kn_org_node` hint. Core answers its path as `discoveryPath`; a node that is not the
+            tenant's is the root, never an error.
+          schema: { type: string, format: uuid }
+        - name: homeRealmDomain
+          in: query
+          required: false
+          description: |
+            (kn-dev spec p9/09 R21, R22) A mail domain (the part of an email after its last `@`,
+            lower-cased; never the whole address): core answers `homeRealm` for it, at or below
+            the discovery node. A value that is not a host is a miss (`homeRealm` null).
+          schema: { type: string, maxLength: 253 }
       security:
         - internalToken: []
       responses:
