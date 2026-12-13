@@ -2914,8 +2914,9 @@
     - "kn-dev:acceptance/org-tree/tests/custom-hosts.spec.ts"
     - "kn-dev:acceptance/org-tree/tests/domains.spec.ts"
   notes: |
-    planned: slice p9/10 (spec reviewed 2026-12-13, security; §5 Q1–Q4 decided as recommended; black-box cases in acceptance/org-tree/, tagged @p9-10)
+    planned: slice p9/10 (built 2026-12-13, security; §5 Q1–Q4 decided as recommended: `org-node-domains` and `org-node-domain-checks` (kn-core 0135), the TXT proof through every resolver, the platform table `custom_host` as the one holder with a confirmed takeover, lapse and reconcile jobs, ACME `tls-alpn-01` certificates with keys sealed by the vault's platform envelope, the internal registry `/internal/custom-hosts`; black-box cases in acceptance/org-tree/, tagged @p9-10)
     Resolution happens at the edge (edge.custom-domain-routing).
+    not built: `kn-migrate-from-kelta`'s import of today's domains as PENDING rows (spec p9/10 R37): the tool does not exist yet.
 
 - id: core.tenancy.org-tree
   name: "Org tree: typed nodes inside a tenant, closure table, root node, node moves and status"
@@ -3799,7 +3800,7 @@
   tests:
     - "kn-dev:acceptance/org-tree/tests/custom-hosts.spec.ts"
   notes: |
-    planned: slice p9/10 (spec reviewed 2026-12-13, security; the edge's registry of custom hosts and a TLS listener for them, fed by core's /internal/custom-hosts; the reference's /internal/domains/resolve is not ported)
+    planned: slice p9/10 (built 2026-12-13, security: the edge's registry of custom hosts fed by core's /internal/custom-hosts and `kn.config.custom-hosts.changed`, the slug implied by the host and the `customHosts` route attribute (kn-routes), `hnid` in `Kn-Assertion`, `/ui/shell/host.json`, and a TLS listener for custom hosts behind `KN_EDGE_TLS_PORT` (SNI = Host, else 421); kn-identity's redirect URIs, origins and refresh cookie on the tenant's hosts; the reference's /internal/domains/resolve is not ported)
 
 - id: edge.jwt-auth
   name: "JWT authentication and public path lists"

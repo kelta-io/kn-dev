@@ -205,6 +205,8 @@ function make(options: { path?: string; routes?: Record<string, Route>; issuer?:
     apiFor,
     setTimeoutMs,
     loadConfig: async () => CONFIG,
+    // A platform host (kn-dev spec p9/10 R26): custom-host mode is boot/host.test.ts's.
+    loadHost: async () => ({ kind: 'platform' }),
   };
   return { deps, calls, issuerCalls, navigation, localStorage, sessionStorage, sleeps, setTimeoutMs };
 }

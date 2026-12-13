@@ -499,6 +499,58 @@ impl Drop for StopOnDrop {
 /// The key the test stack seals with.
 pub(crate) const FIELD_KEY: [u8; 32] = [7; 32];
 
+/// Kn-dev spec p9/10 R15: a certificate key belongs to its host's `custom_host` row, whose key
+/// is the host name; the key row cascades with it.
+pub(crate) fn certificate_exceptions() -> Vec<kn_db::testing::Exception> {
+    vec![kn_db::testing::Exception::new(
+        "custom_host_key",
+        kn_db::testing::Convention::Ids,
+        "references custom_host by its text key, the host (R6: the key goes with the holding)",
+    )]
+}
+
+/// Kn-dev spec p9/10 R12: the host registry is platform data, keyed by the host, which is
+/// unique across tenants. `custom_host` and `custom_host_revocation` name the holding tenant in
+/// `tenant_id` but are no tenant tables: RLS is forced with no policy, so no `TenantTx` reads
+/// them, and a revocation outlives its tenant (no foreign key). `custom_host_certificate` follows
+/// its host's row (no creation time: `updated_at` is when its state last changed).
+pub(crate) fn custom_host_exceptions() -> Vec<kn_db::testing::Exception> {
+    use kn_db::testing::{Convention, Exception};
+    const PLATFORM: &str = "a platform table naming its holding tenant (kn-dev spec p9/10 R12)";
+    let mut exceptions = vec![
+        Exception::new(
+            "custom_host",
+            Convention::Ids,
+            "keyed by the host, unique across tenants (R12)",
+        ),
+        Exception::new(
+            "custom_host",
+            Convention::Types,
+            "a holding: updated_at only, it moves between tenants (R12)",
+        ),
+        Exception::new(
+            "custom_host_certificate",
+            Convention::Ids,
+            "keyed by its custom_host row's host",
+        ),
+        Exception::new(
+            "custom_host_certificate",
+            Convention::Types,
+            "follows its host's row: updated_at only",
+        ),
+    ];
+    for table in ["custom_host", "custom_host_revocation"] {
+        for convention in [
+            Convention::TenantTables,
+            Convention::OnePolicyForm,
+            Convention::TreeScoped,
+        ] {
+            exceptions.push(Exception::new(table, convention, PLATFORM));
+        }
+    }
+    exceptions
+}
+
 /// The ring of [`FIELD_KEY`].
 pub(crate) fn test_field_keys() -> Arc<core_protection::FieldKeys> {
     match core_protection::FieldKeys::new(FIELD_KEY, Vec::new()) {
@@ -516,6 +568,7 @@ pub(crate) const TEST_CA: &[u8] = include_bytes!("../tests/fixtures/ca.test-only
 pub(crate) fn outbound(native: core_modules::native::NativeAddresses) -> crate::config::Outbound {
     match kn_egress::Roots::with_extra_pem(TEST_CA) {
         Ok(roots) => crate::config::Outbound {
+            acme_roots: Arc::new(kn_egress::Roots::webpki()),
             egress_roots: Arc::new(roots),
             native_modules: native,
             principal_tokens: None,

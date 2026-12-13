@@ -108,7 +108,8 @@ test('the tenant relay is five tenant settings and a platform port list (kn-dev 
   const definitions = read(`${root}/platform/setting-definitions.json`).records
   const byKey = Object.fromEntries(definitions.map(row => [row.key, row]))
   for (const key of ['notify.relay.host', 'notify.relay.port', 'notify.relay.tls', 'notify.relay.credential', 'notify.relay.from-address']) {
-    assert.deepEqual(byKey[key].allowedScopes, ['tenant'], key)
+    // Kn-dev spec p9/10 R34: the From address also takes the org-node scope.
+    assert.deepEqual(byKey[key].allowedScopes, key === 'notify.relay.from-address' ? ['tenant', 'org-node'] : ['tenant'], key)
     assert.equal(byKey[key].exposure, 'admin', key)
     assert.equal(byKey[key].writePermission, 'MANAGE_EMAIL_RELAY', key)
     assert.equal(byKey[key].guard, true, key)

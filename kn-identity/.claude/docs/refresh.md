@@ -140,14 +140,19 @@ and every delegated grant sourced from one of them), the rotation, `session.assi
 - **Shape** (`RefreshCookie::new(issuer base, issuer path)`): `__Secure-kn_rt` with `Secure` on
   an `https` issuer base, `kn_rt` without `Secure` on an `http` loopback base (09a C30). The
   scheme comes from `IssuerBase` only, never from a forwarded header. `Path=<issuer
-  path>/oauth2/`, so it reaches only the token and revocation endpoints. `HttpOnly`,
+  path>/oauth2/`, so it reaches only the token and revocation endpoints. **Custom host** (kn-dev
+  spec p9/10 R28): when the edge forwarded the call from a custom host (`X-Forwarded-Host`
+  naming an `ACTIVE` custom host of the issuer's tenant: `TenantCtx.custom_host`, set in
+  `web::resolve`), `RefreshCookie::of` sets and clears it at `Path=/oauth2/` on that host, the
+  path the browser called; never a `Domain`. Any other forwarded host keeps the issuer path. `HttpOnly`,
   `SameSite=Strict`, `Max-Age` = seconds to the token's expiry.
 - **Set** at code redemption and at each rotation. The body then has `refresh_expires_in` and no
   `refresh_token`.
 - **Read** only when the browser sent the name exactly once.
 - **`Origin` rule:** a cookie client's request at `I/oauth2/token` or `I/oauth2/revoke` must carry
-  an `Origin` that is `I`'s own or listed in `identity.cors.allowed-origins`
-  (`refresh::origin_allowed`). Otherwise the answer is `400` `invalid_request`, and nothing is
+  an `Origin` that is `I`'s own, listed in `identity.cors.allowed-origins`, or `https://<host>` of
+  an `ACTIVE` custom host of the issuer's tenant (kn-dev spec p9/10 R28; never another
+  tenant's) (`refresh::origin_allowed`). Otherwise the answer is `400` `invalid_request`, and nothing is
   read, redeemed or spent. CORS on both endpoints allows credentials for a listed origin only.
 - **Cleared** (`Max-Age=0`):
   - on every `invalid_grant` of the refresh grant for a cookie client (dead, foreign, reuse,

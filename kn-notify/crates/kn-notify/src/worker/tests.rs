@@ -340,10 +340,11 @@ async fn broker_outage_does_not_stop_the_worker(pool: PgPoolOptions, connect: Pg
 }
 
 /// A stand-in for core's `GET /internal/settings/effective/{tenantId}` (kn-dev spec p9/08 R21):
-/// it answers `notify.from.name` at the named node as `name`, or `503` while `down`, and keeps
-/// each read's query.
+/// it answers `notify.from.name` at the named node as `name` and `notify.relay.from-address` as
+/// `address` (kn-dev spec p9/10 R34), or `503` while `down`, and keeps each read's query.
 struct Effective {
     name: std::sync::Mutex<serde_json::Value>,
+    address: std::sync::Mutex<serde_json::Value>,
     down: std::sync::atomic::AtomicBool,
     reads: std::sync::Mutex<Vec<String>>,
 }
@@ -371,11 +372,21 @@ async fn effective(
         .find_map(|pair| pair.strip_prefix("orgNode="))
         .unwrap_or_default()
         .to_owned();
+    let key = query
+        .split('&')
+        .find_map(|pair| pair.strip_prefix("key="))
+        .unwrap_or_default()
+        .to_owned();
+    let value = if key == "notify.relay.from-address" {
+        core.address.lock().unwrap().clone()
+    } else {
+        core.name.lock().unwrap().clone()
+    };
     axum::Json(json!({
         "tenantId": tenant,
         "orgNodeId": node,
-        "settings": {"notify.from.name": {
-            "value": core.name.lock().unwrap().clone(),
+        "settings": {key: {
+            "value": value,
             "source": {"scope": "org-node", "scopeId": node}
         }}
     }))
@@ -385,6 +396,7 @@ async fn effective(
 async fn effective_core(name: serde_json::Value) -> (Arc<Effective>, crate::core_client::Client) {
     let core = Arc::new(Effective {
         name: std::sync::Mutex::new(name),
+        address: std::sync::Mutex::new(json!(null)),
         down: std::sync::atomic::AtomicBool::new(false),
         reads: std::sync::Mutex::new(Vec::new()),
     });
@@ -457,6 +469,29 @@ impl Bench {
         org_node: Option<uuid::Uuid>,
         headers: Option<&crate::admission::Headers>,
     ) -> (uuid::Uuid, tokio::task::JoinHandle<String>) {
+        let (port, smtp) = relay_server().await;
+        let settings = settings_with(port, &[("notify.from.name", json!("Platform sender"))]).await;
+        let id = self
+            .attempt_on(
+                core,
+                org_node,
+                headers,
+                settings,
+                crate::tls::Roots::webpki(),
+            )
+            .await;
+        (id, smtp)
+    }
+    /// Queues one message of tenant a at `org_node` with `headers` and runs one delivery attempt
+    /// of it with `settings` and `roots`.
+    async fn attempt_on(
+        &self,
+        core: crate::core_client::Client,
+        org_node: Option<uuid::Uuid>,
+        headers: Option<&crate::admission::Headers>,
+        settings: NotifySettings,
+        roots: crate::tls::Roots,
+    ) -> uuid::Uuid {
         let id = store::tests::add_with(
             &self.stack,
             &self.stack.a,
@@ -466,8 +501,6 @@ impl Bench {
             headers,
         )
         .await;
-        let (port, smtp) = relay_server().await;
-        let settings = settings_with(port, &[("notify.from.name", json!("Platform sender"))]).await;
         let consumer = queue::consumer(&self.js, settings.platform().lease())
             .await
             .unwrap();
@@ -484,11 +517,11 @@ impl Bench {
             self.js.clone(),
             settings,
             core,
-            crate::tls::Roots::webpki(),
+            roots,
             crate::api::tests::test_keys(),
         );
         worker.deliver(message).await.unwrap();
-        (id, smtp)
+        id
     }
     /// The message's status, attempts and last error.
     async fn row(&self, id: uuid::Uuid) -> (String, i32, Option<String>) {
@@ -609,5 +642,198 @@ async fn from_name_header_still_wins(pool: PgPoolOptions, connect: PgConnectOpti
     let from = from_line(&smtp.await.unwrap());
     assert!(from.contains("Example Support"), "{from}");
     assert!(core.reads.lock().unwrap().is_empty());
+    bench.stop().await;
+}
+
+/// Kn-notify's settings with tenant a's own relay (kn-dev spec p5/12) on `localhost:port`,
+/// STARTTLS, no credential, From address `mail@tenant.example`; the platform relay sends from
+/// `sender@example.com` (kn-dev spec p9/10 R34).
+async fn tenant_relay_settings(tenant: kn_db::TenantId, port: u16) -> NotifySettings {
+    use kn_settings::{TenantLayer, TenantValue};
+    let mut definitions = crate::settings::definitions();
+    definitions.extend(crate::test_smtp::egress_definitions());
+    let platform = [
+        ("notify.relay.allowed-ports", json!([port])),
+        ("notify.smtp.host", json!("localhost")),
+        ("notify.smtp.port", json!(9)),
+        ("notify.smtp.tls", json!("none")),
+        ("notify.from.address", json!("sender@example.com")),
+    ];
+    let source = Arc::new(StaticLayers::new(Layers {
+        definitions,
+        values: platform
+            .into_iter()
+            .map(|(key, value)| PlatformValue {
+                scope: Scope::Platform,
+                tier_id: None,
+                key: key.to_owned(),
+                value,
+            })
+            .collect(),
+        ..Layers::default()
+    }));
+    let tenant_values = [
+        ("notify.relay.host", json!("localhost")),
+        ("notify.relay.port", json!(port)),
+        ("notify.relay.tls", json!("starttls")),
+        ("notify.relay.from-address", json!("mail@tenant.example")),
+    ];
+    source.set_tenant(
+        tenant,
+        TenantLayer {
+            tenant_id: tenant.as_uuid(),
+            edition: None,
+            values: tenant_values
+                .into_iter()
+                .map(|(key, value)| TenantValue {
+                    scope: Scope::Tenant,
+                    profile_id: None,
+                    org_node_id: None,
+                    key: key.to_owned(),
+                    value,
+                })
+                .collect(),
+        },
+    );
+    let settings = NotifySettings::new(Settings::new(source, crate::settings::fallback_registry()));
+    settings.settings().load().await.unwrap();
+    settings
+}
+
+/// Kn-dev spec p9/10 R34, C13: through the tenant's own relay, an attempt of a message at a node
+/// reads `notify.relay.from-address` there from core's effective route and sends from it, as the
+/// envelope sender and the `From:` header. A `null` there is no address: `RELAY_NOT_CONFIGURED`,
+/// as at the root, and the relay is never contacted for it. A failed read retries the attempt.
+#[sqlx::test(migrations = false)]
+async fn from_address_at_the_messages_node(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use crate::test_smtp::{Accept, CA, Mode, Relay as TestRelay};
+    let bench = Bench::new(pool, connect).await;
+    let (core, client) = effective_core(json!(null)).await;
+    *core.address.lock().unwrap() = json!("support@north.example");
+    let relay = TestRelay::start(Mode::Plain { starttls: true }, "PLAIN", Accept::Any).await;
+    let tenant = bench.stack.a.id();
+    let roots = || crate::tls::Roots::with_extra_pem(CA).unwrap();
+    let node = uuid::Uuid::now_v7();
+    let id = bench
+        .attempt_on(
+            client.clone(),
+            Some(node),
+            None,
+            tenant_relay_settings(tenant, relay.port).await,
+            roots(),
+        )
+        .await;
+    assert_eq!(bench.row(id).await.0, "SENT");
+    let session = relay.sessions(1).await.remove(0);
+    assert!(session.delivered);
+    assert!(
+        session
+            .mail_from
+            .as_deref()
+            .is_some_and(|from| from.starts_with("<support@north.example>")),
+        "{:?}",
+        session.mail_from
+    );
+    assert!(
+        session
+            .from_header
+            .as_deref()
+            .is_some_and(|from| from.contains("support@north.example")),
+        "{:?}",
+        session.from_header
+    );
+    assert!(
+        core.reads
+            .lock()
+            .unwrap()
+            .contains(&format!("orgNode={node}&key=notify.relay.from-address")),
+        "one read of the address at the node"
+    );
+    // A root message sends from the tenant's own address, with no read.
+    core.reads.lock().unwrap().clear();
+    let id = bench
+        .attempt_on(
+            client.clone(),
+            None,
+            None,
+            tenant_relay_settings(tenant, relay.port).await,
+            roots(),
+        )
+        .await;
+    assert_eq!(bench.row(id).await.0, "SENT");
+    let session = relay.sessions(2).await.remove(1);
+    assert!(
+        session
+            .mail_from
+            .as_deref()
+            .is_some_and(|from| from.starts_with("<mail@tenant.example>")),
+        "{:?}",
+        session.mail_from
+    );
+    assert!(core.reads.lock().unwrap().is_empty());
+    // A null address at the node: no From address, a permanent RELAY_NOT_CONFIGURED.
+    *core.address.lock().unwrap() = json!(null);
+    let id = bench
+        .attempt_on(
+            client.clone(),
+            Some(node),
+            None,
+            tenant_relay_settings(tenant, relay.port).await,
+            roots(),
+        )
+        .await;
+    let (status, _, error) = bench.row(id).await;
+    assert_eq!(status, "FAILED");
+    assert!(
+        error
+            .as_deref()
+            .is_some_and(|error| error.starts_with("RELAY_NOT_CONFIGURED")),
+        "{error:?}"
+    );
+    // A failed read retries the attempt and never contacts the relay.
+    core.down.store(true, std::sync::atomic::Ordering::SeqCst);
+    let id = bench
+        .attempt_on(
+            client,
+            Some(node),
+            None,
+            tenant_relay_settings(tenant, relay.port).await,
+            roots(),
+        )
+        .await;
+    let (status, attempts, error) = bench.row(id).await;
+    assert_eq!((status.as_str(), attempts), ("QUEUED", 1));
+    assert!(
+        error
+            .as_deref()
+            .is_some_and(|error| error.starts_with("TENANT_UNAVAILABLE: ")),
+        "{error:?}"
+    );
+    assert_eq!(
+        relay.sessions(2).await.len(),
+        2,
+        "no session for a failed read"
+    );
+    bench.stop().await;
+}
+
+/// Kn-dev spec p9/10 R34, C13: with the platform relay a message at a node sends from
+/// `notify.from.address`: the node's `notify.relay.from-address` is never read.
+#[sqlx::test(migrations = false)]
+async fn the_platform_relay_keeps_its_address(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let bench = Bench::new(pool, connect).await;
+    let (core, client) = effective_core(json!(null)).await;
+    *core.address.lock().unwrap() = json!("support@north.example");
+    let node = uuid::Uuid::now_v7();
+    let (id, smtp) = bench.attempt(client, Some(node), None).await;
+    assert_eq!(bench.row(id).await.0, "SENT");
+    let from = from_line(&smtp.await.unwrap());
+    assert!(from.contains("<sender@example.com>"), "{from}");
+    assert!(!from.contains("north.example"), "{from}");
+    assert_eq!(
+        core.reads.lock().unwrap().clone(),
+        [format!("orgNode={node}&key=notify.from.name")],
+        "only the name is read at the node"
+    );
     bench.stop().await;
 }

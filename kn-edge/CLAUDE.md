@@ -16,7 +16,7 @@ auto-merges.
 |---|---|---|
 | `crates/kn-edge-core` | the whole request pipeline, the registries, their config handlers and the startup tasks. **No Pingora type, no Pingora dependency** (M10, checked in CI) | p1/10 |
 | `pipeline` | **the seam** (below): `RequestHead`, `Edge::decide` → `Decision`, `ForwardPlan`, `Reply`, `ResponseEdits`, `Edge::on_upstream_response`, `Edge::failure_reply`, `ListenerSettings`, `Edge::dispatcher` | Request pipeline |
-| `startup` | `register(service, &edge, &nats)`: startup tasks 1–8, the background tasks, the `nats` health check, the NATS drain | Startup, readiness and shutdown |
+| `startup` | `register(service, &edge, &nats)`: startup tasks 1–9 (9: the custom-host registry, kn-dev p9/10), the background tasks, the `nats` health check, the NATS drain | Startup, readiness and shutdown |
 | `bootstrap` | `EdgeConfig` (`NAMES`, `VARS`, `Topology`): exit `78`, one line per variable, never a value; `IssuerBase`, `UpstreamUrl`, `Upstreams` | Bootstrap config |
 | `framing`, `health` | step 1's HTTP/1.1 framing check; which requests go to kn-service's health router | Limits → Framing; Listeners and trust |
 | `strip`, `client_ip`, `trace` | steps 3–4: the stripped headers (every `Kn-*` but `END_TO_END`'s `Kn-Operation-Plan`, kn-dev p8/06 R12), the client address and public scheme, a client `traceparent` as a link only | Forwarding → Stripped headers; Listeners and trust |
@@ -51,8 +51,9 @@ The adapter turns each request head into a `RequestHead` and acts on what `Edge:
 It decides nothing itself.
 
 - `RequestHead { method: String, target: Vec<u8>, version, headers: HeaderMap, peer, proxy_source,
-  chunked, content_length }`: the method token and the raw target as received; `proxy_source` is
-  the PROXY header's source when there is one.
+  chunked, content_length, tls_sni }`: the method token and the raw target as received; `proxy_source` is
+  the PROXY header's source when there is one; `tls_sni` the normalized SNI of a connection on the
+  custom hosts' TLS listener (kn-dev spec p9/10 R22), else `None`.
 - `Edge::client_trace(&head) -> Option<ClientTrace>`: step 4's trace decision before `decide`, so the
   adapter's entry span covers the decision (`None` for a health or info request, not traced).
 - `Edge::decide(&head, Phase) -> Decision` (async). `Phase` is `Starting`, `Ready` or
@@ -525,3 +526,44 @@ assignment; the edge checks the binding on every route it verifies and signs it.
   `change_assignment`, `principal_assignments`, `add_pat_doc`; `EdgeBuilder::token_at(binding)`;
   `EdgeBuilder::token_with` rebinds a token whose `sub` or `tenant_id` it changed to that user's
   root assignment.
+
+## P9/10 custom hosts
+
+kn-dev spec p9/10 R19–R25, C7, C9, C14, C15, C19; [`docs/operations.md`](docs/operations.md) →
+Custom hosts; [`docs/routes.md`](docs/routes.md) → Custom hosts.
+
+- `hosts` (new): `HostRegistry` over `GET /internal/custom-hosts` (paged, `PAGE_SIZE` 500). The
+  startup task `custom hosts` loads it once (the edge answers `503` until then); afterwards only
+  the dispatcher's `custom-hosts` handler changes it (`apply` → `Touched`), and the same handler
+  drops the touched hosts' cached certificates (`Certificates::drop_touched`). Reads are bounded by
+  `edge.custom-hosts.read-timeout-ms`.
+- `Edge::decide` step 6: `Edge::custom_host` finds the host (port stripped) in the registry; on
+  the TLS listener `Host` must be the SNI and still registered, and with `KN_EDGE_TLS_PORT` set the
+  public listener refuses a custom host: all `421 MISDIRECTED_REQUEST` (`EdgeError::MisdirectedRequest`).
+  The tenant is `Tenants::routable_by_id` (else `404 TENANT_NOT_FOUND`); `routing::locate_custom`
+  applies R21 and `Location.custom` limits `CompiledTable::find_kind` to one `customHosts` group.
+  The scheme is `https` (`X-Forwarded-Proto`, CORS's same origin); `Claims.host_node` signs `hnid`.
+  `Handler::CustomHost` answers `{"slug"}` with `no-store`, `404` off a custom host.
+- `tls` (new; rustls and tokio-rustls on aws-lc-rs, rcgen for RFC 8737): `Certificates::accept`
+  reads the ClientHello (rustls `Acceptor`), picks the host's certificate or the `acme-tls/1`
+  challenge certificate, else writes the alert `unrecognized_name` (`UNRECOGNIZED_NAME_ALERT`).
+  Certificate reads: single flight per host, spaced by `edge.tls.key-read-min-interval-seconds`,
+  cached (LRU, `edge.tls.certificate-cache-entries`) only at the registry's generation, never past
+  `notAfter`; the challenge is never cached and served through a fixed resolver (rustls's own check
+  refuses its critical extension). `Signer::sign_edge_call` signs the read's `Kn-System-Call`.
+- The adapter: `kn_edge::tls_intake` and `service(…, tls: Option<TcpListener>, …)`; the listener
+  loop takes `Option<Certificates>` and wraps the stream in `tls::TlsIo` (Pingora's IO traits;
+  `Peek` reads ahead into a buffer the next read serves). `Connection.tls_sni` reaches
+  `RequestHead.tls_sni`. `kn-edge serve` and `kn serve` bind `KN_EDGE_TLS_PORT` when set.
+- Tests: `hosts::tests::{changes_only_in_the_handler, not_ready_before_the_first_load, reads_are_bounded}`,
+  `pipeline::tests::{a_custom_host_takes_its_tenant_from_the_registry, an_unknown_host_resolves_as_today,
+  misdirected_requests_are_421, host_json_names_the_slug, the_custom_host_is_its_own_origin}`,
+  `routing::tests::{custom_host_matching_steps, the_slug_is_inserted_into_the_target}`,
+  `assertion::tests::hnid_on_custom_host_routes_only`, `tls::tests::{alpn_challenge_certificate_matches_rfc_8737,
+  challenge_digest_is_never_cached, sni_is_normalized, the_certificate_read_carries_an_edge_call}`,
+  `tree_guard::tests::domains_are_not_on_the_allow_list`, `jwt::tests::a_custom_host_issuer_is_refused`,
+  `proxy_it::tls::*`. Fixtures: `testing::CUSTOM_HOST`, `custom_host_edge`, `FakeCore::{add_custom_host,
+  add_custom_host_at, remove_custom_host, move_custom_host, bump_custom_host, set_certificate,
+  set_challenge, delay_custom_hosts, delay_certificates}`, `EdgeBuilder::{tls_listener,
+  build_loaded_without_hosts}`, `testing::{tls_client, server_name, is_unrecognized_name}`, and the
+  harness's `Running::start_tls`/`TlsClient`.

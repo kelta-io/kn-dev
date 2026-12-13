@@ -22224,7 +22224,8 @@
                       "bulk-job",
                       "document",
                       "org-node",
-                      "org-assignment"
+                      "org-assignment",
+                      "org-node-domain"
                     ]
                   }
                 },
@@ -22524,7 +22525,8 @@
                       "bulk-job",
                       "document",
                       "org-node",
-                      "org-assignment"
+                      "org-assignment",
+                      "org-node-domain"
                     ]
                   }
                 },
@@ -22752,7 +22754,8 @@
                       "bulk-job",
                       "document",
                       "org-node",
-                      "org-assignment"
+                      "org-assignment",
+                      "org-node-domain"
                     ]
                   }
                 },
@@ -22992,7 +22995,8 @@
                       "bulk-job",
                       "document",
                       "org-node",
-                      "org-assignment"
+                      "org-assignment",
+                      "org-node-domain"
                     ]
                   }
                 },
@@ -23297,7 +23301,8 @@
                       "bulk-job",
                       "document",
                       "org-node",
-                      "org-assignment"
+                      "org-assignment",
+                      "org-node-domain"
                     ]
                   }
                 },
@@ -23578,7 +23583,8 @@
                       "bulk-job",
                       "document",
                       "org-node",
-                      "org-assignment"
+                      "org-assignment",
+                      "org-node-domain"
                     ]
                   }
                 },
@@ -23824,7 +23830,8 @@
                       "bulk-job",
                       "document",
                       "org-node",
-                      "org-assignment"
+                      "org-assignment",
+                      "org-node-domain"
                     ]
                   }
                 },
@@ -24070,7 +24077,8 @@
                       "bulk-job",
                       "document",
                       "org-node",
-                      "org-assignment"
+                      "org-assignment",
+                      "org-node-domain"
                     ]
                   }
                 },
@@ -24300,7 +24308,8 @@
                       "bulk-job",
                       "document",
                       "org-node",
-                      "org-assignment"
+                      "org-assignment",
+                      "org-node-domain"
                     ]
                   }
                 },
@@ -24530,7 +24539,8 @@
                       "bulk-job",
                       "document",
                       "org-node",
-                      "org-assignment"
+                      "org-assignment",
+                      "org-node-domain"
                     ]
                   }
                 },
@@ -25448,7 +25458,8 @@
                       "bulk-job",
                       "document",
                       "org-node",
-                      "org-assignment"
+                      "org-assignment",
+                      "org-node-domain"
                     ]
                   }
                 },
@@ -25690,7 +25701,8 @@
                       "bulk-job",
                       "document",
                       "org-node",
-                      "org-assignment"
+                      "org-assignment",
+                      "org-node-domain"
                     ]
                   }
                 },
@@ -25940,7 +25952,8 @@
                       "bulk-job",
                       "document",
                       "org-node",
-                      "org-assignment"
+                      "org-assignment",
+                      "org-node-domain"
                     ]
                   }
                 },
@@ -26178,7 +26191,8 @@
                       "bulk-job",
                       "document",
                       "org-node",
-                      "org-assignment"
+                      "org-assignment",
+                      "org-node-domain"
                     ]
                   }
                 },
@@ -26542,7 +26556,8 @@
                       "bulk-job",
                       "document",
                       "org-node",
-                      "org-assignment"
+                      "org-assignment",
+                      "org-node-domain"
                     ]
                   }
                 },
@@ -26868,7 +26883,8 @@
                       "bulk-job",
                       "document",
                       "org-node",
-                      "org-assignment"
+                      "org-assignment",
+                      "org-node-domain"
                     ]
                   }
                 },
@@ -27825,6 +27841,444 @@
         {
           "audit": true,
           "category": "config",
+          "description": "A host was added to a node of the tenant's org tree, `PENDING` until its proof is checked (kn-dev spec p9/10 R3, R36). The target is the org-node-domains row; details hold the host and the node.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "host": {
+                "maxLength": 253,
+                "minLength": 3,
+                "type": "string"
+              },
+              "orgNode": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "host",
+              "orgNode"
+            ],
+            "type": "object"
+          },
+          "displayName": "Org node domain added",
+          "lane": "ordinary",
+          "name": "org-node-domain.added",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p9/10",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.org-node-domain.added"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "A domain's proof was found and the domain now holds its host: it routes to its node (kn-dev spec p9/10 R12, R36). Details hold the host and the holding's generation.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "generation": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "host": {
+                "maxLength": 253,
+                "minLength": 3,
+                "type": "string"
+              }
+            },
+            "required": [
+              "host",
+              "generation"
+            ],
+            "type": "object"
+          },
+          "displayName": "Org node domain verified",
+          "lane": "ordinary",
+          "name": "org-node-domain.verified",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p9/10",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.org-node-domain.verified"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "A domain lost its host: its proof was missing past the grace, the DNS owner gave the host to another tenant, or the host became reserved (kn-dev spec p9/10 R12, R14, R36). A `taken-over` event goes to the losing tenant only and names only its own row and host.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "host": {
+                "maxLength": 253,
+                "minLength": 3,
+                "type": "string"
+              },
+              "reason": {
+                "enum": [
+                  "proof-missing",
+                  "taken-over",
+                  "reserved"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "host",
+              "reason"
+            ],
+            "type": "object"
+          },
+          "displayName": "Org node domain lapsed",
+          "lane": "ordinary",
+          "name": "org-node-domain.lapsed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p9/10",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.org-node-domain.lapsed"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "A domain the scheduled job deleted: `PENDING` past `domains.pending-ttl-hours`, or `LAPSED` past `domains.lapsed-retention-days` (kn-dev spec p9/10 R13, R14, R36). Details hold the host and its status when deleted.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "host": {
+                "maxLength": 253,
+                "minLength": 3,
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "PENDING",
+                  "LAPSED"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "host",
+              "status"
+            ],
+            "type": "object"
+          },
+          "displayName": "Org node domain expired",
+          "lane": "ordinary",
+          "name": "org-node-domain.expired",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p9/10",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.org-node-domain.expired"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "A domain moved to another node of the tenant (kn-dev spec p9/10 R5, R36). Details hold the host and the old and new nodes.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "host": {
+                "maxLength": 253,
+                "minLength": 3,
+                "type": "string"
+              },
+              "newOrgNode": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "oldOrgNode": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "host",
+              "oldOrgNode",
+              "newOrgNode"
+            ],
+            "type": "object"
+          },
+          "displayName": "Org node domain moved",
+          "lane": "ordinary",
+          "name": "org-node-domain.moved",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p9/10",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.org-node-domain.moved"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "A domain was removed with its checks; a held host was released first (kn-dev spec p9/10 R6, R36, R37). Details hold the host and its status when removed.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "host": {
+                "maxLength": 253,
+                "minLength": 3,
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "PENDING",
+                  "ACTIVE",
+                  "LAPSED"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "host",
+              "status"
+            ],
+            "type": "object"
+          },
+          "displayName": "Org node domain removed",
+          "lane": "ordinary",
+          "name": "org-node-domain.removed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p9/10",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.org-node-domain.removed"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "The CA issued the first certificate of a host's holding (kn-dev spec p9/10 R15, R36). The target is the holding domain; details hold the host, the generation and `notAfter`.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "generation": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "host": {
+                "maxLength": 253,
+                "minLength": 3,
+                "type": "string"
+              },
+              "notAfter": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "host",
+              "generation",
+              "notAfter"
+            ],
+            "type": "object"
+          },
+          "displayName": "Domain certificate issued",
+          "lane": "ordinary",
+          "name": "domain-certificate.issued",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p9/10",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.domain-certificate.issued"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "A host's certificate was renewed with a new key (kn-dev spec p9/10 R16, R36).",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "generation": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "host": {
+                "maxLength": 253,
+                "minLength": 3,
+                "type": "string"
+              },
+              "notAfter": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "host",
+              "generation",
+              "notAfter"
+            ],
+            "type": "object"
+          },
+          "displayName": "Domain certificate renewed",
+          "lane": "ordinary",
+          "name": "domain-certificate.renewed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p9/10",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.domain-certificate.renewed"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "An order for a host's certificate failed and backs off (kn-dev spec p9/10 R15, R16, R36). Details hold the ACME problem `type`, never a key or a nonce.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "errorType": {
+                "maxLength": 200,
+                "type": "string"
+              },
+              "generation": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "host": {
+                "maxLength": 253,
+                "minLength": 3,
+                "type": "string"
+              }
+            },
+            "required": [
+              "host",
+              "generation",
+              "errorType"
+            ],
+            "type": "object"
+          },
+          "displayName": "Domain certificate failed",
+          "lane": "ordinary",
+          "name": "domain-certificate.failed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p9/10",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.domain-certificate.failed"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "A released host's certificate could not be revoked after `domains.acme.revocation-attempts` attempts (kn-dev spec p9/10 R6, R36). Details hold the host, the generation and the attempts.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "attempts": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "generation": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "host": {
+                "maxLength": 253,
+                "minLength": 3,
+                "type": "string"
+              }
+            },
+            "required": [
+              "host",
+              "generation",
+              "attempts"
+            ],
+            "type": "object"
+          },
+          "displayName": "Domain certificate revocation failed",
+          "lane": "ordinary",
+          "name": "domain-certificate.revocation-failed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p9/10",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.domain-certificate.revocation-failed"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "kn-edge read a host's certificate and private key (kn-dev spec p9/10 R18, R36). Details hold the host, the generation and the edge call's `jti`, never the key.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "generation": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "host": {
+                "maxLength": 253,
+                "minLength": 3,
+                "type": "string"
+              },
+              "jti": {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "host",
+              "generation",
+              "jti"
+            ],
+            "type": "object"
+          },
+          "displayName": "Domain certificate key read",
+          "lane": "ordinary",
+          "name": "domain-certificate.key-read",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p9/10",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.domain-certificate.key-read"
+        },
+        {
+          "audit": true,
+          "category": "config",
           "description": "An invitation to an org node was sent (kn-dev spec p9/07 R20, R36): the user was found or created and given an assignment at the node. The target is the assignment; details hold the inviter's binding node, the invited node, the profile, the user, the invitation and `existingUser`, never an email or a name. A root admin reads it; the inviter does not learn `existingUser` from the answer (R21).",
           "detailsSchema": {
             "additionalProperties": false,
@@ -28298,7 +28752,8 @@
                       "bulk-job",
                       "document",
                       "org-node",
-                      "org-assignment"
+                      "org-assignment",
+                      "org-node-domain"
                     ]
                   }
                 },
@@ -30975,7 +31430,8 @@
                       "bulk-job",
                       "document",
                       "org-node",
-                      "org-assignment"
+                      "org-assignment",
+                      "org-node-domain"
                     ]
                   }
                 },
@@ -31217,7 +31673,8 @@
                       "bulk-job",
                       "document",
                       "org-node",
-                      "org-assignment"
+                      "org-assignment",
+                      "org-node-domain"
                     ]
                   }
                 },
@@ -32857,6 +33314,7 @@
         "credentials",
         "db",
         "documents",
+        "domains",
         "events",
         "export",
         "federation",
@@ -33591,6 +34049,18 @@
           "sortOrder": 50
         },
         {
+          "category": "Application Setup",
+          "dataActions": [],
+          "delegationGrantable": false,
+          "description": "Add, move, check and remove the tenant's custom domains (kn-dev spec p9/10 R4). Admin-grade: a proven domain routes a host to a node of the tenant.",
+          "displayName": "Manage Domains",
+          "name": "MANAGE_DOMAINS",
+          "platformOnly": false,
+          "serviceGrantable": false,
+          "setupGrade": true,
+          "sortOrder": 60
+        },
+        {
           "category": "User & Group Management",
           "dataActions": [],
           "delegationGrantable": false,
@@ -33978,6 +34448,10 @@
         },
         {
           "permissionName": "MANAGE_ORG_TREE",
+          "profileId": "System Administrator"
+        },
+        {
+          "permissionName": "MANAGE_DOMAINS",
           "profileId": "System Administrator"
         },
         {
@@ -37727,6 +38201,220 @@
         "MANAGE_USERS",
         "MODIFY_ALL_DATA"
       ]
+    },
+    {
+      "agent": {
+        "detail": "A proven domain routes a host to the tenant (spec p9/10 R4), and MANAGE_DOMAINS is not delegation-grantable: a domain is written only through a plan a person approves.",
+        "read": true,
+        "write": "plan"
+      },
+      "description": "A tenant's custom hosts, each bound to a node of its org tree (kn-dev spec p9/10 C1). PENDING until a DNS check finds its proof, ACTIVE while it holds its host in the platform table custom_host (the only source of routing), LAPSED once it lost the proof or the host (R12, R14). Another tenant's row for the same host never conflicts at add (C2). Data, not config. Read with MANAGE_DOMAINS or VIEW_SETUP, written with MANAGE_DOMAINS; only a root binding reaches it.",
+      "displayName": "Org node domains",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "description": "The host, lower case A-labels (R1, C16). Never changes.",
+          "name": "host",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 253
+          }
+        },
+        {
+          "column": "org_node_id",
+          "description": "The node the host routes to. A node a domain names cannot be deleted (R7).",
+          "name": "orgNode",
+          "reference": {
+            "collection": "org-nodes",
+            "onDelete": "restrict"
+          },
+          "required": true,
+          "type": "LOOKUP"
+        },
+        {
+          "description": "PENDING, ACTIVE or LAPSED; follows custom_host (R12).",
+          "enum": [
+            "PENDING",
+            "ACTIVE",
+            "LAPSED"
+          ],
+          "name": "status",
+          "systemMaintained": true,
+          "type": "STRING"
+        },
+        {
+          "description": "The proof's token (R9): served inside verification.recordValue.",
+          "name": "token",
+          "serverOnly": true,
+          "systemMaintained": true,
+          "type": "STRING"
+        },
+        {
+          "description": "The proof's record name, fixed at the add (R9): served inside verification.",
+          "name": "recordName",
+          "serverOnly": true,
+          "systemMaintained": true,
+          "type": "STRING"
+        },
+        {
+          "description": "When the re-check first missed the proof of an ACTIVE row (R14).",
+          "name": "proofMissingSince",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        },
+        {
+          "description": "The last check, asked or scheduled.",
+          "name": "lastCheckedAt",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        },
+        {
+          "description": "The last check's result (R10).",
+          "enum": [
+            "VERIFIED",
+            "RECORD_MISSING",
+            "IN_USE",
+            "TAKEOVER_PENDING",
+            "DNS_ERROR"
+          ],
+          "name": "lastCheckResult",
+          "systemMaintained": true,
+          "type": "STRING"
+        },
+        {
+          "description": "Why the row lapsed; set exactly when status is LAPSED.",
+          "enum": [
+            "proof-missing",
+            "taken-over",
+            "reserved"
+          ],
+          "name": "lapsedReason",
+          "systemMaintained": true,
+          "type": "STRING"
+        },
+        {
+          "description": "When status last changed.",
+          "name": "statusChangedAt",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        },
+        {
+          "description": "The last check asked through the API, for R11's interval.",
+          "name": "lastApiCheckAt",
+          "serverOnly": true,
+          "systemMaintained": true,
+          "type": "DATETIME"
+        },
+        {
+          "description": "The host's certificate state (R15): served inside certificate.",
+          "enum": [
+            "NONE",
+            "PENDING",
+            "ISSUED",
+            "FAILED"
+          ],
+          "name": "certificateStatus",
+          "serverOnly": true,
+          "systemMaintained": true,
+          "type": "STRING"
+        },
+        {
+          "description": "Served inside certificate.",
+          "name": "certificateNotAfter",
+          "serverOnly": true,
+          "systemMaintained": true,
+          "type": "DATETIME"
+        },
+        {
+          "description": "The last ACME problem type: served inside certificate.",
+          "name": "certificateErrorType",
+          "serverOnly": true,
+          "systemMaintained": true,
+          "type": "STRING"
+        },
+        {
+          "description": "The last ACME problem detail: served inside certificate.",
+          "name": "certificateErrorDetail",
+          "serverOnly": true,
+          "systemMaintained": true,
+          "type": "STRING"
+        }
+      ],
+      "immutableFields": [
+        "host"
+      ],
+      "kind": "data",
+      "name": "org-node-domains",
+      "naturalKey": [
+        "host"
+      ],
+      "readPermission": [
+        "MANAGE_DOMAINS",
+        "VIEW_SETUP"
+      ],
+      "table": "org_node_domain",
+      "writePermission": [
+        "MANAGE_DOMAINS"
+      ]
+    },
+    {
+      "agent": {
+        "detail": "The check route records it; the check itself is a tool write.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "description": "One DNS check of a domain's proof (kn-dev spec p9/10 R10, R11): written by the check route and the scheduled job, never edited; deleted with its domain, and only the last domains.check.history-size per domain are kept. IN_USE and TAKEOVER_PENDING never name the holder.",
+      "displayName": "Org node domain checks",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "column": "domain_id",
+          "description": "The domain checked.",
+          "name": "domain",
+          "reference": {
+            "collection": "org-node-domains",
+            "inverseName": "checks",
+            "relationshipName": "Checks"
+          },
+          "required": true,
+          "type": "MASTER_DETAIL"
+        },
+        {
+          "description": "The check's result (R10).",
+          "enum": [
+            "VERIFIED",
+            "RECORD_MISSING",
+            "IN_USE",
+            "TAKEOVER_PENDING",
+            "DNS_ERROR"
+          ],
+          "name": "result",
+          "required": true,
+          "type": "STRING"
+        },
+        {
+          "description": "When the check ran.",
+          "name": "checkedAt",
+          "required": true,
+          "type": "DATETIME"
+        },
+        {
+          "description": "The record name read.",
+          "name": "recordName",
+          "required": true,
+          "type": "STRING"
+        }
+      ],
+      "kind": "log",
+      "name": "org-node-domain-checks",
+      "readOnly": true,
+      "readPermission": [
+        "MANAGE_DOMAINS",
+        "VIEW_SETUP"
+      ],
+      "table": "org_node_domain_check"
     },
     {
       "agent": {
@@ -55215,6 +55903,140 @@
           ],
           "since": "p8/06",
           "timeoutSeconds": 120
+        },
+        {
+          "description": "Checks due custom domains, expires old pending and lapsed ones and reconciles each domain's status with the custom-host registry (kn-dev spec p9/10 R12-R14). A suspended tenant's run checks nothing (R37).",
+          "displayName": "Custom domain checks",
+          "key": "core.domain-checks",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "checked": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "expired": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "reconciled": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "checked",
+              "expired",
+              "reconciled"
+            ],
+            "type": "object"
+          },
+          "owner": "core",
+          "parametersSchema": {
+            "additionalProperties": false,
+            "type": "object"
+          },
+          "retry": {
+            "backoffSeconds": 60,
+            "maxAttempts": 3
+          },
+          "runsAs": "system",
+          "scopes": [
+            "tenant"
+          ],
+          "since": "p9/10",
+          "timeoutSeconds": 300
+        },
+        {
+          "description": "Orders, renews and mirrors the certificates of the tenant's custom hosts through ACME with tls-alpn-01 (kn-dev spec p9/10 R15, R16). Nothing while ACME is not configured; a suspended tenant's run orders nothing (R37).",
+          "displayName": "Custom domain certificates",
+          "key": "core.domain-certificates",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "failed": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "issued": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "renewed": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "skipped": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "issued",
+              "renewed",
+              "failed",
+              "skipped"
+            ],
+            "type": "object"
+          },
+          "owner": "core",
+          "parametersSchema": {
+            "additionalProperties": false,
+            "type": "object"
+          },
+          "retry": {
+            "backoffSeconds": 60,
+            "maxAttempts": 1
+          },
+          "runsAs": "system",
+          "scopes": [
+            "tenant"
+          ],
+          "since": "p9/10",
+          "timeoutSeconds": 3600
+        },
+        {
+          "description": "Asks the CA to revoke the tenant's released certificates with reason cessationOfOperation and deactivates their open authorizations, retrying up to domains.acme.revocation-attempts (kn-dev spec p9/10 R6).",
+          "displayName": "Custom domain certificate revocation",
+          "key": "core.domain-certificate-revocation",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "abandoned": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "retried": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "revoked": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "revoked",
+              "retried",
+              "abandoned"
+            ],
+            "type": "object"
+          },
+          "owner": "core",
+          "parametersSchema": {
+            "additionalProperties": false,
+            "type": "object"
+          },
+          "retry": {
+            "backoffSeconds": 60,
+            "maxAttempts": 1
+          },
+          "runsAs": "system",
+          "scopes": [
+            "tenant"
+          ],
+          "since": "p9/10",
+          "timeoutSeconds": 900
         }
       ]
     },
@@ -55498,6 +56320,39 @@
           "jobType": "core.operation-plans.sweep",
           "missedRuns": "once",
           "name": "operation-plans-sweep",
+          "overlap": "skip",
+          "parameters": {},
+          "timeZone": "UTC"
+        },
+        {
+          "active": true,
+          "cron": "*/5 * * * *",
+          "description": "Checks due custom domains, expires old ones and reconciles the registry (kn-dev spec p9/10 R13).",
+          "jobType": "core.domain-checks",
+          "missedRuns": "once",
+          "name": "domain-checks",
+          "overlap": "skip",
+          "parameters": {},
+          "timeZone": "UTC"
+        },
+        {
+          "active": true,
+          "cron": "*/5 * * * *",
+          "description": "Orders and renews the custom hosts' certificates (kn-dev spec p9/10 R15, R16).",
+          "jobType": "core.domain-certificates",
+          "missedRuns": "once",
+          "name": "domain-certificates",
+          "overlap": "skip",
+          "parameters": {},
+          "timeZone": "UTC"
+        },
+        {
+          "active": true,
+          "cron": "*/10 * * * *",
+          "description": "Revokes released custom-host certificates (kn-dev spec p9/10 R6).",
+          "jobType": "core.domain-certificate-revocation",
+          "missedRuns": "once",
+          "name": "domain-certificate-revocation",
           "overlap": "skip",
           "parameters": {},
           "timeZone": "UTC"
@@ -69316,6 +70171,504 @@
             "minimum": 30,
             "type": "integer"
           }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "quota",
+          "default": 25,
+          "description": "The tenant's custom domains, in every status (kn-dev spec p9/10 R8). Lowering it removes nothing.",
+          "exposure": "admin",
+          "key": "quota.max-custom-domains",
+          "label": "Custom domains",
+          "protected": true,
+          "quota": {
+            "collection": "org-node-domains",
+            "counter": "count"
+          },
+          "schema": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "quota",
+          "default": 20,
+          "description": "Custom domains added in the current UTC day (kn-dev spec p9/10 R8). A delete refunds nothing.",
+          "exposure": "admin",
+          "key": "quota.custom-domain-adds-per-day",
+          "label": "Custom domain adds per day",
+          "protected": true,
+          "quota": {
+            "counter": "period",
+            "period": "day"
+          },
+          "schema": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "domains",
+          "default": "_kn-challenge",
+          "description": "The first label of a custom domain's TXT proof record, <label>.<host> (kn-dev spec p9/10 R9). Fixed on each row when it is added, so a change applies to new rows only.",
+          "exposure": "platform",
+          "key": "domains.challenge.label",
+          "label": "Domain proof label",
+          "protected": true,
+          "schema": {
+            "pattern": "^_[a-z0-9-]{1,62}$",
+            "type": "string"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "domains",
+          "default": [],
+          "description": "The recursive resolvers a domain check asks, every one of them, as ip:port (or host:port, resolved once through the OS); empty is the OS resolver (kn-dev spec p9/10 R10). Answers that differ are DNS_ERROR. A validating resolver is the deployment's choice.",
+          "exposure": "platform",
+          "guard": true,
+          "key": "domains.dns.resolvers",
+          "label": "Domain proof resolvers",
+          "protected": true,
+          "schema": {
+            "items": {
+              "maxLength": 260,
+              "minLength": 3,
+              "pattern": "^[^\\s/@?#]+:[0-9]{1,5}$",
+              "type": "string"
+            },
+            "maxItems": 8,
+            "type": "array",
+            "uniqueItems": true
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "domains",
+          "default": 2000,
+          "description": "One DNS query's bound (kn-dev spec p9/10 R10, rule 8).",
+          "exposure": "platform",
+          "key": "domains.dns.timeout-ms",
+          "label": "Domain DNS query timeout",
+          "protected": true,
+          "schema": {
+            "maximum": 10000,
+            "minimum": 100,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "domains",
+          "default": 2,
+          "description": "UDP attempts per resolver per check (kn-dev spec p9/10 R10).",
+          "exposure": "platform",
+          "key": "domains.dns.attempts",
+          "label": "Domain DNS attempts",
+          "protected": true,
+          "schema": {
+            "maximum": 3,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "domains",
+          "default": 10,
+          "description": "The least time between two checks of one domain asked through the API (429 RATE_LIMIT_EXCEEDED); the scheduled job never checks a domain checked within it (kn-dev spec p9/10 R11, R13).",
+          "exposure": "platform",
+          "key": "domains.check.min-interval-seconds",
+          "label": "Domain check interval",
+          "protected": true,
+          "schema": {
+            "maximum": 3600,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "domains",
+          "default": 10000,
+          "description": "A whole check's bound, every resolver included; below core's request deadline (kn-dev spec p9/10 R10, rule 8).",
+          "exposure": "platform",
+          "key": "domains.check.deadline-ms",
+          "label": "Domain check deadline",
+          "protected": true,
+          "schema": {
+            "maximum": 25000,
+            "minimum": 1000,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "domains",
+          "default": 20,
+          "description": "The checks kept per domain (kn-dev spec p9/10 R11).",
+          "exposure": "platform",
+          "key": "domains.check.history-size",
+          "label": "Domain checks kept",
+          "protected": true,
+          "schema": {
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "domains",
+          "default": 300,
+          "description": "How long after a contender is first seen a second check may take a host whose holder's proof is gone (kn-dev spec p9/10 R12).",
+          "exposure": "platform",
+          "key": "domains.takeover.confirm-seconds",
+          "label": "Domain takeover confirmation",
+          "protected": true,
+          "schema": {
+            "maximum": 86400,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "domains",
+          "default": 5,
+          "description": "How often the job checks a PENDING domain (kn-dev spec p9/10 R13).",
+          "exposure": "platform",
+          "key": "domains.check.pending-interval-minutes",
+          "label": "Pending domain check interval",
+          "protected": true,
+          "schema": {
+            "maximum": 1440,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "domains",
+          "default": 168,
+          "description": "A domain still PENDING this long after its add is deleted (kn-dev spec p9/10 R13).",
+          "exposure": "platform",
+          "key": "domains.pending-ttl-hours",
+          "label": "Pending domain lifetime",
+          "protected": true,
+          "schema": {
+            "maximum": 2160,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "domains",
+          "default": 24,
+          "description": "How often the job re-checks an ACTIVE or LAPSED domain (kn-dev spec p9/10 R14).",
+          "exposure": "platform",
+          "key": "domains.recheck-interval-hours",
+          "label": "Domain re-check interval",
+          "protected": true,
+          "schema": {
+            "maximum": 168,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "domains",
+          "default": 72,
+          "description": "How long an ACTIVE domain's proof may be missing before it lapses; DNS errors never count (kn-dev spec p9/10 R14, C3).",
+          "exposure": "platform",
+          "key": "domains.lapse-after-hours",
+          "label": "Domain lapse grace",
+          "protected": true,
+          "schema": {
+            "maximum": 720,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "retention",
+          "default": 30,
+          "description": "A domain still LAPSED this long is deleted (kn-dev spec p9/10 R14).",
+          "exposure": "platform",
+          "key": "domains.lapsed-retention-days",
+          "label": "Lapsed domain retention",
+          "protected": true,
+          "schema": {
+            "maximum": 365,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "domains",
+          "default": [],
+          "description": "Hosts no tenant may add, each with every host under it, beside the platform's own hosts, the special-use names and the Public Suffix List (kn-dev spec p9/10 R2). An active domain whose host becomes reserved lapses at its next re-check.",
+          "exposure": "platform",
+          "guard": true,
+          "key": "domains.reserved-suffixes",
+          "label": "Reserved domain suffixes",
+          "protected": true,
+          "schema": {
+            "items": {
+              "pattern": "^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "type": "array",
+            "uniqueItems": true
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "domains",
+          "default": null,
+          "description": "The host a customer points a custom domain at with a CNAME, shown as routing.cnameTarget; reserved with every host under it (kn-dev spec p9/10 R2, R3). Null shows none.",
+          "exposure": "platform",
+          "guard": true,
+          "key": "domains.routing-target",
+          "label": "Custom domain routing target",
+          "protected": true,
+          "schema": {
+            "pattern": "^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "domains",
+          "default": null,
+          "description": "The ACME CA's directory URL; null issues no certificate (kn-dev spec p9/10 R15). Set it only when the edge has KN_EDGE_TLS_PORT.",
+          "exposure": "platform",
+          "guard": true,
+          "key": "domains.acme.directory-url",
+          "label": "ACME directory",
+          "protected": true,
+          "schema": {
+            "maxLength": 2048,
+            "pattern": "^https://[^\\s?#@]+$",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "domains",
+          "default": false,
+          "description": "The operator agreed to the CA's terms of service; false issues no certificate (kn-dev spec p9/10 R15).",
+          "exposure": "platform",
+          "guard": true,
+          "key": "domains.acme.terms-of-service-agreed",
+          "label": "ACME terms agreed",
+          "protected": true,
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "domains",
+          "default": [],
+          "description": "The ACME account's contact URIs (kn-dev spec p9/10 R15).",
+          "exposure": "platform",
+          "guard": true,
+          "key": "domains.acme.contact",
+          "label": "ACME contact",
+          "protected": true,
+          "schema": {
+            "items": {
+              "maxLength": 320,
+              "pattern": "^mailto:[^\\s,]+@[^\\s,]+$",
+              "type": "string"
+            },
+            "maxItems": 4,
+            "type": "array",
+            "uniqueItems": true
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "domains",
+          "default": 10000,
+          "description": "One ACME HTTP call's bound (kn-dev spec p9/10 R15, R6, rule 8).",
+          "exposure": "platform",
+          "key": "domains.acme.http-timeout-ms",
+          "label": "ACME call timeout",
+          "protected": true,
+          "schema": {
+            "maximum": 60000,
+            "minimum": 1000,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "domains",
+          "default": 300,
+          "description": "A whole order's bound (kn-dev spec p9/10 R15).",
+          "exposure": "platform",
+          "key": "domains.acme.order-timeout-seconds",
+          "label": "ACME order timeout",
+          "protected": true,
+          "schema": {
+            "maximum": 3600,
+            "minimum": 30,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "domains",
+          "default": 30,
+          "description": "Without a renewal window from the CA, a certificate is renewed when fewer days than this remain (kn-dev spec p9/10 R16).",
+          "exposure": "platform",
+          "key": "domains.acme.renew-before-days",
+          "label": "Certificate renewal threshold",
+          "protected": true,
+          "schema": {
+            "maximum": 60,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "domains",
+          "default": 50,
+          "description": "Orders platform-wide per hour; an order over the cap waits for the next hour (kn-dev spec p9/10 R15).",
+          "exposure": "platform",
+          "key": "domains.acme.max-orders-per-hour",
+          "label": "ACME orders per hour",
+          "protected": true,
+          "schema": {
+            "maximum": 1000,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "domains",
+          "default": 60,
+          "description": "The wait after a failed order or revocation, doubling (kn-dev spec p9/10 R15, R6).",
+          "exposure": "platform",
+          "key": "domains.acme.backoff-initial-minutes",
+          "label": "ACME first backoff",
+          "protected": true,
+          "schema": {
+            "maximum": 1440,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "domains",
+          "default": 24,
+          "description": "The longest wait between attempts (kn-dev spec p9/10 R15, R6).",
+          "exposure": "platform",
+          "key": "domains.acme.backoff-max-hours",
+          "label": "ACME longest backoff",
+          "protected": true,
+          "schema": {
+            "maximum": 168,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "domains",
+          "default": 5,
+          "description": "Attempts to revoke a released host's certificate before domain-certificate.revocation-failed (kn-dev spec p9/10 R6).",
+          "exposure": "platform",
+          "key": "domains.acme.revocation-attempts",
+          "label": "Certificate revocation attempts",
+          "protected": true,
+          "schema": {
+            "maximum": 20,
+            "minimum": 1,
+            "type": "integer"
+          }
         }
       ],
       "resource": "setting-definitions"
@@ -69466,6 +70819,54 @@
           "scope": "tier",
           "tier": "UNLIMITED",
           "value": 10000
+        },
+        {
+          "key": "quota.max-custom-domains",
+          "scope": "tier",
+          "tier": "FREE",
+          "value": 0
+        },
+        {
+          "key": "quota.custom-domain-adds-per-day",
+          "scope": "tier",
+          "tier": "FREE",
+          "value": 0
+        },
+        {
+          "key": "quota.max-custom-domains",
+          "scope": "tier",
+          "tier": "PROFESSIONAL",
+          "value": 25
+        },
+        {
+          "key": "quota.custom-domain-adds-per-day",
+          "scope": "tier",
+          "tier": "PROFESSIONAL",
+          "value": 20
+        },
+        {
+          "key": "quota.max-custom-domains",
+          "scope": "tier",
+          "tier": "ENTERPRISE",
+          "value": 25
+        },
+        {
+          "key": "quota.custom-domain-adds-per-day",
+          "scope": "tier",
+          "tier": "ENTERPRISE",
+          "value": 20
+        },
+        {
+          "key": "quota.max-custom-domains",
+          "scope": "tier",
+          "tier": "UNLIMITED",
+          "value": 25
+        },
+        {
+          "key": "quota.custom-domain-adds-per-day",
+          "scope": "tier",
+          "tier": "UNLIMITED",
+          "value": 20
         }
       ],
       "resource": "setting-platform-values"

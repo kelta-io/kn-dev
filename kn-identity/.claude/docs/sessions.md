@@ -75,7 +75,11 @@ page (`p#error`, `form-action 'none'`), never a redirect:
 scheme or host, default port, trailing dot, backslash, `%2F`/`%5C`/`%2E`, dot segments). The
 parser must spell the URI as sent, except that an empty path may lack its `/`. `exact` compares
 raw strings with `postLogoutRedirectUris`; `redirect-origin` matches the origin of any
-`redirectUris` or `postLogoutRedirectUris` entry.
+`redirectUris` or `postLogoutRedirectUris` entry. Kn-dev spec p9/10 R27: a first-party
+`origin-tenant-callback` client whose rule is `redirect-origin` (the shell) also takes any path
+and query on `https://<host>` of an `ACTIVE` custom host of the issuer's tenant
+(`oidc::redirect::post_logout_node`); the confirmation and the "did not finish" page are then
+branded by that host's node (R29, `logout::sign_out_pages`). Another tenant's host is refused.
 
 The effect (`logout::end`) is one `TenantTx` under the user lock of the hint's `sub`:
 

@@ -1,0 +1,137 @@
+# The custom-host registry, internal (kn-dev spec p9/10 R17, R18).
+openapi: 3.1.0
+info:
+  title: Kelta Next custom-host registry (internal)
+  version: 1.0.0
+  description: "Core's registry of custom hosts (kn-dev spec p9/10 R17, R18), read by kn-edge and kn-identity. Plain JSON, not JSON:API (an internal contract). Every route needs `Authorization: Bearer <KN_INTERNAL_TOKEN>` (`401`, no body, otherwise) and answers `Cache-Control: no-store`. Each read runs in one labelled `PlatformTx` (`custom-host registry`) over the platform tables `custom_host` and `custom_host_certificate` only, never a tenant row. A change of holder, a move, a release and a stored certificate emit the platform event `kn.config.custom-hosts.changed` (config-changed.v1, `collection` `custom-hosts`, `recordId` the domain whose holding changed); a consumer re-reads `GET /internal/custom-hosts?filter[domain]=<recordId>` in its ConfigChanged handler."
+security:
+  - internalToken: []
+paths:
+  /internal/custom-hosts:
+    get:
+      operationId: listCustomHosts
+      summary: Every held host, ordered by host, in cursor pages.
+      parameters:
+        - name: page[after]
+          in: query
+          required: false
+          schema:
+            type: string
+          description: The last host of the previous page.
+        - name: page[size]
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 500
+        - name: filter[domain]
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+          description: The 0 or 1 host this domain holds.
+      responses:
+        "200":
+          description: A page.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - next
+                additionalProperties: false
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: ../../schemas/internal/custom-host.v1.schema.json
+                  next:
+                    type:
+                      - string
+                      - "null"
+                    description: "`page[after]` of the next page; null on the last."
+        "400":
+          description: A bad `page[size]`, `page[after]` or `filter[domain]`.
+        "401":
+          description: No or a wrong internal token; no body.
+  /internal/custom-hosts/{host}:
+    get:
+      operationId: getCustomHost
+      summary: One held host.
+      parameters:
+        - name: host
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The holder.
+          content:
+            application/json:
+              schema:
+                $ref: ../../schemas/internal/custom-host.v1.schema.json
+        "401":
+          description: No or a wrong internal token; no body.
+        "404":
+          description: Not held.
+  /internal/custom-hosts/{host}/certificate:
+    get:
+      operationId: getCustomHostCertificate
+      summary: The host's certificate chain and key (kn-edge only).
+      description: "Needs the internal token **and** `Kn-System-Call`: an ES256 compact JWS signed with kn-edge's assertion key, JOSE `typ` `kn-edge-call+jwt`, claims `iss` and `sub` `kn-edge`, `aud` `kn-internal://kn-core/internal/custom-hosts/certificate`, `htm` `GET`, `htu` this exact path, `jti`, `iat`, `exp` (at most 60 s after `iat`), no `tid`. Anything else is `403`. Each read writes the audit event `domain-certificate.key-read` (host, generation, `jti`). The body is never logged."
+      parameters:
+        - name: host
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Kn-System-Call
+          in: header
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The certificate of the host's current generation.
+          content:
+            application/json:
+              schema:
+                $ref: ../../schemas/internal/custom-host-certificate.v1.schema.json
+        "401":
+          description: No or a wrong internal token; no body.
+        "403":
+          description: No or a bad edge call.
+        "404":
+          description: No issued certificate of the host's current generation.
+  /internal/custom-hosts/{host}/acme-challenge:
+    get:
+      operationId: getCustomHostAcmeChallenge
+      summary: The open tls-alpn-01 challenge's digest (RFC 8737), public by design.
+      parameters:
+        - name: host
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The challenge.
+          content:
+            application/json:
+              schema:
+                $ref: ../../schemas/internal/acme-challenge.v1.schema.json
+        "401":
+          description: No or a wrong internal token; no body.
+        "404":
+          description: No open challenge of the host's current generation.
+components:
+  securitySchemes:
+    internalToken:
+      type: http
+      scheme: bearer
+      description: "`KN_INTERNAL_TOKEN`."

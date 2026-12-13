@@ -80,6 +80,7 @@ hmac = {version = "0.13", features = ["zeroize"]}
 html5ever = {version = "0.40"}
 http = {version = "1"}
 http-body = {version = "1"}
+idna = {version = "1.1"}
 insta = {version = "1.49"}
 jiff = {version = "0.2"}
 jsonschema = {version = "=0.60.2", default-features = false}

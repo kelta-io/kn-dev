@@ -128,6 +128,22 @@ pub(crate) async fn live_of(
     }
 }
 
+/// The nodes at or below the authorization's host node (kn-dev spec p9/10 R31), read from core;
+/// `None` when the grant has no host node or its host node is the root (every node is below it).
+pub(crate) async fn host_nodes(
+    state: &Identity,
+    ctx: &TenantCtx,
+    grant: &Grant,
+) -> Result<Option<std::collections::HashSet<Uuid>>, CoreError> {
+    let Some(host) = grant.host_node.filter(|host| *host != ctx.id()) else {
+        return Ok(None);
+    };
+    let nodes = state.core.org_node_subtree(ctx.id(), host).await?;
+    let mut under: std::collections::HashSet<Uuid> = nodes.into_iter().map(|n| n.id).collect();
+    under.insert(host);
+    Ok(Some(under))
+}
+
 /// The client's redirect URI with `error` (R13, R14); a URL client's is the error page (kn-dev
 /// spec p8/07 C11).
 fn error_location(
@@ -172,10 +188,19 @@ pub async fn pick(
     if !found.assignments.iter().any(allows) {
         return error_location(ctx, client, grant, "access_denied", NO_ACTIVE_ASSIGNMENT);
     }
+    // Kn-dev spec p9/10 R31: on a custom host, R11 (b) and (c) consider only the live assignments
+    // at or below its node; none there is the picker. The picker's own choice may be any row.
+    let under = match input.pick {
+        Some(_) => None,
+        None => host_nodes(state, ctx, grant)
+            .await
+            .map_err(|_| StepError::Unavailable)?,
+    };
+    let preferred = |a: &LiveAssignment| allows(a) && under.as_ref().is_none_or(|u| u.contains(&a.org_node_id));
     let chosen = match input.pick {
         Some(id) => found.assignments.iter().find(|a| a.id == id && allows(a)),
         None if input.select_account => None,
-        None => default_pick(&found.assignments, allows, true),
+        None => default_pick(&found.assignments, preferred, true),
     };
     let Some(chosen) = chosen else {
         // R14.
@@ -365,9 +390,18 @@ pub async fn page(
         Ok(current) => current,
         Err(why) => return refused(&state, &ctx, &headers, why).await,
     };
-    let rows: Vec<PickerRow> = found
-        .assignments
-        .iter()
+    // Kn-dev spec p9/10 R31: on a custom host, the rows at or below its node first, then R12's
+    // order (a stable sort keeps it within each part).
+    let under = match host_nodes(&state, &ctx, &checked.read.value.grant).await {
+        Ok(under) => under,
+        Err(_) => return refused(&state, &ctx, &headers, Refused::Unavailable).await,
+    };
+    let mut ordered: Vec<&LiveAssignment> = found.assignments.iter().collect();
+    if let Some(under) = &under {
+        ordered.sort_by_key(|a| !under.contains(&a.org_node_id));
+    }
+    let rows: Vec<PickerRow> = ordered
+        .into_iter()
         .map(|a| PickerRow {
             id: a.id.to_string(),
             node: a.org_node_name.clone(),
@@ -377,9 +411,10 @@ pub async fn page(
         })
         .collect();
     let action = ctx.path(PAGE);
-    // Kn-dev spec p9/08 R15 (b): the request's `kn_org_node`. It brands the page only: it
-    // preselects no row (R16).
-    let branding = crate::pages::Branding::request(&checked.read.value.authorize_url, None);
+    // Kn-dev spec p9/08 R15 (b), p9/10 R30: the request's `kn_org_node` (judged against the host
+    // node), else the host node. It brands the page only: it preselects no row (R16).
+    let branding =
+        crate::pages::Branding::request(&checked.read.value.authorize_url, None).of_grant(&checked.read.value.grant);
     let node = crate::pages::branding_node(ctx.id(), branding);
     let pages = crate::pages::read::tenant_pages_at(&state, &ctx, &headers, node).await;
     pages.assignment_picker(&PickerForm {

@@ -102,6 +102,7 @@ core-authz = { workspace = true, features = ["testing"] }
 core-config.workspace = true
 core-flows = { workspace = true, features = ["testing"] }
 core-query = { workspace = true, features = ["testing"] }
+core-tenancy = { workspace = true, features = ["testing"] }
 insta.workspace = true
 jiff.workspace = true
 kn-db = { workspace = true, features = ["testing"] }

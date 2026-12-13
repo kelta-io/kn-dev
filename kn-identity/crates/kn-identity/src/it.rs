@@ -967,6 +967,7 @@ mod direct;
 mod dpop;
 mod federation;
 mod headless;
+pub(crate) mod hosts;
 mod id_token;
 mod logout;
 mod mfa;

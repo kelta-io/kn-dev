@@ -163,11 +163,36 @@ pub fn verify_hint(keys: &crate::keys::SigningKeys, issuer: &str, hint: &str) ->
 }
 
 /// Whether `client` may return to `uri` after a sign-out: a client of the issuer whose
-/// post-logout rule allows it. No client refuses every URI.
-fn post_logout_allowed(state: &Identity, client: Option<&str>, uri: &str) -> bool {
+/// post-logout rule allows it, or (kn-dev spec p9/10 R27) a first-party `origin-tenant-callback`
+/// client returning to a custom host of the issuer's tenant. No client refuses every URI.
+fn post_logout_allowed(state: &Identity, ctx: &TenantCtx, client: Option<&str>, uri: &str) -> bool {
     client
         .and_then(|id| state.settings.platform().client(id))
-        .is_some_and(|c| clients::post_logout_allowed(&c, uri))
+        .is_some_and(|c| clients::post_logout_allowed(&c, uri) || host_node_of(state, ctx, &c, uri).is_some())
+}
+
+/// The node of the custom host a checked post-logout `uri` names (kn-dev spec p9/10 R29): it
+/// brands the sign-out pages. `None` for any other URI.
+fn host_node_of(state: &Identity, ctx: &TenantCtx, client: &clients::Client, uri: &str) -> Option<Uuid> {
+    let tenant = ctx.id();
+    super::redirect::post_logout_node(client, uri, &|host| state.hosts.node_of(tenant, host))
+}
+
+/// The sign-out pages of a request whose checked post-logout URI is `uri` (kn-dev spec p9/10 R29):
+/// branded by its custom host's node, else the root.
+async fn sign_out_pages(
+    state: &Identity,
+    ctx: &TenantCtx,
+    headers: &HeaderMap,
+    client: Option<&str>,
+    uri: Option<&str>,
+) -> crate::pages::Pages {
+    let node = match (client.and_then(|id| state.settings.platform().client(id)), uri) {
+        (Some(client), Some(uri)) => host_node_of(state, ctx, &client, uri),
+        _ => None,
+    };
+    let node = crate::pages::branding_node(ctx.id(), node.map(crate::pages::Branding::host).unwrap_or_default());
+    crate::pages::read::tenant_pages_at(state, ctx, headers, node).await
 }
 
 /// The checks before any effect (spec 09b → End-session steps 1–5; without a hint, Sign-out
@@ -190,7 +215,7 @@ fn check(state: &Identity, ctx: &TenantCtx, mut pairs: Vec<(String, String)>) ->
             if client_id.is_none() {
                 return Err(NO_CLIENT);
             }
-            if !post_logout_allowed(state, client_id, uri) {
+            if !post_logout_allowed(state, ctx, client_id, uri) {
                 return Err(BAD_REDIRECT);
             }
         }
@@ -207,7 +232,7 @@ fn check(state: &Identity, ctx: &TenantCtx, mut pairs: Vec<(String, String)>) ->
         None => hint.azp.clone(),
     };
     if let Some(uri) = redirect_uri
-        && !post_logout_allowed(state, client.as_deref(), uri)
+        && !post_logout_allowed(state, ctx, client.as_deref(), uri)
     {
         return Err(BAD_REDIRECT);
     }
@@ -405,7 +430,15 @@ async fn run(state: &Identity, slug: &str, method: &Method, uri: &Uri, headers: 
     let cookie = raw_cookie.as_deref().and_then(session::parse);
     if let Err(error) = end(state, &ctx, &request, cookie.as_ref()).await {
         tracing::warn!(tenant_id = %ctx.id(), user_id = %request.user, %error, "end-session did not finish");
-        return tenant_pages(state, &ctx, headers).await.sign_out_unfinished();
+        return sign_out_pages(
+            state,
+            &ctx,
+            headers,
+            request.client_id.as_deref(),
+            request.redirect_uri.as_deref(),
+        )
+        .await
+        .sign_out_unfinished();
     }
     let clear = clears_cookies(cookie.as_ref(), request.user);
     finished(
@@ -498,9 +531,15 @@ async fn ask(
         action: &action,
         logout_request: &id,
     };
-    let mut response = tenant_pages(state, ctx, headers)
-        .await
-        .sign_out_confirm(&form, origin.as_deref());
+    let mut response = sign_out_pages(
+        state,
+        ctx,
+        headers,
+        ticket.client_id.as_deref(),
+        ticket.post_logout_redirect_uri.as_deref(),
+    )
+    .await
+    .sign_out_confirm(&form, origin.as_deref());
     if anonymous {
         set_cookie(&mut response, &spec.set(&cookie_value, ttl));
     }
@@ -581,7 +620,15 @@ pub async fn confirm(
         };
         if let Err(error) = end(&state, &ctx, &request, cookie.as_ref()).await {
             tracing::warn!(tenant_id = %ctx.id(), user_id = %user, %error, "end-session did not finish");
-            return tenant_pages(&state, &ctx, &headers).await.sign_out_unfinished();
+            return sign_out_pages(
+                &state,
+                &ctx,
+                &headers,
+                ticket.client_id.as_deref(),
+                ticket.post_logout_redirect_uri.as_deref(),
+            )
+            .await
+            .sign_out_unfinished();
         }
     } else {
         // An anonymous cookie: no session to end.

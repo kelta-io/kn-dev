@@ -14,18 +14,18 @@ Owners that enforce the reach themselves: `core`, `kn-identity`, `module:kn-file
 
 | Owner | reach | self | subtree-admin | root-only | public | Total |
 |---|---:|---:|---:|---:|---:|---:|
-| core | 42 | 43 | 19 | 135 | 3 | 242 |
+| core | 42 | 43 | 19 | 143 | 3 | 250 |
 | kn-edge | 0 | 0 | 0 | 0 | 1 | 1 |
 | kn-identity | 0 | 7 | 13 | 8 | 27 | 55 |
 | kn-notify | 0 | 3 | 0 | 5 | 4 | 12 |
 | module:kn-files | 7 | 0 | 0 | 0 | 0 | 7 |
 | module:kn-mcp | 2 | 0 | 0 | 0 | 0 | 2 |
 | module:kn-observability | 0 | 0 | 0 | 8 | 0 | 8 |
-| **All** | **51** | **53** | **32** | **156** | **35** | **327** |
+| **All** | **51** | **53** | **32** | **164** | **35** | **335** |
 
 ## What a non-root binding reaches today
 
-51 `reach` operations (on collections whose `treeScope` is not `root`: 9 of 65 system collections, and every user collection), 53 `self` operations and 32 `subtree-admin` operations.
+51 `reach` operations (on collections whose `treeScope` is not `root`: 9 of 67 system collections, and every user collection), 53 `self` operations and 32 `subtree-admin` operations.
 
 ## Pending, by slice
 
@@ -311,6 +311,19 @@ The operations each slice is to open. A slice that opens none of them retags eac
 | POST | `/{slug}/api/users` | createUserAtRoot | root-only |  |
 | GET | `/{slug}/api/users/{id}` | getUserAsNodeAdmin | subtree-admin |  |
 | PATCH | `/{slug}/api/users/{id}` | updateUserAsNodeAdmin | subtree-admin |  |
+
+#### `openapi/core/org-node-domains.yaml`
+
+| Method | Path | Operation | Scope | Until |
+|---|---|---|---|---|
+| GET | `/{slug}/api/org-node-domain-checks` | listOrgNodeDomainChecks | root-only |  |
+| POST | `/{slug}/api/org-node-domain-checks` | createOrgNodeDomainCheck | root-only |  |
+| GET | `/{slug}/api/org-node-domain-checks/{id}` | getOrgNodeDomainCheck | root-only |  |
+| GET | `/{slug}/api/org-node-domains` | listOrgNodeDomains | root-only |  |
+| POST | `/{slug}/api/org-node-domains` | createOrgNodeDomain | root-only |  |
+| GET | `/{slug}/api/org-node-domains/{id}` | getOrgNodeDomain | root-only |  |
+| PATCH | `/{slug}/api/org-node-domains/{id}` | updateOrgNodeDomain | root-only |  |
+| DELETE | `/{slug}/api/org-node-domains/{id}` | deleteOrgNodeDomain | root-only |  |
 
 #### `openapi/core/platform-admin.yaml`
 
@@ -720,6 +733,8 @@ A `reach` records operation reaches a collection only when its `treeScope` is no
 | module-tasks | root |  |
 | oidc-providers | root |  |
 | org-assignments | node | down |
+| org-node-domain-checks | root |  |
+| org-node-domains | root |  |
 | org-node-types | root |  |
 | org-nodes | root |  |
 | permissions | root |  |

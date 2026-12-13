@@ -3,6 +3,8 @@ source: kn-core/crates/kn-core/src/schema.rs
 expression: "tables.join(\"\\n\")"
 ---
 _kn_migrations_core
+acme_account
+acme_order_start
 activity_source
 api
 api_call_budget
@@ -34,6 +36,10 @@ credential_state
 credential_test
 credential_test_budget
 credential_type
+custom_host
+custom_host_certificate
+custom_host_key
+custom_host_revocation
 data_record_version
 document
 document_asset
@@ -89,6 +95,8 @@ operation_plan
 org_assignment
 org_node
 org_node_closure
+org_node_domain
+org_node_domain_check
 org_node_invitation
 org_node_type
 outbox

@@ -1716,20 +1716,27 @@ dependencies = [
  "core-settings",
  "futures",
  "getrandom 0.3.4",
+ "idna",
  "jiff",
  "kn-audit",
+ "kn-config",
  "kn-db",
+ "kn-jose",
  "kn-nats",
  "kn-outbox",
  "kn-service",
  "kn-settings",
+ "psl",
+ "rcgen",
  "serde",
  "serde_json",
  "sqlx",
  "thiserror 2.0.21",
+ "time",
  "tokio",
  "tracing",
  "uuid",
+ "x509-parser",
 ]
 
 [[package]]
@@ -3757,6 +3764,7 @@ dependencies = [
  "bytes",
  "clap",
  "http",
+ "jiff",
  "kn-config",
  "kn-edge-core",
  "kn-nats",
@@ -3772,6 +3780,7 @@ dependencies = [
  "reqwest",
  "serde_json",
  "tokio",
+ "tokio-rustls",
  "tokio-util",
  "tower",
  "tracing",
@@ -3807,12 +3816,15 @@ dependencies = [
  "kn-telemetry",
  "opentelemetry",
  "opentelemetry_sdk",
+ "rcgen",
  "regex",
  "reqwest",
+ "rustls",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
+ "tokio-rustls",
  "tokio-util",
  "tracing",
  "tracing-subscriber",
@@ -4079,7 +4091,7 @@ dependencies = [
 
 [[package]]
 name = "kn-mcp"
-version = "1.16.0"
+version = "1.17.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -4198,7 +4210,7 @@ dependencies = [
 
 [[package]]
 name = "kn-notify"
-version = "2.14.0"
+version = "2.15.0"
 dependencies = [
  "async-nats",
  "aws-lc-rs",

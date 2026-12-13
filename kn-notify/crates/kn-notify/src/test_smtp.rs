@@ -69,6 +69,10 @@ pub(crate) struct Session {
     pub(crate) login: Option<(String, String)>,
     /// A message was accepted.
     pub(crate) delivered: bool,
+    /// The envelope sender of `MAIL FROM` (kn-dev spec p9/10 R34), as sent.
+    pub(crate) mail_from: Option<String>,
+    /// The message's `From:` header line.
+    pub(crate) from_header: Option<String>,
     /// The session ended with QUIT.
     pub(crate) quit: bool,
 }
@@ -300,11 +304,10 @@ async fn talk<S: AsyncRead + AsyncWrite + Unpin>(
             } else {
                 reply(stream, "535 5.7.8 Authentication failed SECRET-REPLY").await
             }
-        } else if upper.starts_with("MAIL FROM:")
-            || upper.starts_with("RCPT TO:")
-            || upper == "NOOP"
-            || upper == "RSET"
-        {
+        } else if upper.starts_with("MAIL FROM:") {
+            session.mail_from = Some(command["MAIL FROM:".len()..].trim().to_owned());
+            reply(stream, "250 OK").await
+        } else if upper.starts_with("RCPT TO:") || upper == "NOOP" || upper == "RSET" {
             reply(stream, "250 OK").await
         } else if upper == "DATA" {
             if !reply(stream, "354 End with dot").await {
@@ -313,6 +316,9 @@ async fn talk<S: AsyncRead + AsyncWrite + Unpin>(
             while let Some(body) = line(stream).await {
                 if body == "." {
                     break;
+                }
+                if body.starts_with("From: ") && session.from_header.is_none() {
+                    session.from_header = Some(body);
                 }
             }
             session.delivered = true;

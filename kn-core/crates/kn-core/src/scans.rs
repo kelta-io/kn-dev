@@ -235,12 +235,16 @@ const CONFIG: &str = "a route that serves `self` operations from configuration (
 const REACH: &str = "the realtime reach probe (kn-dev spec p9/05 R19): one read of the tree's \
     closure for every binding an event's targets hold, never a record";
 const SIGN_IN: &str = "`Authenticator::signed_in`'s own lookup before the `Caller` exists (R38)";
-const GATE: &str = "the record gate without a bound user: the guest (§5 Q2), a run identity, \
-    the trait's default (R38); a bound user takes `NodeBinding::node`";
+const GATE: &str = "the record gate without a bound user: the guest on a platform host only (§5 \
+    Q2; a guest on a custom host binds its node, kn-dev spec p9/10 R33), a run identity, the \
+    trait's default (R38); a bound user takes `NodeBinding::node`";
 const INTERNAL: &str = "an `/internal/**` route: the token names no one (R38)";
 const FLOW: &str = "a flow run, its steps and tools, a webhook delivery (R38; slice 06 binds a node)";
 const BACKGROUND: &str = "no verified caller: a job, consumer, background task or startup read (R38)";
 const OPERATOR: &str = "an operator command or a migrate step (R38)";
+const DOMAINS: &str = "a custom domain's check, job or registry step (kn-dev spec p9/10): \
+    `org-node-domains` is a root collection, so the check route's caller is at the root, and a job \
+    a takeover's lapse or a decommission has no caller";
 
 /// Every `NodeBinding::root` label in kn-core's sources, with why (R38). Test code's label is
 /// `test`.
@@ -333,6 +337,12 @@ const ROOT_BINDINGS: &[(&str, &str)] = &[
     ("kn-core:oauth_resources", INTERNAL),
     ("kn-core:operation_plans/api", ENTRY),
     ("kn-core:operation_plans/consume", ENTRY),
+    ("kn-core:certificates", DOMAINS),
+    ("kn-core:domains/api", ROUTE),
+    ("kn-core:domains/check", DOMAINS),
+    ("kn-core:domains/decommission", DOMAINS),
+    ("kn-core:domains/jobs", DOMAINS),
+    ("kn-core:domains/released", DOMAINS),
     ("kn-core:operation_plans/sweep", BACKGROUND),
     ("kn-core:protection", OPERATOR),
     ("kn-core:protection/vault", OPERATOR),
@@ -358,7 +368,8 @@ const NODE_BINDINGS: &[(&str, &str)] = &[
     ),
     (
         "core-authz/src/records.rs",
-        "the record gate's binding of a bound user (R34, R39)",
+        "the record gate's binding of a bound user (R34, R39), and of a guest on a custom host at \
+         the host's node (kn-dev spec p9/10 R33)",
     ),
 ];
 
@@ -461,5 +472,52 @@ fn ui_message_readers_name_the_set() {
     assert!(
         metrics.contains("messageSet"),
         "the metric labels keep the base catalog"
+    );
+}
+
+/// Kn-dev spec p9/10 R12, C4: `core_tenancy::domains::claim` is the one writer of `custom_host`
+/// (the claim, its release, move and contender writes, each in its labelled `PlatformTx`); every
+/// other source reads it.
+#[test]
+fn claim_is_the_only_path_to_custom_host() {
+    let writes = [
+        "insert into custom_host",
+        "update custom_host",
+        "delete from custom_host",
+    ];
+    let mut writers = BTreeSet::new();
+    for (path, text) in sources() {
+        let lower = text.to_ascii_lowercase();
+        for write in writes {
+            for (at, _) in lower.match_indices(write) {
+                let next = lower[at + write.len()..].chars().next();
+                if !next.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_') {
+                    writers.insert(path.clone());
+                }
+            }
+        }
+    }
+    assert_eq!(
+        writers,
+        BTreeSet::from(["core-tenancy/src/domains/claim.rs".to_owned()]),
+        "only the claim writes custom_host"
+    );
+    use core_tenancy::domains::claim;
+    assert_eq!(
+        [
+            claim::CLAIM,
+            claim::RELEASE,
+            claim::MOVE,
+            claim::REGISTRY,
+            claim::CERTIFICATE
+        ],
+        [
+            "domain claim",
+            "custom-host release",
+            "custom-host move",
+            "custom-host registry",
+            "custom-host certificate"
+        ],
+        "the labelled PlatformTxs of custom_host"
     );
 }

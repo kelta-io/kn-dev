@@ -10,7 +10,8 @@ trust the code and fix this file in the same PR.
 - **`compose/overlays/`** holds every overlay layered on them: the test and gate overlays
   (`test.yaml`, `gate.yaml`, `split.test.yaml`, `split.gate.yaml`), the phase overlays (`p<n>.yaml`,
   `split.p<n>.yaml`, `p<n>.test.yaml`, `split.p<n>.test.yaml`, `p<n>.gate.yaml`,
-  `split.p<n>.gate.yaml`; each declares `x-kn-phase: <n>`), and `split.authz-faults.yaml`
+  `split.p<n>.gate.yaml`; each declares `x-kn-phase: <n>`), `domains.yaml` (the custom domains
+  stand-ins, `x-kn-phase: 9`, below) and `split.authz-faults.yaml`
   (`acceptance/authz/runtime-faults.sh`). `scripts/distribution.py stack-files <topology> --phase <n>`
   prints a gate stack's files in order (`OVERLAYS` there names the directory).
 - **`compose/*.yaml`** are the fragments an overlay `include`s (infrastructure, the stand-ins), with
@@ -696,6 +697,45 @@ C8). No gate stack runs at phase 8 yet, so no gate overlay hands its files over 
 docker compose -f compose.yaml -f compose/overlays/test.yaml -f compose/overlays/p2.yaml -f compose/overlays/p3.test.yaml \
   -f compose/overlays/p4.test.yaml -f compose/overlays/p5.yaml -f compose/overlays/p5.test.yaml -f compose/overlays/p8.test.yaml \
   up --build --wait
+```
+
+## Custom domains overlay (`compose/overlays/domains.yaml`)
+
+Kn-dev spec p9/10 §6. `compose/overlays/domains.yaml` (`x-kn-phase: 9`, all-in-one, layered last
+on a test stack) runs the two stand-ins the custom domains cases need, both pinned by digest:
+
+- **`dns-stand-in`**: `pebble-challtestsrv` as the DNS core asks for proofs. DNS on 8053 (UDP and
+  TCP) at the fixed address `10.254.53.53` on the network `domains` (`10.254.53.0/24`), because
+  `domains.dns.resolvers` takes `ip:port`. Every `A` query answers `10.254.53.10`, the fixed address
+  of `kn` there, and no `AAAA`. Its management API (`/set-txt`, `/clear-txt`) is published as
+  `127.0.0.1:${KN_DEV_DNS_STAND_IN_PORT:-8055}`: the suite's `DNS_STAND_IN_URL`.
+- **`pebble`**: the test ACME CA, `https://pebble:14000/dir`, with
+  `compose/pebble/pebble-config.test-only.json` (`tlsPort` 8443) and `-dnsserver` the stand-in, so
+  its `tls-alpn-01` validation of any host reaches the edge's TLS listener. It validates at once
+  (`PEBBLE_VA_NOSLEEP`), never rejects a good nonce at random and reuses no authorization. Its
+  management API is `127.0.0.1:${KN_DEV_PEBBLE_MANAGEMENT_PORT:-15000}`: `/roots/0` is the root
+  of the certificates it issues, made anew at each start, which the suite reads as
+  `CUSTOM_HOST_CA_FILE`.
+- **`kn`** gains `KN_EDGE_TLS_PORT=8443` (published as `127.0.0.1:${KN_DEV_EDGE_TLS_PORT:-8443}`,
+  the suite's `EDGE_TLS_URL`) and `KN_DOMAINS_ACME_CA_FILE`, Pebble's published test root
+  (`compose/pebble/pebble-minica-root.test-only.pem`, the image's `test/certs/pebble.minica.pem`, whose
+  key is public; a security path), so core trusts the directory's HTTPS. Pebble's own server
+  certificate names `localhost` and `pebble` and expires 2027-10-03; a newer image brings a new one.
+
+`scripts/stack-origin.sh` with `KN_DOMAINS=1` writes the fixtures: the platform values
+`domains.dns.resolvers` (`["10.254.53.53:8053"]`), `domains.acme.directory-url`,
+`domains.acme.terms-of-service-agreed` (`true`) and `domains.takeover.confirm-seconds` (`5`, so the
+takeover case confirms within its checks), `pebble:14000` in `net.egress.allowed-hosts`, and
+`TENANT_SLUG`'s own `quota.max-custom-domains` and `quota.custom-domain-adds-per-day` as `null`
+(`scripts/test_stack_origin.py › test_the_domains_overlay_writes_its_fixtures`). No gate stack runs
+at phase 9 yet: the gate (slice p9/14) adds the two images to `distribution.yaml`'s
+`infrastructure` (`dns-stand-in`, `pebble`) when it pins phase 9.
+
+```bash
+docker compose -f compose.yaml -f compose/overlays/test.yaml -f compose/overlays/domains.yaml up --build --wait
+# after first access (compose/overlays/test.yaml):
+KN_DOMAINS=1 ADMIN_PASSWORD=… scripts/stack-origin.sh
+curl -sf --cacert compose/pebble/pebble-minica-root.test-only.pem https://localhost:15000/roots/0 >/tmp/pebble-root.pem
 ```
 
 ## Gate stacks (`compose/overlays/gate.yaml`, `compose/overlays/split.gate.yaml`)

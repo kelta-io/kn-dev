@@ -86,6 +86,10 @@ pub enum EdgeError {
     PayloadTooLarge(u64),
     /// `414`: the request target is longer than this many bytes.
     UriTooLong(u64),
+    /// `421 MISDIRECTED_REQUEST` (kn-dev spec p9/10 R22): a custom host on the public listener
+    /// while the TLS listener serves custom hosts, a `Host` other than the connection's SNI, or a
+    /// host that left the registry on an open TLS connection.
+    MisdirectedRequest,
     /// `431`: the header bytes are over this many bytes.
     HeadersTooLarge(u64),
     /// `502`: the upstream refused or reset before a response, or answered `101` on a route that
@@ -142,6 +146,7 @@ impl EdgeError {
             EdgeError::MethodNotAllowed { .. } => StatusCode::METHOD_NOT_ALLOWED,
             EdgeError::PayloadTooLarge(_) => StatusCode::PAYLOAD_TOO_LARGE,
             EdgeError::UriTooLong(_) => StatusCode::URI_TOO_LONG,
+            EdgeError::MisdirectedRequest => StatusCode::MISDIRECTED_REQUEST,
             EdgeError::HeadersTooLarge(_) => StatusCode::REQUEST_HEADER_FIELDS_TOO_LARGE,
             EdgeError::UpstreamUnavailable => StatusCode::BAD_GATEWAY,
             EdgeError::RateLimitExceeded | EdgeError::RateLimited(_) => StatusCode::TOO_MANY_REQUESTS,
@@ -174,6 +179,7 @@ impl EdgeError {
             EdgeError::MethodNotAllowed { .. } => "METHOD_NOT_ALLOWED",
             EdgeError::PayloadTooLarge(_) => "PAYLOAD_TOO_LARGE",
             EdgeError::UriTooLong(_) => "URI_TOO_LONG",
+            EdgeError::MisdirectedRequest => "MISDIRECTED_REQUEST",
             EdgeError::HeadersTooLarge(_) => "REQUEST_HEADERS_TOO_LARGE",
             EdgeError::UpstreamUnavailable => "UPSTREAM_UNAVAILABLE",
             EdgeError::PolicyUnavailable | EdgeError::ServiceUnavailable { .. } => "SERVICE_UNAVAILABLE",
@@ -211,6 +217,7 @@ impl EdgeError {
             EdgeError::MethodNotAllowed { method, .. } => format!("Method {method} is not allowed"),
             EdgeError::PayloadTooLarge(limit) => format!("The request body is larger than {limit} bytes"),
             EdgeError::UriTooLong(limit) => format!("The request target is longer than {limit} bytes"),
+            EdgeError::MisdirectedRequest => "This connection does not serve the requested host".into(),
             EdgeError::HeadersTooLarge(limit) => format!("The request headers are larger than {limit} bytes"),
             EdgeError::UpstreamUnavailable
             | EdgeError::PolicyUnavailable
@@ -547,6 +554,7 @@ mod tests {
             },
             EdgeError::PayloadTooLarge(10),
             EdgeError::UriTooLong(4096),
+            EdgeError::MisdirectedRequest,
             EdgeError::HeadersTooLarge(16384),
             EdgeError::UpstreamUnavailable,
             EdgeError::UNAVAILABLE,
@@ -606,6 +614,12 @@ mod tests {
                 "Payload Too Large",
             ),
             (EdgeError::UriTooLong(4096), 414, "URI_TOO_LONG", "URI Too Long"),
+            (
+                EdgeError::MisdirectedRequest,
+                421,
+                "MISDIRECTED_REQUEST",
+                "Misdirected Request",
+            ),
             (
                 EdgeError::UpstreamUnavailable,
                 502,

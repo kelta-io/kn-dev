@@ -74,6 +74,8 @@ pub struct ServeConfig {
     field_keys: Arc<kn_core::config::FieldKeys>,
     /// Core's outbound TLS roots (spec p3/05 C18): the webpki roots plus `KN_TLS_EXTRA_CA_FILE`.
     egress_roots: Arc<kn_core::config::EgressRoots>,
+    /// Core's ACME roots (kn-dev spec p9/10 R15): webpki plus `KN_DOMAINS_ACME_CA_FILE`.
+    acme_roots: Arc<kn_core::config::EgressRoots>,
     /// `KN_CORE_URL` is set: identity calls core there instead of on the loopback listener.
     core_url_set: bool,
     /// `KN_CORE_INTERNAL_URL` is unset: kn-observability calls core on the loopback listener.
@@ -124,6 +126,7 @@ impl ServeConfig {
         let files = loopback.url().join(kn_files::wiring::BASE_PATH)?;
         Ok(kn_core::config::Outbound {
             egress_roots: Arc::clone(&self.egress_roots),
+            acme_roots: Arc::clone(&self.acme_roots),
             native_modules: kn_core::config::native_modules_from(Some(&format!(
                 "{}={notify},{}={identity},{}={observability},{}={mcp},{}={files}",
                 kn_notify::package::MODULE_ID,
@@ -329,6 +332,18 @@ where
         errors
     });
     let egress_roots = kn_core::config::egress_roots_from(raw(&all, kn_core::config::EXTRA_CA_FILE)).map(Arc::new);
+    let acme_roots = kn_core::config::acme_roots_from(raw(&all, kn_core::config::ACME_CA_FILE)).map(Arc::new);
+    // One result for both root sets, so the match below keeps its shape.
+    let egress_roots = match (egress_roots, acme_roots) {
+        (Ok(egress), Ok(acme)) => Ok((egress, acme)),
+        (egress, acme) => Err(ConfigErrors(
+            [egress.err(), acme.err()]
+                .into_iter()
+                .flatten()
+                .flat_map(|e| e.0)
+                .collect(),
+        )),
+    };
     let field_keys = match &bootstrap {
         Ok(bootstrap) => kn_core::config::field_keys_from(
             bootstrap.encryption_key.expose(),
@@ -354,7 +369,7 @@ where
             Ok(edge),
             Ok(()),
             Ok(field_keys),
-            Ok(egress_roots),
+            Ok((egress_roots, acme_roots)),
         ) => Ok(ServeConfig {
             bootstrap,
             identity,
@@ -367,6 +382,7 @@ where
             edge,
             field_keys,
             egress_roots,
+            acme_roots,
             core_url_set,
             observability_core_placeholder,
         }),
@@ -410,10 +426,12 @@ pub struct Listeners {
     pub public: TcpListener,
     /// The health-only listener (`KN_EDGE_HEALTH_PORT`), when set.
     pub health: Option<TcpListener>,
+    /// The custom hosts' TLS listener (`KN_EDGE_TLS_PORT`, kn-dev spec p9/10 R22), when set.
+    pub tls: Option<TcpListener>,
 }
 
 impl Listeners {
-    /// Binds `SERVER_PORT` and `KN_EDGE_HEALTH_PORT` on every interface; `loopback` is the bound
+    /// Binds `SERVER_PORT`, `KN_EDGE_HEALTH_PORT` and `KN_EDGE_TLS_PORT` on every interface; `loopback` is the bound
     /// address of the process's [`LOOPBACK`] listener. Call it inside the runtime.
     pub fn bind(config: &ServeConfig, loopback: SocketAddr) -> Result<Self, BoxError> {
         let on = |port: u16, name: &str| {
@@ -425,10 +443,15 @@ impl Listeners {
             Some(port) => Some(on(port, kn_edge_core::bootstrap::HEALTH_PORT)?),
             None => None,
         };
+        let tls = match config.edge.tls_port {
+            Some(port) => Some(on(port, kn_edge_core::bootstrap::TLS_PORT)?),
+            None => None,
+        };
         Ok(Self {
             loopback,
             public,
             health,
+            tls,
         })
     }
 }
@@ -456,7 +479,7 @@ pub fn services(config: &ServeConfig, listeners: Listeners) -> Result<Vec<Servic
     let options = AdapterOptions {
         upstream_pool_max: edge_config.upstream_pool_max,
     };
-    let mut edge_service = kn_edge::service(&edge, &nats, listeners.public, options);
+    let mut edge_service = kn_edge::service(&edge, &nats, listeners.public, listeners.tls, options);
     if let Some(health) = listeners.health {
         edge_service = edge_service.intake(health_intake(health));
     }
@@ -592,6 +615,7 @@ pub(crate) mod tests {
             loopback: "127.0.0.1:41000".parse().unwrap(),
             public: kn_edge::bind("127.0.0.1:0".parse().unwrap()).unwrap(),
             health: None,
+            tls: None,
         };
         services(&config, listeners).unwrap()
     }
@@ -922,7 +946,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// Readiness waits for every startup task (spec p1/01 R2): the edge's eight (spec p1/10 →
+    /// Readiness waits for every startup task (spec p1/01 R2): the edge's nine (spec p1/10 →
     /// Startup) join core's and identity's, each once.
     #[tokio::test]
     async fn readiness_waits_for_every_edge_startup_task() {

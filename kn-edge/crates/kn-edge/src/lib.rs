@@ -9,7 +9,8 @@
 //! - [`service`]: the edge as a kn-service [`Service`]: no axum routes, the public listener as an
 //!   [`Intake`], and kn-edge-core's startup tasks, background tasks, health check and timings.
 //!   The split binary (`kn-edge serve`) and the all-in-one `kn` both build it.
-//! - [`bind`]: the public listener's socket.
+//! - [`bind`]: the public listener's socket, and the custom hosts' TLS listener's
+//!   (`KN_EDGE_TLS_PORT`, kn-dev spec p9/10 R22).
 //!
 //! Pingora comes from the fork `kelta-io/pingora` (tag `0.9.0-kn.4`, `docs/pingora.md`); its
 //! `ServerConf` is built in code, and no Pingora `Server`, signal handler or YAML file is used.
@@ -26,6 +27,7 @@ pub mod cli;
 mod listener;
 mod proxy;
 mod proxy_protocol;
+mod tls;
 mod trace;
 
 /// The binary's name and version.
@@ -36,6 +38,9 @@ pub const BUILD: BuildInfo = BuildInfo {
 
 /// The public listener intake's name (in logs).
 pub const PUBLIC_LISTENER: &str = "edge-public-listener";
+
+/// The custom hosts' TLS listener intake's name (in logs; kn-dev spec p9/10 R22).
+pub const TLS_LISTENER: &str = "edge-tls-listener";
 
 /// The listen backlog of the public listener.
 const BACKLOG: u32 = 1024;
@@ -67,15 +72,36 @@ pub fn intake(edge: &Edge, listener: TcpListener, options: AdapterOptions) -> In
     let edge = edge.clone();
     let conf = Arc::new(listener::server_conf(options.upstream_pool_max));
     Intake::new(PUBLIC_LISTENER, move |context| {
-        listener::run(edge, listener, conf, context)
+        listener::run(edge, listener, conf, None, context)
     })
 }
 
-/// The edge service: no axum routes, the public listener on `listener`, and kn-edge-core's
-/// startup and background tasks, health check, shutdown step and timings
-/// ([`startup::register`]).
-pub fn service(edge: &Edge, nats: &Nats, listener: TcpListener, options: AdapterOptions) -> Service {
-    let service = Service::new(BUILD.name, Routes::new()).intake(intake(edge, listener, options));
+/// The custom hosts' TLS listener as an [`Intake`] (kn-dev spec p9/10 R22): PROXY as on the
+/// public listener, then the TLS handshake with the host's certificate, then the same request
+/// loop; each request carries the connection's SNI.
+pub fn tls_intake(edge: &Edge, listener: TcpListener, options: AdapterOptions) -> Intake {
+    let edge = edge.clone();
+    let conf = Arc::new(listener::server_conf(options.upstream_pool_max));
+    Intake::new(TLS_LISTENER, move |context| {
+        let certificates = edge.certificates().clone();
+        listener::run(edge, listener, conf, Some(certificates), context)
+    })
+}
+
+/// The edge service: no axum routes, the public listener on `listener`, the custom hosts' TLS
+/// listener on `tls` when `KN_EDGE_TLS_PORT` is set, and kn-edge-core's startup and background
+/// tasks, health check, shutdown step and timings ([`startup::register`]).
+pub fn service(
+    edge: &Edge,
+    nats: &Nats,
+    listener: TcpListener,
+    tls: Option<TcpListener>,
+    options: AdapterOptions,
+) -> Service {
+    let mut service = Service::new(BUILD.name, Routes::new()).intake(intake(edge, listener, options));
+    if let Some(tls) = tls {
+        service = service.intake(tls_intake(edge, tls, options));
+    }
     startup::register(service, edge, nats)
 }
 
@@ -98,7 +124,7 @@ mod tests {
             .nats;
         let nats = Nats::connect(&config, BUILD.name, NatsOptions::default()).unwrap();
         let listener = bind("127.0.0.1:0".parse().unwrap()).unwrap();
-        let service = service(&edge, &nats, listener, AdapterOptions { upstream_pool_max: 8 });
+        let service = service(&edge, &nats, listener, None, AdapterOptions { upstream_pool_max: 8 });
         assert!(service.routes().table().is_empty());
         assert!(!service.startup_task_names().is_empty());
     }

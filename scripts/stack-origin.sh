@@ -60,6 +60,14 @@
 #                    `client-docs.test:443` in identity.client-metadata-documents.private-hosts
 #                    (not in net.egress.allowed-hosts), so kn-identity fetches the URL clients'
 #                    documents from the client document host (compose/overlays/p8.test.yaml).
+#   KN_DOMAINS       1 on a stack with the custom domains overlay (compose/overlays/domains.yaml,
+#                    kn-dev spec p9/10 §6): domains.dns.resolvers to its DNS stand-in
+#                    (10.254.53.53:8053), domains.acme.directory-url to its Pebble
+#                    (https://pebble:14000/dir), domains.acme.terms-of-service-agreed true,
+#                    domains.takeover.confirm-seconds 5, `pebble:14000` in
+#                    net.egress.allowed-hosts, and TENANT_SLUG's own quota.max-custom-domains and
+#                    quota.custom-domain-adds-per-day null (unlimited), the room
+#                    acceptance/org-tree's domains.spec.ts asks for. Any phase.
 #
 # Needs bash 4.4+, curl, jq, openssl, GNU sed.
 set -euo pipefail
@@ -216,21 +224,22 @@ read_setting() {
   [[ "$status" == 200 ]] \
     || die "GET $1 answered $status ($(jq -c '.errors // empty' "$2" 2>/dev/null)): is $ADMIN_EMAIL a platform admin?"
 }
-# write_setting <key> <value file>: the platform value, a `setting-values` resource (kn-dev spec
-# p2/40 → Settings): PATCH the stored one, or POST one when none is stored.
+# write_setting <key> <value file> [scope]: the value at `scope` (default platform; `tenant` is
+# TENANT_SLUG's own), a `setting-values` resource (kn-dev spec p2/40 → Settings): PATCH the stored
+# one, or POST one when none is stored.
 write_setting() {
-  local values="$api_base/api/admin/setting-values" id
-  status="$(http "$WORK/values" GET "$values?filter%5Bkey%5D=$1&filter%5Bscope%5D=platform" "${api[@]}")"
+  local values="$api_base/api/admin/setting-values" id scope="${3:-platform}"
+  status="$(http "$WORK/values" GET "$values?filter%5Bkey%5D=$1&filter%5Bscope%5D=$scope" "${api[@]}")"
   [[ "$status" == 200 ]] || die "GET $values for $1 answered $status ($(jq -c '.errors // empty' "$WORK/values" 2>/dev/null))"
-  id="$(jq -r --arg k "$1" '[.data[]? | select(.attributes.key == $k and .attributes.scope == "platform")][0].id // empty' "$WORK/values")"
+  id="$(jq -r --arg k "$1" --arg s "$scope" '[.data[]? | select(.attributes.key == $k and .attributes.scope == $s)][0].id // empty' "$WORK/values")"
   if [[ -n "$id" ]]; then
     status="$(jq -c --arg id "$id" '{data: {type: "setting-values", id: $id, attributes: {value: .}}}' "$2" \
       | http "$WORK/written" PATCH "$values/$id" "${api[@]}" -H 'Content-Type: application/vnd.api+json' --data-binary @-)"
-    [[ "$status" == 200 ]] || die "PATCH $1's platform value answered $status ($(jq -c '.errors // empty' "$WORK/written" 2>/dev/null))"
+    [[ "$status" == 200 ]] || die "PATCH $1's $scope value answered $status ($(jq -c '.errors // empty' "$WORK/written" 2>/dev/null))"
   else
-    status="$(jq -c --arg k "$1" '{data: {type: "setting-values", attributes: {key: $k, scope: "platform", value: .}}}' "$2" \
+    status="$(jq -c --arg k "$1" --arg s "$scope" '{data: {type: "setting-values", attributes: {key: $k, scope: $s, value: .}}}' "$2" \
       | http "$WORK/written" POST "$values" "${api[@]}" -H 'Content-Type: application/vnd.api+json' --data-binary @-)"
-    [[ "$status" == 201 ]] || die "POST $1's platform value answered $status ($(jq -c '.errors // empty' "$WORK/written" 2>/dev/null))"
+    [[ "$status" == 201 ]] || die "POST $1's $scope value answered $status ($(jq -c '.errors // empty' "$WORK/written" 2>/dev/null))"
   fi
 }
 
@@ -373,6 +382,32 @@ if ((KN_PHASE >= 5)); then
       write_setting "$key" "$WORK/telemetry.next"
       say "set $key to $url"
     fi
+  done
+fi
+
+# The custom domains overlay (compose/overlays/domains.yaml, kn-dev spec p9/10 §6): core asks its
+# DNS stand-in for proofs and its Pebble for certificates, and a takeover confirms within a few
+# seconds. Pebble's address is private, so it is listed. A value that already holds the fixture is
+# not written.
+if [[ "${KN_DOMAINS:-}" == 1 ]]; then
+  allow_egress pebble:14000
+  for pair in 'domains.dns.resolvers=["10.254.53.53:8053"]' 'domains.acme.directory-url="https://pebble:14000/dir"' \
+    'domains.acme.terms-of-service-agreed=true' 'domains.takeover.confirm-seconds=5'; do
+    key="${pair%%=*}"
+    printf '%s\n' "${pair#*=}" >"$WORK/domains.next"
+    read_setting "$key" "$WORK/domains"
+    if jq -e --slurpfile next "$WORK/domains.next" '.data.attributes.value == $next[0]' "$WORK/domains" >/dev/null; then
+      say "$key already is ${pair#*=}"
+    else
+      write_setting "$key" "$WORK/domains.next"
+      say "set $key to ${pair#*=}"
+    fi
+  done
+  # Tenant A's room (acceptance/org-tree/README.md → p9/10): its own values, null is unlimited.
+  printf 'null\n' >"$WORK/domains.next"
+  for key in quota.max-custom-domains quota.custom-domain-adds-per-day; do
+    write_setting "$key" "$WORK/domains.next" tenant
+    say "set $TENANT_SLUG's own $key to null"
   done
 fi
 

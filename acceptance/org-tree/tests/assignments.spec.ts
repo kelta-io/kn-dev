@@ -238,7 +238,9 @@ test.describe('P9.02 assignments', forSlice('p9/02'), () => {
       const meB = await call(request, tenantB!, 'GET', '/api/me');
       expectStatus(meB, 200);
       const userB = String((meB.body.data as { id: string }).id);
-      expectError(await postAssignment(request, tenantB!, userB, rootA, standardB), 400, 'reference', '/data/relationships/orgNode');
+      // p9/07 R15: tenant A's node is outside B's reach, as in 'references are checked'
+      const crossNode = sliceBuilt('p9/07') ? 'orgNodeNotInReach' : 'reference';
+      expectError(await postAssignment(request, tenantB!, userB, rootA, standardB), 400, crossNode, '/data/relationships/orgNode');
       expectError(await postAssignment(request, tenantB!, userB, rootB, standardA), 400, 'reference', '/data/relationships/profile');
       const [rootAssignment] = await assignmentsOf(request, userA.id);
       const crossRead = await call(request, tenantB!, 'GET', `/api/${ASSIGNMENTS}/${rootAssignment.id}`);

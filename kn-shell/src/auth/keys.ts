@@ -19,6 +19,11 @@ export const assignmentSwitchKey = (slug: string): string => `kelta_auth_assignm
  * token. Sign-out keeps it (C9).
  */
 export const orgNodeKey = (slug: string): string => `kelta_org_node:${slug}`;
+/**
+ * `localStorage`: on a custom host, the slug this origin last booted with (kn-dev spec p9/10
+ * R26). Another slug in `host.json` clears the origin's stores first. Sign-out keeps it.
+ */
+export const customHostSlugKey = 'kelta_custom_host_slug';
 /** `sessionStorage`: the sign-in transaction of this tab. */
 export const transactionKey = (slug: string): string => `kelta_auth_transaction:${slug}`;
 /** `sessionStorage`: the path boot asked to return to after sign-in. */

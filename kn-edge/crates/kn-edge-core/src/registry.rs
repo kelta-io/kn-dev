@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use arc_swap::ArcSwapOption;
 use kn_nats::config::ConfigDelivery;
-use kn_routes::{ApiPrefixes, Base, Method, Pattern, Problem, Refused, Route, Service, Target, validate};
+use kn_routes::{ApiPrefixes, Base, CustomHosts, Method, Pattern, Problem, Refused, Route, Service, Target, validate};
 use serde_json::Value;
 
 use crate::bootstrap::{UpstreamUrl, Upstreams};
@@ -176,6 +176,14 @@ impl CompiledTable {
         route.tenant == tenant && (route.base == base || (with_root && !tenant && route.base == Base::Root))
     }
 
+    /// `true` when `segment` is the first literal segment of a route whose `customHosts` is
+    /// `kind` (kn-dev spec p9/10 R21 step 3).
+    pub fn is_custom_literal(&self, kind: CustomHosts, segment: &str) -> bool {
+        self.routes
+            .iter()
+            .any(|r| r.route.custom_hosts() == kind && r.pattern.first_literal() == Some(segment))
+    }
+
     /// `true` when `segment` is the first literal of a tenantless route of `base` (Matching 2).
     pub fn is_tenantless_literal(&self, base: Base, with_root: bool, segment: &str) -> bool {
         self.routes
@@ -189,10 +197,25 @@ impl CompiledTable {
     /// `**`, then a method list, then the issuer base). Patterns that match without allowing
     /// the method give `405` with the union of their methods.
     pub fn find(&self, base: Base, tenant: bool, with_root: bool, rest: &[&str], method: Method) -> Found<'_> {
+        self.find_kind(base, tenant, with_root, rest, method, None)
+    }
+
+    /// [`Self::find`] among the routes whose `customHosts` is `kind` only, when `kind` is set
+    /// (a custom host, kn-dev spec p9/10 R21).
+    pub fn find_kind(
+        &self,
+        base: Base,
+        tenant: bool,
+        with_root: bool,
+        rest: &[&str],
+        method: Method,
+        kind: Option<CustomHosts>,
+    ) -> Found<'_> {
         let matching: Vec<&CompiledRoute> = self
             .routes
             .iter()
             .filter(|r| Self::in_scope(&r.route, base, tenant, with_root) && r.pattern.matches(rest))
+            .filter(|r| kind.is_none_or(|kind| r.route.custom_hosts() == kind))
             .collect();
         if matching.is_empty() {
             return Found::NotFound;
@@ -767,33 +790,44 @@ mod tests {
                     Target::Handler(h) => format!("{h:?}"),
                 };
                 format!(
-                    "{} {:?} tenant={} {} {} -> {} {:?} {}",
-                    route.id, route.base, route.tenant, route.path, methods, target, route.auth, route.response_headers
+                    "{} {:?} tenant={} {} {} -> {} {:?} {} custom-hosts={}",
+                    route.id,
+                    route.base,
+                    route.tenant,
+                    route.path,
+                    methods,
+                    target,
+                    route.auth,
+                    route.response_headers,
+                    route.custom_hosts().as_str()
                 )
             })
             .collect();
         lines.sort();
         let expected = [
-            "core.api Root tenant=true /api/** * -> kn-core Required api",
-            "core.api.admin Root tenant=true /api/admin/** * -> kn-core Required api",
-            "core.api.me.tokens.mint Root tenant=true /api/me/tokens POST -> kn-core Required api",
-            "core.api.tenants Root tenant=true /api/tenants GET,HEAD -> kn-core Optional api",
-            "core.api.tenants.one Root tenant=true /api/tenants/* GET,HEAD -> kn-core Optional api",
-            "core.bulk-jobs.create Root tenant=true /api/bulk-jobs POST -> kn-core Required api",
-            "core.modules.routes Root tenant=true /modules/** * -> ModuleRoutes Public api",
-            "edge.actuator Root tenant=false /actuator/** * -> NotFound Public api",
-            "edge.api Root tenant=false /api/** * -> NotFound Public api",
-            "edge.apple-app-site-association Root tenant=false /.well-known/apple-app-site-association GET,HEAD -> AppleAppSiteAssociation Public cacheable",
-            "edge.internal Root tenant=false /internal/** * -> NotFound Public api",
-            "edge.oauth-protected-resource Root tenant=false /.well-known/oauth-protected-resource/** GET -> ProtectedResourceMetadata Public module",
-            "edge.robots Root tenant=false /robots.txt GET,HEAD -> Robots Public api",
-            "identity.claim-links Issuer tenant=true /claim-links POST,OPTIONS -> kn-identity Required identity",
-            "identity.email-verifications Issuer tenant=true /email-verifications POST,OPTIONS -> kn-identity Required identity",
-            "identity.tenant Issuer tenant=true /** * -> kn-identity Public identity",
-            "realtime.socket Root tenant=true /ws/realtime GET -> kn-core Required api",
-            "shell.assets Root tenant=false /ui/shell/** GET,HEAD -> kn-shell Public shell",
-            "shell.pages Root tenant=true /** GET,HEAD -> kn-shell Public shell",
-            "shell.root Root tenant=false / GET,HEAD -> kn-shell Public shell",
+            "core.api Root tenant=true /api/** * -> kn-core Required api custom-hosts=tenant",
+            "core.api.admin Root tenant=true /api/admin/** * -> kn-core Required api custom-hosts=tenant",
+            "core.api.me.tokens.mint Root tenant=true /api/me/tokens POST -> kn-core Required api custom-hosts=tenant",
+            "core.api.tenants Root tenant=true /api/tenants GET,HEAD -> kn-core Optional api custom-hosts=tenant",
+            "core.api.tenants.one Root tenant=true /api/tenants/* GET,HEAD -> kn-core Optional api custom-hosts=tenant",
+            "core.bulk-jobs.create Root tenant=true /api/bulk-jobs POST -> kn-core Required api custom-hosts=tenant",
+            "core.modules.routes Root tenant=true /modules/** * -> ModuleRoutes Public api custom-hosts=tenant",
+            "edge.actuator Root tenant=false /actuator/** * -> NotFound Public api custom-hosts=none",
+            "edge.api Root tenant=false /api/** * -> NotFound Public api custom-hosts=none",
+            "edge.apple-app-site-association Root tenant=false /.well-known/apple-app-site-association GET,HEAD -> AppleAppSiteAssociation Public cacheable custom-hosts=none",
+            "edge.custom-host Root tenant=false /ui/shell/host.json GET,HEAD -> CustomHost Public api custom-hosts=shared",
+            "edge.internal Root tenant=false /internal/** * -> NotFound Public api custom-hosts=none",
+            "edge.oauth-protected-resource Root tenant=false /.well-known/oauth-protected-resource/** GET -> ProtectedResourceMetadata Public module custom-hosts=none",
+            "edge.robots Root tenant=false /robots.txt GET,HEAD -> Robots Public api custom-hosts=shared",
+            "identity.claim-links Issuer tenant=true /claim-links POST,OPTIONS -> kn-identity Required identity custom-hosts=none",
+            "identity.email-verifications Issuer tenant=true /email-verifications POST,OPTIONS -> kn-identity Required identity custom-hosts=none",
+            "identity.revoke Issuer tenant=true /oauth2/revoke POST -> kn-identity Public identity custom-hosts=refresh",
+            "identity.tenant Issuer tenant=true /** * -> kn-identity Public identity custom-hosts=none",
+            "identity.token Issuer tenant=true /oauth2/token POST -> kn-identity Public identity custom-hosts=refresh",
+            "realtime.socket Root tenant=true /ws/realtime GET -> kn-core Required api custom-hosts=tenant",
+            "shell.assets Root tenant=false /ui/shell/** GET,HEAD -> kn-shell Public shell custom-hosts=shared",
+            "shell.pages Root tenant=true /** GET,HEAD -> kn-shell Public shell custom-hosts=tenant",
+            "shell.root Root tenant=false / GET,HEAD -> kn-shell Public shell custom-hosts=none",
         ];
         assert_eq!(lines, expected);
     }

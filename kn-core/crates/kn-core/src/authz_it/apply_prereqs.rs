@@ -209,7 +209,7 @@ async fn wired(h: &Harness) -> Wired {
     let settings = crate::settings::over(&h.db, &tenants);
     settings.load().await.unwrap();
     let hooks =
-        crate::wiring::hooks_with_authorization(&h.registry, &settings, &h.grants, &authorization, None).unwrap();
+        crate::wiring::hooks_with_authorization(&h.registry, &settings, &h.grants, &authorization, None, None).unwrap();
     let pipeline = Pipeline::new(h.registry.clone(), Arc::new(hooks), h.emitter.clone());
     Wired {
         pipeline,
