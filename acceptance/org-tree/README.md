@@ -155,6 +155,14 @@ Its cases run in order (`test.describe.serial`). `OFFBOARDING_WAIT_MS` (120000) 
 for an export or a purge. The attachment case skips on a stack without kn-files; the member and
 tenant B cases need those tokens. Add `p9/12` to `KN_SLICES` once the slice is built.
 
+Slice p9/13's cases (specified, not built yet) need nothing new: `console.spec.ts` builds p9/07's
+node-admin fixture (`support/node-admin.ts`) and signs in one more person, a member at A1, with the
+`OIDC_*` variables p9/02 uses. `ADMIN_TOKEN` writes `ui-hierarchies` rows of the run (it needs
+`CUSTOMIZE_APPLICATION`) and deletes them; two cases try to write a `ui-routes` and a `ui-views`
+row that the server refuses. The console's client rules (the tree's binding, usage and health,
+the switcher) are kn-ui-core fixtures and the clients' unit tests, not cases here. Add `p9/13` to
+`KN_SLICES` once the slice is built.
+
 Tenant A must give the suite room, and every file checks this in `beforeAll`
 (`checkHeadroom`, spec §9 S9), failing at once with the reason:
 
@@ -215,6 +223,7 @@ with node type names that carry a per-run suffix, and deletes what it built, lea
 | `support/lifecycle.ts` | templates, provisions, offboardings, their export files (raw bytes, gzip JSON Lines) and tombstones (slice p9/12) | — |
 | `tests/provisioning.spec.ts` | Playwright `request` spec, slice p9/12; needs `OIDC_*`; the member case `MEMBER_TOKEN` | p9/12 R1–R4, R6–R14, R16–R18, R20–R22, R56 |
 | `tests/offboarding.spec.ts` | Playwright `request` spec, slice p9/12; `ADMIN_TOKEN` a signed-in session; the second-admin cases `OIDC_*`; the member and tenant B cases those tokens; the attachment case kn-files | p9/12 R22–R26, R28, R29, R31–R33, R35–R37, R39, R40, R43, R44, R48, R49, R51–R53, R56, R57 |
+| `tests/console.spec.ts` | Playwright `request` spec, slice p9/13; needs `OIDC_*` | p9/13 R1–R7, R9, R13–R15, R25, R26 |
 
 ## Inventory rows
 
@@ -252,3 +261,4 @@ with node type names that carry a per-run suffix, and deletes what it built, lea
 | `tests/node-billing.spec.ts` | `billing.org-node-plans` | `@p9-11` |
 | `tests/provisioning.spec.ts` | `core.tenancy.org-node-lifecycle` | `@p9-12` |
 | `tests/offboarding.spec.ts` | `core.tenancy.org-node-lifecycle` | `@p9-12` |
+| `tests/console.spec.ts` | `shell.org-console` | `@p9-13` |
