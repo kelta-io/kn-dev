@@ -10,7 +10,7 @@ Q1–Q3 as recommended the same day (→ Decisions). Slice 00 (the spike) confir
 2026-12-12 (Craig accepted its 9 residual misses); its round 4 (Q9, K = 2048, the binding) ran
 the same day, and the spike is done. Slices 01 and 02 are built (✅: each §5 decided as
 recommended on 2026-12-12, and the reviewer bot's findings answered; 02's Q5 changed design call
-8 to the refresh-based switch). No other slice spec is written yet. Legend of the Spec
+8 to the refresh-based switch). Slice 08's spec is a draft (§5 Q1–Q4 open). Legend of the Spec
 column:
 ⚪ not specced, 🟡 spec reviewed, 🔵 building, ✅ built (the merged PRs).
 
@@ -69,7 +69,7 @@ provider adds a second node.
 | 05 | **Read surfaces** (security). Search (`search_document.org_node_id`), the realtime check, `_aggregate`, metrics (p8/09), record history, list views, record exports. | kn-core | `core.authz.org-reach` | 04 | ⚪ |
 | 06 | **Async and module surfaces** (security). Flows, jobs and approvals with a node context, per-node schedule fan-out and bounded `runAs`; `orgNodeId` in the event envelope and outbox; node context in the module SDK; kn-files; kn-mcp; the audit log's node. | kn-core, kn-sdk-rust, kn-files, kn-mcp, kn-protocol | `core.authz.org-reach` | 04 | ⚪ |
 | 07 | **Delegated node administration** (security). Subtree admin operations (child nodes, users, assignments); the `assignableProfiles` ceiling; invitations to a node (extends p2/17, p5/10); the user directory limited to reach; the node-admin area in the shell. | kn-core, kn-identity, kn-shell, kn-protocol | `core.authz.delegated-node-admin` | 04 | ⚪ |
-| 08 | **Node settings and branding**. An `org-node` settings scope that inherits down the tree; themes, `ui-messages`, the home route and the mail from-name per node; the sign-in page branded by node. | kn-core, kn-identity, kn-notify, kn-shell | `core.tenancy.org-node-settings` | 02 | ⚪ |
+| 08 | **Node settings and branding** (security). An `org-node` settings scope that inherits down the tree; themes, `ui-messages`, the home route and the mail from-name per node; the sign-in page branded by node. | kn-sdk-rust (kn-settings), kn-core, kn-identity, kn-notify, kn-shell | `core.tenancy.org-node-settings` | 02 | ⚪ [`08-node-settings-and-branding.md`](08-node-settings-and-branding.md) (spec draft, §5 Q1–Q4 open). It touches kn-identity, kn-notify and core's settings and sign-in routes, so it is a security slice |
 | 09 | **Customer-brought identity** (security). `oidc-providers` bound to a node; verified email domains; home-realm discovery; JIT into a node with a ceiling-checked profile; password and MFA policy per node, with step-up on a switch. | kn-identity, kn-core | `identity.node-sso` | 07, 08 | ⚪ |
 | 10 | **Custom domains to a node** (security). Add, verify and remove a domain; a host resolves to (tenant, default node) for branding and home-realm discovery. | kn-core, kn-edge, kn-shell | `core.tenancy.custom-domains`, `edge.custom-domain-routing` | 08 | ⚪ |
 | 11 | **Node quotas, rate shares and metering**. Per-node counters rolled up the tree (p2/06); a node's share of the tenant's budgets (p2/18); usage per node; kn-billing plans sold to nodes (`node-entitlements`, extending p4/13; its module PR is in kn-billing's repo). | kn-core, kn-edge, kn-billing | `core.tenancy.org-node-quotas`, `billing.org-node-plans` | 05, 06 | ⚪ |
