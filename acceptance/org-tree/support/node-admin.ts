@@ -239,10 +239,13 @@ export function invite(
   return call(request, client, 'POST', `/api/${INVITATIONS}`, inviteBody(email, nodeId, profileId, attributes));
 }
 
-/** The ids a client lists at `path` (one page of 200). */
-export async function idsSeen(request: APIRequestContext, client: Client, path: string): Promise<string[]> {
+/**
+ * The ids a client lists at `path`: one page of 200 on a paged list, the whole list on an unpaged
+ * one (`unpaged`, such as a user's tokens, kn-protocol `openapi/core/tokens.yaml`).
+ */
+export async function idsSeen(request: APIRequestContext, client: Client, path: string, unpaged = false): Promise<string[]> {
   const separator = path.includes('?') ? '&' : '?';
-  const result = await call(request, client, 'GET', `${path}${separator}page[size]=200`);
+  const result = await call(request, client, 'GET', unpaged ? path : `${path}${separator}page[size]=200`);
   expect(result.status, `${client.label} lists ${path}: ${show(result)}`).toBe(200);
   return resourcesOf(result).map((row) => row.id);
 }

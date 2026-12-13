@@ -72,11 +72,19 @@ async fn handle(state: &crate::web::Identity, message: &jetstream::Message, dead
             Ok(value) => value,
             Err(_) => return Outcome::Quarantine(category, bad),
         };
-        let receipt = match state
-            .core
-            .creation_receipt(candidate.tenant(), candidate.user(), candidate.operation(), deadline)
-            .await
-        {
+        // Kn-dev spec p9/07 R22: a node invitation's receipt is core's invitation row.
+        let receipt = if candidate.origin() == crate::core_client::security::Origin::NodeInvitation {
+            state
+                .core
+                .node_invitation(candidate.tenant(), candidate.operation(), deadline)
+                .await
+        } else {
+            state
+                .core
+                .creation_receipt(candidate.tenant(), candidate.user(), candidate.operation(), deadline)
+                .await
+        };
+        let receipt = match receipt {
             Ok(value) => value,
             Err(crate::core_client::security::Error::NotFound) => {
                 return Outcome::Quarantine(category, Reason::UnknownCreationReceipt);

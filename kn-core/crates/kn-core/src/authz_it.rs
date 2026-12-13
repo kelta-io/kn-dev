@@ -3355,7 +3355,7 @@ mod module_tokens;
 mod modules;
 pub(crate) mod native_installs;
 mod native_jobs;
-mod node_admin;
+pub(crate) mod node_admin;
 mod notify_seed;
 mod oidc_discovery;
 mod oidc_providers;

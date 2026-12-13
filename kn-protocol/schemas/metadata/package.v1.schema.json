@@ -54376,6 +54376,57 @@
           "timeoutSeconds": 600
         },
         {
+          "description": "Deletes org node invitations written longer ago than org-tree.invitations.retention.max-age-days (kn-dev spec p9/07 R23). Dry-run counts only (org-tree.invitations.retention.dry-run).",
+          "displayName": "Org node invitation retention",
+          "key": "core.org-node-invitations.retention",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "cutoff": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "deleted": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "dryRun": {
+                "type": "boolean"
+              },
+              "matched": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "remaining": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "dryRun",
+              "cutoff",
+              "matched",
+              "deleted",
+              "remaining"
+            ],
+            "type": "object"
+          },
+          "owner": "core",
+          "parametersSchema": {
+            "additionalProperties": false,
+            "type": "object"
+          },
+          "retry": {
+            "backoffSeconds": 60,
+            "maxAttempts": 3
+          },
+          "runsAs": "system",
+          "scopes": [
+            "tenant"
+          ],
+          "since": "p9/07",
+          "timeoutSeconds": 600
+        },
+        {
           "description": "Deletes quota usage periods that ended longer ago than quota.retention.max-age-days; a key's current period stays. Dry-run counts only (quota.retention.dry-run).",
           "displayName": "Quota usage retention",
           "key": "core.quota-usage.retention",
@@ -54906,6 +54957,17 @@
           "jobType": "core.pats.retention",
           "missedRuns": "once",
           "name": "pats-retention",
+          "overlap": "skip",
+          "parameters": {},
+          "timeZone": "UTC"
+        },
+        {
+          "active": true,
+          "cron": "49 3 * * *",
+          "description": "Removes org node invitations older than the window (kn-dev spec p9/07 R23).",
+          "jobType": "core.org-node-invitations.retention",
+          "missedRuns": "once",
+          "name": "org-node-invitations-retention",
           "overlap": "skip",
           "parameters": {},
           "timeZone": "UTC"
@@ -65816,6 +65878,42 @@
           "guard": true,
           "key": "pat.retention.dry-run",
           "label": "Ended token retention dry run",
+          "schema": {
+            "type": "boolean"
+          },
+          "writePermission": "MANAGE_USERS"
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "retention",
+          "default": 30,
+          "description": "Org node invitations written longer ago than this are deleted by core.org-node-invitations.retention (kn-dev spec p9/07 R23). The hourly invitation limit counts the last hour only.",
+          "exposure": "admin",
+          "guard": true,
+          "key": "org-tree.invitations.retention.max-age-days",
+          "label": "Org node invitation retention",
+          "schema": {
+            "maximum": 3650,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "writePermission": "MANAGE_USERS"
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "retention",
+          "default": false,
+          "description": "core.org-node-invitations.retention counts what it would delete and deletes nothing.",
+          "exposure": "admin",
+          "guard": true,
+          "key": "org-tree.invitations.retention.dry-run",
+          "label": "Org node invitation retention dry run",
           "schema": {
             "type": "boolean"
           },

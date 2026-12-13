@@ -240,7 +240,8 @@ export type IdentityInvitationRequested = {
   userId: string;
   /** Canonical unpadded base64url of the exact97-byte v1 subject tuple. Decoder additionally requires version1, nonnil UUIDs and positive signed-bigint epochs; never a value hash. */
   subjectGeneration: string;
-  origin: "RUNTIME_USER" | "RUNTIME_FIRST_ADMIN";
+  /** NODE_INVITATION (kn-dev spec p9/07 R22): an invitation to an org node; operationId is the invitation, whose receipt kn-identity reads at GET /internal/tenants/{tenantId}/org-node-invitations/{id}. Every other origin's receipt is the creation receipt. */
+  origin: "RUNTIME_USER" | "RUNTIME_FIRST_ADMIN" | "NODE_INVITATION";
   initiator: ({
     credentialKind: "OIDC" | "PAT";
     tenantId: string;
