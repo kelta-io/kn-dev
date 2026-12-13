@@ -3503,6 +3503,15 @@ async fn entry_call<G: Gate>(
             &[][..],
         ),
     };
+    // Kn-dev spec p9/06 R18 with p9/03 R36: a run below the root is refused a `root` collection
+    // and the unscoped forms before any read, as the route's own `attempt` refuses them.
+    if refused_off_root(
+        state.gate.at_root(identity),
+        &op,
+        state.engine.pipeline().registry().get(collection).map(|c| c.tree.scope),
+    ) {
+        return Err(ApiError::org_node_not_enforced());
+    }
     // A tool reads its own collection only: an include target would skip its flow access.
     if params.iter().any(|(key, _)| key == "include") {
         return Err(core_query::QueryError::new("include", "a record tool reads no included resources").into());

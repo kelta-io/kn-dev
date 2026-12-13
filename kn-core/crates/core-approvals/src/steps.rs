@@ -29,12 +29,12 @@ fn unavailable(step: &str) -> WriteError {
     }
 }
 
-/// Kn-dev spec p9/06 R28: whether `user` holds a live assignment at `node` or an ancestor.
-async fn covers(tx: &mut Tx<'_, '_>, user: Uuid, node: Uuid) -> Result<bool, WriteError> {
+/// Kn-dev spec p9/06 R28: the live assignment `user` holds at `node` or its nearest ancestor.
+async fn covering(tx: &mut Tx<'_, '_>, user: Uuid, node: Uuid) -> Result<Option<Uuid>, WriteError> {
     Ok(core_org_tree::hop::covering(tenant_tx(tx)?, user, node)
         .await
         .map_err(WriteError::Database)?
-        .is_some())
+        .map(|(assignment, _)| assignment))
 }
 
 /// The user entry `approver` names, read as the platform; `None` when it names nobody.
@@ -110,13 +110,18 @@ pub async fn start(
             let user = resolve(context, tx, entry, record, submitter).await?;
             let usable = match user {
                 Some(user) if user == submitter && !pinned.allow_self_approval => None,
-                Some(user)
-                    if approvals.authority.available(writer, tx, user, collection).await?
-                        && covers(tx, user, node).await? =>
-                {
-                    Some(user)
-                }
-                _ => None,
+                Some(user) => match covering(tx, user, node).await? {
+                    Some(assignment)
+                        if approvals
+                            .authority
+                            .available(writer, tx, user, collection, Some(assignment))
+                            .await? =>
+                    {
+                        Some(user)
+                    }
+                    _ => None,
+                },
+                None => None,
             };
             match usable {
                 Some(user) if !approvers.contains(&user) => approvers.push(user),

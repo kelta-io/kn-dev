@@ -100,8 +100,9 @@ test.describe('P9.06 the audit log at a node', forSlice('p9/06'), () => {
     expectStatus(await call(request, w().atA1, 'GET', `/api/${w().nodeCol.name}?page[size]=200`), 200);
     expectStatus(await call(request, w().atA1, 'GET', `/api/${w().upCol.name}?page[size]=200`), 200);
     await sleep(3000);
+    // Only reads bound at A1: the earlier case's read at A can fall inside `since`.
     const events = (await auditEvents(request, ANCESTOR_READ, since)).filter(
-      (event) => relatedId(event, 'actor') === w().person.id,
+      (event) => relatedId(event, 'actor') === w().person.id && relatedId(event, 'actorOrgNode') === w().tree.a1,
     );
     expect(events.map((event) => JSON.stringify(event.attributes.details))).toEqual([]);
   });

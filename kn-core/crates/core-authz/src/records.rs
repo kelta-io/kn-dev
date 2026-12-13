@@ -109,6 +109,7 @@ impl Identity {
                 platform_admin: false,
                 via,
                 binding: None,
+                run: true,
             }),
             guest: false,
             credential: None,
@@ -182,6 +183,9 @@ struct User {
     /// The assertion's `nid` and `aid` (kn-dev spec p9/02 R26); `None` for a run, which reads
     /// its actor at the root.
     binding: Option<kn_service::assertion::Binding>,
+    /// A run's identity (kn-dev spec p9/06 R11, R18): its assignment may sit at an ancestor of
+    /// the bound node (a run narrowed to a record's node), never below it or elsewhere.
+    run: bool,
 }
 
 impl User {
@@ -375,6 +379,35 @@ fn guards_metadata(collection: &str) -> bool {
     // Kn-dev spec p5/02 C3: `auth-methods` takes the fence its lockout guard relies on.
     core_events::authz::compiler_input(collection)
         || matches!(collection, "tenants" | "profile-field-permissions" | "auth-methods")
+}
+
+/// Kn-dev spec p9/06 R11, R18: a run's assignment is the one its context names, live, at the
+/// bound node or one of its ancestors (a record run narrows the writer's assignment to the
+/// record's node). An HTTP caller's stays exact ([`crate::caller::bound_live`]).
+async fn run_bound_live(
+    tx: &mut TenantTx<'_>,
+    principal: &Principal,
+    binding: &kn_service::assertion::Binding,
+) -> Result<bool, sqlx::Error> {
+    let Some(assignment) = principal
+        .assignment
+        .as_ref()
+        .filter(|a| a.id == binding.assignment && a.live())
+    else {
+        return Ok(false);
+    };
+    if assignment.org_node_id == binding.node {
+        return Ok(true);
+    }
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM org_node_closure \
+         WHERE tenant_id = $1 AND ancestor_id = $2 AND descendant_id = $3)",
+    )
+    .bind(tx.tenant().as_uuid())
+    .bind(assignment.org_node_id)
+    .bind(binding.node)
+    .fetch_one(tx.conn())
+    .await
 }
 
 fn refusal(refusal: Refusal) -> ApiError {
@@ -722,13 +755,21 @@ impl Gate for RecordGate {
                     RecordCaller::Anonymous
                 });
             };
-            let read = principal::read_bound(tx, user.id, user.platform_admin, user.bound())
+            let mut read = principal::read_bound(tx, user.id, user.platform_admin, user.bound())
                 .await
-                .map_err(|e| ApiError::internal(&e))?
-                .filter(|principal| {
-                    user.binding
-                        .is_none_or(|binding| crate::caller::bound_live(principal, &binding))
-                });
+                .map_err(|e| ApiError::internal(&e))?;
+            if let Some(binding) = user.binding {
+                let live = match &read {
+                    Some(principal) if user.run => run_bound_live(tx, principal, &binding)
+                        .await
+                        .map_err(|e| ApiError::internal(&e))?,
+                    Some(principal) => crate::caller::bound_live(principal, &binding),
+                    None => false,
+                };
+                if !live {
+                    read = None;
+                }
+            }
             match (read, user.via) {
                 (Some(principal), None) if principal.status == ACTIVE => Ok(RecordCaller::User(Box::new(principal))),
                 // Kn-dev spec p5/01 C11: the delegated principal is built once, here.
@@ -1969,6 +2010,7 @@ impl RecordGate {
                             .map_err(|e| ApiError::busy(&e.to_string()))?,
                     via,
                     binding: Some(binding),
+                    run: false,
                 })
             }
             None => None,

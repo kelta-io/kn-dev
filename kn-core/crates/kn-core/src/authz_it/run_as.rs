@@ -197,34 +197,10 @@ async fn covers_every_assignment_profile(pool: PgPoolOptions, connect: PgConnect
     let (status, body) = h.job_as(&h.a, builder, "before", "peer@tenant-a.example.com").await;
     assert_eq!(status, StatusCode::CREATED, "the same root profile passes: {body}");
 
-    let t = &h.a;
-    let kind = json!({"data": {"type": "org-node-types",
-        "attributes": {"name": "region", "displayName": "Region", "allowedParents": ["root"]}}});
-    let (status, body) = h
-        .call(
-            Method::POST,
-            &api_path(t, "org-node-types"),
-            t,
-            Some(t.admin),
-            Some(kind),
-        )
-        .await;
+    let node = h.region_node(&h.a, "North").await;
+    let standard = h.profile(&h.a, "Standard User").await;
+    let (status, body) = h.assign(&h.a, h.a.admin, peer, node, standard).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
-    let north = json!({"data": {"type": "org-nodes", "attributes": {"name": "North", "nodeType": "region"},
-        "relationships": {"parent": {"data": {"type": "org-nodes", "id": t.uuid()}}}}});
-    let (status, body) = h
-        .call(Method::POST, &api_path(t, "org-nodes"), t, Some(t.admin), Some(north))
-        .await;
-    assert_eq!(status, StatusCode::CREATED, "{body}");
-    let node = body["data"]["id"].as_str().unwrap().to_owned();
-    h.tdb
-        .run_as_platform(&format!(
-            "INSERT INTO org_assignment (id, tenant_id, user_id, org_node_id, profile_id) \
-             SELECT gen_random_uuid(), '{tenant}', '{peer}', '{node}', id FROM profile \
-             WHERE tenant_id = '{tenant}' AND name = 'Standard User'",
-            tenant = h.a.uuid()
-        ))
-        .await;
     let (status, body) = h.job_as(&h.a, builder, "after", "peer@tenant-a.example.com").await;
     not_permitted(status, &body);
 }

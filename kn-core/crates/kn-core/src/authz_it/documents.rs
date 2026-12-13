@@ -847,11 +847,13 @@ async fn a_flow_generates_as_the_run_identity(pool: PgPoolOptions, connect: PgCo
     h.write_user(&h.b, &PLATFORM, Some(user), json!({"status": "INACTIVE"}))
         .await
         .unwrap();
-    // A retry keeps the run's actor.
+    // A retry keeps the run's actor and its assignment: an inactive actor's assignment has ended,
+    // so the run ends before its first step (kn-dev spec p9/06 R4, Q1).
     let retry = json!({"data": {"type": "flow-runs", "attributes": {"mode": "full"},
         "relationships": {"retryOf": {"data": {"type": "flow-runs", "id": busy["id"]}}}}});
     let run = start_run(&h, admin, retry).await;
-    assert_eq!(error_name(&run), crate::record_tools::ACTOR_UNAVAILABLE, "{run}");
+    assert_eq!(error_name(&run), core_flows::errors::ORG_CONTEXT_ENDED, "{run}");
+    assert_eq!(run["error"]["details"]["reason"], "assignment-ended", "{run}");
 }
 
 /// C29: every run checks flow access on the template's collections, whatever saved the flow; a
@@ -1113,4 +1115,148 @@ async fn flow_tool_reads_at_the_runs_node(pool: PgPoolOptions, connect: PgConnec
     assert_eq!(error.name, crate::record_tools::documents::NOT_FOUND, "{error:?}");
     let error = generate(in_north).await.err().unwrap();
     assert_eq!(error.name, crate::record_tools::documents::BUSY, "{error:?}");
+}
+
+/// Kn-dev spec p9/06 R11, R18: a run acts through its stored assignment wherever that assignment
+/// covers the run's node. The admin's root assignment narrowed to North reads North's record
+/// (`Document.Busy`, past every check) and not South's; the member's North assignment at South,
+/// which it does not cover, is no caller at all (`Record.ActorUnavailable`).
+#[sqlx::test(migrations = false)]
+async fn flow_tool_acts_through_a_covering_assignment(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    invoice(&h).await;
+    template(&h, "invoice", true).await;
+    let (member, at_north, north, south) = north_member(&h).await;
+    let in_north = invoice_at(&h, "N-1", north).await;
+    let in_south = invoice_at(&h, "S-1", south).await;
+    let (root_assignment, _, _) = h.assignment_at(&h.b, h.b.admin, h.b.uuid()).await.unwrap();
+    let (records, _) = super::run_identity::state(&h).await;
+    let sandbox = core_wasm::Sandbox::start(&crate::testing::test_wasm_bootstrap()).unwrap();
+    let renderers = core_documents::engine::Renderers::new(sandbox);
+    let tool =
+        crate::record_tools::documents::tool(crate::documents::Documents::new(records, h.emitter.clone(), renderers));
+    let scope = h.scope(&h.b).await;
+    let narrowed = |node: Uuid, assignment: Uuid| {
+        let db = h.db.clone();
+        let scope = &scope;
+        async move {
+            let mut tx = db.begin_tenant(scope, kn_db::NodeBinding::root("test")).await.unwrap();
+            let context = kn_jobs::NodeContext::narrowed(&mut tx, node, Some(assignment), jiff::Timestamp::now())
+                .await
+                .unwrap();
+            tx.rollback().await.unwrap();
+            context
+        }
+    };
+    let generate = |actor: Uuid, context: kn_jobs::NodeContext, record: String| {
+        let tool = tool.clone();
+        let scope = &scope;
+        let db = h.db.clone();
+        async move {
+            let parameters = json!({"template": "invoice", "record": record});
+            let call = core_flow_runs::ToolCall {
+                tenant: scope,
+                run_id: Uuid::now_v7(),
+                step_id: Uuid::now_v7(),
+                call_id: Uuid::now_v7(),
+                flow_id: None,
+                record: None,
+                deadline: tokio::time::Instant::now() + Duration::from_secs(30),
+                root_run_id: Uuid::now_v7(),
+                actor: Some(actor),
+                parameters: &parameters,
+                written: Some(&parameters),
+                context: Some(context),
+                actor_via: None,
+            };
+            let prepared = tool.prepare(call).await?;
+            let mut tx = db.begin_tenant(scope, context.binding()).await.unwrap();
+            let answer = prepared.call(&mut tx).await;
+            tx.rollback().await.unwrap();
+            answer
+        }
+    };
+    let at_north_as_root = narrowed(north, root_assignment).await;
+    let error = generate(h.b.admin, at_north_as_root, in_north.clone())
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(error.name, crate::record_tools::documents::BUSY, "{error:?}");
+    let error = generate(h.b.admin, at_north_as_root, in_south.clone())
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(error.name, crate::record_tools::documents::NOT_FOUND, "{error:?}");
+    let not_covered = narrowed(south, at_north.assignment).await;
+    let error = generate(member, not_covered, in_south).await.err().unwrap();
+    assert_eq!(error.name, crate::record_tools::ACTOR_UNAVAILABLE, "{error:?}");
+}
+
+/// Kn-dev spec p9/06 R18 with p9/03 R36: a record tool of a run below the root is refused a `root`
+/// system collection (`Record.Forbidden`, `details.reason` `root-collection`), as the HTTP route
+/// refuses it; the same call at the root reads it.
+#[sqlx::test(migrations = false)]
+async fn record_tool_below_the_root_is_refused_a_root_collection(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let (member, at_north, _, _) = north_member(&h).await;
+    let (records, _) = super::run_identity::state(&h).await;
+    let tools = crate::record_tools::tools(records);
+    let tool = tools.get_step(crate::record_tools::QUERY).unwrap();
+    let scope = h.scope(&h.b).await;
+    let mut tx =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
+    let at_north = kn_jobs::NodeContext::narrowed(
+        &mut tx,
+        at_north.node,
+        Some(at_north.assignment),
+        jiff::Timestamp::now(),
+    )
+    .await
+    .unwrap();
+    tx.rollback().await.unwrap();
+    let query = |actor: Uuid, context: Option<kn_jobs::NodeContext>| {
+        let tool = tool.clone();
+        let scope = &scope;
+        let db = h.db.clone();
+        async move {
+            let parameters = json!({"collection": "users", "pageSize": 1});
+            let call = core_flow_runs::ToolCall {
+                tenant: scope,
+                run_id: Uuid::now_v7(),
+                step_id: Uuid::now_v7(),
+                call_id: Uuid::now_v7(),
+                flow_id: None,
+                record: None,
+                deadline: tokio::time::Instant::now() + Duration::from_secs(30),
+                root_run_id: Uuid::now_v7(),
+                actor: Some(actor),
+                parameters: &parameters,
+                written: Some(&parameters),
+                context,
+                actor_via: None,
+            };
+            let prepared = tool.prepare(call).await?;
+            let binding = context.map_or(kn_db::NodeBinding::root("test"), |context| context.binding());
+            let mut tx = db.begin_tenant(scope, binding).await.unwrap();
+            let answer = prepared.call(&mut tx).await;
+            tx.rollback().await.unwrap();
+            answer
+        }
+    };
+    let error = query(member, Some(at_north)).await.err().unwrap();
+    assert_eq!(error.name, crate::record_tools::FORBIDDEN, "{error:?}");
+    assert_eq!(error.facts["reason"], crate::record_tools::ROOT_COLLECTION, "{error:?}");
+    let mut attempts = 0;
+    loop {
+        match query(h.b.admin, None).await {
+            Ok(_) => break,
+            Err(error) if error.name == crate::record_tools::BUSY && attempts < 50 => {
+                attempts += 1;
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            Err(error) => panic!("the root reads users: {error:?}"),
+        }
+    }
 }
