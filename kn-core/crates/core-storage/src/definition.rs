@@ -325,6 +325,7 @@ impl UserCollection {
             read_permission: None,
             write_permission: None,
             personal_field: None,
+            node_field: None,
             grants: false,
             read_through: None,
             flow_access: self.flow_access,

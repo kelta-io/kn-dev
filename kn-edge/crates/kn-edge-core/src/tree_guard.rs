@@ -71,6 +71,7 @@ impl Entry {
 pub const NON_ROOT_ROUTES: &[Entry] = &[
     Entry::get("/api/me", "p9/02"),
     Entry::get("/api/me/settings", "p9/02"),
+    Entry::get("/api/me/settings/*", "p9/08"),
     Entry::get("/api/ui/manifest", "p9/02"),
     Entry::get("/api/ui/messages", "p9/02"),
     Entry::get("/api/ui/safe/manifest", "p9/02"),
@@ -117,6 +118,7 @@ mod tests {
             [
                 (Base::Root, get, "/api/me", "p9/02"),
                 (Base::Root, get, "/api/me/settings", "p9/02"),
+                (Base::Root, get, "/api/me/settings/*", "p9/08"),
                 (Base::Root, get, "/api/ui/manifest", "p9/02"),
                 (Base::Root, get, "/api/ui/messages", "p9/02"),
                 (Base::Root, get, "/api/ui/safe/manifest", "p9/02"),
@@ -140,6 +142,53 @@ mod tests {
                 phase.strip_prefix('p').is_some_and(|n| n.parse::<u8>().is_ok()) && slice.parse::<u8>().is_ok(),
                 "{entry:?} names no slice"
             );
+        }
+    }
+
+    /// Kn-dev spec p9/08 R10: a non-root binding reads one of its own settings by key, and
+    /// nothing else under it.
+    #[test]
+    fn me_settings_key_is_on_the_allow_list() {
+        let tenant = Uuid::now_v7();
+        let bound = non_root(tenant);
+        assert!(admits(
+            bound,
+            tenant,
+            Base::Root,
+            Method::Get,
+            &["api", "me", "settings", "ui.brand.name"]
+        ));
+        assert!(!admits(
+            bound,
+            tenant,
+            Base::Root,
+            Method::Patch,
+            &["api", "me", "settings", "ui.brand.name"]
+        ));
+        assert!(!admits(
+            bound,
+            tenant,
+            Base::Root,
+            Method::Get,
+            &["api", "me", "settings", "a", "b"]
+        ));
+    }
+
+    /// Kn-dev spec p9/08 R6: a non-root binding writes and reads no stored setting value (node
+    /// values are written from a root binding only, until slice 07).
+    #[test]
+    fn setting_values_are_not_on_the_allow_list() {
+        let tenant = Uuid::now_v7();
+        let bound = non_root(tenant);
+        for (method, rest) in [
+            (Method::Get, &["api", "admin", "setting-values"][..]),
+            (Method::Post, &["api", "admin", "setting-values"][..]),
+            (Method::Patch, &["api", "admin", "setting-values", "x"][..]),
+            (Method::Delete, &["api", "admin", "setting-values", "x"][..]),
+            (Method::Get, &["api", "admin", "settings", "ui.brand.name"][..]),
+            (Method::Post, &["api", "me", "setting-values"][..]),
+        ] {
+            assert!(!admits(bound, tenant, Base::Root, method, rest), "{method:?} {rest:?}");
         }
     }
 

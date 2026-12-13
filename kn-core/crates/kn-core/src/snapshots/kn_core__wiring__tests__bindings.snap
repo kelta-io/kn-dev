@@ -6,6 +6,7 @@ expression: "hooks.bindings().join(\"\\n\")"
 * rules validation-rules
 * applicability conditions
 * derive derive
+* delete-guard org-node-setting-references
 * delete-guard document-record-delete
 activity-sources validator reference-guard
 activity-sources delete-guard reference-guard
@@ -184,6 +185,7 @@ org-nodes normalize org-node-root
 org-nodes defaults org-tree-lock
 org-nodes validator org-node-tree
 org-nodes effect org-node-closure
+org-nodes delete-guard org-node-setting-values
 org-nodes delete-guard org-node-root
 org-nodes delete-guard org-node-assignments
 permissions validator reference-guard

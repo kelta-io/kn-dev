@@ -26,7 +26,15 @@ function signInDeps(routes = discoveryRoute()) {
   const { fetch, calls } = fakeFetch(routes);
   const navigation = recordingNavigation();
   const sessionStorage = new MemoryStorage();
-  const deps = { fetch, timeoutMs: () => 30_000, navigation, sessionStorage, origin: ORIGIN, now: () => Date.now() };
+  const deps = {
+    fetch,
+    timeoutMs: () => 30_000,
+    navigation,
+    localStorage: new MemoryStorage(),
+    sessionStorage,
+    origin: ORIGIN,
+    now: () => Date.now(),
+  };
   return { deps, calls, navigation, sessionStorage };
 }
 

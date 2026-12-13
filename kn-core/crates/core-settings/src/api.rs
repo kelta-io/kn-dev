@@ -29,13 +29,19 @@ use uuid::Uuid;
 use kn_db::TenantScope;
 
 use crate::authz::{self, Level, Principal, VIEW_SETUP};
-use crate::hooks::PROFILE_FIELD;
+use crate::hooks::{NODE_FIELD, PROFILE_FIELD};
 use crate::layers::TenantScopes;
 use crate::quota::Quotas;
 use crate::service::{SettingsFailure, SettingsService, StoredValue, Target};
 
 /// The resource type of a value's profile.
 const PROFILES: &str = "profiles";
+
+/// The resource type of a value's org node (kn-dev spec p9/08 R3).
+const ORG_NODES: &str = "org-nodes";
+
+/// Where a write names a value's org node (kn-dev spec p9/08 R3).
+const NODE_POINTER: &str = "/data/relationships/orgNodeId";
 
 /// Where a write names a value's profile (spec p2/40 D6).
 const PROFILE_POINTER: &str = "/data/relationships/profileId";
@@ -198,7 +204,7 @@ pub(crate) const LIST: Policy = Policy::new().filter();
 /// One resource, and every write: no query parameter.
 pub(crate) const NONE: Policy = Policy::NONE;
 /// `/api/admin/settings/{key}`: `profileId` previews a profile (spec p2/23).
-const PREVIEW: Policy = Policy::new().params(&[PROFILE_FIELD]);
+const PREVIEW: Policy = Policy::new().params(&[PROFILE_FIELD, NODE_FIELD]);
 
 /// The settings routes on `routes` (core's router state gives an [`ApiState`]).
 pub fn add<S>(routes: Routes<S>) -> Routes<S>
@@ -309,6 +315,22 @@ pub(crate) fn errors_of(failure: SettingsFailure) -> Vec<ErrorObject> {
             error(StatusCode::BAD_REQUEST, "enum", format!("{code} names no tier"))
                 .with_title(VALIDATION_ERROR)
                 .with_source(Source::Pointer("/data/attributes/tier".into())),
+            &key,
+        )],
+        SettingsFailure::UnknownOrgNode { key, id } => vec![setting(
+            error(StatusCode::BAD_REQUEST, "enum", format!("{id} names no org node"))
+                .with_title(VALIDATION_ERROR)
+                .with_source(Source::Pointer(NODE_POINTER.into())),
+            &key,
+        )],
+        SettingsFailure::OrgNodeIsRoot { key } => vec![setting(
+            error(
+                StatusCode::BAD_REQUEST,
+                crate::hooks::ORG_NODE_IS_ROOT,
+                "The root's values are the tenant values: write it at scope tenant",
+            )
+            .with_title(VALIDATION_ERROR)
+            .with_source(Source::Pointer(NODE_POINTER.into())),
             &key,
         )],
         SettingsFailure::UnknownProfile { key, id } => vec![setting(
@@ -529,8 +551,9 @@ pub(crate) async fn tenant_view(state: &ApiState, call: &Call) -> Result<View, E
         .map_err(|e| call.fail(unavailable(format!("settings: {e}"))))
 }
 
-/// The caller's own view (spec p2/23): the tenant's, their profile's values, and their user values
-/// read now. An effective read of `/api/me/settings` is the only place a user value is resolved.
+/// The caller's own view (spec p2/23): the tenant's, their profile's values, their user values
+/// read now, and the path of their bound node read now (kn-dev spec p9/08 R10, C4). An effective
+/// read of `/api/me/settings` is the only place a user value is resolved.
 async fn me_view(state: &ApiState, call: &Call) -> Result<View, Errors> {
     let principal = &call.principal;
     let own = state
@@ -539,10 +562,26 @@ async fn me_view(state: &ApiState, call: &Call) -> Result<View, Errors> {
         .await
         .map_err(|f| call.fail_all(errors_of(f)))?;
     let values = own.into_iter().map(|v| (v.key, v.value)).collect();
+    let path = caller_path(state, call).await?;
     Ok(tenant_view(state, call)
         .await?
         .with_profile(principal.profile_id)
+        .with_nodes(path)
         .with_user(principal.user_id, values))
+}
+
+/// The path of the caller's bound node, read only when it is below the root (kn-dev spec p9/08
+/// C4); a node deleted since the binding was checked resolves as the root.
+pub(crate) async fn caller_path(state: &ApiState, call: &Call) -> Result<Vec<Uuid>, Errors> {
+    let Some(node) = call.principal.org_node else {
+        return Ok(Vec::new());
+    };
+    Ok(state
+        .service
+        .node_path(&call.principal.tenant, node)
+        .await
+        .map_err(|f| call.fail_all(errors_of(f)))?
+        .unwrap_or_default())
 }
 
 /// The filters a list reads: `filter[<field>][<op>]` for each `(field, op)` of `allowed`
@@ -633,6 +672,8 @@ pub(crate) fn effective(
 ) -> Result<Value, kn_jsonapi::DocumentError> {
     let key = &definition.key;
     let (value, source) = match view.effective(key) {
+        // Kn-dev spec p9/08 R10: on `/api/me/**` a node's value names no node.
+        Ok(effective) if read == Read::Me => (effective.value.clone(), SourceDoc::own(effective.source)),
         Ok(effective) => (effective.value.clone(), SourceDoc::from(effective.source)),
         Err(_) => (
             definition.default.clone(),
@@ -759,7 +800,8 @@ async fn get_admin(
 ) -> Result<Response, Errors> {
     let call = admin_reader(&state, &head, &slug).await?;
     let profile = previewed(&state, &call, &query).await?;
-    let view = tenant_view(&state, &call).await?.with_profile(profile);
+    let path = previewed_node(&state, &call, &query).await?;
+    let view = tenant_view(&state, &call).await?.with_profile(profile).with_nodes(path);
     match view.definition(&key).filter(|d| authz::admin_sees(&call.principal, d)) {
         Some(definition) => {
             let mut items = admin_items(
@@ -802,6 +844,31 @@ async fn previewed(state: &ApiState, call: &Call, query: &QueryParams) -> Result
     if found { Ok(Some(id)) } else { Err(refused()) }
 }
 
+/// The path `?orgNodeId=` previews (kn-dev spec p9/08 R5): empty without one or for the root,
+/// `400` when it names no node of the tenant.
+async fn previewed_node(state: &ApiState, call: &Call, query: &QueryParams) -> Result<Vec<Uuid>, Errors> {
+    let Some((_, sent)) = query.pairs().iter().find(|(name, _)| name == NODE_FIELD) else {
+        return Ok(Vec::new());
+    };
+    let refused = || {
+        call.fail(
+            error(
+                StatusCode::BAD_REQUEST,
+                INVALID_QUERY,
+                format!("'{sent}' names no org node of this tenant"),
+            )
+            .with_source(Source::Parameter(NODE_FIELD.into())),
+        )
+    };
+    let id = sent.parse::<Uuid>().map_err(|_| refused())?;
+    state
+        .service
+        .node_path(&call.principal.tenant, id)
+        .await
+        .map_err(|f| call.fail_all(errors_of(f)))?
+        .ok_or_else(refused)
+}
+
 /// The `effective-settings` resources of `definitions` for `tenant` (an admin read): a quota
 /// carries its `quota` member and `meta.usage` (spec p2/06 → Reads with usage).
 pub(crate) async fn admin_items(
@@ -834,7 +901,8 @@ pub(crate) fn self_link(path: &str, query: &QueryParams) -> Map<String, Value> {
 }
 
 /// A stored value as a `setting-values` resource (kn-protocol `admin-setting-value.v1`): `tier`
-/// only on a tier value, the relationship `profileId` only on a profile value.
+/// only on a tier value, the relationship `profileId` only on a profile value, `orgNodeId` only on
+/// an org-node value.
 pub(crate) fn value_resource(value: &StoredValue, links: &LinkBuilder) -> Result<Value, kn_jsonapi::DocumentError> {
     let id = value.id.to_string();
     let mut resource = Resource::new(SETTING_VALUES, id.as_str())
@@ -853,6 +921,12 @@ pub(crate) fn value_resource(value: &StoredValue, links: &LinkBuilder) -> Result
         resource = resource.relationship(
             PROFILE_FIELD,
             Relationship::to_one(Some(Identifier::new(PROFILES, profile.to_string()))),
+        );
+    }
+    if let Some(node) = value.org_node {
+        resource = resource.relationship(
+            NODE_FIELD,
+            Relationship::to_one(Some(Identifier::new(ORG_NODES, node.to_string()))),
         );
     }
     resource
@@ -879,11 +953,16 @@ async fn list_values(
     query: QueryParams,
 ) -> Result<Response, Errors> {
     let call = admin_reader(&state, &head, &slug).await?;
-    let filters = filters(&call, &query, &[("key", ""), ("scope", "")])?;
+    let filters = filters(&call, &query, &[("key", ""), ("scope", ""), (NODE_FIELD, "")])?;
     let keys = keys_of(&filters);
     let scopes: Vec<&str> = filters
         .iter()
         .filter(|(f, _, _)| *f == "scope")
+        .map(|(_, _, v)| *v)
+        .collect();
+    let nodes: Vec<&str> = filters
+        .iter()
+        .filter(|(f, _, _)| *f == NODE_FIELD)
         .map(|(_, _, v)| *v)
         .collect();
     let values = state
@@ -896,6 +975,11 @@ async fn list_values(
         .filter(|v| sees(&state, &call.principal, v))
         .filter(|v| keys.as_ref().is_none_or(|k| k.contains(&v.key)))
         .filter(|v| scopes.iter().all(|s| *s == v.scope.as_str()))
+        .filter(|v| {
+            nodes
+                .iter()
+                .all(|n| v.org_node.is_some_and(|node| n.eq_ignore_ascii_case(&node.to_string())))
+        })
         .map(|v| call.rendered(value_resource(v, call.links())))
         .collect::<Result<Vec<_>, _>>()?;
     let link = call.links().path(&["admin", SETTING_VALUES]);
@@ -936,6 +1020,7 @@ pub(crate) fn write_checks(
     level: Level,
     tier: Option<&str>,
     profile: Option<Uuid>,
+    node: Option<Uuid>,
 ) -> Result<Target, Errors> {
     let view = state.service.settings().platform();
     // 2. The key exists (and the caller may see it).
@@ -946,6 +1031,7 @@ pub(crate) fn write_checks(
     let scope = match level {
         Level::Tenant => Scope::Tenant,
         Level::Profile => Scope::Profile,
+        Level::OrgNode => Scope::OrgNode,
         Level::Tier => Scope::Tier,
         Level::Platform => Scope::Platform,
     };
@@ -956,8 +1042,12 @@ pub(crate) fn write_checks(
     if !authz::may_write(&call.principal, definition, level) {
         return Err(call.fail(forbidden()));
     }
+    // Kn-dev spec p9/08 R6: only a root binding writes a node's values (until slice 07).
+    if level == Level::OrgNode && call.principal.org_node.is_some() {
+        return Err(call.fail(forbidden()));
+    }
     // Tier and platform values are `Actor::PlatformAdmin`: the access hook does not run.
-    if level != Level::Tenant {
+    if matches!(level, Level::Tier | Level::Platform | Level::Profile) {
         guard_refused(call, definition)?;
     }
     // 5. The scope id exists.
@@ -971,6 +1061,10 @@ pub(crate) fn write_checks(
             Some(profile) => Ok(Target::Profile(call.principal.tenant.clone(), profile)),
             None => Err(call.fail(invalid_payload("A profile value names its profile", PROFILE_POINTER))),
         },
+        (Level::OrgNode, _) => match node {
+            Some(node) => Ok(Target::OrgNode(call.principal.tenant.clone(), node)),
+            None => Err(call.fail(invalid_payload("An org-node value names its node", NODE_POINTER))),
+        },
         (Level::Tenant, _) => Ok(Target::Tenant(call.principal.tenant.clone())),
         (Level::Platform, _) => Ok(Target::Platform),
     }
@@ -981,13 +1075,14 @@ pub(crate) fn level_of(scope: Scope) -> Level {
         Scope::Tier => Level::Tier,
         Scope::Platform => Level::Platform,
         Scope::Profile => Level::Profile,
+        Scope::OrgNode => Level::OrgNode,
         _ => Level::Tenant,
     }
 }
 
 pub(crate) fn actor(principal: &Principal, target: &Target) -> Actor {
     match target {
-        Target::Tenant(_) | Target::Profile(..) => Actor::User {
+        Target::Tenant(_) | Target::Profile(..) | Target::OrgNode(..) => Actor::User {
             tenant_id: principal.tenant.id(),
             user_id: principal.user_id,
             via: None,
@@ -1073,7 +1168,7 @@ fn profile_named(call: &Call, body: &Bytes) -> Result<Option<Uuid>, Errors> {
     };
     let unknown = related
         .as_object()
-        .and_then(|names| names.keys().find(|name| *name != PROFILE_FIELD));
+        .and_then(|names| names.keys().find(|name| *name != PROFILE_FIELD && *name != NODE_FIELD));
     if let Some(name) = unknown {
         return Err(call.fail(invalid_payload(
             format!("'{name}' is not a relationship of a setting value"),
@@ -1093,6 +1188,26 @@ fn profile_named(call: &Call, body: &Bytes) -> Result<Option<Uuid>, Errors> {
         None => Err(call.fail(invalid_payload(
             "profileId must be a profiles resource identifier",
             PROFILE_POINTER,
+        ))),
+    }
+}
+
+/// The node a write's relationship `orgNodeId` names (kn-dev spec p9/08 R3), if it sends one.
+fn org_node_named(call: &Call, body: &Bytes) -> Result<Option<Uuid>, Errors> {
+    let document: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
+    let Some(linkage) = document.pointer("/data/relationships/orgNodeId") else {
+        return Ok(None);
+    };
+    let id = linkage
+        .pointer("/data/id")
+        .and_then(Value::as_str)
+        .filter(|_| linkage.pointer("/data/type").and_then(Value::as_str) == Some(ORG_NODES))
+        .and_then(|id| id.parse::<Uuid>().ok());
+    match id {
+        Some(id) => Ok(Some(id)),
+        None => Err(call.fail(invalid_payload(
+            "orgNodeId must be an org-nodes resource identifier",
+            NODE_POINTER,
         ))),
     }
 }
@@ -1137,14 +1252,20 @@ async fn create_value(
         text("scope")?.ok_or_else(|| call.fail(invalid_payload("scope is required", "/data/attributes/scope")))?;
     let tier = text("tier")?;
     let profile = profile_named(&call, &body)?;
+    let node = org_node_named(&call, &body)?;
     let scope = Scope::parse(&scope_name)
-        .filter(|s| matches!(s, Scope::Tenant | Scope::Profile | Scope::Tier | Scope::Platform))
+        .filter(|s| {
+            matches!(
+                s,
+                Scope::Tenant | Scope::OrgNode | Scope::Profile | Scope::Tier | Scope::Platform
+            )
+        })
         .ok_or_else(|| {
             call.fail(
                 error(
                     StatusCode::BAD_REQUEST,
                     "enum",
-                    "scope must be one of tenant, profile, tier, platform",
+                    "scope must be one of tenant, org-node, profile, tier, platform",
                 )
                 .with_source(Source::Pointer("/data/attributes/scope".into())),
             )
@@ -1158,14 +1279,32 @@ async fn create_value(
     if scope != Scope::Profile && profile.is_some() {
         return Err(call.fail(invalid_payload("Only a profile value names a profile", PROFILE_POINTER)));
     }
+    if scope != Scope::OrgNode && node.is_some() {
+        return Err(call.fail(invalid_payload("Only an org-node value names a node", NODE_POINTER)));
+    }
     let Some(value) = attributes.remove("value") else {
         return Err(call.fail(invalid_payload("value is required", "/data/attributes/value")));
     };
-    let target = write_checks(&state, &call, &key, level_of(scope), tier.as_deref(), profile)?;
+    let target = write_checks(&state, &call, &key, level_of(scope), tier.as_deref(), profile, node)?;
     if let Target::Profile(tenant, id) = &target {
         let found = state.service.profile_exists(tenant, *id).await;
         if !found.map_err(|f| call.fail_all(errors_of(f)))? {
             let failure = SettingsFailure::UnknownProfile {
+                key: key.clone(),
+                id: *id,
+            };
+            return Err(call.fail_all(errors_of(failure)));
+        }
+    }
+    // Kn-dev spec p9/08 R2, R3, R22: a node of the caller's tenant, never its root.
+    if let Target::OrgNode(tenant, id) = &target {
+        if *id == tenant.id().as_uuid() {
+            let failure = SettingsFailure::OrgNodeIsRoot { key: key.clone() };
+            return Err(call.fail_all(errors_of(failure)));
+        }
+        let found = state.service.node_path(tenant, *id).await;
+        if found.map_err(|f| call.fail_all(errors_of(f)))?.is_none() {
+            let failure = SettingsFailure::UnknownOrgNode {
                 key: key.clone(),
                 id: *id,
             };
@@ -1229,6 +1368,7 @@ async fn update_value(
         level_of(stored.scope),
         stored.tier.as_deref(),
         stored.profile,
+        stored.org_node,
     )?;
     let actor = actor(&call.principal, &target);
     state
@@ -1255,6 +1395,7 @@ async fn delete_value(
         level_of(stored.scope),
         stored.tier.as_deref(),
         stored.profile,
+        stored.org_node,
     )?;
     let actor = actor(&call.principal, &target);
     state

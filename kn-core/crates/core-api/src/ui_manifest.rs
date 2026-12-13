@@ -331,23 +331,49 @@ pub const APP_HOME: &str = "core.app";
 /// The route a `PORTAL` caller lands on (kn-dev spec p5/10 C15).
 pub const PORTAL_HOME: &str = "core.portal";
 
-/// The manifest's `home` (kn-dev spec p5/10 C15, D5): the route name a caller of `user_type` lands
-/// on, [`APP_HOME`] or [`PORTAL_HOME`], when that row is among `routes` (the caller's visible rows),
-/// enabled and open to `held`; `null` otherwise, and for any other user type.
-pub fn home(routes: &[Map<String, Value>], user_type: &str, held: impl Fn(&str) -> bool) -> Value {
+/// The effective home-route key (kn-dev spec p9/08 R12).
+pub const HOME_SETTING: &str = "ui.home.route";
+
+/// The manifest's `home` (kn-dev spec p5/10 C15, D5; kn-dev spec p9/08 R12): `preferred`, the
+/// caller's effective `ui.home.route`, when that row is among `routes` (the caller's visible rows),
+/// enabled, open to `held` and without path parameters; else the route name a caller of
+/// `user_type` lands on, [`APP_HOME`] or [`PORTAL_HOME`], under the same rule but the parameters;
+/// `null` otherwise, and for any other user type.
+pub fn home(
+    routes: &[Map<String, Value>],
+    preferred: Option<&str>,
+    user_type: &str,
+    held: impl Fn(&str) -> bool,
+) -> Value {
+    let opens = |name: &str| {
+        routes
+            .iter()
+            .any(|row| text(row, "name") == name && enabled(row) && may_open(row, &held))
+    };
+    if let Some(name) = preferred
+        && opens(name)
+        && routes
+            .iter()
+            .any(|row| text(row, "name") == name && !has_path_parameters(text(row, "path")))
+    {
+        return Value::String(name.to_owned());
+    }
     let name = match user_type {
         "INTERNAL" => APP_HOME,
         "PORTAL" => PORTAL_HOME,
         _ => return Value::Null,
     };
-    if routes
-        .iter()
-        .any(|row| text(row, "name") == name && enabled(row) && may_open(row, &held))
-    {
+    if opens(name) {
         Value::String(name.to_owned())
     } else {
         Value::Null
     }
+}
+
+/// Whether a route path has a `:param` or `*` segment.
+fn has_path_parameters(path: &str) -> bool {
+    path.split('/')
+        .any(|segment| segment.starts_with(':') || segment.starts_with('*'))
 }
 
 fn enabled(row: &Map<String, Value>) -> bool {

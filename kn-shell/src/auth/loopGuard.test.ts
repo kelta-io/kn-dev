@@ -51,6 +51,7 @@ describe('the loop guard', () => {
       fetch,
       timeoutMs: () => 1_000,
       navigation: recordingNavigation(),
+      localStorage: new MemoryStorage(),
       sessionStorage,
       origin: ORIGIN,
       now: () => 2_000,

@@ -32,6 +32,29 @@ describe('chrome/parts › Brand (spec p2/23 R11)', () => {
   });
 });
 
+describe('chrome/parts › the brand name (kn-dev spec p9/08 R13)', () => {
+  it('Brand uses ui.brand.name', () => {
+    const named = renderWithShell(<Brand />, {
+      theme: { ...THEME, logo: LOGO, defaultMode: 'light' },
+      settings: { 'ui.brand.name': 'East Clinic' },
+    });
+    expect(screen.getByTestId('brand-logo')).toHaveAttribute('alt', 'East Clinic');
+    expect(screen.getByText('East Clinic')).toBeVisible();
+    expect(screen.queryByText('Acme Co')).toBeNull();
+    named.unmount();
+
+    // Without a logo, the name shown beside the mark.
+    const mark = renderWithShell(<Brand />, { theme: THEME, settings: { 'ui.brand.name': 'East Clinic' } });
+    expect(screen.getByText('East Clinic')).toBeVisible();
+    mark.unmount();
+
+    // `null` (unset) is the workspace name, as before.
+    renderWithShell(<Brand />, { theme: { ...THEME, logo: LOGO }, settings: { 'ui.brand.name': null } });
+    expect(screen.getByTestId('brand-logo')).toHaveAttribute('alt', 'Acme Co');
+    expect(screen.getByText('Acme Co')).toBeVisible();
+  });
+});
+
 describe('chrome/parts › the app frame (kn-dev spec ops/ui-ledger R21)', () => {
   it('the app bar draws the default frame', async () => {
     renderShell('/app/home', {

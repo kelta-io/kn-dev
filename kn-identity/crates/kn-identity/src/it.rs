@@ -443,7 +443,7 @@ impl Stack {
         // The password row of the stub core's current sign-in data, as the form reads it.
         // A failed read (a test of core's outage) keeps the seeded row: the check's own lookup
         // then meets the outage.
-        let method = match crate::core_client::CoreApi::sign_in_data(&*self.h.core, self.tenant, &[]).await {
+        let method = match crate::core_client::CoreApi::sign_in_data(&*self.h.core, self.tenant, None, &[]).await {
             Ok(data) => data.password_method().cloned(),
             Err(_) => Some(crate::core_client::sign_in::SignInMethod::seeded_password()),
         };
@@ -958,6 +958,7 @@ fn marker_subject(jti: Uuid) -> String {
 mod audit;
 mod bearer;
 mod bind;
+mod branding;
 mod connected_apps;
 mod consent;
 pub(crate) mod delivery;

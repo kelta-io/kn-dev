@@ -495,6 +495,7 @@ assignment; the edge checks the binding on every route it verifies and signs it.
 - **The guard.** Then `tree_guard::admits`: a binding whose `nid` is not the tenant's id passes
   only `NON_ROOT_ROUTES`, matched by base, method and path (not route id, so a route split such as
   `core.me.org-assignments` keeps matching): `GET` `/api/me`, `/api/me/settings`,
+  `/api/me/settings/*` (kn-dev spec p9/08 R10: one of the caller's own settings by key),
   `/api/ui/manifest`, `/api/ui/messages`, `/api/ui/safe/manifest`, `/api/ui/safe/messages`,
   `/api/me/org-assignments`; on the issuer base every method of `/user-sign-outs`,
   `/device-sessions[/*]`, `/mfa-factors[/*]`, `/federated-identities[/*]`, `/app-consents[/*]`
@@ -509,7 +510,8 @@ assignment; the edge checks the binding on every route it verifies and signs it.
   another_users_assignment_is_revoked, a_token_on_another_node_is_revoked,
   cache_is_keyed_by_assignment, a_credential_at_the_cutoff_is_refused}`,
   `pat::tests::lookup_carries_the_binding`, `tree_guard::tests::{every_entry_names_its_slice,
-  refuses_realtime_and_module_routes, the_pipeline_refuses_a_non_root_binding_off_the_list}`,
+  refuses_realtime_and_module_routes, the_pipeline_refuses_a_non_root_binding_off_the_list,
+  me_settings_key_is_on_the_allow_list, setting_values_are_not_on_the_allow_list}` (p9/08),
   `jwt::tests::a_token_without_both_binding_claims_is_refused`. Fixtures: every
   `FakeCore::add_principal` user holds a root assignment (`root_assignment`); `add_assignment`,
   `change_assignment`, `principal_assignments`, `add_pat_doc`; `EdgeBuilder::token_at(binding)`;

@@ -614,6 +614,9 @@ pub async fn mint(
     let link = Uuid::now_v7();
     let intent = Uuid::now_v7();
     let identity = IntentIdentity::new(tenant, intent, user, Some(link), purpose).map_err(|_| Unavailable)?;
+    // Kn-dev spec p9/08 R17: the mail carries the recipient's node; its link opens the app, not
+    // an identity page, so it carries no `kn_org_node`.
+    let node = crate::delivery::node::of_recipient(&mut tx, &lock).await?;
     let action = mailed_link(&ask.redirect_uri, &code.token, ask.state.as_deref(), &ctx.issuer);
     let expires = expires_at.to_string();
     let mut variables = BTreeMap::from([("actionUrl", action.expose().as_str()), ("expiresAt", expires.as_str())]);
@@ -625,7 +628,7 @@ pub async fn mint(
         variables.insert("firstName", name);
     }
     let limit = state.settings.platform().delivery().max_request_bytes;
-    let request = FrozenRequest::freeze(identity, &recipient, variables, limit).map_err(|_| Unavailable)?;
+    let request = FrozenRequest::freeze(identity, &recipient, variables, node, limit).map_err(|_| Unavailable)?;
     let envelope = state.delivery_key.seal(identity, &request).map_err(|_| Unavailable)?;
     let revoked = delivery::insert_link(
         &mut tx,
@@ -667,6 +670,7 @@ pub async fn mint(
             protected: current.protected,
             envelope: &envelope,
             expires_at: Some(expires_at),
+            org_node: node,
         },
     )
     .await?;

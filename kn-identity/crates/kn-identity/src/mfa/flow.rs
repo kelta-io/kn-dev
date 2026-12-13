@@ -35,7 +35,7 @@ use crate::oidc::signin::{
 };
 use crate::oidc::{PENDING_OVERHEAD_BYTES, Pending, pending_key};
 use crate::pages::copy::Key;
-use crate::pages::read::tenant_pages;
+use crate::pages::read::{tenant_pages, tenant_pages_at};
 use crate::pages::{
     MFA_ENROL_TOO_MANY, MFA_LOCKED, MFA_RECOVERY_NONE, MFA_RECOVERY_WRONG, MFA_WRONG_CODE, MfaForm, Pages, SignInForm,
     restart_location,
@@ -417,18 +417,20 @@ async fn attempt_post(
     route: Route,
     deadline: Instant,
 ) -> Response {
-    let pages = tenant_pages(&state, &ctx, &headers).await;
+    // The root's pages until the ticket is proven; then the ticket's request's (kn-dev spec p9/08
+    // R15 (a), (b)).
+    let root = || tenant_pages(&state, &ctx, &headers);
     let values = state.settings.platform();
     let Some(tenant_id) = ctx.tenant_id() else {
-        return pages.unavailable();
+        return root().await.unavailable();
     };
     let Ok(tenant_values) = state.settings.tenant(tenant_id).await else {
-        return pages.unavailable();
+        return root().await.unavailable();
     };
     let spec = cookie_spec(&state, &ctx, &values);
     // Before anything else: the ticket, its tenant, its step, its binding (C6 → Every MFA route).
     let Some(MfaPost { ticket: token, code }) = parsed else {
-        return pages.sign_in_error(NO_REQUEST);
+        return root().await.sign_in_error(NO_REQUEST);
     };
     let key = ticket::key(token.expose());
     let read = match state
@@ -437,13 +439,14 @@ async fn attempt_post(
         .await
     {
         Ok(Some(read)) if read.value.tenant_id == ctx.id() && route.step().is_none_or(|s| s == read.value.step) => read,
-        Ok(_) => return pages.sign_in_error(NO_REQUEST),
-        Err(_) => return pages.unavailable(),
+        Ok(_) => return root().await.sign_in_error(NO_REQUEST),
+        Err(_) => return root().await.unavailable(),
     };
     let cookie = session::read_cookie(&headers, &spec.name);
     if cookie.as_deref().map(session::binding).as_deref() != Some(read.value.binding.as_str()) {
-        return pages.sign_in_error(OTHER_BROWSER);
+        return root().await.sign_in_error(OTHER_BROWSER);
     }
+    let pages = tenant_pages_at(&state, &ctx, &headers, read.value.pending.branding_node()).await;
     let proved = Proved {
         state: &state,
         attempt: &attempt,
@@ -539,7 +542,7 @@ async fn lock_user<'a>(p: &'a Proved<'_>) -> Result<Locked<'a>, Stop> {
         Err(crate::core_client::security::Error::NotFound) => return Err(Stop::Changed),
         Err(_) => return Err(Stop::Unavailable),
     };
-    let data = form_data(p.state, p.ctx, p.headers, &value.pending.authorize_url)
+    let data = form_data(p.state, p.ctx, p.headers, value.pending.branding())
         .await
         .ok_or(Stop::Unavailable)?;
     let scope = p.ctx.scope().ok_or(Stop::Unavailable)?;
@@ -595,7 +598,7 @@ async fn recheck<'d>(p: &Proved<'_>, locked: &'d mut Locked<'_>) -> Result<&'d S
 async fn changed(p: &Proved<'_>, pages: &Pages) -> Response {
     let _ = p.state.kv.take(Bucket::Tickets, &p.key, p.read.revision).await;
     let value = &p.read.value;
-    let Some(data) = form_data(p.state, p.ctx, p.headers, &value.pending.authorize_url).await else {
+    let Some(data) = form_data(p.state, p.ctx, p.headers, value.pending.branding()).await else {
         return pages.unavailable();
     };
     let ttl = p.values.pending_ttl();
@@ -615,7 +618,7 @@ async fn changed(p: &Proved<'_>, pages: &Pages) -> Response {
     }
     let action = p.ctx.path("/login");
     let start = p.ctx.path(crate::federation::flow::START);
-    let forgot = crate::recovery::forgot_url(p.ctx, &p.tenant_values, &id);
+    let forgot = crate::recovery::forgot_url(p.ctx, &p.tenant_values, &id, data.org_node_id);
     let magic_link_action = p.ctx.path(crate::magic_link::REQUEST);
     let form = SignInForm {
         action: &action,

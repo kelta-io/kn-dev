@@ -1,7 +1,7 @@
 import { I18nProvider } from '@kn/ui';
 import { render, screen } from '@testing-library/react';
 import { createElement } from 'react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { MESSAGES } from '../i18n/messages.ts';
 import { LoginPage } from '../pages/LoginPage.tsx';
 import {
@@ -15,7 +15,7 @@ import {
   recordingNavigation,
   SLUG,
 } from '../testing/fakes.ts';
-import { justLoggedOutKey, loginAttemptsKey, returnToKey, transactionKey } from './keys.ts';
+import { justLoggedOutKey, loginAttemptsKey, orgNodeKey, returnToKey, transactionKey } from './keys.ts';
 import {
   callbackErrorCode,
   loginErrorMessageKey,
@@ -26,22 +26,26 @@ import {
   selectAssignment,
   startSignIn,
 } from './login.ts';
+import { signOut } from './logout.ts';
 import { authMessages } from './messages.ts';
+import { storeBoundNode } from './orgNode.ts';
 import { readTransaction } from './transaction.ts';
 
 function deps(routes = discoveryRoute(), now = 1_000_000) {
   const { fetch, calls } = fakeFetch(routes);
   const navigation = recordingNavigation();
+  const localStorage = new MemoryStorage();
   const sessionStorage = new MemoryStorage();
   const value: SignInDeps = {
     fetch,
     timeoutMs: () => 30_000,
     navigation,
+    localStorage,
     sessionStorage,
     origin: ORIGIN,
     now: () => now,
   };
-  return { deps: value, calls, navigation, sessionStorage };
+  return { deps: value, calls, navigation, localStorage, sessionStorage };
 }
 
 describe('the login page and the authorization request', () => {
@@ -215,5 +219,48 @@ describe('the login page and the authorization request', () => {
     expect(calls[0]?.url).toBe(`${ISSUER}/.well-known/openid-configuration`);
     expect(calls[0]?.credentials).toBe('omit');
     expect(calls[0]?.headers.has('Authorization')).toBe(false);
+  });
+});
+
+describe('the stored node (kn-dev spec p9/08 R13, C9)', () => {
+  const NODE = '019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0701';
+  const hint = (navigation: ReturnType<typeof recordingNavigation>, index = 0): string | null =>
+    new URL(navigation.moves[index]?.[1] ?? '').searchParams.get('kn_org_node');
+
+  it('authorization sends kn_org_node when one is stored', async () => {
+    const { deps: d, navigation, localStorage } = deps();
+    // None stored: no parameter.
+    await startSignIn(CONFIG, SLUG, 'manual', d);
+    expect(new URL(navigation.moves[0]?.[1] ?? '').searchParams.has('kn_org_node')).toBe(false);
+
+    storeBoundNode(localStorage, SLUG, NODE);
+    expect(localStorage.getItem(orgNodeKey(SLUG))).toBe(NODE);
+    // Sign-in, re-authentication and the assignment picker each carry it.
+    await startSignIn(CONFIG, SLUG, 'manual', d);
+    await reauthenticate(CONFIG, SLUG, `/${SLUG}/app/home`, d);
+    await selectAssignment(CONFIG, SLUG, `/${SLUG}/app/home`, d);
+    expect([1, 2, 3].map((index) => hint(navigation, index))).toEqual([NODE, NODE, NODE]);
+
+    // Another workspace's stored node is never sent, nor a value that is not a node id.
+    localStorage.setItem(orgNodeKey(SLUG), 'acme-east');
+    storeBoundNode(localStorage, 'other-co', NODE);
+    await startSignIn(CONFIG, SLUG, 'manual', d);
+    expect(hint(navigation, 4)).toBeNull();
+  });
+
+  it('sign-out keeps the stored node', async () => {
+    const submit = vi.spyOn(HTMLFormElement.prototype, 'submit').mockImplementation(() => undefined);
+    const { deps: d, navigation, localStorage } = deps();
+    storeBoundNode(localStorage, SLUG, NODE);
+    await signOut(CONFIG, SLUG, { ...d, document });
+    expect(submit).toHaveBeenCalledOnce();
+    expect(localStorage.getItem(orgNodeKey(SLUG))).toBe(NODE);
+    // The next sign-in is a fresh one, at the node's brand.
+    await startSignIn(CONFIG, SLUG, 'manual', d);
+    const url = new URL(navigation.moves.at(-1)?.[1] ?? '');
+    expect(url.searchParams.get('prompt')).toBe('login');
+    expect(url.searchParams.get('kn_org_node')).toBe(NODE);
+    document.body.replaceChildren();
+    submit.mockRestore();
   });
 });

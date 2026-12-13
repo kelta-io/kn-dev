@@ -1,7 +1,8 @@
 # Internal settings layers (spec p1/04 → Internal layers endpoint, C21; Q6). Never routed by the
 # edge (it answers 404 for `/internal/**`). kn-edge and kn-identity load their settings cache
 # from it with the `kn-settings` client and resolve with the same code core uses. Callers:
-# kn-edge (slice p1/10), kn-identity (slice p1/09a), kn-notify (slice p2/07).
+# kn-edge (slice p1/10), kn-identity (slice p1/09a), kn-notify (slice p2/07). The effective
+# route (kn-dev spec p9/08 R21) serves values at an org node: kn-notify's From name.
 openapi: 3.1.0
 info:
   title: Kelta Next internal settings
@@ -45,6 +46,57 @@ paths:
           description: A missing or wrong internal token.
         '503':
           description: The registry has not loaded yet (the process is not ready), or a tenant snapshot could not load.
+  /internal/settings/effective/{tenantId}:
+    get:
+      operationId: getEffectiveSettingsAtNode
+      summary: Effective values at one org node of a tenant (kn-dev spec p9/08 R21).
+      description: |
+        Each named key's effective value and source at the tenant and the named node's path: no
+        profile or user value. Core reads the database, never its snapshot or registry, as the
+        layers endpoint does: the definitions, the tenant layer and the node path in one
+        `TenantTx`, so a reader woken by a `ConfigChanged` always sees the write. An `orgNode`
+        that names no node of the tenant (or the root) is answered at the root, with `orgNodeId`
+        `null`. The one internal reader of node values (kn-notify's From name, R20). Under core's
+        request deadline.
+      parameters:
+        - name: tenantId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: orgNode
+          in: query
+          required: false
+          description: The node; absent is the root.
+          schema: { type: string, format: uuid }
+        - name: key
+          in: query
+          required: true
+          description: 1 to 20 keys, each repeated as its own parameter. A key that is unknown or whose `allowedScopes` lacks `org-node` answers `400`.
+          explode: true
+          schema:
+            type: array
+            minItems: 1
+            maxItems: 20
+            items: { type: string, maxLength: 128 }
+      security:
+        - internalToken: []
+      responses:
+        '200':
+          description: The values.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '../../schemas/internal/effective-settings.v1.schema.json' }
+        '400':
+          description: A malformed `tenantId` or `orgNode`, no key or more than 20, or a key that is unknown or does not allow `org-node`.
+        '401':
+          description: A missing or wrong internal token.
+        '404':
+          description: No such tenant.
+        '503':
+          description: The tenant's values could not be read.
 components:
   securitySchemes:
     internalToken:

@@ -258,6 +258,7 @@ describe('boot', () => {
       displayName: 'Ada Admin',
       profileId: 'p1',
       orgAssignmentId: 'a1',
+      orgNodeId: null,
       timeZone: null,
       locale: null,
     });
@@ -274,6 +275,32 @@ describe('boot', () => {
     expect(listWorkspaces(t.localStorage)).toEqual([
       { slug: SLUG, name: 'Acme', users: [{ email: 'admin@example.com', name: 'Ada Admin' }], lastUsedAt: NOW },
     ]);
+  });
+
+  it('boot stores the bound node, and clears it at the root', async () => {
+    // kn-dev spec p9/08 R13: the next authorization request names the node in `kn_org_node`.
+    const TENANT = '019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0001';
+    const NODE = '019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0701';
+    const boundAt = (node: string) => () => {
+      const doc = meDocument();
+      const data = doc.data as { relationships: Record<string, unknown> };
+      data.relationships.tenant = { data: { type: 'tenants', id: TENANT } };
+      data.relationships.orgNode = { data: { type: 'org-nodes', id: node } };
+      return ok(doc);
+    };
+    const atNode = make({ routes: { ...signedInRoutes(), [ME]: boundAt(NODE) } });
+    signIn(atNode.localStorage);
+    const state = await runBoot(atNode.deps);
+    expect(state.kind === 'ready' && state.loads.principal.orgNodeId).toBe(NODE);
+    expect(atNode.localStorage.getItem(`kelta_org_node:${SLUG}`)).toBe(NODE);
+
+    // A root binding (the node's id is the tenant's) removes it: the next sign-in sends none.
+    const atRoot = make({ routes: { ...signedInRoutes(), [ME]: boundAt(TENANT) } });
+    signIn(atRoot.localStorage);
+    atRoot.localStorage.setItem(`kelta_org_node:${SLUG}`, NODE);
+    const root = await runBoot(atRoot.deps);
+    expect(root.kind === 'ready' && root.loads.principal.orgNodeId).toBeNull();
+    expect(atRoot.localStorage.getItem(`kelta_org_node:${SLUG}`)).toBeNull();
   });
 
   it('a failed /api/me load stops boot', async () => {

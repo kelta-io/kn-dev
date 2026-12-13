@@ -107,6 +107,9 @@ pub fn collection_schema(collection: &Collection, published: Option<(&str, &str)
     if let Some(personal) = &spec.personal_field {
         root.insert("x-kn-personal".into(), json!(personal));
     }
+    if let Some(node) = &spec.node_field {
+        root.insert("x-kn-node".into(), json!(node));
+    }
     if spec.grants {
         root.insert("x-kn-grants".into(), json!(true));
     }

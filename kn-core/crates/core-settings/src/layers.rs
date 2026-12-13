@@ -109,6 +109,32 @@ impl DbLayers {
     pub fn new(db: Db, scopes: Arc<dyn TenantScopes>) -> Self {
         Self { db, scopes }
     }
+
+    /// The tenant's layer and the path of `node`, both in one `TenantTx` (kn-dev spec p9/08 R21):
+    /// `None` when the tenant does not exist. A node that names no node of the tenant is the root:
+    /// the path is empty and the answer's node `None`.
+    pub async fn tenant_at(
+        &self,
+        tenant: TenantId,
+        node: Option<Uuid>,
+    ) -> Result<Option<(TenantLayer, Option<Uuid>, Vec<Uuid>)>, SettingsError> {
+        let Some(scope) = self.scopes.scope(tenant).await? else {
+            return Ok(None);
+        };
+        let mut tx = self.db.begin_tenant(&scope).await.map_err(SettingsError::source)?;
+        let path = match node.filter(|n| *n != tenant.as_uuid()) {
+            Some(node) => crate::nodes::path_in(&mut tx, node)
+                .await
+                .map_err(SettingsError::source)?
+                .map(|path| (node, path)),
+            None => None,
+        };
+        let layer = read_tenant(tx).await?;
+        Ok(Some(match path {
+            Some((node, path)) => (layer, Some(node), path),
+            None => (layer, None, Vec::new()),
+        }))
+    }
 }
 
 fn json(text: &str) -> Result<Value, SettingsError> {
@@ -192,8 +218,11 @@ pub async fn read_tenant(mut tx: TenantTx<'_>) -> Result<TenantLayer, SettingsEr
         .map_err(SettingsError::source)?;
     // No ORDER BY: the snapshot is a map, and sorting 1,000 keys by the database collation costs
     // most of the cold-load budget (spec p1/04 → Latency budget).
-    let rows: Vec<(String, Option<Uuid>, String, String)> = sqlx::query_as(
-        "SELECT scope, profile_id, key, value::text FROM setting_value WHERE tenant_id = $1 AND user_id IS NULL",
+    // scope, profile, org node, key, value.
+    type Row = (String, Option<Uuid>, Option<Uuid>, String, String);
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT scope, profile_id, org_node_id, key, value::text FROM setting_value \
+         WHERE tenant_id = $1 AND user_id IS NULL",
     )
     .bind(tx.tenant_predicate(TableTenancy::Tenant).value())
     .fetch_all(tx.conn())
@@ -201,13 +230,14 @@ pub async fn read_tenant(mut tx: TenantTx<'_>) -> Result<TenantLayer, SettingsEr
     .map_err(SettingsError::source)?;
     tx.commit().await.map_err(SettingsError::source)?;
     let mut values = Vec::with_capacity(rows.len());
-    for (scope, profile_id, key, value) in rows {
+    for (scope, profile_id, org_node_id, key, value) in rows {
         let Some(scope) = Scope::parse(&scope) else {
             continue;
         };
         values.push(TenantValue {
             scope,
             profile_id,
+            org_node_id,
             key,
             value: json(&value)?,
         });

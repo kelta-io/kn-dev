@@ -43,8 +43,9 @@ use crate::delivery::crypto::{FrozenRequest, Identity as IntentIdentity, Purpose
 use crate::delivery::fence;
 use crate::oidc::signin::{NO_REQUEST, OTHER_BROWSER, cookie_spec, form_data, origin_of, restart_sign_in};
 use crate::oidc::{Pending, pending_key};
-use crate::pages::read::tenant_pages;
-use crate::pages::{MagicLinkNotice, Pages, SignInForm, restart_location};
+use crate::pages::branding::with_node;
+use crate::pages::read::{tenant_pages, tenant_pages_at};
+use crate::pages::{Branding, MagicLinkNotice, Pages, SignInForm, branding_node, restart_location};
 use crate::session::{self, CookieSpec, CookieValue, Session};
 use crate::settings::Values;
 use crate::store::kv::Bucket;
@@ -234,11 +235,11 @@ async fn request_attempt(
         return tenant_pages(&state, &ctx, &headers).await.sign_in_error(OTHER_BROWSER);
     }
     // Step 2: the sign-in data (fail closed) and the method.
-    let Some(data) = form_data(&state, &ctx, &headers, &pending.authorize_url).await else {
+    let Some(data) = form_data(&state, &ctx, &headers, pending.branding()).await else {
         return unavailable();
     };
     let pages = state.pages.for_data(&ctx.tenant.name, &data);
-    let forgot = crate::recovery::forgot_url(&ctx, &tenant_values, &auth_request);
+    let forgot = crate::recovery::forgot_url(&ctx, &tenant_values, &auth_request, data.org_node_id);
     let render =
         |notice: MagicLinkNotice| render_sign_in(&pages, &ctx, &data, &auth_request, &pending, &forgot, notice);
     let login = normalize_email(&typed).unwrap_or_default();
@@ -462,14 +463,16 @@ impl Request<'_> {
         let expires_at = current.now + self.values.magic_link_ttl();
         let identity =
             IntentIdentity::new(tenant, intent, user, Some(link), Purpose::MagicLink).map_err(|_| Unavailable)?;
-        let action = url(&self.ctx.issuer, &token.token);
+        // Kn-dev spec p9/08 R17, C8: the recipient's node, never the sign-in page's.
+        let node = crate::delivery::node::of_recipient(&mut tx, &lock).await?;
+        let action = crate::delivery::node::link(url(&self.ctx.issuer, &token.token), node);
         let expires = expires_at.to_string();
         let mut variables = BTreeMap::from([("actionUrl", action.expose().as_str()), ("expiresAt", expires.as_str())]);
         if let Some(name) = current.row.first_name.as_deref().filter(|name| !name.trim().is_empty()) {
             variables.insert("firstName", name);
         }
         let limit = self.state.settings.platform().delivery().max_request_bytes;
-        let request = FrozenRequest::freeze(identity, recipient, variables, limit).map_err(|_| Unavailable)?;
+        let request = FrozenRequest::freeze(identity, recipient, variables, node, limit).map_err(|_| Unavailable)?;
         let envelope = self
             .state
             .delivery_key
@@ -509,6 +512,7 @@ impl Request<'_> {
                 protected: current.protected,
                 envelope: &envelope,
                 expires_at: Some(expires_at),
+                org_node: node,
             },
         )
         .await?;
@@ -562,7 +566,9 @@ pub async fn landing(
         Ok(ctx) => ctx,
         Err(refusal) => return refusal.into_response(),
     };
-    let pages = tenant_pages(&state, &ctx, &headers).await;
+    // Kn-dev spec p9/08 R15 (c): the mailed link's `kn_org_node` brands the landing and its post.
+    let node = branding_node(ctx.id(), Branding::page(uri.query()));
+    let pages = tenant_pages_at(&state, &ctx, &headers, node).await;
     let values = state.settings.platform();
     let spec = cookie_spec(&state, &ctx, &values);
     let tenant_values = match ctx.tenant_id() {
@@ -574,7 +580,8 @@ pub async fn landing(
     };
     let value = random_token();
     let csrf = sha256_hex(value.as_bytes());
-    let mut response = pages.magic_link_continue(&ctx.path(REDEEM), &csrf, &redirect_origins(&tenant_values, &ctx));
+    let action = with_node(&ctx.path(REDEEM), pages.node());
+    let mut response = pages.magic_link_continue(&action, &csrf, &redirect_origins(&tenant_values, &ctx));
     set_cookie(&mut response, &set_landing_cookie(&spec, &value, LANDING_MAX_AGE));
     response
 }
@@ -617,12 +624,14 @@ pub async fn redeem(
     };
     let tenant_name = ctx.tenant.name.clone();
     let task = state.clone();
+    // R15 (c): the landing's action carries its node.
+    let query = uri.query().map(str::to_owned);
     detach(
         &state,
         started,
         &request_id,
         || state.pages.for_tenant(&tenant_name).unavailable(),
-        move |attempt| redeem_attempt(task, attempt, ctx, headers, body),
+        move |attempt| redeem_attempt(task, attempt, ctx, headers, body, query),
     )
     .await
 }
@@ -653,8 +662,10 @@ async fn redeem_attempt(
     ctx: TenantCtx,
     headers: HeaderMap,
     body: String,
+    query: Option<String>,
 ) -> Response {
-    let pages = tenant_pages(&state, &ctx, &headers).await;
+    let branding = Branding::page(query.as_deref());
+    let pages = tenant_pages_at(&state, &ctx, &headers, branding_node(ctx.id(), branding)).await;
     if !attempt.admit(&ctx, &headers).await {
         return pages.unavailable();
     }
@@ -746,7 +757,7 @@ async fn redeem_attempt(
         };
     };
     // Step 3: the sign-in data (fail closed).
-    let Some(data) = form_data(&state, &ctx, &headers, "").await else {
+    let Some(data) = form_data(&state, &ctx, &headers, branding).await else {
         attempt.pad().await;
         return state.pages.for_tenant(&ctx.tenant.name).unavailable();
     };
@@ -846,7 +857,7 @@ async fn redeem_attempt(
         Ok(Redeemed::Confirm(value)) => {
             attempt.pad().await;
             pages.magic_link_confirm(
-                &ctx.path(REDEEM),
+                &with_node(&ctx.path(REDEEM), pages.node()),
                 &token,
                 &csrf,
                 &value,

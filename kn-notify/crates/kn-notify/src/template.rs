@@ -24,10 +24,44 @@ pub struct Brand {
     pub logo_url: Option<String>,
     /// A lowercase `#rrggbb` color.
     pub primary_color: Option<String>,
+    /// The effective `ui.brand.name` at the message's node (kn-dev spec p9/08 R18):
+    /// `tenant.brand.name`, beside `tenant.name` (the tenant's own name, unchanged).
+    pub name: Option<String>,
 }
 
 /// The longest logo URL core sends (`message-template-variants.v1`'s `maxLength`).
 const LOGO_URL_MAX: usize = 2048;
+/// The longest brand name (`ui.brand.name`, kn-dev spec p9/08 §2).
+const NAME_MAX: usize = 100;
+
+/// A Unicode format character (`\p{Cf}`): bidi overrides and isolates, zero-width characters,
+/// the soft hyphen, tags. `ui.brand.name` has none (kn-dev spec p9/08 §2).
+fn format_char(c: char) -> bool {
+    matches!(
+        u32::from(c),
+        0x00AD
+            | 0x0600..=0x0605
+            | 0x061C
+            | 0x06DD
+            | 0x070F
+            | 0x0890..=0x0891
+            | 0x08E2
+            | 0x180E
+            | 0x200B..=0x200F
+            | 0x202A..=0x202E
+            | 0x2060..=0x2064
+            | 0x2066..=0x206F
+            | 0xFEFF
+            | 0xFFF9..=0xFFFB
+            | 0x110BD
+            | 0x110CD
+            | 0x13430..=0x1343F
+            | 0x1BCA0..=0x1BCA3
+            | 0x1D173..=0x1D17A
+            | 0xE0001
+            | 0xE0020..=0xE007F
+    )
+}
 
 impl Brand {
     /// Keeps a logo URL that parses as an `https` URL with a host and no userinfo (written in
@@ -57,7 +91,20 @@ impl Brand {
         Self {
             logo_url,
             primary_color,
+            name: None,
         }
+    }
+
+    /// The brand with `name` (kn-dev spec p9/08 R18), re-checked as `ui.brand.name` is written:
+    /// 1–100 characters, no control or format character. Anything else is `None`.
+    pub fn named(self, name: Option<&str>) -> Self {
+        let name = name
+            .filter(|name| {
+                (1..=NAME_MAX).contains(&name.chars().count())
+                    && !name.chars().any(|c| c.is_control() || format_char(c))
+            })
+            .map(str::to_owned);
+        Self { name, ..self }
     }
 }
 
@@ -181,6 +228,7 @@ pub fn render(
             "brand": {
                 "logoUrl": context.tenant_brand.logo_url,
                 "primaryColor": context.tenant_brand.primary_color,
+                "name": context.tenant_brand.name,
             },
         }),
     );
@@ -591,6 +639,65 @@ mod tests {
             );
             assert_eq!(branded.text.unwrap().expose(), plain.text.unwrap().expose());
         }
+    }
+    /// Kn-dev spec p9/08 R18: the brand's name at the message's node is `tenant.brand.name`,
+    /// escaped like any value, beside `tenant.name` (the tenant's own name, unchanged). A name
+    /// that fails `ui.brand.name`'s rules (empty, over 100 characters, a control or format
+    /// character) is dropped to `null`; without one the context has `null`.
+    #[test]
+    fn brand_name_is_in_the_context() {
+        let recipient = Secret::new("ada@example.com".to_owned());
+        let variables = json!({});
+        let render_with = |brand: &Brand| {
+            render(
+                Sources {
+                    subject: "{{ tenant.brand.name or tenant.name }}",
+                    html: "{{ tenant.name }}|{{ tenant.brand.name }}",
+                    text: Some("{{ tenant.brand.name is none }}"),
+                },
+                Context {
+                    tenant_name: "Acme",
+                    tenant_slug: "acme",
+                    tenant_brand: brand,
+                    tenant_app_url: "",
+                    recipient: &recipient,
+                    variables: &variables,
+                },
+                limits(),
+            )
+            .unwrap()
+        };
+        let named = Brand::checked(None, None).named(Some("North <West>"));
+        assert_eq!(named.name.as_deref(), Some("North <West>"));
+        let rendered = render_with(&named);
+        assert_eq!(rendered.subject.expose(), "North <West>");
+        assert_eq!(rendered.html.expose(), "Acme|North &lt;West&gt;");
+        assert_eq!(rendered.text.unwrap().expose(), "False");
+        let unnamed = render_with(&Brand::checked(None, None).named(None));
+        assert_eq!(unnamed.subject.expose(), "Acme");
+        assert_eq!(unnamed.text.unwrap().expose(), "True");
+        let long = "n".repeat(101);
+        for bad in [
+            "",
+            long.as_str(),
+            "a\u{202E}b",
+            "a\u{200B}b",
+            "a\nb",
+            "a\u{0007}",
+        ] {
+            assert_eq!(
+                Brand::checked(None, None).named(Some(bad)).name,
+                None,
+                "{bad:?}"
+            );
+        }
+        assert_eq!(
+            Brand::checked(None, None)
+                .named(Some(&"n".repeat(100)))
+                .name
+                .map(|name| name.len()),
+            Some(100)
+        );
     }
     /// Spec p5/03 C17: the self-service reset and the verification mail are their own
     /// templates, branded as the other identity mail, and the link is never in a subject.

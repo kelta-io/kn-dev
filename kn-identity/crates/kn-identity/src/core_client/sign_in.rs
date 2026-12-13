@@ -56,6 +56,14 @@ pub struct SignInData {
     /// key takes the packaged text.
     #[serde(deserialize_with = "texts")]
     pub messages: BTreeMap<String, String>,
+    /// The node the answer was resolved at (kn-dev spec p9/08 R14), `None` for the root. A core
+    /// older than v1.5 sends neither this nor `brandName`: both read as `None`.
+    #[serde(default)]
+    pub org_node_id: Option<Uuid>,
+    /// The effective `ui.brand.name` at that node, `None` when unset: the pages then show the
+    /// tenant's name. Read through [`SignInData::brand_name`], which re-checks it.
+    #[serde(default)]
+    pub brand_name: Option<String>,
 }
 
 /// The text of one `messages` value: a string, or a plural map's `other`.
@@ -175,7 +183,33 @@ impl SignInMethod {
     }
 }
 
+/// The longest brand name (`ui.brand.name`, kn-dev spec p9/08: 1–100 characters).
+pub const MAX_BRAND_NAME_CHARS: usize = 100;
+
+/// Whether `name` is a brand name the definition admits: 1–100 characters, none a control or
+/// format character (`\p{Cc}`, `\p{Cf}`: no bidi override). Core checks it at the write; the
+/// pages check it again, as they do a theme's tokens.
+pub fn brand_name_ok(name: &str) -> bool {
+    use unicode_general_category::{GeneralCategory, get_general_category};
+    let count = name.chars().count();
+    (1..=MAX_BRAND_NAME_CHARS).contains(&count)
+        && !name.trim().is_empty()
+        && name.chars().all(|c| {
+            !matches!(
+                get_general_category(c),
+                GeneralCategory::Control | GeneralCategory::Format
+            )
+        })
+}
+
 impl SignInData {
+    /// The brand name the pages show in place of the tenant's name (kn-dev spec p9/08 R16), when
+    /// it is set and passes [`brand_name_ok`]; any other value is dropped, and the tenant's name
+    /// shows.
+    pub fn brand_name(&self) -> Option<&str> {
+        self.brand_name.as_deref().filter(|name| brand_name_ok(name))
+    }
+
     /// The `password` method offered to `INTERNAL` users, if any (spec p5/02 → Password post and
     /// direct login).
     pub fn password_method(&self) -> Option<&SignInMethod> {
@@ -282,13 +316,22 @@ pub(crate) fn not_found(body: &[u8]) -> SignInDataError {
     }
 }
 
-/// `GET /internal/identity/sign-in/{tenant}?locales=…` over HTTP.
-pub(crate) async fn read(core: &HttpCore, tenant: Uuid, locales: &[String]) -> Result<SignInData, SignInDataError> {
+/// `GET /internal/identity/sign-in/{tenant}?locales=…[&orgNode=…]` over HTTP. `orgNode` is sent
+/// only for a node other than the root (kn-dev spec p9/08 R14: an older core refuses it).
+pub(crate) async fn read(
+    core: &HttpCore,
+    tenant: Uuid,
+    org_node: Option<Uuid>,
+    locales: &[String],
+) -> Result<SignInData, SignInDataError> {
     let mut url = core
         .url(&format!("/internal/identity/sign-in/{tenant}"))
         .map_err(|e| SignInDataError::Unavailable(e.to_string()))?;
     if !locales.is_empty() {
         url.query_pairs_mut().append_pair("locales", &locales.join(","));
+    }
+    if let Some(node) = org_node.filter(|node| *node != tenant) {
+        url.query_pairs_mut().append_pair("orgNode", &node.to_string());
     }
     let request = core
         .client

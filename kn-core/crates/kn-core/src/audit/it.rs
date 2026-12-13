@@ -523,6 +523,7 @@ async fn a_tenant_admin_cannot_write_the_capacity_settings(pool: PgPoolOptions, 
             permissions: [definition.write_permission.clone()].into(),
             platform_admin,
             portal: false,
+            org_node: None,
         };
         for level in [Level::Tenant, Level::Tier, Level::Platform] {
             assert!(!may_write(&principal(false), &definition, level), "{key}");

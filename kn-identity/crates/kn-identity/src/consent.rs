@@ -635,7 +635,16 @@ pub async fn page(
         Err(CoreError::NotFound) => return refused(&state, &ctx, &headers, Refused::Page).await,
         Err(CoreError::Unavailable(_)) => return refused(&state, &ctx, &headers, Refused::Unavailable).await,
     };
-    let pages = tenant_pages(&state, &ctx, &headers).await;
+    // Kn-dev spec p9/08 R15 (a): the picked assignment's node brands the consent step.
+    let picked = Some(checked.read.value.assignment.pick.node);
+    let node = crate::pages::branding_node(
+        ctx.id(),
+        crate::pages::Branding {
+            picked,
+            ..crate::pages::Branding::default()
+        },
+    );
+    let pages = crate::pages::read::tenant_pages_at(&state, &ctx, &headers, node).await;
     render(
         &pages,
         &ctx,

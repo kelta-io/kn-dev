@@ -8,6 +8,7 @@ import { justLoggedOutKey, readKey, removeKey, returnToKey, writeKey } from './k
 import { mayTripAutomatically, recordAutomaticTrip } from './loopGuard.ts';
 import type { PageNavigation } from './navigation.ts';
 import { discover, type IssuerCallError, type OidcDeps } from './oidc.ts';
+import { storedNode } from './orgNode.ts';
 import { codeChallenge, createCodeVerifier, createRandomToken } from './pkce.ts';
 import { resolveReturnPath } from './returnPath.ts';
 import { saveTransaction } from './transaction.ts';
@@ -86,6 +87,8 @@ export function rememberReturnPath(sessionStorage: Storage, slug: string, path: 
 
 export interface SignInDeps extends OidcDeps {
   readonly navigation: PageNavigation;
+  /** Holds the stored node (`kelta_org_node:<slug>`, kn-dev spec p9/08 R13). */
+  readonly localStorage: Storage;
   readonly sessionStorage: Storage;
   readonly origin: string;
   readonly now: () => number;
@@ -104,11 +107,21 @@ export type SignInResult =
  */
 export type Prompt = 'login' | 'select_account';
 
-/** The authorization request URL (R8). */
+/**
+ * The authorization request URL (R8). `orgNode` is the stored node (kn-dev spec p9/08 R13), sent
+ * as `kn_org_node` so kn-identity's pages carry that node's brand; null sends nothing.
+ */
 export async function authorizationUrl(
   as: oauth.AuthorizationServer,
   config: ShellConfig,
-  params: { redirectUri: string; state: string; nonce: string; verifier: string; prompt: Prompt | null },
+  params: {
+    redirectUri: string;
+    state: string;
+    nonce: string;
+    verifier: string;
+    prompt: Prompt | null;
+    orgNode: string | null;
+  },
 ): Promise<URL> {
   if (as.authorization_endpoint === undefined) {
     throw new TypeError('discovery has no authorization_endpoint');
@@ -124,6 +137,9 @@ export async function authorizationUrl(
   url.searchParams.set('code_challenge_method', 'S256');
   if (params.prompt !== null) {
     url.searchParams.set('prompt', params.prompt);
+  }
+  if (params.orgNode !== null) {
+    url.searchParams.set('kn_org_node', params.orgNode);
   }
   return url;
 }
@@ -169,6 +185,7 @@ export async function startSignIn(
     nonce: transaction.nonce,
     verifier: transaction.verifier,
     prompt: options.prompt ?? (readKey(deps.sessionStorage, justLoggedOutKey(slug)) !== null ? 'login' : null),
+    orgNode: storedNode(deps.localStorage, slug),
   });
   saveTransaction(deps.sessionStorage, transaction);
   deps.navigation.assign(url.toString());

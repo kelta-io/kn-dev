@@ -1,5 +1,6 @@
 // Every browser-storage key the shell's sign-in uses (spec p1/11 → Sign-in, Boot). One place,
-// so sign-out clears exactly these.
+// so sign-out clears exactly these; it keeps only the stored node (`orgNodeKey`, kn-dev spec p9/08
+// C9).
 
 /** `localStorage`: the workspace's session. */
 export const sessionKey = (slug: string): string => `kelta_auth_tokens:${slug}`;
@@ -12,6 +13,12 @@ export const recentRecordsKey = (slug: string): string => `kelta:recent-records:
  * C16); its `storage` event reboots the other tabs. A time, never an id or a token.
  */
 export const assignmentSwitchKey = (slug: string): string => `kelta_auth_assignment_switched:${slug}`;
+/**
+ * `localStorage`: the node the workspace's last boot was bound to, for the next authorization
+ * request's `kn_org_node` (kn-dev spec p9/08 R13); absent for a root binding. A node id, never a
+ * token. Sign-out keeps it (C9).
+ */
+export const orgNodeKey = (slug: string): string => `kelta_org_node:${slug}`;
 /** `sessionStorage`: the sign-in transaction of this tab. */
 export const transactionKey = (slug: string): string => `kelta_auth_transaction:${slug}`;
 /** `sessionStorage`: the path boot asked to return to after sign-in. */

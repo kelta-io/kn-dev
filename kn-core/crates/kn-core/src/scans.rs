@@ -1,4 +1,4 @@
-//! Scans of kn-core's sources for kn-dev spec p9/02 (C1, C2).
+//! Scans of kn-core's sources for kn-dev spec p9/02 (C1, C2) and p9/08 (R11).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -196,4 +196,48 @@ fn no_reader_of_the_profile_id_claim() {
         .map(|path| path.display().to_string())
         .collect();
     assert!(found.is_empty(), "a reader of the profile_id claim: {found:?}");
+}
+
+/// Kn-dev spec p9/08 R11: every SQL reader of `ui_message` names the set it reads, and the
+/// readers are the ones the spec lists; the metric labels read through the engine and keep the
+/// base catalog.
+#[test]
+fn ui_message_readers_name_the_set() {
+    const READERS: &[&str] = &[
+        "core-authz/src/internal/sign_in.rs",
+        "core-authz/src/ui_messages.rs",
+        "kn-core/src/config_git.rs",
+    ];
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let crates = crates.canonicalize().unwrap_or(crates);
+    let mut files = Vec::new();
+    rust_files(&crates, &mut files);
+    assert!(files.len() > 100, "the scan found the crates");
+    let mut found: Vec<String> = files
+        .iter()
+        .filter_map(|path| {
+            let relative = path.strip_prefix(&crates).ok()?.to_string_lossy().replace('\\', "/");
+            if is_test(&format!("/{relative}")) {
+                return None;
+            }
+            let text = std::fs::read_to_string(path).ok()?;
+            text.contains("FROM ui_message").then(|| {
+                assert!(
+                    text.contains("message_set"),
+                    "{relative} reads ui_message without naming the set"
+                );
+                relative
+            })
+        })
+        .collect();
+    found.sort();
+    assert_eq!(
+        found, READERS,
+        "a new reader of ui_message names its set and joins R11's list"
+    );
+    let metrics = std::fs::read_to_string(crates.join("kn-core/src/metric_definitions.rs")).unwrap();
+    assert!(
+        metrics.contains("messageSet"),
+        "the metric labels keep the base catalog"
+    );
 }

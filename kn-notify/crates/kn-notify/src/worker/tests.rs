@@ -72,6 +72,10 @@ fn no_core() -> crate::core_client::Client {
     .unwrap()
 }
 async fn settings(port: u16) -> NotifySettings {
+    settings_with(port, &[]).await
+}
+/// [`settings`] plus `extra` platform values.
+async fn settings_with(port: u16, extra: &[(&str, serde_json::Value)]) -> NotifySettings {
     let layers = Layers {
         definitions: crate::settings::definitions(),
         values: [
@@ -81,6 +85,7 @@ async fn settings(port: u16) -> NotifySettings {
             ("notify.from.address", json!("sender@example.com")),
         ]
         .into_iter()
+        .chain(extra.iter().cloned())
         .map(|(key, value)| PlatformValue {
             scope: Scope::Platform,
             tier_id: None,
@@ -328,4 +333,277 @@ async fn broker_outage_does_not_stop_the_worker(pool: PgPoolOptions, connect: Pg
         .unwrap()
         .unwrap();
     stack.db.close().await;
+}
+
+/// A stand-in for core's `GET /internal/settings/effective/{tenantId}` (kn-dev spec p9/08 R21):
+/// it answers `notify.from.name` at the named node as `name`, or `503` while `down`, and keeps
+/// each read's query.
+struct Effective {
+    name: std::sync::Mutex<serde_json::Value>,
+    down: std::sync::atomic::AtomicBool,
+    reads: std::sync::Mutex<Vec<String>>,
+}
+async fn effective(
+    axum::extract::State(core): axum::extract::State<Arc<Effective>>,
+    axum::extract::Path(tenant): axum::extract::Path<uuid::Uuid>,
+    axum::extract::RawQuery(query): axum::extract::RawQuery,
+    headers: axum::http::HeaderMap,
+) -> axum::response::Response {
+    use axum::{http::StatusCode, response::IntoResponse as _};
+    if headers
+        .get("authorization")
+        .and_then(|value| value.to_str().ok())
+        != Some("Bearer internal-test-token")
+    {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let query = query.unwrap_or_default();
+    core.reads.lock().unwrap().push(query.clone());
+    if core.down.load(std::sync::atomic::Ordering::SeqCst) {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    }
+    let node = query
+        .split('&')
+        .find_map(|pair| pair.strip_prefix("orgNode="))
+        .unwrap_or_default()
+        .to_owned();
+    axum::Json(json!({
+        "tenantId": tenant,
+        "orgNodeId": node,
+        "settings": {"notify.from.name": {
+            "value": core.name.lock().unwrap().clone(),
+            "source": {"scope": "org-node", "scopeId": node}
+        }}
+    }))
+    .into_response()
+}
+/// Core's stand-in and the client the worker reads it with.
+async fn effective_core(name: serde_json::Value) -> (Arc<Effective>, crate::core_client::Client) {
+    let core = Arc::new(Effective {
+        name: std::sync::Mutex::new(name),
+        down: std::sync::atomic::AtomicBool::new(false),
+        reads: std::sync::Mutex::new(Vec::new()),
+    });
+    let router = axum::Router::new()
+        .route(
+            "/internal/settings/effective/{tenant}",
+            axum::routing::get(effective),
+        )
+        .with_state(core.clone());
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = url::Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let client = crate::core_client::Client::new(
+        base,
+        kn_config::Secret::new("internal-test-token".to_owned()),
+    )
+    .unwrap();
+    (core, client)
+}
+/// A database, a broker and the outbox relay: each queued message reaches the stream.
+struct Bench {
+    stack: store::tests::Stack,
+    _server: NatsServer,
+    nats: Nats,
+    js: jetstream::Context,
+    relay_stop: CancellationToken,
+    relay_task: tokio::task::JoinHandle<Result<(), kn_outbox::OutboxError>>,
+}
+impl Bench {
+    async fn new(pool: PgPoolOptions, connect: PgConnectOptions) -> Self {
+        let stack = store::tests::setup(pool, connect).await;
+        let server = NatsServer::start();
+        let nats = Nats::connect(
+            &server.config(),
+            "kn-notify-node-test",
+            NatsOptions::default(),
+        )
+        .unwrap();
+        nats.wait_connected(Duration::from_secs(30)).await.unwrap();
+        let js = nats.jetstream().clone();
+        queue::provision(&js, 1_048_576).await.unwrap();
+        let relay = Relay::new(
+            &stack.db,
+            stack.outbox.clone(),
+            Arc::new(nats.clone()),
+            RelaySettings {
+                tasks: 1,
+                poll: Duration::from_millis(10),
+                ..RelaySettings::default()
+            },
+        );
+        let relay_stop = CancellationToken::new();
+        let stop = relay_stop.clone();
+        let relay_task = tokio::spawn(async move { relay.run(stop).await });
+        Self {
+            stack,
+            _server: server,
+            nats,
+            js,
+            relay_stop,
+            relay_task,
+        }
+    }
+    /// Queues one message of tenant a at `org_node` with `headers`, then runs one delivery
+    /// attempt of it against a fresh test relay, with `notify.from.name` "Platform sender" in
+    /// kn-notify's own view. The relay's task ends with the DATA it received.
+    async fn attempt(
+        &self,
+        core: crate::core_client::Client,
+        org_node: Option<uuid::Uuid>,
+        headers: Option<&crate::admission::Headers>,
+    ) -> (uuid::Uuid, tokio::task::JoinHandle<String>) {
+        let id = store::tests::add_with(
+            &self.stack,
+            &self.stack.a,
+            "kn-identity",
+            None,
+            org_node,
+            headers,
+        )
+        .await;
+        let (port, smtp) = relay_server().await;
+        let settings = settings_with(port, &[("notify.from.name", json!("Platform sender"))]).await;
+        let consumer = queue::consumer(&self.js, settings.platform().lease())
+            .await
+            .unwrap();
+        let mut batch = consumer
+            .fetch()
+            .max_messages(1)
+            .expires(Duration::from_secs(10))
+            .messages()
+            .await
+            .unwrap();
+        let message = batch.next().await.unwrap().unwrap();
+        let worker = Worker::new(
+            self.stack.db.clone(),
+            self.js.clone(),
+            settings,
+            core,
+            crate::tls::Roots::webpki(),
+            crate::api::tests::test_keys(),
+        );
+        worker.deliver(message).await.unwrap();
+        (id, smtp)
+    }
+    /// The message's status, attempts and last error.
+    async fn row(&self, id: uuid::Uuid) -> (String, i32, Option<String>) {
+        let mut admin = self.stack.tdb.admin().await;
+        sqlx::query_as("SELECT status,attempts,last_error FROM notify.email_message WHERE id=$1")
+            .bind(id)
+            .fetch_one(&mut admin)
+            .await
+            .unwrap()
+    }
+    async fn stop(self) {
+        self.relay_stop.cancel();
+        self.relay_task.await.unwrap().unwrap();
+        self.nats.drain(Duration::from_secs(5)).await.unwrap();
+        self.stack.db.close().await;
+    }
+}
+/// The `From:` header line of the DATA the relay received.
+fn from_line(data: &str) -> String {
+    data.lines()
+        .find(|line| line.starts_with("From: "))
+        .unwrap()
+        .to_owned()
+}
+
+/// Kn-dev spec p9/08 R20, C12: an attempt of a message at a node reads `notify.from.name` there
+/// from core's effective route (that node, that one key) and sends under it, not under the
+/// root's name; the From address is unchanged. A `null` there is "as today": the root's name.
+#[sqlx::test(migrations = false)]
+async fn from_name_at_the_messages_node(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let bench = Bench::new(pool, connect).await;
+    let (core, client) = effective_core(json!("North Support")).await;
+    let node = uuid::Uuid::now_v7();
+    let (id, smtp) = bench.attempt(client.clone(), Some(node), None).await;
+    assert_eq!(bench.row(id).await.0, "SENT");
+    let from = from_line(&smtp.await.unwrap());
+    assert!(
+        from.contains("North Support") && from.contains("<sender@example.com>"),
+        "{from}"
+    );
+    assert!(!from.contains("Platform sender"), "{from}");
+    let reads = core.reads.lock().unwrap().clone();
+    assert_eq!(
+        reads,
+        [format!("orgNode={node}&key=notify.from.name")],
+        "one read per attempt, of the one key at the node"
+    );
+    *core.name.lock().unwrap() = json!(null);
+    let (id, smtp) = bench.attempt(client, Some(node), None).await;
+    assert_eq!(bench.row(id).await.0, "SENT");
+    let from = from_line(&smtp.await.unwrap());
+    assert!(from.contains("Platform sender"), "{from}");
+    bench.stop().await;
+}
+
+/// Kn-dev spec p9/08 R20: a failed read of the From name at the node fails that attempt as a
+/// transient failure, retried like a relay timeout (`QUEUED` with backoff, the parts kept); the
+/// relay is never contacted, so the mail never goes out under another node's name.
+#[sqlx::test(migrations = false)]
+async fn a_failed_read_retries_the_attempt(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let bench = Bench::new(pool, connect).await;
+    let (core, client) = effective_core(json!("North Support")).await;
+    core.down.store(true, std::sync::atomic::Ordering::SeqCst);
+    let (id, smtp) = bench
+        .attempt(client, Some(uuid::Uuid::now_v7()), None)
+        .await;
+    let (status, attempts, error) = bench.row(id).await;
+    assert_eq!((status.as_str(), attempts), ("QUEUED", 1));
+    assert!(
+        error
+            .as_deref()
+            .is_some_and(|error| error.starts_with("TENANT_UNAVAILABLE: ")),
+        "{error:?}"
+    );
+    let mut admin = bench.stack.tdb.admin().await;
+    let (kept, later): (bool, bool) = sqlx::query_as(
+        "SELECT body_html IS NOT NULL, next_attempt_at > clock_timestamp() FROM notify.email_message WHERE id=$1",
+    )
+    .bind(id)
+    .fetch_one(&mut admin)
+    .await
+    .unwrap();
+    assert!(kept && later);
+    assert_eq!(core.reads.lock().unwrap().len(), 1);
+    assert!(!smtp.is_finished(), "the relay is never contacted");
+    smtp.abort();
+    bench.stop().await;
+}
+
+/// Kn-dev spec p9/08 R20: a root message (no node) reads `notify.from.name` from kn-notify's own
+/// settings view, as before: core's effective route is never called.
+#[sqlx::test(migrations = false)]
+async fn a_root_message_reads_its_own_view(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let bench = Bench::new(pool, connect).await;
+    let (core, client) = effective_core(json!("North Support")).await;
+    let (id, smtp) = bench.attempt(client, None, None).await;
+    assert_eq!(bench.row(id).await.0, "SENT");
+    let from = from_line(&smtp.await.unwrap());
+    assert!(from.contains("Platform sender"), "{from}");
+    assert!(core.reads.lock().unwrap().is_empty());
+    bench.stop().await;
+}
+
+/// Kn-dev spec p9/08 R20: a per-message `fromName` (port v2) still wins at a node; no read of
+/// the node's name is made for it.
+#[sqlx::test(migrations = false)]
+async fn from_name_header_still_wins(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let bench = Bench::new(pool, connect).await;
+    let (core, client) = effective_core(json!("North Support")).await;
+    let headers = crate::admission::Headers {
+        from_name: Some("Example Support".to_owned()),
+        ..crate::admission::Headers::default()
+    };
+    let (id, smtp) = bench
+        .attempt(client, Some(uuid::Uuid::now_v7()), Some(&headers))
+        .await;
+    assert_eq!(bench.row(id).await.0, "SENT");
+    let from = from_line(&smtp.await.unwrap());
+    assert!(from.contains("Example Support"), "{from}");
+    assert!(core.reads.lock().unwrap().is_empty());
+    bench.stop().await;
 }

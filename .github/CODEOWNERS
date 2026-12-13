@@ -399,3 +399,13 @@
 /kn-ui-core/crates/kn-ui-core/src/read_only.rs @cklinker
 # spec p2/46: the web driver's effect execution: which effects reach the host's HTTP client and openExternal (R60)
 /kn-sdk-web/packages/ui-core/src/host/ @cklinker
+# spec p9/08: the resolver decides which org node's value applies, and slice 09 puts sign-in policy on it
+/kn-sdk-rust/crates/kn-settings/src/resolve.rs @cklinker
+# spec p9/08: the scope list and a node value's source, which a caller reads to learn its node
+/kn-sdk-rust/crates/kn-settings/src/model.rs @cklinker
+# spec p9/08: the effective-settings route serves any key's value at any org node to an internal caller
+/kn-core/crates/core-settings/src/internal.rs @cklinker
+# spec p9/08: who writes values at which scope, and the node field that keeps node values out of config
+/kn-core/metadata/system/collections/setting-values.json @cklinker
+# spec p9/08: the message set in the natural key, and identity copy per set
+/kn-core/metadata/system/collections/ui-messages.json @cklinker

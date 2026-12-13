@@ -143,6 +143,7 @@ async fn late_notify_acceptance_survives_canceled_and_expired_capability(
                 ("actionUrl", "https://synthetic.example/claim#synthetic"),
                 ("expiresAt", "2026-11-04T00:00:00Z"),
             ]),
+            None,
             65536,
         )
         .unwrap();
@@ -185,6 +186,7 @@ async fn late_notify_acceptance_survives_canceled_and_expired_capability(
                 protected: false,
                 envelope: &envelope,
                 expires_at: Some(now + Duration::from_secs(3600)),
+                org_node: None,
             },
         )
         .await
@@ -942,6 +944,7 @@ async fn missing_epoch_for_existing_unclaimed_capability_never_reinitializes_to_
         identity,
         user.login(),
         BTreeMap::from([("actionUrl", action.expose().as_str()), ("expiresAt", expires.as_str())]),
+        None,
         65536,
     )
     .unwrap();
@@ -960,6 +963,7 @@ async fn missing_epoch_for_existing_unclaimed_capability_never_reinitializes_to_
             protected: false,
             envelope: &envelope,
             expires_at: Some(expires_at),
+            org_node: None,
         },
     )
     .await
@@ -2018,4 +2022,217 @@ async fn an_unlock_stages_the_account_unlocked_notice_once(pool: PgPoolOptions, 
     let body: Value = serde_json::from_slice(request.bytes()).unwrap();
     assert_eq!(body["input"]["templateKey"], "user.account_unlocked", "{body}");
     tx.rollback().await.unwrap();
+}
+
+/// Kn-dev spec p9/08 R17: an assignment of `user` at a new node `name` under the root, in core's
+/// tables (the root, its type and the `team` type made once) and in core's stand-in, `used` or
+/// not. Answers the node.
+pub(crate) async fn node_assignment(s: &Stack, user: Uuid, name: &str, used: bool) -> Uuid {
+    let node = s.h.core.add_node(name, None);
+    let t = s.tenant;
+    let mut admin = s.tdb.admin().await;
+    sqlx::query(
+        "INSERT INTO org_node_type (id, tenant_id, name, display_name, allowed_parents) VALUES \
+         (gen_random_uuid(), $1, 'root', 'Root', '[]'), (gen_random_uuid(), $1, 'team', 'Team', '[\"root\"]') \
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(t)
+    .execute(&mut admin)
+    .await
+    .unwrap();
+    for statement in [
+        "INSERT INTO org_node (id, tenant_id, parent_id, name, node_type) VALUES ($1, $1, NULL, 'Root', 'root') \
+         ON CONFLICT DO NOTHING",
+        "INSERT INTO org_node_closure (tenant_id, ancestor_id, descendant_id, depth) VALUES ($1, $1, $1, 0) \
+         ON CONFLICT DO NOTHING",
+    ] {
+        sqlx::query(statement).bind(t).execute(&mut admin).await.unwrap();
+    }
+    sqlx::query("INSERT INTO org_node (id, tenant_id, parent_id, name, node_type) VALUES ($2, $1, $1, $3, 'team')")
+        .bind(t)
+        .bind(node)
+        .bind(name)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO org_node_closure (tenant_id, ancestor_id, descendant_id, depth) VALUES ($1, $2, $2, 0), ($1, $1, $2, 1)",
+    )
+    .bind(t)
+    .bind(node)
+    .execute(&mut admin)
+    .await
+    .unwrap();
+    let profile = Uuid::now_v7();
+    sqlx::query("INSERT INTO profile (id, tenant_id, name, updated_at) VALUES ($1, $2, $3, clock_timestamp())")
+        .bind(profile)
+        .bind(t)
+        .bind(format!("{name} profile"))
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO org_assignment (id, tenant_id, user_id, org_node_id, profile_id, last_used_at) \
+         VALUES ($1, $2, $3, $4, $5, CASE WHEN $6 THEN clock_timestamp() END)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(t)
+    .bind(user)
+    .bind(node)
+    .bind(profile)
+    .bind(used)
+    .execute(&mut admin)
+    .await
+    .unwrap();
+    node
+}
+
+/// The newest intent of `user`: its id, its `org_node_id` column and its sealed port-call body.
+async fn newest_intent(s: &Stack, user: Uuid) -> (Uuid, Option<Uuid>, Value) {
+    let mut admin = s.tdb.admin().await;
+    let (id, node): (Uuid, Option<Uuid>) = sqlx::query_as(
+        "SELECT id, org_node_id FROM identity.delivery_intent WHERE user_id = $1 ORDER BY id DESC LIMIT 1",
+    )
+    .bind(user)
+    .fetch_one(&mut admin)
+    .await
+    .unwrap();
+    drop(admin);
+    let scope = crate::store::scope(s.tenant_id());
+    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let lock = sql::lock_user(&mut tx, user).await.unwrap();
+    let intent = delivery::intent(&mut tx, &lock, id, 65536).await.unwrap().unwrap();
+    let request =
+        s.h.state
+            .delivery_key
+            .open(intent.identity, intent.envelope.as_ref().unwrap(), 65536)
+            .unwrap();
+    tx.rollback().await.unwrap();
+    (id, node, serde_json::from_slice(request.bytes()).unwrap())
+}
+
+/// Kn-dev spec p9/08 R17: the mail carries the recipient's default node (02 R15: the live
+/// assignment used last, else created first), in the intent's column and as `orgNode`; a user at
+/// the root alone sends none.
+#[sqlx::test(migrations = false)]
+async fn mail_takes_the_recipients_default_node(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = stack(pool, connect).await;
+    let caller = fixture_command_manager(&s).await;
+    let rooted = s.user("rooted@example.test").await;
+    let answer = command(&s, caller.user_id, rooted.user_id, "user-invitations").await;
+    assert_eq!(answer.status, 202, "{}", answer.body);
+    let (_, node, body) = newest_intent(&s, rooted.user_id).await;
+    assert_eq!(node, None);
+    assert!(body["input"].get("orgNode").is_none(), "{body}");
+
+    let placed = s.user("placed@example.test").await;
+    node_assignment(&s, placed.user_id, "Sales", false).await;
+    let ops = node_assignment(&s, placed.user_id, "Ops", true).await;
+    let answer = command(&s, caller.user_id, placed.user_id, "user-invitations").await;
+    assert_eq!(answer.status, 202, "{}", answer.body);
+    let (_, node, body) = newest_intent(&s, placed.user_id).await;
+    assert_eq!(node, Some(ops), "the one used last");
+    assert_eq!(body["input"]["orgNode"], json!(ops));
+
+    let first = s.user("first@example.test").await;
+    let sales = node_assignment(&s, first.user_id, "Sales East", false).await;
+    node_assignment(&s, first.user_id, "Ops East", false).await;
+    let answer = command(&s, caller.user_id, first.user_id, "user-invitations").await;
+    assert_eq!(answer.status, 202, "{}", answer.body);
+    let (_, node, body) = newest_intent(&s, first.user_id).await;
+    assert_eq!(node, Some(sales), "none used: the one created first");
+    assert_eq!(body["input"]["orgNode"], json!(sales));
+}
+
+/// Kn-dev spec p9/08 R17: every mailed link that opens an identity page carries the node before
+/// its fragment, and the page it opens is branded by it; the root's links carry nothing.
+#[sqlx::test(migrations = false)]
+async fn links_carry_the_node(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = stack(pool, connect).await;
+    let caller = fixture_command_manager(&s).await;
+    let user = s.user("linked@example.test").await;
+    let node = node_assignment(&s, user.user_id, "Sales", false).await;
+    s.h.core.set_brand(node, "Sales Brand");
+    for (kind, path) in [("user-invitations", "claim"), ("email-verifications", "verify-email")] {
+        let answer = command(&s, caller.user_id, user.user_id, kind).await;
+        assert_eq!(answer.status, 202, "{kind}: {}", answer.body);
+        let (_, _, body) = newest_intent(&s, user.user_id).await;
+        let url = body["input"]["variables"]["actionUrl"].as_str().unwrap();
+        let prefix = format!("{ISSUER_BASE}/{SLUG}/{path}?kn_org_node={node}#");
+        assert!(url.starts_with(&prefix), "{kind}: {url}");
+        let opened = url.split_once('#').unwrap().0.strip_prefix(ISSUER_BASE).unwrap();
+        let page = s.send("GET", opened, None, &[], None).await;
+        assert_eq!(page.status, 200, "{kind}: {}", page.body);
+        assert!(
+            page.body.contains("<title>Sales Brand</title>"),
+            "{kind}: {}",
+            page.body
+        );
+    }
+    let rooted = s.user("rooted@example.test").await;
+    let answer = command(&s, caller.user_id, rooted.user_id, "user-invitations").await;
+    assert_eq!(answer.status, 202, "{}", answer.body);
+    let (_, _, body) = newest_intent(&s, rooted.user_id).await;
+    let url = body["input"]["variables"]["actionUrl"].as_str().unwrap();
+    assert!(url.starts_with(&format!("{ISSUER_BASE}/{SLUG}/claim#")), "{url}");
+}
+
+/// Kn-dev spec p9/08 C8: the page that asks for a mail never decides its node: a reset asked
+/// from another node's forgot-password page goes out at the recipient's own node.
+#[sqlx::test(migrations = false)]
+async fn the_page_node_never_brands_mail(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = stack(pool, connect).await;
+    let other_user = s.user("other@example.test").await;
+    let other = node_assignment(&s, other_user.user_id, "Elsewhere", false).await;
+    let rooted = s.user_with_password("rooted@example.test", PASSWORD).await;
+    let placed = s.user_with_password("placed@example.test", PASSWORD).await;
+    let own = node_assignment(&s, placed.user_id, "Sales", false).await;
+    for (user, expected) in [(&rooted, None), (&placed, Some(own))] {
+        let answer = s
+            .form(
+                &format!("/{SLUG}/forgot-password?kn_org_node={other}"),
+                &Jar::default(),
+                &[("email", user.login())],
+            )
+            .await;
+        assert_eq!(answer.status, 200, "{}", answer.body);
+        let (_, node, body) = newest_intent(&s, user.user_id).await;
+        assert_eq!(node, expected, "{}", user.login());
+        let url = body["input"]["variables"]["actionUrl"].as_str().unwrap();
+        assert!(!url.contains(&other.to_string()), "{url}");
+        match expected {
+            Some(own) => assert_eq!(body["input"]["orgNode"], json!(own)),
+            None => assert!(body["input"].get("orgNode").is_none(), "{body}"),
+        }
+    }
+}
+
+/// Kn-dev spec p9/08 R17: the node is frozen with the intent: no update changes the column, and
+/// a later change of the recipient's assignments leaves the queued mail as it was.
+#[sqlx::test(migrations = false)]
+async fn the_intents_node_is_frozen(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = stack(pool, connect).await;
+    let caller = fixture_command_manager(&s).await;
+    let user = s.user("frozen@example.test").await;
+    let sales = node_assignment(&s, user.user_id, "Sales", false).await;
+    let answer = command(&s, caller.user_id, user.user_id, "user-invitations").await;
+    assert_eq!(answer.status, 202, "{}", answer.body);
+    let (id, node, sealed) = newest_intent(&s, user.user_id).await;
+    assert_eq!(node, Some(sales));
+    let mut admin = s.tdb.admin().await;
+    for value in [None, Some(Uuid::now_v7()), Some(s.tenant)] {
+        let error = sqlx::query("UPDATE identity.delivery_intent SET org_node_id = $2 WHERE id = $1")
+            .bind(id)
+            .bind(value)
+            .execute(&mut admin)
+            .await
+            .unwrap_err();
+        let code = error.as_database_error().and_then(|e| e.code()).map(|c| c.into_owned());
+        assert_eq!(code.as_deref(), Some("23514"), "{value:?}: {error}");
+    }
+    drop(admin);
+    node_assignment(&s, user.user_id, "Ops", true).await;
+    let (same, node, again) = newest_intent(&s, user.user_id).await;
+    assert_eq!((same, node), (id, Some(sales)));
+    assert_eq!(again, sealed);
 }

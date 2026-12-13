@@ -645,6 +645,7 @@ async fn run(state: &Identity, slug: &str, method: &Method, uri: &Uri, headers: 
         prompt_login: request.prompt.login,
         select_account: request.prompt.select_account,
         org_assignment: None,
+        org_node: None,
         prompt_consent: request.prompt.consent,
         max_age: request.max_age,
     };

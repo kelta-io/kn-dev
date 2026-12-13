@@ -239,11 +239,11 @@ async fn get_message_templates(
     if query.len() > 512 {
         return Ok(StatusCode::BAD_REQUEST.into_response());
     }
-    let pairs: Vec<_> = url::form_urlencoded::parse(query.as_bytes()).collect();
-    if pairs.len() != 1 || pairs[0].0 != "locales" {
+    // Kn-dev spec p9/08 R18: `locales`, and an optional `orgNode`, each once.
+    let Some((raw_locales, org_node)) = sign_in::node_query(&query, "locales", true) else {
         return Ok(StatusCode::BAD_REQUEST.into_response());
-    }
-    let Some(locales) = core_metadata::message_templates::candidates(&pairs[0].1) else {
+    };
+    let Some(locales) = core_metadata::message_templates::candidates(&raw_locales) else {
         return Ok(StatusCode::BAD_REQUEST.into_response());
     };
     let Some(found) = named(&state, tenant).await? else {
@@ -260,8 +260,12 @@ async fn get_message_templates(
     let variants = core_metadata::message_templates::read(&mut tx, &key, &locales, registry).await?;
     let brand = match (&variants, state.settings.as_ref()) {
         (Some(_), Some(settings)) => {
-            let (theme, origins) = template_variants::active(settings, &mut tx).await?;
-            Some(template_variants::brand(theme.as_ref(), &origins))
+            let branding = template_variants::at(settings, &mut tx, org_node).await?;
+            Some(template_variants::brand(
+                branding.theme.as_ref(),
+                &branding.origins,
+                branding.brand_name.as_deref(),
+            ))
         }
         _ => None,
     };

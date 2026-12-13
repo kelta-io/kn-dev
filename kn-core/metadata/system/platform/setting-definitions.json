@@ -1794,7 +1794,7 @@
     {
       "key": "ui.theme.active",
       "label": "Theme",
-      "description": "The ui-themes row a tenant or profile uses (spec p2/23). Null is the built-in theme. A theme this names cannot be deleted.",
+      "description": "The ui-themes row a tenant, an org node or a profile uses (spec p2/23; kn-dev spec p9/08). Null is the built-in theme. A theme this names cannot be deleted.",
       "category": "ui.theme",
       "schema": {
         "type": [
@@ -1813,7 +1813,75 @@
       "default": null,
       "allowedScopes": [
         "tenant",
+        "org-node",
         "profile"
+      ],
+      "exposure": "client"
+    },
+    {
+      "key": "ui.messages.set",
+      "label": "Message set",
+      "description": "The ui-messages set a tenant or an org node reads (kn-dev spec p9/08 R11): per key, the set's row in the caller's locale, else the base catalog's. Null: the base catalog.",
+      "category": "ui.theme",
+      "schema": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "maxLength": 100,
+        "pattern": "^[a-z][a-z0-9-]*$"
+      },
+      "default": null,
+      "allowedScopes": [
+        "tenant",
+        "org-node"
+      ],
+      "exposure": "client"
+    },
+    {
+      "key": "ui.home.route",
+      "label": "Home route",
+      "description": "The ui-routes row the shell opens first (kn-dev spec p9/08 R12), when it has no path parameters and the caller may open it; else core.app for internal users and core.portal for portal users. Null: that rule. A route this names cannot be deleted.",
+      "category": "ui.theme",
+      "schema": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "maxLength": 100,
+        "x-kn-ref": {
+          "by": "key",
+          "onDelete": "restrict",
+          "scope": "tenant",
+          "type": "ui-routes"
+        }
+      },
+      "default": null,
+      "allowedScopes": [
+        "tenant",
+        "org-node",
+        "profile"
+      ],
+      "exposure": "client"
+    },
+    {
+      "key": "ui.brand.name",
+      "label": "Brand name",
+      "description": "The name a tenant's or an org node's users see on the sign-in pages, in the shell's brand and in mail (kn-dev spec p9/08 C7). Null: the tenant's name.",
+      "category": "ui.theme",
+      "schema": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "minLength": 1,
+        "maxLength": 100,
+        "pattern": "^[^\\p{Cc}\\p{Cf}]*$"
+      },
+      "default": null,
+      "allowedScopes": [
+        "tenant",
+        "org-node"
       ],
       "exposure": "client"
     },

@@ -2325,6 +2325,9 @@ constraints:
   - code: rootTypeHasNoParents
     since: p9/01
     description: "An `org-node-types` write that gives the type `root` a non-empty `allowedParents` (kn-dev spec p9/01 R2). Pointer `/data/attributes/allowedParents`."
+  - code: orgNodeIsRoot
+    since: p9/08
+    description: "A `setting-values` write at scope `org-node` that names the root node: the root's values are the tenant values (kn-dev spec p9/08 R2). Pointer `/data/relationships/orgNodeId`."
   - code: parentTypeNotAllowed
     since: p9/01
     description: "An `org-nodes` create, move or retype where the parent's type is not in the node type's `allowedParents` (kn-dev spec p9/01 R10-R12). Pointer `/data/relationships/parent`, or `/data/attributes/nodeType` on a retype that does not move; `meta.parentType` is the parent's type."

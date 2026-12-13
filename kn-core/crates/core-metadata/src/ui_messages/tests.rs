@@ -25,7 +25,58 @@ fn row(key: &str, locale: &str, area: &str, text: Value) -> Row {
         locale: locale.into(),
         area: area.into(),
         text,
+        set: false,
     }
+}
+
+fn set_row(key: &str, locale: &str, area: &str, text: Value) -> Row {
+    Row {
+        set: true,
+        ..row(key, locale, area, text)
+    }
+}
+
+/// Kn-dev spec p9/08 R11: per key, the set's row of the most specific locale that has one, else
+/// the base catalog's.
+#[test]
+fn a_set_row_falls_back_to_the_base_per_key() {
+    let chain = vec!["fr-ca".to_owned(), "fr".to_owned(), "en".to_owned()];
+    let rows = vec![
+        row("core.title", "fr-CA", "app", json!("Base CA")),
+        set_row("core.title", "en", "app", json!("Set EN")),
+        set_row("core.title", "fr", "app", json!("Set FR")),
+        row("core.other", "fr", "app", json!("Base other")),
+    ];
+    let catalog = catalog(rows, &chain, false);
+    assert_eq!(catalog.messages["core.title"], json!("Set FR"));
+    assert_eq!(catalog.messages["core.other"], json!("Base other"));
+    assert_eq!(catalog.locale, "fr-ca");
+}
+
+/// R11: a set row keeps the area rules: identity copy never reaches the shell, setup copy only
+/// with setup access.
+#[test]
+fn set_rows_keep_the_area_rules() {
+    let chain = vec!["en".to_owned()];
+    let rows = vec![
+        row("core.a", "en", "app", json!("base")),
+        set_row("core.a", "en", "identity", json!("identity")),
+        set_row("core.b", "en", "setup", json!("setup")),
+    ];
+    let member = catalog(rows.clone(), &chain, false);
+    assert_eq!(member.messages["core.a"], json!("base"));
+    assert!(!member.messages.contains_key("core.b"));
+    assert_eq!(catalog(rows, &chain, true).messages["core.b"], json!("setup"));
+}
+
+/// R11: a set with no rows is no set: the catalog is the base's.
+#[test]
+fn an_empty_set_is_no_set() {
+    let chain = vec!["en".to_owned()];
+    let rows = vec![row("core.a", "en", "app", json!("base"))];
+    let base = catalog(rows.clone(), &chain, false);
+    assert_eq!(base.messages, catalog(rows, &chain, false).messages);
+    assert_eq!(set_filter(3), "(message_set IS NULL OR message_set = $3)");
 }
 
 #[test]

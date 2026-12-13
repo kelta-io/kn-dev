@@ -2922,7 +2922,7 @@
   decisionSource: reviewed
   why: "Kelta Next only (Craig, 2026-12-11): a provider's customers each see their own theme, copy, home and mail sender; the settings chain gains the node path between tenant and profile"
   target: { repo: kn-core, phase: 9 }
-  status: planned
+  status: complete
   owns: []
   docs:
     - "kn-dev:specs/p9/README.md"
@@ -2931,7 +2931,8 @@
     - "kn-dev:acceptance/org-tree/tests/branding.spec.ts"
     - "kn-dev:acceptance/org-tree/tests/node-settings.spec.ts"
   notes: |
-    planned: slice p9/08 (spec reviewed 2026-12-13, security; §5 Q1–Q4 decided as recommended; black-box cases in acceptance/org-tree/, tagged @p9-08)
+    planned: slice p9/08 (built 2026-12-13: the org-node settings scope between tenant and profile, kn-core migration 0131 and kn-notify 0011, the keys ui.theme.active, ui.messages.set, ui.home.route, ui.brand.name and notify.from.name per node, the internal effective-settings route, sign-in pages branded from the unsigned kn_org_node hint; black-box cases in acceptance/org-tree/, tagged @p9-08)
+    deferred: writes from a non-root binding wait for slice p9/07 (spec p9/08 R6); a per-node From address waits for slice p9/10 (Q4)
 
 - id: core.tenancy.org-node-quotas
   name: "Quotas, rate-limit shares and usage metering per org node, rolled up the tree"
