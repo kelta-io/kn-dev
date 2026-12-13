@@ -634,6 +634,8 @@ mod tests {
             "org_node_closure",
             "org_node_domain",
             "org_node_domain_check",
+            "org_node_email_domain",
+            "org_node_email_domain_check",
             "org_node_invitation",
             "org_node_type",
             "outbox",
@@ -768,6 +770,8 @@ mod tests {
         // `module_signing_key` and `module_signing_key_rotation` are platform tables. Kn-dev spec
         // p9/10's `org_node_domain` and `org_node_domain_check` are tenant tables; `custom_host*`,
         // `acme_account` and `acme_order_start` are platform tables (RLS forced, no policy).
+        // Kn-dev spec p9/09's `org_node_email_domain` and `org_node_email_domain_check` are tenant
+        // tables (no platform table, R10).
         let tables = [
             "acme_account",
             "acme_order_start",
@@ -863,6 +867,8 @@ mod tests {
             "org_node_closure",
             "org_node_domain",
             "org_node_domain_check",
+            "org_node_email_domain",
+            "org_node_email_domain_check",
             "org_node_invitation",
             "org_node_type",
             "outbox",

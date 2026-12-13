@@ -97,6 +97,8 @@ org_node
 org_node_closure
 org_node_domain
 org_node_domain_check
+org_node_email_domain
+org_node_email_domain_check
 org_node_invitation
 org_node_type
 outbox
