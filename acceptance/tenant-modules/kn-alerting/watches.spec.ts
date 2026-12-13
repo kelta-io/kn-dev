@@ -619,7 +619,12 @@ test.describe('kn-alerting: watches (spec p6/01)', forSlice('p6/01'), () => {
         await page.getByRole('tab', { name: tab }).click();
         await expect(page.getByRole('tabpanel')).toBeVisible();
       }
-      await expect(page.getByText(WATCHES).first()).toBeVisible();
+      // The Watch caps tab lists the member quotas of kn_alerting_watches (its view filters by the
+      // collection and shows no collection column): the cap is one of its rows.
+      const read = await call(request, admin, 'GET', `/api/member-quotas/${cap}`);
+      expect(read.status, show(read)).toBe(200);
+      const capName = String(resourceOf(read).attributes.name);
+      await expect(page.getByRole('tabpanel').getByText(capName, { exact: true }).first()).toBeVisible();
     } finally {
       await dropRow(request, admin, 'member-quotas', cap);
     }
