@@ -55,12 +55,15 @@ jobs act with the root's reach"). This slice gives that work a node and makes ea
 - **Node delete and the root-binding list** (R63–R65).
 - **Surface tags.** Slice 04's `root-only until: p9/06` operations open here (R66).
 
-Where this slice meets slices 05, 07 and 10, its assumptions are A1–A5 (05 and 07 are written at the same time):
+Where this slice meets slices 05, 07 and 10, its assumptions are A1–A6 (05 and 07 merged while this spec was in review):
 
-- **A1 (05).** Slice 05 opens realtime, `_search`, records' `_aggregate` and `_history`, metrics,
-  list views and exports. Each of those read surfaces calls R58's ancestor-read audit function.
-  Slice 05 reads the envelope's `orgNodeId` (R36) for realtime and search; this slice adds the
-  field and slice 05 uses it.
+- **A1 (05, merged).** Slice 05 opens realtime, `_search`, records' `_aggregate` and `_history`,
+  metrics, list views and exports. Its surfaces that return rows (`_search` hits, `_history`) are
+  ancestor reads under R57: whichever of 05 and 06 is built second adds R58's call to them (05
+  names no audit). Counts (`_aggregate`, metrics) return no rows, and realtime messages carry no
+  record data (R41). Realtime decides from the event's images, not the envelope (05 A3): a move has
+  two nodes and the envelope one. The envelope's `orgNodeId` serves the consumers that start work
+  (R39) and module deliveries (R40); search's indexer stays root-labelled (05 A3, R65).
 - **A2 (05).** This slice opens `flow-runs/_aggregate` itself (R66): it reads `flow_run` under the
   same reach policy as the list, so it needs nothing from 05.
 - **A3 (07).** User lookups stay as slice 07 leaves them. Approver resolution (user by email,
@@ -70,6 +73,9 @@ Where this slice meets slices 05, 07 and 10, its assumptions are A1–A5 (05 and
 - **A4 (10).** A webhook flow runs at the root (R13). Slice 10 binds a guest at a custom host's
   node (10 R33, `hnid`), but a webhook URL names a flow, not a node, so the host does not choose
   the run's node.
+- **A6 (07, merged).** 07 R31 refuses a delegated (kn-mcp) request bound below the root on every
+  node-administration operation, reads included, "until slice 06 decides delegated
+  administration" (07 A4). This slice decides it: the refusal stays (R67).
 - **A5 (05).** kn-mcp's catalog reads (`collection-definitions`, `_search`) stay `root-only` until
   slice 05; below the root kn-mcp lists only the tools that need none until then (R54).
 
@@ -177,13 +183,14 @@ design calls (DC n), decisions (README Q n) and the earlier slices' rules.
 | R53 | **kn-files opens below the root.** `modules/kn-files.yaml` operations are tagged `reach`, and `module:kn-files` joins `tree-state.json`'s `enforcingOwners` (04 R5). | 04 R5 |
 | R54 | **kn-mcp acts only through the caller's binding.** Every core call kn-mcp makes uses the per-call delegated token, bound to the caller's assignment (02 R18), so core enforces reach on each tool. `tools/list` leaves out each tool whose core operation is not `reach` or `self` for a non-root caller, and each tool that needs a catalog read the caller is refused. kn-mcp reads `nid` from the route call's `Caller` (R43): a non-root binding is one whose `nid` is not the tenant id. It reads the scopes from `generated/tree-operations.json`, embedded through a link (rule 9). A `tools/call` of a left-out tool is the JSON-RPC error kn-mcp gives an unknown tool. kn-mcp's catalog reads `collection-definitions` and `_search` stay `root-only` until slice 05 (04's table): until then, a non-root caller's `tools/list` holds only the tools that need no catalog read, and the record tools appear once 05 opens the catalog (A5). | 02 R18; p5/14; 04 |
 | R55 | **kn-mcp opens below the root.** `modules/kn-mcp.yaml` operations and the `mcp` route are tagged `reach`, and kn-mcp's owner joins `enforcingOwners`. | 04 R5 |
+| R67 | **Delegated callers do not administer nodes.** A delegated (kn-mcp) request bound below the root stays refused on every node-administration operation (07 R31's `403 FORBIDDEN`, `meta.reason` `delegated`), reads included; this slice makes 07's interim refusal permanent. `MANAGE_USERS` and `MANAGE_ORG_TREE` are not `delegationGrantable` (p5/01 C2), so writes were never open, and a read of the directory through an agent is administration the person can do in the app. R54 already leaves these `subtree-admin` operations out of kn-mcp's tool list. Opening them to agents is a later slice, on a provider's ask. | 07 R31, A4; p5/01 C2 |
 
 ### The audit log and spans
 
 | # | Rule | Reference |
 |---|---|---|
 | R56 | **Every audit event names the actor's node.** `kn_audit::Actor` gains `org_node` and `org_assignment` (the actor's bound node and assignment; the root and `null` for system work). `audit_event` gains `actor_org_node_id uuid NOT NULL` (backfill: the root) and `actor_org_assignment_id uuid NULL`. `audit-events` serves them as the relationships `actorOrgNode` and `actorOrgAssignment` and filters on `actorOrgNode` (`filter[actorOrgNode][eq]=`). The names avoid 03 R16's `orgNode`, the system field for a row's own node. | DC 3; 03 R16 |
-| R57 | **An ancestor read is audited.** A read request whose binding is at node N and that returns at least one row whose node is strictly below N enqueues one `records.ancestor-read` event, before the answer is sent. A binding at the root counts like any other: a provider reading a customer's rows is the case README decision Q2 is about. It covers 03's record list, get and `include`, R54's `list_records` and `get_record` through them, and the reads this slice opens on tree-scoped tables: `flow-runs` (and steps), `bulk-jobs` (and results), `approval-requests`, `approval-assignments`, `documents` (and a download), and kn-files through R50's parent check. A row read through `treeReads: down-and-up` from an ancestor of N does not count, nor does a read that returns only rows at N. `details`: `{collection, nodes (the distinct node ids, sorted, at most `audit.ancestor-reads.max-nodes`, default 20), nodeCount (all distinct nodes), rowCount (the rows strictly below N)}`. | README Q2 |
+| R57 | **An ancestor read is audited.** A read request whose binding is at node N and that returns at least one row whose node is strictly below N enqueues one `records.ancestor-read` event, before the answer is sent. A binding at the root counts like any other: a provider reading a customer's rows is the case README decision Q2 is about. It covers 03's record list, get and `include`, R54's `list_records` and `get_record` through them, slice 05's `_search` hits and record `_history` (A1), and the reads this slice opens on tree-scoped tables: `flow-runs` (and steps), `bulk-jobs` (and results), `approval-requests`, `approval-assignments`, `documents` (and a download), and kn-files through R50's parent check. A row read through `treeReads: down-and-up` from an ancestor of N does not count, nor does a read that returns only rows at N. `details`: `{collection, nodes (the distinct node ids, sorted, at most `audit.ancestor-reads.max-nodes`, default 20), nodeCount (all distinct nodes), rowCount (the rows strictly below N)}`. | README Q2 |
 | R58 | **The ancestor-read audit fails closed and is one function.** `core_authz::audit::ancestor_read(tx, binding, collection, rows)` enqueues the event in its own write transaction (an audit enqueue needs a `TenantTx` write, p2/11). A refused enqueue fails the read with the audit's answer (`503`, or `429 AUDIT_LIMIT_EXCEEDED` with `Retry-After`). Slice 05's read surfaces call the same function (A1). | p2/11 |
 | R59 | **The tenant setting `audit.ancestor-reads` turns it off.** `on` (default) or `off`. Its definition allows the `tenant` scope only (no `org-node` or `profile` value, 08 R1, R9), is protected and admin-only, and a change is audited (`setting-value.*`, p2/11). `off` skips R57. `audit.ancestor-reads.max-nodes` is a platform setting (1–100). (§5 Q3, decided.) | §5 Q3; 08 R1 |
 | R60 | **The audit log stays at the root.** `audit-events` keeps `treeScope: root`: a non-root caller is refused (03 R36). A run's, a job's and a module call's own reads do not write `records.ancestor-read`: they are audited by the work they belong to (`flow-run.*`, `bulk-job.*`); a person reading their output later is audited by R57. | 03 R36 |
@@ -248,6 +255,7 @@ design calls (DC n), decisions (README Q n) and the earlier slices' rules.
 | A node admin's view of the audit log | `audit-events` stays `root` (R60) | 07 / 13 |
 | A webhook bound at a custom host's node | slice 10 (`hnid`, A4) | 10 |
 | Direct module action calls and flow module tasks below the root | §5 Q4, decided | later, on a module's ask |
+| Delegated (kn-mcp) node administration | R67: refused below the root (07 A4) | a later slice, on a provider's ask |
 | `reach` routes of out-of-tree modules | a module's own state is scoped only by the module (04 C3); `self` is open (R44) | when a module asks, with a reviewed check |
 | Module jobs and deliveries per node | they act as the install principal (DC 8); a module acts at a node by naming it (R47, R48) | — |
 | Outbound webhooks | none exist | — |
@@ -375,6 +383,7 @@ tagged `forSlice('p9/06')`.
 | R64 | kn-core DB `org_tree_it::hop::queued_job_after_delete_ends` | DB |
 | R65 | `scan::root_bindings` in kn-core, kn-jobs, kn-audit (updated lists) | unit |
 | R66 | kn-protocol lint (no `until: p9/06` left once `p9/06` leaves `pendingSlices`); case `tagging.spec.ts` "the open operations are exactly the expected set": the implementation PR adds R66's `reach` and `self` operations to its `OPEN` list in the same change that retags them, since the case reads the generated table | protocol; black-box |
+| R67 | kn-core `core_authz::node_admin::tests::delegated_below_the_root_is_refused` (07 R31's test, its `until slice 06` note removed); kn-mcp `tools::tests::subtree_admin_tools_left_out` | unit |
 | C1–C15 | covered by the rules they cite | — |
 
 ## 7. Contracts touched
