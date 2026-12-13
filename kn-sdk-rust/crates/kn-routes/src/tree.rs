@@ -365,10 +365,11 @@ mod tests {
         assert_eq!(at(Method::Get, "/ws/realtime"), Some(Scope::Reach));
         assert_eq!(at(Method::Get, "/api/_search"), Some(Scope::Reach));
         assert_eq!(at(Method::Get, "/api/accounts/_history"), Some(Scope::RootOnly));
+        // Kn-dev spec p9/06 R53: kn-files opens below the root.
         let rest = ["modules", "kn-files", "attachments", "a1"];
         assert_eq!(
             t.scope_of("module:kn-files", Base::Root, Method::Get, &rest),
-            Some(Scope::RootOnly)
+            Some(Scope::Reach)
         );
         assert_eq!(
             t.scope_of("core", Base::Root, Method::Get, &rest),

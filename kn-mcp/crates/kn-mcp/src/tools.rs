@@ -1416,11 +1416,15 @@ pub(crate) mod tests {
                     "fieldPermissions": {},
                 }}})),
                 "me" => Ok(json!({"data": {"type": "users", "id": "u-1"}})),
-                "collection-definitions"
-                | "admin/config/types"
-                | "launchable-flows"
-                | "module-actions"
-                | "agent-views" => Err(refused()),
+                // Kn-dev spec p9/05 opened the definitions read below the root.
+                "collection-definitions" => Ok(json!({"data": [definition(
+                    "orders",
+                    false,
+                    json!({"properties": {}})
+                )]})),
+                "admin/config/types" | "launchable-flows" | "module-actions" | "agent-views" => {
+                    Err(refused())
+                }
                 _ => Ok(json!({"data": []})),
             };
             Box::pin(async move { answer })
@@ -1541,9 +1545,9 @@ pub(crate) mod tests {
     }
 
     /// R54: while the definitions read is `root-only`, a caller below the root is shown no tool
-    /// that needs it (the record tools), the catalog is built from the permissions alone, and a
-    /// record tool's call is the unknown-tool error before any request. Once the read opens,
-    /// the record tools follow their own operations' scopes.
+    /// that needs it (the record tools), and the catalog is built from the permissions alone.
+    /// Once the read opens (p9/05 opened it), the record tools follow their own operations'
+    /// scopes. A left-out tool's call is the unknown-tool error before any request.
     #[tokio::test]
     async fn catalog_refusal_leaves_out_record_tools() {
         use kn_routes::tree::Scope;
@@ -1580,10 +1584,9 @@ pub(crate) mod tests {
             &opened
         ));
 
+        assert!(!crate::tree::Reach::BELOW_ROOT.catalog_refused());
         let below = listed(&ByPath, crate::tree::Reach::BELOW_ROOT).await;
-        for tool in crate::catalog::TOOL_NAMES {
-            assert!(!below.contains(&tool.to_owned()), "{tool}: {below:?}");
-        }
+        assert!(below.contains(&"list_records".to_owned()), "{below:?}");
         let fake = Fake::new(Vec::new());
         let settings = crate::transport::Settings {
             reach: crate::tree::Reach::BELOW_ROOT,
@@ -1592,7 +1595,7 @@ pub(crate) mod tests {
         let call = crate::transport::answer(
             &rpc(
                 "tools/call",
-                json!({"name": "list_records", "arguments": {"collection": "orders"}}),
+                json!({"name": "list_config_types", "arguments": {}}),
             ),
             &fake,
             &settings,
