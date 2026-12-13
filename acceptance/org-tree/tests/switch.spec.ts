@@ -247,7 +247,8 @@ test.describe('P9.02 switch', forSlice('p9/02'), () => {
       expect(messages.status, 'the message catalog is not guarded').not.toBe(403);
       const userinfo = String((await discovery(request)).userinfo_endpoint);
       expect(await userinfoStatus(request, userinfo, token)).toBe(200);
-      for (const path of ['/device-sessions', '/mfa-factors']) {
+      // `I/mfa-factors` lists one user's factors: `filter[user]` is required, here the caller's own
+      for (const path of ['/device-sessions', `/mfa-factors?filter%5Buser%5D=${setup.person.id}`]) {
         expect((await issuerCall(request, 'GET', path, token)).status, `${path} is the caller's own`).toBe(200);
       }
       for (const path of ['/api/org-node-types', '/api/users', '/api/me/permissions']) {

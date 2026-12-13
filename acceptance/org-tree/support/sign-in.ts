@@ -33,7 +33,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { expect, type APIRequestContext, type PlaywrightWorkerArgs } from '@playwright/test';
 
-import { credentialRequest, credentialText } from '../../support/credential-results';
+import { credentialRequest, credentialText, generatedPassword } from '../../support/credential-results';
 import { admin, call, expectStatus, isRecord, resourceOf, resourcesOf, type ApiResult, type Client, type Resource } from './org-tree';
 
 function optional(name: string): string | null {
@@ -169,7 +169,13 @@ export class Browser {
 
   async postForm(url: string, form: Record<string, string>): Promise<Page> {
     const response = await credentialRequest(reach(url), () =>
-      this.request.post(reach(url), { form, headers: { Accept: 'text/html' }, maxRedirects: 0, failOnStatusCode: false }),
+      // A browser's form post names the page's origin; the picker and consent refuse one without it.
+      this.request.post(reach(url), {
+        form,
+        headers: { Accept: 'text/html', Origin: new URL(url).origin },
+        maxRedirects: 0,
+        failOnStatusCode: false,
+      }),
     'POST');
     return this.page(url, response);
   }
@@ -449,7 +455,8 @@ export async function createUser(
 
 /** Sets a password through a claim link the admin mints (spec p1/09a → Claim links). */
 export async function claim(playwright: PlaywrightWorkerArgs['playwright'], request: APIRequestContext, userId: string): Promise<string> {
-  const password = `Acc-${randomToken(18)}-9z`;
+  // Digits only after the prefix: kn-identity refuses any 3-character segment of the email (`acc-…`).
+  const password = generatedPassword();
   const mintUrl = `${issuer}/claim-links`;
   const minted = await credentialRequest(reach(mintUrl), () =>
     request.post(reach(mintUrl), {

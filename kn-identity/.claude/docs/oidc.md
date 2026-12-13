@@ -55,8 +55,10 @@ step is judged on that profile (with `prompt=none`, `interaction_required`).
 a method is offered: `assignments::method_allows` (with `allowed`, `allows_any` and
 `SignInData::magic_link_allowing` built on it). It passes when the method's `profiles` allows at
 least one of the user's live assignments; the root profile counts only as the root assignment's,
-so a user without a live root assignment signs in by any method that allows one of theirs, and a
-user with no live assignment by none. The password form, the MFA flow's re-check, recovery (the
+so a user without a live root assignment signs in by any method that allows one of theirs. A
+user with no live assignment is judged by the user type alone, as a user without a profile was
+(a method that names profiles refuses them): an unrestricted method authenticates, and the pick
+answers R13's `access_denied` "No active assignment". The password form, the MFA flow's re-check, recovery (the
 request and the redeem's `unrecoverable`), the hosted magic link (request and redeem), the
 headless link-code request, the portal invite (automatic and command), federation (every
 resolve branch and the `confirm-password` page) and the switch all take it; the live assignments

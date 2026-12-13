@@ -317,7 +317,10 @@ The implementation PR found these gaps and settled them here. None changes a des
   `prompt=select_account`, kn-identity's picker chooses, and the new session replaces the old,
   whose refresh grant is revoked as sign-out revokes it. Its in-app switcher stays slice 13's.
 - **`GET /api/me/org-assignments`** is an agent tool (`listMyOrgAssignments`, read, toolset `me`),
-  as `/api/me` is; it needs `API_ACCESS` only.
+  as `/api/me` is; it needs `API_ACCESS` only. R27's included node carries `nodeType` as
+  `org-nodes` serves it, an attribute holding the type's name.
+- **R1's conflict** answers at `source.pointer` `/data/relationships/user`, with `meta.fields`
+  `["user", "orgNode"]`.
 - **A PAT's binding.** The self-service mint binds the caller's own assignment and ignores an
   `orgAssignment` relationship; the admin mint reads it and defaults to the user's root.
 - **kn-shell's switch** reboots with a full load of `/{slug}/app`; the other tabs follow through
@@ -345,7 +348,10 @@ The implementation PR found these gaps and settled them here. None changes a des
   - R33 holds on every authentication path through one check (`assignments::method_allows`):
     password, recovery, magic link, MFA, federation, delivery and headless. A path that cannot
     know the pick yet judges the default pick, or the root when the picker decides; an unmet MFA
-    rule at the pick asks a fresh sign-in. A user with no live assignment passes no method.
+    rule at the pick asks a fresh sign-in. A user with no live assignment is judged by the user
+    type alone, as a user without a profile was (a method that names profiles refuses them), so
+    an unrestricted method authenticates and R13 answers `access_denied` at the pick, not a
+    failed sign-in (`assignments::method_allows`).
     Headless signup judges the app's signup profile, its only assignment.
   - No live assignment: direct login `403 access_denied`; a headless link code `invalid_grant`,
     the link unspent; a device approval made before this slice `invalid_grant`. Service and

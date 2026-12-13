@@ -3875,7 +3875,7 @@
         "toolset": "me"
       },
       "summary": "The caller's own live org assignments (kn-dev spec p9/02 R27).",
-      "description": "Route `core.me.org-assignments`; needs `API_ACCESS` only, never the `org-assignments`\nread permission, and passes the edge with a non-root binding (R28). Each live assignment\nof the caller (`ACTIVE`, its node not effectively suspended) as an `org-assignments`\nresource, ordered by `lastUsedAt` (most recent first, never used last), then node name.\n`include` takes `orgNode` and `profile`: each included `org-nodes` resource carries only\n`name` and its `nodeType` relationship, each `profiles` resource only `name`. Any other\ninclude path answers `400` `INVALID_QUERY`, `source.parameter` `include`. No paging: a\nuser holds few assignments.",
+      "description": "Route `core.me.org-assignments`; needs `API_ACCESS` only, never the `org-assignments`\nread permission, and passes the edge with a non-root binding (R28). Each live assignment\nof the caller (`ACTIVE`, its node not effectively suspended) as an `org-assignments`\nresource, ordered by `lastUsedAt` (most recent first, never used last), then node name.\n`include` takes `orgNode` and `profile`: each included `org-nodes` resource carries only\n`name` and `nodeType` (the type's name, as `org-nodes` serves it), each `profiles` resource only `name`. Any other\ninclude path answers `400` `INVALID_QUERY`, `source.parameter` `include`. No paging: a\nuser holds few assignments.",
       "parameters": [
         {
           "name": "include",

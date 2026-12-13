@@ -141,12 +141,17 @@ pub fn judge_principal(principal: &Principal, bound: Bound, at: Timestamp) -> Re
 /// R33, the one method check every authentication path takes: whether `method` allows a user of
 /// `user_type` holding assignments of these `profiles`. It passes when it allows at least one of
 /// them; the root profile counts only as the root assignment's, so a user without a live root
-/// assignment signs in by any method that allows one of theirs. [`allowed`], [`allows_any`] and
-/// `SignInData::magic_link_allowing` are this function.
+/// assignment signs in by any method that allows one of theirs. A user with no live assignment is
+/// judged by the user type alone, as a user without a profile was (`offers(user_type, None)`: a
+/// method that names profiles refuses them), so R13 answers `access_denied` "No active
+/// assignment" after authentication rather than a failed sign-in. [`allowed`], [`allows_any`]
+/// and `SignInData::magic_link_allowing` are this function.
 pub fn method_allows<'p>(method: &SignInMethod, user_type: &str, profiles: impl IntoIterator<Item = &'p str>) -> bool {
-    profiles
-        .into_iter()
-        .any(|profile| method.offers(user_type, Some(profile)))
+    let mut profiles = profiles.into_iter().peekable();
+    if profiles.peek().is_none() {
+        return method.offers(user_type, None);
+    }
+    profiles.any(|profile| method.offers(user_type, Some(profile)))
 }
 
 /// R33: whether `method` allows `assignment`'s profile for a user of `user_type`.
@@ -303,6 +308,27 @@ mod tests {
             last_used_at: last.map(|s| Timestamp::from_second(s).unwrap()),
             created_at: Timestamp::from_second(created).unwrap(),
         }
+    }
+
+    /// R13 with R33: no live assignment is judged by the user type, so authentication passes an
+    /// unrestricted method and the pick answers `access_denied`; a method naming profiles refuses.
+    #[test]
+    fn no_live_assignment_is_judged_by_the_user_type() {
+        let open = SignInMethod::seeded_password();
+        assert!(allows_any(&open, "INTERNAL", &[]));
+        let mut restricted = SignInMethod::seeded_password();
+        restricted.profiles = Some(vec!["Standard User".to_owned()]);
+        assert!(!allows_any(&restricted, "INTERNAL", &[]));
+        assert!(allows_any(
+            &restricted,
+            "INTERNAL",
+            &[live(1, None, 1, "Standard User")]
+        ));
+        assert!(!allows_any(
+            &restricted,
+            "INTERNAL",
+            &[live(1, None, 1, "System Administrator")]
+        ));
     }
 
     #[test]

@@ -63,7 +63,7 @@ paths:
         of the caller (`ACTIVE`, its node not effectively suspended) as an `org-assignments`
         resource, ordered by `lastUsedAt` (most recent first, never used last), then node name.
         `include` takes `orgNode` and `profile`: each included `org-nodes` resource carries only
-        `name` and its `nodeType` relationship, each `profiles` resource only `name`. Any other
+        `name` and `nodeType` (the type's name, as `org-nodes` serves it), each `profiles` resource only `name`. Any other
         include path answers `400` `INVALID_QUERY`, `source.parameter` `include`. No paging: a
         user holds few assignments.
       parameters:

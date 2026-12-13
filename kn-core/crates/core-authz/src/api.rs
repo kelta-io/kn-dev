@@ -845,15 +845,10 @@ async fn me_org_assignments(
         );
         if include.contains(&"orgNode") && seen.insert(("org-nodes", node.clone())) {
             included.push(
+                // `nodeType` as `org-nodes` serves it: the type's name, an attribute.
                 Resource::new("org-nodes", node.clone())
                     .attribute("name", assignment.org_node_name.clone())
-                    .relationship(
-                        "nodeType",
-                        Relationship::to_one(Some(Identifier::new(
-                            "org-node-types",
-                            assignment.org_node_type.clone(),
-                        ))),
-                    )
+                    .attribute("nodeType", assignment.org_node_type.clone())
                     .build()
                     .map_err(|e| ApiError::internal(&e))?,
             );
