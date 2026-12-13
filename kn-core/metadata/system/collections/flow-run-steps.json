@@ -16,6 +16,8 @@
     "reason": "platform",
     "detail": "The flow engine records each step; no caller writes it."
   },
+  "treeScope": "node",
+  "treeReads": "down",
   "fields": [
     {
       "name": "run",

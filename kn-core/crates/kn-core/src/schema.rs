@@ -11,6 +11,20 @@ pub fn migrations() -> Migrations {
     Migrations::new("core", sqlx::migrate!("./migrations"))
 }
 
+/// The packaged `node` tables a migration makes (kn-dev spec p9/06 R9, R26, R30, R32).
+#[cfg(test)]
+const NODE_SYSTEM_TABLES: [&str; 9] = [
+    "approval_assignment",
+    "approval_request",
+    "bulk_job",
+    "bulk_job_result",
+    "bulk_job_row",
+    "document",
+    "flow_run",
+    "flow_run_step",
+    "flow_signal",
+];
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
@@ -418,8 +432,22 @@ mod tests {
             "validation_rule",
         ]
         .iter()
-        .map(|table| ((*table).to_owned(), "tenant_isolation".to_owned()))
+        .flat_map(|table| {
+            // Kn-dev spec p9/06 R9, R26, R30, R32: the packaged `node` tables a migration makes
+            // carry kn-db's three tree policies beside it, none of them a bypass.
+            let tree: &[&str] = if super::NODE_SYSTEM_TABLES.contains(table) {
+                &["org_node_reach", "org_node_root_insert", "org_node_root_update"]
+            } else {
+                &[]
+            };
+            std::iter::once("tenant_isolation")
+                .chain(tree.iter().copied())
+                .map(|policy| ((*table).to_owned(), policy.to_owned()))
+                .collect::<Vec<_>>()
+        })
         .collect();
+        let mut expected: Vec<(String, String)> = expected;
+        expected.sort();
         assert_eq!(policies, expected, "tenant_isolation only, on the tenant tables");
     }
 

@@ -965,6 +965,16 @@ impl Inner {
                 .map(|names| names.iter().filter_map(Value::as_str).map(str::to_owned).collect())
                 .unwrap_or_default()
         };
+        // Kn-dev spec p9/06 R20: a module task is sent with the install's root-assigned token, so
+        // a run below the root never sends one; the run ends before the call, uncatchable.
+        if tool.kind == MODULE && ctx.run.org_node_id != tx.tenant().as_uuid() {
+            let error = FlowError::new(
+                errors::MODULE_TASK_AT_NODE,
+                format!("the module task {key} runs only in a run at the root"),
+            );
+            self.fail(tx, &ctx.run, error).await?;
+            return Ok(Stepped::Done);
+        }
         // Kn-dev spec p4/04 C3: a module entry is data; the module host calls the module's action.
         let engine = if tool.kind == MODULE {
             self.tools.module().map(|host| {

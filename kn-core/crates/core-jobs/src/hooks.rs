@@ -191,10 +191,20 @@ impl ValidatorHook for JobRules {
                         "runAsInactive",
                         format!("{email} is not an active user"),
                     )),
+                    // Kn-dev spec p9/06 R21: a schedule without a fan-out runs at the root, so its
+                    // runAs needs a live root assignment; a fan-out's runs pick their own (R23).
+                    Some(_) if !fans_out(after) && !core_metadata::flows::has_root_assignment(tx, email).await? => {
+                        errors.push(FieldError::new(
+                            "runAs",
+                            core_metadata::flows::RUN_AS_NOT_AT_ROOT,
+                            format!("{email} holds no live assignment at the root, where this schedule runs"),
+                        ));
+                    }
                     Some(_) => {}
                 },
                 (RunsAs::System, None) => {}
             }
+            errors.extend(fan_out_problems(tx, &ty, after).await?);
             Ok(errors)
         }
         .boxed()
@@ -204,9 +214,103 @@ impl ValidatorHook for JobRules {
         StoredRead::each(
             &Trigger::AnyUpdate,
             SCHEDULED_JOBS,
-            &["cron", "timeZone", "jobType", "timeoutSeconds", "runAs"],
+            &[
+                "cron",
+                "timeZone",
+                "jobType",
+                "timeoutSeconds",
+                "runAs",
+                "fanOut",
+                "parameters",
+            ],
         )
     }
+}
+
+/// Whether the schedule names a fan-out.
+fn fans_out(after: &Record) -> bool {
+    after.get("fanOut").is_some_and(|f| !f.is_null())
+}
+
+/// `fanOutNotSupported`: the job type, or the flow it runs, takes no fan-out (kn-dev spec p9/06 R22).
+pub const FAN_OUT_NOT_SUPPORTED: &str = "fanOutNotSupported";
+/// `rootTypeNotAllowed`: a fan-out over the root's type, which has one node (R22).
+pub const ROOT_TYPE_NOT_ALLOWED: &str = "rootTypeNotAllowed";
+
+/// Kn-dev spec p9/06 R22: a fan-out names an org node type other than the root's, on a job type
+/// whose entry takes one; a `flow.run` of a `runAt: root` flow takes none (R16).
+async fn fan_out_problems(tx: &mut Tx<'_, '_>, ty: &JobType, after: &Record) -> Result<Vec<FieldError>, WriteError> {
+    let Some(fan_out) = after.get("fanOut").filter(|f| !f.is_null()) else {
+        return Ok(Vec::new());
+    };
+    if !ty.fan_out {
+        return Ok(vec![FieldError::new(
+            "fanOut",
+            FAN_OUT_NOT_SUPPORTED,
+            format!("{} does not fan out over org nodes", ty.key),
+        )]);
+    }
+    let Some(node_type) = fan_out.get("nodeType").and_then(Value::as_str) else {
+        return Ok(vec![FieldError::new(
+            "fanOut/nodeType",
+            "required",
+            "A fan-out names an org node type",
+        )]);
+    };
+    const TYPE: &str = "SELECT EXISTS (SELECT 1 FROM org_node_type WHERE tenant_id = $1 AND name = $2), \
+                               EXISTS (SELECT 1 FROM org_node WHERE tenant_id = $1 AND id = $1 AND node_type = $2)";
+    const RUN_AT: &str = "SELECT run_at FROM flow WHERE tenant_id = $1 AND name = $2";
+    let Some(tenant) = tx.tenant().map(|t| t.as_uuid()) else {
+        return Ok(Vec::new());
+    };
+    let flow = after
+        .get("parameters")
+        .and_then(|p| p.get("flow"))
+        .and_then(Value::as_str);
+    let found = match tx {
+        Tx::Tenant(t) => {
+            let ty_row: (bool, bool) = sqlx::query_as(TYPE)
+                .bind(tenant)
+                .bind(node_type)
+                .fetch_one(t.conn())
+                .await
+                .map_err(|e| WriteError::Internal(format!("fan-out type: {e}")))?;
+            let run_at: Option<String> = match flow {
+                Some(flow) => sqlx::query_scalar(RUN_AT)
+                    .bind(tenant)
+                    .bind(flow)
+                    .fetch_optional(t.conn())
+                    .await
+                    .map_err(|e| WriteError::Internal(format!("fan-out flow: {e}")))?,
+                None => None,
+            };
+            (ty_row, run_at)
+        }
+        Tx::PlatformFor(..) | Tx::Platform(_) => return Ok(Vec::new()),
+    };
+    let ((exists, root), run_at) = found;
+    let mut errors = Vec::new();
+    if !exists {
+        errors.push(FieldError::new(
+            "fanOut/nodeType",
+            "reference",
+            format!("org-node-types '{node_type}' does not exist"),
+        ));
+    } else if root {
+        errors.push(FieldError::new(
+            "fanOut/nodeType",
+            ROOT_TYPE_NOT_ALLOWED,
+            "The root's type has one node: a schedule without a fan-out runs there",
+        ));
+    }
+    if ty.key == "flow.run" && run_at.as_deref() == Some("root") {
+        errors.push(FieldError::new(
+            "fanOut",
+            FAN_OUT_NOT_SUPPORTED,
+            "The flow runs at the root (runAt: root), which has one node",
+        ));
+    }
+    Ok(errors)
 }
 
 /// The status of the user `email` names, `None` when none does.

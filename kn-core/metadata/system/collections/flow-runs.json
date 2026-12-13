@@ -24,6 +24,8 @@
     "write": "direct",
     "detail": "Start, cancel and retry, as the caller."
   },
+  "treeScope": "node",
+  "treeReads": "down",
   "fields": [
     {
       "name": "flow",
@@ -127,6 +129,23 @@
       "description": "The module install's service principal the run's actor acts through, on a run a delegated request started (kn-dev spec p5/01 C21): every step is decided for the actor and the install's delegation profile. Null otherwise."
     },
     {
+      "name": "orgAssignment",
+      "type": "LOOKUP",
+      "column": "org_assignment_id",
+      "reference": {
+        "collection": "org-assignments"
+      },
+      "systemMaintained": true,
+      "description": "The assignment the run acts through (kn-dev spec p9/06 R9): its user's assignment at the run's node or nearest above it. Null only for a run at the root with no actor's assignment, or one refused before it started."
+    },
+    {
+      "name": "boundAt",
+      "type": "DATETIME",
+      "column": "bound_at",
+      "systemMaintained": true,
+      "description": "When the run's node context was last seen alive (kn-dev spec p9/06 R2): every step checks that no suspension or cutoff of its node or assignment came after it."
+    },
+    {
       "name": "actorSource",
       "type": "STRING",
       "validation": {
@@ -222,7 +241,10 @@
     {
       "name": "triggerDelivery",
       "type": "STRING",
-      "validation": {"maxLength": 256, "pattern": "^[A-Za-z0-9_-]{1,256}$"},
+      "validation": {
+        "maxLength": 256,
+        "pattern": "^[A-Za-z0-9_-]{1,256}$"
+      },
       "systemMaintained": true,
       "description": "The verified webhook-id of the delivery that started a webhook run (spec p3/14 C10): unique per flow, so a redelivery starts no second run. A retry does not copy it."
     },

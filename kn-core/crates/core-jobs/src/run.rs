@@ -374,7 +374,7 @@ type LoadedRow = (String, String, Option<Value>, Option<String>, Option<String>,
 async fn load(tx: &mut TenantTx<'_>, run_id: Uuid) -> Result<Option<Loaded>, sqlx::Error> {
     let tenant = tx.tenant().as_uuid();
     let row: Option<LoadedRow> = sqlx::query_as(
-        "SELECT r.status, r.job_type, s.parameters, s.run_as, s.fan_out_node_type, \
+        "SELECT r.status, r.job_type, s.parameters, s.run_as, s.fan_out ->> 'nodeType', \
                 (extract(epoch FROM r.due_at) * 1000000)::bigint FROM job_run r \
          LEFT JOIN scheduled_job s ON s.tenant_id = r.tenant_id AND s.id = r.scheduled_job_id \
          WHERE r.tenant_id = $1 AND r.id = $2 FOR UPDATE OF r",
@@ -520,6 +520,7 @@ mod tests {
             timeout: Duration::from_secs(60),
             max_attempts: 1,
             backoff: Duration::from_secs(1),
+            fan_out: false,
         }
     }
 

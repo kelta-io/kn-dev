@@ -314,8 +314,8 @@ async fn a_named_run_sets_the_correlation_id(pool: PgPoolOptions, connect: PgCon
     for (id, parent) in [(root, None), (child, Some(root))] {
         sqlx::query(
             "INSERT INTO flow_run (id, tenant_id, flow_name, flow_display_name, flow_version, status, trigger, actor_source, \
-             parent_run_id, root_run_id) VALUES ($1, $2, 'invoice-paid', 'Invoice paid', 1, 'RUNNING', '{\"type\": \"manual\"}', \
-             'CALLER', $3, $3)",
+             parent_run_id, root_run_id, org_node_id, bound_at) VALUES ($1, $2, 'invoice-paid', 'Invoice paid', 1, 'RUNNING', \
+             '{\"type\": \"manual\"}', 'CALLER', $3, $3, $2, now())",
         )
         .bind(id)
         .bind(f.h.b.uuid())

@@ -271,6 +271,48 @@ flight, with the same step id (a tool's idempotency key).
   `flows.signal.max-pending-per-run` (100); platform, tier and tenant scope:
   `flows.trigger.max-chain-depth` (5).
 
+### Runs at a node (kn-dev spec p9/06)
+
+Every run stores a **node context**: `org_node_id`, `org_assignment_id` (null only for a run at
+the root that acts through no assignment) and `bound_at`, the instant a check last saw that
+context alive (`flow_run_context_check`: no assignment only at the root). The API serves them as
+`orgNode`, `orgAssignment` and `boundAt` (read-only). `flow-runs`, `flow-run-steps` and
+`flow-signals` are `treeScope: node`, `treeReads: down` (migration `0132_p9_06_work_context.sql`
+installs `kn_db`'s policy text): a caller bound at node N lists and reads the runs of N's subtree.
+
+- **Where a run binds.** A launch (and a retry's new run) binds the caller's node, as the caller's
+  assignment there (`core_org_tree::hop::caller_context`; an ended context is
+  `403 ORG_CONTEXT_ENDED`). A record run binds the record's node after the write (the envelope's
+  `orgNodeId`), as the writer's assignment (`actorOrgAssignment`, `actorBoundAt`), else as `runAs`.
+  An event run binds the event's node, a webhook run and a schedule without a fan-out the root,
+  each as `runAs`. `runAs` acts through its live assignment nearest above the run's node
+  (`hop::covering`); none is `Flow.RunAsOutOfReach` (`details.node`, `details.reason`), a run
+  created `FAILED`. `flows.runAt: root` binds a record or event run at the root (it needs `runAs`
+  with a live root assignment: `runAsRequired`, `runAsNotAtRoot`; on a manual or webhook flow
+  `notApplicable`). Subflows, branches and map items copy their parent's context.
+- **Every hop checks it.** Each `core.flow-step` job carries the run's context; the worker runs
+  `hop::check` (node exists, not suspended, `boundAt` after every cutoff, assignment live, the
+  actor's, and above the node) before the engine runs. A failed check ends the run for good with
+  `Flow.OrgContextEnded` (`details.reason`: `node-deleted`, `node-suspended`, `assignment-ended`,
+  `out-of-reach`, `mismatch`), run-level, so no Retry or Catch sees it; resuming the node later
+  revives nothing. A step job whose context differs from its run's is `mismatch`, logged as a
+  defect.
+- **Tools act at the node.** Record tools read and write in the step's node-bound transaction as
+  the run's assignment (`RecordGate::bound_run_identity`); a `root` collection (`users`, …) below
+  the root is `Record.Forbidden` with `details.reason` `root-collection`. A `kind: module` task
+  in a run below the root is `Flow.ModuleTaskAtNode` before any call.
+- **Fan-out schedules.** `scheduled-jobs.fanOut: {nodeType}` (job types whose entry says
+  `fanOut: true`: `flow.run`) starts one run per active node of the type, each at its node as
+  `runAs`'s covering assignment, in batches of `jobs.fan-out.batch-size` (200) root-labelled
+  `fan-out` transactions. The tick's job run is not detached; its output is
+  `{started, skipped: {suspended, outOfReach}}`; `flow_run_fan_out` keeps a retried batch from
+  starting a second run at a node. The root's type is `rootTypeNotAllowed`, any other job type
+  `fanOutNotSupported`; deleting a type a fan-out names is `409 IN_USE`.
+- **Signals and deletes.** A signal sits at its run's node, and its run is read under the
+  sender's binding (a run outside reach is `400 reference`). A node with an unfinished run or
+  bulk job is not deleted (`409 IN_USE` naming `flow-runs`, `bulk-jobs`); finished runs keep the
+  node id with no foreign key.
+
 ## Record tools (spec p3/06)
 
 A flow reads and writes records only through the record entry the API uses, as the run's actor.

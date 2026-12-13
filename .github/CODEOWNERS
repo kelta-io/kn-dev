@@ -455,3 +455,41 @@
 /kn-ui-core/crates/kn-ui-core/src/read_only.rs @cklinker
 # spec p2/46: the web driver's effect execution: which effects reach the host's HTTP client and openExternal (R60)
 /kn-sdk-web/packages/ui-core/src/host/ @cklinker
+# spec p9/06: the NodeContext constructors and the worker's node binding and hop check: at which node queued work acts (R2, R7)
+/kn-sdk-rust/crates/kn-jobs/src/ @cklinker
+# spec p9/06: the relay's X-Org-Node-Id header and the stored node of every tenant event (R37)
+/kn-sdk-rust/crates/kn-outbox/src/ @cklinker
+# spec p9/06: the audit actor's node and assignment, placed at enqueue (R56)
+/kn-sdk-rust/crates/kn-audit/src/ @cklinker
+# spec p9/06: the envelope's orgNodeId (R36)
+/kn-sdk-rust/crates/kn-nats/src/envelope.rs @cklinker
+# spec p9/06: the consumer verdict that refuses a node header differing from the envelope (R37)
+/kn-sdk-rust/crates/kn-nats/src/consumer.rs @cklinker
+# spec p9/06: a run's node context, runAs's covering assignment, each step's binding and hop check (R9–R20)
+/kn-core/crates/core-flow-runs/ @cklinker
+# spec p9/06: schedules at the root, fan-out over a node type, runAs at the root (R21–R25)
+/kn-core/crates/core-jobs/ @cklinker
+# spec p9/06: approvals at the record's node, the move lock and approver filtering by node (R26–R29)
+/kn-core/crates/core-approvals/ @cklinker
+# spec p9/06: the Emitter's reach check of an event's node (R38)
+/kn-core/crates/core-outbox/ @cklinker
+# spec p9/06: record runs narrow to the record's node as the writer's assignment (R11, R39)
+/kn-core/crates/kn-core/src/flow_records.rs @cklinker
+# spec p9/06: event runs narrow to the event's node (R12, R39)
+/kn-core/crates/kn-core/src/flow_events.rs @cklinker
+# spec p9/06: the launch binding and the signal's run lookup (R10, R19)
+/kn-core/crates/kn-core/src/flow_runs.rs @cklinker
+# spec p9/06: the audit node the writer stores (R56)
+/kn-core/crates/kn-core/src/audit_writer.rs @cklinker
+# spec p9/06: the audit node the writer stores (R56)
+/kn-core/crates/kn-core/src/audit_writer/ @cklinker
+# spec p9/06: module deliveries name the event's node (R40)
+/kn-core/crates/kn-core/src/module_fanout.rs @cklinker
+# spec p9/06: module deliveries name the event's node (R40)
+/kn-core/crates/kn-core/src/module_deliveries.rs @cklinker
+# spec p9/06: a module route's tree scope (R44)
+/kn-protocol/schemas/module/module-routes.v1.schema.json @cklinker
+# spec p9/06: the caller's nid and aid on a module call (R43)
+/kn-protocol/schemas/modules/module-call-assertion.v1.schema.json @cklinker
+# spec p9/06: the node a module's published event names (R48)
+/kn-protocol/schemas/modules/module-event.v1.schema.json @cklinker

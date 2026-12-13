@@ -541,6 +541,7 @@
         "maxAttempts": 3,
         "backoffSeconds": 10
       },
+      "fanOut": true,
       "since": "p3/03"
     },
     {

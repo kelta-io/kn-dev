@@ -86,12 +86,10 @@ UPDATE collection SET tree_scope = 'node', tree_reads = 'down'
 ALTER TABLE flow ADD COLUMN run_at text NOT NULL DEFAULT 'trigger'
     CONSTRAINT flow_run_at_check CHECK (run_at IN ('trigger', 'root'));
 
--- R22: a schedule's fan-out over the nodes of a type (restrict delete of the type), and which job
--- types take one.
+-- R22: a schedule's fan-out over the nodes of a type, and which job types take one. The type is
+-- named like a node's `node_type`; its delete is refused by the `org-node-types` delete guard
+-- (`409 IN_USE`), as for the nodes of the type, so no key column is added.
 ALTER TABLE scheduled_job ADD COLUMN fan_out jsonb
     CONSTRAINT scheduled_job_fan_out_check CHECK (fan_out IS NULL OR jsonb_typeof(fan_out -> 'nodeType') = 'string');
-ALTER TABLE scheduled_job ADD COLUMN fan_out_node_type text GENERATED ALWAYS AS (fan_out ->> 'nodeType') STORED,
-    ADD CONSTRAINT scheduled_job_fan_out_node_type_fkey FOREIGN KEY (tenant_id, fan_out_node_type)
-        REFERENCES org_node_type (tenant_id, name) ON DELETE RESTRICT;
-CREATE INDEX ix_scheduled_job_fan_out ON scheduled_job (tenant_id, fan_out_node_type) WHERE fan_out_node_type IS NOT NULL;
+CREATE INDEX ix_scheduled_job_fan_out ON scheduled_job (tenant_id, (fan_out ->> 'nodeType')) WHERE fan_out IS NOT NULL;
 ALTER TABLE job_type ADD COLUMN fan_out boolean NOT NULL DEFAULT false;

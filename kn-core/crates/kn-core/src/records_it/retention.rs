@@ -751,16 +751,17 @@ async fn a_run(h: &Harness, flow: Option<Uuid>, parent: Option<Uuid>, status: &s
     h.tdb
         .run_as_platform(&format!(
             "INSERT INTO flow_run (id, tenant_id, flow_id, flow_name, flow_display_name, flow_version, status, trigger, \
-             actor_source, queued_at, finished_at, parent_run_id, root_run_id) \
+             actor_source, queued_at, finished_at, parent_run_id, root_run_id, org_node_id, bound_at) \
              VALUES ('{id}', '{tenant}', {flow_id}, 'f', 'f', 1, '{status}', '{{\"type\": \"manual\"}}', 'CALLER', \
-             now() - make_interval(days => {days}), {finished}, {parent_id}, {root})"
+             now() - make_interval(days => {days}), {finished}, {parent_id}, {root}, '{tenant}', now())"
         ))
         .await;
     for sequence in 1..=steps {
         h.tdb
             .run_as_platform(&format!(
-                "INSERT INTO flow_run_step (id, tenant_id, run_id, sequence, state_name, state_type, status, started_at) \
-                 VALUES (gen_random_uuid(), '{tenant}', '{id}', {sequence}, 's', 'Pass', 'SUCCEEDED', now())"
+                "INSERT INTO flow_run_step (id, tenant_id, run_id, sequence, state_name, state_type, status, started_at, \
+                 org_node_id) VALUES (gen_random_uuid(), '{tenant}', '{id}', {sequence}, 's', 'Pass', 'SUCCEEDED', now(), \
+                 '{tenant}')"
             ))
             .await;
     }
@@ -813,8 +814,8 @@ async fn signals_go_with_their_run(pool: PgPoolOptions, connect: PgConnectOption
     for (run, status) in [(old, "DELIVERED"), (old, "DISCARDED"), (recent, "DISCARDED")] {
         h.tdb
             .run_as_platform(&format!(
-                "INSERT INTO flow_signal (id, tenant_id, run_id, name, payload, status) \
-                 VALUES (gen_random_uuid(), '{tenant}', '{run}', 'go', '{{}}', '{status}')",
+                "INSERT INTO flow_signal (id, tenant_id, run_id, name, payload, status, org_node_id) \
+                 VALUES (gen_random_uuid(), '{tenant}', '{run}', 'go', '{{}}', '{status}', '{tenant}')",
                 tenant = h.scope.id().as_uuid()
             ))
             .await;

@@ -684,3 +684,60 @@ paths:
   - path: /kn-sdk-web/packages/ui-core/src/host/
     spec: p2/46
     reason: "the web driver's effect execution: which effects reach the host's HTTP client and openExternal (R60)"
+  - path: /kn-sdk-rust/crates/kn-jobs/src/
+    spec: p9/06
+    reason: "the NodeContext constructors and the worker's node binding and hop check: at which node queued work acts (R2, R7)"
+  - path: /kn-sdk-rust/crates/kn-outbox/src/
+    spec: p9/06
+    reason: "the relay's X-Org-Node-Id header and the stored node of every tenant event (R37)"
+  - path: /kn-sdk-rust/crates/kn-audit/src/
+    spec: p9/06
+    reason: "the audit actor's node and assignment, placed at enqueue (R56)"
+  - path: /kn-sdk-rust/crates/kn-nats/src/envelope.rs
+    spec: p9/06
+    reason: "the envelope's orgNodeId (R36)"
+  - path: /kn-sdk-rust/crates/kn-nats/src/consumer.rs
+    spec: p9/06
+    reason: "the consumer verdict that refuses a node header differing from the envelope (R37)"
+  - path: /kn-core/crates/core-flow-runs/
+    spec: p9/06
+    reason: "a run's node context, runAs's covering assignment, each step's binding and hop check (R9–R20)"
+  - path: /kn-core/crates/core-jobs/
+    spec: p9/06
+    reason: "schedules at the root, fan-out over a node type, runAs at the root (R21–R25)"
+  - path: /kn-core/crates/core-approvals/
+    spec: p9/06
+    reason: "approvals at the record's node, the move lock and approver filtering by node (R26–R29)"
+  - path: /kn-core/crates/core-outbox/
+    spec: p9/06
+    reason: "the Emitter's reach check of an event's node (R38)"
+  - path: /kn-core/crates/kn-core/src/flow_records.rs
+    spec: p9/06
+    reason: "record runs narrow to the record's node as the writer's assignment (R11, R39)"
+  - path: /kn-core/crates/kn-core/src/flow_events.rs
+    spec: p9/06
+    reason: "event runs narrow to the event's node (R12, R39)"
+  - path: /kn-core/crates/kn-core/src/flow_runs.rs
+    spec: p9/06
+    reason: "the launch binding and the signal's run lookup (R10, R19)"
+  - path: /kn-core/crates/kn-core/src/audit_writer.rs
+    spec: p9/06
+    reason: "the audit node the writer stores (R56)"
+  - path: /kn-core/crates/kn-core/src/audit_writer/
+    spec: p9/06
+    reason: "the audit node the writer stores (R56)"
+  - path: /kn-core/crates/kn-core/src/module_fanout.rs
+    spec: p9/06
+    reason: "module deliveries name the event's node (R40)"
+  - path: /kn-core/crates/kn-core/src/module_deliveries.rs
+    spec: p9/06
+    reason: "module deliveries name the event's node (R40)"
+  - path: /kn-protocol/schemas/module/module-routes.v1.schema.json
+    spec: p9/06
+    reason: "a module route's tree scope (R44)"
+  - path: /kn-protocol/schemas/modules/module-call-assertion.v1.schema.json
+    spec: p9/06
+    reason: "the caller's nid and aid on a module call (R43)"
+  - path: /kn-protocol/schemas/modules/module-event.v1.schema.json
+    spec: p9/06
+    reason: "the node a module's published event names (R48)"

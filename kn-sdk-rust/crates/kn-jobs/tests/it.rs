@@ -778,7 +778,7 @@ mod context {
             t.db.clone(),
             t.queue.clone(),
             settings(1),
-            scopes(&[a.clone()]),
+            scopes(std::slice::from_ref(&a)),
             limit(4),
         )
         .handle(KIND, handler.clone())
@@ -809,7 +809,7 @@ mod context {
             t.db.clone(),
             t.queue.clone(),
             settings(1),
-            scopes(&[a.clone()]),
+            scopes(std::slice::from_ref(&a)),
             limit(4),
         )
         .handle(KIND, handler.clone())

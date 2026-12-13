@@ -21,6 +21,8 @@
     "write": "direct",
     "detail": "Send a signal to a waiting run, as the caller."
   },
+  "treeScope": "node",
+  "treeReads": "down",
   "fields": [
     {
       "name": "run",

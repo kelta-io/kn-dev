@@ -70,7 +70,7 @@ impl Run {
 
 /// A run's stored node context: its node, assignment and `boundAt` (kn-dev spec p9/06 R1, R9).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, sqlx::FromRow)]
-pub(crate) struct StoredContext {
+pub struct StoredContext {
     pub(crate) node: Uuid,
     pub(crate) assignment: Option<Uuid>,
     pub(crate) bound_us: i64,
@@ -724,13 +724,14 @@ pub(crate) async fn write_step(tx: &mut TenantTx<'_>, step: Step<'_>) -> Result<
     sqlx::query(
         "INSERT INTO flow_run_step (id, tenant_id, run_id, sequence, state_name, state_type, tool, status, attempt, \
                                     caught, retrying, input, output, truncated, error, started_at, finished_at, \
-                                    duration_ms, updated_at) \
+                                    duration_ms, updated_at, org_node_id) \
          SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, s.started, \
                 CASE WHEN $8 IN ('RUNNING', 'WAITING') THEN NULL ELSE now() END, \
                 CASE WHEN $8 IN ('RUNNING', 'WAITING') THEN NULL \
-                     ELSE (extract(epoch FROM now() - s.started) * 1000)::integer END, now() \
+                     ELSE (extract(epoch FROM now() - s.started) * 1000)::integer END, now(), s.node \
          FROM (SELECT COALESCE((SELECT step_started_at FROM flow_run WHERE tenant_id = $2 AND id = $3), now()) \
-               AS started) s \
+                      AS started, \
+                      COALESCE((SELECT org_node_id FROM flow_run WHERE tenant_id = $2 AND id = $3), $2) AS node) s \
          ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, caught = EXCLUDED.caught, \
                 retrying = EXCLUDED.retrying, output = EXCLUDED.output, truncated = EXCLUDED.truncated, \
                 error = EXCLUDED.error, finished_at = EXCLUDED.finished_at, \
@@ -832,13 +833,16 @@ pub(crate) struct RetrySource {
     pub(crate) record_collection: Option<String>,
     pub(crate) record_id: Option<Uuid>,
     pub(crate) record_state: Option<Value>,
+    pub(crate) org_node_id: Uuid,
+    pub(crate) org_assignment_id: Option<Uuid>,
 }
 
 /// The run `id` as a retry reads it.
 pub(crate) async fn retry_source(tx: &mut TenantTx<'_>, id: Uuid) -> Result<Option<RetrySource>, sqlx::Error> {
     sqlx::query_as(
         "SELECT status, parent_run_id, flow_id, flow_name, flow_display_name, flow_version, input, test, actor_id, actor_via, \
-                resume_state, resume_at, chain_depth, record_collection, record_id, record_state \
+                resume_state, resume_at, chain_depth, record_collection, record_id, record_state, \
+                org_node_id, org_assignment_id \
          FROM flow_run WHERE tenant_id = $1 AND id = $2",
     )
     .bind(tx.tenant().as_uuid())

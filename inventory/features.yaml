@@ -1596,7 +1596,13 @@
       core's tree gate read that one table (a non-root binding reaches only reach, self and
       subtree-admin operations); cases tagged @p9-04 in tagging and switch
     planned: slice p9/05 (read surfaces)
-    planned: slice p9/06 (async and module surfaces)
+    p9/06 built (2026-12-13): work carries a node context (node, assignment, boundAt) checked at
+      every hop: flow runs (launch, record, event, webhook, schedule and fan-out runs; runAt: root;
+      runAs's covering assignment), queue jobs, bulk jobs, approvals, documents and operation
+      plans at their node; orgNodeId in the event envelope, the outbox and module deliveries;
+      module routes declare tree, kn-files and kn-mcp open as reach; module tasks and action calls
+      stay at the root; the audit log names the actor's node and audits ancestor reads; cases
+      tagged @p9-06 in flows, async-surfaces, files-mcp and audit
 
 - id: core.authz.delegated-node-admin
   name: "Delegated node administration bounded by an assignable-profiles ceiling"

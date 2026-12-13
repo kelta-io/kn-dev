@@ -36,7 +36,7 @@ fn out_of_reach(node: Uuid, source: &'static str) -> Acting {
 
 /// Now, as a `boundAt` chosen now (R14).
 fn now_us() -> i64 {
-    i64::try_from(Timestamp::now().as_microsecond()).unwrap_or(i64::MAX)
+    Timestamp::now().as_microsecond()
 }
 
 pub use core_metadata::record_triggers::TRIGGER_TYPE;

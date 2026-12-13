@@ -232,6 +232,9 @@ impl SendSignal {
             }
         }
         record.insert("payload".into(), payload);
+        // Kn-dev spec p9/06 R9, R19: a signal sits at its run's node, which the sender's binding
+        // reaches (the run was read under it).
+        record.insert("orgNode".into(), json!(run.org_node_id.to_string()));
         if let Actor::User { user_id, .. } = context.actor {
             record.insert("sentBy".into(), json!(user_id.to_string()));
         }

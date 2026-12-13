@@ -189,7 +189,7 @@ const FAN_OUT: &str = "fan-out";
 /// The database clock's stand-in for a `boundAt` checked now (kn-dev spec p9/06 R14: a `runAs`
 /// context is chosen now).
 fn now_us() -> i64 {
-    i64::try_from(Timestamp::now().as_microsecond()).unwrap_or(i64::MAX)
+    Timestamp::now().as_microsecond()
 }
 
 /// One page of a type's nodes after the cursor: id, whether it or an ancestor is suspended.

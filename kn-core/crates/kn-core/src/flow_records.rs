@@ -175,9 +175,7 @@ fn received(message: &WorkMessage) -> Option<(TenantId, Received)> {
                 approval: payload.approval_request.is_some(),
                 org_node: envelope.org_node_id,
                 writer_assignment: payload.actor_org_assignment,
-                writer_bound_us: payload
-                    .actor_bound_at
-                    .map(|at| i64::try_from(at.as_microsecond()).unwrap_or(i64::MAX)),
+                writer_bound_us: payload.actor_bound_at.map(|at| at.as_microsecond()),
             },
             kind: payload.change_type,
             data: payload.data,

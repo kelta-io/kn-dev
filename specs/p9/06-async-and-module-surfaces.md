@@ -1,8 +1,9 @@
 # P9.06 — Async and module surfaces
 
-> **Status:** 🟡 Spec reviewed (2026-12-13). Craig decided §5 Q1–Q4 as recommended ("Accept all
-> four", 2026-12-13). The reviewer bot reviewed it at `c41be96ee` (5 blockers, 19 should-fix, 15
-> nits); every finding is answered (§9). No code, no contract and no passing test exists.
+> **Status:** 🟢 Built (2026-12-13), in review: the implementation PR on
+> `feature/p9-06-async-and-module-surfaces`. Craig decided §5 Q1–Q4 as recommended ("Accept all
+> four", 2026-12-13). The reviewer bot reviewed the spec at `c41be96ee` (5 blockers, 19
+> should-fix, 15 nits); every finding is answered (§9). Departures recorded in the PR body.
 > **Security slice:** it decides at which node every piece of deferred work acts: flow runs, queue
 > jobs, schedules, approvals, bulk jobs, events and their deliveries, module calls, kn-files'
 > parent checks and kn-mcp's tools. It also adds the node to the audit log. Each of these runs on

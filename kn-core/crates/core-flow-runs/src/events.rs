@@ -242,7 +242,7 @@ impl EventRuns {
                 context: crate::store::StoredContext {
                     node,
                     assignment: Some(assignment),
-                    bound_us: i64::try_from(Timestamp::now().as_microsecond()).unwrap_or(i64::MAX),
+                    bound_us: Timestamp::now().as_microsecond(),
                 },
                 fan_out_job_run_id: None,
                 id,

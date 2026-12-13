@@ -236,7 +236,7 @@ impl NodeContext {
 
     /// `boundAt` in microseconds since the epoch, as stored.
     pub fn bound_at_micros(&self) -> i64 {
-        i64::try_from(self.bound_at.as_microsecond()).unwrap_or(i64::MAX)
+        self.bound_at.as_microsecond()
     }
 }
 
