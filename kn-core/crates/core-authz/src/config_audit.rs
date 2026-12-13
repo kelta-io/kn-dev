@@ -352,7 +352,13 @@ pub(crate) async fn list(
         // One more than the page: whether another page lies that way, without a count.
         limit: limit.saturating_add(1),
     };
-    let mut tx = state.db.begin_tenant(&caller.tenant.scope()).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(
+            &caller.tenant.scope(),
+            kn_db::NodeBinding::root("core-authz:config_audit"),
+        )
+        .await?;
     let read = page_and_neighbours(&mut tx, &audit, take).await;
     let (page_entries, newer, older) = match read {
         Ok(read) => read,
@@ -537,7 +543,13 @@ pub(crate) async fn one(
         position: None,
         limit: 1,
     };
-    let mut tx = state.db.begin_tenant(&caller.tenant.scope()).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(
+            &caller.tenant.scope(),
+            kn_db::NodeBinding::root("core-authz:config_audit"),
+        )
+        .await?;
     let found = match history::audit(&mut Tx::Tenant(&mut tx), &audit).await {
         Ok(found) => found,
         Err(error) => {

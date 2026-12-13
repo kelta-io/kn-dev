@@ -407,7 +407,11 @@ mod tests {
                 .unwrap();
         }
         let links = LinkBuilder::new("alpha");
-        let mut tx = stack.db.begin_tenant(&stack.a).await.unwrap();
+        let mut tx = stack
+            .db
+            .begin_tenant(&stack.a, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
         for (relay, id) in [("platform", platform), ("tenant", tenant)] {
             let raw = format!("filter[relay]={relay}");
             let params = kn_jsonapi::admit(Some(&raw), &POLICY).unwrap();
@@ -441,7 +445,11 @@ mod tests {
         .unwrap();
         let query = Query::parse(&params, 20, 200).unwrap();
         let links = LinkBuilder::new("alpha");
-        let mut tx = stack.db.begin_tenant(&stack.a).await.unwrap();
+        let mut tx = stack
+            .db
+            .begin_tenant(&stack.a, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
         let doc = page(&mut tx, &links, &query).await.unwrap();
         assert_eq!(doc["data"][0]["id"], first.to_string());
         assert_eq!(doc["meta"]["page"]["total"], 2);
@@ -481,9 +489,13 @@ mod tests {
                 .is_none()
         );
         tx.commit().await.unwrap();
-        let mut tx = kn_db::testing::predicate_only_tx(&stack.db, &stack.b)
-            .await
-            .unwrap();
+        let mut tx = kn_db::testing::predicate_only_tx(
+            &stack.db,
+            &stack.b,
+            kn_db::NodeBinding::root("test"),
+        )
+        .await
+        .unwrap();
         assert!(
             super::one(&mut tx, first, &links, &QueryParams::default())
                 .await

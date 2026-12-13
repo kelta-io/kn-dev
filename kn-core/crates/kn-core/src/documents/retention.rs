@@ -57,7 +57,11 @@ impl DocumentsRetention {
             .unwrap_or(jiff::Timestamp::MIN);
         // The attempts no generation pruned, never in dry-run.
         for _ in 0..MAX_BATCHES {
-            let mut tx = self.db.begin_tenant(tenant).await.map_err(|e| transient(&e))?;
+            let mut tx = self
+                .db
+                .begin_tenant(tenant, kn_db::NodeBinding::root("kn-core:documents/retention"))
+                .await
+                .map_err(|e| transient(&e))?;
             let pruned = store::prune_attempts(&mut tx, BATCH).await.map_err(|e| transient(&e))?;
             tx.commit().await.map_err(|e| transient(&e))?;
             if pruned < BATCH as u64 {
@@ -68,7 +72,11 @@ impl DocumentsRetention {
         let (mut matched, mut deleted, mut remaining) = (0_u64, 0_u64, false);
         if days > 0 {
             if dry_run {
-                let mut tx = self.db.begin_tenant_read(tenant).await.map_err(|e| transient(&e))?;
+                let mut tx = self
+                    .db
+                    .begin_tenant_read(tenant, kn_db::NodeBinding::root("kn-core:documents/retention"))
+                    .await
+                    .map_err(|e| transient(&e))?;
                 matched = store::count_older(&mut tx, cutoff_micros)
                     .await
                     .map_err(|e| transient(&e))?;
@@ -79,7 +87,11 @@ impl DocumentsRetention {
                     .ok_or_else(|| TypeFailure::Failed("documents retention needs the audit queue".into()))?;
                 remaining = true;
                 for _ in 0..MAX_BATCHES {
-                    let mut tx = self.db.begin_tenant(tenant).await.map_err(|e| transient(&e))?;
+                    let mut tx = self
+                        .db
+                        .begin_tenant(tenant, kn_db::NodeBinding::root("kn-core:documents/retention"))
+                        .await
+                        .map_err(|e| transient(&e))?;
                     let gone = store::delete_older(&mut tx, cutoff_micros, BATCH)
                         .await
                         .map_err(|e| transient(&e))?;

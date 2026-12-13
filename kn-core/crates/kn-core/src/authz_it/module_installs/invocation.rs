@@ -458,13 +458,21 @@ async fn two_replicas_share_one_breaker_and_the_probe_backs_off_to_the_maximum(
     let policy = policy(3, 5, 30);
 
     // Two "replicas": two transactions on two connections, one row.
-    let mut first = f.h.db.begin_tenant(&scope).await.unwrap();
+    let mut first =
+        f.h.db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     assert_eq!(
         health::failure(&mut first, install, "TIMEOUT", &policy).await.unwrap(),
         Change::None
     );
     first.commit().await.unwrap();
-    let mut second = f.h.db.begin_tenant(&scope).await.unwrap();
+    let mut second =
+        f.h.db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     assert_eq!(
         health::failure(&mut second, install, "TIMEOUT", &policy).await.unwrap(),
         Change::None
@@ -474,7 +482,11 @@ async fn two_replicas_share_one_breaker_and_the_probe_backs_off_to_the_maximum(
     second.commit().await.unwrap();
 
     // A success resets a closed breaker's failures; on a healthy install it deletes nothing.
-    let mut tx = f.h.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        f.h.db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     health::success(&mut tx, install).await.unwrap();
     assert!(health::read(&mut tx, install).await.unwrap().is_none());
     health::success(&mut tx, install).await.unwrap();

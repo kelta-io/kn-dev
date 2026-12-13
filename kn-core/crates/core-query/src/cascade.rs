@@ -156,7 +156,9 @@ async fn ids(
     collection: &Collection,
     select: &sea_query::SelectStatement,
 ) -> Result<Vec<Uuid>, EngineError> {
-    let found = rows(tx, select).await.map_err(|e| read_error(collection, e))?;
+    let found = rows(tx, collection, select)
+        .await
+        .map_err(|e| read_error(collection, e))?;
     found
         .iter()
         .map(|s| Uuid::parse_str(s).map_err(EngineError::internal))
@@ -178,7 +180,13 @@ async fn collect(
     let too_large = |plan: &Plan| u64::try_from(plan.size()).unwrap_or(u64::MAX) > max;
     while let Some((target, parents)) = queue.pop() {
         for user in users {
-            for field in user.fields.iter().filter(|f| f.target() == Some(target.as_str())) {
+            // Kn-dev spec p9/03 R30: a record's `orgNode` is never cleared by a cascade; the
+            // node's delete guard refuses while records sit there.
+            let referencing = user
+                .fields
+                .iter()
+                .filter(|f| f.target() == Some(target.as_str()) && f.name() != core_model::tree::ORG_NODE_FIELD);
+            for field in referencing {
                 let source = Source::of(tx, user).map_err(|e| read_error(user, e))?;
                 let found = ids(tx, user, &sql::referrers(&source, &field.column, &parents)).await?;
                 if found.is_empty() {

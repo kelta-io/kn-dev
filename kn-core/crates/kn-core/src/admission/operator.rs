@@ -358,7 +358,9 @@ async fn clear_tenant(
         .get(SETTING_VALUES)
         .ok_or("setting-values is not a collection")?;
     let tenant = scope.id().as_uuid();
-    let mut tx = db.begin_tenant(scope).await?;
+    let mut tx = db
+        .begin_tenant(scope, kn_db::NodeBinding::root("kn-core:admission/operator"))
+        .await?;
     let existing: Option<Uuid> = sqlx::query_scalar(
         "SELECT id FROM setting_value WHERE tenant_id = $1 AND scope = 'tenant' AND key = $2 \
          AND profile_id IS NULL AND user_id IS NULL FOR UPDATE",

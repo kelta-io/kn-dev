@@ -24,6 +24,7 @@ mod audit;
 mod closure;
 pub mod node_events;
 mod nodes;
+mod records;
 mod root;
 mod types;
 
@@ -113,4 +114,71 @@ pub fn bind(builder: HooksBuilder, tree: &OrgTree) -> HooksBuilder {
         .delete_guard(TYPES, TYPE_IN_USE_HOOK, types);
     // Kn-dev spec p9/02: the assignments, after the node hooks (R6's guard after R13's).
     assignments::bind(builder)
+}
+
+/// `org-tree.reach-array-max` (kn-dev spec p9/03 R20, spike 00 A2): the most nodes a reach is
+/// sent as an array; above it, the closure subquery.
+pub const REACH_ARRAY_MAX_KEY: &str = "org-tree.reach-array-max";
+/// `org-tree.reach-array-max`'s seeded default (K).
+pub const REACH_ARRAY_MAX_DEFAULT: u64 = 2048;
+
+/// A binding's reach (kn-dev spec p9/03 R20), read in its own transaction.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Reach {
+    /// The root: every node, no condition.
+    All,
+    /// At most K nodes: the bound node's subtree, with `up` its ancestors too.
+    Nodes(Vec<uuid::Uuid>),
+    /// More than K: the subquery of the bound node.
+    Subtree {
+        /// The bound node.
+        node: uuid::Uuid,
+        /// `down-and-up`.
+        up: bool,
+    },
+}
+
+/// The reach of `tx`'s binding (kn-dev spec p9/03 R20): `All` at the root, else the subtree's
+/// ids (and with `up` the ancestors', at most `quota.max-tree-depth` of them), read with
+/// `LIMIT max + 1`, or `Subtree` past `max`.
+pub async fn reach(tx: &mut kn_db::TenantTx<'_>, up: bool, max: u64) -> Result<Reach, kn_db::DbError> {
+    if tx.is_root() {
+        return Ok(Reach::All);
+    }
+    let tenant = tx.tenant().as_uuid();
+    let node = tx.node();
+    let limit = i64::try_from(max.saturating_add(1)).unwrap_or(i64::MAX);
+    let mut ids: Vec<uuid::Uuid> = sqlx::query_scalar(
+        "SELECT c.descendant_id FROM public.org_node_closure c \
+         WHERE c.tenant_id = $1 AND c.ancestor_id = $2 ORDER BY c.descendant_id LIMIT $3",
+    )
+    .bind(tenant)
+    .bind(node)
+    .bind(limit)
+    .fetch_all(tx.conn())
+    .await?;
+    if up {
+        let ancestors: Vec<uuid::Uuid> = sqlx::query_scalar(
+            "SELECT c.ancestor_id FROM public.org_node_closure c \
+             WHERE c.tenant_id = $1 AND c.descendant_id = $2 AND c.ancestor_id <> $2",
+        )
+        .bind(tenant)
+        .bind(node)
+        .fetch_all(tx.conn())
+        .await?;
+        ids.extend(ancestors);
+    }
+    Ok(classify(ids, node, up, max))
+}
+
+/// The reach `ids` (the subtree read with `LIMIT max + 1`, with `up` the ancestors too) make
+/// for a binding at `node` (kn-dev spec p9/03 R20): the sorted ids while at most `max`, past it
+/// the closure subquery of `node`.
+pub fn classify(mut ids: Vec<uuid::Uuid>, node: uuid::Uuid, up: bool, max: u64) -> Reach {
+    if u64::try_from(ids.len()).unwrap_or(u64::MAX) > max {
+        return Reach::Subtree { node, up };
+    }
+    ids.sort_unstable();
+    ids.dedup();
+    Reach::Nodes(ids)
 }

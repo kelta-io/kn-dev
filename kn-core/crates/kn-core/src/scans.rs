@@ -1,6 +1,6 @@
-//! Scans of kn-core's sources for kn-dev spec p9/02 (C1, C2).
+//! Scans of kn-core's sources for kn-dev spec p9/02 (C1, C2) and p9/03 (R35, R38, R39).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -196,4 +196,234 @@ fn no_reader_of_the_profile_id_claim() {
         .map(|path| path.display().to_string())
         .collect();
     assert!(found.is_empty(), "a reader of the profile_id claim: {found:?}");
+}
+
+/// Why a transaction binds the root (kn-dev spec p9/03 R38, R39).
+const ROUTE: &str = "a route that refuses a binding below the root before it reads (R35: \
+    `Authenticator::signed_in` or `Gate::identify`), so its caller is at the root";
+const ENTRY: &str = "an R28 core entry (`signed_in_at_node`): it reads system tables only, \
+    which a binding below the root cannot read";
+const SIGN_IN: &str = "`Authenticator::signed_in`'s own lookup before the `Caller` exists (R38)";
+const GATE: &str = "the record gate without a bound user: the guest (§5 Q2), a run identity, \
+    the trait's default (R38); a bound user takes `NodeBinding::node`";
+const INTERNAL: &str = "an `/internal/**` route: the token names no one (R38)";
+const FLOW: &str = "a flow run, its steps and tools, a webhook delivery (R38; slice 06 binds a node)";
+const BACKGROUND: &str = "no verified caller: a job, consumer, background task or startup read (R38)";
+const OPERATOR: &str = "an operator command or a migrate step (R38)";
+
+/// Every `NodeBinding::root` label in kn-core's sources, with why (R38). Test code's label is
+/// `test`.
+const ROOT_BINDINGS: &[(&str, &str)] = &[
+    ("core-api:formula_checks", ROUTE),
+    ("core-api:records", GATE),
+    ("core-authz:api", ENTRY),
+    ("core-authz:caller", SIGN_IN),
+    ("core-authz:collections", ROUTE),
+    ("core-authz:config_api", ROUTE),
+    ("core-authz:config_audit", ROUTE),
+    ("core-authz:config_export", ROUTE),
+    ("core-authz:config_plan", ROUTE),
+    ("core-authz:config_reset", ROUTE),
+    ("core-authz:flow_launch", ROUTE),
+    ("core-authz:grant", ROUTE),
+    ("core-authz:internal", INTERNAL),
+    ("core-authz:internal/sign_in", INTERNAL),
+    ("core-authz:loader", BACKGROUND),
+    ("core-authz:package_apply", ROUTE),
+    ("core-authz:pats", ROUTE),
+    ("core-authz:personal", ROUTE),
+    ("core-authz:records", GATE),
+    ("core-authz:safe_mode", ENTRY),
+    ("core-authz:sandboxes", ROUTE),
+    ("core-authz:ui_messages", ENTRY),
+    ("core-authz:views", ROUTE),
+    ("core-flow-runs:engine", FLOW),
+    ("core-flow-runs:job", FLOW),
+    ("core-flow-runs:webhook", FLOW),
+    ("core-jobs:retention", BACKGROUND),
+    ("core-jobs:retention/audit", BACKGROUND),
+    ("core-jobs:run", BACKGROUND),
+    ("core-jobs:scheduler", BACKGROUND),
+    ("core-modules:actions", FLOW),
+    ("core-modules:api", ROUTE),
+    ("core-modules:dead_api", ROUTE),
+    ("core-modules:deliveries", BACKGROUND),
+    ("core-modules:direct", ROUTE),
+    ("core-modules:health", BACKGROUND),
+    ("core-modules:health_api", ROUTE),
+    ("core-modules:installs/api", ROUTE),
+    ("core-modules:installs/notices", BACKGROUND),
+    ("core-modules:jobs", BACKGROUND),
+    ("core-modules:ports", ROUTE),
+    ("core-modules:publish", ROUTE),
+    ("core-modules:quotas", ROUTE),
+    ("core-modules:store", BACKGROUND),
+    ("core-modules:tasks_api", ROUTE),
+    ("core-org-tree:node_events", BACKGROUND),
+    ("core-realtime:hub", ROUTE),
+    ("core-search:api", ROUTE),
+    ("core-search:consumer", BACKGROUND),
+    ("core-search:jobs", BACKGROUND),
+    ("core-settings:api", ENTRY),
+    ("core-settings:internal", INTERNAL),
+    ("core-settings:layers", BACKGROUND),
+    ("core-settings:service", BACKGROUND),
+    ("core-storage:codec_columns", OPERATOR),
+    ("core-storage:reconcile", OPERATOR),
+    ("core-storage:registry", BACKGROUND),
+    ("kn-core:admission/ledger", FLOW),
+    ("kn-core:admission/operator", OPERATOR),
+    ("kn-core:api_calls/caller", FLOW),
+    ("kn-core:audit/intake", BACKGROUND),
+    ("kn-core:audit/receipts", BACKGROUND),
+    ("kn-core:audit_writer", BACKGROUND),
+    ("kn-core:audit_writer/dead", BACKGROUND),
+    ("kn-core:bulk_jobs/batch", BACKGROUND),
+    ("kn-core:bulk_jobs/create", ROUTE),
+    ("kn-core:bulk_jobs/retention", BACKGROUND),
+    ("kn-core:cli", OPERATOR),
+    ("kn-core:collections", OPERATOR),
+    ("kn-core:config_git/drift", BACKGROUND),
+    ("kn-core:config_git/push", BACKGROUND),
+    ("kn-core:config_git/request", ROUTE),
+    ("kn-core:connected_apps", INTERNAL),
+    ("kn-core:documents/generate", ROUTE),
+    ("kn-core:documents/preview", ROUTE),
+    ("kn-core:documents/read", ROUTE),
+    ("kn-core:documents/retention", BACKGROUND),
+    ("kn-core:federation", ROUTE),
+    ("kn-core:federation/job", BACKGROUND),
+    ("kn-core:federation/provision", INTERNAL),
+    ("kn-core:flow_events", BACKGROUND),
+    ("kn-core:flow_records", BACKGROUND),
+    ("kn-core:internal/email_verifications", INTERNAL),
+    ("kn-core:internal/module_records", INTERNAL),
+    ("kn-core:internal/portal_signups", INTERNAL),
+    ("kn-core:metric_definitions", ROUTE),
+    ("kn-core:migrate/org_tree", OPERATOR),
+    ("kn-core:module_deliveries", BACKGROUND),
+    ("kn-core:module_fanout", BACKGROUND),
+    ("kn-core:module_routes", ROUTE),
+    ("kn-core:module_routes/streams", BACKGROUND),
+    ("kn-core:oauth_resources", INTERNAL),
+    ("kn-core:operation_plans/api", ROUTE),
+    ("kn-core:operation_plans/consume", ROUTE),
+    ("kn-core:operation_plans/sweep", BACKGROUND),
+    ("kn-core:protection", OPERATOR),
+    ("kn-core:protection/vault", OPERATOR),
+    ("kn-core:record_tools", FLOW),
+    ("kn-core:record_tools/documents", FLOW),
+    ("kn-core:settings", BACKGROUND),
+    ("kn-core:tenancy", BACKGROUND),
+    ("kn-core:vault/api_operation", FLOW),
+    ("kn-core:vault/config_git", BACKGROUND),
+    ("kn-core:vault/credential_test", ROUTE),
+    ("kn-core:vault/module_read", ROUTE),
+    ("kn-core:vault/oidc_client", INTERNAL),
+    ("kn-core:vault/relay", INTERNAL),
+    ("kn-core:vault/webhook", FLOW),
+    ("kn-core:webhooks", FLOW),
+];
+
+/// Every source that calls `NodeBinding::node`, with why (R39).
+const NODE_BINDINGS: &[(&str, &str)] = &[
+    (
+        "core-authz/src/caller.rs",
+        "`Caller::node_binding`: the verified caller's bound node",
+    ),
+    (
+        "core-authz/src/records.rs",
+        "the record gate's binding of a bound user (R34, R39)",
+    ),
+];
+
+/// Every caller of `signed_in_at_node`, the R28 core entries (R35, C13).
+const AT_NODE_CALLERS: &[(&str, usize)] = &[
+    ("core-authz/src/api.rs", 3),
+    ("core-authz/src/safe_mode.rs", 1),
+    ("core-authz/src/ui_messages.rs", 1),
+    ("core-settings/src/api.rs", 1),
+];
+
+/// Every non-test source under `crates/`, by relative path, with its text.
+fn sources() -> Vec<(String, String)> {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let crates = crates.canonicalize().unwrap_or(crates);
+    let mut files = Vec::new();
+    rust_files(&crates, &mut files);
+    assert!(files.len() > 100, "the scan found the crates");
+    files
+        .iter()
+        .filter_map(|path| {
+            let relative = path.strip_prefix(&crates).ok()?.to_string_lossy().replace('\\', "/");
+            if is_test(&format!("/{relative}")) {
+                return None;
+            }
+            Some((relative, std::fs::read_to_string(path).ok()?))
+        })
+        .collect()
+}
+
+/// R38: every root binding's label is listed with its reason, and none is stale.
+#[test]
+fn root_bindings() {
+    let needle = ["NodeBinding::", "root(\""].concat();
+    let mut found = BTreeSet::new();
+    for (_, text) in sources() {
+        for (at, _) in text.match_indices(needle.as_str()) {
+            let rest = &text[at + needle.len()..];
+            if let Some(end) = rest.find('"') {
+                found.insert(rest[..end].to_owned());
+            }
+        }
+    }
+    found.remove("test");
+    let listed: BTreeMap<&str, &str> = ROOT_BINDINGS.iter().copied().collect();
+    let unlisted: Vec<&String> = found.iter().filter(|l| !listed.contains_key(l.as_str())).collect();
+    assert!(
+        unlisted.is_empty(),
+        "list these root bindings with a reason (kn-dev spec p9/03 R38): {unlisted:?}"
+    );
+    let stale: Vec<&&str> = listed.keys().filter(|l| !found.contains(**l)).collect();
+    assert!(
+        stale.is_empty(),
+        "these listed root bindings no longer exist: {stale:?}"
+    );
+}
+
+/// R39: a request with a verified caller binds its node; only the listed sources make a node
+/// binding, and every other request handler's root binding is one of [`ROOT_BINDINGS`]' reasons.
+#[test]
+fn request_handlers_bind_the_caller() {
+    let needle = ["NodeBinding::", "node("].concat();
+    let found: BTreeSet<String> = sources()
+        .into_iter()
+        .filter(|(_, text)| text.contains(needle.as_str()))
+        .map(|(path, _)| path)
+        .collect();
+    let listed: BTreeSet<String> = NODE_BINDINGS.iter().map(|(path, _)| (*path).to_owned()).collect();
+    assert_eq!(found, listed, "the node bindings (kn-dev spec p9/03 R39)");
+    assert!(
+        ROOT_BINDINGS.iter().filter(|(_, why)| *why == ROUTE).count() > 0,
+        "request handlers that refuse below the root are classified"
+    );
+}
+
+/// R35, C13: the callers of `signed_in_at_node` are the R28 core entries.
+#[test]
+fn signed_in_at_node_callers() {
+    let needle = ["signed_in", "_at_node("].concat();
+    let definition = ["fn ", needle.as_str()].concat();
+    let found: BTreeSet<(String, usize)> = sources()
+        .into_iter()
+        .filter_map(|(path, text)| {
+            let calls = text.matches(needle.as_str()).count() - text.matches(definition.as_str()).count();
+            (calls > 0).then_some((path, calls))
+        })
+        .collect();
+    let listed: BTreeSet<(String, usize)> = AT_NODE_CALLERS.iter().map(|(p, n)| ((*p).to_owned(), *n)).collect();
+    assert_eq!(
+        found, listed,
+        "the callers of signed_in_at_node (kn-dev spec p9/03 R35)"
+    );
 }

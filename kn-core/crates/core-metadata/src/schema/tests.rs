@@ -438,7 +438,8 @@ fn user_collection_schema() {
     let names: Vec<&str> = properties.keys().map(String::as_str).collect();
     assert_eq!(
         names.iter().copied().collect::<BTreeSet<_>>(),
-        BTreeSet::from(["account", "amount", "title"])
+        // Kn-dev spec p9/03 R16: every user collection's `orgNode`.
+        BTreeSet::from(["account", "amount", "orgNode", "title"])
     );
     assert_eq!(
         properties["account"]["x-kn-ref"],

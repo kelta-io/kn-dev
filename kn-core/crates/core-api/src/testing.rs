@@ -19,6 +19,11 @@ const GADGETS: &str = r#"{
 
 /// `gadgets`, resolved over the core package.
 pub(crate) fn gadgets() -> Collection {
+    registry().get("gadgets").unwrap().clone()
+}
+
+/// The core package's system collections, `gadgets` among them.
+pub(crate) fn registry() -> SystemCollectionRegistry {
     let mut files: Vec<(&str, &str)> = CORE_FILES
         .iter()
         .filter(|(path, _)| !path.starts_with("platform/"))
@@ -26,6 +31,5 @@ pub(crate) fn gadgets() -> Collection {
         .collect();
     files.push(("collections/gadgets.json", GADGETS));
     let package = Package::parse(&files, &core_model::kernel::collections(), CORE_VERSION).unwrap();
-    let registry = SystemCollectionRegistry::build(package, Vec::new(), &[], DEFAULT_REGEX_BACKTRACK_LIMIT).unwrap();
-    registry.get("gadgets").unwrap().clone()
+    SystemCollectionRegistry::build(package, Vec::new(), &[], DEFAULT_REGEX_BACKTRACK_LIMIT).unwrap()
 }

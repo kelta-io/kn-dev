@@ -292,6 +292,9 @@ pub struct Collection {
     pub origin: Origin,
     /// A user collection's `uniqueConstraints` (spec p2/05): each a composite unique index.
     pub unique_keys: Vec<UniqueKey>,
+    /// Its tree settings (kn-dev spec p9/03 R13, R14): a system collection's are
+    /// [`crate::Tree::ROOT`], a user collection's its `treeScope` and `treeReads`.
+    pub tree: crate::Tree,
     /// Its to-many relationships (spec p2/03 → Inverse name contract, item 7): one per reference
     /// field of another collection (or of this one) that names this collection with an
     /// `inverseName`, in name order. The system-collection registry derives a system
@@ -461,6 +464,8 @@ pub struct UniqueKey {
     pub fields: Vec<String>,
     /// Their columns, in the same order.
     pub columns: Vec<String>,
+    /// Where it holds (kn-dev spec p9/03 R31).
+    pub scope: crate::UniqueScope,
 }
 
 impl Collection {
@@ -1145,11 +1150,18 @@ fn resolve(
     } else {
         audit_fields()
     };
+    // Kn-dev spec p9/03 R16: every record of a user collection serves `orgNode`.
+    let org_node: Vec<FieldSpec> = if origin == Origin::User {
+        vec![crate::tree::org_node_field()]
+    } else {
+        Vec::new()
+    };
     let mut names = BTreeSet::new();
-    let mut fields = Vec::with_capacity(declared.len() + spec.fields.len());
+    let mut fields = Vec::with_capacity(declared.len() + org_node.len() + spec.fields.len());
     for (field, audit) in declared
         .iter()
         .map(|f| (f, true))
+        .chain(org_node.iter().map(|f| (f, false)))
         .chain(spec.fields.iter().map(|f| (f, false)))
     {
         let fname = &field.name;
@@ -1391,6 +1403,12 @@ fn resolve(
         fields,
         origin,
         unique_keys: Vec::new(),
+        // A user collection's settings replace it when it is resolved from its row.
+        tree: if origin == Origin::User {
+            crate::Tree::default()
+        } else {
+            crate::Tree::ROOT
+        },
         to_many: Vec::new(),
         rollups: Vec::new(),
         rules: Vec::new(),

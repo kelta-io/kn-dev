@@ -633,7 +633,7 @@ async fn prepare(
     let scope = gate.scope(identity);
     let mut tx = records
         .db()
-        .begin_tenant_read(&scope)
+        .begin_tenant_read(&scope, kn_db::NodeBinding::root("kn-core:documents/generate"))
         .await
         .map_err(|e| ApiError::internal(&e))?;
     // Step 2.
@@ -802,7 +802,7 @@ pub(crate) async fn render(state: &Documents, generation: Generation<'_>, built:
     let attempt = {
         let mut tx = records
             .db()
-            .begin_tenant(&scope)
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-core:documents/generate"))
             .await
             .map_err(|e| ApiError::internal(&e))?;
         tx.bound_statements(Some(deadline))
@@ -997,7 +997,7 @@ pub(crate) async fn build(state: &Documents, snap: Snapshot<'_>, output: OutputK
     let ready = core_api::records::tool_ready(records, identity).await?;
     let mut tx = records
         .db()
-        .begin_tenant_read(&scope)
+        .begin_tenant_read(&scope, kn_db::NodeBinding::root("kn-core:documents/generate"))
         .await
         .map_err(|e| ApiError::internal(&e))?;
     let bound = deadline.min(Instant::now() + limits.request_timeout);
@@ -1050,7 +1050,7 @@ pub(crate) async fn build(state: &Documents, snap: Snapshot<'_>, output: OutputK
         let registry = records.engine().pipeline().registry();
         let mut tx = records
             .db()
-            .begin_tenant_read(&scope)
+            .begin_tenant_read(&scope, kn_db::NodeBinding::root("kn-core:documents/generate"))
             .await
             .map_err(|e| ApiError::internal(&e))?;
         let sizes =
@@ -1069,7 +1069,7 @@ pub(crate) async fn build(state: &Documents, snap: Snapshot<'_>, output: OutputK
     let assets = {
         let mut tx = records
             .db()
-            .begin_tenant_read(&scope)
+            .begin_tenant_read(&scope, kn_db::NodeBinding::root("kn-core:documents/generate"))
             .await
             .map_err(|e| ApiError::internal(&e))?;
         assets(state, &mut tx, snap.item).await?
@@ -1098,7 +1098,12 @@ pub(crate) async fn build(state: &Documents, snap: Snapshot<'_>, output: OutputK
 
 /// Gives back the rate a busy render spent.
 async fn refund(state: &Documents, scope: &kn_db::TenantScope, attempt: Uuid) {
-    if let Ok(mut tx) = state.records.db().begin_tenant(scope).await {
+    if let Ok(mut tx) = state
+        .records
+        .db()
+        .begin_tenant(scope, kn_db::NodeBinding::root("kn-core:documents/generate"))
+        .await
+    {
         let refunded = store::refund(&mut tx, attempt).await;
         if refunded.is_ok() {
             let _ = tx.commit().await;
@@ -1139,7 +1144,7 @@ async fn store_rendered(
     let internal = |e: sqlx::Error| ApiError::internal(&e);
     let mut tx = records
         .db()
-        .begin_tenant(&scope)
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-core:documents/generate"))
         .await
         .map_err(|e| ApiError::internal(&e))?;
     tx.bound_statements(Some(deadline))

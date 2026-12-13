@@ -203,7 +203,7 @@ impl Worker {
         let scope = crate::store::scope(tenant);
         let mut tx = self
             .db
-            .begin_tenant(&scope)
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-notify:push/worker"))
             .await
             .map_err(|_| Error::Storage)?;
         let claim = store::claim(
@@ -236,7 +236,7 @@ impl Worker {
             .await;
         let mut tx = self
             .db
-            .begin_tenant(&scope)
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-notify:push/worker"))
             .await
             .map_err(|_| Error::Storage)?;
         for (id, token) in &gone {

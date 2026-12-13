@@ -319,7 +319,10 @@ async fn open(state: &VaultState, caller: &Caller, request: &Request) -> Result<
             "the caller is not a service principal",
         )));
     }
-    let mut tx = state.db.begin_tenant(&scope).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-core:vault/module_read"))
+        .await?;
     let Some(install) = installs::by_principal(&mut tx, principal).await? else {
         return Ok(Err(refused(
             StatusCode::FORBIDDEN,

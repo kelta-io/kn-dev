@@ -1091,3 +1091,57 @@ async fn a_cascade_runs_child_delete_hooks(pool: PgPoolOptions, connect: PgConne
     );
     assert_eq!(f.named("children", "keep").await.len(), 1);
 }
+
+/// Kn-dev spec p9/03 R33: a capability's record read runs in the write's own transaction, so it
+/// sees the write's node binding: a caller bound to region X finds none of the root's records,
+/// the same caller at the root finds both.
+#[sqlx::test(migrations = false)]
+async fn records_get_is_scoped(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect, &[]).await;
+    scratch(&f.h, "things").await;
+    let mut module = Module::stub("stub-a", "things");
+    module.capabilities = vec![hook("guard", "things").with(json!({"reads": ["things"]}))];
+    f.install_wasm(&module).await;
+    f.created("things", json!({"name": "allow"})).await;
+    f.created("things", json!({"name": "allow"})).await;
+
+    let b = &f.h.b;
+    let x = f.h.region_node(b, "X").await;
+    let mut admin = f.h.tdb.admin().await;
+    let profile: Uuid = sqlx::query_scalar(
+        "SELECT profile_id FROM org_assignment WHERE tenant_id = $1 AND user_id = $2 AND org_node_id = $1",
+    )
+    .bind(b.uuid())
+    .bind(b.admin)
+    .fetch_one(&mut admin)
+    .await
+    .unwrap();
+    drop(admin);
+    let (status, body) = f.h.assign(b, b.admin, b.admin, x, profile).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let assignment = resource_id(&body);
+
+    let path = api_path(b, "things");
+    let body = create_body("things", json!({"name": "read", "code": "things"}));
+    let now = jiff::Timestamp::now().as_second();
+    let claims = json!({
+        "iss": kn_service::assertion::ISSUER, "aud": crate::AUDIENCE, "iat": now, "exp": now + 30,
+        "tid": b.uuid().to_string(), "sub": b.admin.to_string(), "amr": "oidc",
+        "htm": "POST", "htu": path, "nid": x.to_string(), "aid": assignment,
+    });
+    let answer =
+        f.h.http
+            .post(f.h.running.url(&path))
+            .header(kn_service::assertion::HEADER, f.h.running.sign_bound(&claims))
+            .header("content-type", "application/vnd.api+json")
+            .body(body.to_string())
+            .send()
+            .await
+            .unwrap();
+    let (status, body) = read(answer).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(first_error(&body)["detail"], "found 0", "{body}");
+
+    let (_, body) = f.create("things", json!({"name": "read", "code": "things"})).await;
+    assert_eq!(first_error(&body)["detail"], "found 2", "{body}");
+}

@@ -153,7 +153,13 @@ impl Stack {
             .unwrap()
         };
         let scope = crate::store::scope(self.tenant_id());
-        let mut tx = self.h.state.db.begin_tenant(&scope).await.unwrap();
+        let mut tx = self
+            .h
+            .state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
         let lock = sql::lock_user(&mut tx, user).await.unwrap();
         let intent = crate::delivery::store::intent(&mut tx, &lock, id, 65536)
             .await
@@ -209,7 +215,13 @@ impl Stack {
     /// The user's subject generation, as core's projection computes it.
     async fn generation(&self, user: Uuid) -> String {
         let scope = crate::store::scope(self.tenant_id());
-        let mut tx = self.h.state.db.begin_tenant(&scope).await.unwrap();
+        let mut tx = self
+            .h
+            .state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
         tx.security_metadata_shared(tx.tenant()).await.unwrap();
         let row = core_identity_data::security::target(&mut tx, user)
             .await
@@ -229,7 +241,7 @@ impl Stack {
             Box::pin(async move {
                 let user = user.ok_or(Refused::EmailTaken)?;
                 let scope = crate::store::scope(kn_db::TenantId::from_uuid(tenant).unwrap());
-                let mut tx = db.begin_tenant(&scope).await.unwrap();
+                let mut tx = db.begin_tenant(&scope, kn_db::NodeBinding::root("test")).await.unwrap();
                 tx.security_metadata_shared(tx.tenant()).await.unwrap();
                 let row = core_identity_data::security::target(&mut tx, user)
                     .await
@@ -252,7 +264,7 @@ impl Stack {
             let db = db.clone();
             Box::pin(async move {
                 let scope = crate::store::scope(kn_db::TenantId::from_uuid(tenant).unwrap());
-                let mut tx = db.begin_tenant(&scope).await.unwrap();
+                let mut tx = db.begin_tenant(&scope, kn_db::NodeBinding::root("test")).await.unwrap();
                 tx.security_metadata_exclusive(tx.tenant()).await.unwrap();
                 sqlx::query(
                     "UPDATE platform_user SET status = 'ACTIVE', signup_pending_until = NULL, \

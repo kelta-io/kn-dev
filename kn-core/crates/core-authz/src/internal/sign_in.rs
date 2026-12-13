@@ -322,7 +322,10 @@ pub(crate) async fn get(
             "Sign-in data is unavailable",
         ));
     };
-    let mut tx = state.db.begin_tenant(&found.scope()).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(&found.scope(), kn_db::NodeBinding::root("core-authz:internal/sign_in"))
+        .await?;
     let read = async {
         let (methods, seeded) = methods(&mut tx).await?;
         let keys = keys(ui_messages::packaged(registry).into_keys(), &methods);

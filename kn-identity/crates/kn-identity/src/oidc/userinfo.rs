@@ -128,7 +128,11 @@ fn refused(error: Option<&'static str>) -> Response {
 pub async fn check(state: &Identity, ctx: &TenantCtx, bearer: &Bearer) -> Result<Value, Refused> {
     let scope = ctx.scope().ok_or(Refused::Unavailable)?;
     let created = async {
-        let mut tx = state.db.begin_tenant(&scope).await.ok()?;
+        let mut tx = state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:oidc/userinfo"))
+            .await
+            .ok()?;
         let created = sql::live_grant_of_jti(&mut tx, bearer.jti).await.ok()?;
         tx.commit().await.ok()?;
         Some(created)

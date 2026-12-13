@@ -40,6 +40,12 @@ mod tests {
         // Core's audit queue (spec p2/11) is an outbox of its own schema.
         exceptions.extend(kn_outbox::testing::catalog_exceptions_in(crate::audit::outbox_schema()));
         exceptions.extend(crate::testing::org_tree_exceptions());
+        exceptions.extend(crate::testing::tree_scope_exceptions());
+        exceptions.push(Exception::new(
+            "kn_data.search_document",
+            Convention::TreeScoped,
+            "a search document: refused to a non-root binding until slice 05 places it (R36)",
+        ));
         // Kn-dev spec p9/01 C6: every schema core owns a `tenant_isolation` policy in.
         if let Err(violations) = check_catalog(&mut tx, &["public", "kn_data", "audit_queue"], &exceptions).await {
             panic!("the core schema breaks the conventions:\n{violations}");
@@ -685,7 +691,7 @@ mod tests {
             SchemaName::parse("tenant_b").unwrap(),
         );
         let db = tdb.db();
-        let mut tx = db.begin_tenant(&b).await.unwrap();
+        let mut tx = db.begin_tenant(&b, kn_db::NodeBinding::root("test")).await.unwrap();
         let bound: Vec<String> = sqlx::query_scalar("SELECT slug FROM tenant")
             .fetch_all(tx.conn())
             .await

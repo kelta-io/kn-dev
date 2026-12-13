@@ -250,7 +250,7 @@ impl Stack {
             .h
             .state
             .db
-            .begin_tenant(&crate::store::scope(self.tenant_id()))
+            .begin_tenant(&crate::store::scope(self.tenant_id()), kn_db::NodeBinding::root("test"))
             .await
             .unwrap();
         assert!(sql::insert_credential(&mut tx, user, hash, false).await.unwrap());
@@ -262,7 +262,7 @@ impl Stack {
             .h
             .state
             .db
-            .begin_tenant(&crate::store::scope(self.tenant_id()))
+            .begin_tenant(&crate::store::scope(self.tenant_id()), kn_db::NodeBinding::root("test"))
             .await
             .unwrap();
         let credential = sql::credential(&mut tx, user).await.unwrap();
@@ -648,7 +648,7 @@ impl Stack {
             .h
             .state
             .db
-            .begin_tenant(&crate::store::scope(self.tenant_id()))
+            .begin_tenant(&crate::store::scope(self.tenant_id()), kn_db::NodeBinding::root("test"))
             .await
             .unwrap();
         let lock = sql::lock_user(&mut tx, user).await.unwrap();
@@ -766,7 +766,7 @@ impl Stack {
             .h
             .state
             .db
-            .begin_tenant(&crate::store::scope(self.tenant_id()))
+            .begin_tenant(&crate::store::scope(self.tenant_id()), kn_db::NodeBinding::root("test"))
             .await
             .unwrap();
         let lock = sql::lock_user(&mut tx, user.user_id).await.unwrap();
@@ -1783,7 +1783,7 @@ async fn bcrypt_is_rehashed_and_rehash_does_not_overwrite_a_changed_hash(
     let mut tx =
         s.h.state
             .db
-            .begin_tenant(&crate::store::scope(s.tenant_id()))
+            .begin_tenant(&crate::store::scope(s.tenant_id()), kn_db::NodeBinding::root("test"))
             .await
             .unwrap();
     let wrote = sql::rehash(&mut tx, stored.id, &stored.password_hash, &Secret::new(bcrypt))
@@ -1983,7 +1983,7 @@ async fn grant_holders_at_redeem(pool: PgPoolOptions, connect: PgConnectOptions)
     let mut tx =
         s.h.state
             .db
-            .begin_tenant(&crate::store::scope(s.tenant_id()))
+            .begin_tenant(&crate::store::scope(s.tenant_id()), kn_db::NodeBinding::root("test"))
             .await
             .unwrap();
     let mut staged = crate::audit::Staged::new();

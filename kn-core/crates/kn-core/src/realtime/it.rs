@@ -340,7 +340,11 @@ impl Harness {
             return written.record;
         }
         let scope = self.scope(tenant).await;
-        let mut tx = self.db.begin_tenant(&scope).await.unwrap();
+        let mut tx = self
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
         let request = Request::testing(actor, None, None);
         let collection = self.registry.get(kind).unwrap();
         let written = match id {
@@ -708,7 +712,10 @@ async fn rolled_back_write_sends_nothing(pool: PgPoolOptions, connect: PgConnect
     collections.load().await.unwrap();
     let engine = Engine::new(h.pipeline.clone(), collections)
         .with_cascade_authority(Arc::new(core_query::cascade::OpenCascadeAuthority));
-    let mut tx = h.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let gadgets = engine
         .resolve(&mut tx, "gadgets", core_query::Fresh::Registry)
         .await
@@ -981,7 +988,10 @@ async fn a_saved_route_sends_the_manifest_frame(pool: PgPoolOptions, connect: Pg
     while next_within(&mut foreign, quiet).await.is_some() {}
 
     let scope = h.scope(&h.a).await;
-    let mut tx = h.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let request = Request::testing(&PLATFORM, None, None);
     let routes = h.registry.get("ui-routes").unwrap();
     let mut pending = Vec::new();

@@ -30,7 +30,10 @@ impl UserAuthorization for Forged {
 async fn evidence(h: &Harness, gate: &RecordGate, tenant: &T, user: Uuid) -> Arc<dyn UserAuthorization> {
     // Preserve the production one-connection order: effective grant before TenantTx.
     let admin = core_authz::principal::grant_held(&h.db, tenant.id, user).await.unwrap();
-    let mut tx = h.db.begin_tenant(&h.scope(tenant).await).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&h.scope(tenant).await, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let principal = core_authz::principal::read(&mut tx, user, admin)
         .await
         .unwrap()
@@ -45,7 +48,10 @@ async fn evidence(h: &Harness, gate: &RecordGate, tenant: &T, user: Uuid) -> Arc
 
 async fn create_user(h: &Harness, pipeline: &Pipeline, actor: &Actor, email: &str) -> Result<(), WriteError> {
     let scope = h.scope(&h.b).await;
-    let mut tx = h.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let result = pipeline
         .create(
             &mut Tx::Tenant(&mut tx),
@@ -145,7 +151,10 @@ async fn request_evidence_rejects_forgery_mismatch_and_concurrent_cross_user_reu
     let mut read_only = h.registry.get(USERS).unwrap().clone();
     read_only.spec.read_only = true;
     let scope = h.scope(&h.a).await;
-    let mut tx = h.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let result = api
         .create(
             &mut Tx::Tenant(&mut tx),

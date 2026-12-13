@@ -378,7 +378,12 @@ impl Streams {
             return Vec::new();
         };
         let unknown = || streams.iter().map(|(id, _)| (*id, Verdict::Unknown)).collect();
-        let Ok(mut tx) = self.inner.db.begin_tenant_read(&first.scope).await else {
+        let Ok(mut tx) = self
+            .inner
+            .db
+            .begin_tenant_read(&first.scope, kn_db::NodeBinding::root("kn-core:module_routes/streams"))
+            .await
+        else {
             return unknown();
         };
         let mut served: HashMap<&str, Option<core_modules::routes::Served>> = HashMap::new();

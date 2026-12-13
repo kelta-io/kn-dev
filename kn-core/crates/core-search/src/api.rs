@@ -238,6 +238,10 @@ async fn run_search<G: Gate>(state: &SearchState<G>, ctx: &Context, head: &Reque
     if state.gate.subject(&identity).is_none() {
         return Err(ApiError::no_credential());
     }
+    // Kn-dev spec p9/03 R36: search does not read within a node's reach yet.
+    if !state.gate.at_root(&identity) {
+        return Err(ApiError::org_node_not_enforced());
+    }
     let params = params(head);
     let asked = asked(&params)?;
     let scope = state.gate.scope(&identity);
@@ -263,7 +267,11 @@ async fn run_search<G: Gate>(state: &SearchState<G>, ctx: &Context, head: &Reque
         return Ok(empty(ctx));
     };
     let started = Instant::now();
-    let mut tx = state.db.begin_tenant_read(&scope).await.map_err(db_error)?;
+    let mut tx = state
+        .db
+        .begin_tenant_read(&scope, kn_db::NodeBinding::root("core-search:api"))
+        .await
+        .map_err(db_error)?;
     let caller = state.gate.caller(&identity, &mut tx).await?;
     let admitted = admitted(state, &mut tx, &caller).await?;
     let catalog = state.indexer.catalog();
@@ -382,11 +390,22 @@ async fn admin<'db, G: Gate>(
     let Some(subject) = state.gate.subject(&identity) else {
         return Err(ApiError::no_credential());
     };
+    if !state.gate.at_root(&identity) {
+        return Err(ApiError::org_node_not_enforced());
+    }
     let scope = state.gate.scope(&identity);
     let mut tx = if write {
-        state.db.begin_tenant(&scope).await.map_err(db_error)?
+        state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("core-search:api"))
+            .await
+            .map_err(db_error)?
     } else {
-        state.db.begin_tenant_read(&scope).await.map_err(db_error)?
+        state
+            .db
+            .begin_tenant_read(&scope, kn_db::NodeBinding::root("core-search:api"))
+            .await
+            .map_err(db_error)?
     };
     let caller = state.gate.caller(&identity, &mut tx).await?;
     if !state.gate.permission_result(&caller, CUSTOMIZE_APPLICATION)? {

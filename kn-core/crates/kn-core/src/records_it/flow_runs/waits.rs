@@ -221,7 +221,10 @@ async fn a_resume_does_nothing_unless_the_run_waits_on_that_step(pool: PgPoolOpt
         .into_iter()
         .find(|p| p.get("resume").is_some())
         .unwrap();
-    let mut tx = h.db.begin_tenant(&h.scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     engine::queue()
         .enqueue(&mut tx, kn_jobs::NewJob::new(core_flow_runs::STEP_KIND, resume))
         .await

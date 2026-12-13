@@ -141,7 +141,10 @@ impl Scheduler {
     pub async fn tick_tenant(&self, tenant: &TenantScope) -> kn_jobs::Result<Pass> {
         let ceiling = timeout_ceiling(&self.settings, tenant.id()).await;
         let grace = self.tick.get() * 2;
-        let mut tx = self.db.begin_tenant(tenant).await?;
+        let mut tx = self
+            .db
+            .begin_tenant(tenant, kn_db::NodeBinding::root("core-jobs:scheduler"))
+            .await?;
         let now_us: i64 = sqlx::query_scalar("SELECT (extract(epoch FROM now()) * 1000000)::bigint")
             .fetch_one(tx.conn())
             .await?;

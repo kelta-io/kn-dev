@@ -390,7 +390,10 @@ impl Inner {
             return Ok(Outcome::Done);
         };
         let limits = RunLimits::of(&self.settings, job.tenant.id()).await;
-        let mut tx = self.db.begin_tenant(&job.tenant).await?;
+        let mut tx = self
+            .db
+            .begin_tenant(&job.tenant, kn_db::NodeBinding::root("core-flow-runs:engine"))
+            .await?;
         let Some(run) = lock_tree(&mut tx, run_id).await? else {
             return self.done(job, tx).await;
         };
@@ -1090,7 +1093,10 @@ impl Inner {
             .await
             .unwrap_or_else(|_| Err(timed_out()));
         let limits = RunLimits::of(&self.settings, job.tenant.id()).await;
-        let mut tx = self.db.begin_tenant(&job.tenant).await?;
+        let mut tx = self
+            .db
+            .begin_tenant(&job.tenant, kn_db::NodeBinding::root("core-flow-runs:engine"))
+            .await?;
         let prepared = match prepared {
             Ok(prepared) => prepared,
             Err(error) => return self.end_step(job, tx, run_id, &call, limits, error).await,
@@ -1181,7 +1187,10 @@ impl Inner {
     /// cancel discards the result, C12).
     async fn call(&self, job: &Job, run_id: Uuid, call: InlineCall) -> Result<Outcome, JobError> {
         let run = {
-            let mut tx = self.db.begin_tenant(&job.tenant).await?;
+            let mut tx = self
+                .db
+                .begin_tenant(&job.tenant, kn_db::NodeBinding::root("core-flow-runs:engine"))
+                .await?;
             let run = store::lock(&mut tx, run_id).await?;
             tx.commit().await?;
             run
@@ -1243,7 +1252,10 @@ impl Inner {
             },
         };
         let limits = RunLimits::of(&self.settings, job.tenant.id()).await;
-        let mut tx = self.db.begin_tenant(&job.tenant).await?;
+        let mut tx = self
+            .db
+            .begin_tenant(&job.tenant, kn_db::NodeBinding::root("core-flow-runs:engine"))
+            .await?;
         let Some(run) = lock_tree(&mut tx, run_id).await? else {
             return self.done(job, tx).await;
         };
@@ -1365,7 +1377,10 @@ impl Inner {
     }
 
     async fn complete(&self, job: &Job) -> Result<Outcome, JobError> {
-        let tx = self.db.begin_tenant(&job.tenant).await?;
+        let tx = self
+            .db
+            .begin_tenant(&job.tenant, kn_db::NodeBinding::root("core-flow-runs:engine"))
+            .await?;
         self.done(job, tx).await
     }
 

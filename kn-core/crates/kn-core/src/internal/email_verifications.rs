@@ -132,7 +132,11 @@ async fn stamp(
     user: Uuid,
     email: &str,
 ) -> Result<EmailVerification, ApiError> {
-    let mut tx = state.records.db().begin_tenant(scope).await?;
+    let mut tx = state
+        .records
+        .db()
+        .begin_tenant(scope, kn_db::NodeBinding::root("kn-core:internal/email_verifications"))
+        .await?;
     let done = signin::verify_email(&mut tx, user, email)
         .await
         .map_err(kn_db::DbError::from)?;

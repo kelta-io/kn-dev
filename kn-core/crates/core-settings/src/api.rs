@@ -66,6 +66,13 @@ pub trait PrincipalSource: Send + Sync + 'static {
             })
         })
     }
+
+    /// [`Self::authenticated`], admitting a caller bound to any node (kn-dev spec p9/03 R35): only
+    /// a route that serves the caller's own data whatever its node (`GET /api/me/settings`, spec
+    /// p9/02 R28). The default is the root-only answer.
+    fn authenticated_at_node<'a>(&'a self, head: &'a RequestHead) -> BoxFuture<'a, Result<Authenticated, Refusal>> {
+        self.authenticated(head)
+    }
 }
 
 /// Typed authentication result; evidence is neither serialized nor supplied by a request body.
@@ -117,6 +124,9 @@ pub enum Refusal {
     /// `403 FORBIDDEN`: a delegated request whose install, principal or delegation profile does
     /// not hold (kn-dev spec p5/01 C11): it fails closed.
     Forbidden,
+    /// `403 ORG_NODE_NOT_ENFORCED`: a caller bound to a node other than the tenant's root on a
+    /// route that does not scope to a node yet (kn-dev spec p9/03 R35).
+    OrgNodeNotEnforced,
 }
 
 /// The handlers' state.
@@ -170,7 +180,12 @@ impl ApiState {
         if wanted.is_empty() {
             return found;
         }
-        let mut tx = match self.service.db().begin_tenant(tenant).await {
+        let mut tx = match self
+            .service
+            .db()
+            .begin_tenant(tenant, kn_db::NodeBinding::root("core-settings:api"))
+            .await
+        {
             Ok(tx) => tx,
             Err(error) => {
                 tracing::warn!(%error, "quota usage unreadable");
@@ -453,10 +468,20 @@ pub fn request_id(headers: &HeaderMap) -> String {
         .map_or_else(|| Uuid::now_v7().to_string(), str::to_owned)
 }
 
-/// Check 1: signed in.
+/// Check 1: signed in, at the tenant's root (kn-dev spec p9/03 R35).
 pub(crate) async fn signed_in(state: &ApiState, head: &RequestHead, slug: &str) -> Result<Call, Errors> {
     let request = Request::of(head, slug);
-    match state.principals.authenticated(head).await {
+    called(request, state.principals.authenticated(head).await)
+}
+
+/// Check 1 at any node: the caller's own settings (kn-dev spec p9/02 R28, p9/03 R35).
+pub(crate) async fn signed_in_at_node(state: &ApiState, head: &RequestHead, slug: &str) -> Result<Call, Errors> {
+    let request = Request::of(head, slug);
+    called(request, state.principals.authenticated_at_node(head).await)
+}
+
+fn called(request: Request, authenticated: Result<Authenticated, Refusal>) -> Result<Call, Errors> {
+    match authenticated {
         Ok(authenticated) => Ok(Call {
             request,
             principal: authenticated.principal,
@@ -479,8 +504,19 @@ pub(crate) async fn signed_in(state: &ApiState, head: &RequestHead, slug: &str) 
             Err(request.fail(unavailable("The caller could not be read")))
         }
         Err(Refusal::Forbidden) => Err(request.fail(forbidden())),
+        Err(Refusal::OrgNodeNotEnforced) => Err(request.fail(error(
+            StatusCode::FORBIDDEN,
+            ORG_NODE_NOT_ENFORCED,
+            ORG_NODE_NOT_ENFORCED_DETAIL,
+        ))),
     }
 }
+
+/// The code of a route a non-root binding may not call yet (kn-dev spec p9/02 R28, p9/03 R35).
+pub const ORG_NODE_NOT_ENFORCED: &str = "ORG_NODE_NOT_ENFORCED";
+
+/// Its detail, the same on every route that refuses a node binding.
+pub const ORG_NODE_NOT_ENFORCED_DETAIL: &str = "This route is not available at the org node your sign-in is bound to";
 
 /// `/api/admin/**`: never a portal user (R13).
 pub(crate) async fn admin(state: &ApiState, head: &RequestHead, slug: &str) -> Result<Call, Errors> {
@@ -680,7 +716,7 @@ async fn list_me(
     Path(slug): Path<String>,
     query: QueryParams,
 ) -> Result<Response, Errors> {
-    let call = signed_in(&state, &head, &slug).await?;
+    let call = signed_in_at_node(&state, &head, &slug).await?;
     let keys = keys_of(&filters(&call, &query, &[("key", "in")])?);
     let view = me_view(&state, &call).await?;
     let items = view

@@ -10,7 +10,8 @@
 use core_catalogs::{FieldTypeCatalog, FieldTypeEntry, ValidationRules};
 use core_model::{
     Classification, Collection, CollectionSpec, FieldSpec, FlowAccess, Kind, ModuleBinding, OwnerScope, OwnerSpec,
-    ReferenceSpec, RuleEvent, RuleSeverity, SystemCollectionRegistry, Tenancy, ValidationRule,
+    ReferenceSpec, RuleEvent, RuleSeverity, SystemCollectionRegistry, Tenancy, Tree, UniqueItem, UniqueScope,
+    ValidationRule,
 };
 use kn_db::{DbError, TenantTx};
 use serde_json::{Map, Value};
@@ -172,9 +173,9 @@ pub struct UserCollection {
     /// The name of the field `displayFieldId` names (spec p1/07 C22), when it is a field of
     /// this collection.
     pub display_field: Option<String>,
-    /// `uniqueConstraints`: each item's field names, in index column order (spec p2/05 →
-    /// Unique constraints contract).
-    pub unique_constraints: Vec<Vec<String>>,
+    /// `uniqueConstraints`: each item's field names, in index column order, and its scope (spec
+    /// p2/05 → Unique constraints contract; kn-dev spec p9/03 R31).
+    pub unique_constraints: Vec<UniqueItem>,
     /// The tenant's own field types its fields use (spec p2/05 → Tenant field types contract),
     /// read with the definition.
     pub field_types: Vec<FieldTypeEntry>,
@@ -196,6 +197,8 @@ pub struct UserCollection {
     pub flow_access: FlowAccess,
     /// `icon` (kn-dev spec p8/14 R10): a name of the icon set, or none.
     pub icon: Option<String>,
+    /// `treeScope` and `treeReads` (kn-dev spec p9/03 R13, R14).
+    pub tree: Tree,
 }
 
 impl UserCollection {
@@ -246,15 +249,17 @@ impl UserCollection {
         collection.unique_keys = self
             .unique_constraints
             .iter()
-            .map(|names| {
-                names
+            .map(|item| core_model::UniqueKey {
+                columns: item
+                    .fields
                     .iter()
                     .map(|n| collection.own_field(n).map_or_else(|| n.clone(), |f| f.column.clone()))
-                    .collect()
+                    .collect(),
+                fields: item.fields.clone(),
+                scope: item.scope,
             })
-            .zip(self.unique_constraints.iter().cloned())
-            .map(|(columns, fields)| core_model::UniqueKey { fields, columns })
             .collect();
+        collection.tree = self.tree;
         collection.rules = self.rules.clone();
         collection.extensions = self.extensions.clone();
         collection.definition_stamp = Some((self.id, self.version));
@@ -349,6 +354,8 @@ type CollectionRow = (
     bool,
     String,
     Option<String>,
+    String,
+    Option<String>,
 );
 
 macro_rules! collection_select {
@@ -356,7 +363,7 @@ macro_rules! collection_select {
         concat!(
             "SELECT id, name, coalesce(active, true), current_version, display_name, display_field_id, \
              unique_constraints::text, owner_field, owner_scope, owner_scope_reads, coalesce(track_history, false), \
-             coalesce(flow_access, 'write'), icon FROM collection WHERE tenant_id = $1 AND system_collection IS NOT TRUE ",
+             coalesce(flow_access, 'write'), icon, tree_scope, tree_reads FROM collection WHERE tenant_id = $1 AND system_collection IS NOT TRUE ",
             $where
         )
     };
@@ -366,16 +373,16 @@ const COLLECTIONS: &str = collection_select!("ORDER BY name");
 const SELECTED_COLLECTIONS: &str = collection_select!("AND id = ANY($2) ORDER BY name");
 
 const COLLECTION: &str = "SELECT id, name, coalesce(active, true), current_version, display_name, display_field_id, \
-     unique_constraints::text, owner_field, owner_scope, owner_scope_reads, coalesce(track_history, false), coalesce(flow_access, 'write'), icon FROM collection WHERE tenant_id = $1 AND id = $2 AND system_collection IS NOT TRUE";
+     unique_constraints::text, owner_field, owner_scope, owner_scope_reads, coalesce(track_history, false), coalesce(flow_access, 'write'), icon, tree_scope, tree_reads FROM collection WHERE tenant_id = $1 AND id = $2 AND system_collection IS NOT TRUE";
 
 /// [`COLLECTION`] by name, `FOR SHARE`: a write that rebuilds a stale definition holds it, so no
 /// definition change can commit under the write (spec p1/08 C21).
 const COLLECTION_BY_NAME_FOR_SHARE: &str = "SELECT id, name, coalesce(active, true), current_version, display_name, \
-     display_field_id, unique_constraints::text, owner_field, owner_scope, owner_scope_reads, coalesce(track_history, false), coalesce(flow_access, 'write'), icon FROM collection WHERE tenant_id = $1 AND name = $2 AND system_collection IS NOT TRUE FOR SHARE";
+     display_field_id, unique_constraints::text, owner_field, owner_scope, owner_scope_reads, coalesce(track_history, false), coalesce(flow_access, 'write'), icon, tree_scope, tree_reads FROM collection WHERE tenant_id = $1 AND name = $2 AND system_collection IS NOT TRUE FOR SHARE";
 
 /// [`COLLECTION`] by name, read in the caller's transaction (its snapshot, for a read).
 const COLLECTION_BY_NAME: &str = "SELECT id, name, coalesce(active, true), current_version, display_name, \
-     display_field_id, unique_constraints::text, owner_field, owner_scope, owner_scope_reads, coalesce(track_history, false), coalesce(flow_access, 'write'), icon FROM collection WHERE tenant_id = $1 AND name = $2 AND system_collection IS NOT TRUE";
+     display_field_id, unique_constraints::text, owner_field, owner_scope, owner_scope_reads, coalesce(track_history, false), coalesce(flow_access, 'write'), icon, tree_scope, tree_reads FROM collection WHERE tenant_id = $1 AND name = $2 AND system_collection IS NOT TRUE";
 
 /// The active rollups of the tenant reading collection `$2`, in parent and field order (p2/27).
 const ROLLUPS_READING: &str = "SELECT c.name, f.name, f.rollup::text FROM field f \
@@ -665,17 +672,28 @@ fn field(row: &PgRow) -> Result<(Uuid, UserField), DbError> {
     Ok((row.try_get(1)?, field))
 }
 
-/// `uniqueConstraints` as stored: `[{"fields": [...]}, …]`, `NULL` as none. Items the write
-/// checked; anything else reads as no item.
-fn unique_constraints(text: Option<String>) -> Result<Vec<Vec<String>>, DbError> {
+/// `uniqueConstraints` as stored: `[{"fields": [...], "scope": "node" | "tenant"}, …]`, `NULL` as
+/// none; an absent scope is `node` (kn-dev spec p9/03 R31). Items the write checked; anything else
+/// reads as no item.
+fn unique_constraints(text: Option<String>) -> Result<Vec<UniqueItem>, DbError> {
     #[derive(serde::Deserialize)]
     struct Item {
         fields: Vec<String>,
+        #[serde(default)]
+        scope: Option<String>,
     }
     match json(text, "unique_constraints")? {
         None | Some(Value::Null) => Ok(Vec::new()),
         Some(value) => serde_json::from_value::<Vec<Item>>(value)
-            .map(|items| items.into_iter().map(|i| i.fields).collect())
+            .map(|items| {
+                items
+                    .into_iter()
+                    .map(|i| UniqueItem {
+                        fields: i.fields,
+                        scope: i.scope.as_deref().and_then(UniqueScope::parse).unwrap_or_default(),
+                    })
+                    .collect()
+            })
             .map_err(|e| {
                 DbError::Database(sqlx::Error::Decode(
                     format!("collection.unique_constraints: {e}").into(),
@@ -705,6 +723,8 @@ fn collection(
         track_history,
         flow_access,
         icon,
+        tree_scope,
+        tree_reads,
     ) = row;
     let display_field = display_field_id.and_then(|d| fields.iter().find(|f| f.id == d).map(|f| f.name.clone()));
     let field_types = types
@@ -731,6 +751,7 @@ fn collection(
         track_history,
         flow_access: FlowAccess::parse(&flow_access),
         icon,
+        tree: Tree::stored(Some(&tree_scope), tree_reads.as_deref()),
     })
 }
 

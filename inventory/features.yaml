@@ -1572,6 +1572,7 @@
   owns: []
   docs:
     - "kn-dev:specs/p9/README.md"
+    - "kn-dev:specs/p9/03-data-plane-enforcement.md"
   tests:
     - "kn-dev:acceptance/org-tree/tests/placement.spec.ts"
     - "kn-dev:acceptance/org-tree/tests/reach.spec.ts"
@@ -1580,7 +1581,11 @@
     - "kn-dev:acceptance/org-tree/tests/realtime.spec.ts"
     - "kn-dev:acceptance/org-tree/tests/tagging.spec.ts"
   notes: |
-    planned: slice p9/03
+    p9/03 built (2026-12-13): records (the node binding and kn_org_root, the reach policies of
+      user tables, orgNode, treeScope/treeReads, placement and references, per-node unique keys,
+      the reach in the read scope, a native module's record-access within its caller's reach;
+      every other surface refused below the root); cases tagged @p9-03 in reach, placement and
+      surface
     planned: slice p9/04 (x-kn-tree on every operation and its lint)
     planned: slice p9/05 (read surfaces)
     planned: slice p9/06 (async and module surfaces)

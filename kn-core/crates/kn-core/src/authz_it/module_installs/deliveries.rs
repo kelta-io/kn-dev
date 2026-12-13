@@ -489,7 +489,12 @@ impl Fixture {
     /// Emits the install's `ConfigChanged`, as an install write does, through the outbox.
     async fn changed(&self, install: Uuid) {
         let scope = self.h.scope(&self.h.b).await;
-        let mut tx = self.h.db.begin_tenant(&scope).await.unwrap();
+        let mut tx = self
+            .h
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
         let event = core_events::ConfigChanged {
             collection: core_events::authz::TENANT_MODULES.to_owned(),
             record_id: install,

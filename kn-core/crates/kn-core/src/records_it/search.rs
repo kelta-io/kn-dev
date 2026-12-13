@@ -105,7 +105,10 @@ pub(super) async fn tickets(h: &Harness) -> (Uuid, BTreeMap<String, Uuid>) {
 }
 
 async fn field_ids(h: &Harness, collection: Uuid) -> BTreeMap<String, Uuid> {
-    let mut tx = h.db.begin_tenant(&h.scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let rows: Vec<(String, Uuid)> =
         sqlx::query_as("SELECT name, id FROM field WHERE tenant_id = $1 AND collection_id = $2")
             .bind(h.scope.id().as_uuid())
@@ -118,7 +121,10 @@ async fn field_ids(h: &Harness, collection: Uuid) -> BTreeMap<String, Uuid> {
 }
 
 async fn index(h: &Harness, record: Uuid) -> Outcome {
-    let mut tx = h.db.begin_tenant(&h.scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let done = indexer(h)
         .index(&mut tx, "tickets", record, "english", 262_144)
         .await
@@ -140,7 +146,10 @@ async fn indexed_ticket(h: &Harness, attributes: Value) -> Uuid {
 
 /// The index rows: `(record, field)`.
 async fn rows(h: &Harness) -> BTreeSet<(Uuid, Uuid)> {
-    let mut tx = h.db.begin_tenant(&h.scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let rows: Vec<(Uuid, Uuid)> = sqlx::query_as("SELECT record_id, field_id FROM kn_data.search_document")
         .fetch_all(tx.conn())
         .await
@@ -150,7 +159,10 @@ async fn rows(h: &Harness) -> BTreeSet<(Uuid, Uuid)> {
 }
 
 async fn scalar_i64(h: &Harness, sql: &'static str) -> i64 {
-    let mut tx = h.db.begin_tenant(&h.scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let n: i64 = sqlx::query_scalar(sql).fetch_one(tx.conn()).await.unwrap();
     tx.rollback().await.unwrap();
     n
@@ -158,7 +170,10 @@ async fn scalar_i64(h: &Harness, sql: &'static str) -> i64 {
 
 /// `sql` with `$1` bound to `id`.
 async fn scalar_of(h: &Harness, sql: &'static str, id: Uuid) -> i64 {
-    let mut tx = h.db.begin_tenant(&h.scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let n: i64 = sqlx::query_scalar(sql).bind(id).fetch_one(tx.conn()).await.unwrap();
     tx.rollback().await.unwrap();
     n
@@ -210,7 +225,10 @@ async fn field_update(h: &Harness, field: Uuid, body: Value) -> Result<(), Write
     let actor = h.actor();
     let request = Request::testing(&actor, None, None);
     let fields = h.pipeline.registry().get(FIELDS).unwrap();
-    let mut tx = h.db.begin_tenant(&h.scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let written = h
         .pipeline
         .update(&mut Tx::Tenant(&mut tx), &request, fields, field, record(body))
@@ -223,7 +241,10 @@ async fn field_create(h: &Harness, collection: Uuid, name: &str) -> Result<(), W
     let actor = h.actor();
     let request = Request::testing(&actor, None, None);
     let fields = h.pipeline.registry().get(FIELDS).unwrap();
-    let mut tx = h.db.begin_tenant(&h.scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let body = record(json!({"collectionId": collection.to_string(), "name": name, "fieldType": "STRING"}));
     let written = h
         .pipeline
@@ -235,7 +256,10 @@ async fn field_create(h: &Harness, collection: Uuid, name: &str) -> Result<(), W
 
 /// Holds the indexer's lock (`FOR SHARE` on `tickets`) in an open transaction.
 async fn indexer_holds<'a>(h: &'a Harness, record: Uuid) -> TenantTx<'a> {
-    let mut tx = h.db.begin_tenant(&h.scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     indexer(h)
         .index(&mut tx, "tickets", record, "english", 262_144)
         .await
@@ -318,7 +342,10 @@ async fn rank_reads_only_admitted_rows(pool: PgPoolOptions, connect: PgConnectOp
 async fn indexer_selects_only_indexable_columns(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
     let (id, fields) = tickets(&h).await;
-    let mut tx = h.db.begin_tenant(&h.scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let collection = core_storage::definition::load_one(&mut tx, id).await.unwrap().unwrap();
     tx.rollback().await.unwrap();
     let columns: BTreeSet<Uuid> = core_search::indexer::columns(&collection, h.pipeline.registry().catalog())
@@ -429,7 +456,10 @@ async fn definition_write_locks_the_collection_before_ddl_and_purge(pool: PgPool
         tokio::time::sleep(Duration::from_millis(300)).await;
         // The write waits on the collection row, not inside its DDL: no `field` row lock yet,
         // and no DDL lock held.
-        let mut tx = h.db.begin_tenant(&h.scope).await.unwrap();
+        let mut tx =
+            h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+                .await
+                .unwrap();
         let waiting: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid \
              WHERE NOT l.granted AND l.locktype = 'transactionid'",
@@ -483,7 +513,10 @@ async fn field_update_racing_a_collection_delete_does_not_deadlock(pool: PgPoolO
         let actor = h.actor();
         let request = Request::testing(&actor, None, None);
         let collections = h.pipeline.registry().get(COLLECTIONS).unwrap();
-        let mut tx = h.db.begin_tenant(&h.scope).await.unwrap();
+        let mut tx =
+            h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+                .await
+                .unwrap();
         let deleted = h
             .pipeline
             .delete(&mut Tx::Tenant(&mut tx), &request, collections, id, false)
@@ -585,7 +618,10 @@ async fn a_failure_retries_then_records_the_id_without_values(pool: PgPoolOption
         last_error: "database: connection refused secretword".to_owned(),
     };
     handler.dead_letter(&letter).await.unwrap();
-    let mut tx = h.db.begin_tenant(&h.scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let row: Value = sqlx::query_scalar("SELECT to_jsonb(r) - 'id' - 'created_at' - 'updated_at' - 'next_attempt_at' - 'first_failed_at' FROM search_retry r")
         .fetch_one(tx.conn())
         .await
@@ -615,7 +651,10 @@ async fn a_retry_row_failing_in_sql_is_retried_with_backoff_and_capped(pool: PgP
     .await;
     let (id, _) = tickets(&h).await;
     let record = ticket(&h, json!({"subject": "s"})).await;
-    let tx = h.db.begin_tenant(&h.scope).await.unwrap();
+    let tx =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let table = tx.user_table("tickets").unwrap().quoted();
     tx.rollback().await.unwrap();
     // The record's re-read fails: its column is gone under the definition.
@@ -700,7 +739,10 @@ async fn an_over_long_value_is_cut_and_counted(pool: PgPoolOptions, connect: PgC
     let h = Harness::new(pool, connect).await;
     tickets(&h).await;
     let record = ticket(&h, json!({"subject": "s", "body": "kappa lambda mu omicron"})).await;
-    let mut tx = h.db.begin_tenant(&h.scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     indexer(&h)
         .index(&mut tx, "tickets", record, "english", 12)
         .await
@@ -862,7 +904,10 @@ async fn startup_reports_database_settings(pool: PgPoolOptions, connect: PgConne
 // --- C14: reindex jobs --------------------------------------------------------------------
 
 async fn enqueue(h: &Harness, collection: Option<Uuid>) -> Uuid {
-    let mut tx = h.db.begin_tenant(&h.scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let id = core_storage::search::enqueue(&mut tx, collection, None).await.unwrap();
     tx.commit().await.unwrap();
     id
@@ -877,7 +922,10 @@ async fn reindex(h: &Harness) {
 }
 
 async fn job_state(h: &Harness, job: Uuid) -> String {
-    let mut tx = h.db.begin_tenant(&h.scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let state: String = sqlx::query_scalar("SELECT state FROM search_reindex WHERE id = $1")
         .bind(job)
         .fetch_one(tx.conn())
@@ -972,7 +1020,10 @@ async fn reindex_removes_rows_of_deleted_records(pool: PgPoolOptions, connect: P
     let h = Harness::new(pool, connect).await;
     let (id, _) = tickets(&h).await;
     let record = indexed_ticket(&h, json!({"subject": "tau"})).await;
-    let tx = h.db.begin_tenant(&h.scope).await.unwrap();
+    let tx =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let table = tx.user_table("tickets").unwrap().quoted();
     tx.rollback().await.unwrap();
     h.tdb.run_as_platform(&format!("DELETE FROM {table}")).await;
@@ -988,7 +1039,10 @@ async fn a_record_failing_in_sql_does_not_stop_a_job(pool: PgPoolOptions, connec
     let (id, _) = tickets(&h).await;
     let good = ticket(&h, json!({"subject": "upsilon"})).await;
     let bad = ticket(&h, json!({"subject": "upsilon"})).await;
-    let tx = h.db.begin_tenant(&h.scope).await.unwrap();
+    let tx =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let table = tx.user_table("tickets").unwrap().quoted();
     tx.rollback().await.unwrap();
     // A body whose tsvector is past PostgreSQL's 1 MB limit.
@@ -1069,7 +1123,10 @@ async fn cover(h: &Harness) {
 }
 
 async fn coverage(h: &Harness, collection: Uuid) -> (i64, i64, i64, i64, i64) {
-    let mut tx = h.db.begin_tenant(&h.scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     // -1: not published.
     let row: (i64, i64, i64, i64, i64) = sqlx::query_as(
         "SELECT coalesce(indexable, -1)::bigint, coalesce(indexed, -1)::bigint, coalesce(missing, -1)::bigint, \
@@ -1114,7 +1171,10 @@ async fn coverage_finds_a_missing_stale_and_orphan_row(pool: PgPoolOptions, conn
         (4, 2, 1, 1, 1)
     );
     let queued: BTreeSet<Uuid> = {
-        let mut tx = h.db.begin_tenant(&h.scope).await.unwrap();
+        let mut tx =
+            h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+                .await
+                .unwrap();
         let ids: Vec<Uuid> = sqlx::query_scalar("SELECT record_id FROM search_retry")
             .fetch_all(tx.conn())
             .await
@@ -1333,7 +1393,10 @@ async fn other_config_uses_the_config_index(pool: PgPoolOptions, connect: PgConn
             subject = fields["subject"],
         ))
         .await;
-    let mut tx = h.db.begin_tenant(&h.scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let explain: &'static str =
         Box::leak(format!("EXPLAIN (FORMAT JSON) {}", core_search::jobs::OTHER_CONFIG).into_boxed_str());
     let plan: Value = sqlx::query_scalar(explain)
@@ -1363,7 +1426,10 @@ async fn other_config_uses_the_config_index(pool: PgPoolOptions, connect: PgConn
         "{plan:#}"
     );
     // The check still answers: nothing differs, then one row does.
-    let mut tx = h.db.begin_tenant(&h.scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let other = |config: &'static str| {
         sqlx::query_scalar::<_, bool>(core_search::jobs::OTHER_CONFIG)
             .bind(h.scope.id().as_uuid())

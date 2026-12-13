@@ -14,7 +14,10 @@ async fn rule(h: &Harness, collection: Uuid, attributes: Value, echo: bool) -> U
     body.as_object_mut()
         .unwrap()
         .extend(attributes.as_object().unwrap().clone());
-    let mut tx = h.db.begin_tenant(&h.scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let written = h
         .pipeline
         .create(&mut Tx::Tenant(&mut tx), &request, rules, record(body))
@@ -133,7 +136,10 @@ async fn a_rule_cannot_read_a_protected_field(pool: PgPoolOptions, connect: PgCo
             "errorConditionFormula": expression,
             "errorMessage": "No",
         });
-        let mut tx = h.db.begin_tenant(&h.scope).await.unwrap();
+        let mut tx =
+            h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+                .await
+                .unwrap();
         let refused = h
             .pipeline
             .create(&mut Tx::Tenant(&mut tx), &request, rules, record(body))

@@ -528,7 +528,11 @@ fn active(tenants: &TenantRegistry, raw: &str) -> Result<kn_db::TenantScope, Api
 
 async fn provision(state: &Provisioning, tenant: &str, body: &Body) -> Result<(Outcome, Value), ApiError> {
     let scope = active(&state.tenants, tenant)?;
-    let mut tx = state.db.begin_tenant(&scope).await.map_err(|e| ApiError::busy(&e))?;
+    let mut tx = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-core:federation/provision"))
+        .await
+        .map_err(|e| ApiError::busy(&e))?;
     let (outcome, answer, pending) = run(&state.pipeline, &state.db, &mut tx, body).await?;
     if pending.is_empty() {
         tx.rollback().await.map_err(|e| ApiError::internal(&e))?;

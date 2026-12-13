@@ -175,6 +175,75 @@ fn tie_key_follows_the_last_direction() {
     assert!(sql.contains(r#"ORDER BY "t"."created_at" ASC, "t"."id" ASC"#), "{sql}");
 }
 
+/// Kn-dev spec p9/03 R20, C12: a reach of at most K nodes renders `org_node_id = ANY($n)` with the
+/// ids bound as one array; a larger reach renders the closure subquery of kn-db's policy text,
+/// with the tenant and the node bound; `down-and-up` adds the ancestors. Each is `AND`ed with the
+/// query's own filters.
+#[test]
+fn reach_renders_array_and_subquery() {
+    use crate::grammar::{Condition, Reach};
+    use crate::scope::ReadScope;
+    let (a, b, node) = (Uuid::from_u128(0xa), Uuid::from_u128(0xb), Uuid::from_u128(0xc));
+    let rendered = |reach: Reach| {
+        let mut select = count(&source(), &list(&[("filter[name][eq]", "x")]));
+        super::narrow(&mut select, &ReadScope::testing_rows(vec![Condition::Reach(reach)]));
+        build(&select)
+    };
+
+    let (sql, values) = rendered(Reach::Nodes(vec![a, b].into()));
+    assert!(
+        sql.contains(r#""t"."name" = $2 AND "t"."org_node_id" = ANY($3)"#),
+        "{sql}"
+    );
+    assert!(!sql.contains("org_node_closure"), "{sql}");
+    assert_eq!(values.0.0.len(), 3, "{values:?}");
+    assert_eq!(values.0.0[0], sea_query::Value::Uuid(Some(TENANT)));
+    assert!(
+        matches!(&values.0.0[2], sea_query::Value::Array(_, Some(ids)) if ids.len() == 2),
+        "the ids are one bound array: {values:?}"
+    );
+    assert!(!sql.contains(&a.to_string()) && !sql.contains(&b.to_string()), "{sql}");
+
+    let (sql, values) = rendered(Reach::Subtree {
+        tenant: TENANT,
+        node,
+        up: false,
+    });
+    let down = kn_db::policy::reach_expression(r#""t"."org_node_id""#, "$3", "$4", false);
+    assert!(sql.ends_with(&format!(r#""t"."name" = $2 AND ({down})"#)), "{sql}");
+    assert_eq!(
+        &values.0.0[2..],
+        [sea_query::Value::Uuid(Some(TENANT)), sea_query::Value::Uuid(Some(node))],
+        "{values:?}"
+    );
+    assert!(!sql.contains(&node.to_string()), "{sql}");
+
+    let (sql, values) = rendered(Reach::Subtree {
+        tenant: TENANT,
+        node,
+        up: true,
+    });
+    let down = kn_db::policy::reach_expression(r#""t"."org_node_id""#, "$3", "$4", false);
+    let ancestors = kn_db::policy::reach_expression(r#""t"."org_node_id""#, "$5", "$6", true);
+    let ancestors = &ancestors[ancestors.find(" OR ").unwrap()..];
+    assert!(
+        sql.ends_with(&format!(r#""t"."name" = $2 AND (({down}{ancestors})"#)),
+        "{sql}"
+    );
+    assert!(sql.contains("c.descendant_id = $6"), "the ancestors' arm: {sql}");
+    // Each arm binds the tenant and the node again: every placeholder has its value.
+    assert_eq!(
+        &values.0.0[2..],
+        [
+            sea_query::Value::Uuid(Some(TENANT)),
+            sea_query::Value::Uuid(Some(node)),
+            sea_query::Value::Uuid(Some(TENANT)),
+            sea_query::Value::Uuid(Some(node)),
+        ],
+        "{values:?}"
+    );
+}
+
 proptest! {
     /// C19a (finding 18): no request value reaches the SQL text; each is a bound parameter.
     #[test]

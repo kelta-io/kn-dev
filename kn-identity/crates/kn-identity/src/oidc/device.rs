@@ -516,7 +516,7 @@ async fn redeem(
     let scope = ctx.scope().ok_or(TokenError::Unavailable)?;
     let mut tx = state
         .db
-        .begin_tenant(&scope)
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:oidc/device"))
         .await
         .map_err(|_| TokenError::Unavailable)?;
     let lock = sql::lock_user(&mut tx, user)
@@ -684,7 +684,11 @@ async fn caller(state: &Identity, ctx: &TenantCtx) -> Result<Caller, ErrorObject
     };
     let jti = Uuid::parse_str(jti).map_err(|_| Failure::Forbidden.object())?;
     let scope = ctx.scope().ok_or_else(unavailable)?;
-    let mut tx = state.db.begin_tenant(&scope).await.map_err(|_| unavailable())?;
+    let mut tx = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:oidc/device"))
+        .await
+        .map_err(|_| unavailable())?;
     let grant = sql::grant_of_jti(&mut tx, jti).await.map_err(|_| unavailable())?;
     // Kn-dev spec p9/02 R21: a token a switch revoked approves nothing.
     let live = sql::live_grant_of_jti(&mut tx, jti)
@@ -835,7 +839,11 @@ async fn approve(state: &Identity, ctx: &TenantCtx, body: &str) -> Result<Resour
         .client(&read.value.client_id)
         .map_or_else(|| read.value.client_id.clone(), |c| c.name);
     let scope = ctx.scope().ok_or_else(unavailable)?;
-    let mut tx = state.db.begin_tenant(&scope).await.map_err(|_| unavailable())?;
+    let mut tx = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:oidc/device"))
+        .await
+        .map_err(|_| unavailable())?;
     let decided_at = sql::now(&mut tx).await.map_err(|_| unavailable())?;
     let decided = DeviceCode {
         state: if approved {

@@ -4,7 +4,7 @@
 
 use std::fmt;
 
-use kn_db::testing::TestDatabase;
+use kn_db::testing::{Convention, Exception, TestDatabase};
 use kn_db::{Db, PlatformTx, SchemaName, TenantId, TenantScope};
 use sqlx::Row as _;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
@@ -177,6 +177,18 @@ async fn describe(tx: &mut PlatformTx<'_>, schema: &str) -> Result<String, sqlx:
         }
     }
     Ok(lines.join("\n"))
+}
+
+/// The schema-convention exceptions the queue tables need, for `kn_db::testing::check_catalog`:
+/// a queued job is claimed and moved in labelled platform transactions, never through a node
+/// binding, so neither table is tree-scoped (kn-dev spec p9/03 R12).
+pub fn catalog_exceptions() -> Vec<Exception> {
+    let reason = "a queue row: claimed and moved by the labelled platform transactions `job-claim` \
+                  and `job-dead`, never through a node binding (kn-dev spec p9/03 R12)";
+    vec![
+        Exception::new("job_queue", Convention::TreeScoped, reason),
+        Exception::new("job_queue_dead", Convention::TreeScoped, reason),
+    ]
 }
 
 /// The queue tables' DDL in `schema`, the schema itself and the app role's `USAGE` on it

@@ -15,7 +15,12 @@ async fn commanded(s: &Stack, caller: Uuid, user: Uuid, kind: &str) -> (Uuid, St
     assert_eq!(response.status, 202);
     let id: Uuid = response.json()["data"]["id"].as_str().unwrap().parse().unwrap();
     let scope = crate::store::scope(s.tenant_id());
-    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let lock = sql::lock_user(&mut tx, user).await.unwrap();
     let intent = delivery::intent(&mut tx, &lock, id, 65536).await.unwrap().unwrap();
     let request =
@@ -96,7 +101,10 @@ async fn a_link_expiring_during_the_lock_wait_is_refused_on_the_fresh_clock(
             .unwrap();
         let blocker = s.tdb.db();
         let scope = crate::store::scope(s.tenant_id());
-        let mut holder = blocker.begin_tenant(&scope).await.unwrap();
+        let mut holder = blocker
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
         sql::lock_user(&mut holder, user.user_id).await.unwrap();
         let mut admin = s.tdb.admin().await;
         sqlx::query("UPDATE identity.claim_link SET expires_at=clock_timestamp()+interval '2 seconds' WHERE tenant_id=$1 AND user_id=$2")
@@ -400,7 +408,12 @@ async fn only_the_exact_creation_decision_satisfies_a_work_poll(pool: PgPoolOpti
 /// One retained work row for `user`, marked protected or not.
 async fn work_row(s: &Stack, caller: Uuid, user: Uuid, protected: bool) -> Uuid {
     let scope = crate::store::scope(s.tenant_id());
-    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     let _lock = crate::delivery::fence::lock(&mut tx, user, deadline).await.unwrap();
     let projection = core_identity_data::security::target(&mut tx, user)
@@ -507,7 +520,12 @@ async fn a_target_edit_after_the_observation_replans_to_the_current_recipient(
     assert_eq!(answer.status, 202);
     let id: Uuid = answer.json()["data"]["id"].as_str().unwrap().parse().unwrap();
     let scope = crate::store::scope(s.tenant_id());
-    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let lock = sql::lock_user(&mut tx, user.user_id).await.unwrap();
     let intent = delivery::intent(&mut tx, &lock, id, 65536).await.unwrap().unwrap();
     let request =
@@ -577,7 +595,12 @@ async fn concurrent_workers_send_one_identical_request(pool: PgPoolOptions, conn
         "one logical request"
     );
     let scope = crate::store::scope(s.tenant_id());
-    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let lock = sql::lock_user(&mut tx, user.user_id).await.unwrap();
     let intent = delivery::intent(&mut tx, &lock, id, 65536).await.unwrap().unwrap();
     tx.rollback().await.unwrap();
@@ -585,7 +608,12 @@ async fn concurrent_workers_send_one_identical_request(pool: PgPoolOptions, conn
     assert_eq!(intent.message, Some(message));
     // Acceptance is recorded before erasure; the next pass over the intent erases.
     attempt().await.unwrap();
-    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let lock = sql::lock_user(&mut tx, user.user_id).await.unwrap();
     let intent = delivery::intent(&mut tx, &lock, id, 65536).await.unwrap().unwrap();
     tx.rollback().await.unwrap();

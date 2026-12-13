@@ -184,13 +184,16 @@ paths:
         below the native base: `/routes/…` → `caller.sub` of an `INTERNAL` or `PORTAL` user,
         `/ports/…` → `caller.sub` of the calling install's `SERVICE` principal (the signed claim,
         never the unsigned body's `tenantModule`), `/jobs/…` → no principal and `exists` only; any
-        other path, a `SYSTEM` caller, `exists` on a route or port assertion and `read` or `update`
-        on a job assertion are `403 RECORD_ACCESS_REFUSED`; the module has a non-withdrawn
+        other path, a `SYSTEM` caller, a route call's user without `caller.org_node` and
+        `caller.org_assignment` (kn-dev spec p9/03 R39), `exists` on a route or port assertion and
+        `read` or `update` on a job assertion are `403 RECORD_ACCESS_REFUSED`; the module has a non-withdrawn
         distribution version whose manifest declares `recordAccess: true` (`401`); the tenant is
         routable (`401`). M12's replay guard is not run (the module consumed the `jti` when it
         verified the call, and one call may ask twice), nor `htu` against this request.
 
-        The decision: in one `TenantTx` of the assertion's tenant as that principal, exactly the
+        The decision: in one `TenantTx` of the assertion's tenant as that principal, bound to the
+        user's `org_node` (its assignment checked live; an install's principal at the root), so a
+        record outside that user's reach answers `allowed: false`: exactly the
         decision a `GET` (`read`) or an empty `PATCH` (`update`) of each record would get
         (collection grants, owner scope, row predicates); it writes nothing. A record that does not
         exist and one the principal cannot read both answer `allowed: false`. `exists` (a job's)

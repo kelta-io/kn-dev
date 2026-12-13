@@ -59,7 +59,10 @@ pub(crate) async fn read(
         .await
         .map_err(|e| ReadError(e.to_string()))?;
     let ids: Vec<Uuid> = asked.iter().map(|(id, _)| *id).collect();
-    let mut tx = db.begin_tenant(scope).await.map_err(|e| ReadError(e.to_string()))?;
+    let mut tx = db
+        .begin_tenant(scope, kn_db::NodeBinding::root("kn-core:audit/receipts"))
+        .await
+        .map_err(|e| ReadError(e.to_string()))?;
     let found: Vec<(Uuid, Vec<u8>)> = sqlx::query_as(RECEIPTS)
         .bind(scope.id().as_uuid())
         .bind(&ids)

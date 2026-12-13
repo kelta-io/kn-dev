@@ -164,7 +164,11 @@ pub async fn list(
         let rows = match user {
             Some(user) if user == caller.user_id || manages(&caller) => {
                 let scope = ctx.scope().ok_or_else(unavailable)?;
-                let mut tx = state.db.begin_tenant(&scope).await.map_err(storage)?;
+                let mut tx = state
+                    .db
+                    .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:federation/api"))
+                    .await
+                    .map_err(storage)?;
                 let rows = links::of_user(&mut tx, user).await.map_err(storage)?;
                 tx.commit().await.map_err(storage)?;
                 rows
@@ -210,7 +214,11 @@ async fn unlink(state: &Identity, ctx: &TenantCtx, id: &str) -> Result<(), Error
     let id = Uuid::parse_str(id).map_err(|_| not_found())?;
     let scope = ctx.scope().ok_or_else(unavailable)?;
     let row = {
-        let mut tx = state.db.begin_tenant(&scope).await.map_err(storage)?;
+        let mut tx = state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:federation/api"))
+            .await
+            .map_err(storage)?;
         let row = links::by_id(&mut tx, id).await.map_err(storage)?;
         tx.commit().await.map_err(storage)?;
         row
@@ -239,7 +247,11 @@ async fn unlink(state: &Identity, ctx: &TenantCtx, id: &str) -> Result<(), Error
             return Err(forbidden("Only the user or a platform admin removes this identity"));
         }
     }
-    let mut tx = state.db.begin_tenant(&scope).await.map_err(storage)?;
+    let mut tx = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:federation/api"))
+        .await
+        .map_err(storage)?;
     let lock = sql::lock_user(&mut tx, row.user_id).await.map_err(storage)?;
     if !links::delete(&mut tx, &lock, id).await.map_err(storage)? {
         // A concurrent unlink committed first: the identity is gone either way.

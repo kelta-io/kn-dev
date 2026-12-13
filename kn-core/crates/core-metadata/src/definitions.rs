@@ -296,6 +296,7 @@ pub(crate) fn storage_error(error: StorageError, collection: &str, field: Option
             "referenceTarget",
             format!("Collection '{target}' cannot be a reference target"),
         )),
+        StorageError::OffRoot => crate::tree_scope::in_use(collection, None),
         StorageError::Db(e) => WriteError::Db(e),
     }
 }

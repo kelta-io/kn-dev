@@ -160,8 +160,10 @@ wait_for 90 PostgreSQL pg_ready
 # The role contract of spec p1/02 (kn-dev compose/postgres/10-kelta-next.sh), the password on
 # stdin only.
 printf "CREATE ROLE kn_platform NOLOGIN NOSUPERUSER BYPASSRLS NOCREATEROLE NOCREATEDB;
+CREATE ROLE kn_org_root NOLOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT NOCREATEROLE NOCREATEDB;
 CREATE ROLE kn_app LOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB PASSWORD '%s';
 GRANT kn_platform TO kn_app;
+GRANT kn_org_root TO kn_app;
 CREATE DATABASE kelta_next OWNER kn_platform TEMPLATE template0 ENCODING 'UTF8' LC_COLLATE 'C' LC_CTYPE 'C';
 " "$db_password" | docker exec -i "$id-pg" psql --no-psqlrc -v ON_ERROR_STOP=1 -U postgres -h 127.0.0.1 -q
 wait_for 60 NATS docker exec "$id-nats" wget -q -T 2 -O /dev/null 'http://127.0.0.1:8222/healthz?js-enabled-only=true'

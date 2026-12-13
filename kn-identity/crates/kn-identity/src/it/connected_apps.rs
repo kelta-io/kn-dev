@@ -696,11 +696,21 @@ async fn slot_unique(pool: PgPoolOptions, connect: PgConnectOptions) {
         expires_at: Timestamp::now() + jiff::SignedDuration::from_hours(24),
     };
     let scope = crate::store::scope(s.tenant_id());
-    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     apps::insert_secret(&mut tx, &secret(1)).await.unwrap();
     apps::insert_secret(&mut tx, &secret(2)).await.unwrap();
     tx.commit().await.unwrap();
-    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     assert!(matches!(
         apps::insert_secret(&mut tx, &secret(1)).await,
         Err(SecretInsertError::SlotTaken)
@@ -946,7 +956,12 @@ async fn unknown_client_answers_like_a_wrong_secret(pool: PgPoolOptions, connect
 
     // The unknown path does the known path's work and never matches, even with the right secret.
     let scope = crate::store::scope(s.tenant_id());
-    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let presented = kn_config::Secret::new(value.clone());
     let checked = crate::connected_apps::secret::check(&s.h.state, &mut tx, &app.client_id, &presented, false)
         .await

@@ -67,7 +67,10 @@ async fn resolved(h: &Harness, tx: &mut TenantTx<'_>, name: &str) -> Resolved {
 
 /// A write through the pipeline as `actor`, committed.
 async fn write_as(h: &Harness, actor: &Actor, name: &str, body: Value) -> Written {
-    let mut tx = h.db.begin_tenant(&h.scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let collection = resolved(h, &mut tx, name).await.collection;
     let request = Request::testing(actor, None, None);
     let mut written = h
@@ -613,7 +616,10 @@ async fn tenant_isolation(pool: PgPoolOptions, connect: PgConnectOptions) {
     tracked(&h, fields()).await;
     let record = id(&h.create("gadgets", json!({"name": "a"})).await);
     let (other, _) = h.other_tenant("tenant-b").await;
-    let mut tx = h.db.begin_tenant(&other).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&other, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let visible: i64 = sqlx::query_scalar("SELECT count(*) FROM data_record_version")
         .fetch_one(tx.conn())
         .await
@@ -707,7 +713,10 @@ async fn rollback_leaves_no_version_and_no_event(pool: PgPoolOptions, connect: P
     let h = Harness::new(pool, connect).await;
     let collection = tracked(&h, fields()).await;
     let actor = h.actor();
-    let mut tx = h.db.begin_tenant(&h.scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let gadgets = resolved(&h, &mut tx, "gadgets").await.collection;
     let request = Request::testing(&actor, None, None);
     h.pipeline
@@ -824,7 +833,10 @@ async fn a_write_racing_a_collection_delete_leaves_no_version(pool: PgPoolOption
     let collection = tracked(&h, fields()).await;
     let actor = h.actor();
     let request = Request::testing(&actor, None, None);
-    let mut writer = h.db.begin_tenant(&h.scope).await.unwrap();
+    let mut writer =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let gadgets = resolved(&h, &mut writer, "gadgets").await.collection;
     let mut written = h
         .pipeline
@@ -902,7 +914,10 @@ async fn a_write_racing_a_field_delete_leaves_no_key(pool: PgPoolOptions, connec
     let note = field_id(&h, collection, "note").await;
     let actor = h.actor();
     let request = Request::testing(&actor, None, None);
-    let mut writer = h.db.begin_tenant(&h.scope).await.unwrap();
+    let mut writer =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let gadgets = resolved(&h, &mut writer, "gadgets").await.collection;
     let mut written = h
         .pipeline

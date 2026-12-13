@@ -609,7 +609,10 @@ async fn rls_hides_other_tenants(pool: PgPoolOptions, connect: PgConnectOptions)
     assert_eq!(status, StatusCode::NOT_FOUND);
     // In a's TenantTx, b's rows are not there.
     let scope = h.scope(&h.a).await;
-    let mut tx = h.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let seen: i64 = sqlx::query_scalar("SELECT count(*) FROM tenant_module_version")
         .fetch_one(tx.conn())
         .await
@@ -659,7 +662,10 @@ async fn platform_rows_never_written_from_a_tenant_tx(pool: PgPoolOptions, conne
         "UPDATE module_version SET withdrawn = true",
         "DELETE FROM module_version",
     ] {
-        let mut tx = h.db.begin_tenant(&scope).await.unwrap();
+        let mut tx =
+            h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+                .await
+                .unwrap();
         let result = sqlx::query(sql).execute(tx.conn()).await;
         match result {
             Err(error) => assert_eq!(crate::testing::sqlstate(&error), "42501", "{sql}: {error}"),
@@ -668,7 +674,10 @@ async fn platform_rows_never_written_from_a_tenant_tx(pool: PgPoolOptions, conne
         tx.rollback().await.unwrap();
     }
     // A tenant row needs the tenant: written without the TenantTx's tenant it is refused.
-    let mut tx = h.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let error = sqlx::query(
         "INSERT INTO tenant_module_blob (tenant_id, sha256, content, bytes) VALUES ($1, repeat('b', 64), '\\x00', 1)",
     )
@@ -708,7 +717,10 @@ async fn tenant_rows_need_a_tenant_tx(pool: PgPoolOptions, connect: PgConnectOpt
     .unwrap_err();
     assert_eq!(crate::testing::sqlstate(&error), "42501", "{error}");
     let scope = h.scope(&h.a).await;
-    let mut tx = h.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let seen: i64 = sqlx::query_scalar("SELECT count(*) FROM tenant_module_version")
         .fetch_one(tx.conn())
         .await

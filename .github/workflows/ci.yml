@@ -178,7 +178,7 @@ jobs:
         timeout-minutes: 2
         run: |
           set -euo pipefail
-          pattern='AssertSqlSafe|set_config|app\.current_tenant_id|set[[:space:]]+(local[[:space:]]+)?role'
+          pattern='AssertSqlSafe|set_config|app\.current_tenant_id|app\.current_org_node|set[[:space:]]+(local[[:space:]]+)?role'
           # spikes/ ships in no binary: a spike that measures the binding writes it by hand (p9/00).
           if git grep -niE -- "$pattern" -- '*.rs' ':!kn-sdk-rust/crates/kn-db' ':!spikes'; then
             echo "::error::Tenant binding or raw SQL outside kn-sdk-rust/crates/kn-db. Use kn_db's TenantTx/PlatformTx (CLAUDE.md, rule 4)."

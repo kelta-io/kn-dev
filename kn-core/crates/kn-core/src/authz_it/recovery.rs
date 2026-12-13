@@ -590,7 +590,10 @@ async fn a_reset_out_of_time_is_busy(pool: PgPoolOptions, connect: PgConnectOpti
 async fn reset_takes_the_tenant_fence(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
     let scope = h.scope(&h.a).await;
-    let mut writer = h.db.begin_tenant(&scope).await.unwrap();
+    let mut writer =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     writer.ui_input_shared().await.unwrap();
     writer.security_metadata_exclusive(scope.id()).await.unwrap();
     sqlx::query("UPDATE ui_view SET description = 'edited by the tenant' WHERE name = 'core.views'")

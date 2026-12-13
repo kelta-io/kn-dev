@@ -213,7 +213,11 @@ impl AuditWriter {
             .await
             .map_err(transient)?
             .ok_or_else(|| permanent("unknown tenant"))?;
-        let mut tx = self.db.begin_tenant(&scope).await.map_err(transient)?;
+        let mut tx = self
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-core:audit_writer"))
+            .await
+            .map_err(transient)?;
         let known: Option<Vec<u8>> = sqlx::query_scalar(RECEIPT)
             .bind(tenant)
             .bind(envelope.event_id)
@@ -228,7 +232,11 @@ impl AuditWriter {
             self.store_paired(event, actor, tenant).await?;
         }
         let (window, phase) = window_of(&event.details);
-        let mut tx = self.db.begin_tenant(&scope).await.map_err(transient)?;
+        let mut tx = self
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-core:audit_writer"))
+            .await
+            .map_err(transient)?;
         let inserted: Option<i32> = sqlx::query_scalar(INSERT_RECEIPT)
             .bind(envelope.event_id)
             .bind(tenant)
@@ -391,7 +399,10 @@ pub(crate) async fn file_dead_letter(db: &Db, scope: Option<TenantScope>, letter
     let event_id = event_id_of(message);
     match scope {
         Some(scope) => {
-            let mut tx = db.begin_tenant(&scope).await.map_err(|e| e.to_string())?;
+            let mut tx = db
+                .begin_tenant(&scope, kn_db::NodeBinding::root("kn-core:audit_writer"))
+                .await
+                .map_err(|e| e.to_string())?;
             sqlx::query(DEAD_TENANT)
                 .bind(id)
                 .bind(scope.id().as_uuid())

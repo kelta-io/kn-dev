@@ -148,7 +148,10 @@ async fn config_change_reaches_second_process(pool: PgPoolOptions, connect: PgCo
         .unwrap();
     tokio::spawn(subscription.run(cancel.clone()));
 
-    let mut tx = t.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        t.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let pending = emit_config_changed(&writer.emitter, &mut tx, &EventContext::default(), changed("fields"))
         .await
         .unwrap();
@@ -283,7 +286,7 @@ async fn measure(tdb: kn_db::testing::TestDatabase, scope: TenantScope, server: 
             tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Burst);
             for _ in 0..SECONDS * PER_WRITER_PER_SECOND {
                 tick.tick().await;
-                let mut tx = db.begin_tenant(&scope).await.unwrap();
+                let mut tx = db.begin_tenant(&scope, kn_db::NodeBinding::root("test")).await.unwrap();
                 let pending = emit_config_changed(&emitter, &mut tx, &EventContext::default(), changed("fields"))
                     .await
                     .unwrap();

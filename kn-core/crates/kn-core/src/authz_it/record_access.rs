@@ -67,6 +67,14 @@ async fn owner_scope(h: &Harness, collection: Uuid, reads: bool) {
     assert_eq!(status, StatusCode::OK, "{body}");
 }
 
+fn asker(principal: Uuid, via: Option<Uuid>, binding: Option<kn_service::assertion::Binding>) -> record_tools::Asker {
+    record_tools::Asker {
+        principal,
+        via,
+        binding,
+    }
+}
+
 async fn decide(
     records: &RecordsState<RecordGate>,
     h: &Harness,
@@ -90,7 +98,16 @@ async fn decide_via(
     // The bundle follows a grant or scope change; the decision reads the converged one.
     let mut last = None;
     for _ in 0..200 {
-        match record_tools::principal_record_access(records, h.b.id, principal, via, COLLECTION, &ids, access).await {
+        match record_tools::principal_record_access(
+            records,
+            h.b.id,
+            asker(principal, via, None),
+            COLLECTION,
+            &ids,
+            access,
+        )
+        .await
+        {
             Ok(answer) => return answer,
             Err(error) => last = Some(error),
         }
@@ -188,8 +205,7 @@ async fn missing_and_unreadable_answer_the_same(pool: PgPoolOptions, connect: Pg
     let unknown = record_tools::principal_record_access(
         &records,
         h.b.id,
-        owner,
-        None,
+        asker(owner, None, None),
         "no_such_collection",
         std::slice::from_ref(&own),
         RecordAccess::Read,
@@ -249,4 +265,66 @@ async fn module_record_access_is_two_sided(pool: PgPoolOptions, connect: PgConne
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     panic!("caller, narrow and wide: expected [[true], [false], [true]], answered {last:?}");
+}
+
+/// Kn-dev spec p9/03 R39: a route call's answer stays inside the reach of the user's request:
+/// bound to region X, the owner may read X's note and not the root's; unbound (a run at the
+/// root), both.
+#[sqlx::test(migrations = false)]
+async fn answers_within_the_users_reach(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let (_, owner, _, _) = world(&h).await;
+    let x = h.region_node(&h.b, "X").await;
+    let mut admin = h.tdb.admin().await;
+    let profile: Uuid = sqlx::query_scalar("SELECT id FROM profile WHERE tenant_id = $1 AND name = $2")
+        .bind(h.b.uuid())
+        .bind(EDITORS)
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+    drop(admin);
+    let (status, body) = h.assign(&h.b, h.b.admin, owner, x, profile).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let assignment = Uuid::parse_str(&resource_id(&body)).unwrap();
+
+    let at_root = note(&h, owner, "root").await;
+    let placed = json!({"data": {"type": COLLECTION, "attributes": {"title": "x"},
+        "relationships": {"orgNode": {"data": {"type": "org-nodes", "id": x.to_string()}}}}});
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &api_path(&h.b, COLLECTION),
+            &h.b,
+            Some(h.b.admin),
+            Some(placed),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let at_x = resource_id(&body);
+    let ids = vec![at_root.clone(), at_x.clone()];
+
+    let (records, _gate) = state(&h).await;
+    settled(
+        &records,
+        &h,
+        owner,
+        &[&at_root, &at_x],
+        RecordAccess::Read,
+        &[true, true],
+    )
+    .await;
+    let binding = kn_service::assertion::Binding { node: x, assignment };
+    for access in [RecordAccess::Read, RecordAccess::Update] {
+        let bound = record_tools::principal_record_access(
+            &records,
+            h.b.id,
+            asker(owner, None, Some(binding)),
+            COLLECTION,
+            &ids,
+            access,
+        )
+        .await
+        .unwrap();
+        assert_eq!(bound, [false, true], "{access:?}");
+    }
 }

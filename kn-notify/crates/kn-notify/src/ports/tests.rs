@@ -320,7 +320,12 @@ async fn message_id_fixed_at_queue_and_answered(pool: PgPoolOptions, connect: Pg
     assert_eq!(again["output"]["replayed"], true);
     assert_eq!(again["output"]["messageId"], json!(expected));
     // Every attempt sends with it, and with the stored headers.
-    let mut tx = stack.store.db.begin_tenant(&stack.store.a).await.unwrap();
+    let mut tx = stack
+        .store
+        .db
+        .begin_tenant(&stack.store.a, kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     let claim = store::claim(
         &mut tx,
         Uuid::parse_str(&id).unwrap(),

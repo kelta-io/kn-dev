@@ -29,7 +29,10 @@ async fn define_notes(h: &Harness, scope: &TenantScope, admin: Uuid) {
         {"name": "body", "type": "RICH_TEXT"},
     ]});
     let body = json!({"data": {"type": define::RESOURCE_TYPE, "attributes": attributes}});
-    let mut tx = h.db.begin_tenant(scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let mut defined = define::define(&h.pipeline, &mut Tx::Tenant(&mut tx), &request, &body)
         .await
         .unwrap();

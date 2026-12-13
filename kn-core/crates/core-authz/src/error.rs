@@ -201,6 +201,11 @@ impl From<Refusal> for ApiError {
             Refusal::TenantNotFound(slug) => Self::tenant_not_found(&slug),
             Refusal::Unavailable(cause) => Self::internal(&cause),
             Refusal::Forbidden => Self::forbidden(DELEGATION_REFUSED),
+            Refusal::OrgNodeNotEnforced => Self::new(
+                StatusCode::FORBIDDEN,
+                core_settings::api::ORG_NODE_NOT_ENFORCED,
+                core_settings::api::ORG_NODE_NOT_ENFORCED_DETAIL,
+            ),
         }
     }
 }

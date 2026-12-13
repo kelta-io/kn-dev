@@ -81,7 +81,11 @@ impl Handler for Recorder {
             match self.behavior {
                 Behavior::Done => Outcome::Done,
                 Behavior::CompleteInTx => {
-                    let mut tx = self.db.begin_tenant(&job.tenant).await.unwrap();
+                    let mut tx = self
+                        .db
+                        .begin_tenant(&job.tenant, kn_db::NodeBinding::root("test"))
+                        .await
+                        .unwrap();
                     job.complete(&mut tx).await.unwrap();
                     tx.commit().await.unwrap();
                     Outcome::Done
@@ -150,7 +154,10 @@ fn policy(max_attempts: u32, backoff_s: u64, timeout_s: u64) -> JobPolicy {
 }
 
 async fn enqueue(t: &TestQueue, scope: &TenantScope, job: NewJob) -> Uuid {
-    let mut tx = t.db.begin_tenant(scope).await.unwrap();
+    let mut tx =
+        t.db.begin_tenant(scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let id = t.queue.enqueue(&mut tx, job).await.unwrap();
     tx.commit().await.unwrap();
     id
@@ -188,12 +195,14 @@ mod schema {
         tx.rollback().await.unwrap();
     }
 
-    /// The queue tables follow every schema convention, without an exception.
+    /// The queue tables follow every schema convention but the tree scope (kn-dev spec p9/03 R12).
     #[sqlx::test(migrations = false)]
     async fn tables_follow_the_conventions(pool: PgPoolOptions, connect: PgConnectOptions) {
         let t = TestQueue::provision(pool, connect).await;
         let mut tx = t.db.begin_platform("test: catalog").await.unwrap();
-        check_catalog(&mut tx, &["public"], &[]).await.unwrap();
+        check_catalog(&mut tx, &["public"], &kn_jobs::testing::catalog_exceptions())
+            .await
+            .unwrap();
         tx.rollback().await.unwrap();
     }
 
@@ -205,7 +214,7 @@ mod schema {
         let b = t.tenant("b").await;
         enqueue(&t, &a, job(1)).await;
         enqueue(&t, &b, job(2)).await;
-        let mut tx = t.db.begin_tenant(&a).await.unwrap();
+        let mut tx = t.db.begin_tenant(&a, kn_db::NodeBinding::root("test")).await.unwrap();
         let seen: i64 = sqlx::query_scalar("SELECT count(*) FROM job_queue")
             .fetch_one(tx.conn())
             .await
@@ -218,7 +227,7 @@ mod schema {
     async fn enqueue_is_part_of_the_transaction(pool: PgPoolOptions, connect: PgConnectOptions) {
         let t = TestQueue::provision(pool, connect).await;
         let a = t.tenant("a").await;
-        let mut tx = t.db.begin_tenant(&a).await.unwrap();
+        let mut tx = t.db.begin_tenant(&a, kn_db::NodeBinding::root("test")).await.unwrap();
         t.queue.enqueue(&mut tx, job(1)).await.unwrap();
         tx.rollback().await.unwrap();
         assert_eq!(t.depth().await, (0, 0));

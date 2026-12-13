@@ -61,7 +61,7 @@ async fn sees_only_own_rows(f: &Fixture, tx: &mut TenantTx<'_>, own: Uuid, other
     assert!(!exists(&mut t, tools, other).await.unwrap(), "{rls}: exists");
     let name = tools.field("name").unwrap();
     assert!(
-        !unique_taken(&mut t, tools, name, &json!("same"), Some(own))
+        !unique_taken(&mut t, tools, name, &json!("same"), Some(own), None)
             .await
             .unwrap(),
         "{rls}: unique_taken"
@@ -126,7 +126,9 @@ async fn every_statement_carries_the_tenant(pool: PgPoolOptions, connect: PgConn
     sees_only_own_rows(&f, &mut tx, own, other, "with RLS").await;
     tx.rollback().await.unwrap();
 
-    let mut tx = predicate_only_tx(&db, &scope(f.tenant)).await.unwrap();
+    let mut tx = predicate_only_tx(&db, &scope(f.tenant), kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     let all: i64 = sqlx::query_scalar("SELECT count(*) FROM tool")
         .fetch_one(tx.conn())
         .await

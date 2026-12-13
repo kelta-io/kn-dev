@@ -336,7 +336,7 @@ async fn request(
     let scope = gate.scope(&identity);
     let mut tx = records
         .db()
-        .begin_tenant(&scope)
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-core:federation"))
         .await
         .map_err(|e| ApiError::internal(&e))?;
     gate.lock_caller(&identity, &mut tx).await?;

@@ -711,7 +711,10 @@ async fn rls_forced_and_scopes_checked(pool: PgPoolOptions, connect: PgConnectOp
     let mut tx =
         s.h.state
             .db
-            .begin_tenant(&crate::store::scope(TenantId::from_uuid(other).unwrap()))
+            .begin_tenant(
+                &crate::store::scope(TenantId::from_uuid(other).unwrap()),
+                kn_db::NodeBinding::root("test"),
+            )
             .await
             .unwrap();
     assert!(sql::consent::of(&mut tx, ada.user_id, APP).await.unwrap().is_none());
@@ -734,7 +737,7 @@ async fn upsert_unions_scopes(pool: PgPoolOptions, connect: PgConnectOptions) {
         let mut tx =
             s.h.state
                 .db
-                .begin_tenant(&crate::store::scope(s.tenant_id()))
+                .begin_tenant(&crate::store::scope(s.tenant_id()), kn_db::NodeBinding::root("test"))
                 .await
                 .unwrap();
         let lock = sql::lock_user(&mut tx, user).await.unwrap();

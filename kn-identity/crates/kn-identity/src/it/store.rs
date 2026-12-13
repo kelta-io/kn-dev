@@ -26,7 +26,11 @@ async fn grant_rows_are_tenant_isolated(pool: PgPoolOptions, connect: PgConnectO
     let scope_b = crate::store::scope(TenantId::from_uuid(other).unwrap());
     let hash = crate::oidc::refresh::hash_of(&Secret::new(seeded.refresh.clone().unwrap()));
 
-    let mut tx = state.db.begin_tenant(&scope_b).await.unwrap();
+    let mut tx = state
+        .db
+        .begin_tenant(&scope_b, kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     assert!(sql::refresh_token(&mut tx, &hash).await.unwrap().is_none());
     assert!(sql::grant_of_jti(&mut tx, seeded.jti).await.unwrap().is_none());
     assert!(sql::live_grant_of_jti(&mut tx, seeded.jti).await.unwrap().is_none());
@@ -46,7 +50,11 @@ async fn grant_rows_are_tenant_isolated(pool: PgPoolOptions, connect: PgConnectO
     assert_eq!(revoked, 0, "B revokes nothing of A");
     revocations.commit(&state.outbox, tx).await.unwrap();
 
-    let mut tx = state.db.begin_tenant(&scope_b).await.unwrap();
+    let mut tx = state
+        .db
+        .begin_tenant(&scope_b, kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     let written = sqlx::query("UPDATE identity.grant_token SET rotated_at = now() WHERE grant_id = $1")
         .bind(seeded.grant)
         .execute(tx.conn())
@@ -126,10 +134,18 @@ async fn lock_of_another_transaction_is_refused(pool: PgPoolOptions, connect: Pg
     s.tokens(&mut Jar::default(), "ada@example.test").await;
     let state = &s.h.state;
     let scope = crate::store::scope(s.tenant_id());
-    let mut first = state.db.begin_tenant(&scope).await.unwrap();
+    let mut first = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     let lock = sql::lock_user(&mut first, ada.user_id).await.unwrap();
     first.commit().await.unwrap();
-    let mut second = state.db.begin_tenant(&scope).await.unwrap();
+    let mut second = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     let refused = Revocations::new()
         .revoke(&state.outbox, &mut second, &lock, Selector::User, Reason::SignOut)
         .await;

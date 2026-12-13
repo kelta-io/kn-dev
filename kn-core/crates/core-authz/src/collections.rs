@@ -226,7 +226,13 @@ async fn define_once(
     let (Some(collections_type), Some(fields_type)) = (registry.get(COLLECTIONS), registry.get(FIELDS)) else {
         return Err(ApiError::internal(&"the collections or fields collection is missing"));
     };
-    let mut tx = state.db.begin_tenant(&caller.tenant.scope()).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(
+            &caller.tenant.scope(),
+            kn_db::NodeBinding::root("core-authz:collections"),
+        )
+        .await?;
     // The access stage's entries for both collections, and P6: this write bumps the revision, so
     // it compares under its exclusive lock, before the write.
     let admissions = match &state.authorization {
@@ -436,7 +442,13 @@ async fn definition_once(
             "read",
         )?;
     }
-    let mut tx = state.db.begin_tenant(&caller.tenant.scope()).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(
+            &caller.tenant.scope(),
+            kn_db::NodeBinding::root("core-authz:collections"),
+        )
+        .await?;
     let read = async {
         let Some(definition) = collection_schema::get(&mut Tx::Tenant(&mut tx), registry, &name).await? else {
             return Ok(None);
@@ -740,7 +752,7 @@ fn readable_related(
 }
 
 /// The attribute names of a `collection-definitions` resource (collection-schema.v1).
-const ATTRIBUTES: [&str; 12] = [
+const ATTRIBUTES: [&str; 14] = [
     "name",
     "displayName",
     "systemCollection",
@@ -749,6 +761,8 @@ const ATTRIBUTES: [&str; 12] = [
     "displayField",
     "kind",
     "tenancy",
+    "treeScope",
+    "treeReads",
     "fields",
     "schema",
     "schemaHash",
@@ -820,7 +834,13 @@ async fn definitions_once(
             "read",
         )?;
     }
-    let mut tx = state.db.begin_tenant(&caller.tenant.scope()).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(
+            &caller.tenant.scope(),
+            kn_db::NodeBinding::root("core-authz:collections"),
+        )
+        .await?;
     // Filter and page on the names, then read and build only the page: a request for ten names
     // must not read or build every collection's definition.
     let read = async {

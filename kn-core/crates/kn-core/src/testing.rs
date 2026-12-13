@@ -615,6 +615,131 @@ pub(crate) fn org_tree_exceptions() -> Vec<kn_db::testing::Exception> {
     ]
 }
 
+/// Kn-dev spec p9/03 R12, convention 8: the tenant tables that carry no node, each with why. A
+/// system collection's table is generated from the registry (its `treeScope` is `root`, refused
+/// to a non-root binding at the API, R36); the rest are listed by hand, grouped by reason.
+pub(crate) fn tree_scope_exceptions() -> Vec<kn_db::testing::Exception> {
+    use kn_db::testing::{Convention, Exception};
+    let registry = crate::wiring::registry().expect("the system registry builds");
+    let mut exceptions: Vec<Exception> = registry
+        .collections()
+        .iter()
+        .filter(|c| c.tree.scope != core_model::TreeScope::Node && c.tenancy() == core_model::Tenancy::Tenant)
+        // A view over `event_dead_letter` (migration 0077), not a table.
+        .filter(|c| c.table() != "tenant_module_dead_letter")
+        .map(|c| {
+            Exception::new(
+                c.table(),
+                Convention::TreeScoped,
+                "a root system collection: refused to a non-root binding at the API (R36)",
+            )
+        })
+        .collect();
+    let groups: [(&str, &[&str]); 8] = [
+        (
+            "the org tree itself: a node's ancestry, read by the reach (spec p9/01)",
+            &["org_node_closure"],
+        ),
+        (
+            "a tenant-wide counter, budget or ledger: one row per tenant or key, never a record of a node",
+            &[
+                "api_call_budget",
+                "audit_storage_usage",
+                "auto_number_counter",
+                "credential_test_budget",
+                "document_usage",
+                "module_fetch_budget",
+                "quota_usage",
+                "rate_tenant_head",
+                "rate_tenant_realm",
+                "rate_tenant_receipt",
+                "tenant_module_budget",
+                "tenant_module_caller_budget",
+            ],
+        ),
+        (
+            "platform work's queue or delivery ledger: claimed and moved in labelled platform \
+             transactions, never through a node binding",
+            &[
+                "audit_pending",
+                "audit_receipt",
+                "event_dead_letter",
+                "job_queue",
+                "job_queue_dead",
+                "search_coverage",
+                "search_reindex",
+                "search_retry",
+                "tenant_module_notice",
+            ],
+        ),
+        (
+            "a configuration head or revision of the tenant, read at the root (rule 3)",
+            &["authz_revision", "ui_input_tenant_head"],
+        ),
+        (
+            "a principal's credential or sign-in state: scoped by its user and assignment (spec \
+             p9/02), never by a record's node",
+            &[
+                "audit_intake_key",
+                "credential_read_window",
+                "credential_secret",
+                "credential_state",
+                "federated_user_receipt",
+                "identity_creation_receipt",
+                "identity_profile_security",
+                "identity_tenant_security",
+                "identity_user_security",
+                "oidc_provider_state",
+                "personal_access_token",
+            ],
+        ),
+        (
+            "history and search: refused to a non-root binding until slice 05 places them (R36, \
+             spec §4)",
+            &["data_record_version", "record_version"],
+        ),
+        (
+            "configuration, module host and package state: written and read at the root",
+            &[
+                "config_git_save_branch",
+                "config_plan_approval",
+                "module_wasm_binding",
+                "operation_plan",
+                "package_install",
+                "package_resource",
+                "tenant_module_blob",
+                "tenant_module_health",
+                "tenant_module_route",
+                "tenant_module_subscription",
+                "tenant_module_version",
+                "tenant_module_version_file",
+            ],
+        ),
+        (
+            "a bulk job's or document's own rows: reached only through their root parent \
+             (`bulk-jobs`, `documents`), which slice 06 places",
+            &[
+                "bulk_job_row",
+                "document",
+                "document_attempt",
+                "document_content",
+                "document_field",
+                "document_page",
+                "document_record",
+                "document_view",
+            ],
+        ),
+    ];
+    for (reason, tables) in groups {
+        exceptions.extend(
+            tables
+                .iter()
+                .map(|t| Exception::new(*t, Convention::TreeScoped, reason)),
+        );
+    }
+    exceptions
+}
+
 /// The catalog exceptions of the module stores (spec p4/01 C9, C15): a blob is content-addressed,
 /// keyed by its SHA-256 (with its tenant in a tenant's store), and a version's file rows are keyed
 /// by (version, ordinal) and reference their blob by digest. An install's route row (kn-dev spec

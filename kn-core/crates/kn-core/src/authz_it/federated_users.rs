@@ -841,14 +841,18 @@ async fn every_statement_carries_the_tenant(pool: PgPoolOptions, connect: PgConn
 
     let scope = h.scope(&h.b).await;
     let parsed = |value: Value| -> Body { provision::parse(value.to_string().as_bytes()).unwrap() };
-    let mut tx = kn_db::testing::predicate_only_tx(&h.db, &scope).await.unwrap();
+    let mut tx = kn_db::testing::predicate_only_tx(&h.db, &scope, kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     // `a`'s issuer: only `a`'s provider has it.
     let body = parsed(create_body(&issuer, "sub-t", "t@example.com", json!({})));
     let error = provision::run(&h.pipeline, &h.db, &mut tx, &body).await.unwrap_err();
     assert_eq!(error.code(), provision::PROVIDER_NOT_FOUND);
     tx.rollback().await.unwrap();
 
-    let mut tx = kn_db::testing::predicate_only_tx(&h.db, &scope).await.unwrap();
+    let mut tx = kn_db::testing::predicate_only_tx(&h.db, &scope, kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     // A reapply in `b` of `a`'s user finds no such user.
     let body = parsed(reapply_body(&own, "sub-t", user_id(&in_a), json!({})));
     let error = provision::run(&h.pipeline, &h.db, &mut tx, &body).await.unwrap_err();
@@ -857,7 +861,9 @@ async fn every_statement_carries_the_tenant(pool: PgPoolOptions, connect: PgConn
 
     // The same subject and email in `b`: `a`'s receipt and user are not read, so the create
     // makes `b`'s own user.
-    let mut tx = kn_db::testing::predicate_only_tx(&h.db, &scope).await.unwrap();
+    let mut tx = kn_db::testing::predicate_only_tx(&h.db, &scope, kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     let body = parsed(create_body(&own, "sub-t", "t@example.com", json!({"/groups": "staff"})));
     let (outcome, answer, _) = provision::run(&h.pipeline, &h.db, &mut tx, &body).await.unwrap();
     assert_eq!(outcome, Outcome::Created);

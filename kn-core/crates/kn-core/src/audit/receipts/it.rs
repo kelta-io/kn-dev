@@ -18,7 +18,10 @@ fn hex(bytes: &[u8]) -> String {
 
 /// The digest of a pending record.
 async fn digest(f: &Fixture, t: &T, id: Uuid) -> String {
-    let mut tx = f.db.begin_tenant(&t.scope).await.unwrap();
+    let mut tx =
+        f.db.begin_tenant(&t.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let digest: Vec<u8> = sqlx::query_scalar("SELECT digest FROM audit_pending WHERE event_id = $1")
         .bind(id)
         .fetch_one(tx.conn())

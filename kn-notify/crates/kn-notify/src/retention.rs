@@ -115,7 +115,10 @@ pub async fn sweep(
     let mut cursor: (i64, Uuid) = (BEFORE_EVERY_ROW, Uuid::nil());
     let mut full = 0;
     for _ in 0..bounds.max_batches {
-        let mut tx = db.begin_tenant(tenant).await.map_err(|_| Error::Database)?;
+        let mut tx = db
+            .begin_tenant(tenant, kn_db::NodeBinding::root("kn-notify:retention"))
+            .await
+            .map_err(|_| Error::Database)?;
         let select = if bounds.dry_run {
             SELECT
         } else {

@@ -24,7 +24,11 @@ async fn register_as(
     token: &str,
     locale: &str,
 ) -> (Uuid, bool) {
-    let mut tx = stack.db.begin_tenant(scope).await.unwrap();
+    let mut tx = stack
+        .db
+        .begin_tenant(scope, kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     let token = Secret::new(token.to_owned());
     let Registered::Device { device, created } = register(
         &mut tx,
@@ -57,7 +61,11 @@ async fn a_token_moves_to_its_new_caller_and_stays_in_its_tenant(
     assert!(created);
     let (again, created) = register_as(&stack, &stack.a, bob, &token, "de").await;
     assert_eq!((again, created), (id, false), "the same row, now bob's");
-    let mut tx = stack.db.begin_tenant(&stack.a).await.unwrap();
+    let mut tx = stack
+        .db
+        .begin_tenant(&stack.a, kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     assert!(devices(&mut tx, ada).await.unwrap().is_empty());
     let bobs = devices(&mut tx, bob).await.unwrap();
     assert_eq!(bobs.len(), 1);
@@ -72,11 +80,17 @@ async fn a_token_moves_to_its_new_caller_and_stays_in_its_tenant(
     );
     tx.commit().await.unwrap();
     // The other tenant sees nothing, with RLS off too (the predicate alone isolates).
-    let mut tx = predicate_only_tx(&stack.db, &stack.b).await.unwrap();
+    let mut tx = predicate_only_tx(&stack.db, &stack.b, kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     assert!(targets(&mut tx, bob).await.unwrap().is_empty());
     assert!(!unregister(&mut tx, bob, id).await.unwrap());
     tx.rollback().await.unwrap();
-    let mut tx = stack.db.begin_tenant(&stack.a).await.unwrap();
+    let mut tx = stack
+        .db
+        .begin_tenant(&stack.a, kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     assert!(unregister(&mut tx, bob, id).await.unwrap());
     tx.commit().await.unwrap();
 }
@@ -88,7 +102,11 @@ async fn a_user_has_at_most_the_device_limit(pool: PgPoolOptions, connect: PgCon
     for n in 0..super::super::MAX_DEVICES_PER_USER {
         register_as(&stack, &stack.a, ada, &format!("{n:064x}"), "en").await;
     }
-    let mut tx = stack.db.begin_tenant(&stack.a).await.unwrap();
+    let mut tx = stack
+        .db
+        .begin_tenant(&stack.a, kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     let token = Secret::new("f".repeat(64));
     let refused = register(
         &mut tx,
@@ -136,7 +154,11 @@ async fn a_push_is_queued_through_the_outbox_and_clears_its_parts(
         Secret::new("SECRET-BODY".to_owned()),
     );
     let params = json!({"id": "1"});
-    let mut tx = stack.db.begin_tenant(&stack.a).await.unwrap();
+    let mut tx = stack
+        .db
+        .begin_tenant(&stack.a, kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     let pending = enqueue(
         &mut tx,
         &stack.outbox,
@@ -157,7 +179,11 @@ async fn a_push_is_queued_through_the_outbox_and_clears_its_parts(
     .await
     .unwrap();
     stack.outbox.commit(tx, vec![pending]).await.unwrap();
-    let mut tx = stack.db.begin_tenant(&stack.a).await.unwrap();
+    let mut tx = stack
+        .db
+        .begin_tenant(&stack.a, kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     let Claim::Send(attempt) = claim(&mut tx, id, Duration::from_secs(60), 3)
         .await
         .unwrap()
@@ -167,7 +193,11 @@ async fn a_push_is_queued_through_the_outbox_and_clears_its_parts(
     tx.commit().await.unwrap();
     assert_eq!(attempt.body.expose(), "SECRET-BODY");
     // A redelivery during the lease defers.
-    let mut tx = stack.db.begin_tenant(&stack.a).await.unwrap();
+    let mut tx = stack
+        .db
+        .begin_tenant(&stack.a, kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     assert!(matches!(
         claim(&mut tx, id, Duration::from_secs(60), 3)
             .await

@@ -425,3 +425,26 @@ async fn fieldsets_of_included_types() {
     assert_eq!(stray.detail, "fields[notes] names a type that is not in the document");
     assert!(fieldsets(&params(&[("fields[contacts]", "nope")]), &collection("accounts"), &plan).is_err());
 }
+
+/// Kn-dev spec p9/03 R16: a user collection's `orgNode` names a node of `org-nodes`, a `root`
+/// collection, so `include=orgNode` is the parameter's `400` at every binding, before any level
+/// is read; the collection's other relationships still include.
+#[tokio::test]
+async fn include_org_node_is_refused() {
+    let accounts = registry().resolve_user(&collection("accounts").spec).unwrap();
+    assert!(
+        accounts.own_field(core_model::tree::ORG_NODE_FIELD).is_some(),
+        "a user collection serves orgNode"
+    );
+    let all = ReadScope::testing_all();
+    for include in ["orgNode", "region,orgNode", "orgNode.parent"] {
+        let paths = parse(include).unwrap();
+        let error = plan(&accounts, &all, &paths, &mut Fixture::open()).await.unwrap_err();
+        assert_eq!(error.parameter, "include", "{include}");
+        assert_eq!(error.detail, "Relationship 'orgNode' cannot be included", "{include}");
+        assert!(!error.forbidden, "{include}: a 400, not a 403");
+    }
+    let paths = parse("region").unwrap();
+    let plan = plan(&accounts, &all, &paths, &mut Fixture::open()).await.unwrap();
+    assert_eq!(plan.levels.len(), 1);
+}

@@ -6044,7 +6044,7 @@
           "in": "query",
           "required": false,
           "family": "sort",
-          "description": "Comma-separated served field names; `-` before a name sorts it descending (`sort=name,-createdAt`).\n`id`, the audit fields and reference fields sort like other fields. An authenticated list\nmay also sort by a field on a readable to-one target by naming `relationship.field`.\nAn absent or unreadable target row sorts last in either direction. A name the collection\ndoes not serve (a server-only field included) answers `400` `INVALID_QUERY` `Sort field\ndoes not exist in collection '<c>'`, `source.parameter` `sort`, `meta.field` the name.\n",
+          "description": "Comma-separated served field names; `-` before a name sorts it descending (`sort=name,-createdAt`).\n`id`, the audit fields and reference fields sort like other fields. An authenticated list\nmay also sort by a field on a readable to-one target by naming `relationship.field`.\nAn absent or unreadable target row sorts last in either direction. A name the collection\ndoes not serve (a server-only field included) answers `400` `INVALID_QUERY` `Sort field\ndoes not exist in collection '<c>'`, `source.parameter` `sort`, `meta.field` the name.\n`sort=orgNode` answers `400` `INVALID_QUERY` too (kn-dev spec p9/03 R16).\n",
           "schema": {
             "type": "string"
           }
@@ -8440,7 +8440,39 @@
     },
     "openapi/core/records.yaml#/components/schemas/write-relationships": {
       "type": "object",
-      "description": "Sets reference fields by name. Each `data` is a resource identifier of the field's target\ntype, or `null` to clear it; an identifier without `type`, or of another type, answers\n`400` at `/data/relationships/<f>/data` (spec p2/40 A10). A name that is no reference\nfield answers `400` at `/data/relationships/<f>`.\n",
+      "description": "Sets reference fields by name. Each `data` is a resource identifier of the field's target\ntype, or `null` to clear it; an identifier without `type`, or of another type, answers\n`400` at `/data/relationships/<f>/data` (spec p2/40 A10). A name that is no reference\nfield answers `400` at `/data/relationships/<f>`.\n\n`orgNode` (kn-dev spec p9/03 R24–R29), on a user collection only: where the record sits.\nAbsent on a create, the bound node (the root in a `treeScope: tenant` collection); on an\nupdate, a change is a move. It must name a node of the writer's reach, down only\n(`400` `orgNodeNotInReach` at `/data/relationships/orgNode`; a node that does not exist\nor is in another tenant answers the same, and so does `data: null`, which names no\nnode). A `MASTER_DETAIL` child takes its master's node (`400` `orgNodeFollowsMaster`).\n",
+      "properties": {
+        "orgNode": {
+          "type": "object",
+          "required": [
+            "data"
+          ],
+          "properties": {
+            "data": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "id"
+                  ],
+                  "properties": {
+                    "type": {
+                      "const": "org-nodes"
+                    },
+                    "id": {
+                      "type": "string"
+                    }
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        }
+      },
       "additionalProperties": {
         "type": "object",
         "required": [
@@ -13062,7 +13094,7 @@
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/collection-definition.v1.schema.json",
       "title": "Collection definition v1 (POST /api/collection-definitions)",
-      "description": "The request document of `POST /api/collection-definitions` (spec p2/40 → Non-resource endpoints; spec p1/07 → Wizard API contract, C20, which called it `_define`): a collection and its fields, written with the collection's table in one transaction. The attributes are the package collection document (`package.v1.schema.json`) limited to what a tenant may set; unlike a package, `type` accepts the field-type aliases (spec p1/03 R24). Any other key answers `400` `VALIDATION_FAILED` on its pointer, detail `'<key>' cannot be set by a tenant`. The audit fields (`createdAt`, `createdBy`, `updatedAt`, `updatedBy`) are implicit: they come first, and `displayField` may name one.",
+      "description": "The request document of `POST /api/collection-definitions` (spec p2/40 → Non-resource endpoints; spec p1/07 → Wizard API contract, C20, which called it `_define`): a collection and its fields, written with the collection's table in one transaction. The attributes are the package collection document (`package.v1.schema.json`) limited to what a tenant may set; unlike a package, `type` accepts the field-type aliases (spec p1/03 R24). Any other key answers `400` `VALIDATION_FAILED` on its pointer, detail `'<key>' cannot be set by a tenant`. The audit fields (`createdAt`, `createdBy`, `updatedAt`, `updatedBy`) are implicit: they come first, and `displayField` may name one. So is the system relationship `orgNode` (kn-dev spec p9/03 R15, R16): every record of the collection sits at an org node, stored in `org_node_id`, and no field may take its name.",
       "type": "object",
       "required": [
         "data"
@@ -13132,7 +13164,7 @@
                 "array",
                 "null"
               ],
-              "description": "Composite unique keys (spec p2/05 → Unique constraints contract): each item lists 1 to 31 distinct names of fields of this collection, in index column order; `null` means `[]`. Checked after the fields are written.",
+              "description": "Composite unique keys (spec p2/05 → Unique constraints contract): each item lists 1 to 31 distinct names of fields of this collection, in index column order; `null` means `[]`. Checked after the fields are written. `scope` (kn-dev spec p9/03 R31, `unique-constraints.v1`): `node` (the default) holds the key per org node, `tenant` tenant-wide; a field that must be unique tenant-wide is a one-field item with `scope: tenant`.",
               "items": {
                 "type": "object",
                 "required": [
@@ -13148,9 +13180,38 @@
                     "items": {
                       "type": "string"
                     }
+                  },
+                  "scope": {
+                    "enum": [
+                      "node",
+                      "tenant"
+                    ],
+                    "default": "node",
+                    "description": "Where the key holds (kn-dev spec p9/03 R31): `node`, per org node, or `tenant`, tenant-wide. On a `treeScope: tenant` collection every record sits at the root, so the scope changes nothing."
                   }
                 }
               }
+            },
+            "treeScope": {
+              "enum": [
+                "node",
+                "tenant"
+              ],
+              "default": "node",
+              "description": "Where the collection's records sit in the org tree (kn-dev spec p9/03 R13): `node`, each record at an org node (its `orgNode` relationship), read by that node and its ancestors; `tenant`, shared reference data, every record at the root, read by every binding and written by a root binding only. A user collection never takes `root`, which only system collections have (`400 enum` at `/data/attributes/treeScope`). A change of `node` to `tenant` while records sit off the root is `409 TREE_SCOPE_IN_USE` (R17)."
+            },
+            "treeReads": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "enum": [
+                "down",
+                "down-and-up",
+                null
+              ],
+              "default": "down",
+              "description": "What a node reads of a `treeScope: node` collection (kn-dev spec p9/03 R14): `down`, its own records and its descendants'; `down-and-up`, also its ancestors' records, read-only (`403 ORG_NODE_READ_ONLY` on a write). `null` on a `tenant` collection, where a value is `400 notApplicable` at `/data/attributes/treeReads`; absent, `down` on a `node` collection and `null` on a `tenant` one."
             }
           }
         },
@@ -13165,7 +13226,7 @@
             "name": {
               "type": "string",
               "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
-              "description": "Not `id`, `tenantId`, `type`, `attributes`, `relationships`, `links` (spec p2/40 D7) or an audit field. Its column (the snake case of the name) is at most 63 bytes and differs from every other column of the table (`COLUMN_NAME_CONFLICT`)."
+              "description": "Not `id`, `tenantId`, `type`, `attributes`, `relationships`, `links` (spec p2/40 D7) or an audit field, nor `orgNode`, `orgNodeId` or `org_node_id` (`400 reserved`, kn-dev spec p9/03 R16: every record of a user collection has the system relationship `orgNode`, to-one to `org-nodes`, stored in the column `org_node_id`). Its column (the snake case of the name) is at most 63 bytes and differs from every other column of the table (`COLUMN_NAME_CONFLICT`)."
             },
             "type": {
               "type": "string",
@@ -13366,8 +13427,16 @@
                     "account",
                     "code"
                   ]
+                },
+                {
+                  "fields": [
+                    "title"
+                  ],
+                  "scope": "tenant"
                 }
-              ]
+              ],
+              "treeScope": "node",
+              "treeReads": "down"
             }
           }
         }
@@ -13420,7 +13489,7 @@
             "array",
             "null"
           ],
-          "description": "Composite unique keys (spec p2/05 → Unique constraints contract): each item lists 1 to 31 distinct names of fields of this collection, in index column order; `null` means `[]`. Checked after the fields are written.",
+          "description": "Composite unique keys (spec p2/05 → Unique constraints contract): each item lists 1 to 31 distinct names of fields of this collection, in index column order; `null` means `[]`. Checked after the fields are written. `scope` (kn-dev spec p9/03 R31, `unique-constraints.v1`): `node` (the default) holds the key per org node, `tenant` tenant-wide; a field that must be unique tenant-wide is a one-field item with `scope: tenant`.",
           "items": {
             "type": "object",
             "required": [
@@ -13436,9 +13505,38 @@
                 "items": {
                   "type": "string"
                 }
+              },
+              "scope": {
+                "enum": [
+                  "node",
+                  "tenant"
+                ],
+                "default": "node",
+                "description": "Where the key holds (kn-dev spec p9/03 R31): `node`, per org node, or `tenant`, tenant-wide. On a `treeScope: tenant` collection every record sits at the root, so the scope changes nothing."
               }
             }
           }
+        },
+        "treeScope": {
+          "enum": [
+            "node",
+            "tenant"
+          ],
+          "default": "node",
+          "description": "Where the collection's records sit in the org tree (kn-dev spec p9/03 R13): `node`, each record at an org node (its `orgNode` relationship), read by that node and its ancestors; `tenant`, shared reference data, every record at the root, read by every binding and written by a root binding only. A user collection never takes `root`, which only system collections have (`400 enum` at `/data/attributes/treeScope`). A change of `node` to `tenant` while records sit off the root is `409 TREE_SCOPE_IN_USE` (R17)."
+        },
+        "treeReads": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "down",
+            "down-and-up",
+            null
+          ],
+          "default": "down",
+          "description": "What a node reads of a `treeScope: node` collection (kn-dev spec p9/03 R14): `down`, its own records and its descendants'; `down-and-up`, also its ancestors' records, read-only (`403 ORG_NODE_READ_ONLY` on a write). `null` on a `tenant` collection, where a value is `400 notApplicable` at `/data/attributes/treeReads`; absent, `down` on a `node` collection and `null` on a `tenant` one."
         }
       }
     },
@@ -13453,7 +13551,7 @@
         "name": {
           "type": "string",
           "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
-          "description": "Not `id`, `tenantId`, `type`, `attributes`, `relationships`, `links` (spec p2/40 D7) or an audit field. Its column (the snake case of the name) is at most 63 bytes and differs from every other column of the table (`COLUMN_NAME_CONFLICT`)."
+          "description": "Not `id`, `tenantId`, `type`, `attributes`, `relationships`, `links` (spec p2/40 D7) or an audit field, nor `orgNode`, `orgNodeId` or `org_node_id` (`400 reserved`, kn-dev spec p9/03 R16: every record of a user collection has the system relationship `orgNode`, to-one to `org-nodes`, stored in the column `org_node_id`). Its column (the snake case of the name) is at most 63 bytes and differs from every other column of the table (`COLUMN_NAME_CONFLICT`)."
         },
         "type": {
           "type": "string",

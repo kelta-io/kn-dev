@@ -2635,7 +2635,7 @@ fn bound(
             tracing::debug!(?why, "the credential's binding is not live");
             Bound::Revoked
         })?;
-    if crate::tree_guard::admits(binding, tenant, route.base, caller.verb, caller.rest) {
+    if crate::tree_guard::admits(binding, tenant, route.base, route.target, caller.verb, caller.rest) {
         Ok(())
     } else {
         Err(Bound::NotEnforced)

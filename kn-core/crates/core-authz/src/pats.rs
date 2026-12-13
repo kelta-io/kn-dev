@@ -161,7 +161,10 @@ async fn admin(state: &AuthzState, head: &RequestHead, user: &str) -> Result<Sco
     }
     let not_found = || ApiError::not_found(format!("User '{user}' not found"));
     let owner = Uuid::parse_str(user).map_err(|_| not_found())?;
-    let mut tx = state.db.begin_tenant(&caller.tenant.scope()).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(&caller.tenant.scope(), kn_db::NodeBinding::root("core-authz:pats"))
+        .await?;
     let exists: bool =
         sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM platform_user WHERE tenant_id = $1 AND id = $2)")
             .bind(caller.tenant.id.as_uuid())
@@ -193,7 +196,13 @@ async fn grant_holder_check(state: &AuthzState, scope: &Scope) -> Result<(), Api
 }
 
 async fn list(state: &AuthzState, scope: &Scope) -> Result<Response, ApiError> {
-    let mut tx = state.db.begin_tenant(&scope.caller.tenant.scope()).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(
+            &scope.caller.tenant.scope(),
+            kn_db::NodeBinding::root("core-authz:pats"),
+        )
+        .await?;
     let tokens = pats::list(&mut tx, scope.owner).await?;
     tx.commit().await?;
     let data = tokens
@@ -206,7 +215,13 @@ async fn list(state: &AuthzState, scope: &Scope) -> Result<Response, ApiError> {
 async fn get(state: &AuthzState, scope: &Scope, id: &str) -> Result<Response, ApiError> {
     let not_found = || refused(PatError::NotFound(id.to_owned()));
     let token_id = Uuid::parse_str(id).map_err(|_| not_found())?;
-    let mut tx = state.db.begin_tenant(&scope.caller.tenant.scope()).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(
+            &scope.caller.tenant.scope(),
+            kn_db::NodeBinding::root("core-authz:pats"),
+        )
+        .await?;
     let token = pats::get(&mut tx, scope.owner, token_id).await?;
     tx.commit().await?;
     let token = token.ok_or_else(not_found)?;
@@ -275,7 +290,13 @@ async fn mint(
         max_lifetime_days: view.u64_or(MAX_LIFETIME_SETTING, MAX_LIFETIME_DEFAULT),
     };
     let audit = audit(state, &scope.caller)?;
-    let mut tx = state.db.begin_tenant(&scope.caller.tenant.scope()).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(
+            &scope.caller.tenant.scope(),
+            kn_db::NodeBinding::root("core-authz:pats"),
+        )
+        .await?;
     let mut minted = pats::mint(
         &mut tx,
         &audit,
@@ -324,7 +345,13 @@ fn audit<'a>(state: &'a AuthzState, caller: &'a Caller) -> Result<pats::Audit<'a
 async fn revoke(state: &AuthzState, scope: &Scope, id: &str, reason: RevokeReason) -> Result<Response, ApiError> {
     let outbox = state.pipeline.emitter().outbox();
     let audit = audit(state, &scope.caller)?;
-    let mut tx = state.db.begin_tenant(&scope.caller.tenant.scope()).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(
+            &scope.caller.tenant.scope(),
+            kn_db::NodeBinding::root("core-authz:pats"),
+        )
+        .await?;
     let pending = {
         let mut marker_tx = MarkerTx::Tenant(&mut tx);
         pats::revoke(&mut marker_tx, outbox, &audit, scope.owner, id, &scope.actor(), reason)

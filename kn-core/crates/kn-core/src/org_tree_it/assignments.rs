@@ -76,7 +76,11 @@ impl Fixture {
             Value::Object(map) => map,
             _ => unreachable!(),
         };
-        let mut tx = self.db.begin_tenant(&t.scope).await.unwrap();
+        let mut tx = self
+            .db
+            .begin_tenant(&t.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
         let minted = pats::mint(
             &mut tx,
             &audit,

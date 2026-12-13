@@ -397,7 +397,11 @@ impl SettingsService {
         let profiles = self.inner.pipeline.registry().get(PROFILES);
         let profiles =
             profiles.ok_or_else(|| SettingsFailure::Unavailable(format!("{PROFILES} is not a collection")))?;
-        let mut tx = self.inner.db.begin_tenant(tenant).await?;
+        let mut tx = self
+            .inner
+            .db
+            .begin_tenant(tenant, kn_db::NodeBinding::root("core-settings:service"))
+            .await?;
         let found = store::exists(&mut Tx::Tenant(&mut tx), profiles, id).await;
         tx.rollback().await?;
         Ok(found?)
@@ -408,7 +412,11 @@ impl SettingsService {
     pub async fn values(&self, tenant: &TenantScope) -> Result<Vec<StoredValue>, SettingsFailure> {
         let mut values = self.platform_values(None).await?;
         let collection = self.collection()?;
-        let mut tx = self.inner.db.begin_tenant(tenant).await?;
+        let mut tx = self
+            .inner
+            .db
+            .begin_tenant(tenant, kn_db::NodeBinding::root("core-settings:service"))
+            .await?;
         let records = store::list(&mut Tx::Tenant(&mut tx), collection).await;
         tx.rollback().await?;
         values.extend(records?.iter().filter_map(tenant_value));
@@ -429,7 +437,11 @@ impl SettingsService {
             return Ok(Some(value));
         }
         let collection = self.collection()?;
-        let mut tx = self.inner.db.begin_tenant(tenant).await?;
+        let mut tx = self
+            .inner
+            .db
+            .begin_tenant(tenant, kn_db::NodeBinding::root("core-settings:service"))
+            .await?;
         let record = store::find(&mut Tx::Tenant(&mut tx), collection, id, false).await;
         tx.rollback().await?;
         Ok(record?.as_ref().and_then(tenant_value))
@@ -440,13 +452,21 @@ impl SettingsService {
     pub async fn stored_id(&self, key: &str, target: &Target) -> Result<Option<Uuid>, SettingsFailure> {
         match target {
             Target::Tenant(scope) => {
-                let mut tx = self.inner.db.begin_tenant(scope).await?;
+                let mut tx = self
+                    .inner
+                    .db
+                    .begin_tenant(scope, kn_db::NodeBinding::root("core-settings:service"))
+                    .await?;
                 let found = self.find_tenant_value(&mut Tx::Tenant(&mut tx), key, None).await;
                 tx.rollback().await?;
                 Ok(found?.as_ref().and_then(record_id))
             }
             Target::Profile(scope, profile) => {
-                let mut tx = self.inner.db.begin_tenant(scope).await?;
+                let mut tx = self
+                    .inner
+                    .db
+                    .begin_tenant(scope, kn_db::NodeBinding::root("core-settings:service"))
+                    .await?;
                 let found = self
                     .find_tenant_value(&mut Tx::Tenant(&mut tx), key, Some(*profile))
                     .await;
@@ -623,7 +643,11 @@ impl SettingsService {
     /// `user`'s own values, by key (spec p2/23), read in one `TenantTx`.
     pub async fn own_values(&self, tenant: &TenantScope, user: Uuid) -> Result<Vec<StoredValue>, SettingsFailure> {
         let collection = self.collection()?;
-        let mut tx = self.inner.db.begin_tenant(tenant).await?;
+        let mut tx = self
+            .inner
+            .db
+            .begin_tenant(tenant, kn_db::NodeBinding::root("core-settings:service"))
+            .await?;
         let records = store::list_owned(&mut Tx::Tenant(&mut tx), collection, user).await;
         tx.rollback().await?;
         let mut values: Vec<StoredValue> = records?.iter().filter_map(own_value).collect();
@@ -655,7 +679,11 @@ impl SettingsService {
         let collection = self.collection()?;
         let admissions = Admissions::closed_route(collection)?;
         let request = Request::caller(actor, &admissions, request_id, None);
-        let mut tx = self.inner.db.begin_tenant(tenant).await?;
+        let mut tx = self
+            .inner
+            .db
+            .begin_tenant(tenant, kn_db::NodeBinding::root("core-settings:service"))
+            .await?;
         let written = self
             .inner
             .pipeline
@@ -696,7 +724,11 @@ impl SettingsService {
         let collection = self.collection()?;
         let admissions = Admissions::closed_route(collection)?;
         let request = Request::caller(actor, &admissions, request_id, None);
-        let mut tx = self.inner.db.begin_tenant(tenant).await?;
+        let mut tx = self
+            .inner
+            .db
+            .begin_tenant(tenant, kn_db::NodeBinding::root("core-settings:service"))
+            .await?;
         let written = self
             .inner
             .pipeline
@@ -727,7 +759,11 @@ impl SettingsService {
         let collection = self.collection()?;
         let admissions = Admissions::closed_route(collection)?;
         let request = Request::caller(actor, &admissions, request_id, None);
-        let mut tx = self.inner.db.begin_tenant(tenant).await?;
+        let mut tx = self
+            .inner
+            .db
+            .begin_tenant(tenant, kn_db::NodeBinding::root("core-settings:service"))
+            .await?;
         let written = self
             .inner
             .pipeline
@@ -780,7 +816,11 @@ impl SettingsService {
         let collection = self.collection()?;
         let admissions = Admissions::closed_route(collection)?;
         let request = Request::caller(actor, &admissions, request_id, None);
-        let mut tx = self.inner.db.begin_tenant(scope).await?;
+        let mut tx = self
+            .inner
+            .db
+            .begin_tenant(scope, kn_db::NodeBinding::root("core-settings:service"))
+            .await?;
         let existing = self.find_tenant_value(&mut Tx::Tenant(&mut tx), key, profile).await?;
         let written = match existing.and_then(|r| record_id(&r)) {
             Some(id) => {
@@ -837,7 +877,11 @@ impl SettingsService {
         let collection = self.collection()?;
         let admissions = Admissions::closed_route(collection)?;
         let request = Request::caller(actor, &admissions, request_id, None);
-        let mut tx = self.inner.db.begin_tenant(scope).await?;
+        let mut tx = self
+            .inner
+            .db
+            .begin_tenant(scope, kn_db::NodeBinding::root("core-settings:service"))
+            .await?;
         let Some(id) = self
             .find_tenant_value(&mut Tx::Tenant(&mut tx), key, profile)
             .await?

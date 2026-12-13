@@ -137,7 +137,9 @@ pub async fn ui_routes_on_reserved_segments(db: &Db) -> Result<Vec<ShadowedUiRou
     let mut found = Vec::new();
     for tenant in tenants {
         let scope = tenant.scope();
-        let mut tx = db.begin_tenant_read(&scope).await?;
+        let mut tx = db
+            .begin_tenant_read(&scope, kn_db::NodeBinding::root("kn-core:tenancy"))
+            .await?;
         let rows: Vec<(String, String)> =
             sqlx::query_as("SELECT name, path FROM ui_route WHERE tenant_id = $1 ORDER BY name COLLATE \"C\"")
                 .bind(scope.id().as_uuid())

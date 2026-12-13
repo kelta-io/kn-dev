@@ -144,8 +144,16 @@ fn user_collection_without_fields_resolves() {
     spec.owner = None;
     let collection = registry.resolve_user(&spec).unwrap();
     let names: Vec<&str> = collection.fields.iter().map(Field::name).collect();
-    assert_eq!(names, crate::spec::AUDIT_FIELDS);
-    assert!(collection.fields.iter().all(|f| f.audit));
+    // Kn-dev spec p9/03 R16: every user collection has its `orgNode` after the audit fields.
+    let mut want = crate::spec::AUDIT_FIELDS.to_vec();
+    want.push(crate::tree::ORG_NODE_FIELD);
+    assert_eq!(names, want);
+    assert!(
+        collection
+            .fields
+            .iter()
+            .all(|f| f.audit == (f.name() != crate::tree::ORG_NODE_FIELD))
+    );
 
     let problems = resolve_problems(&registry, &spec, Origin::Package);
     assert!(

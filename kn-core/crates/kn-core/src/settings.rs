@@ -782,7 +782,9 @@ pub(crate) async fn remove_theme_appearance(db: &Db, scope: &kn_db::TenantScope)
     use core_events::{ConfigChange, ConfigChanged, emit_config_changed};
     use kn_db::TableTenancy;
     let emitter = Emitter::new(Outbox::connect(db).await?, || None);
-    let mut tx = db.begin_tenant(scope).await?;
+    let mut tx = db
+        .begin_tenant(scope, kn_db::NodeBinding::root("kn-core:settings"))
+        .await?;
     let tenant = tx.tenant_predicate(TableTenancy::Tenant).value();
     let removed: Vec<uuid::Uuid> =
         sqlx::query_scalar("DELETE FROM setting_value WHERE tenant_id = $1 AND key = $2 RETURNING id")
@@ -818,3 +820,52 @@ pub(crate) async fn remove_theme_appearance(db: &Db, scope: &kn_db::TenantScope)
 
 #[cfg(test)]
 mod it;
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+
+    use serde_json::json;
+
+    use super::*;
+
+    /// Kn-dev spec p9/03 C6, §7: `org-tree.reach-array-max` (K) is a platform setting, not a
+    /// constant: an integer, 64–65536, seeded 2048, which an operator tunes without a deploy and a
+    /// tenant never sees or sets. Before any load, the read answers the seeded default.
+    #[test]
+    fn reach_array_max_is_a_platform_setting() {
+        let definition = core_settings::definitions::embedded()
+            .into_iter()
+            .find(|d| d.key == core_org_tree::REACH_ARRAY_MAX_KEY)
+            .expect("core defines org-tree.reach-array-max");
+        assert_eq!(definition.allowed_scopes, [kn_settings::Scope::Platform]);
+        assert_eq!(definition.exposure, kn_settings::Exposure::Platform);
+        assert_eq!(definition.default, json!(2048));
+        assert_eq!(definition.default, json!(core_org_tree::REACH_ARRAY_MAX_DEFAULT));
+        assert_eq!(
+            definition.schema,
+            json!({"type": "integer", "minimum": 64, "maximum": 65536})
+        );
+        assert_eq!(definition.owner, "core");
+
+        let settings = Settings::new(
+            Arc::new(kn_settings::testing::StaticLayers::new(kn_settings::Layers::default())),
+            core_settings::definitions::fallback_registry(),
+        );
+        let platform = settings.platform();
+        assert_eq!(platform.u64_or(core_org_tree::REACH_ARRAY_MAX_KEY, 0), 2048);
+        let limits = core_settings::value::Limits {
+            max_bytes: 65_536,
+            backtrack_limit: 1_000_000,
+        };
+        let check = |value: serde_json::Value| {
+            core_settings::value::check(&definition, &value, kn_settings::Scope::Platform, &platform, limits)
+        };
+        for good in [64, 2048, 65_536] {
+            assert!(check(json!(good)).is_empty(), "{good}");
+        }
+        for bad in [json!(0), json!(63), json!(65_537), json!(1.5), json!("2048")] {
+            assert!(!check(bad.clone()).is_empty(), "{bad}");
+        }
+    }
+}

@@ -417,7 +417,10 @@ pub(crate) async fn create(
             NAME,
         ));
     }
-    let mut tx = state.db.begin_tenant(&parent.scope()).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(&parent.scope(), kn_db::NodeBinding::root("core-authz:sandboxes"))
+        .await?;
     // R7: any status, archived included.
     if let Some(row) = rows::by_name(&mut tx, &new.name).await? {
         tx.rollback().await?;
@@ -526,7 +529,10 @@ pub(crate) async fn update(
             &format!("/data/attributes/{key}"),
         ));
     }
-    let mut tx = state.db.begin_tenant(&caller.tenant.scope()).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(&caller.tenant.scope(), kn_db::NodeBinding::root("core-authz:sandboxes"))
+        .await?;
     if rows::read(&mut tx, row, true).await?.is_none() {
         tx.rollback().await?;
         return Err(ApiError::not_found("No such sandbox"));
@@ -579,7 +585,10 @@ async fn copy_scope(state: &AuthzState, parent: TenantId) -> Result<Scope, ApiEr
 /// (`config_plan::admit`), so a sandbox admin who narrows the owner's profile narrows a refresh.
 pub(crate) async fn owner_caller(state: &AuthzState, owner: &SandboxOwner) -> Result<Caller, ApiError> {
     let sandbox = owner.target().tenant().clone();
-    let mut tx = state.db.begin_tenant(&sandbox.scope()).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(&sandbox.scope(), kn_db::NodeBinding::root("core-authz:sandboxes"))
+        .await?;
     let principal = principal::read(&mut tx, owner.sandbox_user(), false).await?;
     tx.commit().await?;
     let principal = principal
@@ -657,7 +666,10 @@ async fn refresh_inputs(
     id: Uuid,
 ) -> Result<(SandboxOwner, Vec<TreeFile>, Scope), ApiError> {
     let parent = caller.tenant.scope();
-    let mut tx = state.db.begin_tenant(&parent).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(&parent, kn_db::NodeBinding::root("core-authz:sandboxes"))
+        .await?;
     let target = refresh_target(state, &mut tx, id).await;
     tx.commit().await?;
     let owner = owner_of(&target?, caller)?;
@@ -781,7 +793,10 @@ pub(crate) async fn refresh(
         user_id: caller.principal.user_id,
         via: None,
     };
-    let mut tx = state.db.begin_tenant(&caller.tenant.scope()).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(&caller.tenant.scope(), kn_db::NodeBinding::root("core-authz:sandboxes"))
+        .await?;
     let row = rows::read(&mut tx, id, true).await?;
     match row {
         Some(row) if matches!(row.status, SandboxStatus::Active | SandboxStatus::Failed) => {
@@ -844,7 +859,10 @@ pub(crate) async fn archive(
     session(&caller)?;
     let id = row_id(&id)?;
     action(&bytes, SANDBOX_ARCHIVES)?;
-    let mut tx = state.db.begin_tenant(&caller.tenant.scope()).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(&caller.tenant.scope(), kn_db::NodeBinding::root("core-authz:sandboxes"))
+        .await?;
     let Some(row) = rows::read(&mut tx, id, true).await? else {
         tx.rollback().await?;
         return Err(ApiError::not_found("No such sandbox"));
@@ -889,7 +907,10 @@ pub(crate) async fn apply_limits(state: &AuthzState, target: &SandboxTarget) -> 
         .tenants
         .get(target.parent())
         .ok_or_else(|| ApiError::busy(&"the parent is not in the registry"))?;
-    let mut tx = state.db.begin_tenant(&parent.scope()).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(&parent.scope(), kn_db::NodeBinding::root("core-authz:sandboxes"))
+        .await?;
     let inherited = Inherited::read(&mut tx, &keys).await?;
     tx.commit().await?;
     let sandbox = target.tenant();
@@ -902,7 +923,10 @@ pub(crate) async fn apply_limits(state: &AuthzState, target: &SandboxTarget) -> 
     let tenants = registry
         .get(core_tenancy::TENANTS)
         .ok_or_else(|| ApiError::internal(&"the tenants collection is missing"))?;
-    let mut tx = state.db.begin_tenant(&sandbox.scope()).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(&sandbox.scope(), kn_db::NodeBinding::root("core-authz:sandboxes"))
+        .await?;
     let mut pending = Vec::new();
     let edition: String = sqlx::query_scalar("SELECT edition FROM tenant WHERE id = $1")
         .bind(sandbox.id.as_uuid())
@@ -1002,7 +1026,9 @@ pub(crate) async fn decommission(state: &AuthzState, target: &SandboxTarget) -> 
         drop(prepared);
         return Ok(());
     }
-    let mut tx = prepared.narrow().await?;
+    let mut tx = prepared
+        .narrow(kn_db::NodeBinding::root("core-authz:sandboxes"))
+        .await?;
     let tenants = state
         .pipeline
         .registry()
@@ -1138,7 +1164,10 @@ async fn provision_steps(
 ) -> Result<(), Failure> {
     // Step 1, the parent's TenantTx as the requester.
     let keys = inherit_keys(state).await?;
-    let mut tx = state.db.begin_tenant(parent).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(parent, kn_db::NodeBinding::root("core-authz:sandboxes"))
+        .await?;
     let inherited = Inherited::read(&mut tx, &keys).await?;
     let request = match SandboxRequest::read(&mut tx, id, token, &inherited).await? {
         Ok(request) => request,
@@ -1180,7 +1209,10 @@ async fn provision_steps(
     // Step 2, one PlatformTx.
     let admin = provision_tenant(state, &request).await?;
     // Step 3, the parent: adminUserId.
-    let mut tx = state.db.begin_tenant(parent).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(parent, kn_db::NodeBinding::root("core-authz:sandboxes"))
+        .await?;
     let Some(row) = rows::read_run(&mut tx, id, SandboxStatus::Provisioning, token).await? else {
         tx.rollback().await?;
         return Ok(());
@@ -1194,7 +1226,10 @@ async fn provision_steps(
         tx.rollback().await?;
     }
     // Step 4, the sandbox as the owner.
-    let mut tx = state.db.begin_tenant(parent).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(parent, kn_db::NodeBinding::root("core-authz:sandboxes"))
+        .await?;
     let row = rows::read(&mut tx, id, false)
         .await?
         .ok_or_else(|| failure("INTERNAL_ERROR", "the row is gone"))?;
@@ -1222,7 +1257,10 @@ async fn provision_steps(
         }
     }
     // Step 5, the parent: ACTIVE.
-    let mut tx = state.db.begin_tenant(parent).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(parent, kn_db::NodeBinding::root("core-authz:sandboxes"))
+        .await?;
     let Some(row) = rows::read_run(&mut tx, id, SandboxStatus::Provisioning, token).await? else {
         tx.rollback().await?;
         return Ok(());
@@ -1279,7 +1317,10 @@ async fn provision_tenant(state: &AuthzState, request: &SandboxRequest) -> Resul
             detail: "the sandbox tenant is not in the registry yet".to_owned(),
             transient: true,
         })?;
-        let mut tx = state.db.begin_tenant(&sandbox.scope()).await?;
+        let mut tx = state
+            .db
+            .begin_tenant(&sandbox.scope(), kn_db::NodeBinding::root("core-authz:sandboxes"))
+            .await?;
         let admin: Uuid =
             sqlx::query_scalar("SELECT id FROM platform_user WHERE tenant_id = $1 ORDER BY created_at, id LIMIT 1")
                 .bind(sandbox.id.as_uuid())
@@ -1349,7 +1390,10 @@ async fn archive_steps(
     id: Uuid,
     token: &RunToken,
 ) -> Result<(), Failure> {
-    let mut tx = state.db.begin_tenant(parent).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(parent, kn_db::NodeBinding::root("core-authz:sandboxes"))
+        .await?;
     let Some(row) = rows::read_run(&mut tx, id, SandboxStatus::Archiving, token).await? else {
         tx.rollback().await?;
         return Ok(());
@@ -1359,7 +1403,10 @@ async fn archive_steps(
     if let Some(target) = &target {
         decommission(state, target).await?;
     }
-    let mut tx = state.db.begin_tenant(parent).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(parent, kn_db::NodeBinding::root("core-authz:sandboxes"))
+        .await?;
     let Some(row) = rows::read_run(&mut tx, id, SandboxStatus::Archiving, token).await? else {
         tx.rollback().await?;
         return Ok(());
@@ -1487,7 +1534,10 @@ async fn record_failed(
     status: SandboxStatus,
     failed: &Failure,
 ) -> Result<(), ApiError> {
-    let mut tx = state.db.begin_tenant(parent).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(parent, kn_db::NodeBinding::root("core-authz:sandboxes"))
+        .await?;
     let Some(row) = rows::read_run(&mut tx, id, status, token).await? else {
         tx.rollback().await?;
         return Ok(());

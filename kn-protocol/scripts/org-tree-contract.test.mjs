@@ -1,7 +1,7 @@
 // The org tree (kn-dev spec p9/01): the node type item, the six audit types and their details,
-// the codes and constraints a node or type write answers.
+// the codes and constraints a node or type write answers; slices p9/02 and p9/03 add theirs below.
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import test from 'node:test'
 import Ajv2020 from 'ajv/dist/2020.js'
 import addFormats from 'ajv-formats'
@@ -95,4 +95,87 @@ test('the codes an assignment write and a non-root binding answer (p9/02 R2, R6,
   for (const c of ['delegationProfileNotAssignable', 'servicePrincipalAssignment', 'reference', 'immutable']) {
     assert.ok(constraint(c), c)
   }
+})
+
+/** An Ajv holding every schema but the published config types (compound documents that embed
+ *  their own copies), so the collection definition's `$ref`s resolve. */
+function metadataAjv() {
+  const own = new Ajv2020({ strict: false })
+  addFormats(own)
+  const root = new URL('../schemas/', import.meta.url)
+  for (const entry of readdirSync(root, { recursive: true })) {
+    const path = String(entry)
+    if (path.endsWith('.schema.json') && !path.startsWith('config/types/')) own.addSchema(JSON.parse(readFileSync(new URL(path, root), 'utf8')))
+  }
+  return own
+}
+
+// Kn-dev spec p9/03: data-plane enforcement. The codes a record route answers a non-root binding,
+// the tree settings of a collection, the unique key's scope and the reconcile step's `UPDATE`.
+test('the codes reach, placement and the tree settings answer (p9/03 C16)', () => {
+  const code = (c) => errors.codes.find((e) => e.code === c)
+  const constraint = (c) => errors.constraints.find((e) => e.code === c)
+  const meta = (k) => errors.meta.find((m) => m.key === k)
+  assert.equal(code('TREE_SCOPE_IN_USE').status, 409)
+  assert.equal(code('TREE_SCOPE_IN_USE').since, 'p9/03')
+  assert.equal(code('ORG_NODE_READ_ONLY').status, 403)
+  assert.equal(code('ORG_NODE_READ_ONLY').since, 'p9/03')
+  for (const c of ['orgNodeNotInReach', 'referenceNotInReach', 'orgNodeFollowsMaster', 'treeScopeMismatch']) {
+    assert.ok(constraint(c), c)
+    assert.equal(constraint(c).since, 'p9/03', c)
+  }
+  assert.equal(meta('references').since, 'p9/03')
+  assert.match(meta('records').description, /TREE_SCOPE_IN_USE/)
+  // the descriptions this slice extends name it
+  for (const c of ['IN_USE', 'CASCADE_TOO_LARGE', 'UNIQUE_VIOLATION', 'ORG_NODE_NOT_ENFORCED', 'INVALID_QUERY']) {
+    assert.match(code(c).description, /p9\/03/, c)
+  }
+  for (const c of ['unique', 'reference', 'reserved', 'enum', 'notApplicable', 'immutable']) {
+    assert.match(constraint(c).description, /p9\/03/, c)
+  }
+  assert.match(code('IN_USE').description, /"\/orgNode"/)
+})
+
+test('a collection has tree settings, a unique key a scope (p9/03 R13, R14, R31)', () => {
+  const check = metadataAjv().getSchema('https://schemas.kelta.io/kn-protocol/schemas/metadata/collection-definition.v1.schema.json')
+  const define = (attributes) => ({ data: { type: 'collection-definitions', attributes: { name: 'shared_rates', ...attributes } } })
+  assert.ok(check(define({})), 'both are optional')
+  assert.ok(check(define({ treeScope: 'node', treeReads: 'down-and-up' })))
+  assert.ok(check(define({ treeScope: 'tenant', treeReads: null })))
+  assert.ok(!check(define({ treeScope: 'root' })), 'root is a system collection\'s only')
+  assert.ok(!check(define({ treeReads: 'up' })))
+  assert.ok(check(define({ uniqueConstraints: [{ fields: ['code'], scope: 'tenant' }] })))
+  assert.ok(!check(define({ uniqueConstraints: [{ fields: ['code'], scope: 'root' }] })))
+  const definition = read('schemas/metadata/collection-definition.v1.schema.json').$defs.collection.properties
+  assert.equal(definition.treeScope.default, 'node')
+  assert.equal(definition.treeReads.default, 'down')
+  for (const name of ['orgNode', 'orgNodeId', 'org_node_id']) {
+    assert.match(read('schemas/metadata/collection-definition.v1.schema.json').$defs.field.properties.name.description, new RegExp(`\`${name}\``))
+  }
+  const unique = ajv.compile(read('schemas/metadata/unique-constraints.v1.schema.json'))
+  assert.ok(unique([{ fields: ['a'] }, { fields: ['b'], scope: 'node' }, { fields: ['c'], scope: 'tenant' }]))
+  assert.ok(!unique([{ fields: ['a'], scope: 'perNode' }]))
+  assert.equal(read('schemas/metadata/unique-constraints.v1.schema.json').items.properties.scope.default, 'node')
+  const served = read('schemas/metadata/collection-schema.v1.schema.json').properties
+  assert.deepEqual(served.treeScope.enum, ['node', 'tenant', 'root'])
+  assert.deepEqual(served.treeReads.enum, ['down', 'down-and-up', null])
+})
+
+test('every record serves orgNode, and a move is a write of it (p9/03 R16, R24)', () => {
+  const records = YAML.parse(text('openapi/core/records.yaml'))
+  const schemas = records.components.schemas
+  assert.match(schemas.resource.properties.relationships.description, /`orgNode` \(`#\/components\/schemas\/org-node-relationship`\)/)
+  assert.equal(schemas['org-node-relationship'].properties.data.properties.type.const, 'org-nodes')
+  assert.equal(schemas['write-relationships'].properties.orgNode.properties.data.oneOf[0].properties.type.const, 'org-nodes')
+  for (const op of ['eq', 'neq', 'in']) assert.match(records.components.parameters.filterOperator.description, new RegExp(`\`${op}\``))
+})
+
+test('the reconcile step reports a rebuilt object as UPDATE (p9/03 C10)', () => {
+  const line = read('schemas/metadata/reconcile-report-line.v1.schema.json')
+  const check = ajv.compile(line)
+  const item = { kind: 'item', step: 'reconcile-collection-tables', tenant: '019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0601', collection: 'projects', object: 'policy org_node_reach', action: 'UPDATE' }
+  assert.ok(check(item), JSON.stringify(check.errors))
+  const summary = { kind: 'summary', step: 'reconcile-collection-tables', actions: { CREATE: 0, ORPHANED: 0, FAILED: 0 }, tenants: { reconciled: 1, current: 0, failed: 0 } }
+  assert.ok(!check(summary), 'the summary counts UPDATE')
+  assert.ok(check({ ...summary, actions: { ...summary.actions, UPDATE: 1 } }))
 })

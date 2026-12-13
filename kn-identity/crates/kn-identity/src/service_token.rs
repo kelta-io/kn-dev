@@ -330,7 +330,10 @@ async fn mint(
     let tenant_id = TenantId::from_uuid(tenant.id).map_err(|_| Refusal::InvalidGrant("tenant_id"))?;
     let mut tx = state
         .db
-        .begin_tenant(&crate::store::scope(tenant_id))
+        .begin_tenant(
+            &crate::store::scope(tenant_id),
+            kn_db::NodeBinding::root("kn-identity:service_token"),
+        )
         .await
         .map_err(|_| Refusal::Unavailable("storage"))?;
     let lock = sql::lock_user(&mut tx, principal).await.map_err(storage)?;
@@ -476,7 +479,13 @@ async fn cleanup_tenant(
     tenant: TenantId,
     (retention, delegated): (Duration, Duration),
 ) -> Result<ServiceTokenCleanup, Box<dyn std::error::Error + Send + Sync>> {
-    let mut tx = state.db.begin_tenant(&crate::store::scope(tenant)).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(
+            &crate::store::scope(tenant),
+            kn_db::NodeBinding::root("kn-identity:service_token"),
+        )
+        .await?;
     let deleted = sql::delete_expired_service_tokens(&mut tx, retention, delegated).await?;
     tx.commit().await?;
     Ok(deleted)

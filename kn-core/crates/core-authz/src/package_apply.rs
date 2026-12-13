@@ -130,7 +130,9 @@ impl<'db> PlanSession<'db> {
             .security_metadata_shared()
             .await
             .map_err(config_plan::lock_error)?;
-        let mut tx = prepared.narrow().await?;
+        let mut tx = prepared
+            .narrow(kn_db::NodeBinding::root("core-authz:package_apply"))
+            .await?;
         let principal = config_plan::active_principal(&mut tx, caller, frozen.platform_admin).await?;
         if principal.user_type == "PORTAL" || !principal.has(core_settings::authz::VIEW_SETUP) {
             tx.rollback().await?;

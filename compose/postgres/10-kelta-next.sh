@@ -9,9 +9,14 @@ set -euo pipefail
 psql --no-psqlrc -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres \
   --set app_role="$APP_ROLE" --set app_password="$APP_PASSWORD" --set database="$APP_DATABASE" <<'SQL'
 CREATE ROLE kn_platform NOLOGIN NOSUPERUSER BYPASSRLS NOCREATEROLE NOCREATEDB;
+-- The org tree's root role (kn-dev spec p9/03 R3, R5): a root binding takes it with SET LOCAL
+-- ROLE. NOBYPASSRLS and not a member of the app role, so only tenant_isolation and its own write
+-- checks apply; `kn migrate` mirrors the app role's grants to it.
+CREATE ROLE kn_org_root NOLOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT NOCREATEROLE NOCREATEDB;
 CREATE ROLE :"app_role" LOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB
        PASSWORD :'app_password';
 GRANT kn_platform TO :"app_role";
+GRANT kn_org_root TO :"app_role";
 CREATE DATABASE :"database" OWNER kn_platform
        TEMPLATE template0 ENCODING 'UTF8' LC_COLLATE 'C' LC_CTYPE 'C';
 SQL

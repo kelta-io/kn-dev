@@ -379,7 +379,10 @@ async fn slot_writes_take_the_tenant_fence(pool: PgPoolOptions, connect: PgConne
     h.slot_view(&h.a, "tenant.page", record_page("users", "Page"), json!({}))
         .await;
     let scope = h.scope(&h.a).await;
-    let mut writer = h.db.begin_tenant(&scope).await.unwrap();
+    let mut writer =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     writer.ui_input_shared().await.unwrap();
     writer.security_metadata_exclusive(scope.id()).await.unwrap();
     sqlx::query("UPDATE ui_view SET published = false WHERE name = 'tenant.page'")

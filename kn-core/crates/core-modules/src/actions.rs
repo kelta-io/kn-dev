@@ -396,7 +396,12 @@ impl ActionCalls {
             tracing::warn!(error = %e, "a module action could not read its install");
             unavailable("the install could not be read")
         };
-        let mut tx = self.state.db().begin_tenant(call.tenant).await.map_err(|e| busy(&e))?;
+        let mut tx = self
+            .state
+            .db()
+            .begin_tenant(call.tenant, kn_db::NodeBinding::root("core-modules:actions"))
+            .await
+            .map_err(|e| busy(&e))?;
         let loaded = admission::load(&self.state, &mut tx, module_id)
             .await
             .map_err(|e| busy(&e))?;
@@ -441,7 +446,12 @@ impl ActionCalls {
             unavailable("the module task could not be made")
         };
         let platform = self.state.settings().platform();
-        let mut tx = self.state.db().begin_tenant(call.tenant).await.map_err(|e| busy(&e))?;
+        let mut tx = self
+            .state
+            .db()
+            .begin_tenant(call.tenant, kn_db::NodeBinding::root("core-modules:actions"))
+            .await
+            .map_err(|e| busy(&e))?;
         let new = NewTask {
             install: loaded.install.id,
             action: &action.key,
@@ -685,6 +695,8 @@ fn caller_claim(call: &ToolCall<'_>, identity: &Identity) -> Option<Caller> {
             user_type,
             source: Some(caller_source(identity.source.as_deref()).to_owned()),
             via: None,
+            org_node: None,
+            org_assignment: None,
         })
 }
 

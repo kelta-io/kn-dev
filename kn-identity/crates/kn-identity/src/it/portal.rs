@@ -99,7 +99,12 @@ async fn mailed(s: &Stack, user: Uuid) -> (Purpose, String) {
         .unwrap()
     };
     let scope = crate::store::scope(s.tenant_id());
-    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let lock = sql::lock_user(&mut tx, user).await.unwrap();
     let intent = crate::delivery::store::intent(&mut tx, &lock, id, 65536)
         .await

@@ -683,7 +683,10 @@ async fn lock_budget_is_apart_from_deadline(pool: PgPoolOptions, connect: PgConn
     let (status, plan) = h.plan(&h.a, h.a.admin, &tree, json!({})).await;
     assert_eq!(status, StatusCode::OK, "{plan}");
     let scope = h.scope(&h.a).await;
-    let mut writer = h.db.begin_tenant(&scope).await.unwrap();
+    let mut writer =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     writer.export_write_guard(ExportGuardMode::RowExclusive).await.unwrap();
     let started = tokio::time::Instant::now();
     let (status, refused) = h.apply(&h.a, h.a.admin, &tree, &plan, json!({})).await;
@@ -703,7 +706,10 @@ async fn demoted_during_the_wait_is_refused(pool: PgPoolOptions, connect: PgConn
     let (status, plan) = h.plan(&h.a, h.a.admin, &tree, json!({})).await;
     assert_eq!(status, StatusCode::OK, "{plan}");
     let scope = h.scope(&h.a).await;
-    let mut writer = h.db.begin_tenant(&scope).await.unwrap();
+    let mut writer =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     writer.export_write_guard(ExportGuardMode::RowExclusive).await.unwrap();
     writer.security_metadata_exclusive(h.a.id).await.unwrap();
     let lesser = h.profile(&h.a, "Standard User").await;
@@ -838,7 +844,11 @@ impl Harness {
         expected: core_config::plan::Expected,
     ) -> Result<(), core_config::run::RunError> {
         let scope = self.scope(tenant).await;
-        let mut tx = self.db.begin_tenant(&scope).await.unwrap();
+        let mut tx = self
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
         let types = core_metadata::config::ConfigTypes::new(self.registry.clone());
         let mut store = core_metadata::store::Tx::Tenant(&mut tx);
         let catalog = core_metadata::fields::tenant_catalog(&self.registry, &mut store)

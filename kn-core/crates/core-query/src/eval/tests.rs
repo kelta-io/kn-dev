@@ -296,3 +296,32 @@ fn array_null_empty_operands_and_ordered_equality() {
     assert_eq!(test(Operator::Eq, &["a", "b"], json!(["a", "b"])), Some(true));
     assert_eq!(test(Operator::ContainsAll, &["a", "a"], json!(["a"])), Some(true));
 }
+
+/// Kn-dev spec p9/03 R21, C12 (reviewer B3): an image a reach-scoped statement returned is in
+/// reach, in either form and whatever node it names: reach is decided in SQL only.
+#[test]
+fn reach_is_satisfied_by_a_scoped_image() {
+    let image = gadget_image();
+    let node = Uuid::now_v7();
+    let reaches = [
+        crate::grammar::Reach::Nodes(vec![node].into()),
+        crate::grammar::Reach::Subtree {
+            tenant: Uuid::now_v7(),
+            node,
+            up: false,
+        },
+        crate::grammar::Reach::Subtree {
+            tenant: Uuid::now_v7(),
+            node,
+            up: true,
+        },
+    ];
+    for reach in reaches {
+        assert_eq!(
+            condition(&Condition::Reach(reach.clone()), &image),
+            Some(true),
+            "{reach:?}"
+        );
+        assert_eq!(matches(&[Condition::Reach(reach)], &image), Some(true));
+    }
+}

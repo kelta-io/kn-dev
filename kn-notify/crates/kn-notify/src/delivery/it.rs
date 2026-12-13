@@ -247,7 +247,11 @@ async fn attempt_and_record(
     core_timeout: Duration,
 ) -> (Failure, Option<AfterFailure>) {
     let scope = store::scope(stack.a.id());
-    let mut tx = stack.db.begin_tenant(&scope).await.unwrap();
+    let mut tx = stack
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     let store::Claim::Send(attempt) = store::claim(&mut tx, id, Duration::from_secs(60), 5)
         .await
         .unwrap()
@@ -266,7 +270,11 @@ async fn attempt_and_record(
     let failure = smtp::attempt(settings, &trusted(), &core.client, core_timeout, prepared)
         .await
         .unwrap_err();
-    let mut tx = stack.db.begin_tenant(&scope).await.unwrap();
+    let mut tx = stack
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     let outcome = store::failed(
         &mut tx,
         attempt.id,
@@ -771,7 +779,11 @@ async fn last_error_holds_no_reply_text(pool: PgPoolOptions, connect: PgConnectO
     let values = tenant_values(Some("localhost"), relay.port, "starttls", true, 1);
     let id = store::tests::add(&stack, &stack.a, "api", None).await;
     let scope = store::scope(stack.a.id());
-    let mut tx = stack.db.begin_tenant(&scope).await.unwrap();
+    let mut tx = stack
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     let store::Claim::Send(attempt) = store::claim(&mut tx, id, Duration::from_secs(60), 5)
         .await
         .unwrap()
@@ -800,7 +812,11 @@ async fn last_error_holds_no_reply_text(pool: PgPoolOptions, connect: PgConnectO
     .await
     .unwrap_err();
     assert_eq!(failure, Failure::RelayAuthRejected);
-    let mut tx = stack.db.begin_tenant(&scope).await.unwrap();
+    let mut tx = stack
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     let outcome = store::failed(
         &mut tx,
         attempt.id,

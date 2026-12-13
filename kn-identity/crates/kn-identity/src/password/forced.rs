@@ -414,7 +414,7 @@ async fn submit_bounded(
     let changed = async {
         let mut tx = state
             .db
-            .begin_tenant(&scope)
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:password/forced"))
             .await
             .map_err(|_| Unchanged::Unavailable)?;
         let lock = crate::delivery::fence::lock(&mut tx, found.user_id, deadline)

@@ -349,7 +349,10 @@ async fn stored(t: &TestOutbox) -> Vec<(String, Value)> {
 }
 
 async fn emit_created(emitter: &Emitter, t: &TestOutbox, scope: &TenantScope, row: &Record) -> Result<(), EmitError> {
-    let mut tx = t.db.begin_tenant(scope).await.unwrap();
+    let mut tx =
+        t.db.begin_tenant(scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let pending = emitter
         .emit_record_changed(&mut tx, &context(), write(RecordChange::Created { record: row }, &[]))
         .await;
@@ -372,7 +375,7 @@ async fn tenant_comes_from_tx(pool: PgPoolOptions, connect: PgConnectOptions) {
     let (a, b) = (t.tenant("a").await, t.tenant("b").await);
     let emitter = Emitter::new(t.outbox.clone(), || None);
     let row = record(json!({"id": RECORD, "tenantId": b.id().to_string()}));
-    let mut tx = t.db.begin_tenant(&a).await.unwrap();
+    let mut tx = t.db.begin_tenant(&a, kn_db::NodeBinding::root("test")).await.unwrap();
     let pending = emitter
         .emit_record_changed(&mut tx, &context(), write(RecordChange::Created { record: &row }, &[]))
         .await
@@ -425,7 +428,10 @@ async fn non_record_event_over_limit_fails_write(pool: PgPoolOptions, connect: P
     let t = TestOutbox::provision(pool, connect).await;
     let scope = t.tenant("a").await;
     let emitter = Emitter::new(t.outbox.clone(), || None).with_max_payload_setting(1024);
-    let mut tx = t.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        t.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let event = |text: String| Event {
         subject: Subject::new(format!("kn.inval.test.{}", scope.id())).unwrap(),
         key: PartitionKey::new(["test"]),

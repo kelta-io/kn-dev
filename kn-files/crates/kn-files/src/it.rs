@@ -382,11 +382,15 @@ impl Stack {
     }
 
     fn user_caller(&self, user: Uuid) -> kn_jose::call::Caller {
+        // Kn-dev spec p9/03 R39: core signs a native route call's user with the request's binding.
+        let binding = kn_service::assertion::testing::default_binding(self.tenant.as_uuid(), user);
         kn_jose::call::Caller {
             sub: user.to_string(),
             user_type: "INTERNAL".to_owned(),
             source: None,
             via: None,
+            org_node: Some(binding.node.to_string()),
+            org_assignment: Some(binding.assignment.to_string()),
         }
     }
 
@@ -458,6 +462,8 @@ impl Stack {
                 user_type: "SERVICE".to_owned(),
                 source: Some(kn_jose::call::SOURCE_PORT.to_owned()),
                 via: None,
+                org_node: None,
+                org_assignment: None,
             }),
             ..CallOptions::default()
         };
@@ -578,8 +584,17 @@ mod tests {
         let db = tdb.db();
         let mut tx = db.begin_platform("test: catalog").await.unwrap();
         let schema = kn_db::SchemaName::parse(crate::audit::SCHEMA).unwrap();
-        let exceptions =
+        let mut exceptions =
             kn_outbox::testing::catalog_exceptions_in(kn_outbox::QueueSchema::named(&schema));
+        // Kn-dev spec p9/03 R12, R38: kn-files' own tables, read and written root-bound; an
+        // attachment gets a node in slice 06.
+        for table in ["files.attachment", "files.audit_pending"] {
+            exceptions.push(kn_db::testing::Exception::new(
+                table,
+                kn_db::testing::Convention::TreeScoped,
+                "kn-files' own table, root-bound until slice 06 (kn-dev spec p9/03 R12, R38)",
+            ));
+        }
         if let Err(violations) =
             kn_db::testing::check_catalog(&mut tx, &[crate::audit::SCHEMA], &exceptions).await
         {

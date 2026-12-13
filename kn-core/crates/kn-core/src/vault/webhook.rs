@@ -484,7 +484,10 @@ impl Capability {
         delivery: &Delivery,
         body: &[u8],
     ) -> Result<Verdict, kn_service::BoxError> {
-        let mut tx = self.db.begin_tenant(tenant).await?;
+        let mut tx = self
+            .db
+            .begin_tenant(tenant, kn_db::NodeBinding::root("kn-core:vault/webhook"))
+            .await?;
         let credential = store::webhook_credential(&mut Tx::Tenant(&mut tx), secret).await?;
         let credential = match usable(flow, credential.as_ref()) {
             Ok(credential) => credential.clone(),

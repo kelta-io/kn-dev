@@ -88,7 +88,14 @@ pub fn unique_key<'c>(collection: &'c Collection, constraint: &str) -> Option<Ve
     collection
         .unique_keys
         .iter()
-        .find(|k| names::unique_key(collection.table(), &k.columns) == constraint)
+        // Kn-dev spec p9/03 R31: a `node` key's index leads with `org_node_id`, so its name does.
+        .find(|k| {
+            names::unique_key_scoped(
+                collection.table(),
+                &k.columns,
+                core_storage::plan::unique_scope(k.scope),
+            ) == constraint
+        })
         .map(|k| k.fields.iter().map(String::as_str).collect())
 }
 

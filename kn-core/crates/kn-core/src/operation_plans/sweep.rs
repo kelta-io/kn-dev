@@ -38,7 +38,12 @@ impl Sweep {
             .state
             .audit()
             .map_err(|e| TypeFailure::Failed(e.code().to_owned()))?;
-        let mut tx = self.state.db.begin_tenant(tenant).await.map_err(|e| transient(&e))?;
+        let mut tx = self
+            .state
+            .db
+            .begin_tenant(tenant, kn_db::NodeBinding::root("kn-core:operation_plans/sweep"))
+            .await
+            .map_err(|e| transient(&e))?;
         let plans = match event {
             Event::Expired => store::expire(&mut tx, BATCH).await,
             _ => store::abandon(&mut tx, seconds, BATCH).await,

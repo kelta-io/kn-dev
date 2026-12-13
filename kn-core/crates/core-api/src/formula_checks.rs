@@ -172,7 +172,7 @@ pub async fn serve<G: Gate>(
     }
     let scope = gate.scope(&identity);
     let mut tx = db
-        .begin_tenant_read(&scope)
+        .begin_tenant_read(&scope, kn_db::NodeBinding::root("core-api:formula_checks"))
         .await
         .map_err(|error| ApiError::internal(&error))?;
     let caller = gate.caller(&identity, &mut tx).await?;

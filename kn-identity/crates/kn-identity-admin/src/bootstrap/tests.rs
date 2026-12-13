@@ -87,7 +87,10 @@ async fn bootstrap(config: &Config, args: &BootstrapArgs) -> Result<Report, Boot
 
 /// The admin's credential (hash, `force_change`), read in the tenant's `TenantTx`.
 async fn credential(db: &Db, tenant: TenantId, user: Uuid) -> Option<(String, bool)> {
-    let mut tx = db.begin_tenant(&store::scope(tenant)).await.unwrap();
+    let mut tx = db
+        .begin_tenant(&store::scope(tenant), kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     let found = sql::credential(&mut tx, user).await.unwrap();
     tx.commit().await.unwrap();
     found.map(|c| (c.password_hash.expose().clone(), c.force_change))

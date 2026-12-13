@@ -276,7 +276,10 @@ async fn a_root_write_takes_the_identity_guards(pool: PgPoolOptions, connect: Pg
     let root = h.root_of(t, member).await;
     let scope = h.scope(t).await;
     // No guard: refused below every write path.
-    let mut tx = h.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let refused = sqlx::query("UPDATE org_assignment SET profile_id = $3 WHERE tenant_id = $1 AND id = $2")
         .bind(t.uuid())
         .bind(root)
@@ -286,7 +289,10 @@ async fn a_root_write_takes_the_identity_guards(pool: PgPoolOptions, connect: Pg
     assert!(refused.is_err(), "a root write without the guard");
     tx.rollback().await.unwrap();
     // With it, the projection follows.
-    let mut tx = h.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     tx.security_metadata_exclusive(t.id).await.unwrap();
     // A profile change of a user who has one may move an administrator: the users write's
     // early last-admin guard too.

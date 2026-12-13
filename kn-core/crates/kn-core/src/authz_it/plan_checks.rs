@@ -260,7 +260,10 @@ async fn plan_checks_hold_no_write_lock(pool: PgPoolOptions, connect: PgConnectO
     let (status, applied) = h.call(Method::POST, &path, &h.a, Some(h.a.admin), Some(apply)).await;
     assert_eq!(status, StatusCode::CREATED, "{applied}");
 
-    let mut holder = h.db.begin_tenant(&h.scope(&h.a).await).await.unwrap();
+    let mut holder =
+        h.db.begin_tenant(&h.scope(&h.a).await, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     for lock in [
         "SELECT id FROM ui_view WHERE tenant_id = $1 FOR UPDATE",
         "SELECT id FROM field WHERE tenant_id = $1 FOR UPDATE",

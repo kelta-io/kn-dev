@@ -165,7 +165,11 @@ impl Fixture {
     }
 
     async fn create_user(&self, scope: &TenantScope, actor: &Actor, body: Value) -> Result<Record, WriteError> {
-        let mut tx = self.db.begin_tenant(scope).await.unwrap();
+        let mut tx = self
+            .db
+            .begin_tenant(scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
         let request = Request::testing(actor, None, None);
         let users = self.registry.get(USERS).unwrap();
         match self
@@ -885,7 +889,10 @@ async fn service_user_update_and_delete_refused(pool: PgPoolOptions, connect: Pg
     };
     let managed =
         |refused: &WriteError| matches!(refused, WriteError::Refused { code, .. } if *code == MANAGED_BY_MODULE);
-    let mut tx = f.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        f.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let mut write = Tx::Tenant(&mut tx);
     for actor in [&caller, &PROVISIONING] {
         let refused = ServiceUsers
@@ -912,7 +919,10 @@ async fn service_user_update_and_delete_refused(pool: PgPoolOptions, connect: Pg
     tx.rollback().await.unwrap();
 
     // C12 through the pipeline: an INTERNAL user is deactivated, not deleted.
-    let mut tx = f.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        f.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let request = Request::testing(&caller, None, None);
     let refused = f
         .pipeline
@@ -938,7 +948,10 @@ async fn lookup_matches_email_then_username(pool: PgPoolOptions, connect: PgConn
     let scope = f.scope(tenant).await;
     let carol = f.user(&scope, "carol@example.com", Some("CJ")).await;
     let dan = f.user(&scope, "dan@example.com", Some("Dan.W")).await;
-    let mut tx = f.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        f.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let found = signin::lookup(&mut tx, "  CAROL@example.com ").await.unwrap().unwrap();
     assert_eq!(found.user_id, carol);
     assert_eq!(found.display_name, "Test User");
@@ -979,7 +992,10 @@ async fn lookup_skips_inactive_and_service_users(pool: PgPoolOptions, connect: P
     f.update_user(&scope, &PROVISIONING, user, json!({"status": "LOCKED"}))
         .await
         .unwrap();
-    let mut tx = f.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        f.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     assert!(signin::lookup(&mut tx, "erin@example.com").await.unwrap().is_none());
     assert!(signin::lookup(&mut tx, "erin").await.unwrap().is_none());
     tx.rollback().await.unwrap();
@@ -1005,7 +1021,10 @@ async fn record_login_sets_last_login_and_count(pool: PgPoolOptions, connect: Pg
     };
     let before = read().await;
     for n in 1..=2 {
-        let mut tx = f.db.begin_tenant(&scope).await.unwrap();
+        let mut tx =
+            f.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+                .await
+                .unwrap();
         assert!(signin::record_login(&mut tx, user).await.unwrap());
         tx.commit().await.unwrap();
         let after = read().await;
@@ -1029,7 +1048,10 @@ async fn record_login_is_404_for_a_missing_or_inactive_user(pool: PgPoolOptions,
     f.update_user(&scope, &PROVISIONING, user, json!({"status": "INACTIVE"}))
         .await
         .unwrap();
-    let mut tx = f.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        f.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     assert!(!signin::record_login(&mut tx, user).await.unwrap());
     assert!(!signin::record_login(&mut tx, Uuid::now_v7()).await.unwrap());
     tx.rollback().await.unwrap();
@@ -1043,7 +1065,9 @@ async fn sign_in_reads_are_tenant_bound(pool: PgPoolOptions, connect: PgConnectO
     let (b, _) = f.provision(new_tenant("bound-b")).await.unwrap();
     let user = f.user(&f.scope(a).await, "hal@example.com", None).await;
     let scope_b = f.scope(b).await;
-    let mut tx = kn_db::testing::predicate_only_tx(&f.db, &scope_b).await.unwrap();
+    let mut tx = kn_db::testing::predicate_only_tx(&f.db, &scope_b, kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     assert!(signin::lookup(&mut tx, "hal@example.com").await.unwrap().is_none());
     assert!(!signin::record_login(&mut tx, user).await.unwrap());
     tx.rollback().await.unwrap();

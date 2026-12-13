@@ -830,7 +830,10 @@ impl Views {
             .await
             .map_err(|e| ApiError::busy(&e))?;
         let observation = observation(row)?;
-        let tx = preparing.narrow().await.map_err(|e| ApiError::busy(&e))?;
+        let tx = preparing
+            .narrow(kn_db::NodeBinding::root("core-authz:views"))
+            .await
+            .map_err(|e| ApiError::busy(&e))?;
         Ok((tx, observation))
     }
 
@@ -1143,7 +1146,10 @@ impl Views {
             .await
             .map_err(|e| ApiError::busy(&e))?;
         let observation = observation(row)?;
-        let mut tx = preparing.narrow().await.map_err(|e| ApiError::busy(&e))?;
+        let mut tx = preparing
+            .narrow(kn_db::NodeBinding::root("core-authz:views"))
+            .await
+            .map_err(|e| ApiError::busy(&e))?;
         let proof = prove(
             &mut tx,
             subject,

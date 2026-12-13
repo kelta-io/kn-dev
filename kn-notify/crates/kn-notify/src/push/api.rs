@@ -205,7 +205,10 @@ fn is_device_locale(locale: &str) -> bool {
 
 async fn tenant_tx<'a>(api: &'a Api, caller: &Caller) -> Result<kn_db::TenantTx<'a>, ApiError> {
     api.db
-        .begin_tenant(&crate::store::scope(caller.tenant_id))
+        .begin_tenant(
+            &crate::store::scope(caller.tenant_id),
+            kn_db::NodeBinding::root("kn-notify:push/api"),
+        )
         .await
         .map_err(|_| unavailable())
 }

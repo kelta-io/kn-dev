@@ -264,7 +264,11 @@ impl ModuleFanout {
         else {
             return Ok(None);
         };
-        let mut tx = self.db.begin_tenant(&scope).await.map_err(transient)?;
+        let mut tx = self
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-core:module_fanout"))
+            .await
+            .map_err(transient)?;
         let rows: Vec<(Uuid, String, Uuid)> = sqlx::query_as(MATCHES)
             .bind(event.tenant.as_uuid())
             .bind(&event.event_type)

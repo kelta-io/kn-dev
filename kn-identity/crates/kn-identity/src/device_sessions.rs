@@ -232,7 +232,11 @@ pub async fn list(
         }
         let fields = fields_of(&params);
         let scope = ctx.scope().ok_or_else(unavailable)?;
-        let mut tx = state.db.begin_tenant(&scope).await.map_err(storage)?;
+        let mut tx = state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:device_sessions"))
+            .await
+            .map_err(storage)?;
         let current = current_grant(&mut tx, &caller).await?;
         let mut rows = sql::device::page_of(&mut tx, user, after, i64::try_from(size + 1).unwrap_or(i64::MAX))
             .await
@@ -269,7 +273,11 @@ async fn visible(
 ) -> Result<(DeviceSession, crate::clients::Client, Option<Uuid>), ErrorObject> {
     let id = Uuid::parse_str(id).map_err(|_| not_found())?;
     let scope = ctx.scope().ok_or_else(unavailable)?;
-    let mut tx = state.db.begin_tenant(&scope).await.map_err(storage)?;
+    let mut tx = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:device_sessions"))
+        .await
+        .map_err(storage)?;
     let row = sql::device::by_id(&mut tx, id).await.map_err(storage)?;
     let current = current_grant(&mut tx, caller).await?;
     tx.commit().await.map_err(storage)?;
@@ -337,7 +345,11 @@ async fn end_one(state: &Identity, ctx: &TenantCtx, id: &str) -> Result<(), Erro
     let owner = row.user_id;
     let by_admin = owner != caller.user;
     let scope = ctx.scope().ok_or_else(unavailable)?;
-    let mut tx = state.db.begin_tenant(&scope).await.map_err(storage)?;
+    let mut tx = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:device_sessions"))
+        .await
+        .map_err(storage)?;
     let lock = sql::lock_user(&mut tx, owner).await.map_err(storage)?;
     // Read again under the lock: a revoke that committed first wins, and the delete is `404`.
     let row = sql::device::by_id(&mut tx, row.id)
@@ -462,7 +474,11 @@ async fn everywhere(state: &Identity, ctx: &TenantCtx, body: &str) -> Result<Res
         admit(state, ctx, user).await?;
     }
     let scope = ctx.scope().ok_or_else(unavailable)?;
-    let mut tx = state.db.begin_tenant(&scope).await.map_err(storage)?;
+    let mut tx = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:device_sessions"))
+        .await
+        .map_err(storage)?;
     let lock = sql::lock_user(&mut tx, user).await.map_err(storage)?;
     // Self-service keeps the caller's own grant unless asked (as a password change does).
     let keep = if by_admin || include_current {

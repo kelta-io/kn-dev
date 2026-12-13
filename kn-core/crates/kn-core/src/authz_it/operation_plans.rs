@@ -453,7 +453,10 @@ pub(crate) async fn unknown_after_reservation_seconds(pool: PgPoolOptions, conne
         .await;
     assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
     let scope = h.scope(&h.b).await;
-    let mut tx = h.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     assert!(store::abandon(&mut tx, 30, 200).await.unwrap().is_empty(), "not yet");
     tx.commit().await.unwrap();
     let mut admin = h.tdb.admin().await;
@@ -462,7 +465,10 @@ pub(crate) async fn unknown_after_reservation_seconds(pool: PgPoolOptions, conne
         .execute(&mut admin)
         .await
         .unwrap();
-    let mut tx = h.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let moved = store::abandon(&mut tx, 30, 200).await.unwrap();
     tx.commit().await.unwrap();
     assert_eq!(moved.len(), 1);
@@ -495,7 +501,10 @@ pub(crate) async fn expiry_runs_per_tenant(pool: PgPoolOptions, connect: PgConne
         "a lapsed plan reads as expired: {plan}"
     );
     let scope = h.scope(&h.b).await;
-    let mut tx = h.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let moved = store::expire(&mut tx, 200).await.unwrap();
     tx.commit().await.unwrap();
     assert_eq!(
@@ -564,7 +573,10 @@ pub(crate) async fn a_delegated_caller_reads_only_its_plans(pool: PgPoolOptions,
     drafted(h).await;
     let member = h.user(&h.b, "member@b.example.com", "Standard User").await;
     let scope = h.scope(&h.b).await;
-    let mut tx = h.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let theirs = store::insert(
         &mut tx,
         &store::NewPlan {

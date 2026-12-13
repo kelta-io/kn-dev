@@ -76,7 +76,11 @@ impl DriftHandler {
 
     /// The connection now: the six values and the named credential's copy, read in a `TenantTx`.
     async fn connection(&self, tenant: &TenantScope) -> Result<Option<(Option<Copy>, String)>, kn_service::BoxError> {
-        let mut tx = self.git.db.begin_tenant(tenant).await?;
+        let mut tx = self
+            .git
+            .db
+            .begin_tenant(tenant, kn_db::NodeBinding::root("kn-core:config_git/drift"))
+            .await?;
         let values = connection::values(&mut tx, &self.git.settings).await?;
         let current = connection::current(&mut tx, &self.git.settings).await?;
         tx.commit().await?;
