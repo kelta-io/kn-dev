@@ -107,6 +107,10 @@ mod tests {
             ("core", Base::Root, Method::Get, "/api/me/settings/ui.theme.active"),
             ("kn-identity", Base::Issuer, Method::Delete, "/device-sessions/0190"),
             ("kn-notify", Base::Root, Method::Post, "/api/notify/push-devices"),
+            // Spec p9/05: the read surfaces answer within the binding's reach.
+            ("core", Base::Root, Method::Get, "/api/accounts/_aggregate"),
+            ("core", Base::Root, Method::Get, "/api/_search"),
+            ("core", Base::Root, Method::Get, "/ws/realtime"),
         ];
         for (owner, base, method, path) in admitted {
             assert!(
@@ -116,7 +120,8 @@ mod tests {
         }
         let refused: &[(&str, Base, Method, &str)] = &[
             ("core", Base::Root, Method::Get, "/api/credentials"),
-            ("core", Base::Root, Method::Get, "/api/accounts/_aggregate"),
+            // Spec p9/05 R13: a collection's history stays root-only.
+            ("core", Base::Root, Method::Get, "/api/accounts/_history"),
             ("core", Base::Root, Method::Post, "/api/admin/users/u1/tokens"),
             // Spec p9/08 R6, A3: node values are written only at the root.
             ("core", Base::Root, Method::Post, "/api/admin/setting-values"),
@@ -145,7 +150,7 @@ mod tests {
         let refused: &[(&str, Base, Method, &str)] = &[
             ("core", Base::Root, Method::Get, "/nothing/here"),
             ("core", Base::Root, Method::Put, "/api/accounts/0190"),
-            ("core", Base::Root, Method::Get, "/api/_search"),
+            ("core", Base::Root, Method::Get, "/api/_unknown"),
             ("core", Base::Root, Method::Get, "/api/accounts/0190/orgNode/x/y"),
             ("core", Base::Issuer, Method::Get, "/api/me"),
             ("core", Base::Root, Method::Options, "/api/me"),
@@ -352,10 +357,10 @@ mod tests {
         )
     }
 
-    /// R11 through the pipeline: a non-root token is `403 ORG_NODE_NOT_ENFORCED` on the realtime
-    /// socket, a module route, a collection's `_aggregate` and a claim link (each `root-only` or
-    /// without an entry), and is forwarded on `GET /api/me` (`self`) and on a record route
-    /// (`reach`) with its binding; the same request at the root passes.
+    /// R11 through the pipeline: a non-root token is `403 ORG_NODE_NOT_ENFORCED` on a module
+    /// route, a collection's `_history` and a claim link (each `root-only` or without an entry),
+    /// and is forwarded on `GET /api/me` (`self`), on a record route and on the realtime socket
+    /// (`reach`, kn-dev spec p9/05) with its binding; the same request at the root passes.
     #[tokio::test]
     async fn the_pipeline_refuses_a_non_root_binding_by_tag() {
         let builder = EdgeBuilder::new();
@@ -367,19 +372,8 @@ mod tests {
         let edge = builder.build_loaded().await;
         let bearer = format!("Bearer {}", builder.token_at(Binding { node, assignment }));
         let refused = [
-            testing::head(
-                "GET",
-                "/acme/ws/realtime",
-                &[
-                    ("upgrade", "websocket"),
-                    ("connection", "Upgrade"),
-                    ("sec-websocket-version", "13"),
-                    ("sec-websocket-key", "dGhlIHNhbXBsZSBub25jZQ=="),
-                    ("authorization", &bearer),
-                ],
-            ),
             testing::head("GET", "/acme/modules/acc-x/plans", &[("authorization", &bearer)]),
-            testing::head("GET", "/acme/api/users/_aggregate", &[("authorization", &bearer)]),
+            testing::head("GET", "/acme/api/users/_history", &[("authorization", &bearer)]),
             testing::head("GET", "/acme/api/credentials", &[("authorization", &bearer)]),
             testing::head(
                 "POST",
@@ -394,6 +388,18 @@ mod tests {
                 "{head:?}"
             );
         }
+        let socket = testing::head(
+            "GET",
+            "/acme/ws/realtime",
+            &[
+                ("upgrade", "websocket"),
+                ("connection", "Upgrade"),
+                ("sec-websocket-version", "13"),
+                ("sec-websocket-key", "dGhlIHNhbXBsZSBub25jZQ=="),
+                ("authorization", &bearer),
+            ],
+        );
+        assert!(matches!(edge.decide(&socket, Phase::Ready).await, Decision::Forward(_)));
         let me = testing::head("GET", "/acme/api/me", &[("authorization", &bearer)]);
         assert!(matches!(edge.decide(&me, Phase::Ready).await, Decision::Forward(_)));
         let records = testing::head("GET", "/acme/api/accounts/0190", &[("authorization", &bearer)]);

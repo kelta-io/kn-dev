@@ -445,10 +445,19 @@ mod tests {
                 .map(|policy| ((*table).to_owned(), policy.to_owned()))
                 .collect::<Vec<_>>()
         })
+        // Kn-dev spec p9/05 R26: the `root-write` table's three restrictive write policies.
+        .chain(
+            kn_db::policy::ROOT_WRITE_POLICY_NAMES
+                .iter()
+                .map(|name| ("list_view".to_owned(), (*name).to_owned())),
+        )
         .collect();
         let mut expected: Vec<(String, String)> = expected;
         expected.sort();
-        assert_eq!(policies, expected, "tenant_isolation only, on the tenant tables");
+        assert_eq!(
+            policies, expected,
+            "tenant_isolation only, on the tenant tables, the node tables' tree policies and the root-write set"
+        );
     }
 
     /// Spec p1/05: `0002_outbox.sql` made the tables the linked kn-outbox expects (columns,

@@ -172,6 +172,53 @@ pub async fn reach(tx: &mut kn_db::TenantTx<'_>, up: bool, max: u64) -> Result<R
     Ok(classify(ids, node, up, max))
 }
 
+/// The closure rows between an event's nodes and its realtime targets' nodes (kn-dev spec p9/05
+/// R19): `(ancestor, descendant)` pairs, read in one statement per event.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ReachPairs(std::collections::HashSet<(uuid::Uuid, uuid::Uuid)>);
+
+impl ReachPairs {
+    /// The pairs read.
+    pub fn new(pairs: impl IntoIterator<Item = (uuid::Uuid, uuid::Uuid)>) -> Self {
+        Self(pairs.into_iter().collect())
+    }
+
+    /// Whether a binding at `target` reaches a row at `node`: `node` in `target`'s subtree (the
+    /// closure holds `(n, n)`, so its own node too), or with `up` one of its ancestors.
+    pub fn reaches(&self, target: uuid::Uuid, node: uuid::Uuid, up: bool) -> bool {
+        self.0.contains(&(target, node)) || (up && self.0.contains(&(node, target)))
+    }
+}
+
+/// Kn-dev spec p9/05 R19's probe: one statement reads the closure rows between `targets` (the
+/// distinct nodes an event's non-root targets are bound to) and `events` (the event's images'
+/// nodes), both ways, by primary-key and descendant-index probes. At most `2 × targets × events`
+/// rows. It reads the closure as it is in `tx`'s snapshot, never a held reach (p9/03 C19).
+///
+/// # Errors
+/// The statement's error (a timeout included): the caller delivers nothing for the event.
+pub async fn reach_pairs(
+    tx: &mut kn_db::TenantTx<'_>,
+    targets: &[uuid::Uuid],
+    events: &[uuid::Uuid],
+) -> Result<ReachPairs, kn_db::DbError> {
+    if targets.is_empty() || events.is_empty() {
+        return Ok(ReachPairs::default());
+    }
+    let tenant = tx.tenant().as_uuid();
+    let rows: Vec<(uuid::Uuid, uuid::Uuid)> = sqlx::query_as(
+        "SELECT c.ancestor_id, c.descendant_id FROM public.org_node_closure c \
+         WHERE c.tenant_id = $1 AND ((c.ancestor_id = ANY($2) AND c.descendant_id = ANY($3)) \
+         OR (c.ancestor_id = ANY($3) AND c.descendant_id = ANY($2)))",
+    )
+    .bind(tenant)
+    .bind(targets)
+    .bind(events)
+    .fetch_all(tx.conn())
+    .await?;
+    Ok(ReachPairs::new(rows))
+}
+
 /// The reach `ids` (the subtree read with `LIMIT max + 1`, with `up` the ancestors too) make
 /// for a binding at `node` (kn-dev spec p9/03 R20): the sorted ids while at most `max`, past it
 /// the closure subquery of `node`.

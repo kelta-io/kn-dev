@@ -209,6 +209,11 @@ const ROUTE: &str = "a route whose operations are `root-only` (`x-kn-tree`): cor
     R14, R15), so its caller is at the root";
 const ENTRY: &str = "a route that serves `self` operations (kn-dev spec p9/04): the caller's own \
     rows in system tables only, which a binding below the root cannot read";
+const CONFIG: &str = "a route that serves `self` operations from configuration (collection \
+    definitions, views), never a record (kn-dev spec p9/05 R23, R24): its admission filters what a \
+    binding below the root is served";
+const REACH: &str = "the realtime reach probe (kn-dev spec p9/05 R19): one read of the tree's \
+    closure for every binding an event's targets hold, never a record";
 const SIGN_IN: &str = "`Authenticator::signed_in`'s own lookup before the `Caller` exists (R38)";
 const GATE: &str = "the record gate without a bound user: the guest (§5 Q2), a run identity, \
     the trait's default (R38); a bound user takes `NodeBinding::node`";
@@ -224,7 +229,7 @@ const ROOT_BINDINGS: &[(&str, &str)] = &[
     ("core-api:records", GATE),
     ("core-authz:api", ENTRY),
     ("core-authz:caller", SIGN_IN),
-    ("core-authz:collections", ROUTE),
+    ("core-authz:collections", CONFIG),
     ("core-authz:config_api", ROUTE),
     ("core-authz:config_audit", ROUTE),
     ("core-authz:config_export", ROUTE),
@@ -242,7 +247,7 @@ const ROOT_BINDINGS: &[(&str, &str)] = &[
     ("core-authz:safe_mode", ENTRY),
     ("core-authz:sandboxes", ROUTE),
     ("core-authz:ui_messages", ENTRY),
-    ("core-authz:views", ROUTE),
+    ("core-authz:views", CONFIG),
     ("core-flow-runs:job", FLOW),
     ("core-flow-runs:webhook", FLOW),
     ("core-jobs:retention", BACKGROUND),
@@ -265,7 +270,6 @@ const ROOT_BINDINGS: &[(&str, &str)] = &[
     ("core-modules:store", BACKGROUND),
     ("core-modules:tasks_api", ROUTE),
     ("core-org-tree:node_events", BACKGROUND),
-    ("core-realtime:hub", ROUTE),
     ("core-search:api", ROUTE),
     ("core-search:consumer", BACKGROUND),
     ("core-search:jobs", BACKGROUND),
@@ -300,7 +304,6 @@ const ROOT_BINDINGS: &[(&str, &str)] = &[
     ("kn-core:internal/email_verifications", INTERNAL),
     ("kn-core:internal/module_records", INTERNAL),
     ("kn-core:internal/portal_signups", INTERNAL),
-    ("kn-core:metric_definitions", ROUTE),
     ("kn-core:migrate/org_tree", OPERATOR),
     ("kn-core:module_deliveries", BACKGROUND),
     ("kn-core:module_fanout", BACKGROUND),
@@ -323,6 +326,7 @@ const ROOT_BINDINGS: &[(&str, &str)] = &[
     ("kn-core:vault/relay", INTERNAL),
     ("kn-core:vault/webhook", FLOW),
     ("kn-core:webhooks", FLOW),
+    ("realtime-reach", REACH),
 ];
 
 /// Every source that calls `NodeBinding::node`, with why (R39).

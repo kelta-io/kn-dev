@@ -106,6 +106,33 @@ pub enum WritableBy {
     Modules,
 }
 
+/// A system collection's `treeScope` in its package (kn-dev spec p9/05 R26).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum SystemTreeScope {
+    /// Only a root binding reaches it through the API (the default).
+    Root,
+    /// Every binding reads it; only a root binding writes its shared rows.
+    RootWrite,
+    /// Rows belong to nodes (kn-dev spec p9/06 R9, R26, R30, R32): the collection serves
+    /// `orgNode`, and its table carries the tree policies of `treeReads`.
+    Node,
+}
+
+impl SystemTreeScope {
+    /// The tree settings it names, a `node` collection's reads `down`.
+    pub fn tree(self) -> crate::Tree {
+        match self {
+            SystemTreeScope::Root => crate::Tree::ROOT,
+            SystemTreeScope::RootWrite => crate::Tree::ROOT_WRITE,
+            SystemTreeScope::Node => crate::Tree {
+                scope: crate::TreeScope::Node,
+                reads: crate::TreeReads::Down,
+            },
+        }
+    }
+}
+
 /// A native distribution module's write access to a core-package collection (kn-dev spec p5/13
 /// C24): the module that writes through core's internal module-record routes and the fields it may
 /// write. Declared by core's own package only; any other package that holds it is refused.
@@ -856,6 +883,14 @@ pub struct CollectionSpec {
     /// cascades are not callers' writes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub writable_by: Option<WritableBy>,
+    /// A system collection's place in the org tree (kn-dev spec p9/03 R13, p9/05 R26). Absent:
+    /// `root`, reached only by a root binding. `root-write`: every binding reads it under the
+    /// profile's grants and only a root binding writes its shared rows. `node` (kn-dev spec p9/06
+    /// R9, R26, R30, R32): rows belong to nodes, the collection serves `orgNode`, and its table
+    /// carries the tree policies of `treeReads`. Core's own package only; a user collection's
+    /// comes from its `collections` row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tree_scope: Option<SystemTreeScope>,
     /// The native distribution module that writes the records through core's internal
     /// module-record routes, and the fields it may write (kn-dev spec p5/13 C24). Core's own
     /// package only. Absent: the routes refuse the collection.
@@ -928,27 +963,12 @@ pub struct CollectionSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(length(min = 1, max = 50))]
     pub icon: Option<String>,
-    /// A packaged collection's tree scope (kn-dev spec p9/06 R9, R26, R30, R32): absent is `root`
-    /// (only a root binding reaches it through the API); `node` serves `orgNode`, and its table
-    /// carries the tree policies of `treeReads`. A user collection's comes from its row.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tree_scope: Option<PackageTreeScope>,
     /// A `node` packaged collection's `treeReads` (absent: `down`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tree_reads: Option<PackageTreeReads>,
     /// The fields, in order; the four audit fields are implicit (R2).
     #[schemars(length(min = 1))]
     pub fields: Vec<FieldSpec>,
-}
-
-/// A packaged collection's `treeScope` (kn-dev spec p9/06 R9).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum PackageTreeScope {
-    /// Rows belong to nodes.
-    Node,
-    /// Only a root binding reaches the collection (the default).
-    Root,
 }
 
 /// A packaged `node` collection's `treeReads`.
@@ -963,17 +983,18 @@ pub enum PackageTreeReads {
 
 impl CollectionSpec {
     /// The tree settings a packaged collection declares: [`crate::Tree::ROOT`] unless it says
-    /// `treeScope: node`.
+    /// otherwise; a `node` collection reads `down` unless it says `treeReads: down-and-up`.
     pub fn package_tree(&self) -> crate::Tree {
         match self.tree_scope {
-            Some(PackageTreeScope::Node) => crate::Tree {
+            Some(SystemTreeScope::Node) => crate::Tree {
                 scope: crate::TreeScope::Node,
                 reads: match self.tree_reads {
                     Some(PackageTreeReads::DownAndUp) => crate::TreeReads::DownAndUp,
                     _ => crate::TreeReads::Down,
                 },
             },
-            _ => crate::Tree::ROOT,
+            Some(scope) => scope.tree(),
+            None => crate::Tree::ROOT,
         }
     }
 

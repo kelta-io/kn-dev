@@ -42,7 +42,7 @@ function document(change = () => {}) {
         post: {
           operationId: 'createWidget',
           'x-kn-caller': 'admin',
-          'x-kn-tree': { scope: 'root-only', until: 'p9/05' },
+          'x-kn-tree': { scope: 'root-only', until: 'p9/07' },
           'x-kn-agent': { expose: 'tool', tier: 'write', gate: 'none' },
           requestBody: json({ type: 'object' }),
           responses: {
@@ -402,11 +402,15 @@ test('jsonapi-lint › tree › reach on an owner that does not enforce fails', 
 test('jsonapi-lint › tree › tree-state lists parse; removing a pending slice fails its until', () => {
   const state = treeState()
   assert.deepEqual(state.enforcingOwners, ['core', 'module:kn-files', 'module:kn-mcp'])
-  assert.deepEqual(state.pendingSlices, ['p9/05', 'p9/07', 'p9/09'])
+  assert.deepEqual(state.pendingSlices, ['p9/07', 'p9/09'])
   for (const s of state.selfVerifying) assert.ok(s.owner && s.method && s.pattern && s.reason, JSON.stringify(s))
-  const fewer = { ...state, pendingSlices: state.pendingSlices.filter((s) => s !== 'p9/05') }
-  assert.deepEqual(tree({ scope: 'root-only', until: 'p9/05' }, {}, 'core', state), [])
-  assert.match(tree({ scope: 'root-only', until: 'p9/05' }, {}, 'core', fewer)[0], /until p9\/05 is not a pending slice/)
+  const fewer = { ...state, pendingSlices: state.pendingSlices.filter((s) => s !== 'p9/07') }
+  assert.deepEqual(tree({ scope: 'root-only', until: 'p9/07' }, {}, 'core', state), [])
+  assert.match(tree({ scope: 'root-only', until: 'p9/07' }, {}, 'core', fewer)[0], /until p9\/07 is not a pending slice/)
+  // Kn-dev spec p9/05 R4, p9/06 R66: slices 05 and 06 are built, so an operation still tagged
+  // until either fails.
+  assert.match(tree({ scope: 'root-only', until: 'p9/05' }, {}, 'core', state)[0], /until p9\/05 is not a pending slice/)
+  assert.match(tree({ scope: 'root-only', until: 'p9/06' }, {}, 'core', state)[0], /until p9\/06 is not a pending slice/)
 })
 
 test('jsonapi-lint › the tree operations carry owner, base, tenant and pattern', () => {

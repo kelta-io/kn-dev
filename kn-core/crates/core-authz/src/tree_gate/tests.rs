@@ -159,7 +159,8 @@ async fn root_only_refused_before_the_handler() {
     let below = f.below();
     for (method, path) in [
         ("GET", "/api/credentials"),
-        ("GET", "/api/accounts/_aggregate"),
+        // Kn-dev spec p9/05 R13: the collection's history stays root-only.
+        ("GET", "/api/accounts/_history"),
         ("POST", "/api/collection-definitions"),
         ("PUT", "/api/accounts/x01"),
         ("DELETE", "/api/me"),
@@ -347,7 +348,8 @@ async fn delegated_token_takes_its_binding() {
 /// parameter.
 #[tokio::test]
 async fn an_encoded_underscore_stays_a_sub_resource() {
-    assert!(!admits(&axum::http::Method::GET, "/acme/api/accounts/%5Faggregate"));
+    // `_history` is root-only (kn-dev spec p9/05 R13); `_aggregate` opened in p9/05.
+    assert!(!admits(&axum::http::Method::GET, "/acme/api/accounts/%5Fhistory"));
     assert!(admits(&axum::http::Method::GET, "/acme/api/accounts/x01"));
     assert!(!admits(&axum::http::Method::OPTIONS, "/acme/api/me"));
     assert_eq!(question("/"), None);

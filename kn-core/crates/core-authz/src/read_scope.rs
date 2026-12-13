@@ -65,6 +65,16 @@ fn read_through(collection: &Collection, readable: &[uuid::Uuid]) -> Option<Cond
     })
 }
 
+/// `readThrough`'s collection set at a binding (kn-dev spec p9/05 R25): the bundle's readable
+/// collections, less every `root` one below the root, since the binding reads none of their rows.
+fn readable_through(readable: &[uuid::Uuid], root: &[uuid::Uuid], at_root: bool) -> Vec<uuid::Uuid> {
+    readable
+        .iter()
+        .copied()
+        .filter(|id| at_root || !root.contains(id))
+        .collect()
+}
+
 /// The access stage's answer to `operation` on `collection` (spec p1/08 step 7): a read's
 /// [`read_scope`], or for a write the permission rule, whose scope the write ignores. Denied is
 /// `401` for an anonymous caller, else `403 FORBIDDEN` `Insufficient permissions for <action>
@@ -85,13 +95,35 @@ pub fn access(caller: &RecordCaller, collection: &Collection, operation: Operati
     }
 }
 
+/// Kn-dev spec p9/05 A1, R2, R26: what a binding admits of `collection` before any scope is
+/// made. Below the root a `root` collection is `403 ORG_NODE_NOT_ENFORCED` on every surface that
+/// asks the access stage (lists, gets, includes, `_aggregate`, search, metrics, realtime), and a
+/// write of a `root-write` collection is `403 ORG_NODE_READ_ONLY`. The root admits all, as
+/// before (R28).
+///
+/// # Errors
+/// The two refusals above.
+pub fn tree_admission(at_root: bool, collection: &Collection, operation: Operation) -> Result<(), ApiError> {
+    if at_root {
+        return Ok(());
+    }
+    match collection.tree.scope {
+        core_model::TreeScope::Root => Err(ApiError::org_node_not_enforced()),
+        core_model::TreeScope::RootWrite if operation != Operation::Read => Err(ApiError::org_node_read_only()),
+        core_model::TreeScope::Node | core_model::TreeScope::Tenant | core_model::TreeScope::RootWrite => Ok(()),
+    }
+}
+
 /// Cedar access stage for the explicitly wired production authorization bundle. The same
 /// partial constant read decision covers list/get/includes/aggregates/history/realtime.
+/// `at_root` is the binding's (kn-dev spec p9/05 R25): below the root a `readThrough` row of a
+/// `root` collection is not read.
 pub fn cedar_access(
     authorization: &crate::runtime::TenantAuthorization,
     caller: &RecordCaller,
     collection: &Collection,
     operation: Operation,
+    at_root: bool,
 ) -> Result<ReadScope, ApiError> {
     let (tenant, subject) = subject(caller)?;
     let denied = || match subject {
@@ -158,9 +190,13 @@ pub fn cedar_access(
         rows.get_or_insert_with(Vec::new).push(condition);
     }
     if matches!(operation, Operation::Read) && collection.spec.read_through.is_some() {
-        let readable = decided.readable_collections.as_deref().unwrap_or_default();
+        let readable = readable_through(
+            decided.readable_collections.as_deref().unwrap_or_default(),
+            &decided.root_collections,
+            at_root,
+        );
         rows.get_or_insert_with(Vec::new)
-            .push(read_through(collection, readable).ok_or_else(denied)?);
+            .push(read_through(collection, &readable).ok_or_else(denied)?);
     }
     Ok(
         ReadScope::from_access_stage(rows, Some(decided.access.readable(collection)), Some(stamp))
@@ -516,6 +552,124 @@ mod tests {
         // An admitted scope with no condition gets the reach alone.
         let open = narrowed_open(core_org_tree::Reach::Nodes(vec![a]));
         assert_eq!(open.conditions().len(), 1);
+    }
+
+    /// Kn-dev spec p9/05 R19: the access stage puts a reach only as a top-level conjunct, so a
+    /// subscription can take it out and keep the other conditions' meaning; one nested in an
+    /// `Any` is not top level.
+    #[test]
+    fn reach_is_a_top_level_conjunct() {
+        let collection = user_collection(core_model::Tree::default());
+        let rule = crate::compiler::OwnerCondition {
+            field: "createdBy".into(),
+            owner: Uuid::now_v7(),
+            ownerless: false,
+        };
+        let mine = owner_condition(&collection, &rule).expect("users serves createdBy");
+        for reach in [
+            core_org_tree::Reach::Nodes(vec![Uuid::now_v7()]),
+            core_org_tree::Reach::Subtree {
+                node: Uuid::now_v7(),
+                up: true,
+            },
+        ] {
+            let scope = narrowed(
+                ReadScope::from_access_stage(Some(vec![mine.clone()]), None, None),
+                reach,
+                Uuid::now_v7(),
+            );
+            assert!(scope.reach_is_top_level(), "{scope:?}");
+        }
+        let nested = ReadScope::from_access_stage(
+            Some(vec![Condition::Any(vec![
+                mine,
+                Condition::Reach(core_query::Reach::Nodes(vec![Uuid::now_v7()].into())),
+            ])]),
+            None,
+            None,
+        );
+        assert!(!nested.reach_is_top_level());
+    }
+
+    /// Kn-dev spec p9/05 R19 (reviewer bot B1): a subscription keeps the scope without its reach,
+    /// so the node-id array the subscribe read is dropped and no event is decided against it;
+    /// every other condition, the fields and the stamp are kept. A scope with no reach (the root,
+    /// a `tenant` collection) has nothing to take out.
+    #[test]
+    fn subscription_scope_holds_no_reach() {
+        let collection = user_collection(core_model::Tree::default());
+        let rule = crate::compiler::OwnerCondition {
+            field: "createdBy".into(),
+            owner: Uuid::now_v7(),
+            ownerless: false,
+        };
+        let mine = owner_condition(&collection, &rule).expect("users serves createdBy");
+        let scope = ReadScope::from_access_stage(Some(vec![mine.clone()]), None, None);
+        let read = narrowed(
+            scope.clone(),
+            core_org_tree::Reach::Nodes(vec![Uuid::now_v7()]),
+            Uuid::now_v7(),
+        );
+        let held = read.without_reach().expect("a reach to take out");
+        assert_eq!(held.conditions(), [mine], "only the owner condition is held");
+        assert!(reach_conditions(&held).is_empty());
+        assert_eq!(held.fields(), read.fields());
+        assert_eq!(held.stamp(), read.stamp());
+        assert!(scope.without_reach().is_none(), "no reach, nothing held apart");
+        let open = narrowed_open(core_org_tree::Reach::Subtree {
+            node: Uuid::now_v7(),
+            up: false,
+        });
+        let held = open.without_reach().expect("a reach to take out");
+        assert!(held.conditions().is_empty());
+        assert!(!held.is_all(), "a held scope that had a reach is never all-row");
+    }
+
+    /// Kn-dev spec p9/05 R25: below the root `readThrough` reads no row of a `root` collection,
+    /// whatever the bundle says the profile reads; the root's set is the bundle's (R28).
+    #[test]
+    fn read_through_drops_root_collections_off_root() {
+        let (user, root, root_write) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let readable = [user, root, root_write];
+        assert_eq!(readable_through(&readable, &[root], false), [user, root_write]);
+        assert_eq!(readable_through(&readable, &[root], true), readable);
+        assert!(readable_through(&[root], &[root], false).is_empty());
+    }
+
+    /// Kn-dev spec p9/05 A1, R26: the binding's admission. Below the root a `root` collection is
+    /// `403 ORG_NODE_NOT_ENFORCED` for every operation, a `root-write` one is read and its writes
+    /// are `403 ORG_NODE_READ_ONLY`, and `node` and `tenant` collections pass to the grants. The
+    /// root admits every one.
+    #[test]
+    fn tree_admission_below_the_root() {
+        let operations = [Operation::Read, Operation::Create, Operation::Update, Operation::Delete];
+        let code = |at_root: bool, tree: core_model::Tree, operation: Operation| {
+            tree_admission(at_root, &user_collection(tree), operation)
+                .err()
+                .map(|refused| refused.code().to_owned())
+        };
+        let tenant = core_model::Tree {
+            scope: core_model::TreeScope::Tenant,
+            ..core_model::Tree::default()
+        };
+        for operation in operations {
+            assert_eq!(
+                code(false, core_model::Tree::ROOT, operation).as_deref(),
+                Some("ORG_NODE_NOT_ENFORCED")
+            );
+            let write = (operation != Operation::Read).then_some("ORG_NODE_READ_ONLY");
+            assert_eq!(code(false, core_model::Tree::ROOT_WRITE, operation).as_deref(), write);
+            assert_eq!(code(false, core_model::Tree::default(), operation), None);
+            assert_eq!(code(false, tenant, operation), None);
+            for tree in [
+                core_model::Tree::ROOT,
+                core_model::Tree::ROOT_WRITE,
+                core_model::Tree::default(),
+                tenant,
+            ] {
+                assert_eq!(code(true, tree, operation), None, "the root admits {tree:?}");
+            }
+        }
     }
 
     fn narrowed_open(reach: core_org_tree::Reach) -> ReadScope {

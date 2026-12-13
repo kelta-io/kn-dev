@@ -83,6 +83,11 @@ export async function createTrackedCollection(request: APIRequestContext, tag: s
     },
   });
   expect(when.status, JSON.stringify(when.body)).toBe(201);
+  // A search hit's label is its display field's value (p2/32 C5), the id without one.
+  const display = await call(request, admin, 'PATCH', `/api/collections/${id}`, {
+    data: { type: 'collections', id, relationships: { displayFieldId: { data: { type: 'fields', id: resourceOf(field).id } } } },
+  });
+  expect(display.status, JSON.stringify(display.body)).toBe(200);
   await eventually(`record route /api/${name}`, async () => (await call(request, admin, 'GET', `/api/${name}?page[size]=1`)).status === 200);
   return { id, name };
 }
@@ -151,12 +156,12 @@ export function aggregate(request: APIRequestContext, client: Client, collection
   return call(request, client, 'GET', `/api/${collection.name}/_aggregate${query === '' ? '' : `?${query}`}`);
 }
 
-/** `total.count` of an `_aggregate` answer (spec p2/03 → Aggregate contract). */
+/** `total` of an `_aggregate` answer, the count of every row it groups (spec p2/03 → Aggregate contract). */
 export async function aggregateCount(request: APIRequestContext, client: Client, collection: Collection, query = ''): Promise<number> {
   const result = await aggregate(request, client, collection, query);
   expect(result.status, `${client.label} aggregates ${collection.name}: ${JSON.stringify(result.body)}`).toBe(200);
   const total = resourceOf(result).attributes.total;
-  return isRecord(total) ? Number(total.count) : NaN;
+  return typeof total === 'number' ? total : NaN;
 }
 
 /** The group keys of one `groupBy` field, sorted. */

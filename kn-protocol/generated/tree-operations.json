@@ -10,8 +10,7 @@
       "operationId": "search",
       "file": "openapi/core/search.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/05"
+        "scope": "reach"
       }
     },
     {
@@ -1143,8 +1142,7 @@
       "operationId": "listCollectionDefinitions",
       "file": "openapi/core/collections.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/05"
+        "scope": "self"
       }
     },
     {
@@ -1168,8 +1166,7 @@
       "operationId": "getCollectionDefinition",
       "file": "openapi/core/collections.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/05"
+        "scope": "self"
       }
     },
     {
@@ -1901,8 +1898,7 @@
       "operationId": "listMetricDefinitions",
       "file": "openapi/core/metrics.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/05"
+        "scope": "self"
       }
     },
     {
@@ -1914,8 +1910,7 @@
       "operationId": "getMetricDefinition",
       "file": "openapi/core/metrics.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/05"
+        "scope": "self"
       }
     },
     {
@@ -1927,8 +1922,7 @@
       "operationId": "listMetricDrivers",
       "file": "openapi/core/metrics.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/05"
+        "scope": "reach"
       }
     },
     {
@@ -1940,8 +1934,7 @@
       "operationId": "getMetricResults",
       "file": "openapi/core/metrics.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/05"
+        "scope": "reach"
       }
     },
     {
@@ -2437,8 +2430,7 @@
       "operationId": "renderUiView",
       "file": "openapi/core/views.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/05"
+        "scope": "self"
       }
     },
     {
@@ -2546,8 +2538,7 @@
       "operationId": "aggregateRecords",
       "file": "openapi/core/records.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/05"
+        "scope": "reach"
       }
     },
     {
@@ -2560,7 +2551,7 @@
       "file": "openapi/core/records.yaml",
       "tree": {
         "scope": "root-only",
-        "until": "p9/05"
+        "detail": "needs an all-row read (spec p2/30 C15)"
       }
     },
     {
@@ -2608,8 +2599,7 @@
       "operationId": "diffRecordVersions",
       "file": "openapi/core/records.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/05"
+        "scope": "reach"
       }
     },
     {
@@ -2621,8 +2611,7 @@
       "operationId": "listRecordVersions",
       "file": "openapi/core/records.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/05"
+        "scope": "reach"
       }
     },
     {
@@ -2634,8 +2623,7 @@
       "operationId": "getRecordVersion",
       "file": "openapi/core/records.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/05"
+        "scope": "reach"
       }
     },
     {
@@ -2648,7 +2636,7 @@
       "file": "openapi/core/records.yaml",
       "tree": {
         "scope": "root-only",
-        "until": "p9/05"
+        "detail": "reverts system collections only (spec p2/30 §4)"
       }
     },
     {
@@ -2672,8 +2660,7 @@
       "operationId": "realtimeSocket",
       "file": "asyncapi/realtime.v1.yaml",
       "tree": {
-        "scope": "root-only",
-        "until": "p9/05"
+        "scope": "reach"
       }
     },
     {

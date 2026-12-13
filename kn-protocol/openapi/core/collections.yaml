@@ -35,7 +35,7 @@ paths:
       operationId: listCollectionDefinitions
       x-kn-agent: {expose: config, tier: read, gate: none}
       x-kn-caller: member
-      x-kn-tree: {scope: root-only, until: p9/05}
+      x-kn-tree: {scope: self}
       summary: Every active collection's definition, with its JSON Schema (spec p2/10 K5).
       description: |
         The active collections the caller may see (the same set as `GET /api/collections`),
@@ -44,6 +44,8 @@ paths:
         once, with `fields[collection-definitions]=name,schema,schemaHash`. `filter[name]`
         (`filter[name][eq]`, `filter[name][in]`) selects by name; `include` admits `collection`
         and `fieldRecords`. Any other parameter answers `400` `INVALID_QUERY`.
+
+        At an org node (kn-dev spec p9/05 R23) the list leaves out the `root` system collections, which a binding below the root never reaches.
       parameters:
         - { $ref: '#/components/parameters/filterName' }
         - { $ref: '../common/jsonapi.yaml#/components/parameters/sort' }
@@ -105,13 +107,15 @@ paths:
       operationId: getCollectionDefinition
       x-kn-agent: {expose: config, tier: read, gate: none}
       x-kn-caller: admin
-      x-kn-tree: {scope: root-only, until: p9/05}
+      x-kn-tree: {scope: self}
       summary: A collection's definition and its active fields in field order (spec p1/07 R23).
       description: |
         No `included` unless `include` asks for `collection` or `fieldRecords`; any other path is
         `400` `INVALID_QUERY`. `fields[collection-definitions]`, `fields[collections]` and
         `fields[fields]` narrow each type's resources (spec p2/40 rule 2). An unknown or inactive
         name answers `404` `COLLECTION_NOT_FOUND`.
+
+        At an org node (kn-dev spec p9/05 R23) a `root` system collection answers `404 COLLECTION_NOT_FOUND`.
       parameters:
         - name: name
           in: path

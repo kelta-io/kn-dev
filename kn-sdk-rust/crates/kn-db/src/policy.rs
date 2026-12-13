@@ -174,6 +174,52 @@ pub const TREE_POLICY_NAMES: [&str; 8] = [
     "org_node_tenant_delete",
 ];
 
+/// The `root-write` policies' names (kn-dev spec p9/05 R26), in name order: a system
+/// collection's table that every binding reads and only a root binding writes, but for its
+/// personal rows.
+pub const ROOT_WRITE_POLICY_NAMES: [&str; 3] = [
+    "org_root_write_delete",
+    "org_root_write_insert",
+    "org_root_write_update",
+];
+
+/// A `root-write` table's three restrictive policies on the application role (kn-dev spec p9/05
+/// R26): a binding below the root (the application role; a root binding runs as [`ROOT_ROLE`])
+/// inserts, updates and deletes only rows whose `personal` column is set, and none when the
+/// collection has no personal field. Reads are not restricted.
+pub fn root_write_policies(personal: Option<&str>) -> Vec<PolicyDef> {
+    let rule = root_write_rule(personal);
+    vec![
+        PolicyDef {
+            name: "org_root_write_insert",
+            command: PolicyCommand::Insert,
+            to: PolicyRole::App,
+            using: None,
+            check: Some(rule.clone()),
+        },
+        PolicyDef {
+            name: "org_root_write_update",
+            command: PolicyCommand::Update,
+            to: PolicyRole::App,
+            using: Some(rule.clone()),
+            check: Some(rule.clone()),
+        },
+        PolicyDef {
+            name: "org_root_write_delete",
+            command: PolicyCommand::Delete,
+            to: PolicyRole::App,
+            using: Some(rule),
+            check: None,
+        },
+    ]
+}
+
+/// The `root-write` policies' one expression, as Postgres deparses it: `(<personal> IS NOT
+/// NULL)`, or `false` with no personal column. `personal` is a column name (snake_case).
+pub fn root_write_rule(personal: Option<&str>) -> String {
+    personal.map_or_else(|| "false".to_owned(), |column| format!("({column} IS NOT NULL)"))
+}
+
 /// E2 (spike 00): `<column> IN (SELECT c.descendant_id FROM public.org_node_closure c WHERE
 /// c.tenant_id = <tenant> AND c.ancestor_id = <node>)`; with `up`, `OR` the node's ancestors.
 /// `column`, `tenant` and `node` are SQL text: the policy passes the settings, kn-core's app
@@ -334,7 +380,17 @@ pub(crate) async fn read_tree_policies(
     conn: &mut sqlx::PgConnection,
     oid: u32,
 ) -> std::result::Result<Vec<PolicyForm>, sqlx::Error> {
-    let names: Vec<String> = TREE_POLICY_NAMES.iter().map(|n| (*n).to_owned()).collect();
+    read_policies(conn, oid, &TREE_POLICY_NAMES).await
+}
+
+/// Reads the policies of the relation `oid` that `names` names (kn-dev spec p9/05 R26: the
+/// `root-write` set).
+pub(crate) async fn read_policies(
+    conn: &mut sqlx::PgConnection,
+    oid: u32,
+    names: &[&str],
+) -> std::result::Result<Vec<PolicyForm>, sqlx::Error> {
+    let names: Vec<String> = names.iter().map(|n| (*n).to_owned()).collect();
     let rows: Vec<PolicyRow> = sqlx::query_as(TREE_POLICY_QUERY)
         .bind(i64::from(oid))
         .bind(&names)

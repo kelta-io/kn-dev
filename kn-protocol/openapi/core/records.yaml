@@ -361,7 +361,7 @@ paths:
       operationId: aggregateRecords
       x-kn-agent: {expose: records, tier: read, gate: {collection: '{collection}', action: read}, toolset: records}
       x-kn-caller: member
-      x-kn-tree: {scope: root-only, until: p9/05}
+      x-kn-tree: {scope: reach}
       summary: Counts and measures per group over the records a list would return (spec p2/03 → Aggregate contract).
       description: |
         Runs the list's steps 1–7 (the read scope of the collection: a caller who may not list it
@@ -392,6 +392,8 @@ paths:
         zone, `timeZone` without `timeBucket`), and `400` `AGGREGATE_TOO_LARGE` with
         `source.parameter` `timeBucket` when the buckets, or the filled groups, are more than
         `query.aggregate.max-groups`.
+
+        At an org node (kn-dev spec p9/05 R9) the groups count only the records in the binding's reach; a hierarchy walk and time buckets stay inside it.
       parameters:
         - $ref: '#/components/parameters/filterOperator'
         - $ref: '#/components/parameters/filterEquals'
@@ -469,13 +471,15 @@ paths:
       operationId: listCollectionVersions
       x-kn-agent: {expose: records, tier: read, gate: {collection: '{collection}', action: read}, toolset: records}
       x-kn-caller: member
-      x-kn-tree: {scope: root-only, until: p9/05}
+      x-kn-tree: {scope: root-only, detail: "needs an all-row read (spec p2/30 C15)"}
       summary: A user collection's versions across records, newest first (spec p2/30 C15).
       description: |
         Needs an all-row read of the collection: any narrowed scope is `403`. This is how a deleted
         record is found. Only `filter[recordId][eq]` and `filter[changeType][eq]` are admitted, and
         no `sort`: any other is `400`. A system or config collection is `404`. When the caller may
         not read `updatedAt`, the order is by record, then version, and no time is shown.
+
+        Refused at an org node with `403 ORG_NODE_NOT_ENFORCED` (kn-dev spec p9/05 R13): it needs an all-row read.
       parameters:
         - $ref: '../common/jsonapi.yaml#/components/parameters/pageNumber'
         - $ref: '../common/jsonapi.yaml#/components/parameters/pageSize'
@@ -512,7 +516,7 @@ paths:
       operationId: listRecordVersions
       x-kn-agent: {expose: records, tier: read, gate: {collection: '{collection}', action: read}, toolset: records}
       x-kn-caller: member
-      x-kn-tree: {scope: root-only, until: p9/05}
+      x-kn-tree: {scope: reach}
       summary: The record's versions, newest first (spec p1/03 → History contract, spec p2/30 → Read).
       description: |
         Authorized as a read of the record. A `config` collection's versions stay readable after
@@ -521,6 +525,8 @@ paths:
         collection with no tracking answers an empty list. On a user collection fields the
         caller may not read leave `snapshot` and `changedFields`, and author and time obey spec
         p2/30 C10.
+
+        At an org node (kn-dev spec p9/05 R12, R15, R16) a record in the binding's reach answers its history; one out of reach is `404`. A system collection's history is refused at a node with `403 ORG_NODE_NOT_ENFORCED`.
       parameters:
         - $ref: '../common/jsonapi.yaml#/components/parameters/pageNumber'
         - $ref: '../common/jsonapi.yaml#/components/parameters/pageSize'
@@ -552,7 +558,7 @@ paths:
       operationId: getRecordVersion
       x-kn-agent: {expose: records, tier: read, gate: {collection: '{collection}', action: read}, toolset: records}
       x-kn-caller: member
-      x-kn-tree: {scope: root-only, until: p9/05}
+      x-kn-tree: {scope: reach}
       summary: One version of the record, under the same rules as the list.
       responses:
         '200':
@@ -577,12 +583,16 @@ paths:
       operationId: diffRecordVersions
       x-kn-agent: {expose: records, tier: read, gate: {collection: '{collection}', action: read}, toolset: records}
       x-kn-caller: member
-      x-kn-tree: {scope: root-only, until: p9/05}
+      x-kn-tree: {scope: reach}
       summary: The tracked attributes that differ between two versions, in field order.
       description: |
         Both sides are projected to what the caller may read before they are compared. A key one
         side does not hold is no change (spec p2/30 → Read). `toVersion=current` of a deleted record
         is `404`.
+
+        At an org node (kn-dev spec p9/05 R12, R15, R16) a record in the binding's reach answers its versions; one out of reach is `404`. A system collection's history is refused at a node with `403 ORG_NODE_NOT_ENFORCED`.
+
+        At an org node (kn-dev spec p9/05 R12, R15, R16) a record in the binding's reach answers its diff; one out of reach is `404`. A system collection's history is refused at a node with `403 ORG_NODE_NOT_ENFORCED`.
       parameters:
         - name: fromVersion
           in: query
@@ -620,7 +630,7 @@ paths:
       operationId: revertRecord
       x-kn-agent: {expose: records, tier: write, gate: {collection: '{collection}', action: edit}, toolset: records, destructive: true}
       x-kn-caller: admin
-      x-kn-tree: {scope: root-only, until: p9/05}
+      x-kn-tree: {scope: root-only, detail: "reverts system collections only (spec p2/30 §4)"}
       x-kn-no-location: The `metadata-reverts` resource records one write and has no read URL; the record it changed is in `included`.
       summary: Writes a version's snapshot as an ordinary update (spec p1/03 → History contract; spec p2/40 A14).
       description: |
@@ -631,6 +641,8 @@ paths:
         to the current state writes nothing (`newVersion` `null`). A deleted record answers `404`.
         The answer is `201` with the `metadata-reverts` resource and the record included, its
         `meta.etag` the record's new `ETag`.
+
+        Refused at an org node with `403 ORG_NODE_NOT_ENFORCED` (kn-dev spec p9/05 R14): it reverts system collections only.
       requestBody:
         required: true
         content:

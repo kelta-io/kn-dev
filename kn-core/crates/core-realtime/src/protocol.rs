@@ -273,6 +273,16 @@ mod tests {
         assert_eq!(value["timestamp"], "2026-11-02T10:15:30.123Z");
     }
 
+    /// Kn-dev spec p9/05 R22: a change names no node, whatever binding hears it.
+    #[test]
+    fn record_changed_carries_no_node() {
+        let text = record_changed("orders", "CREATED", "id-1", "2026-11-02T10:15:30.123Z");
+        let value: Value = serde_json::from_str(&text).unwrap();
+        for member in ["orgNode", "orgNodeId", "org_node_id", "node"] {
+            assert!(value.get(member).is_none(), "{member} in {text}");
+        }
+    }
+
     /// The error message carries `collection` only when it concerns one.
     #[test]
     fn error_carries_its_collection() {

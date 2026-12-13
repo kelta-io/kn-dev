@@ -62,6 +62,8 @@ mod org_node;
 mod outbox_it;
 mod placement;
 mod reach;
+// Kn-dev spec p9/05.
+mod aggregate;
 mod tree;
 mod tree_scope;
 mod unique;

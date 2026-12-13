@@ -16,6 +16,7 @@ axum = { workspace = true, features = ["ws", "http1", "json", "matched-path", "q
 core-api.workspace = true
 core-events.workspace = true
 core-model.workspace = true
+core-org-tree.workspace = true
 core-query.workspace = true
 core-settings.workspace = true
 futures.workspace = true
