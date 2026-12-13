@@ -81,6 +81,10 @@ impl Candidate {
     pub fn user(&self) -> Uuid {
         self.user
     }
+    /// The claimed origin: which receipt core is asked for (a node invitation's is its own row).
+    pub fn origin(&self) -> Origin {
+        self.origin
+    }
     /// Consumes the candidate and authenticated Core receipt only when every causal source
     /// identity/provenance member matches. Freshness is checked again at B after lock waits.
     pub fn verify(self, receipt: CreationReceipt) -> Result<Trigger, Invalid> {
@@ -142,6 +146,10 @@ impl Trigger {
     /// Authoritative source creation origin.
     pub fn origin(&self) -> Origin {
         self.candidate.origin
+    }
+    /// The invited node's name, on a node invitation (kn-dev spec p9/07 R22).
+    pub fn node_name(&self) -> Option<&str> {
+        self.receipt.node_name()
     }
     /// PAT provenance always terminates without credential issuance, before P.
     pub fn pat_origin(&self) -> bool {

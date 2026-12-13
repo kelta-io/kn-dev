@@ -451,3 +451,51 @@ fn an_old_core_fails_closed_never_defaults() {
         Err(Error::Unavailable)
     ));
 }
+
+/// Kn-dev spec p9/07 R22: the contract's example invitation is a receipt, bound to its tenant and
+/// id; another id, another origin or an initiator without a credential kind is refused.
+#[test]
+fn node_invitation_receipt_binds_its_id_and_origin() {
+    let schema: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../../kn-protocol/schemas/internal/org-node-invitation.v1.schema.json"
+    ))
+    .unwrap();
+    let mut example = schema["examples"][0].clone();
+    // The example with a decodable generation of tenant id(2) and user id(3).
+    let (tenant, user) = (self::id(2), self::id(3));
+    example["tenantId"] = json!(tenant);
+    example["userId"] = json!(user);
+    example["initiator"]["tenantId"] = json!(tenant);
+    example["subjectGeneration"] = json!(generation());
+    let id: Uuid = example["id"].as_str().unwrap().parse().unwrap();
+    let now = Timestamp::now();
+    example["observedAt"] = serde_json::json!(now.to_string());
+    example["expiresAt"] = serde_json::json!((now + Duration::from_secs(30)).to_string());
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let bytes = |value: &serde_json::Value| serde_json::to_vec(value).unwrap();
+    let receipt = invitation(&bytes(&example), tenant, id, deadline).unwrap();
+    assert_eq!(receipt.node_name(), Some("North region"));
+    let initiator: Initiator = serde_json::from_value(example["initiator"].clone()).unwrap();
+    assert!(receipt.matches(tenant, user, id, &generation(), Origin::NodeInvitation, &initiator));
+    assert!(!receipt.matches(tenant, user, id, &generation(), Origin::RuntimeUser, &initiator));
+    assert_eq!(
+        invitation(&bytes(&example), tenant, Uuid::now_v7(), deadline).err(),
+        Some(Error::Unavailable)
+    );
+    assert_eq!(
+        invitation(&bytes(&example), Uuid::now_v7(), id, deadline).err(),
+        Some(Error::Unavailable)
+    );
+    let mut other = example.clone();
+    other["origin"] = serde_json::json!("RUNTIME_USER");
+    assert_eq!(
+        invitation(&bytes(&other), tenant, id, deadline).err(),
+        Some(Error::Unavailable)
+    );
+    let mut other = example.clone();
+    other["initiator"] = serde_json::json!({"tenantId": tenant, "userId": id});
+    assert_eq!(
+        invitation(&bytes(&other), tenant, id, deadline).err(),
+        Some(Error::Unavailable)
+    );
+}
