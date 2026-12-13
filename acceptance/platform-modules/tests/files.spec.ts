@@ -293,10 +293,17 @@ test.describe('P6.04 kn-files attachments', forSlice('p6/04'), () => {
     });
 
     test('the allow-list never takes html, svg or */*', async ({ request }) => {
-      const cases: [string[], number][] = [[['text/html'], 0], [['image/svg+xml'], 0], [['*/*'], 0], [['image/png', 'application/javascript'], 1]];
-      for (const [value, index] of cases) {
+      // `*/*` is not a media type the value's grammar admits (its pattern wants a type token), so
+      // it is refused by the schema at its entry before the never-allowed check reads it.
+      const cases: [string[], number, string][] = [
+        [['text/html'], 0, 'FILES_TYPE_NEVER_ALLOWED'],
+        [['image/svg+xml'], 0, 'FILES_TYPE_NEVER_ALLOWED'],
+        [['*/*'], 0, 'pattern'],
+        [['image/png', 'application/javascript'], 1, 'FILES_TYPE_NEVER_ALLOWED'],
+      ];
+      for (const [value, index, code] of cases) {
         const result = await writeTenantValue(request, admin, 'files.allowed-types', value);
-        expectError(result, 400, 'FILES_TYPE_NEVER_ALLOWED', `/data/attributes/value/${index}`);
+        expectError(result, 400, code, `/data/attributes/value/${index}`);
       }
     });
 

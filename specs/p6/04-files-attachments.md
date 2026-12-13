@@ -333,7 +333,7 @@ Black-box cases are `acceptance/platform-modules/tests/files.spec.ts › P6.04 k
 | C10 | `F › types › a declared type outside the allow-list is 422 at create` | black-box |
 | R8, C10 | `F › types › bytes that sniff outside the allow-list are refused at completion and removed` | black-box |
 | R8, C10 | `F › types › contentType is the sniffed type and declaredType the claim` | black-box |
-| C10 | `F › types › the allow-list never takes html, svg or */*` (asserts `FILES_TYPE_NEVER_ALLOWED` at the entry's pointer) | black-box |
+| C10 | `F › types › the allow-list never takes html, svg or */*` (asserts `FILES_TYPE_NEVER_ALLOWED` at the entry's pointer; `*/*` is refused earlier by the value's `pattern`, at the same pointer) | black-box |
 | C10 | `F › types › a wildcard that covers a never-allowed type is refused` (`text/*`, `image/*`, `application/*`; `video/*` is accepted) | black-box |
 | R9 | `F › download › the link downloads the bytes as an attachment with the encoded name` | black-box |
 | R9, C3 | `F › download › the link is on the store's site, not the platform's` | black-box |
