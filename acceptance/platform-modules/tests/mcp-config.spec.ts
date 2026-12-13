@@ -224,18 +224,23 @@ test.describe('P5.15 kn-mcp configuration tools', forSlice('p5/15'), () => {
       expect(readEnum.includes(name), `${name} readable`).toBe(attributes.readable === true);
       if (attributes.readOnly === true) expect(attributes.writable, `${name} is read-only`).toBe(false);
     }
-    // Spec C6, C7: the grant rows are unreadable for the agent, tenant settings unwritable.
+    // Spec C6, C7 with spec p8/06 R3, R4: the grant rows are readable through the read-only
+    // MANAGE_USERS on the meet, never writable; tenant settings are unwritable.
     const byName = new Map(rows.map((row) => [String(row.id), attributesOf(row)]));
-    expect(byName.get('profile-system-permissions')?.readable).toBe(false);
+    expect(byName.get('profile-system-permissions')?.readable).toBe(true);
+    expect(byName.get('profile-system-permissions')?.writable).toBe(false);
     expect(byName.get('setting-values')?.writable).toBe(false);
   });
 
-  test('the grant rows are not readable through kn-mcp', async ({ request }) => {
+  test('the grant rows are readable through kn-mcp and never writable', async ({ request }) => {
+    // Spec p8/06 R3, R4: kn-mcp's read-only MANAGE_USERS meets profile-system-permissions'
+    // readPermission for a read; its writePermission (MANAGE_USERS, MODIFY_ALL_DATA) stays out of reach.
     const result = await callTool(request, admin, 'list_config_items', { type: 'profile-system-permissions' });
-    expect(result.isError, JSON.stringify(result.structuredContent)).toBe(true);
-    // The enum leaves the type out, so kn-mcp refuses the argument; the server would answer 403.
-    expect([400, 403]).toContain(result.structuredContent.status);
-    expect(JSON.stringify(result.structuredContent)).not.toContain('permissionName');
+    expect(result.isError, JSON.stringify(result.structuredContent)).toBe(false);
+    expect(JSON.stringify(result.structuredContent)).toContain('permissionName');
+    const tools = await toolsOf(request, admin);
+    const writeEnum = enumAt(tools, 'plan_config', ['properties', 'items', 'items', 'properties', 'configType']);
+    expect(writeEnum).not.toContain('profile-system-permissions');
   });
 
   test('list_config_types and describe_config_type answer the types and a schema', async ({ request }) => {
