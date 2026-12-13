@@ -101,6 +101,39 @@ static LAYOUT_SCHEMA: LazyLock<Value> = LazyLock::new(|| {
     .unwrap_or(Value::Bool(true))
 });
 
+/// The profiles of every assignment `user` holds, at any node and in any status (kn-dev spec p9/06
+/// R15: `runAs` may act through any of them, so its writer must cover each).
+///
+/// # Errors
+/// A database error.
+pub async fn assignment_profiles(tx: &mut Tx<'_, '_>, user: uuid::Uuid) -> Result<Vec<uuid::Uuid>, WriteError> {
+    const SQL: &str =
+        "SELECT DISTINCT profile_id FROM org_assignment WHERE tenant_id = $1 AND user_id = $2 ORDER BY profile_id";
+    let tenant = tenant_of(tx)?.as_uuid();
+    let query = sqlx::query_scalar::<_, uuid::Uuid>(SQL).bind(tenant).bind(user);
+    let found = match tx {
+        Tx::Tenant(t) => query.fetch_all(t.conn()).await,
+        Tx::PlatformFor(t, _) | Tx::Platform(t) => query.fetch_all(t.conn()).await,
+    };
+    found.map_err(|e| WriteError::Internal(format!("runAs assignment profiles: {e}")))
+}
+
+/// The profile of assignment `id` (kn-dev spec p9/06 R5: a retry is compared with the profile of
+/// the run's stored assignment). `None` when it no longer exists.
+///
+/// # Errors
+/// A database error.
+pub async fn assignment_profile(tx: &mut Tx<'_, '_>, id: uuid::Uuid) -> Result<Option<uuid::Uuid>, WriteError> {
+    const SQL: &str = "SELECT profile_id FROM org_assignment WHERE tenant_id = $1 AND id = $2";
+    let tenant = tenant_of(tx)?.as_uuid();
+    let query = sqlx::query_scalar::<_, uuid::Uuid>(SQL).bind(tenant).bind(id);
+    let found = match tx {
+        Tx::Tenant(t) => query.fetch_optional(t.conn()).await,
+        Tx::PlatformFor(t, _) | Tx::Platform(t) => query.fetch_optional(t.conn()).await,
+    };
+    found.map_err(|e| WriteError::Internal(format!("run assignment profile: {e}")))
+}
+
 /// Whether `email` names an active user with a live assignment at the tenant's root (kn-dev spec
 /// p9/06 R16, R21): an `ACTIVE` assignment at the root node (whose id is the tenant's), an `ACTIVE`
 /// user, and no access cutoff in the past.

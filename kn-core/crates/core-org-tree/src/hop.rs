@@ -81,6 +81,93 @@ impl ContextCheck for HopCheck {
     }
 }
 
+/// [`HopCheck`] that also records each ended job as the audit event `work.org-context-ended`
+/// (kn-dev spec p9/06 R4). A queue kind listed with [`HopAudit::work`] names its work (a flow run,
+/// a bulk job) by the id its payload holds; every other job is named `job` by its queue id.
+#[derive(Clone)]
+pub struct HopAudit {
+    queue: kn_audit::AuditQueue,
+    work: Vec<(&'static str, &'static str, &'static str)>,
+}
+
+impl HopAudit {
+    /// Records into `queue`.
+    pub fn new(queue: kn_audit::AuditQueue) -> Self {
+        Self {
+            queue,
+            work: Vec::new(),
+        }
+    }
+
+    /// A job of queue kind `kind` is work `name` (`flow-run`, `bulk-job`) whose id is the
+    /// payload's `key`.
+    #[must_use]
+    pub fn work(mut self, kind: &'static str, name: &'static str, key: &'static str) -> Self {
+        self.work.push((kind, name, key));
+        self
+    }
+
+    /// The work `job` is: its kind and id.
+    fn named(&self, job: &kn_jobs::Job) -> (&'static str, Uuid) {
+        self.work
+            .iter()
+            .find(|(kind, _, _)| *kind == job.kind)
+            .and_then(|(_, name, key)| {
+                let id = job.payload.get(*key)?.as_str()?.parse().ok()?;
+                Some((*name, id))
+            })
+            .unwrap_or(("job", job.id))
+    }
+}
+
+impl std::fmt::Debug for HopAudit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HopAudit")
+            .field("work", &self.work)
+            .finish_non_exhaustive()
+    }
+}
+
+impl ContextCheck for HopAudit {
+    fn check<'a, 'db>(
+        &'a self,
+        tx: &'a mut TenantTx<'db>,
+        context: &'a NodeContext,
+        actor: Option<Uuid>,
+    ) -> BoxFuture<'a, Result<Option<EndReason>, sqlx::Error>> {
+        check(tx, context, actor).boxed()
+    }
+
+    fn ended<'a, 'db>(
+        &'a self,
+        tx: &'a mut TenantTx<'db>,
+        job: &'a kn_jobs::Job,
+        reason: EndReason,
+    ) -> BoxFuture<'a, Result<(), sqlx::Error>> {
+        async move {
+            let (kind, id) = self.named(job);
+            let context = job.context();
+            let event = kn_audit::AuditEvent::builder("work.org-context-ended")
+                .details(&kn_audit::details::WorkOrgContextEnded {
+                    kind: kind.to_owned(),
+                    id,
+                    node: context.node(),
+                    assignment: context.assignment(),
+                    reason: reason.as_str().to_owned(),
+                })
+                .build()
+                .map_err(|e| sqlx::Error::Protocol(format!("work.org-context-ended: {e}")))?;
+            // The worker commits this transaction itself: the audit relay's next pass takes the
+            // row, so the receipt has no one to wake.
+            let _receipt = kn_audit::enqueue(&self.queue, tx, event)
+                .await
+                .map_err(|e| sqlx::Error::Protocol(format!("work.org-context-ended: {e}")))?;
+            Ok(())
+        }
+        .boxed()
+    }
+}
+
 /// `user`'s assignment at `tx`'s node (a user holds at most one per node, kn-dev spec p9/02 R1):
 /// the assignment a request bound there acts through. `None` when the user holds none there.
 pub async fn assignment_at(tx: &mut TenantTx<'_>, user: Uuid) -> Result<Option<Uuid>, sqlx::Error> {

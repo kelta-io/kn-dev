@@ -54124,6 +54124,14 @@
           "type": "JSON"
         },
         {
+          "column": "fan_out",
+          "default": false,
+          "description": "Whether a schedule may fan this type out over the org nodes of a type (kn-dev spec p9/06 R22).",
+          "name": "fanOut",
+          "required": true,
+          "type": "BOOLEAN"
+        },
+        {
           "description": "The slice that added it.",
           "name": "since",
           "type": "STRING",
@@ -54644,6 +54652,7 @@
         {
           "description": "Starts a run of the flow named by flow with input, acting as the scheduled job's runAs user. The job run ends when its flow run ends, with the same status, and holds no worker meanwhile (spec p3/03 C16).",
           "displayName": "Run a flow",
+          "fanOut": true,
           "key": "flow.run",
           "outputSchema": {
             "additionalProperties": false,
@@ -54918,6 +54927,12 @@
           "validation": {
             "maxLength": 320
           }
+        },
+        {
+          "column": "fan_out",
+          "description": "null, or {nodeType}: one run per active org node of that type, each at its node as runAs's nearest covering assignment (kn-dev spec p9/06 R22). The root's type is refused (rootTypeNotAllowed), as is a job type whose entry does not take a fan-out (fanOutNotSupported); deleting the named type is 409 IN_USE. Without it a user type's run is at the root, and runAs needs a live root assignment (runAsNotAtRoot).",
+          "name": "fanOut",
+          "type": "JSON"
         },
         {
           "description": "The next slot; empty when inactive.",
@@ -55957,6 +55972,18 @@
           }
         },
         {
+          "column": "run_at",
+          "default": "trigger",
+          "description": "Where a record-, event- or schedule-triggered run binds (kn-dev spec p9/06 R16): trigger (the record's or event's node) or root. A root run needs runAs with a live root assignment; a manual or webhook flow takes trigger only (notApplicable).",
+          "enum": [
+            "trigger",
+            "root"
+          ],
+          "name": "runAt",
+          "required": true,
+          "type": "STRING"
+        },
+        {
           "default": "full",
           "description": "What a run records per step: every step, failed steps only, or none.",
           "enum": [
@@ -56935,6 +56962,23 @@
           "type": "LOOKUP"
         },
         {
+          "column": "org_assignment_id",
+          "description": "The assignment the run acts through (kn-dev spec p9/06 R9): its user's assignment at the run's node or nearest above it. Null only for a run at the root with no actor's assignment, or one refused before it started.",
+          "name": "orgAssignment",
+          "reference": {
+            "collection": "org-assignments"
+          },
+          "systemMaintained": true,
+          "type": "LOOKUP"
+        },
+        {
+          "column": "bound_at",
+          "description": "When the run's node context was last seen alive (kn-dev spec p9/06 R2): every step checks that no suspension or cutoff of its node or assignment came after it.",
+          "name": "boundAt",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        },
+        {
           "description": "Why it acts as that user: CALLER, RUN_AS, ORIGINAL, PARENT or WRITER (the writer of the record change that started a record run, kn-dev spec p3/07 C5).",
           "name": "actorSource",
           "systemMaintained": true,
@@ -57079,6 +57123,8 @@
         "MANAGE_WORKFLOWS"
       ],
       "table": "flow_run",
+      "treeReads": "down",
+      "treeScope": "node",
       "writePermission": [
         "MANAGE_WORKFLOWS"
       ]
@@ -57215,6 +57261,8 @@
         "MANAGE_WORKFLOWS"
       ],
       "table": "flow_run_step",
+      "treeReads": "down",
+      "treeScope": "node",
       "writePermission": [
         "MANAGE_WORKFLOWS"
       ]
@@ -57311,6 +57359,8 @@
         "MANAGE_WORKFLOWS"
       ],
       "table": "flow_signal",
+      "treeReads": "down",
+      "treeScope": "node",
       "writePermission": [
         "MANAGE_WORKFLOWS"
       ]

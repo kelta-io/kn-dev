@@ -122,18 +122,18 @@
     },
     {
       "name": "flow-run-steps",
-      "treeReads": null,
-      "treeScope": "root"
+      "treeReads": "down",
+      "treeScope": "node"
     },
     {
       "name": "flow-runs",
-      "treeReads": null,
-      "treeScope": "root"
+      "treeReads": "down",
+      "treeScope": "node"
     },
     {
       "name": "flow-signals",
-      "treeReads": null,
-      "treeScope": "root"
+      "treeReads": "down",
+      "treeScope": "node"
     },
     {
       "name": "flow-tools",

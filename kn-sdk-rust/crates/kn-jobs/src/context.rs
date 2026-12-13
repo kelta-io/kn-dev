@@ -88,6 +88,19 @@ pub trait ContextCheck: Send + Sync {
         context: &'a NodeContext,
         actor: Option<Uuid>,
     ) -> BoxFuture<'a, Result<Option<EndReason>, sqlx::Error>>;
+
+    /// Records that `job`'s context ended with `reason` (R4: the audit event
+    /// `work.org-context-ended`), in the transaction bound at its node that records the end. The
+    /// default records nothing.
+    fn ended<'a, 'db>(
+        &'a self,
+        tx: &'a mut TenantTx<'db>,
+        job: &'a crate::Job,
+        reason: EndReason,
+    ) -> BoxFuture<'a, Result<(), sqlx::Error>> {
+        let _ = (tx, job, reason);
+        Box::pin(async { Ok(()) })
+    }
 }
 
 /// The node context of one unit of work (R1). See the module docs for its three constructors.

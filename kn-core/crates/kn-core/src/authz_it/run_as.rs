@@ -183,3 +183,48 @@ async fn every_edit_of_a_job_running_as_another_user_is_checked(pool: PgPoolOpti
         assert_eq!(status, StatusCode::OK, "{body}");
     }
 }
+
+/// Kn-dev spec p9/06 R15: `runAs` may act through any assignment its user holds, so the writer
+/// covers every one's profile, not only the root's. A peer of the writer's own profile at the
+/// root who also holds Standard User at a node is refused; without that assignment it passes.
+#[sqlx::test(migrations = false)]
+async fn covers_every_assignment_profile(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    as_user_type(&h, &h.a).await;
+    job_author(&h).await;
+    let builder = h.user(&h.a, "builder@tenant-a.example.com", "Job Author").await;
+    let peer = h.user(&h.a, "peer@tenant-a.example.com", "Job Author").await;
+    let (status, body) = h.job_as(&h.a, builder, "before", "peer@tenant-a.example.com").await;
+    assert_eq!(status, StatusCode::CREATED, "the same root profile passes: {body}");
+
+    let t = &h.a;
+    let kind = json!({"data": {"type": "org-node-types",
+        "attributes": {"name": "region", "displayName": "Region", "allowedParents": ["root"]}}});
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &api_path(t, "org-node-types"),
+            t,
+            Some(t.admin),
+            Some(kind),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let north = json!({"data": {"type": "org-nodes", "attributes": {"name": "North", "nodeType": "region"},
+        "relationships": {"parent": {"data": {"type": "org-nodes", "id": t.uuid()}}}}});
+    let (status, body) = h
+        .call(Method::POST, &api_path(t, "org-nodes"), t, Some(t.admin), Some(north))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let node = body["data"]["id"].as_str().unwrap().to_owned();
+    h.tdb
+        .run_as_platform(&format!(
+            "INSERT INTO org_assignment (id, tenant_id, user_id, org_node_id, profile_id) \
+             SELECT gen_random_uuid(), '{tenant}', '{peer}', '{node}', id FROM profile \
+             WHERE tenant_id = '{tenant}' AND name = 'Standard User'",
+            tenant = h.a.uuid()
+        ))
+        .await;
+    let (status, body) = h.job_as(&h.a, builder, "after", "peer@tenant-a.example.com").await;
+    not_permitted(status, &body);
+}

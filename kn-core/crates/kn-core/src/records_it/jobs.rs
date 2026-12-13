@@ -42,6 +42,7 @@ pub(super) async fn engines(h: &Harness) -> engine::Engines {
         module_jobs: None,
         types: Vec::new(),
         handlers: Vec::new(),
+        work: Vec::new(),
     }
 }
 

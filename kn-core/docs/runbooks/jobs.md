@@ -76,6 +76,24 @@ already final, so replaying one is rarely right; to look:
 SELECT id, tenant_id, kind, attempts, reason, last_error, dead_at FROM job_queue_dead ORDER BY dead_at DESC LIMIT 50;
 ```
 
+## Work that ended at a node (kn-dev spec p9/06)
+
+A queue job, flow run or bulk job checks its node context at every hop. When its node was deleted
+or suspended, its assignment ended, or the node left the assignment's reach, the work ends for
+good: a queue job moves to `job_queue_dead` with `reason` `org-context-ended: <reason>`
+(`node-deleted`, `node-suspended`, `assignment-ended`, `out-of-reach`, `mismatch`), a flow run
+fails with `Flow.OrgContextEnded` (`error.details.reason`), a bulk job stops with `errorCode`
+`ORG_CONTEXT_ENDED`. Resuming the node or the assignment does not revive it; an admin's retry is a
+new run, bound now. To look:
+
+```sql
+SELECT id, tenant_id, kind, org_node_id, org_assignment_id, bound_at, reason, dead_at
+  FROM job_queue_dead WHERE reason LIKE 'org-context-ended:%' ORDER BY dead_at DESC LIMIT 50;
+```
+
+Unfinished runs and bulk jobs block their node's delete (`409 IN_USE`, dependants `flow-runs`,
+`bulk-jobs`): cancel them first.
+
 ## A stuck or failed bulk job
 
 A bulk record job (kn-dev spec p6/09, `docs/query.md` → Bulk record jobs) runs one batch per

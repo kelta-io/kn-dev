@@ -597,6 +597,9 @@ impl Inner {
         let recorded = async {
             let mut tx = self.db.begin_tenant(&job.tenant, job.binding()).await?;
             handler.give_up(job, &mut tx, GiveUp::ContextEnded(reason)).await?;
+            if let Some(check) = &self.check {
+                check.ended(&mut tx, job, reason).await?;
+            }
             tx.commit().await?;
             Ok::<_, JobError>(())
         }

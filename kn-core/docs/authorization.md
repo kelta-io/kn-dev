@@ -592,6 +592,30 @@ the engine decides on the meet as the record API does, and never one-sided.
   members'; a `full` plan, and the check before planning, covers every in-tree type. So a
   delegated merge plan is not refused for an unrelated type its meet cannot read.
 
+## Work at a node (kn-dev spec p9/06)
+
+Queued and continued work carries a **node context** (`kn_jobs::NodeContext`: node, assignment,
+`boundAt`), made only by `bound` (the enqueuing transaction's binding, checked), `narrowed` (a node
+in the transaction's reach) or `system` (the root, no assignment). Every hop (a queue job, a flow
+step, a resume, a bulk batch) runs `core_org_tree::hop::check` before it acts, in a transaction
+bound at the context's node: the node exists (a), neither it nor an ancestor is suspended and no
+cutoff passed `boundAt` (b), the assignment is live and the actor's (c), and the node is in the
+assignment's reach (d). An ended context ends the work for good (`org-context-ended: <reason>`,
+`Flow.OrgContextEnded`, a bulk job's `ORG_CONTEXT_ENDED`); a resume never revives it.
+
+- **Flow runs** are tree-scoped `node` (`flow_run`, `flow_run_step`, `flow_signal`): a launch
+  binds the caller's assignment, a record run the record's node as the writer's covering
+  assignment, an event run the event's node, a webhook or schedule the root; `runAs` acts through
+  its nearest live assignment covering the run's node (`Flow.RunAsOutOfReach` when none). A flow
+  may opt in to `runAt: root` only with a `runAs` holding a live root assignment.
+- **Schedules** run at the root unless `fanOut: {nodeType}` starts one run per active node of the
+  type (`jobs.fan-out.batch-size` per batch, idempotent per node).
+- **Approvals, bulk jobs and documents** sit at their record's or creator's node; operation plans
+  are the drafting assignment's own (`409 PLAN_MISMATCH` reason `binding`).
+- **Record tools** act as the run's assignment; a root-only collection below the root is
+  `Record.Forbidden` with `details.reason` `root-collection`.
+- **Unfinished runs and bulk jobs hold their node** against a delete (`409 IN_USE`).
+
 ## Assignments and bound credentials (kn-dev spec p9/02)
 
 A signed-in request is bound to one **org assignment** (the assertion's `nid` and `aid`,

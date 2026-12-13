@@ -461,6 +461,9 @@ fn raw_sql_reads_are_the_checked_list() {
             // through the `flow-runs` and `flow-run-steps` collections (`MANAGE_WORKFLOWS`, C15).
             // Spec p3/09 C6: an event's entry and flows, read to start its runs; nothing is served.
             "core-flow-runs/src/events.rs",
+            // Kn-dev spec p9/06 R23, R24: a fan-out pages the type's node ids and checks the tick's
+            // runs by node; nothing is served.
+            "core-flow-runs/src/job.rs",
             // Kn-dev spec p4/04 C10: the module task rows; `/api` serves a task as the `module-tasks`
             // resource, which holds the module's output and no record field.
             "core-flow-runs/src/module_tasks.rs",
@@ -493,6 +496,9 @@ fn raw_sql_reads_are_the_checked_list() {
             "core-metadata/src/definitions.rs",
             "core-metadata/src/field_types.rs",
             "core-metadata/src/fields.rs",
+            // Kn-dev spec p9/06 R5, R15, R16: a `runAs` user's assignment profiles and root
+            // assignment, a run's stored assignment's profile; ids only, nothing served.
+            "core-metadata/src/flows.rs",
             "core-metadata/src/history.rs",
             "core-metadata/src/history/data.rs",
             "core-metadata/src/loader.rs",
@@ -568,6 +574,10 @@ fn raw_sql_reads_are_the_checked_list() {
             // `org-assignments` records.
             "core-org-tree/src/assignments.rs",
             "core-org-tree/src/closure.rs",
+            // Kn-dev spec p9/06 R3, R14: the hop check's liveness reads (node, ancestors,
+            // assignment, user) and `runAs`'s covering assignment; ids and statuses only, nothing
+            // served.
+            "core-org-tree/src/hop.rs",
             // Kn-dev spec p9/03 R20, R30: the binding's reach (closure ids, never a record) and
             // the node guard's dependants (each node collection's ids at the node, served only as
             // `meta.dependants` keys to a caller deleting the node).
@@ -575,6 +585,8 @@ fn raw_sql_reads_are_the_checked_list() {
             "core-org-tree/src/node_events.rs",
             "core-org-tree/src/records.rs",
             "core-org-tree/src/root.rs",
+            // Kn-dev spec p9/06 R38: the emitter's reach probe of an event's node (closure ids).
+            "core-outbox/src/lib.rs",
             "core-query/src/engine.rs",
             "core-search/src/api.rs",
             "core-search/src/backend.rs",

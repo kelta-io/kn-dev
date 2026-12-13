@@ -401,8 +401,8 @@ test('jsonapi-lint › tree › reach on an owner that does not enforce fails', 
 
 test('jsonapi-lint › tree › tree-state lists parse; removing a pending slice fails its until', () => {
   const state = treeState()
-  assert.deepEqual(state.enforcingOwners, ['core'])
-  assert.deepEqual(state.pendingSlices, ['p9/05', 'p9/06', 'p9/07', 'p9/09'])
+  assert.deepEqual(state.enforcingOwners, ['core', 'module:kn-files', 'module:kn-mcp'])
+  assert.deepEqual(state.pendingSlices, ['p9/05', 'p9/07', 'p9/09'])
   for (const s of state.selfVerifying) assert.ok(s.owner && s.method && s.pattern && s.reason, JSON.stringify(s))
   const fewer = { ...state, pendingSlices: state.pendingSlices.filter((s) => s !== 'p9/05') }
   assert.deepEqual(tree({ scope: 'root-only', until: 'p9/05' }, {}, 'core', state), [])

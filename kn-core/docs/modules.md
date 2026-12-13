@@ -468,6 +468,30 @@ handler `module-routes`, `auth: public`, `cors: edge`. `modules` is a reserved f
 media types (the value check `passive-media-types` refuses types a browser runs or renders), the
 stream limits and the in-flight caps. The route proxy reads them.
 
+### Tree scope (kn-dev spec p9/06 R43–R49)
+
+A route declares `tree` (`module-routes.v1`): `reach`, `self`, `root-only` (the default) or
+`public` (only with `auth: public`). The derived edge route carries it, and the edge's guard and
+core's tree gate read it for an owner `module:<id>` that has no entry in kn-protocol's
+`generated/tree-operations.json` (`kn_routes::tree::TreeTable::route_scope`); a route with no
+`tree` stays `403 ORG_NODE_NOT_ENFORCED` to a binding below the root.
+
+- **`self` needs `actsFor: caller`** (`ROUTES`, constraint `treeNeedsActsFor`): every core call
+  the module makes for the route uses the delegated token bound to the caller's assignment, so
+  core enforces the reach. The module promises to serve its own stored data only for that caller
+  at `Caller::node()`; the install consent lists each route opened below the root, and opening
+  one (or moving it from `self` to `reach`) is a widening.
+- **`reach` only for an in-tree module** whose owner is in `tree-state.json`'s
+  `enforcingOwners`; a fetched version is `ROUTES` with `treeReachNotEnforced`.
+- **Call claims carry the binding**: `caller.nid` and `caller.aid` on every route and port call
+  (and a root run's module task), never on a delivery or a job. Core decides nothing from the
+  module's copy: `POST /internal/modules/record-access` reads the assertion core signed.
+- **Module work stays at the root**: jobs, deliveries, ports, `module-actions` and
+  `module-action-calls` act as the install principal (a root assignment); a module task in a
+  flow run below the root fails the run with `Flow.ModuleTaskAtNode` before any call (R20).
+- **Events name a node**: `event-delivery.v1`'s `event.orgNodeId`; a module publishes at the
+  node `POST /api/module-events` names in `relationships.orgNode`, else the root (R48).
+
 ## The route proxy (kn-dev spec p4/06 C13–C21)
 
 `kn_core::module_routes` is core's route `/{slug}/modules/{moduleId}{rest}` (**security path**).

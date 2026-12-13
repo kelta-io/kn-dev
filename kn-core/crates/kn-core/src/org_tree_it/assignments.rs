@@ -196,6 +196,7 @@ impl Fixture {
             monthly_quotas: core_settings::quota::monthly_keys(),
             module_jobs: None,
             types: Vec::new(),
+            work: Vec::new(),
             handlers: vec![(
                 PAT_REVOKE_KIND,
                 Arc::new(PatRevoke::new(self.db.clone(), self.emitter.clone())) as Arc<dyn kn_jobs::Handler>,

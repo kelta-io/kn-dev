@@ -387,6 +387,22 @@ tagged `forSlice('p9/06')`.
 | R67 | kn-core `core_authz::node_admin::tests::delegated_below_the_root_is_refused` (07 R31's test, its `until slice 06` note removed); kn-mcp `tools::tests::subtree_admin_tools_left_out` | unit |
 | C1–C15 | covered by the rules they cite | — |
 
+**As built (2026-12-13).** The implementation PR keeps the black-box cases above as named (the
+30 `forSlice('p9/06')` cases). Its DB and unit tests sit where the code is, and some are merged
+or renamed: R3, R2 (`narrowed`), R22 and R63 are kn-core DB `org_tree_it::hop::{each_check_names_its_reason,
+cutoff_after_resume, system_work_checks_only_existence, narrowed_stays_in_reach,
+unfinished_run_blocks (finished_run_does_not_block is its second half), fan_out_type_is_in_use}`;
+R11 is `authz_it::record_triggers::{moved_record_triggers_at_its_new_node,
+writer_assignment_and_bound_at_are_carried, null_assignment_routes_to_run_as}`; R36–R38 are
+`records_it::outbox_it::{record_event_names_the_records_node, delete_names_the_old_node,
+move_carries_previous_node, emitter_refuses_a_node_out_of_reach}`; R9's policies are checked by
+`schema::tests::{catalog_follows_conventions, no_admin_bypass_policy}`. The DB tests this map
+names for R1, R4–R7, R12–R20, R23, R24, R37's header, R57's flow and bulk counts, R64 and R67
+are not written yet: those rules are checked by the black-box cases of their rows, and the PR
+lists them as follow-up. R14's run-time `not-covered` re-check (the grantor's cover against the
+compiled bundle when a run starts) is not built: R15's save check compares the writer with
+every assignment profile of the `runAs` user, and R14's `no-assignment` is enforced at run time.
+
 ## 7. Contracts touched
 
 | Kind | File |
