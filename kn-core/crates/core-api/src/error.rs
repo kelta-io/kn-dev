@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use core_metadata::{DerivedError, FieldError, WriteError};
+use core_metadata::{ConflictAt, DerivedError, FieldError, WriteError};
 use core_query::{EngineError, QueryError};
 use kn_jsonapi::{ErrorMeta, ErrorObject, LinkBuilder, Source};
 use kn_service::RequestId;
@@ -491,6 +491,17 @@ impl From<WriteError> for ApiError {
             }
             WriteError::Conflict { code, detail, meta } | WriteError::Capped { code, detail, meta } => {
                 Self::new(status, code, detail).with_meta(meta)
+            }
+            WriteError::ConflictAt(conflict) => {
+                let ConflictAt {
+                    code,
+                    detail,
+                    pointer,
+                    meta,
+                } = *conflict;
+                Self::new(status, code, detail)
+                    .with_source(Source::Pointer(pointer))
+                    .with_meta(meta)
             }
             WriteError::Denied { detail, meta } => Self::new(status, "FORBIDDEN", detail).with_meta(meta),
             // Kn-dev spec p8/16 R13–R15: at the derived field's pointer, when it may be named.

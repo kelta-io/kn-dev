@@ -186,6 +186,25 @@ impl Harness {
     }
 }
 
+/// R1: a second assignment of a user at a node is `409 UNIQUE_VIOLATION` at the user's
+/// relationship, naming both fields.
+#[sqlx::test(migrations = false)]
+async fn one_assignment_per_user_per_node(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let t = &h.b;
+    let north = h.region_node(t, "North").await;
+    let member = h.user(t, "member@tenant-b.example.com", "Standard User").await;
+    let standard = h.profile(t, "Standard User").await;
+    let (status, body) = h.assign(t, t.admin, member, north, standard).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (status, body) = h.assign(t, t.admin, member, north, standard).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    let error = &body["errors"][0];
+    assert_eq!(error["code"], "UNIQUE_VIOLATION", "{body}");
+    assert_eq!(error["source"]["pointer"], "/data/relationships/user", "{body}");
+    assert_eq!(error["meta"]["fields"], json!(["user", "orgNode"]), "{body}");
+}
+
 /// R2: a delegation profile is held by no assignment, and a service profile by no user but its
 /// own service principal.
 #[sqlx::test(migrations = false)]

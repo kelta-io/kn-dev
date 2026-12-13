@@ -308,11 +308,12 @@ async fn rules(
             .bind(user)
             .bind(node);
             if run!(tx, query, fetch_one).map_err(failed("assignment probe"))? {
-                return Err(WriteError::Conflict {
+                return Err(WriteError::ConflictAt(Box::new(core_metadata::ConflictAt {
                     code: UNIQUE_VIOLATION,
                     detail: "The user already has an assignment at this node".into(),
+                    pointer: "/data/relationships/user".into(),
                     meta: Map::from_iter([("fields".to_owned(), json!(["user", "orgNode"]))]),
-                });
+                })));
             }
         }
     }

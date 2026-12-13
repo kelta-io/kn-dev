@@ -109,7 +109,14 @@ function attr(tag: string, name: string): string | null {
   if (match === null) {
     return null;
   }
-  return (match[2] ?? match[3] ?? '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+  // kn-identity's templates escape `/` too (`&#x2f;`): every numeric reference, then `&amp;` last.
+  return (match[2] ?? match[3] ?? '')
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => String.fromCodePoint(Number.parseInt(hex, 16)))
+    .replace(/&#([0-9]+);/g, (_, dec: string) => String.fromCodePoint(Number.parseInt(dec, 10)))
+    .replace(/&quot;/g, '"')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&');
 }
 
 /** The first form of `page` that has an input named `field`, or null. */
