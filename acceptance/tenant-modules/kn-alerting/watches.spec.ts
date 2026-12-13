@@ -38,6 +38,7 @@ import {
   blockersOf,
   callWithHeaders,
   deactivate,
+  collectionId,
   dropRow,
   fixtureModuleId,
   grantOn,
@@ -529,6 +530,14 @@ test.describe('kn-alerting: watches (spec p6/01)', forSlice('p6/01'), () => {
   async function grantPortalMember(request: APIRequestContext): Promise<() => Promise<void>> {
     const user = await portalUser(request);
     const profile = relatedId(user, 'profileId') ?? String(user.attributes.profileId ?? '');
+    // A case that timed out could not run its cleanup (its request context was closed): drop the
+    // page grants it left on the shared profile, so a retry can grant them again.
+    for (const collection of Object.keys(PAGE_GRANTS)) {
+      const id = await collectionId(request, collection);
+      for (const left of await listed(request, admin, 'profile-object-permissions', `filter[profileId][eq]=${profile}&filter[collectionId][eq]=${id}`)) {
+        await dropRow(request, admin, 'profile-object-permissions', left.id);
+      }
+    }
     const made = await grantOn(request, profile, { ...MEMBER_GRANTS, ...PAGE_GRANTS });
     return async () => {
       for (const grant of made.objects) await dropRow(request, admin, 'profile-object-permissions', grant);
@@ -546,24 +555,32 @@ test.describe('kn-alerting: watches (spec p6/01)', forSlice('p6/01'), () => {
       await page.getByText(String(target.attributes.name)).first().click();
       // Spec p6/01 C10: the target's detail links to the new-watch form (kn-alerting labels it
       // "Watch this"); the form takes the target from its reference picker. The package names no
-      // display field (§ Notes, C2–C6), so the picker finds a target by its id.
+      // display field (§ Notes, C2–C6), so the picker finds a target by its id and labels each
+      // option with the collection's name: the id's search has one option.
       await page
         .getByRole('link', { name: /new watch|watch this/i })
         .or(page.getByRole('button', { name: /new watch|watch this/i }))
         .first()
         .click();
       await expect(page).toHaveURL(/\/m\/kn-alerting\/watches\/new/);
-      await page.getByTestId('field-target').fill(target.id);
-      await page.getByRole('option', { name: target.id }).first().click();
+      const picker = page.getByTestId('field-target');
+      await picker.fill(target.id);
+      const listbox = await picker.getAttribute('aria-controls');
+      await page.locator(`[id="${listbox}"]`).getByRole('option').first().click();
       await page.getByRole('button', { name: /save|create/i }).first().click();
       await expect(page).toHaveURL(/\/m\/kn-alerting\/watches\/[0-9a-f-]{36}/);
+      // The list shows the target as a reference with no display field, so the row is found by
+      // the new watch's link.
+      const watchId = new URL(page.url()).pathname.split('/').pop() ?? '';
       await page.goto(uiPath('/m/kn-alerting/watches'));
-      await expect(page.getByText(String(target.attributes.name)).first()).toBeVisible();
-      await page.getByText(String(target.attributes.name)).first().click();
-      await page.getByRole('button', { name: /edit/i }).first().click();
-      await page.getByLabel(/status/i).first().selectOption('paused');
-      await page.getByRole('button', { name: /save/i }).first().click();
-      await expect(page.getByText(/paused/i).first()).toBeVisible();
+      const row = page.locator(`a[href$="/m/kn-alerting/watches/${watchId}"]`).first();
+      await expect(row).toBeVisible();
+      await row.click();
+      // The detail's own Edit (each field also has an inline "Edit <field>" button).
+      await page.getByTestId('edit-button').click();
+      await page.getByTestId('field-status').selectOption('paused');
+      await page.getByTestId('save-button').click();
+      await expect(page.getByTestId('inline-field-status')).toContainText(/paused/i);
     } finally {
       await unoffer();
       await ungrant();
