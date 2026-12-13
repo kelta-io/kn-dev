@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { setMount } from '../boot/mount.ts';
 import {
   CONFIG,
   discoveryDocument,
@@ -137,5 +138,47 @@ describe('sign-out', () => {
     const input = document.querySelector('input');
     expect(input?.value).toBe('"><img src=x onerror=alert(1)>');
     expect(document.querySelector('img')).toBeNull();
+  });
+});
+
+describe('sign-out on a custom host (kn-dev spec p9/10 R26)', () => {
+  const HOST = 'https://portal.customer.example';
+
+  it('sign-out revokes on the host before end-session', async () => {
+    setMount({ kind: 'host', slug: SLUG, origin: HOST });
+    const order: string[] = [];
+    vi.spyOn(HTMLFormElement.prototype, 'submit').mockImplementation(function (this: HTMLFormElement) {
+      order.push(`end-session ${this.action}`);
+    });
+    const { deps, calls } = make({
+      ...discoveryRoute(),
+      [`${HOST}/oauth2/revoke`]: () => {
+        order.push('revoke');
+        return new Response(null, { status: 200 });
+      },
+    });
+    await signOut(CONFIG, SLUG, { ...deps, origin: HOST });
+    expect(order).toEqual(['revoke', `end-session ${ISSUER}/connect/logout`]);
+    const revoke = calls.find((call) => call.url === `${HOST}/oauth2/revoke`);
+    expect(revoke?.method).toBe('POST');
+    // The cookie client's revocation: the host's cookie, never a token parameter.
+    expect(revoke?.credentials).toBe('include');
+    expect(revoke?.body).toBe('client_id=kelta-platform');
+    const form = document.querySelector('form');
+    const fields = Object.fromEntries(new FormData(form ?? undefined).entries());
+    expect(fields.post_logout_redirect_uri).toBe(`${HOST}/login?logged_out=true`);
+  });
+
+  it('a failed revocation still ends the session at the issuer', async () => {
+    setMount({ kind: 'host', slug: SLUG, origin: HOST });
+    const submit = vi.spyOn(HTMLFormElement.prototype, 'submit').mockImplementation(() => undefined);
+    const { deps } = make({
+      ...discoveryRoute(),
+      [`${HOST}/oauth2/revoke`]: () => {
+        throw new TypeError('offline');
+      },
+    });
+    await signOut(CONFIG, SLUG, { ...deps, origin: HOST });
+    expect(submit).toHaveBeenCalledOnce();
   });
 });

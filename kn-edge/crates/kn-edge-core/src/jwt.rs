@@ -1560,4 +1560,35 @@ mod tests {
             403
         );
     }
+
+    /// Kn-dev spec p9/10 C7: a custom host is never an issuer. On a custom host's request, a
+    /// token whose `iss` names that host (with or without the slug) is `401`; the tenant's one
+    /// issuer `{issuer base}/{slug}` passes.
+    #[tokio::test]
+    async fn a_custom_host_issuer_is_refused() {
+        let builder = testing::EdgeBuilder::new();
+        let (edge, _) = testing::custom_host_edge(&builder).await;
+        let host = ("host", testing::CUSTOM_HOST);
+        for issuer in [
+            format!("https://{}", testing::CUSTOM_HOST),
+            format!("https://{}/acme", testing::CUSTOM_HOST),
+        ] {
+            let token = builder.token_with(|claims| {
+                claims["iss"] = json!(issuer);
+                claims["aud"] = json!(format!("{issuer}/api"));
+            });
+            let bearer = format!("Bearer {token}");
+            let decision = edge
+                .decide(
+                    &testing::head("GET", "/api/users", &[host, ("authorization", &bearer)]),
+                    Phase::Ready,
+                )
+                .await;
+            assert_eq!(status(&decision), 401, "{issuer}");
+        }
+        let decision = edge
+            .decide(&testing::authorized(&builder, "GET", "/api/users", &[host]), Phase::Ready)
+            .await;
+        assert_eq!(status(&decision), 200);
+    }
 }

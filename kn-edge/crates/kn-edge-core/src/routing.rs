@@ -11,7 +11,7 @@
 //! compared byte for byte, so `%2F` stays inside one segment. The target is forwarded as
 //! received, byte for byte; only the issuer base's path is removed (Forwarding → Path).
 
-use kn_routes::{Base, Method};
+use kn_routes::{Base, CustomHosts, Method};
 
 use crate::bootstrap::{IssuerBase, PublicScheme};
 use crate::registry::CompiledTable;
@@ -234,6 +234,8 @@ pub struct Location {
     pub meta_path: String,
     /// The target the upstream receives (and the assertion's `htu`).
     pub forwarded_target: Vec<u8>,
+    /// On a custom host, the one `customHosts` group that may match (kn-dev spec p9/10 R21).
+    pub custom: Option<CustomHosts>,
 }
 
 fn joined(rest: &[&str]) -> String {
@@ -278,6 +280,7 @@ pub fn locate(
                 rest: owned(&rest),
                 meta_path: joined(&rest),
                 forwarded_target: forwarded,
+                custom: None,
             };
         }
     }
@@ -312,6 +315,7 @@ pub fn locate(
             rest: owned(rest),
             meta_path: joined(rest),
             forwarded_target,
+            custom: None,
         };
     }
     // 3. The tenant.
@@ -325,6 +329,7 @@ pub fn locate(
             rest: owned(after),
             meta_path: joined(after),
             forwarded_target,
+            custom: None,
         };
     }
     // 4. Otherwise.
@@ -333,6 +338,62 @@ pub fn locate(
         rest: owned(rest),
         meta_path: joined(rest),
         forwarded_target,
+        custom: None,
+    }
+}
+
+/// Matching on a custom host held by the tenant `slug` (kn-dev spec p9/10 R21; it replaces
+/// Matching 1–3): no base selection and no step 1a.
+///
+/// 1. A first segment equal to the holder's slug is removed (the explicit slug, C19), and the rest
+///    is matched among the `tenant` routes; the target is forwarded as it is.
+/// 2. Otherwise a first segment that is a `shared` route's first literal matches the `shared`
+///    routes only, forwarded as they are; one that is a `refresh` route's matches the `refresh`
+///    routes only, forwarded as the issuer base's path, then `/{slug}`, then the request's target.
+/// 3. Otherwise the path is matched among the `tenant` routes as if `/{slug}` preceded it, and the
+///    target is forwarded as `/{slug}` followed by the request's target.
+///
+/// No match is the caller's `404 NOT_FOUND`; a `none` route is never a candidate.
+pub fn locate_custom(table: &CompiledTable, issuer: &IssuerBase, slug: &str, path: &RequestPath) -> Location {
+    let segments: Vec<&str> = path.segments().iter().map(String::as_str).collect();
+    let tenant = |rest: &[&str], forwarded_target: Vec<u8>| Location {
+        scope: Scope::Tenant {
+            base: Base::Root,
+            slug: slug.to_owned(),
+        },
+        rest: owned(rest),
+        meta_path: joined(rest),
+        forwarded_target,
+        custom: Some(CustomHosts::Tenant),
+    };
+    let with_slug = |prefix: &str| {
+        let mut target = format!("{prefix}/{slug}").into_bytes();
+        target.extend_from_slice(path.target());
+        target
+    };
+    match segments.first() {
+        Some(first) if *first == slug => tenant(&segments[1..], path.target().to_vec()),
+        Some(first) if table.is_custom_literal(CustomHosts::Shared, first) => Location {
+            scope: Scope::Tenantless {
+                base: Base::Root,
+                with_root: false,
+            },
+            rest: owned(&segments),
+            meta_path: joined(&segments),
+            forwarded_target: path.target().to_vec(),
+            custom: Some(CustomHosts::Shared),
+        },
+        Some(first) if table.is_custom_literal(CustomHosts::Refresh, first) => Location {
+            scope: Scope::Tenant {
+                base: Base::Issuer,
+                slug: slug.to_owned(),
+            },
+            rest: owned(&segments),
+            meta_path: joined(&segments),
+            forwarded_target: with_slug(issuer.path()),
+            custom: Some(CustomHosts::Refresh),
+        },
+        _ => tenant(&segments, with_slug("")),
     }
 }
 
@@ -1168,5 +1229,79 @@ mod tests {
             .await,
         );
         assert_eq!(api.status, StatusCode::FORBIDDEN);
+    }
+
+    /// What a custom-host request becomes: its route, or its answer's status.
+    async fn on_custom_host(edge: &crate::Edge, builder: &testing::EdgeBuilder, method: &str, target: &str) -> Decision {
+        let head = testing::authorized(builder, method, target, &[("host", testing::CUSTOM_HOST)]);
+        edge.decide(&head, Phase::Ready).await
+    }
+
+    fn route_and_target(decision: Decision) -> (String, String) {
+        match decision {
+            Decision::Forward(plan) => (plan.route_id.clone(), String::from_utf8(plan.target.clone()).unwrap()),
+            Decision::Reply(reply) => (
+                reply.stamp.route.clone().unwrap_or_default(),
+                reply.status.as_u16().to_string(),
+            ),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// Kn-dev spec p9/10 R21's steps on a custom host: (1) a first segment equal to the holder's
+    /// slug is removed and the target forwarded as it is; (2) a `shared` route's literal matches
+    /// the `shared` routes only, a `refresh` route's the `refresh` routes only; (3) anything else
+    /// is a tenant path as if `/{slug}` preceded it, step 3a included; a `none` route never
+    /// matches.
+    #[tokio::test]
+    async fn custom_host_matching_steps() {
+        let builder = testing::EdgeBuilder::new();
+        let (edge, _) = testing::custom_host_edge(&builder).await;
+        let cases: &[(&str, &str, &str, &str)] = &[
+            // Step 1: the explicit slug.
+            ("GET", "/acme/api/users", "core.api", "/acme/api/users"),
+            ("GET", "/acme", "shell.pages", "/acme"),
+            // Step 2: shared literals, forwarded as they are.
+            ("GET", "/ui/shell/app.js", "shell.assets", "/ui/shell/app.js"),
+            ("GET", "/ui/shell/host.json", "edge.custom-host", "200"),
+            ("GET", "/robots.txt", "edge.robots", "200"),
+            // Step 2: refresh literals, under the issuer base and the slug.
+            ("POST", "/oauth2/token", "identity.token", "/acme/oauth2/token"),
+            ("POST", "/oauth2/revoke", "identity.revoke", "/acme/oauth2/revoke"),
+            // Only refresh routes match after a refresh literal (the sign-in stays on the
+            // platform's host).
+            ("GET", "/oauth2/authorize", "", "404"),
+            ("GET", "/oauth2/token", "", "405"),
+            // Step 3: a tenant path.
+            ("GET", "/api/users", "core.api", "/acme/api/users"),
+            ("GET", "/records/42", "shell.pages", "/acme/records/42"),
+            // Step 3a still applies.
+            ("GET", "/internal/x", "", "404"),
+            // A `none` route is never a candidate: the edge's own `/api` catch-all and the
+            // platform's shell root.
+            ("GET", "/", "shell.pages", "/acme/"),
+        ];
+        for (method, target, route, expected) in cases {
+            let (found, forwarded) = route_and_target(on_custom_host(&edge, &builder, method, target).await);
+            assert_eq!((found.as_str(), forwarded.as_str()), (*route, *expected), "{method} {target}");
+        }
+    }
+
+    /// Kn-dev spec p9/10 R21: the slug goes into the forwarded target after the issuer base's
+    /// path (a refresh route) or at its start (a tenant path); the query is kept byte for byte.
+    #[tokio::test]
+    async fn the_slug_is_inserted_into_the_target() {
+        let builder = testing::EdgeBuilder::new().issuer("https://app.example.test/auth");
+        let (edge, _) = testing::custom_host_edge(&builder).await;
+        let cases: &[(&str, &str, &str)] = &[
+            ("GET", "/api/users?page%5Bsize%5D=2&sort=-name", "/acme/api/users?page%5Bsize%5D=2&sort=-name"),
+            ("POST", "/oauth2/token?x=1", "/auth/acme/oauth2/token?x=1"),
+            ("GET", "/acme/api/users?q=a%20b", "/acme/api/users?q=a%20b"),
+            ("GET", "/ui/shell/app.js?v=3", "/ui/shell/app.js?v=3"),
+        ];
+        for (method, target, expected) in cases {
+            let (_, forwarded) = route_and_target(on_custom_host(&edge, &builder, method, target).await);
+            assert_eq!(forwarded, *expected, "{method} {target}");
+        }
     }
 }

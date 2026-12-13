@@ -349,7 +349,7 @@ async fn checked_client(
     form: &[(String, String)],
 ) -> Result<Client, TokenError> {
     let (client, _) = authenticated_client(state, ctx, headers, form).await?;
-    if client.refresh_token_cookie && !refresh::origin_allowed(state, headers) {
+    if client.refresh_token_cookie && !refresh::origin_allowed(state, ctx, headers) {
         return Err(TokenError::BadRequest(
             "invalid_request",
             "The request's Origin is not allowed for this client.",
@@ -837,6 +837,8 @@ mod tests {
                 dpop_jkt: None,
                 resource: None,
                 url_client: None,
+                host_node: None,
+                host_hint: None,
             },
             subject: subject(),
             auth_time: Timestamp::now(),

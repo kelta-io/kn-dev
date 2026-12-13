@@ -580,10 +580,10 @@ pub(crate) mod tests {
             .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
             .collect()
         };
-        let checked = crate::oidc::authorize::check_with(&pairs("openid api"), "acme", &values, &resolve);
+        let checked = crate::oidc::authorize::check_with(&pairs("openid api"), "acme", &values, &resolve, &|_| None);
         assert!(checked.is_ok(), "{:?}", checked.err());
         for scope in ["openid admin", "openid email"] {
-            match crate::oidc::authorize::check_with(&pairs(scope), "acme", &values, &resolve) {
+            match crate::oidc::authorize::check_with(&pairs(scope), "acme", &values, &resolve, &|_| None) {
                 Err(crate::oidc::authorize::AuthError::Redirect { error, .. }) => {
                     assert_eq!(error, "invalid_scope", "{scope}")
                 }

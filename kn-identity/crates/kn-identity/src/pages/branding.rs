@@ -1,10 +1,13 @@
-//! Which org node brands a tenant page (kn-dev spec p9/08 R15, R16, C10, C11).
+//! Which org node brands a tenant page (kn-dev spec p9/08 R15, R16, C10, C11; p9/10 R30).
 //!
-//! [`branding_node`] is the one function that decides it, in R15's order: (a) the node of the
-//! assignment the authorization picked (02 R11), once it has picked one; (b) the `kn_org_node` of
-//! the authorization request, read from the original authorize URL its pending state keeps; (c) a
-//! page's own `kn_org_node` query parameter, on a page outside an authorization (the claim,
-//! forgot-password, magic-link and verify-email pages the mailed links open, R17); (d) the root.
+//! [`branding_node`] is the one function that decides it, in p9/10 R30's order: (a) the node of
+//! the assignment the authorization picked (02 R11), once it has picked one; (b) the
+//! `kn_org_node` of the authorization request, read from the original authorize URL its pending
+//! state keeps, when the authorization has no host node, or when the hint names the host node or
+//! a node below it (read once at authorize, `Grant::host_hint`); (b′) the host node, the node of
+//! the custom host the redirect URI names (p9/10 R29); (c) a page's own `kn_org_node` query
+//! parameter, on a page outside an authorization (the claim, forgot-password, magic-link and
+//! verify-email pages the mailed links open, R17); (d) the root.
 //!
 //! The hint is unsigned and changes only how a page looks (R16): the node is sent to core's
 //! sign-in read as `orgNode` and nothing else reads it. It never picks or preselects an
@@ -32,6 +35,10 @@ pub struct Branding<'a> {
     pub authorize_url: Option<&'a str>,
     /// (c) The page's own query string, on a page outside an authorization.
     pub page_query: Option<&'a str>,
+    /// (b′) The authorization's host node (kn-dev spec p9/10 R29), or a signed-out page's.
+    pub host_node: Option<Uuid>,
+    /// (b) with a host node: the hint when it names the host node or a node below it.
+    pub host_hint: Option<Uuid>,
 }
 
 impl<'a> Branding<'a> {
@@ -40,7 +47,27 @@ impl<'a> Branding<'a> {
         Self {
             picked,
             authorize_url: Some(authorize_url),
-            page_query: None,
+            ..Self::default()
+        }
+    }
+
+    /// A page of the authorization `grant`: its host node and the hint judged against it
+    /// (kn-dev spec p9/10 R30).
+    #[must_use]
+    pub fn of_grant(self, grant: &crate::oidc::Grant) -> Self {
+        Self {
+            host_node: grant.host_node,
+            host_hint: grant.host_hint,
+            ..self
+        }
+    }
+
+    /// A page branded by a custom host's node (kn-dev spec p9/10 R29: the signed-out page of a
+    /// post-logout URI on a custom host).
+    pub fn host(node: Uuid) -> Self {
+        Self {
+            host_node: Some(node),
+            ..Self::default()
         }
     }
 
@@ -66,16 +93,18 @@ pub fn hint_of(authorize_url: &str) -> Option<Uuid> {
     authorize_url.split_once('?').and_then(|(_, query)| hint(query))
 }
 
-/// R15: the node that brands a page of `tenant`, `None` for the root. The root's id is the
-/// tenant's (01 C2), so a node equal to it is the root.
+/// R15 and p9/10 R30: the node that brands a page of `tenant`, `None` for the root. The root's
+/// id is the tenant's (01 C2), so a node equal to it is the root.
 pub fn branding_node(tenant: Uuid, branding: Branding<'_>) -> Option<Uuid> {
-    let node = match (branding.picked, branding.authorize_url) {
+    let node = match (branding.picked, branding.host_node, branding.authorize_url) {
         // (a)
-        (Some(picked), _) => Some(picked),
+        (Some(picked), _, _) => Some(picked),
+        // (b) with a host node: only a hint at or below it; else (b′) the host node.
+        (None, Some(host), _) => Some(branding.host_hint.unwrap_or(host)),
         // (b): a page of an authorization never reads its own query.
-        (None, Some(url)) => hint_of(url),
+        (None, None, Some(url)) => hint_of(url),
         // (c)
-        (None, None) => branding.page_query.and_then(hint),
+        (None, None, None) => branding.page_query.and_then(hint),
     };
     // (d)
     node.filter(|node| *node != tenant && !node.is_nil())
@@ -113,6 +142,51 @@ mod tests {
 
     fn url(query: &str) -> String {
         format!("/acme/oauth2/authorize?client_id=c&{query}")
+    }
+
+    /// Kn-dev spec p9/10 R30: (a) picked, (b) the hint without a host node or at/below it,
+    /// (b′) the host node, (c) the page's own hint outside an authorization, (d) the root.
+    #[test]
+    fn branding_node_order() {
+        const HOST: Uuid = Uuid::from_u128(4);
+        let hinted = url(&format!("kn_org_node={NODE}"));
+        let hosted = |hint: Option<Uuid>| crate::oidc::Grant {
+            client_id: "kelta-platform".into(),
+            redirect_uri: "https://portal.customer.example/auth/callback".into(),
+            scope: vec!["openid".into()],
+            state: None,
+            nonce: None,
+            code_challenge: None,
+            acr_requested: false,
+            dpop_jkt: None,
+            resource: None,
+            url_client: None,
+            host_node: Some(HOST),
+            host_hint: hint,
+        };
+        // (a) over everything.
+        let picked = Branding::request(&hinted, Some(OTHER)).of_grant(&hosted(Some(NODE)));
+        assert_eq!(branding_node(TENANT, picked), Some(OTHER));
+        // (b): the hint at or below the host node.
+        let below = Branding::request(&hinted, None).of_grant(&hosted(Some(NODE)));
+        assert_eq!(branding_node(TENANT, below), Some(NODE));
+        // (b′): a hint outside the host node's subtree (no `host_hint`) gives way to the host.
+        let outside = Branding::request(&hinted, None).of_grant(&hosted(None));
+        assert_eq!(branding_node(TENANT, outside), Some(HOST));
+        // (b) without a host node: the hint.
+        assert_eq!(branding_node(TENANT, Branding::request(&hinted, None)), Some(NODE));
+        // A signed-out page on a custom host: the host node, not the page's query.
+        let page = format!("kn_org_node={OTHER}");
+        let signed_out = Branding {
+            page_query: Some(&page),
+            ..Branding::host(HOST)
+        };
+        assert_eq!(branding_node(TENANT, signed_out), Some(HOST));
+        // (c), (d).
+        assert_eq!(branding_node(TENANT, Branding::page(Some(&page))), Some(OTHER));
+        assert_eq!(branding_node(TENANT, Branding::page(None)), None);
+        // A host at the root is the root.
+        assert_eq!(branding_node(TENANT, Branding::host(TENANT)), None);
     }
 
     #[test]

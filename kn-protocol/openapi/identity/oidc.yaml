@@ -120,7 +120,7 @@ paths:
         - { $ref: '#/components/parameters/slug' }
         - { name: response_type, in: query, required: true, schema: { const: code } }
         - { name: client_id, in: query, required: true, description: "A registered client's id, a connected app's (`kca_…`), or (kn-dev spec p8/07 C7) an `https` URL of the client's metadata document: at most 512 characters, a DNS host of two or more lower-case labels, no userinfo, port, query or fragment, a non-empty path with no dot segment and no encoded `/` or `\\`.", schema: { type: string, maxLength: 512 } }
-        - { name: redirect_uri, in: query, required: true, description: "For a URL client (kn-dev spec p8/07 C10): one of the document's `redirect_uris`, exactly; an `https` one on the `client_id`'s host or a subdomain of it, or a loopback `http` one on `127.0.0.1`, `[::1]` or `localhost`, whose port may differ.", schema: { type: string, format: uri } }
+        - { name: redirect_uri, in: query, required: true, description: "For a URL client (kn-dev spec p8/07 C10): one of the document's `redirect_uris`, exactly; an `https` one on the `client_id`'s host or a subdomain of it, or a loopback `http` one on `127.0.0.1`, `[::1]` or `localhost`, whose port may differ. For a first-party `origin-tenant-callback` client (kn-dev spec p9/10 R27, the shell) also exactly `https://<host>/auth/callback` (no port, no query) where `<host>` is an `ACTIVE` custom host of this tenant; another tenant's host is the error page. The host's org node then orders the assignment pick and brands the pages (R29–R31); `iss` is unchanged.", schema: { type: string, format: uri } }
         - { name: scope, in: query, required: false, description: "Must include `openid`; required unless `resource` is sent, with which it must be absent or empty (kn-dev spec p8/07 C11).", schema: { type: string } }
         - { name: resource, in: query, required: false, description: "(kn-dev spec p8/07 C11, RFC 8707) The resource URI of a resource route of this tenant (`{public base}/{slug}/modules/{moduleId}{route path}`); one trailing `/` is ignored. Required for a URL client; `invalid_target` from any other client.", schema: { type: string, maxLength: 2048 } }
         - { name: state, in: query, schema: { type: string } }
@@ -264,9 +264,14 @@ paths:
         tenant and browser: a new one replaces the old. The refresh grant reads the token from
         the cookie only: a `refresh_token` parameter, or no cookie, is `400` `invalid_request`.
         Once client authentication names such a client, a request whose `Origin` is neither `I`'s
-        own origin nor listed in `identity.cors.allowed-origins` is `400` `invalid_request`, and
-        nothing is read, redeemed or spent. A refresh answering `400` `invalid_grant` (reuse
-        included) clears the cookie (same name and path, `Max-Age=0`).
+        own origin, nor listed in `identity.cors.allowed-origins`, nor `https://<host>` of an
+        `ACTIVE` custom host of this tenant (kn-dev spec p9/10 R28; never another tenant's) is
+        `400` `invalid_request`, and nothing is read, redeemed or spent. A refresh answering `400`
+        `invalid_grant` (reuse included) clears the cookie (same name and path, `Max-Age=0`).
+        Reached through a custom host (the edge forwards `https://<host>/oauth2/token` and
+        `/oauth2/revoke` here with `X-Forwarded-Host` naming an `ACTIVE` custom host of this
+        tenant), the cookie is set and cleared at `Path=/oauth2/` on that host, still without a
+        `Domain`; the tokens and their `iss` are the same (C7).
 
         **Client credentials** (RFC 6749 §4.4; kn-dev spec p5/08 C11). A confidential connected
         app (its client id `kca_…`, read from core's `connected-apps`) authenticates with one of
@@ -308,9 +313,12 @@ paths:
         `invalid_grant` and revokes that grant (`device-code-reuse`). Another client is `400`
         `unauthorized_client`.
 
-        **CORS.** A listed origin (`identity.cors.allowed-origins`) gets
+        **CORS.** A listed origin (`identity.cors.allowed-origins`), and `https://<host>` of an
+        `ACTIVE` custom host of this tenant (kn-dev spec p9/10 R28), gets
         `Access-Control-Allow-Origin` (that origin), `Access-Control-Allow-Credentials: true` and
-        `Vary: Origin`, preflights included.
+        `Vary: Origin`, preflights included. The revocation and userinfo endpoints, discovery and
+        the JWKS take the tenant's custom-host origins the same way (discovery and the JWKS
+        without credentials).
       parameters:
         - { $ref: '#/components/parameters/slug' }
         - { name: DPoP, in: header, description: "(kn-dev spec p8/03 R7) An RFC 9449 proof JWT, required for a client with `requireDpop`. Never logged.", schema: { type: string, maxLength: 4096 } }
@@ -486,7 +494,11 @@ paths:
         and a hint whose grant is already revoked, are accepted); a `client_id` that is not in
         the hint's `aud`; a `post_logout_redirect_uri` that the client's post-logout rule
         (`postLogoutRedirectRule` of `identity.clients`) refuses. The client is `client_id`, else
-        the hint's `azp`; a client with no rule refuses every URI.
+        the hint's `azp`; a client with no rule refuses every URI. A first-party
+        `origin-tenant-callback` client whose rule is `redirect-origin` (kn-dev spec p9/10 R27,
+        the shell) may also return to any path and query on `https://<host>` of an `ACTIVE`
+        custom host of this tenant; the sign-out pages are then branded by that host's org node
+        (R29).
 
         Without `id_token_hint` (spec p1/09b P4, C20; RP-Initiated Logout 1.0 §2) nothing ends
         until the user confirms in this browser. Checks: a repeated parameter; a

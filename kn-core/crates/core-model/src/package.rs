@@ -431,6 +431,14 @@ pub const CORE_FILES: &[(&str, &str)] = &[
         include_str!("../../../metadata/system/collections/org-assignments.json"),
     ),
     (
+        "collections/org-node-domains.json",
+        include_str!("../../../metadata/system/collections/org-node-domains.json"),
+    ),
+    (
+        "collections/org-node-domain-checks.json",
+        include_str!("../../../metadata/system/collections/org-node-domain-checks.json"),
+    ),
+    (
         "collections/ui-messages.json",
         include_str!("../../../metadata/system/collections/ui-messages.json"),
     ),

@@ -12,6 +12,7 @@
 //! - [`sandboxes`]: a parent's sandbox rows and the typed capabilities a sandbox step takes
 //!   (kn-dev spec p6/03 → Isolation).
 
+pub mod domains;
 pub mod lifecycle;
 pub mod provision;
 pub mod reads;

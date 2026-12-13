@@ -77,7 +77,7 @@ docker build -f kn-notify/Dockerfile -t kn-notify .   # the image; no SSH key or
   `template::tests::{tenant_app_url_from_ui_base_url_else_public, app_url_empty_when_unset,
   app_url_is_reserved}`.
 - The packaged identity templates (`user.invite`, `user.password_reset`,
-  `user.password_changed`, `user.account_locked`, `user.account_unlocked` (spec p5/04 C10), `user.password_recovery` and `user.email_verification` (spec p5/03 C17: the self-service reset, "Reset password", and the verification mail, "Verify my email"; the link is never in a subject), `user.magic_link`, `user.portal_invite` (spec p5/10 C19), `user.mfa_enrolled`, `user.mfa_reset`, `user.mfa_locked` (spec p5/05 C12), `user.portal_signup` (spec p5/11); kn-protocol `modules/kn-notify/` 2.11.0 (spec p6/06 C13: the port version 2; spec p6/08 C14: version 3; 2.12.0, spec p8/02 R52: push; 2.13.0, spec p9/08 R9: `notify.from.name` at a node), so the crate is 2.13.0:
+  `user.password_changed`, `user.account_locked`, `user.account_unlocked` (spec p5/04 C10), `user.password_recovery` and `user.email_verification` (spec p5/03 C17: the self-service reset, "Reset password", and the verification mail, "Verify my email"; the link is never in a subject), `user.magic_link`, `user.portal_invite` (spec p5/10 C19), `user.mfa_enrolled`, `user.mfa_reset`, `user.mfa_locked` (spec p5/05 C12), `user.portal_signup` (spec p5/11); kn-protocol `modules/kn-notify/` 2.11.0 (spec p6/06 C13: the port version 2; spec p6/08 C14: version 3; 2.12.0, spec p8/02 R52: push; 2.13.0, spec p9/08 R9: `notify.from.name` at a node; 2.14.0, kn-dev spec p9/10 R34: `notify.relay.from-address` at a node), so the crate is 2.14.0:
   `package::tests` requires the two to match) show
   the logo (`alt` the tenant name) when set and color their one button (invite, reset, recovery,
   verification, sign-in link and portal invite) with it; without a brand they render as before.
@@ -106,16 +106,28 @@ docker build -f kn-notify/Dockerfile -t kn-notify .   # the image; no SSH key or
   (`core_client::Client::from_name_at`, internal token, `notify.core-call.timeout-ms`); a `null`
   there is the root's name. A root message reads kn-notify's own view, as before. A failed read
   fails the attempt `TENANT_UNAVAILABLE` (`delivery::Failure::SettingsUnavailable`), retried
-  with backoff; the relay is not contacted. A port v2 `fromName` wins (no read). The From address
-  is unchanged (a per-node address is spec p9/10's).
-- **Tests**: `settings::tests::from_name_takes_the_org_node_scope`,
+  with backoff; the relay is not contacted. A port v2 `fromName` wins (no read).
+- **The From address** ([spec p9/10](../specs/p9/10-custom-domains.md) R34, C13): only through
+  the tenant's own relay (`settings::Relay::tenant()` set). There `worker::Worker::node_from_address`
+  reads `notify.relay.from-address` (scopes `tenant` and `org-node`, not node-admin editable) at a
+  non-root message's node the same way (`core_client::Client::relay_from_address_at`: at most 254
+  characters, an `@`, no control character); the node's effective value falls back to its
+  ancestors, then the tenant's. A `null` there is no address: `RELAY_NOT_CONFIGURED`, as at the
+  root. A failed read retries the attempt as for the name. A port `fromAddress` header wins (no
+  read). With the platform relay nothing is read: the address stays `notify.from.address`
+  (spec p5/12 C10); the tenant's relay decides which senders it accepts.
+- **Tests**: `settings::tests::{from_name_takes_the_org_node_scope,
+  relay_from_address_takes_the_org_node_scope}`,
   `template::tests::brand_name_is_in_the_context`,
   `core_client::tests::{template_answer_carries_the_brand, from_name_at_reads_the_effective_route}`,
   `api::tests::public_send_takes_the_callers_node`, `ports::it::{identity_port_call_takes_its_node,
   stores_the_node_as_given, a_module_port_call_cannot_name_a_node}` (the stand-in core's
   `node.notice` template answers a brand name at a named node), `worker::tests::{
   from_name_at_the_messages_node, a_failed_read_retries_the_attempt,
-  a_root_message_reads_its_own_view, from_name_header_still_wins}` (a stand-in effective route).
+  a_root_message_reads_its_own_view, from_name_header_still_wins,
+  from_address_at_the_messages_node, the_platform_relay_keeps_its_address}` (a stand-in effective
+  route; the address test sends through `test_smtp::Relay`, which records `MAIL FROM` and the
+  `From:` line), `core_client::tests::relay_from_address_at_reads_the_effective_route`.
 
 ## SMTP authentication through the vault (spec p3/05, security path)
 

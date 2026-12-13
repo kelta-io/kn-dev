@@ -410,10 +410,12 @@ pub struct Listeners {
     pub public: TcpListener,
     /// The health-only listener (`KN_EDGE_HEALTH_PORT`), when set.
     pub health: Option<TcpListener>,
+    /// The custom hosts' TLS listener (`KN_EDGE_TLS_PORT`, kn-dev spec p9/10 R22), when set.
+    pub tls: Option<TcpListener>,
 }
 
 impl Listeners {
-    /// Binds `SERVER_PORT` and `KN_EDGE_HEALTH_PORT` on every interface; `loopback` is the bound
+    /// Binds `SERVER_PORT`, `KN_EDGE_HEALTH_PORT` and `KN_EDGE_TLS_PORT` on every interface; `loopback` is the bound
     /// address of the process's [`LOOPBACK`] listener. Call it inside the runtime.
     pub fn bind(config: &ServeConfig, loopback: SocketAddr) -> Result<Self, BoxError> {
         let on = |port: u16, name: &str| {
@@ -425,10 +427,15 @@ impl Listeners {
             Some(port) => Some(on(port, kn_edge_core::bootstrap::HEALTH_PORT)?),
             None => None,
         };
+        let tls = match config.edge.tls_port {
+            Some(port) => Some(on(port, kn_edge_core::bootstrap::TLS_PORT)?),
+            None => None,
+        };
         Ok(Self {
             loopback,
             public,
             health,
+            tls,
         })
     }
 }
@@ -456,7 +463,7 @@ pub fn services(config: &ServeConfig, listeners: Listeners) -> Result<Vec<Servic
     let options = AdapterOptions {
         upstream_pool_max: edge_config.upstream_pool_max,
     };
-    let mut edge_service = kn_edge::service(&edge, &nats, listeners.public, options);
+    let mut edge_service = kn_edge::service(&edge, &nats, listeners.public, listeners.tls, options);
     if let Some(health) = listeners.health {
         edge_service = edge_service.intake(health_intake(health));
     }
@@ -592,6 +599,7 @@ pub(crate) mod tests {
             loopback: "127.0.0.1:41000".parse().unwrap(),
             public: kn_edge::bind("127.0.0.1:0".parse().unwrap()).unwrap(),
             health: None,
+            tls: None,
         };
         services(&config, listeners).unwrap()
     }
@@ -922,7 +930,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// Readiness waits for every startup task (spec p1/01 R2): the edge's eight (spec p1/10 →
+    /// Readiness waits for every startup task (spec p1/01 R2): the edge's nine (spec p1/10 →
     /// Startup) join core's and identity's, each once.
     #[tokio::test]
     async fn readiness_waits_for_every_edge_startup_task() {

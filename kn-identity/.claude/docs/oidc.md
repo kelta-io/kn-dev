@@ -39,6 +39,34 @@ the sign-in form; an unknown or unready method shows the form. `prompt=login` an
 kept on the pending request and forwarded to the provider, whose `auth_time` must then be fresh
 (`.claude/docs/federation.md`).
 
+### Custom hosts (kn-dev spec p9/10 R19, R27–R31)
+
+A tenant may serve the shell on its own custom hosts (core's domains, `GET
+/internal/custom-hosts`). kn-identity keeps every `ACTIVE` one in the registry `hosts::Hosts`
+(host → tenant, domain, host node): loaded at startup in `settings load` (kn-identity is not
+ready until it loads), changed only by its `kn.config.custom-hosts.changed` handler
+(`wiring::custom_hosts_handler`: the delivery's `recordId` is the domain; the handler re-reads
+that domain's host with `filter[domain]` and replaces or drops its entries; `reloaded` reloads
+all), each read bounded by `identity.core-call.timeout-ms` and a 1 MiB page cap. A custom host is
+only ever **its own tenant's**: every lookup takes the issuer's tenant (`Hosts::node_of`).
+
+- **Redirect URI (R27)** (`oidc::redirect::callback_node`): a first-party
+  `origin-tenant-callback` client of `identity.clients` (the shell; never a connected app, a URL
+  client, a loopback or native client) may also redirect to exactly
+  `https://<host>/auth/callback`: `https`, no port, no query or fragment, none of 09a's refused
+  spellings, `<host>` an `ACTIVE` custom host of the issuer's tenant. It is judged before the
+  client's own rule, which can never match it.
+- **`host_node` (R29)**: the host's node is kept on the grant (`Grant.host_node`, in the pending
+  request, the picker and consent requests and the code; never on a grant row, a token or the
+  audit log), apart from 08's `kn_org_node` hint. At authorize, a hint is read against it once:
+  `Grant.host_hint` is the hint when it names the host node or a node below it (core's
+  `org-node-subtree`; a failed read leaves it out), else none.
+- **The pick (R31)**: on a custom host, R11 (b) and (c) consider only the live assignments at or
+  below the host node (`assignments::picker::host_nodes`); none there is the picker, which shows
+  every row, those at or below the host node first, then R12's order. `prompt=none` that needs
+  the picker is `account_selection_required`. The hint never picks.
+- **`iss` (C7)** is always `I`: a custom host never becomes an issuer.
+
 ### The assignment pick (kn-dev spec p9/02 R11 to R15, R33)
 
 Every code is bound to one org assignment. `consent::step` picks it before consent
@@ -158,7 +186,11 @@ Discovery, JWKS, token, userinfo, revocation, the password change and the claim-
 CORS for the origins in `identity.cors.allowed-origins` (`web::cors`, R24): a listed `Origin`
 gets `Access-Control-Allow-Origin` (that origin) and `Vary: Origin`; any other origin gets no
 CORS header at all. Only token and revocation add `Access-Control-Allow-Credentials: true`, for
-the refresh cookie (spec 09b).
+the refresh cookie (spec 09b). `https://<host>` of each `ACTIVE` custom host of the issuer's
+tenant (kn-dev spec p9/10 R28; `web::tenant_origins`, `Hosts::is_origin_of`) is allowed as a
+listed origin is, on discovery and JWKS (`tenant_origins`) and on token, revocation, userinfo
+and their preflights (`web::portal_cors`, with credentials on token and revocation); another
+tenant's host never is.
 
 A browser preflights a call with a non-safelisted header (a bearer token, a JSON body).
 `crate::preflight` answers `OPTIONS` on token, revocation, userinfo, `auth/password/change` and

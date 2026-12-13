@@ -98,6 +98,12 @@ impl Snapshot {
         }
     }
 
+    /// The tenant with `id`, whatever its status (a custom host names its tenant by id, kn-dev
+    /// spec p9/10 R20).
+    pub fn by_id(&self, id: Uuid) -> Option<&TenantDoc> {
+        self.by_id.get(&id)
+    }
+
     /// The tenant with `slug`, whatever its status.
     pub fn by_slug(&self, slug: &str) -> Option<&TenantDoc> {
         self.by_slug.get(slug).and_then(|id| self.by_id.get(id))
@@ -275,6 +281,12 @@ impl Tenants {
     pub fn routable(&self, slug: &str) -> Option<TenantDoc> {
         let snapshot = self.snapshot()?;
         snapshot.by_slug(slug).filter(|t| snapshot.routable(t)).cloned()
+    }
+
+    /// The routable tenant with `id` (a custom host's holder, kn-dev spec p9/10 R20).
+    pub fn routable_by_id(&self, id: Uuid) -> Option<TenantDoc> {
+        let snapshot = self.snapshot()?;
+        snapshot.by_id(id).filter(|t| snapshot.routable(t)).cloned()
     }
 }
 

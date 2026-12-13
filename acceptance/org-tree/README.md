@@ -110,9 +110,22 @@ profiles of the run and a node admin signed in bound at A) with the `OIDC_*` var
 System Administrator bound at A with a member profile). Add `p9/07` to `KN_SLICES` once the slice
 is built.
 
-Slice p9/10's cases (specified, not built yet) need the `domains` overlay: Pebble as the test ACME
-CA and `pebble-challtestsrv` as the DNS the platform asks for proofs
-([`support/domains.ts`](support/domains.ts)).
+Slice p9/10's cases (built) need the `domains` overlay
+([`compose/overlays/domains.yaml`](../../compose/overlays/domains.yaml), `.claude/docs/stacks.md` →
+Custom domains overlay): Pebble as the test ACME CA and `pebble-challtestsrv` as the DNS the platform
+asks for proofs ([`support/domains.ts`](support/domains.ts)). Bring the stack up with it, write its
+fixtures with `KN_DOMAINS=1 scripts/stack-origin.sh` (after first access), fetch Pebble's issuing
+root, and run with `p9/10` in `KN_SLICES`, beside `API_BASE_URL`, `ADMIN_TOKEN` and the `OIDC_*`
+variables (Environment, above):
+
+```bash
+docker compose -f compose.yaml -f compose/overlays/test.yaml -f compose/overlays/domains.yaml up --build --wait
+KN_DOMAINS=1 ADMIN_PASSWORD=… scripts/stack-origin.sh
+curl -sf --cacert compose/pebble/pebble.minica.test-only.pem https://localhost:15000/roots/0 >/tmp/pebble-root.pem
+cd acceptance/org-tree && DNS_STAND_IN_URL=http://localhost:8055 EDGE_TLS_URL=https://localhost:8443 \
+  CUSTOM_HOST_CA_FILE=/tmp/pebble-root.pem OIDC_SPA_CLIENT_ID=kelta-platform \
+  KN_PHASE=9 KN_SLICES=p9/01,p9/02,p9/10 npx playwright test tests/domains.spec.ts tests/custom-hosts.spec.ts
+```
 
 - `DNS_STAND_IN_URL`: the DNS stand-in's management API (`/set-txt`, `/clear-txt`). Every case
   that activates a host needs it; without it only the add, validation and permission cases run.
@@ -136,7 +149,8 @@ to a few seconds, so the takeover case confirms within its checks.
 The test hosts are `<tag>-<run>.domains.example.test`, which resolve nowhere: the cases name the host
 in `Host` and SNI and never look it up. Every case deletes its domains and clears its TXT records.
 The quota case needs `PLATFORM_TOKEN` and `ALLOW_MUTATION=1`; the takeover case needs tenant B.
-Add `p9/10` to `KN_SLICES` once the slice is built.
+The overlay's fixtures set tenant A's own quota values to `null` and the takeover confirmation to
+5 s.
 
 Slice p9/09's cases (specified, not built yet) need the `domains` overlay's DNS stand-in for the
 proof, as p9/10's do, and the Phase 5 test overlay's Keycloak for the federation cases

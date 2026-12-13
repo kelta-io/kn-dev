@@ -6,6 +6,7 @@ pub mod claims;
 pub mod device;
 pub mod dpop;
 pub mod logout;
+pub mod redirect;
 pub mod refresh;
 pub mod revocation;
 pub mod signin;
@@ -63,6 +64,15 @@ pub struct Grant {
     /// page and its re-checks use this snapshot and never refetch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url_client: Option<UrlSnapshot>,
+    /// The node of the custom host the redirect URI names (kn-dev spec p9/10 R29): it orders the
+    /// assignment pick (R31) and brands the pages (R30 (b′)). Kept apart from the request's
+    /// `kn_org_node` (p9/08's hint); it never reaches a token, a grant row or the audit log.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_node: Option<Uuid>,
+    /// The request's `kn_org_node` when it names `host_node` or a node below it (R30 (b)), read
+    /// once at authorize; `None` otherwise, and the host node brands the pages.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_hint: Option<Uuid>,
 }
 
 /// What the consent step keeps of a URL client's document and its resource (kn-dev spec p8/07
@@ -144,10 +154,10 @@ impl Expires for Pending {
 }
 
 impl Pending {
-    /// What brands this request's pages (kn-dev spec p9/08 R15 (a), (b)): the picked node, else
-    /// the request's `kn_org_node`.
+    /// What brands this request's pages (kn-dev spec p9/08 R15 (a), (b); p9/10 R30): the picked
+    /// node, else the request's `kn_org_node` judged against the host node, else the host node.
     pub fn branding(&self) -> crate::pages::Branding<'_> {
-        crate::pages::Branding::request(&self.authorize_url, self.org_node)
+        crate::pages::Branding::request(&self.authorize_url, self.org_node).of_grant(&self.grant)
     }
 
     /// The node that brands this request's pages ([`crate::pages::branding_node`]); `None`: the
@@ -301,7 +311,7 @@ pub async fn discovery(
     let mut response = public_json(StatusCode::OK, &document);
     cors(
         &headers,
-        &state.settings.platform().cors_origins(),
+        &crate::web::tenant_origins(&state, ctx.id()),
         false,
         &mut response,
     );
@@ -316,13 +326,14 @@ pub async fn jwks(
     uri: Uri,
     headers: HeaderMap,
 ) -> Response {
-    if let Err(refusal) = with_tenant(&state, &headers, &method, &uri, &slug).await {
-        return refusal.into_response();
-    }
+    let ctx = match with_tenant(&state, &headers, &method, &uri, &slug).await {
+        Ok(ctx) => ctx,
+        Err(refusal) => return refusal.into_response(),
+    };
     let mut response = public_json(StatusCode::OK, state.keys.jwks());
     cors(
         &headers,
-        &state.settings.platform().cors_origins(),
+        &crate::web::tenant_origins(&state, ctx.id()),
         false,
         &mut response,
     );

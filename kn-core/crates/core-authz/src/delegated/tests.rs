@@ -278,6 +278,7 @@ fn guest_admission_never_applies() {
         expires_at: 0,
         credential: None,
         client_ip: None,
+        host_node: None,
         resource: None,
         app: None,
         binding: None,

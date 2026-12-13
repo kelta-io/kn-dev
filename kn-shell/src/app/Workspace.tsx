@@ -1,6 +1,6 @@
 // A signed-in workspace (boot step 7, Ready): the session upkeep, the workspace's API client and
 // QueryClient, what every page reads from the shell, the theme (kn-dev spec p2/23), and the router
-// built from its `ui-routes` under the basename `/{slug}`. The router is created once: a changed manifest swaps its routes in
+// built from its `ui-routes` under the basename `/{slug}` (`/` on a custom host, kn-dev spec p9/10 R26). The router is created once: a changed manifest swaps its routes in
 // place (spec p2/33 R29).
 import { createApiClient } from '@kn/sdk';
 import { ApiProvider } from '@kn/sdk/react';
@@ -21,6 +21,7 @@ import { createBundleLoader } from '../boot/bundles.ts';
 import { reloadManifest } from '../boot/loads.ts';
 import type { BootState } from '../boot/machine.ts';
 import { forgetSafeMode, withSafeModeParam } from '../boot/safeMode.ts';
+import { workspaceRoot } from '../boot/tenant.ts';
 import { AppChrome } from '../chrome/AppChrome.tsx';
 import { BareChrome } from '../chrome/parts.tsx';
 import { SafeModeBanner } from '../chrome/safeMode.tsx';
@@ -190,7 +191,7 @@ export function Workspace({
     }),
     [deps.navigation, bundles],
   );
-  const basename = `/${encodeURIComponent(slug)}`;
+  const basename = workspaceRoot(slug) === '' ? '/' : workspaceRoot(slug);
   const built = useRef(shell.routes);
   const router = useMemo(
     () => createBrowserRouter(buildRoutes(built.current, routeOptions), { basename }),

@@ -19,7 +19,7 @@ use url::Url;
 use uuid::Uuid;
 
 /// Every core route kn-identity calls, as `(method, path)`; the client calls no other.
-pub const ROUTES: [(&str, &str); 23] = [
+pub const ROUTES: [(&str, &str); 24] = [
     ("GET", "/internal/tenants"),
     ("GET", "/internal/tenants/{id}"),
     ("GET", "/internal/principals/{tenantId}/{userId}"),
@@ -43,6 +43,7 @@ pub const ROUTES: [(&str, &str); 23] = [
     ("POST", plans::OUTCOMES),
     ("POST", ASSIGNMENT_USES),
     ("GET", NODE_SUBTREE),
+    ("GET", CUSTOM_HOSTS),
 ];
 
 /// Kn-dev spec p9/02 R16: records an assignment's use (`lastUsedAt`), no body, `204`.
@@ -52,6 +53,40 @@ pub const ASSIGNMENT_USES: &str = "/internal/org-assignments/{tenantId}/{id}/use
 pub const NODE_SUBTREE: &str = "/internal/org-nodes/{tenantId}/{id}/subtree";
 /// The cap of one [`NODE_SUBTREE`] answer: `quota.max-org-nodes` ids and cutoffs.
 pub const MAX_SUBTREE_BYTES: usize = 8 << 20;
+
+/// Kn-dev spec p9/10 R18, R19 (kn-protocol `openapi/internal/custom-hosts.yaml`): the custom-host
+/// registry, one page of at most [`CUSTOM_HOSTS_PAGE_SIZE`] hosts ordered by host, or with
+/// `filter[domain]` the one host a domain holds.
+pub const CUSTOM_HOSTS: &str = "/internal/custom-hosts";
+/// The page size kn-identity asks for (the internal contract's page size).
+pub const CUSTOM_HOSTS_PAGE_SIZE: u32 = 500;
+/// The cap of one page of [`CUSTOM_HOSTS`]: 500 hosts of at most 253 characters and four ids.
+pub const MAX_CUSTOM_HOSTS_PAGE_BYTES: usize = 1 << 20;
+
+/// One custom host and its holder (kn-protocol `schemas/internal/custom-host.v1`).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CustomHost {
+    /// The host name, lower-case ASCII.
+    pub host: String,
+    /// The tenant that holds it.
+    pub tenant_id: Uuid,
+    /// The domain row that holds it.
+    pub domain_id: Uuid,
+    /// The host node.
+    pub org_node_id: Uuid,
+    /// Changes whenever the holder changes.
+    pub generation: i64,
+}
+
+/// One page of [`CUSTOM_HOSTS`].
+#[derive(Clone, Debug, Deserialize)]
+pub struct CustomHostPage {
+    /// The hosts, by host.
+    pub data: Vec<CustomHost>,
+    /// The next page's cursor (`page[after]`); none on the last page.
+    pub next: Option<String>,
+}
 
 /// Which assignment a principal read answers for (kn-dev spec p9/02 C14).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -599,6 +634,16 @@ pub trait CoreApi: Send + Sync + 'static {
     fn org_node_subtree(&self, _tenant: Uuid, _node: Uuid) -> BoxFuture<'_, Result<Vec<SubtreeNode>, CoreError>> {
         Box::pin(async { Err(CoreError::Unavailable("no org-node subtree".to_owned())) })
     }
+    /// `GET /internal/custom-hosts?page[after]=&page[size]=&filter[domain]=` (kn-dev spec p9/10
+    /// R18, R19): one page of the custom-host registry, or the host `domain` holds. A core without
+    /// it fails closed.
+    fn custom_hosts<'a>(
+        &'a self,
+        _after: Option<&'a str>,
+        _domain: Option<Uuid>,
+    ) -> BoxFuture<'a, Result<CustomHostPage, CoreError>> {
+        Box::pin(async { Err(CoreError::Unavailable("no custom hosts".to_owned())) })
+    }
     /// `POST /internal/operation-plans/{id}/reservations` (kn-dev spec p8/06 R12). A core without
     /// it fails closed.
     fn reserve_plan<'a>(
@@ -902,6 +947,30 @@ impl CoreApi for HttpCore {
         })
     }
 
+    fn custom_hosts<'a>(
+        &'a self,
+        after: Option<&'a str>,
+        domain: Option<Uuid>,
+    ) -> BoxFuture<'a, Result<CustomHostPage, CoreError>> {
+        Box::pin(async move {
+            let mut url = self.url(CUSTOM_HOSTS)?;
+            {
+                let mut query = url.query_pairs_mut();
+                if let Some(after) = after {
+                    query.append_pair("page[after]", after);
+                }
+                query.append_pair("page[size]", &CUSTOM_HOSTS_PAGE_SIZE.to_string());
+                if let Some(domain) = domain {
+                    query.append_pair("filter[domain]", &domain.to_string());
+                }
+            }
+            let bytes = self
+                .send_capped(self.client.get(url), CUSTOM_HOSTS, Some(MAX_CUSTOM_HOSTS_PAGE_BYTES))
+                .await?;
+            serde_json::from_slice(&bytes).map_err(|e| CoreError::Unavailable(e.to_string()))
+        })
+    }
+
     fn org_node_subtree(&self, tenant: Uuid, node: Uuid) -> BoxFuture<'_, Result<Vec<SubtreeNode>, CoreError>> {
         Box::pin(async move {
             let request = self
@@ -1160,7 +1229,7 @@ mod tests {
             )
         } else if path == PRINCIPAL_GRANT_JWKS || path == MODULE_CALL_JWKS {
             r#"{"keys":[]}"#.to_owned()
-        } else if path == CONNECTED_APPS {
+        } else if path == CONNECTED_APPS || path == CUSTOM_HOSTS {
             r#"{"data":[],"next":null}"#.to_owned()
         } else if path.starts_with("/internal/connected-apps/") {
             let mut parts = path.rsplit('/');
@@ -1234,6 +1303,13 @@ mod tests {
         core.record_login(t, u).await.unwrap();
         core.record_assignment_use(t, u).await.unwrap();
         assert_eq!(core.org_node_subtree(t, t).await.unwrap().len(), 1);
+        assert!(
+            core.custom_hosts(Some("a.test"), Some(u))
+                .await
+                .unwrap()
+                .data
+                .is_empty()
+        );
         let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
         // The stub deliberately returns no security DTO: every strict parser must refuse it,
         // while the actual client still proves each declared HTTP method/path was invoked.

@@ -375,4 +375,24 @@ mod tests {
         let users = testing::authorized(&builder, "GET", "/acme/api/users", &[]);
         assert!(matches!(edge.decide(&users, Phase::Ready).await, Decision::Forward(_)));
     }
+
+    /// Kn-dev spec p9/10 R4: the domains collection is root-only. No `org-node-domains` or
+    /// `org-node-domain-checks` operation admits a binding below the root, whatever its method.
+    #[test]
+    fn domains_are_not_on_the_allow_list() {
+        let tenant = Uuid::now_v7();
+        let bound = non_root(tenant);
+        for path in [
+            "/api/org-node-domains",
+            "/api/org-node-domains/0190",
+            "/api/org-node-domain-checks",
+            "/api/org-node-domain-checks/0190",
+        ] {
+            for method in [Method::Get, Method::Head, Method::Post, Method::Patch, Method::Delete] {
+                assert!(!admits(bound, tenant, "core", Base::Root, method, &segments(path)), "{method:?} {path}");
+            }
+            // The root binding passes to the route check.
+            assert!(admits(root(tenant), tenant, "core", Base::Root, Method::Get, &segments(path)));
+        }
+    }
 }

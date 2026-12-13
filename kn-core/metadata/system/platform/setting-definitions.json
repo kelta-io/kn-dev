@@ -7699,6 +7699,504 @@
         "tenant"
       ],
       "exposure": "admin"
+    },
+    {
+      "key": "quota.max-custom-domains",
+      "label": "Custom domains",
+      "description": "The tenant's custom domains, in every status (kn-dev spec p9/10 R8). Lowering it removes nothing.",
+      "category": "quota",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "default": 25,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true,
+      "quota": {
+        "counter": "count",
+        "collection": "org-node-domains"
+      }
+    },
+    {
+      "key": "quota.custom-domain-adds-per-day",
+      "label": "Custom domain adds per day",
+      "description": "Custom domains added in the current UTC day (kn-dev spec p9/10 R8). A delete refunds nothing.",
+      "category": "quota",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "default": 20,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true,
+      "quota": {
+        "counter": "period",
+        "period": "day"
+      }
+    },
+    {
+      "key": "domains.challenge.label",
+      "label": "Domain proof label",
+      "description": "The first label of a custom domain's TXT proof record, <label>.<host> (kn-dev spec p9/10 R9). Fixed on each row when it is added, so a change applies to new rows only.",
+      "category": "domains",
+      "schema": {
+        "type": "string",
+        "pattern": "^_[a-z0-9-]{1,62}$"
+      },
+      "default": "_kn-challenge",
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "domains.dns.resolvers",
+      "label": "Domain proof resolvers",
+      "description": "The recursive resolvers a domain check asks, every one of them, as ip:port (or host:port, resolved once through the OS); empty is the OS resolver (kn-dev spec p9/10 R10). Answers that differ are DNS_ERROR. A validating resolver is the deployment's choice.",
+      "category": "domains",
+      "schema": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 260,
+          "pattern": "^[^\\s/@?#]+:[0-9]{1,5}$"
+        },
+        "maxItems": 8,
+        "uniqueItems": true
+      },
+      "default": [],
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true,
+      "guard": true
+    },
+    {
+      "key": "domains.dns.timeout-ms",
+      "label": "Domain DNS query timeout",
+      "description": "One DNS query's bound (kn-dev spec p9/10 R10, rule 8).",
+      "category": "domains",
+      "schema": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 10000
+      },
+      "default": 2000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "domains.dns.attempts",
+      "label": "Domain DNS attempts",
+      "description": "UDP attempts per resolver per check (kn-dev spec p9/10 R10).",
+      "category": "domains",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 3
+      },
+      "default": 2,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "domains.check.min-interval-seconds",
+      "label": "Domain check interval",
+      "description": "The least time between two checks of one domain asked through the API (429 RATE_LIMIT_EXCEEDED); the scheduled job never checks a domain checked within it (kn-dev spec p9/10 R11, R13).",
+      "category": "domains",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 3600
+      },
+      "default": 10,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "domains.check.deadline-ms",
+      "label": "Domain check deadline",
+      "description": "A whole check's bound, every resolver included; below core's request deadline (kn-dev spec p9/10 R10, rule 8).",
+      "category": "domains",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 25000
+      },
+      "default": 10000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "domains.check.history-size",
+      "label": "Domain checks kept",
+      "description": "The checks kept per domain (kn-dev spec p9/10 R11).",
+      "category": "domains",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100
+      },
+      "default": 20,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "domains.takeover.confirm-seconds",
+      "label": "Domain takeover confirmation",
+      "description": "How long after a contender is first seen a second check may take a host whose holder's proof is gone (kn-dev spec p9/10 R12).",
+      "category": "domains",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 86400
+      },
+      "default": 300,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "domains.check.pending-interval-minutes",
+      "label": "Pending domain check interval",
+      "description": "How often the job checks a PENDING domain (kn-dev spec p9/10 R13).",
+      "category": "domains",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1440
+      },
+      "default": 5,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "domains.pending-ttl-hours",
+      "label": "Pending domain lifetime",
+      "description": "A domain still PENDING this long after its add is deleted (kn-dev spec p9/10 R13).",
+      "category": "domains",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 2160
+      },
+      "default": 168,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "domains.recheck-interval-hours",
+      "label": "Domain re-check interval",
+      "description": "How often the job re-checks an ACTIVE or LAPSED domain (kn-dev spec p9/10 R14).",
+      "category": "domains",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 168
+      },
+      "default": 24,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "domains.lapse-after-hours",
+      "label": "Domain lapse grace",
+      "description": "How long an ACTIVE domain's proof may be missing before it lapses; DNS errors never count (kn-dev spec p9/10 R14, C3).",
+      "category": "domains",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 720
+      },
+      "default": 72,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "domains.lapsed-retention-days",
+      "label": "Lapsed domain retention",
+      "description": "A domain still LAPSED this long is deleted (kn-dev spec p9/10 R14).",
+      "category": "domains",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 365
+      },
+      "default": 30,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "domains.reserved-suffixes",
+      "label": "Reserved domain suffixes",
+      "description": "Hosts no tenant may add, each with every host under it, beside the platform's own hosts, the special-use names and the Public Suffix List (kn-dev spec p9/10 R2). An active domain whose host becomes reserved lapses at its next re-check.",
+      "category": "domains",
+      "schema": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "pattern": "^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$"
+        },
+        "maxItems": 100,
+        "uniqueItems": true
+      },
+      "default": [],
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true,
+      "guard": true
+    },
+    {
+      "key": "domains.routing-target",
+      "label": "Custom domain routing target",
+      "description": "The host a customer points a custom domain at with a CNAME, shown as routing.cnameTarget; reserved with every host under it (kn-dev spec p9/10 R2, R3). Null shows none.",
+      "category": "domains",
+      "schema": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "pattern": "^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$"
+      },
+      "default": null,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true,
+      "guard": true
+    },
+    {
+      "key": "domains.acme.directory-url",
+      "label": "ACME directory",
+      "description": "The ACME CA's directory URL; null issues no certificate (kn-dev spec p9/10 R15). Set it only when the edge has KN_EDGE_TLS_PORT.",
+      "category": "domains",
+      "schema": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "maxLength": 2048,
+        "pattern": "^https://[^\\s?#@]+$"
+      },
+      "default": null,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true,
+      "guard": true
+    },
+    {
+      "key": "domains.acme.terms-of-service-agreed",
+      "label": "ACME terms agreed",
+      "description": "The operator agreed to the CA's terms of service; false issues no certificate (kn-dev spec p9/10 R15).",
+      "category": "domains",
+      "schema": {
+        "type": "boolean"
+      },
+      "default": false,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true,
+      "guard": true
+    },
+    {
+      "key": "domains.acme.contact",
+      "label": "ACME contact",
+      "description": "The ACME account's contact URIs (kn-dev spec p9/10 R15).",
+      "category": "domains",
+      "schema": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 320,
+          "pattern": "^mailto:[^\\s,]+@[^\\s,]+$"
+        },
+        "maxItems": 4,
+        "uniqueItems": true
+      },
+      "default": [],
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true,
+      "guard": true
+    },
+    {
+      "key": "domains.acme.http-timeout-ms",
+      "label": "ACME call timeout",
+      "description": "One ACME HTTP call's bound (kn-dev spec p9/10 R15, R6, rule 8).",
+      "category": "domains",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 60000
+      },
+      "default": 10000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "domains.acme.order-timeout-seconds",
+      "label": "ACME order timeout",
+      "description": "A whole order's bound (kn-dev spec p9/10 R15).",
+      "category": "domains",
+      "schema": {
+        "type": "integer",
+        "minimum": 30,
+        "maximum": 3600
+      },
+      "default": 300,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "domains.acme.renew-before-days",
+      "label": "Certificate renewal threshold",
+      "description": "Without a renewal window from the CA, a certificate is renewed when fewer days than this remain (kn-dev spec p9/10 R16).",
+      "category": "domains",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 60
+      },
+      "default": 30,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "domains.acme.max-orders-per-hour",
+      "label": "ACME orders per hour",
+      "description": "Orders platform-wide per hour; an order over the cap waits for the next hour (kn-dev spec p9/10 R15).",
+      "category": "domains",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 1000
+      },
+      "default": 50,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "domains.acme.backoff-initial-minutes",
+      "label": "ACME first backoff",
+      "description": "The wait after a failed order or revocation, doubling (kn-dev spec p9/10 R15, R6).",
+      "category": "domains",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1440
+      },
+      "default": 60,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "domains.acme.backoff-max-hours",
+      "label": "ACME longest backoff",
+      "description": "The longest wait between attempts (kn-dev spec p9/10 R15, R6).",
+      "category": "domains",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 168
+      },
+      "default": 24,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "domains.acme.revocation-attempts",
+      "label": "Certificate revocation attempts",
+      "description": "Attempts to revoke a released host's certificate before domain-certificate.revocation-failed (kn-dev spec p9/10 R6).",
+      "category": "domains",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 20
+      },
+      "default": 5,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true
     }
   ]
 }

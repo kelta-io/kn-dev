@@ -117,6 +117,9 @@ const KN_VOCABULARY = [
   'x-kn-chart-contrast',
   // A port call id's UUIDv5 namespace (kn-dev spec p4/07 C11, schemas/modules/port-call.v1).
   'x-kn-call-id-namespace',
+  // A member that holds a secret: never logged, traced or put in an error (kn-dev spec p9/10 R18,
+  // schemas/internal/custom-host-certificate.v1).
+  'x-kn-secret',
 ]
 ajv.addVocabulary(KN_VOCABULARY)
 const formatErrors = (errors) => (errors ?? []).map((e) => `${e.instancePath || '/'} ${e.keyword}: ${e.message}`).join('; ')

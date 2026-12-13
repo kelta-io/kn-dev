@@ -1049,6 +1049,8 @@ fn derive(module_id: &str, route: &ModuleRoute) -> Route {
         forward_credentials: false,
         cors: Cors::Edge,
         response_headers: PROFILE.to_owned(),
+        // A module route is a tenant route of base root: `tenant` on a custom host.
+        custom_hosts: None,
     }
 }
 

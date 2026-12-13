@@ -121,6 +121,10 @@ pub(crate) struct StubCore {
     uses_failing: std::sync::atomic::AtomicBool,
     /// Every assignment-keyed principal read, as `(tenant, user, assignment)` (`None`: root).
     pub(crate) assignment_reads: Mutex<Vec<(Uuid, Uuid, Option<Uuid>)>>,
+    /// Core's custom-host registry, by host (kn-dev spec p9/10 R18).
+    custom_hosts: Mutex<std::collections::BTreeMap<String, crate::core_client::CustomHost>>,
+    /// The custom-host read fails.
+    custom_hosts_failing: std::sync::atomic::AtomicBool,
 }
 
 /// One org assignment the stub answers (kn-dev spec p9/02).
@@ -720,6 +724,34 @@ impl StubCore {
                 created_at: Timestamp::now() - jiff::SignedDuration::from_hours(2),
             });
         }
+    }
+
+    /// Makes `host` an active custom host of `tenant`, held by `domain` at `node` (kn-dev spec
+    /// p9/10 R12); a new holder gets a new generation.
+    pub(crate) fn put_custom_host(&self, host: &str, tenant: Uuid, domain: Uuid, node: Uuid) {
+        let mut hosts = self.custom_hosts.lock().unwrap();
+        let generation = hosts.values().map(|h| h.generation).max().unwrap_or(0) + 1;
+        hosts.retain(|_, h| h.domain_id != domain);
+        hosts.insert(
+            host.to_owned(),
+            crate::core_client::CustomHost {
+                host: host.to_owned(),
+                tenant_id: tenant,
+                domain_id: domain,
+                org_node_id: node,
+                generation,
+            },
+        );
+    }
+
+    /// Releases `host`.
+    pub(crate) fn remove_custom_host(&self, host: &str) {
+        self.custom_hosts.lock().unwrap().remove(host);
+    }
+
+    /// Makes the custom-host read fail (or succeed again).
+    pub(crate) fn fail_custom_hosts(&self, failing: bool) {
+        self.custom_hosts_failing.store(failing, Ordering::SeqCst);
     }
 
     /// Adds an org node under `parent` (`None`: the root); answers its id.
@@ -1552,6 +1584,35 @@ impl CoreApi for StubCore {
         })
     }
 
+    fn custom_hosts<'a>(
+        &'a self,
+        after: Option<&'a str>,
+        domain: Option<Uuid>,
+    ) -> BoxFuture<'a, Result<crate::core_client::CustomHostPage, CoreError>> {
+        Box::pin(async move {
+            self.check()?;
+            if self.custom_hosts_failing.load(Ordering::SeqCst) {
+                return Err(CoreError::Unavailable("custom hosts failing".to_owned()));
+            }
+            let hosts = self.custom_hosts.lock().unwrap();
+            let size = usize::try_from(crate::core_client::CUSTOM_HOSTS_PAGE_SIZE).unwrap();
+            let mut data: Vec<crate::core_client::CustomHost> = hosts
+                .values()
+                .filter(|h| domain.is_none_or(|d| h.domain_id == d))
+                .filter(|h| after.is_none_or(|a| h.host.as_str() > a))
+                .take(size + 1)
+                .cloned()
+                .collect();
+            let next = if data.len() > size {
+                data.truncate(size);
+                data.last().map(|h| h.host.clone())
+            } else {
+                None
+            };
+            Ok(crate::core_client::CustomHostPage { data, next })
+        })
+    }
+
     fn org_node_subtree(
         &self,
         _tenant: Uuid,
@@ -1866,6 +1927,8 @@ pub(crate) async fn harness_with_notify(
     settings.settings().load().await.unwrap();
     settings.observe();
     let tenants = Tenants::new(core.clone());
+    let hosts = crate::hosts::Hosts::new(core.clone());
+    hosts.load().await.unwrap();
     let connected_apps = crate::connected_apps::ConnectedApps::new(core.clone());
     connected_apps.load().await.unwrap();
     let kv = Arc::new(MemoryKv::new());
@@ -1880,6 +1943,7 @@ pub(crate) async fn harness_with_notify(
         internal_token: Secret::new(INTERNAL_TOKEN.to_owned()),
         settings,
         tenants,
+        hosts,
         connected_apps,
         core: core.clone(),
         core_keys: crate::core_keys::cache(core.clone()),
@@ -1939,6 +2003,24 @@ impl Harness {
             self.state.tenants.load().await.unwrap();
         }
         id
+    }
+
+    /// Makes `host` an active custom host of `tenant` at `node` (kn-dev spec p9/10) and applies
+    /// its delivery, as core's claim would; answers the domain id.
+    pub(crate) async fn custom_host(&self, host: &str, tenant: Uuid, node: Uuid) -> Uuid {
+        let domain = Uuid::now_v7();
+        self.core.put_custom_host(host, tenant, domain, node);
+        self.state
+            .hosts
+            .apply(&kn_nats::testing::config_delivery(
+                crate::hosts::CUSTOM_HOSTS,
+                None,
+                domain,
+                kn_nats::config::ConfigChange::Created,
+            ))
+            .await
+            .unwrap();
+        domain
     }
 
     /// Puts `app` in core and reloads the app registry the way a `reloaded` delivery would.

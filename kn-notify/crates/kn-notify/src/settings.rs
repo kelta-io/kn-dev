@@ -753,7 +753,32 @@ mod tests {
             .filter(|definition| definition.allows(Scope::OrgNode))
             .map(|definition| definition.key.as_str())
             .collect();
-        assert_eq!(others, ["notify.from.name"]);
+        assert_eq!(others, ["notify.from.name", "notify.relay.from-address"]);
+    }
+    /// Kn-dev spec p9/10 R34, §5 Q3: the relay's From address takes the `org-node` scope beside
+    /// `tenant`; it stays a guard setting a node admin never sets (not `nodeAdminEditable`, 08 §5
+    /// Q2), written with `MANAGE_EMAIL_RELAY`.
+    #[test]
+    fn relay_from_address_takes_the_org_node_scope() {
+        use kn_settings::Scope;
+        let definitions = definitions();
+        let address = definitions
+            .iter()
+            .find(|definition| definition.key == "notify.relay.from-address")
+            .unwrap();
+        assert!(address.allows(Scope::Tenant) && address.allows(Scope::OrgNode));
+        assert!(!address.allows(Scope::Platform));
+        assert!(address.guard);
+        assert_eq!(address.write_permission, "MANAGE_EMAIL_RELAY");
+        // The marker is slice 07's; until then the packaged record must not carry it either.
+        let file: Value = serde_json::from_str(definitions_json()).unwrap();
+        let record = file["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|record| record["key"] == "notify.relay.from-address")
+            .unwrap();
+        assert_ne!(record.get("nodeAdminEditable"), Some(&Value::Bool(true)));
     }
     #[test]
     fn tenant_can_only_lower_hourly_cap_even_for_legacy_stored_values() {

@@ -582,7 +582,7 @@ pub fn post_logout_allowed(client: &Client, uri: &str) -> bool {
 
 /// [`strict_parse`] for an origin with no path (`https://app.test` or `https://app.test?x=1`),
 /// which the parser spells with `/`.
-fn strict_parse_empty_path(raw: &str) -> Option<Url> {
+pub(crate) fn strict_parse_empty_path(raw: &str) -> Option<Url> {
     let (scheme, rest) = raw.split_once("//")?;
     let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
     if rest[end..].starts_with('/') {

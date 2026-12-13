@@ -183,6 +183,7 @@ mod tests {
             expires_at: 0,
             credential: None,
             client_ip: None,
+            host_node: None,
             resource: None,
             app: None,
             binding: Some(kn_service::assertion::testing::default_binding(tenant, user)),
