@@ -62,6 +62,14 @@ on the `OIDC_*` variables p9/02 uses. They write node values, `ui-themes` rows a
 rows of a per-run message set, and delete them before the nodes. Add `p9/08` to `KN_SLICES` once
 the slice is built.
 
+Slice p9/07's cases (specified, not built yet) need nothing new: `node-admin.spec.ts` and
+`node-invitations.spec.ts` build their own fixture (`support/node-admin.ts`: p9/03's tree, three
+profiles of the run and a node admin signed in bound at A) with the `OIDC_*` variables p9/02 uses.
+`ADMIN_TOKEN` creates profiles and grants, so it needs `MANAGE_USERS` and `CUSTOMIZE_APPLICATION`
+(System Administrator holds both). Two cases sign in one more person each (a member at A1; a
+System Administrator bound at A with a member profile). Add `p9/07` to `KN_SLICES` once the slice
+is built.
+
 Slice p9/10's cases (specified, not built yet) need the `domains` overlay: Pebble as the test ACME
 CA and `pebble-challtestsrv` as the DNS the platform asks for proofs
 ([`support/domains.ts`](support/domains.ts)).
