@@ -168,6 +168,7 @@ impl<'a> Writer<'a> {
         let context = EventContext {
             correlation_id: None,
             user_id: self.actor.stamp(tenant),
+            org_node: None,
         };
         Ok(match tx {
             Tx::Tenant(t) => self.emitter.emit(t, &context, event).await?,

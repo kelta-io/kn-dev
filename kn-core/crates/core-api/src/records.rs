@@ -1823,6 +1823,7 @@ async fn within<G: Gate>(
         let context = kn_nats::EventContext {
             correlation_id: Some(ctx.request_id.as_str().to_owned()),
             user_id: actor.as_ref().and_then(|a| a.stamp(tx.tenant())),
+            org_node: None,
         };
         written.pending.push(
             core_events::invitations::emit(

@@ -65,6 +65,7 @@ async fn two_core_replicas_close_on_observed_loss_and_recover_to_committed_revok
         &EventContext {
             correlation_id: None,
             user_id: Some(h.b.admin),
+            org_node: None,
         },
         "profile-system-permissions",
     )

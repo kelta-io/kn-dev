@@ -1515,6 +1515,7 @@ dependencies = [
 name = "core-outbox"
 version = "0.0.0"
 dependencies = [
+ "futures",
  "insta",
  "jiff",
  "kn-audit",

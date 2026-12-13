@@ -287,6 +287,10 @@ pub struct AuditEnvelope {
     pub event_type: String,
     /// The tenant; `None` on a platform event.
     pub tenant_id: Option<Uuid>,
+    /// The org node the event is about (kn-dev spec p9/06 R36): `None` exactly on a platform
+    /// event; the tenant's root unless the producer names another. The relay's `X-Org-Node-Id`.
+    #[serde(default)]
+    pub org_node_id: Option<Uuid>,
     /// The request id.
     pub correlation_id: Option<String>,
     /// The actor's id when the actor is a user of the tenant.
@@ -444,6 +448,9 @@ impl AuditEvent {
             event_id: self.id,
             event_type: self.entry.name.to_owned(),
             tenant_id: tenant,
+            // Kn-dev spec p9/06 R36: an audit event names its tenant's root here; the actor's
+            // own node is the payload's (R56).
+            org_node_id: tenant,
             correlation_id: self.correlation_id.clone(),
             user_id: (actor.actor_type == ActorType::User).then_some(actor.user_id).flatten(),
             timestamp: normalized(self.occurred_at),
@@ -468,6 +475,7 @@ impl AuditEvent {
             headers,
             key: partition_key(tenant, self.payload.user),
             body: Bytes::from(body),
+            org_node: envelope.org_node_id,
             digest,
             producer: producer.to_owned(),
             platform_actor,
@@ -483,6 +491,7 @@ pub(crate) struct Rendered {
     pub(crate) headers: Headers,
     pub(crate) key: PartitionKey,
     pub(crate) body: Bytes,
+    pub(crate) org_node: Option<Uuid>,
     pub(crate) digest: Digest,
     pub(crate) producer: String,
     pub(crate) platform_actor: Option<String>,
@@ -493,6 +502,7 @@ impl Rendered {
         OutboxMessage::new(self.subject.clone(), self.body.clone(), self.key)
             .with_id(self.id)
             .with_headers(self.headers.clone())
+            .with_org_node(self.org_node)
     }
 }
 
@@ -738,6 +748,9 @@ pub fn check_received(
             if scope != "platform" || envelope.tenant_id.is_some() || tenant_header.is_some() {
                 return Err("a platform entry is not on the platform subject");
             }
+            if envelope.org_node_id.is_some() {
+                return Err("a platform entry names no org node");
+            }
         }
         Scope::Tenant => {
             let tenant = envelope.tenant_id.ok_or("a tenant entry has no tenant")?;
@@ -747,6 +760,11 @@ pub fn check_received(
                 .ok_or("missing tenant header")?;
             if parsed != tenant || header != tenant {
                 return Err("subject, header and envelope tenants differ");
+            }
+            // Kn-dev spec p9/06 R36: a tenant event names a node; the consumer compared it with
+            // `X-Org-Node-Id` already.
+            if envelope.org_node_id.is_none() {
+                return Err("a tenant entry names no org node");
             }
         }
     }

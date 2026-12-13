@@ -320,6 +320,16 @@ each new crate stays small (Gate 0 build budget).
   `core_events::emit_config_changed`), then `Outbox::commit`. Never publish to NATS directly.
   The emitter takes the tenant from the transaction; an event over the limit fails the write
   (map `EmitError` to `500 INTERNAL_ERROR`).
+- **Every tenant event names its node** (kn-dev spec p9/06 R36–R40, `docs/events.md` → Event
+  nodes): set `Event.org_node` (a record event takes `RecordWrite.org_node`, which the pipeline
+  fills from a placed record) and the emitter probes it against the transaction's reach
+  (`EmitError::OutOfReach`); an event that names none is the root's. The outbox row's
+  `org_node_id` (migration `0134`) is the relay's `X-Org-Node-Id`. A builder of an
+  `OutboxMessage` outside the emitter calls `with_org_node` with the envelope's `orgNodeId`.
+  Tests: `records_it::outbox_it`, `schema::tests::outbox_backfills_root`,
+  `authz_it::record_triggers::{moved_record_triggers_at_its_new_node,
+  writer_assignment_and_bound_at_are_carried, null_assignment_routes_to_run_as,
+  deleted_node_is_acked_and_counted}`, `authz_it::module_installs::deliveries::event_names_the_node`.
 - **Record events come only from the write pipeline** (`core_metadata::Pipeline`; slice p1/08
   runs it behind the HTTP API), after the row write, for every write that changed a row. Nothing
   else builds a `RecordChanged`. The package loader writes versions and `ConfigChanged` only.

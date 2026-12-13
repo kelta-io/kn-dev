@@ -949,6 +949,7 @@ impl Loader {
         let context = EventContext {
             correlation_id: None,
             user_id: actor.stamp(tenant),
+            org_node: None,
         };
         let mut pending = Vec::new();
         for change in changed {

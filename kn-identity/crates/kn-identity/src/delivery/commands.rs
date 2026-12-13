@@ -795,6 +795,8 @@ impl Http<'_> {
         let context = kn_nats::EventContext {
             correlation_id: Some(self.request.as_str().to_owned()),
             user_id: self.ctx.assertion.subject,
+            // Kn-dev spec p9/06 R36: the caller's bound node.
+            org_node: self.ctx.assertion.binding.map(|binding| binding.node),
         };
         match execute(self.state, self.ctx, target, command, &context).await {
             Err(Failure::Throttled(seconds)) => {

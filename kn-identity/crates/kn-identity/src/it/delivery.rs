@@ -2278,3 +2278,53 @@ async fn an_unlock_stages_the_account_unlocked_notice_once(pool: PgPoolOptions, 
     assert_eq!(body["input"]["templateKey"], "user.account_unlocked", "{body}");
     tx.rollback().await.unwrap();
 }
+
+/// Kn-dev spec p9/06 R36, R37: kn-identity's events name the caller's bound node (the assertion's
+/// `nid`), in the envelope and on the outbox row the relay publishes as `X-Org-Node-Id`; the test
+/// signer binds the root. A wake that names another node carries it on both.
+#[sqlx::test(migrations = false)]
+async fn events_name_the_actors_node(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = stack(pool, connect).await;
+    let caller = fixture_command_manager(&s).await;
+    let user = s.user("command-node@example.test").await;
+    let answer = command(&s, caller.user_id, user.user_id, "user-invitations").await;
+    assert_eq!(answer.status, 202, "command status");
+    let intent: Uuid = answer.json()["data"]["id"].as_str().unwrap().parse().unwrap();
+    let subject = format!("kn.identity.delivery-requested.{}", s.tenant);
+    let newest = async |tx: &mut kn_db::TenantTx<'_>| -> (Uuid, Value) {
+        let (node, payload): (Uuid, Vec<u8>) = sqlx::query_as(
+            "SELECT org_node_id, payload FROM identity.outbox WHERE tenant_id=$1 AND kind=$2 ORDER BY seq DESC LIMIT 1",
+        )
+        .bind(s.tenant)
+        .bind(&subject)
+        .fetch_one(tx.conn())
+        .await
+        .unwrap();
+        (node, serde_json::from_slice(&payload).unwrap())
+    };
+    let scope = crate::store::scope(s.tenant_id());
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
+    let (row, envelope) = newest(&mut tx).await;
+    assert_eq!(row, s.tenant, "the caller is bound at the root");
+    assert_eq!(envelope["orgNodeId"], json!(s.tenant));
+
+    let node = Uuid::now_v7();
+    let lock = sql::lock_user(&mut tx, user.user_id).await.unwrap();
+    let context = kn_nats::EventContext {
+        org_node: Some(node),
+        ..kn_nats::EventContext::default()
+    };
+    let pending = crate::delivery::queue::wake(&s.h.state.outbox, &mut tx, &lock, intent, &context)
+        .await
+        .unwrap();
+    let (row, envelope) = newest(&mut tx).await;
+    drop(pending);
+    assert_eq!(row, node);
+    assert_eq!(envelope["orgNodeId"], json!(node));
+    tx.rollback().await.unwrap();
+}

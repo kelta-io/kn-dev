@@ -464,6 +464,7 @@ async fn causal_receipt_rolls_back_with_source_and_outlives_relay_without_mutabl
     let context = kn_nats::EventContext {
         correlation_id: None,
         user_id: Some(user),
+        org_node: None,
     };
     let mut tx = db.begin_tenant(&scope, kn_db::NodeBinding::root("test")).await.unwrap();
     let _pending = core_events::invitations::emit(

@@ -14,10 +14,17 @@
 //!
 //! The caller commits with [`kn_outbox::Outbox::commit`] and maps [`EmitError`] to
 //! `500 INTERNAL_ERROR`.
+//!
+//! Every tenant event names the org node it is about (kn-dev spec p9/06 R36): the envelope's
+//! `orgNodeId` and the outbox row's node, which the relay publishes as `X-Org-Node-Id` (R37). An
+//! event that names a node other than the transaction's own is checked with the E1 closure probe
+//! in the write's transaction (R38): a node outside its reach is [`EmitError::OutOfReach`].
 
 use std::fmt;
 use std::sync::Arc;
 
+use futures::future::BoxFuture;
+use jiff::Timestamp;
 use kn_audit::AuditQueue;
 use kn_config::Live;
 use kn_db::{PlatformTx, TenantId, TenantTx};
@@ -53,6 +60,18 @@ pub enum EmitError {
     /// The subject, a header or the insert was refused.
     #[error(transparent)]
     Outbox(#[from] OutboxError),
+    /// The event names an org node outside the write transaction's reach (kn-dev spec p9/06 R38):
+    /// a defect of the emitting code, never the caller's.
+    #[error("the {event_type} event names org node {node}, outside the transaction's reach")]
+    OutOfReach {
+        /// The envelope's `eventType`.
+        event_type: String,
+        /// The node it named.
+        node: Uuid,
+    },
+    /// The reach probe or the writer's context read failed.
+    #[error("read the event's org context: {0}")]
+    Db(#[from] sqlx::Error),
 }
 
 /// `kelta.record.changed.<tenantId>.<collectionName>`: the record event's subject (internal,
@@ -127,6 +146,15 @@ pub struct RecordChanged {
     /// C17): the envelope's `userId` stays the user; kept in a slim event. Absent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub via: Option<Uuid>,
+    /// The writer's bound assignment at the write's node (kn-dev spec p9/06 R11), checked alive in
+    /// the write's transaction; `null` for a system writer or one with none live there.
+    pub actor_org_assignment: Option<Uuid>,
+    /// When the write's transaction saw that assignment alive (R2's check, the database clock),
+    /// RFC 3339 UTC; `null` exactly when `actor_org_assignment` is.
+    pub actor_bound_at: Option<String>,
+    /// The record's node before the write, only when the write moved it (R36).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub previous_org_node_id: Option<Uuid>,
     /// `true` when `data` and `previousData` were removed for size.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub payload_omitted: bool,
@@ -197,9 +225,23 @@ pub struct RecordWrite<'a> {
     pub bulk_job: Option<Uuid>,
     /// The service principal the writing user acted through (kn-dev spec p5/01 C17).
     pub via: Option<Uuid>,
+    /// The record's node (kn-dev spec p9/06 R36): after a create or an update, the one it had
+    /// before a delete. `None`: a record the tree does not place, the tenant's root.
+    pub org_node: Option<Uuid>,
+    /// The record's node before an update that moved it; `None` when it did not move.
+    pub previous_org_node: Option<Uuid>,
 }
 
 impl RecordWrite<'_> {
+    /// The change's `changeType`.
+    pub fn payload_change_type(&self) -> ChangeType {
+        match self.change {
+            RecordChange::Created { .. } => ChangeType::Created,
+            RecordChange::Updated { .. } => ChangeType::Updated,
+            RecordChange::Deleted { .. } => ChangeType::Deleted,
+        }
+    }
+
     /// The full (not slim) payload.
     pub fn payload(&self) -> RecordChanged {
         let strip = |record: &Record| -> Record {
@@ -235,20 +277,76 @@ impl RecordWrite<'_> {
             approval_request: self.approval_request,
             bulk_job: self.bulk_job,
             via: self.via,
+            actor_org_assignment: None,
+            actor_bound_at: None,
+            previous_org_node_id: self.previous_org_node.filter(|before| Some(*before) != self.org_node),
             payload_omitted: false,
         }
     }
 
-    /// The record event of this write for `tenant`, with a new `eventId`.
-    pub fn event(&self, tenant: TenantId, context: &EventContext) -> PlatformEvent<RecordChanged> {
-        let payload = self.payload();
+    /// The record event of this write for `tenant`, with a new `eventId`, at the record's node,
+    /// written by `writer` (its assignment and when it was seen alive, R11).
+    pub fn event(
+        &self,
+        tenant: TenantId,
+        context: &EventContext,
+        writer: Option<WriterBinding>,
+    ) -> PlatformEvent<RecordChanged> {
+        let mut payload = self.payload();
+        if let Some(writer) = writer {
+            payload.actor_org_assignment = Some(writer.assignment);
+            payload.actor_bound_at = Some(writer.bound_at.to_string());
+        }
+        let context = EventContext {
+            org_node: Some(self.org_node.unwrap_or_else(|| tenant.as_uuid())),
+            ..context.clone()
+        };
         PlatformEvent::new(
             payload.change_type.event_type(),
             Some(tenant.as_uuid()),
-            context,
+            &context,
             payload,
         )
     }
+}
+
+/// The writer's binding a record event carries (kn-dev spec p9/06 R11).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WriterBinding {
+    /// The writer's bound assignment at the write transaction's node.
+    pub assignment: Uuid,
+    /// When the write's transaction saw it alive (the database clock after R3's check).
+    pub bound_at: Timestamp,
+}
+
+/// Reads a writer's binding in the write's transaction (kn-dev spec p9/06 R2, R11): core's org
+/// tree (`core_org_tree::hop::Writers`) implements it; the emitter knows no tree table but the
+/// closure.
+pub trait WriterBindings: Send + Sync {
+    /// `user`'s assignment at `tx`'s node, checked alive with R3's check and stamped with the
+    /// database clock; `None` when the user holds none there or it has ended.
+    fn binding<'a, 'db>(
+        &'a self,
+        tx: &'a mut TenantTx<'db>,
+        user: Uuid,
+    ) -> BoxFuture<'a, Result<Option<WriterBinding>, sqlx::Error>>;
+}
+
+/// E1 (kn-dev spec p9/03 R7): one probe of the closure's primary key.
+const PROBE: &str = "SELECT EXISTS (SELECT 1 FROM public.org_node_closure c \
+                     WHERE c.tenant_id = $1 AND c.ancestor_id = $2 AND c.descendant_id = $3)";
+
+/// R38: whether `node` is in `tx`'s reach. The transaction's own node always is.
+async fn in_reach(tx: &mut TenantTx<'_>, node: Uuid) -> Result<bool, sqlx::Error> {
+    if node == tx.node() {
+        return Ok(true);
+    }
+    sqlx::query_scalar(PROBE)
+        .bind(tx.tenant().as_uuid())
+        .bind(tx.node())
+        .bind(node)
+        .fetch_one(tx.conn())
+        .await
 }
 
 /// The written fields whose value differs between `before` and `after`, in written order,
@@ -270,6 +368,10 @@ pub struct Event<T> {
     pub key: PartitionKey,
     /// The envelope's `eventType` (the `event-types` catalog).
     pub event_type: &'static str,
+    /// The org node the event is about (kn-dev spec p9/06 R36), checked in the write's reach
+    /// (R38). `None`: the tenant's root, for an event about the whole tenant (`ConfigChanged`, an
+    /// authorization revision), which any binding may emit.
+    pub org_node: Option<Uuid>,
     /// The payload.
     pub payload: T,
 }
@@ -281,6 +383,7 @@ type ServerMaxPayload = Arc<dyn Fn() -> Option<usize> + Send + Sync>;
 pub struct Emitter {
     outbox: Outbox,
     audit: Option<AuditQueue>,
+    writers: Option<Arc<dyn WriterBindings>>,
     server_max_payload: ServerMaxPayload,
     max_payload_setting: Live<u64>,
 }
@@ -301,6 +404,7 @@ impl Emitter {
         Self {
             outbox,
             audit: None,
+            writers: None,
             server_max_payload: Arc::new(server_max_payload),
             max_payload_setting: Live::fixed(0),
         }
@@ -312,6 +416,16 @@ impl Emitter {
     pub fn with_audit(self, audit: AuditQueue) -> Self {
         Self {
             audit: Some(audit),
+            ..self
+        }
+    }
+
+    /// The same emitter reading each record writer's binding through `writers` (kn-dev spec p9/06
+    /// R11). Without it a record event carries `actorOrgAssignment: null`.
+    #[must_use]
+    pub fn with_writer_bindings(self, writers: Arc<dyn WriterBindings>) -> Self {
+        Self {
+            writers: Some(writers),
             ..self
         }
     }
@@ -352,7 +466,22 @@ impl Emitter {
         write: RecordWrite<'_>,
     ) -> Result<PendingReceipt, EmitError> {
         let tenant = tx.tenant();
-        let event = write.event(tenant, context);
+        // R38: the written row's node, checked in the write's reach (its RLS check already kept
+        // the row there). A record the tree does not place names the root unprobed, as an event
+        // about the whole tenant does.
+        if let Some(node) = write.org_node
+            && !in_reach(tx, node).await?
+        {
+            return Err(EmitError::OutOfReach {
+                event_type: write.payload_change_type().event_type().to_owned(),
+                node,
+            });
+        }
+        let writer = match (&self.writers, context.user_id) {
+            (Some(writers), Some(user)) => writers.binding(tx, user).await?,
+            _ => None,
+        };
+        let event = write.event(tenant, context, writer);
         let limit = self.limit();
         let mut body = event.to_bytes()?;
         if body.len() > limit {
@@ -369,23 +498,35 @@ impl Emitter {
             record_key(tenant, write.collection, write.record_id),
         )
         .with_id(event.event_id)
-        .with_headers(trace_headers()?);
+        .with_headers(trace_headers()?)
+        .with_org_node(event.org_node_id);
         Ok(self.outbox.enqueue(tx, msg).await?)
     }
 
-    /// Enqueues a tenant event of `tx`'s tenant. Over the limit it fails (C10).
+    /// Enqueues a tenant event of `tx`'s tenant at the event's node, checked in `tx`'s reach
+    /// (R38). Over the limit it fails (C10).
     pub async fn emit<T: Serialize>(
         &self,
         tx: &mut TenantTx<'_>,
         context: &EventContext,
         event: Event<T>,
     ) -> Result<PendingReceipt, EmitError> {
+        if let Some(node) = event.org_node
+            && !in_reach(tx, node).await?
+        {
+            return Err(EmitError::OutOfReach {
+                event_type: event.event_type.to_owned(),
+                node,
+            });
+        }
         let msg = self.message(Some(tx.tenant()), context, event)?;
         Ok(self.outbox.enqueue(tx, msg).await?)
     }
 
     /// Enqueues an event from a platform transaction: a tenant event of `scope`'s tenant or a
-    /// platform event (`tenantId` `null`; C27). Over the limit it fails (C10).
+    /// platform event (`tenantId` `null`; C27). Over the limit it fails (C10). A platform
+    /// transaction reads no tenant's tree, so the node is not probed: platform writers are
+    /// platform infrastructure (kn-dev spec p9/06 R38 binds the tenant transactions).
     pub async fn emit_platform<T: Serialize>(
         &self,
         tx: &mut PlatformTx<'_>,
@@ -407,12 +548,17 @@ impl Emitter {
         context: &EventContext,
         event: Event<T>,
     ) -> Result<OutboxMessage, EmitError> {
-        let envelope = PlatformEvent::new(event.event_type, tenant.map(|t| t.as_uuid()), context, event.payload);
+        let context = EventContext {
+            org_node: event.org_node,
+            ..context.clone()
+        };
+        let envelope = PlatformEvent::new(event.event_type, tenant.map(|t| t.as_uuid()), &context, event.payload);
         let body = envelope.to_bytes()?;
         check_size(event.event_type, body.len(), self.limit())?;
         Ok(OutboxMessage::new(event.subject, body, event.key)
             .with_id(envelope.event_id)
-            .with_headers(trace_headers()?))
+            .with_headers(trace_headers()?)
+            .with_org_node(envelope.org_node_id))
     }
 }
 

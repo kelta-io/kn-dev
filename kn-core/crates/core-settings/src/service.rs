@@ -982,6 +982,7 @@ impl SettingsService {
         let context = EventContext {
             correlation_id: request_id.map(str::to_owned),
             user_id: by,
+            org_node: None,
         };
         let event = ConfigChanged {
             collection: SETTING_PLATFORM_VALUES.to_owned(),

@@ -322,7 +322,10 @@ impl AuditWriter {
         }
         let subject = Subject::new(crate::streams::event_subject(tenant, event.entry.name)).map_err(transient)?;
         let key = PartitionKey::new([tenant.as_bytes().as_slice(), event.entry.name.as_bytes()]);
-        let message = OutboxMessage::new(subject, payload, key).with_id(event.envelope.event_id);
+        // Kn-dev spec p9/06 R37: the copy keeps the node its envelope names.
+        let message = OutboxMessage::new(subject, payload, key)
+            .with_id(event.envelope.event_id)
+            .with_org_node(event.envelope.org_node_id);
         self.outbox.enqueue(tx, message).await.map(Some).map_err(transient)
     }
 

@@ -4551,6 +4551,9 @@ pub mod event_delivery {
         ///The event's `timestamp`.
         #[serde(rename = "occurredAt")]
         pub occurred_at: ::jiff::Timestamp,
+        ///The org node the event is about, the envelope's `orgNodeId` (kn-dev spec p9/06 R36, R40): a record event's record's node after the write (a delete's the node it had); the tenant's root (its id) for an event about no node. The install's principal reads every event of the tenant; a module acts at this node by naming it (R47, R48).
+        #[serde(rename = "orgNodeId")]
+        pub org_node_id: ::uuid::Uuid,
         ///The event's payload, which the entry's `inputSchema` describes.
         pub payload: ::serde_json::Value,
         ///The event's `eventType`: an `event-types` entry.
@@ -4571,6 +4574,9 @@ pub mod event_delivery {
         ///The event's `timestamp`.
         #[serde(rename = "occurredAt")]
         pub occurred_at: ::jiff::Timestamp,
+        ///The org node the event is about, the envelope's `orgNodeId` (kn-dev spec p9/06 R36, R40): a record event's record's node after the write (a delete's the node it had); the tenant's root (its id) for an event about no node. The install's principal reads every event of the tenant; a module acts at this node by naming it (R47, R48).
+        #[serde(rename = "orgNodeId")]
+        pub org_node_id: ::uuid::Uuid,
         ///The event's `eventType`: an `event-types` entry.
         #[serde(rename = "type")]
         pub type_: EventType,
@@ -4768,6 +4774,9 @@ pub mod event_delivery {
         ///The event's `timestamp`.
         #[serde(rename = "occurredAt")]
         pub occurred_at: ::jiff::Timestamp,
+        ///The org node the event is about, the envelope's `orgNodeId` (kn-dev spec p9/06 R36, R40): a record event's record's node after the write (a delete's the node it had); the tenant's root (its id) for an event about no node. The install's principal reads every event of the tenant; a module acts at this node by naming it (R47, R48).
+        #[serde(rename = "orgNodeId")]
+        pub org_node_id: ::uuid::Uuid,
         ///`true` when the event was too large for the stream (kn-dev spec p1/05 R10): `record` is `{type, id}` and the module reads the record with its token.
         #[serde(rename = "payloadOmitted")]
         pub payload_omitted: bool,
@@ -8383,6 +8392,9 @@ pub mod conformance_fixtures {
         ///The event's `timestamp`.
         #[serde(rename = "occurredAt")]
         pub occurred_at: ::jiff::Timestamp,
+        ///The org node the event is about, the envelope's `orgNodeId` (kn-dev spec p9/06 R36, R40): a record event's record's node after the write (a delete's the node it had); the tenant's root (its id) for an event about no node. The install's principal reads every event of the tenant; a module acts at this node by naming it (R47, R48).
+        #[serde(rename = "orgNodeId")]
+        pub org_node_id: ::uuid::Uuid,
         ///The event's payload, which the entry's `inputSchema` describes.
         pub payload: ::serde_json::Value,
         ///The event's `eventType`: an `event-types` entry.
@@ -8403,6 +8415,9 @@ pub mod conformance_fixtures {
         ///The event's `timestamp`.
         #[serde(rename = "occurredAt")]
         pub occurred_at: ::jiff::Timestamp,
+        ///The org node the event is about, the envelope's `orgNodeId` (kn-dev spec p9/06 R36, R40): a record event's record's node after the write (a delete's the node it had); the tenant's root (its id) for an event about no node. The install's principal reads every event of the tenant; a module acts at this node by naming it (R47, R48).
+        #[serde(rename = "orgNodeId")]
+        pub org_node_id: ::uuid::Uuid,
         ///The event's `eventType`: an `event-types` entry.
         #[serde(rename = "type")]
         pub type_: EventType,
@@ -9316,6 +9331,9 @@ pub mod conformance_fixtures {
         ///The event's `timestamp`.
         #[serde(rename = "occurredAt")]
         pub occurred_at: ::jiff::Timestamp,
+        ///The org node the event is about, the envelope's `orgNodeId` (kn-dev spec p9/06 R36, R40): a record event's record's node after the write (a delete's the node it had); the tenant's root (its id) for an event about no node. The install's principal reads every event of the tenant; a module acts at this node by naming it (R47, R48).
+        #[serde(rename = "orgNodeId")]
+        pub org_node_id: ::uuid::Uuid,
         ///`true` when the event was too large for the stream (kn-dev spec p1/05 R10): `record` is `{type, id}` and the module reads the record with its token.
         #[serde(rename = "payloadOmitted")]
         pub payload_omitted: bool,

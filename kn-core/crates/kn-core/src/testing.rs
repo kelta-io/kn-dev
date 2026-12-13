@@ -174,7 +174,9 @@ async fn try_provision_core(nats: &Nats) -> Result<(), String> {
 
 /// An emitter on `db` whose audit queue's partitions are loaded, as `service()` builds one.
 pub(crate) async fn emitter_on(db: &Db) -> Emitter {
-    Emitter::new(Outbox::connect(db).await.unwrap(), || None).with_audit(audit_queue_on(db).await)
+    Emitter::new(Outbox::connect(db).await.unwrap(), || None)
+        .with_audit(audit_queue_on(db).await)
+        .with_writer_bindings(std::sync::Arc::new(core_org_tree::hop::Writers))
 }
 
 /// Core's audit queue on `db`, its partitions loaded.
