@@ -57,6 +57,26 @@ on the `OIDC_*` variables p9/02 uses. They write node values, `ui-themes` rows a
 rows of a per-run message set, and delete them before the nodes. Add `p9/08` to `KN_SLICES` once
 the slice is built.
 
+Slice p9/10's cases (specified, not built yet) need the `domains` overlay: Pebble as the test ACME
+CA and `pebble-challtestsrv` as the DNS the platform asks for proofs
+([`support/domains.ts`](support/domains.ts)).
+
+- `DNS_STAND_IN_URL`: the DNS stand-in's management API (`/set-txt`, `/clear-txt`). Every case
+  that activates a host needs it; without it only the add, validation and permission cases run.
+- `EDGE_URL`: the edge's plain listener, which defaults to `API_BASE_URL`'s origin. The cases send
+  a custom `Host` to it.
+- `EDGE_TLS_URL`: the edge's TLS listener (`KN_EDGE_TLS_PORT`). With it, every custom-host request
+  goes over TLS with the host as SNI, and the certificate and SNI cases run.
+- `CUSTOM_HOST_CA_FILE`: Pebble's root, so the certificate case also checks the chain.
+- `OIDC_SPA_CLIENT_ID`: the platform SPA's client id, for the callback, brand and preferred
+  assignment cases, beside the `OIDC_*` variables p9/02 uses.
+- `CERT_BOUND_MS` (120000): how long a case waits for a certificate.
+
+The test hosts are `<tag>-<run>.domains.example.test`, which resolve nowhere: the cases name the host
+in `Host` and SNI and never look it up. Every case deletes its domains and clears its TXT records.
+The quota case needs `PLATFORM_TOKEN` and `ALLOW_MUTATION=1`; the takeover case needs tenant B.
+Add `p9/10` to `KN_SLICES` once the slice is built.
+
 Tenant A must give the suite room, and every file checks this in `beforeAll`
 (`checkHeadroom`, spec §9 S9), failing at once with the reason:
 
@@ -94,6 +114,9 @@ with node type names that carry a per-run suffix, and deletes what it built, lea
 | `support/branding.ts` | node values, the preview, themes, message sets and tokens bound at a node (slice p9/08) | — |
 | `tests/node-settings.spec.ts` | Playwright `request` spec, slice p9/08; the member and tenant B cases need those tokens | p9/08 R1–R6, R22, C2, C3 |
 | `tests/branding.spec.ts` | Playwright `request` spec, slice p9/08; needs `OIDC_*`; the foreign-node part needs tenant B | p9/08 R10–R12, R14–R16, R22, R23, C11 |
+| `support/domains.ts` | custom domains, the DNS stand-in, and requests by `Host` and SNI (slice p9/10) | — |
+| `tests/domains.spec.ts` | Playwright `request` spec, slice p9/10; the check cases need `DNS_STAND_IN_URL`; the quota case `PLATFORM_TOKEN`; the takeover and isolation cases tenant B | p9/10 R1–R12, R35, C2, C4, C16 |
+| `tests/custom-hosts.spec.ts` | Playwright `request` spec, slice p9/10; needs `DNS_STAND_IN_URL`; the TLS cases `EDGE_TLS_URL`; the sign-in cases `OIDC_*` and `OIDC_SPA_CLIENT_ID` | p9/10 R6, R15, R19–R22, R24, R25, R27, R29–R31, R35, C5, C6, C8–C10, C12, C14 |
 
 ## Inventory rows
 
@@ -114,3 +137,5 @@ with node type names that carry a per-run suffix, and deletes what it built, lea
 | `tests/surface.spec.ts` | `core.authz.org-reach` | `@p9-03` |
 | `tests/node-settings.spec.ts` | `core.tenancy.org-node-settings` | `@p9-08` |
 | `tests/branding.spec.ts` | `core.tenancy.org-node-settings` | `@p9-08` |
+| `tests/domains.spec.ts` | `core.tenancy.custom-domains` | `@p9-10` |
+| `tests/custom-hosts.spec.ts` | `edge.custom-domain-routing`, `core.tenancy.custom-domains` | `@p9-10` |

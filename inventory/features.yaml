@@ -2872,14 +2872,17 @@
     - "endpoint:worker:POST /api/admin/domains/{domainId}/verify"
     - "endpoint:worker:DELETE /api/admin/domains/{domainId}"
     - "table:tenant_custom_domain"
-  docs: []
+  docs:
+    - "kn-dev:specs/p9/10-custom-domains.md"
   tests:
     - "kn-acc:api/tests/endpoints/admin-domains.spec.ts › Endpoint index: custom domains › DELETE /api/admin/domains/{domainId}"
     - "kn-acc:api/tests/endpoints/admin-domains.spec.ts › Endpoint index: custom domains › GET /api/admin/domains"
     - "kn-acc:api/tests/endpoints/admin-domains.spec.ts › Endpoint index: custom domains › POST /api/admin/domains"
     - "kn-acc:api/tests/endpoints/admin-domains.spec.ts › Endpoint index: custom domains › POST /api/admin/domains/{domainId}/verify"
+    - "kn-dev:acceptance/org-tree/tests/custom-hosts.spec.ts"
+    - "kn-dev:acceptance/org-tree/tests/domains.spec.ts"
   notes: |
-    planned: slice p9/10
+    planned: slice p9/10 (spec draft, security; §5 Q1–Q4 open; black-box cases in acceptance/org-tree/, tagged @p9-10)
     Resolution happens at the edge (edge.custom-domain-routing).
 
 - id: core.tenancy.org-tree
@@ -3758,10 +3761,12 @@
   status: complete
   owns:
     - "endpoint:worker:GET /internal/domains/resolve"
-  docs: []
-  tests: []
+  docs:
+    - "kn-dev:specs/p9/10-custom-domains.md"
+  tests:
+    - "kn-dev:acceptance/org-tree/tests/custom-hosts.spec.ts"
   notes: |
-    planned: slice p9/10
+    planned: slice p9/10 (spec draft, security; the edge's registry of custom hosts and a TLS listener for them, fed by core's /internal/custom-hosts; the reference's /internal/domains/resolve is not ported)
 
 - id: edge.jwt-auth
   name: "JWT authentication and public path lists"
