@@ -51,6 +51,12 @@ own fixture in `beforeAll` and removes it in `afterAll`. Run them with `KN_SLICE
 cd acceptance/org-tree && npm ci && KN_PHASE=9 KN_SLICES=p9/01,p9/02 npx playwright test
 ```
 
+Slice p9/08's cases (specified, not built yet) need nothing new: `node-settings.spec.ts` runs on
+`ADMIN_TOKEN` alone (plus `MEMBER_TOKEN` and tenant B for one case each), and `branding.spec.ts`
+on the `OIDC_*` variables p9/02 uses. They write node values, `ui-themes` rows and `ui-messages`
+rows of a per-run message set, and delete them before the nodes. Add `p9/08` to `KN_SLICES` once
+the slice is built.
+
 Tenant A must give the suite room, and every file checks this in `beforeAll`
 (`checkHeadroom`, spec §9 S9), failing at once with the reason:
 
@@ -85,6 +91,9 @@ with node type names that carry a per-run suffix, and deletes what it built, lea
 | `tests/reach.spec.ts` | Playwright `request` spec, slice p9/03; needs `OIDC_*` | p9/03 R9, R10, R16, R19, R23, R24, R26–R28, R37 |
 | `tests/placement.spec.ts` | Playwright `request` spec, slice p9/03; needs `OIDC_*` | p9/03 R24–R26, R28, R30, R31 |
 | `tests/surface.spec.ts` | Playwright `request` spec, slice p9/03; needs `OIDC_*` | p9/03 R13, R14, R17, R34–R37 |
+| `support/branding.ts` | node values, the preview, themes, message sets and tokens bound at a node (slice p9/08) | — |
+| `tests/node-settings.spec.ts` | Playwright `request` spec, slice p9/08; the member and tenant B cases need those tokens | p9/08 R1–R6, R22, C2, C3 |
+| `tests/branding.spec.ts` | Playwright `request` spec, slice p9/08; needs `OIDC_*`; the foreign-node part needs tenant B | p9/08 R10–R12, R14–R16, R22, R23, C11 |
 
 ## Inventory rows
 
@@ -103,3 +112,5 @@ with node type names that carry a per-run suffix, and deletes what it built, lea
 | `tests/reach.spec.ts` | `core.authz.org-reach` | `@p9-03` |
 | `tests/placement.spec.ts` | `core.authz.org-reach` | `@p9-03` |
 | `tests/surface.spec.ts` | `core.authz.org-reach` | `@p9-03` |
+| `tests/node-settings.spec.ts` | `core.tenancy.org-node-settings` | `@p9-08` |
+| `tests/branding.spec.ts` | `core.tenancy.org-node-settings` | `@p9-08` |
