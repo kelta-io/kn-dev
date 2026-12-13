@@ -213,16 +213,39 @@ fn out_of_tree_reach_is_refused() {
             "permission": "API_ACCESS", "actsFor": "caller", "tree": tree}])
     };
     for source in [Source::Fetched, Source::Registered] {
-        let problem = check(&routes_document(route("reach")), "acme-example", "1.0.0", Tier::Tenant, source, 10)
-            .unwrap_err();
+        let problem = check(
+            &routes_document(route("reach")),
+            "acme-example",
+            "1.0.0",
+            Tier::Tenant,
+            source,
+            10,
+        )
+        .unwrap_err();
         assert_eq!(problem.code(), "ROUTES");
         assert_eq!(problem.constraint(), Some("treeReachNotEnforced"));
         assert_eq!(problem.pointer(), Some("/routes/0/tree"));
         for tree in ["self", "root-only"] {
-            check(&routes_document(route(tree)), "acme-example", "1.0.0", Tier::Tenant, source, 10).unwrap();
+            check(
+                &routes_document(route(tree)),
+                "acme-example",
+                "1.0.0",
+                Tier::Tenant,
+                source,
+                10,
+            )
+            .unwrap();
         }
         let public = json!([{"key": "hook", "path": "/hook", "methods": ["POST"], "auth": "public", "tree": "public"}]);
-        check(&routes_document(public), "acme-example", "1.0.0", Tier::Tenant, source, 10).unwrap();
+        check(
+            &routes_document(public),
+            "acme-example",
+            "1.0.0",
+            Tier::Tenant,
+            source,
+            10,
+        )
+        .unwrap();
     }
 }
 
@@ -232,8 +255,15 @@ fn tree_needs_acts_for() {
     let own = json!([{"key": "mine", "path": "/mine", "methods": ["GET"], "auth": "required",
         "permission": "API_ACCESS", "tree": "self"}]);
     for source in [Source::Fetched, Source::Registered] {
-        let problem =
-            check(&routes_document(own.clone()), "acme-example", "1.0.0", Tier::Tenant, source, 10).unwrap_err();
+        let problem = check(
+            &routes_document(own.clone()),
+            "acme-example",
+            "1.0.0",
+            Tier::Tenant,
+            source,
+            10,
+        )
+        .unwrap_err();
         assert_eq!(problem.code(), "ROUTES");
         assert_eq!(problem.constraint(), Some("treeNeedsActsFor"));
         assert_eq!(problem.pointer(), Some("/routes/0/tree"));
@@ -241,7 +271,15 @@ fn tree_needs_acts_for() {
     // Without `tree` (root-only) a route needs no `actsFor`.
     let plain = json!([{"key": "mine", "path": "/mine", "methods": ["GET"], "auth": "required",
         "permission": "API_ACCESS", "tree": "root-only"}]);
-    check(&routes_document(plain), "acme-example", "1.0.0", Tier::Tenant, Source::Fetched, 10).unwrap();
+    check(
+        &routes_document(plain),
+        "acme-example",
+        "1.0.0",
+        Tier::Tenant,
+        Source::Fetched,
+        10,
+    )
+    .unwrap();
 }
 
 fn core_types() -> core_metadata::config::ConfigTypes {

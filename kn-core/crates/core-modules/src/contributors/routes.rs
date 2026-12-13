@@ -334,7 +334,10 @@ mod tests {
             {"key": "mine", "path": "/mine", "methods": ["GET"], "auth": "required", "permission": "ACC__USE",
              "tree": "self"}]}))
         .unwrap();
-        assert_eq!(capability("acc-x", &file.routes[0])["disclosure"], BELOW_ROOT_DISCLOSURE);
+        assert_eq!(
+            capability("acc-x", &file.routes[0])["disclosure"],
+            BELOW_ROOT_DISCLOSURE
+        );
     }
 
     /// Kn-dev spec p5/01 C3: an acting route's capability says `actsFor: "caller"` and carries the

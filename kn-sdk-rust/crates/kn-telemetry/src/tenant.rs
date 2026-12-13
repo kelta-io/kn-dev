@@ -287,7 +287,11 @@ fn stamp(span: &Span, tenant: Uuid, node: Option<Uuid>) {
                 Some(ids)
             });
             if let Some((_, span_id)) = otel {
-                let node = data.extensions().get::<SpanTenancy>().map(|t| t.node).unwrap_or_default();
+                let node = data
+                    .extensions()
+                    .get::<SpanTenancy>()
+                    .map(|t| t.node)
+                    .unwrap_or_default();
                 layer.stamps.set(span_id, after, node);
             }
             match (before, after) {
@@ -349,7 +353,11 @@ impl<P> TenantSpanProcessor<P> {
 
 /// Removes every attribute a span or record must not carry unless this module put it there.
 pub(crate) fn is_reserved(key: &str) -> bool {
-    key == ATTRIBUTE || key == LOKI_ATTRIBUTE || key == NODE_ATTRIBUTE || key == VISIBLE_ATTRIBUTE || key == VISIBLE_FIELD
+    key == ATTRIBUTE
+        || key == LOKI_ATTRIBUTE
+        || key == NODE_ATTRIBUTE
+        || key == VISIBLE_ATTRIBUTE
+        || key == VISIBLE_FIELD
 }
 
 /// `kn.entry`: the edge's entry span marker. Like the tenant, it is never a resource attribute.

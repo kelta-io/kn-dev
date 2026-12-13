@@ -202,7 +202,8 @@ async fn module_catch_all_asks_the_module_owner() {
     let below = f.below();
     // A module with no operations in kn-protocol has no entry: its route handler decides by the
     // route's own `tree` (kn-dev spec p9/06 R45, `module_route_without_entry_reads_the_registry`).
-    f.passed(f.signed(&below, "GET", "/modules/acc-x/plans"), "module").await;
+    f.passed(f.signed(&below, "GET", "/modules/acc-x/plans"), "module")
+        .await;
     let t = table().unwrap();
     for entry in t.entries().filter(|e| e.owner.starts_with("module:") && e.tenant) {
         let path: String = entry
@@ -390,5 +391,6 @@ async fn module_route_without_entry_reads_the_registry() {
         assert!(!module_route_admits(&method, &path, Some(Scope::Own)));
     }
     let f = Fixture::new();
-    f.passed(f.signed(&f.below(), "GET", "/modules/acc-x/mine"), "module").await;
+    f.passed(f.signed(&f.below(), "GET", "/modules/acc-x/mine"), "module")
+        .await;
 }

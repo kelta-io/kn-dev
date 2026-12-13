@@ -1476,7 +1476,12 @@ mod tests {
         }
         let none = check_value(&file(json!([acting(json!({}))]))).unwrap();
         assert_eq!(none.routes[0].tree, None);
-        assert!(serde_json::to_value(&compile("acc-x", &none)[0]).unwrap().get("tree").is_none());
+        assert!(
+            serde_json::to_value(&compile("acc-x", &none)[0])
+                .unwrap()
+                .get("tree")
+                .is_none()
+        );
         let public = json!({"key": "hook", "path": "/hook", "methods": ["POST"], "auth": "public", "tree": "public"});
         let checked = check_value(&file(json!([public]))).unwrap();
         assert_eq!(checked.routes[0].tree, Some(crate::tree::Scope::Public));

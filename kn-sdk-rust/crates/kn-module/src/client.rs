@@ -2092,7 +2092,11 @@ mod tests {
         // Kn-dev spec p9/06 R48: a named node is the `orgNode` relationship.
         let node = Uuid::from_u128(11);
         client
-            .publish(Event::new("acc.paid", json!({})).run(RunLink::None).org_node(Some(node)))
+            .publish(
+                Event::new("acc.paid", json!({}))
+                    .run(RunLink::None)
+                    .org_node(Some(node)),
+            )
             .await
             .unwrap();
         let seen = fake.seen();

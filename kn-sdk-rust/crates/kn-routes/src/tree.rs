@@ -542,6 +542,9 @@ mod tests {
             t.route_scope("module:in-tree", Base::Root, Method::Get, &rest, Some(Scope::Own)),
             Some(Scope::Reach)
         );
-        assert_eq!(t.route_scope("core", Base::Root, Method::Get, &["api", "y"], Some(Scope::Own)), None);
+        assert_eq!(
+            t.route_scope("core", Base::Root, Method::Get, &["api", "y"], Some(Scope::Own)),
+            None
+        );
     }
 }

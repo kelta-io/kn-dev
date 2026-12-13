@@ -272,14 +272,23 @@ async fn names_the_node(pool: PgPoolOptions, connect: PgConnectOptions) {
     );
 
     let unknown = f.publish(principal, SERVICE, &at(Uuid::now_v7())).await;
-    assert_eq!(unknown.refused(), (StatusCode::BAD_REQUEST, "reference"), "{}", unknown.body);
+    assert_eq!(
+        unknown.refused(),
+        (StatusCode::BAD_REQUEST, "reference"),
+        "{}",
+        unknown.body
+    );
     assert_eq!(
         unknown.body["errors"][0]["source"]["pointer"],
         "/data/relationships/orgNode"
     );
     let other = f.h.region_node(&f.h.a, "Elsewhere").await;
     let foreign = f.publish(principal, SERVICE, &at(other)).await;
-    assert_eq!(foreign.refused(), (StatusCode::BAD_REQUEST, "reference"), "another tenant's node");
+    assert_eq!(
+        foreign.refused(),
+        (StatusCode::BAD_REQUEST, "reference"),
+        "another tenant's node"
+    );
 }
 
 #[sqlx::test(migrations = false)]

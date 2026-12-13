@@ -172,10 +172,34 @@ mod tests {
             table().unwrap().scope_of("core", Base::Root, Method::Get, &rest),
             Some(Scope::Reach)
         );
-        assert!(!admits(bound, tenant, "kn-notify", Base::Root, Method::Get, &rest, None));
+        assert!(!admits(
+            bound,
+            tenant,
+            "kn-notify",
+            Base::Root,
+            Method::Get,
+            &rest,
+            None
+        ));
         let devices = segments("/api/notify/push-devices/x");
-        assert!(admits(bound, tenant, "kn-notify", Base::Root, Method::Delete, &devices, None));
-        assert!(!admits(bound, tenant, "core", Base::Root, Method::Delete, &devices, None));
+        assert!(admits(
+            bound,
+            tenant,
+            "kn-notify",
+            Base::Root,
+            Method::Delete,
+            &devices,
+            None
+        ));
+        assert!(!admits(
+            bound,
+            tenant,
+            "core",
+            Base::Root,
+            Method::Delete,
+            &devices,
+            None
+        ));
     }
 
     /// R11: the realtime socket and module routes answer by their own entries.
@@ -309,8 +333,9 @@ mod tests {
                 &entry.owner,
                 entry.base,
                 entry.method,
-                &rest
-            , None));
+                &rest,
+                None
+            ));
             seen += 1;
         }
         assert!(seen > 200, "{seen}");
@@ -392,7 +417,15 @@ mod tests {
         assert!(at(Some(Scope::Own)));
         assert!(!at(Some(Scope::Reach)), "reach needs the owner in the table");
         assert!(!at(Some(Scope::RootOnly)));
-        assert!(admits(root(tenant), tenant, "module:acc-x", Base::Root, Method::Get, &rest, Some(Scope::RootOnly)));
+        assert!(admits(
+            root(tenant),
+            tenant,
+            "module:acc-x",
+            Base::Root,
+            Method::Get,
+            &rest,
+            Some(Scope::RootOnly)
+        ));
         // An in-tree module: the table decides, whatever the route says.
         let entry = table()
             .unwrap()

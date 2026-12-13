@@ -950,10 +950,15 @@ fn opening_a_route_below_the_root_widens() {
         routes_file(json!([route]))
     };
     let entry = |before: Value, after: Value| {
-        vec![json!({"kind": "capability", "file": "module-routes.json", "pointer": "/routes/0",
-            "before": {"tree": before}, "after": {"tree": after}})]
+        vec![
+            json!({"kind": "capability", "file": "module-routes.json", "pointer": "/routes/0",
+            "before": {"tree": before}, "after": {"tree": after}}),
+        ]
     };
-    assert_eq!(route_widening(Some(&route(None)), Some(&route(Some("self")))), entry(Value::Null, json!("self")));
+    assert_eq!(
+        route_widening(Some(&route(None)), Some(&route(Some("self")))),
+        entry(Value::Null, json!("self"))
+    );
     assert_eq!(
         route_widening(Some(&route(Some("root-only"))), Some(&route(Some("self")))),
         entry(json!("root-only"), json!("self"))
@@ -970,7 +975,10 @@ fn opening_a_route_below_the_root_widens() {
         (Some("self"), Some("self")),
         (None, Some("root-only")),
     ] {
-        assert!(route_widening(Some(&route(before)), Some(&route(after))).is_empty(), "{before:?} -> {after:?}");
+        assert!(
+            route_widening(Some(&route(before)), Some(&route(after))).is_empty(),
+            "{before:?} -> {after:?}"
+        );
     }
     // A new route below the root names its tree.
     let added = route_widening(None, Some(&route(Some("self"))));

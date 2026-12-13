@@ -315,9 +315,16 @@ async fn decides_at_the_assertions_binding(pool: PgPoolOptions, connect: PgConne
         let ids = ids.clone();
         let records = &records;
         async move {
-            record_tools::principal_record_access(records, h.b.id, asker(owner, None, Some(binding)), COLLECTION, &ids, access)
-                .await
-                .unwrap()
+            record_tools::principal_record_access(
+                records,
+                h.b.id,
+                asker(owner, None, Some(binding)),
+                COLLECTION,
+                &ids,
+                access,
+            )
+            .await
+            .unwrap()
         }
     };
     let at_node = kn_service::assertion::Binding {
