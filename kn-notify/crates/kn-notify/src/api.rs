@@ -796,6 +796,7 @@ async fn send(State(api): State<Arc<Api>>, Path(slug): Path<String>, request: Re
             &EventContext {
                 correlation_id: Some(context.request_id.as_str().to_owned()),
                 user_id: Some(caller.user),
+                org_node: None,
             },
         )
         .await
@@ -1223,6 +1224,7 @@ impl Api {
             &EventContext {
                 correlation_id: Some(call.run_id.to_string()),
                 user_id: actor,
+                org_node: None,
             },
         )
         .await

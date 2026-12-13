@@ -9,6 +9,11 @@
 -- outbox_partition by partition. The key is the only index: an insert and a delete touch one
 -- B-tree, and seq gives commit order within a partition. Every message still has a uuid id.
 --
+-- A tenant row stores the org node its event is about (kn-dev spec p9/06 R37: the envelope's
+-- orgNodeId, the tenant's root for a message without an envelope); the relay publishes it as
+-- X-Org-Node-Id. It is not a reference: an event may outlive its node (R39), so there is no
+-- foreign key, and the queue tables keep no tree policy (an outbox row is not work, R1).
+--
 -- No grant here: the app role gets DML through kn_platform's default privileges, so a TenantTx
 -- inserts its own tenant's rows (tenant_isolation WITH CHECK) and only a PlatformTx sees the
 -- platform tables. Nothing grants a pinned login any privilege on these tables: a row names its
@@ -19,6 +24,7 @@ CREATE TABLE outbox (
     seq bigint GENERATED ALWAYS AS IDENTITY,
     id uuid NOT NULL,
     tenant_id uuid NOT NULL REFERENCES tenant (id) ON DELETE RESTRICT,
+    org_node_id uuid NOT NULL,
     kind text NOT NULL,
     headers jsonb NOT NULL,
     payload bytea NOT NULL,
@@ -39,6 +45,7 @@ CREATE TABLE outbox_dead (
     seq bigint PRIMARY KEY,
     id uuid NOT NULL,
     tenant_id uuid NOT NULL REFERENCES tenant (id) ON DELETE RESTRICT,
+    org_node_id uuid NOT NULL,
     kind text NOT NULL,
     headers jsonb NOT NULL,
     payload bytea NOT NULL,

@@ -661,6 +661,7 @@ impl EffectHook for PrincipalInval {
             let events = EventContext {
                 correlation_id: None,
                 user_id: context.actor.stamp(tenant),
+                org_node: None,
             };
             let pending = match tx {
                 Tx::Tenant(t) => context.emitter.emit(t, &events, event).await?,

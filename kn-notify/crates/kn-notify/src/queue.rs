@@ -155,23 +155,38 @@ async fn durable(
 pub fn decode(
     subject: &str,
     tenant_header: Option<&str>,
+    node_header: Option<&str>,
     payload: &[u8],
 ) -> Option<(TenantId, Queued)> {
-    decode_as(subject, tenant_header, payload, "kn.notify.email.queued")
-        .filter(|(_, queued): &(TenantId, Queued)| !queued.message_id.is_nil())
+    decode_as(
+        subject,
+        tenant_header,
+        node_header,
+        payload,
+        "kn.notify.email.queued",
+    )
+    .filter(|(_, queued): &(TenantId, Queued)| !queued.message_id.is_nil())
 }
 /// A push work message (kn-dev spec p8/02 R52), checked like mail's.
 pub fn decode_push(
     subject: &str,
     tenant_header: Option<&str>,
+    node_header: Option<&str>,
     payload: &[u8],
 ) -> Option<(TenantId, crate::push::store::Queued)> {
-    decode_as(subject, tenant_header, payload, crate::push::store::QUEUED)
-        .filter(|(_, queued): &(TenantId, crate::push::store::Queued)| !queued.push_id.is_nil())
+    decode_as(
+        subject,
+        tenant_header,
+        node_header,
+        payload,
+        crate::push::store::QUEUED,
+    )
+    .filter(|(_, queued): &(TenantId, crate::push::store::Queued)| !queued.push_id.is_nil())
 }
 fn decode_as<T: serde::de::DeserializeOwned>(
     subject: &str,
     tenant_header: Option<&str>,
+    node_header: Option<&str>,
     payload: &[u8],
     event_type: &str,
 ) -> Option<(TenantId, T)> {
@@ -179,7 +194,7 @@ fn decode_as<T: serde::de::DeserializeOwned>(
         return None;
     }
     let Verdict::Accept(Owner::Tenant(tenant)) =
-        check_tenant(&DECL, subject, tenant_header, payload)
+        check_tenant(&DECL, subject, tenant_header, node_header, payload)
     else {
         return None;
     };
@@ -189,10 +204,11 @@ fn decode_as<T: serde::de::DeserializeOwned>(
     }
     let shape: serde_json::Value = serde_json::from_slice(payload).ok()?;
     let object = shape.as_object()?;
-    const FIELDS: [&str; 7] = [
+    const FIELDS: [&str; 8] = [
         "eventId",
         "eventType",
         "tenantId",
+        "orgNodeId",
         "correlationId",
         "userId",
         "timestamp",
@@ -231,6 +247,7 @@ mod tests {
             decode(
                 &format!("kn.notify.email.queued.{a}"),
                 Some(&a.to_string()),
+                Some(&a.to_string()),
                 &payload
             )
             .is_some()
@@ -238,6 +255,7 @@ mod tests {
         assert!(
             decode(
                 &format!("kn.notify.email.queued.{b}"),
+                Some(&a.to_string()),
                 Some(&a.to_string()),
                 &payload
             )
@@ -247,16 +265,26 @@ mod tests {
             decode(
                 &format!("kn.notify.email.queued.{a}"),
                 Some(&b.to_string()),
+                Some(&a.to_string()),
                 &payload
             )
             .is_none()
         );
-        assert!(decode(&format!("kn.notify.email.queued.{a}"), None, &payload).is_none());
+        assert!(
+            decode(
+                &format!("kn.notify.email.queued.{a}"),
+                None,
+                Some(&a.to_string()),
+                &payload
+            )
+            .is_none()
+        );
         let mut outer: serde_json::Value = serde_json::from_slice(&payload).unwrap();
         outer["recipient"] = "PII@example.com".into();
         assert!(
             decode(
                 &format!("kn.notify.email.queued.{a}"),
+                Some(&a.to_string()),
                 Some(&a.to_string()),
                 &serde_json::to_vec(&outer).unwrap()
             )
@@ -267,6 +295,7 @@ mod tests {
         assert!(
             decode(
                 &format!("kn.notify.email.queued.{a}"),
+                Some(&a.to_string()),
                 Some(&a.to_string()),
                 &serde_json::to_vec(&invalid).unwrap()
             )

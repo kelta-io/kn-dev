@@ -1037,6 +1037,7 @@ pub(crate) fn context(request_id: &RequestId, user: Option<Uuid>) -> EventContex
     EventContext {
         correlation_id: Some(request_id.as_str().to_owned()),
         user_id: user,
+        org_node: None,
     }
 }
 

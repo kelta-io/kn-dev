@@ -7,6 +7,7 @@ outbox: rls enabled, forced
   column seq bigint not null generated always as identity
   column id uuid not null
   column tenant_id uuid not null
+  column org_node_id uuid not null
   column kind text not null
   column headers jsonb not null
   column payload bytea not null
@@ -22,6 +23,7 @@ outbox_dead: rls enabled, forced
   column seq bigint not null
   column id uuid not null
   column tenant_id uuid not null
+  column org_node_id uuid not null
   column kind text not null
   column headers jsonb not null
   column payload bytea not null

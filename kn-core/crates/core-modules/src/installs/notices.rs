@@ -539,6 +539,7 @@ impl NoticeHandler {
                 let context = EventContext {
                     correlation_id: None,
                     user_id: None,
+                    org_node: None,
                 };
                 pending.extend(
                     core_events::authz::advance(&self.state.emitter, tx, &context)
@@ -656,6 +657,7 @@ impl NoticeHandler {
         let context = EventContext {
             correlation_id: None,
             user_id: None,
+            org_node: None,
         };
         core_events::emit_config_changed(&self.state.emitter, tx, &context, event)
             .await

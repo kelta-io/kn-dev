@@ -1486,7 +1486,12 @@ mod tests {
             let header = owner.map(|t| t.to_string());
             let body = serde_json::to_vec(event).unwrap();
             assert!(matches!(
-                kn_nats::config::check_config_message(kn_nats::config::RELOAD_SUBJECT, header.as_deref(), &body),
+                kn_nats::config::check_config_message(
+                    kn_nats::config::RELOAD_SUBJECT,
+                    header.as_deref(),
+                    header.as_deref(),
+                    &body
+                ),
                 kn_nats::Verdict::Accept(_)
             ));
         }

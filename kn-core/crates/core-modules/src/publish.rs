@@ -360,7 +360,7 @@ fn correlation(root: Option<Uuid>, request_id: &RequestId) -> String {
 }
 
 /// The outbox message of `event` for `tenant`: on `kelta.event.<tenantId>.<eventType>`, its
-/// `Nats-Msg-Id` the event id.
+/// `Nats-Msg-Id` the event id, its row's org node the envelope's (kn-dev spec p9/06 R37).
 ///
 /// # Errors
 /// A subject or an envelope the outbox refuses.
@@ -368,7 +368,9 @@ pub fn message(tenant: Uuid, event: &PlatformEvent<Value>) -> Result<OutboxMessa
     let subject = Subject::new(format!("kelta.event.{tenant}.{}", event.event_type)).map_err(|e| e.to_string())?;
     let bytes = event.to_bytes().map_err(|e| e.to_string())?;
     let key = PartitionKey::new([tenant.as_bytes().as_slice(), event.event_type.as_bytes()]);
-    Ok(OutboxMessage::new(subject, bytes, key).with_id(event.event_id))
+    Ok(OutboxMessage::new(subject, bytes, key)
+        .with_id(event.event_id)
+        .with_org_node(event.org_node_id))
 }
 
 fn forbidden(detail: &str) -> ApiError {
@@ -474,12 +476,12 @@ async fn publish_route(
         .with_retry_after(left));
     }
 
-    // Kn-dev spec p9/06 R36, R48: the envelope's `orgNodeId` is `node` once `PlatformEvent`
-    // carries it (the envelope change lands with R36); the answer names it now.
+    // Kn-dev spec p9/06 R36, R48: the envelope's `orgNodeId` is `node`, and so is the row's.
     let event = PlatformEvent {
         event_id: body.id,
         event_type: raw.event_type.clone(),
         tenant_id: Some(tenant),
+        org_node_id: Some(node),
         correlation_id: Some(correlation(root, &request_id)),
         user_id: Some(principal),
         timestamp: body.occurred_at,
@@ -620,10 +622,12 @@ mod tests {
         let body = json!({"data": {"type": EVENTS, "id": id.to_string(), "attributes": {"eventType": "acc-billing.paid", "payload": {"amount": 1}}}});
         let ok = checked(&raw(&body), &schema(), 1024, now()).unwrap();
         assert_eq!((ok.id, ok.occurred_at, ok.run), (id, now(), None));
+        let node = Uuid::now_v7();
         let event = PlatformEvent {
             event_id: ok.id,
             event_type: "acc-billing.paid".to_owned(),
             tenant_id: Some(tenant),
+            org_node_id: Some(node),
             correlation_id: Some("req-1".to_owned()),
             user_id: Some(Uuid::now_v7()),
             timestamp: ok.occurred_at,
@@ -637,6 +641,8 @@ mod tests {
         let envelope: Value = serde_json::from_slice(&one.payload).unwrap();
         assert_eq!(envelope["eventId"], id.to_string());
         assert_eq!(envelope["tenantId"], tenant.to_string());
+        assert_eq!(envelope["orgNodeId"], node.to_string());
+        assert_eq!(one.org_node, Some(node), "the row names the envelope's node");
         assert_eq!(envelope["timestamp"], "2026-11-12T10:00:00Z");
         let fresh = checked(
             &raw(&json!({"data": {"type": EVENTS, "attributes": {"eventType": "acc-billing.paid", "payload": {"amount": 1}}}})),

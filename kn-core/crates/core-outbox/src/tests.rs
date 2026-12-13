@@ -30,6 +30,7 @@ fn context() -> EventContext {
     EventContext {
         correlation_id: Some("019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0c01".into()),
         user_id: Some(uuid(USER)),
+        org_node: None,
     }
 }
 
@@ -219,6 +220,7 @@ fn record_event_names_the_flow_run_and_root_correlation() {
     let context = EventContext {
         correlation_id: Some(root.to_string()),
         user_id: Some(actor),
+        org_node: None,
     };
     let event = json_of(&written.event(tenant(), &context));
     assert_eq!(event["payload"]["flowRun"], json!(run.to_string()));
@@ -292,6 +294,7 @@ fn correlation_id_is_request_id() {
     let context = EventContext {
         correlation_id: Some("req-0001".into()),
         user_id: None,
+        org_node: None,
     };
     let event = write(RecordChange::Created { record: &row }, &[]).event(tenant(), &context);
     assert_eq!(json_of(&event)["correlationId"], json!("req-0001"));
@@ -465,6 +468,7 @@ fn record_event_names_the_approval_request() {
     let context = EventContext {
         correlation_id: None,
         user_id: Some(approver),
+        org_node: None,
     };
     let event = json_of(&written.event(tenant(), &context));
     assert_eq!(event["payload"]["approvalRequest"], json!(request.to_string()));

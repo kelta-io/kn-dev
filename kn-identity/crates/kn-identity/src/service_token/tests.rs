@@ -759,6 +759,7 @@ async fn user_inactive_consumer_revokes_a_service_principal(pool: PgPoolOptions,
         &s.h.state,
         &format!("kn.inval.principal.{}", g.principal),
         Some(&s.tenant.to_string()),
+        None,
         event.to_string().as_bytes(),
     )
     .await;

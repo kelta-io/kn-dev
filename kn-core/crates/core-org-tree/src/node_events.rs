@@ -82,6 +82,7 @@ pub(crate) async fn changed(
     let events = EventContext {
         correlation_id: None,
         user_id: context.actor.stamp(tenant),
+        org_node: None,
     };
     let event = node_inval(node)?;
     let pending = match tx {

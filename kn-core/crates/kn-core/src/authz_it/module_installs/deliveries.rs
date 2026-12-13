@@ -506,6 +506,7 @@ impl Fixture {
         let context = kn_nats::EventContext {
             correlation_id: None,
             user_id: None,
+            org_node: None,
         };
         let pending = core_events::emit_config_changed(&self.h.emitter, &mut tx, &context, event)
             .await

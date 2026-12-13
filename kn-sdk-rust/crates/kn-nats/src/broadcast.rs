@@ -352,9 +352,16 @@ impl Broadcast {
             self.sequences.consumer = consumer_seq;
             self.next_stream_seq = stream_seq + 1;
             self.metrics.lag(&self.name, pending);
-            let (tenant, message_id, outbox_seq) = outbox_headers(msg.headers.as_ref());
+            let headers = outbox_headers(msg.headers.as_ref());
+            let (message_id, outbox_seq) = (headers.message_id, headers.outbox_seq);
             let subject = msg.subject.to_string();
-            match check_tenant(&self.decl, &subject, tenant.as_deref(), &msg.payload) {
+            match check_tenant(
+                &self.decl,
+                &subject,
+                headers.tenant.as_deref(),
+                headers.node.as_deref(),
+                &msg.payload,
+            ) {
                 Verdict::Discard(reason) => {
                     tracing::warn!(consumer = %self.name, %subject, reason, "message discarded by the tenant check");
                     self.metrics.discarded(&self.name, reason);

@@ -1352,6 +1352,7 @@ async fn provision_tenant(state: &AuthzState, request: &SandboxRequest) -> Resul
     let context = kn_nats::EventContext {
         correlation_id: None,
         user_id: None,
+        org_node: None,
     };
     done.pending.push(
         core_events::invitations::emit_platform(

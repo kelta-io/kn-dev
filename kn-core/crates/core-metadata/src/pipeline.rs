@@ -2278,6 +2278,7 @@ impl Pipeline {
         let context = EventContext {
             correlation_id: request.correlation_id.map(str::to_owned),
             user_id: actor_id,
+            org_node: None,
         };
         let mut pending = Vec::new();
         if collection.kind() == Kind::Config {
@@ -2336,6 +2337,7 @@ impl Pipeline {
         let context = EventContext {
             correlation_id: request.correlation_id.map(str::to_owned),
             user_id: request.stamp(tenant),
+            org_node: None,
         };
         let change = Change::Updated {
             before,

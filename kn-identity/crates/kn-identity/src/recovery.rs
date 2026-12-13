@@ -700,6 +700,7 @@ impl Request<'_> {
         let context = kn_nats::EventContext {
             correlation_id: Some(self.correlation.clone()),
             user_id: None,
+            org_node: None,
         };
         let wake = crate::delivery::queue::wake(&self.state.outbox, &mut tx, &lock, id, &context)
             .await
