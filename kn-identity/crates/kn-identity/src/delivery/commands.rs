@@ -376,7 +376,7 @@ impl Plan<'_> {
                 .map_err(|_| Failure::Unavailable)?;
             let offered = found
                 .as_ref()
-                .is_some_and(|(row, _)| data.magic_link_allowing(&row.user_type, &live).is_some());
+                .is_some_and(|(row, _)| data.magic_link_allowing(&row.user_type, live).is_some());
             if !offered {
                 return Err(Failure::MagicLinkNotOffered);
             }

@@ -112,10 +112,10 @@ fn failed_page(
         magic_link_action: &magic_link_action,
         magic_link: crate::pages::MagicLinkNotice::None,
         changed: false,
-        home_realm_action: &crate::federation::discover::action(ctx, &data),
+        home_realm_action: &crate::federation::discover::action(ctx, data),
         home_realm_none: false,
     };
-    pages.sign_in_data(&data, &form, &origin_of(&pending.grant.redirect_uri))
+    pages.sign_in_data(data, &form, &origin_of(&pending.grant.redirect_uri))
 }
 
 /// The redirect URI of `provider` at `ctx`'s issuer.

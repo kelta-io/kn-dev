@@ -412,7 +412,7 @@ async fn portal_offered(
     else {
         return Ok(false);
     };
-    Ok(data.magic_link_allowing(&found.user_type, &live).is_some())
+    Ok(data.magic_link_allowing(&found.user_type, live).is_some())
 }
 
 /// A node invitation's tenant reads, made with no transaction open (kn-dev spec p9/07 R22).

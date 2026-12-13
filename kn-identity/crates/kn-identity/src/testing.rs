@@ -836,16 +836,16 @@ impl StubCore {
                     .and_then(serde_json::Value::as_str)
                     .and_then(|n| Uuid::parse_str(n).ok());
                 method_nodes.insert(name, node);
-                if let (Some(node), Some(oidc)) = (node, method.get_mut("oidc").filter(|o| o.is_object())) {
-                    if oidc.get("emailDomains").is_none() {
-                        let mut list: Vec<String> = domains
-                            .iter()
-                            .filter(|d| d.active && self.path_of(tenant, d.node).contains(&node))
-                            .map(|d| d.domain.clone())
-                            .collect();
-                        list.sort();
-                        oidc["emailDomains"] = serde_json::json!(list);
-                    }
+                if let (Some(node), Some(oidc)) = (node, method.get_mut("oidc").filter(|o| o.is_object()))
+                    && oidc.get("emailDomains").is_none()
+                {
+                    let mut list: Vec<String> = domains
+                        .iter()
+                        .filter(|d| d.active && self.path_of(tenant, d.node).contains(&node))
+                        .map(|d| d.domain.clone())
+                        .collect();
+                    list.sort();
+                    oidc["emailDomains"] = serde_json::json!(list);
                 }
             }
         }

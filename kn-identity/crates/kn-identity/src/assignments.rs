@@ -164,7 +164,7 @@ pub fn node_allows(method: &SignInMethod, assignment: &LiveAssignment) -> bool {
     assignment.on_path(method.org_node_id)
         && assignment
             .allowed_methods()
-            .is_none_or(|names| names.iter().any(|name| *name == method.name))
+            .is_none_or(|names| names.contains(&method.name))
 }
 
 /// R26, the one method check every authentication path takes: whether `method` allows
@@ -438,7 +438,10 @@ mod tests {
         assert!(!allowed(&password, "INTERNAL", &only_sso));
         assert!(allowed(&password, "INTERNAL", &both));
         assert!(allowed(&password, "INTERNAL", &open));
-        assert_eq!(verdict(&password, "INTERNAL", &[only_sso.clone()]), Verdict::NotAllowed);
+        assert_eq!(
+            verdict(&password, "INTERNAL", std::slice::from_ref(&only_sso)),
+            Verdict::NotAllowed
+        );
         assert_eq!(verdict(&password, "INTERNAL", &[only_sso, open]), Verdict::Allowed);
     }
 
