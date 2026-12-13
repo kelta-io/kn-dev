@@ -247,7 +247,8 @@ pub(crate) async fn down_and_up_ancestor_rows_do_not_count(pool: PgPoolOptions, 
 pub(crate) async fn include_counts(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
     let tree = h.ancestor_tree().await;
-    h.readable("projects", json!([]), json!({})).await;
+    // A task below its project references it (R28): every node that reads a task reads it.
+    h.readable("projects", json!([]), json!({"treeReads": "down-and-up"})).await;
     h.readable(
         "tasks",
         json!([{"name": "project", "type": "LOOKUP", "reference": {"collection": "projects", "inverseName": "tasks"}}]),
