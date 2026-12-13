@@ -238,6 +238,10 @@ pub fn main() -> ExitCode {
                 Ok(roots) => std::sync::Arc::new(roots),
                 Err(errors) => return config_errors(&errors),
             };
+            let acme_roots = match crate::config::acme_roots_from_env() {
+                Ok(roots) => std::sync::Arc::new(roots),
+                Err(errors) => return config_errors(&errors),
+            };
             let native_modules = match crate::config::native_modules_from_env() {
                 Ok(addresses) => addresses,
                 Err(errors) => return config_errors(&errors),
@@ -265,6 +269,7 @@ pub fn main() -> ExitCode {
             };
             let outbound = crate::config::Outbound {
                 egress_roots,
+                acme_roots,
                 native_modules,
                 principal_tokens: Some(principal_tokens),
             };

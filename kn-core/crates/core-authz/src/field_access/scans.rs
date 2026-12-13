@@ -607,6 +607,9 @@ fn raw_sql_reads_are_the_checked_list() {
             "core-storage/src/engine.rs",
             "core-storage/src/registry.rs",
             "core-storage/src/search.rs",
+            // Kn-dev spec p9/10 R12, R18: the platform table `custom_host`, no tenant row; the
+            // internal registry serves its five ids.
+            "core-tenancy/src/domains/claim.rs",
             "core-tenancy/src/provision.rs",
             "core-tenancy/src/registry.rs",
             // Kn-dev spec p6/03: the sandbox rows of the parent (served only through
@@ -626,6 +629,9 @@ fn raw_sql_reads_are_the_checked_list() {
             "kn-core/src/bulk_jobs/batch.rs",
             "kn-core/src/bulk_jobs/hooks.rs",
             "kn-core/src/bulk_jobs/store.rs",
+            // Kn-dev spec p9/10 R15, R16: a host's certificate and its key's vault reference
+            // (platform tables); served only to kn-edge's system call.
+            "kn-core/src/certificates/store.rs",
             "kn-core/src/cli.rs",
             // Spec p3/15: the git connector's push rows, save-branch ownership, the PAT re-admission
             // and the commit texts; `config-git-pushes` is served by the generic record routes.
@@ -636,6 +642,10 @@ fn raw_sql_reads_are_the_checked_list() {
             // Kn-dev spec p6/12 C22–C24, C27, Generate steps 8 and 9: the document tables (no
             // collection maps them); every route checks C24 before it answers a row.
             "kn-core/src/documents/store.rs",
+            // Kn-dev spec p9/10: the server columns of `org_node_domain` (the proof, the check
+            // clock, the mirrored certificate) and its check log; `org-node-domains` serves only
+            // its computed `verification`, `routing` and `certificate`, and the token never.
+            "kn-core/src/domains/store.rs",
             "kn-core/src/edge.rs",
             "kn-core/src/edge/internal.rs",
             // Kn-dev spec p5/06 C4: the discovery cooldown (`oidc_provider_state`, no collection)

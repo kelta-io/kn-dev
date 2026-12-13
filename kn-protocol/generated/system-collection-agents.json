@@ -553,6 +553,37 @@
     },
     {
       "agent": {
+        "detail": "The check route records it; the check itself is a tool write.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "kind": "log",
+      "name": "org-node-domain-checks",
+      "readOnly": true,
+      "readPermission": [
+        "MANAGE_DOMAINS",
+        "VIEW_SETUP"
+      ],
+      "source": "collections/org-node-domain-checks.json"
+    },
+    {
+      "agent": {
+        "detail": "A proven domain routes a host to the tenant (spec p9/10 R4), and MANAGE_DOMAINS is not delegation-grantable: a domain is written only through a plan a person approves.",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "data",
+      "name": "org-node-domains",
+      "readOnly": false,
+      "readPermission": [
+        "MANAGE_DOMAINS",
+        "VIEW_SETUP"
+      ],
+      "source": "collections/org-node-domains.json"
+    },
+    {
+      "agent": {
         "detail": "MANAGE_ORG_TREE is not delegation-grantable, so a type is written only through a plan a person approves (spec p9/01 C10).",
         "read": true,
         "write": "plan"

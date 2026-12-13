@@ -389,10 +389,20 @@ mod tests {
             "/api/org-node-domain-checks/0190",
         ] {
             for method in [Method::Get, Method::Head, Method::Post, Method::Patch, Method::Delete] {
-                assert!(!admits(bound, tenant, "core", Base::Root, method, &segments(path)), "{method:?} {path}");
+                assert!(
+                    !admits(bound, tenant, "core", Base::Root, method, &segments(path)),
+                    "{method:?} {path}"
+                );
             }
             // The root binding passes to the route check.
-            assert!(admits(root(tenant), tenant, "core", Base::Root, Method::Get, &segments(path)));
+            assert!(admits(
+                root(tenant),
+                tenant,
+                "core",
+                Base::Root,
+                Method::Get,
+                &segments(path)
+            ));
         }
     }
 }

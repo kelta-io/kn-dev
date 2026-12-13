@@ -261,9 +261,15 @@ mod tests {
         let q = query(7, "x.example").unwrap();
         let a = testing::answer(&q, 0, false, &[vec!["v=spf1 -all"], vec!["kn-", "proof"]], true);
         let parsed = parse(7, &a).unwrap();
-        assert_eq!(parsed.answer, Answer::Values(vec!["v=spf1 -all".into(), "kn-proof".into()]));
+        assert_eq!(
+            parsed.answer,
+            Answer::Values(vec!["v=spf1 -all".into(), "kn-proof".into()])
+        );
         assert!(parse(8, &a).is_none(), "another id");
-        assert_eq!(parse(7, &testing::answer(&q, 3, false, &[], false)).unwrap().answer, Answer::NxDomain);
+        assert_eq!(
+            parse(7, &testing::answer(&q, 3, false, &[], false)).unwrap().answer,
+            Answer::NxDomain
+        );
         assert!(parse(7, &testing::answer(&q, 0, true, &[], false)).unwrap().truncated);
         assert!(parse(7, &a[..a.len() - 3]).is_none(), "a cut message");
     }

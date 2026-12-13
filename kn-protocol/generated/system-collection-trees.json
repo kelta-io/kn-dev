@@ -196,6 +196,16 @@
       "treeScope": "node"
     },
     {
+      "name": "org-node-domain-checks",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "org-node-domains",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
       "name": "org-node-types",
       "treeReads": null,
       "treeScope": "root"

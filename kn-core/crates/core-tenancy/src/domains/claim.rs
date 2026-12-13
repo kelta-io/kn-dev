@@ -43,7 +43,8 @@ pub struct Holding {
 impl Holding {
     /// When the contender was first seen.
     pub fn contender_seen_at(&self) -> Option<Timestamp> {
-        self.contender_seen_us.and_then(|us| Timestamp::from_microsecond(us).ok())
+        self.contender_seen_us
+            .and_then(|us| Timestamp::from_microsecond(us).ok())
     }
 }
 
@@ -79,8 +80,8 @@ pub enum Claimed {
     Verified {
         /// The holding.
         holding: Holding,
-        /// The displaced holder, on a takeover.
-        replaced: Option<Holding>,
+        /// The displaced holder, on a takeover (boxed: the variant stays small).
+        replaced: Option<Box<Holding>>,
     },
     /// Another holder's proof is present.
     InUse,
@@ -96,7 +97,11 @@ pub async fn holder(tx: &mut PlatformTx<'_>, host: &str) -> Result<Option<Holdin
 
 /// The host a domain holds, if any.
 pub async fn held_by(tx: &mut PlatformTx<'_>, tenant: TenantId, domain: Uuid) -> Result<Option<Holding>, DbError> {
-    let sql = concat!("SELECT ", columns!(), " FROM custom_host WHERE tenant_id = $1 AND domain_id = $2");
+    let sql = concat!(
+        "SELECT ",
+        columns!(),
+        " FROM custom_host WHERE tenant_id = $1 AND domain_id = $2"
+    );
     Ok(sqlx::query_as(sql)
         .bind(tenant.as_uuid())
         .bind(domain)
@@ -106,7 +111,11 @@ pub async fn held_by(tx: &mut PlatformTx<'_>, tenant: TenantId, domain: Uuid) ->
 
 /// Every domain of `tenant` that holds a host.
 pub async fn holdings_of(tx: &mut PlatformTx<'_>, tenant: TenantId) -> Result<Vec<Holding>, DbError> {
-    let sql = concat!("SELECT ", columns!(), " FROM custom_host WHERE tenant_id = $1 ORDER BY host");
+    let sql = concat!(
+        "SELECT ",
+        columns!(),
+        " FROM custom_host WHERE tenant_id = $1 ORDER BY host"
+    );
     Ok(sqlx::query_as(sql).bind(tenant.as_uuid()).fetch_all(tx.conn()).await?)
 }
 
@@ -127,10 +136,16 @@ pub async fn claim(
         .await?;
     let Some(current) = holder(tx, &claimant.host).await? else {
         let holding = insert(tx, claimant).await?;
-        return Ok(Claimed::Verified { holding, replaced: None });
+        return Ok(Claimed::Verified {
+            holding,
+            replaced: None,
+        });
     };
     if current.tenant_id == claimant.tenant.as_uuid() && current.domain_id == claimant.domain {
-        return Ok(Claimed::Verified { holding: current, replaced: None });
+        return Ok(Claimed::Verified {
+            holding: current,
+            replaced: None,
+        });
     }
     if holder_present(&current) {
         if current.contender_domain_id.is_some() {
@@ -170,12 +185,19 @@ pub async fn claim(
         .execute(tx.conn())
         .await?;
     let holding = insert(tx, claimant).await?;
-    Ok(Claimed::Verified { holding, replaced: Some(current) })
+    Ok(Claimed::Verified {
+        holding,
+        replaced: Some(Box::new(current)),
+    })
 }
 
 async fn insert(tx: &mut PlatformTx<'_>, claimant: &Claimant) -> Result<Holding, DbError> {
-    let sql = concat!("INSERT INTO custom_host (host, tenant_id, domain_id, org_node_id, generation, record_name, record_value) \
-         VALUES ($1, $2, $3, $4, nextval('custom_host_generation'), $5, $6) RETURNING ", columns!(), "");
+    let sql = concat!(
+        "INSERT INTO custom_host (host, tenant_id, domain_id, org_node_id, generation, record_name, record_value) \
+         VALUES ($1, $2, $3, $4, nextval('custom_host_generation'), $5, $6) RETURNING ",
+        columns!(),
+        ""
+    );
     Ok(sqlx::query_as(sql)
         .bind(&claimant.host)
         .bind(claimant.tenant.as_uuid())
@@ -216,35 +238,45 @@ pub async fn release(tx: &mut PlatformTx<'_>, tenant: TenantId, domain: Uuid) ->
         .bind(domain)
         .execute(tx.conn())
         .await?;
-    Ok(Some(Released { holding, key_ref, revocation_queued }))
+    Ok(Some(Released {
+        holding,
+        key_ref,
+        revocation_queued,
+    }))
 }
 
-/// Deletes the host's certificate row; an issued chain is queued for revocation. Answers the key
-/// reference and whether a revocation was queued.
+/// A deleted certificate row: its chain, key reference, generation and open authorization.
+type Retired = (Option<String>, Option<Uuid>, i64, Option<String>);
+
+/// Deletes the host's certificate row; an issued chain is queued for revocation, and an open
+/// order's authorization for deactivation (R15: a release ends the open order, best effort).
+/// Every key of the host (`custom_host_key`) goes with the `custom_host` row the caller deletes
+/// next. Answers the key reference and whether a revocation was queued.
 async fn retire_certificate(tx: &mut PlatformTx<'_>, holding: &Holding) -> Result<(Option<Uuid>, bool), DbError> {
-    let row: Option<(Option<String>, Option<Uuid>, i64)> = sqlx::query_as(
-        "DELETE FROM custom_host_certificate WHERE host = $1 RETURNING chain_pem, key_ref, generation",
+    let row: Option<Retired> = sqlx::query_as(
+        "DELETE FROM custom_host_certificate WHERE host = $1 \
+         RETURNING chain_pem, key_ref, generation, authorization_url",
     )
     .bind(&holding.host)
     .fetch_optional(tx.conn())
     .await?;
-    let Some((chain, key_ref, generation)) = row else {
+    let Some((chain, key_ref, generation, authorization)) = row else {
         return Ok((None, false));
     };
-    let mut queued = false;
-    if let Some(chain) = chain {
+    let queued = chain.is_some();
+    if chain.is_some() || authorization.is_some() {
         sqlx::query(
-            "INSERT INTO custom_host_revocation (id, host, tenant_id, generation, chain_pem) \
-             VALUES ($1, $2, $3, $4, $5)",
+            "INSERT INTO custom_host_revocation (id, host, tenant_id, generation, chain_pem, authorization_url) \
+             VALUES ($1, $2, $3, $4, $5, $6)",
         )
         .bind(Uuid::now_v7())
         .bind(&holding.host)
         .bind(holding.tenant_id)
         .bind(generation)
         .bind(chain)
+        .bind(authorization)
         .execute(tx.conn())
         .await?;
-        queued = true;
     }
     Ok((key_ref, queued))
 }
@@ -258,8 +290,12 @@ pub async fn move_to(
     domain: Uuid,
     node: Uuid,
 ) -> Result<Option<Holding>, DbError> {
-    let sql = concat!("UPDATE custom_host SET org_node_id = $3, updated_at = now() \
-         WHERE tenant_id = $1 AND domain_id = $2 RETURNING ", columns!(), "");
+    let sql = concat!(
+        "UPDATE custom_host SET org_node_id = $3, updated_at = now() \
+         WHERE tenant_id = $1 AND domain_id = $2 RETURNING ",
+        columns!(),
+        ""
+    );
     Ok(sqlx::query_as(sql)
         .bind(tenant.as_uuid())
         .bind(domain)
@@ -275,8 +311,12 @@ pub async fn page(
     size: i64,
     domain: Option<Uuid>,
 ) -> Result<Vec<Holding>, DbError> {
-    let sql = concat!("SELECT ", columns!(), " FROM custom_host WHERE ($1::text IS NULL OR host > $1) \
-         AND ($2::uuid IS NULL OR domain_id = $2) ORDER BY host LIMIT $3");
+    let sql = concat!(
+        "SELECT ",
+        columns!(),
+        " FROM custom_host WHERE ($1::text IS NULL OR host > $1) \
+         AND ($2::uuid IS NULL OR domain_id = $2) ORDER BY host LIMIT $3"
+    );
     Ok(sqlx::query_as(sql)
         .bind(after)
         .bind(domain)

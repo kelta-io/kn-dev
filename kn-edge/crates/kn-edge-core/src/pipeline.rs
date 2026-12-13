@@ -1376,24 +1376,26 @@ impl Edge {
         let kind = location.custom;
         let compiled = match table.find_kind(base, tenant.is_some(), with_root, &rest, method, kind) {
             Found::Route(route) => route,
-            Found::MethodNotAllowed(allow) => match table.find_kind(base, tenant.is_some(), with_root, &rest, Method::Get, kind) {
-                // A preflight of a `cors: public` route, whose one method is `GET` (kn-dev spec
-                // p8/07 C3): step 8 answers it.
-                Found::Route(route)
-                    if route.route.cors == Cors::Public && cors::is_preflight(&head.method, &headers) =>
-                {
-                    route
+            Found::MethodNotAllowed(allow) => {
+                match table.find_kind(base, tenant.is_some(), with_root, &rest, Method::Get, kind) {
+                    // A preflight of a `cors: public` route, whose one method is `GET` (kn-dev spec
+                    // p8/07 C3): step 8 answers it.
+                    Found::Route(route)
+                        if route.route.cors == Cors::Public && cors::is_preflight(&head.method, &headers) =>
+                    {
+                        route
+                    }
+                    _ => {
+                        return self.refuse(
+                            &answer,
+                            &EdgeError::MethodNotAllowed {
+                                method: head.method.clone(),
+                                allow,
+                            },
+                        );
+                    }
                 }
-                _ => {
-                    return self.refuse(
-                        &answer,
-                        &EdgeError::MethodNotAllowed {
-                            method: head.method.clone(),
-                            allow,
-                        },
-                    );
-                }
-            },
+            }
             Found::NotFound => return self.refuse(&answer, &not_found),
         };
         // 7 (module routes, kn-dev spec p4/06 C9): a request that matches the `module-routes`
@@ -1603,7 +1605,9 @@ impl Edge {
                     return self.refuse(&answer, &EdgeError::TenantNotFound(custom.host.clone()));
                 };
                 let mut reply = self.finish_reply(&answer, custom_host_document(method, &holder.slug));
-                reply.headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+                reply
+                    .headers
+                    .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
                 return Decision::Reply(reply);
             }
             Target::Handler(Handler::AppleAppSiteAssociation) => {
@@ -5438,15 +5442,15 @@ mod tests {
         let (edge, _) = testing::custom_host_edge(&builder).await;
         let host = ("host", testing::CUSTOM_HOST);
         let forwarded = plan(
-            edge.decide(&testing::authorized(&builder, "GET", "/api/users", &[host]), Phase::Ready)
-                .await,
+            edge.decide(
+                &testing::authorized(&builder, "GET", "/api/users", &[host]),
+                Phase::Ready,
+            )
+            .await,
         );
         assert_eq!(forwarded.tenant, Some(builder.tenant));
         assert_eq!(forwarded.target, b"/acme/api/users");
-        assert_eq!(
-            forwarded.set.get(X_FORWARDED_HOST).unwrap(),
-            testing::CUSTOM_HOST
-        );
+        assert_eq!(forwarded.set.get(X_FORWARDED_HOST).unwrap(), testing::CUSTOM_HOST);
         assert_eq!(forwarded.set.get(X_FORWARDED_PROTO).unwrap(), "https");
 
         // Another tenant's token: 401, though its own slug would route.
@@ -5541,14 +5545,20 @@ mod tests {
         assert_eq!(code(&misdirected), "MISDIRECTED_REQUEST");
         // The platform host is unaffected.
         assert!(matches!(
-            edge.decide(&testing::authorized(&builder, "GET", "/acme/api/users", &[]), Phase::Ready)
-                .await,
+            edge.decide(
+                &testing::authorized(&builder, "GET", "/acme/api/users", &[]),
+                Phase::Ready
+            )
+            .await,
             Decision::Forward(_)
         ));
 
         let mut over_tls = testing::authorized(&builder, "GET", "/api/users", &[host]);
         over_tls.tls_sni = Some(testing::CUSTOM_HOST.to_owned());
-        assert!(matches!(edge.decide(&over_tls, Phase::Ready).await, Decision::Forward(_)));
+        assert!(matches!(
+            edge.decide(&over_tls, Phase::Ready).await,
+            Decision::Forward(_)
+        ));
         // Another Host on that connection.
         let mut crossed = testing::head("GET", "/acme/api/users", &[]);
         crossed.tls_sni = Some(testing::CUSTOM_HOST.to_owned());
@@ -5618,7 +5628,10 @@ mod tests {
                     &builder,
                     "GET",
                     "/api/users",
-                    &[("host", testing::CUSTOM_HOST), ("origin", "https://elsewhere.example.test")],
+                    &[
+                        ("host", testing::CUSTOM_HOST),
+                        ("origin", "https://elsewhere.example.test"),
+                    ],
                 ),
                 Phase::Ready,
             )

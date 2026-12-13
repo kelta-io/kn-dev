@@ -1587,7 +1587,10 @@ mod tests {
             assert_eq!(status(&decision), 401, "{issuer}");
         }
         let decision = edge
-            .decide(&testing::authorized(&builder, "GET", "/api/users", &[host]), Phase::Ready)
+            .decide(
+                &testing::authorized(&builder, "GET", "/api/users", &[host]),
+                Phase::Ready,
+            )
             .await;
         assert_eq!(status(&decision), 200);
     }

@@ -2692,6 +2692,138 @@
     },
     {
       "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/org-node-domain-checks",
+      "operationId": "listOrgNodeDomainChecks",
+      "caller": "admin",
+      "file": "openapi/core/org-node-domains.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_SETUP"
+        },
+        "toolset": "admin"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/org-node-domain-checks",
+      "operationId": "createOrgNodeDomainCheck",
+      "caller": "admin",
+      "file": "openapi/core/org-node-domains.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "plan",
+        "detail": "A verified check routes the host to the tenant; a person approves.",
+        "gate": {
+          "system": "MANAGE_DOMAINS"
+        },
+        "toolset": "admin"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/org-node-domain-checks/{id}",
+      "operationId": "getOrgNodeDomainCheck",
+      "caller": "admin",
+      "file": "openapi/core/org-node-domains.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_SETUP"
+        },
+        "toolset": "admin"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/org-node-domains",
+      "operationId": "listOrgNodeDomains",
+      "caller": "admin",
+      "file": "openapi/core/org-node-domains.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_SETUP"
+        },
+        "toolset": "admin"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/org-node-domains",
+      "operationId": "createOrgNodeDomain",
+      "caller": "admin",
+      "file": "openapi/core/org-node-domains.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "plan",
+        "detail": "A host routes the tenant's traffic once proven; a person approves (kn-dev spec p9/10 R4).",
+        "gate": {
+          "system": "MANAGE_DOMAINS"
+        },
+        "toolset": "admin"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/org-node-domains/{id}",
+      "operationId": "getOrgNodeDomain",
+      "caller": "admin",
+      "file": "openapi/core/org-node-domains.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_SETUP"
+        },
+        "toolset": "admin"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/org-node-domains/{id}",
+      "operationId": "updateOrgNodeDomain",
+      "caller": "admin",
+      "file": "openapi/core/org-node-domains.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "plan",
+        "detail": "Moves a host's traffic to another node; a person approves.",
+        "gate": {
+          "system": "MANAGE_DOMAINS"
+        },
+        "toolset": "admin"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/org-node-domains/{id}",
+      "operationId": "deleteOrgNodeDomain",
+      "caller": "admin",
+      "file": "openapi/core/org-node-domains.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "plan",
+        "detail": "Stops a host routing and revokes its certificate; a person approves.",
+        "gate": {
+          "system": "MANAGE_DOMAINS"
+        },
+        "toolset": "admin"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
       "method": "POST",
       "path": "/api/org-node-invitations",
       "operationId": "createOrgNodeInvitation",

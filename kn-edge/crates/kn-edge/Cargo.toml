@@ -42,6 +42,7 @@ tracing.workspace = true
 tracing-opentelemetry.workspace = true
 
 [dev-dependencies]
+jiff.workspace = true
 kn-edge-core = { workspace = true, features = ["testing"] }
 kn-nats = { workspace = true, features = ["testing"] }
 kn-service = { workspace = true, features = ["testing"] }
@@ -49,6 +50,7 @@ kn-telemetry = { workspace = true, features = ["testing"] }
 opentelemetry_sdk = { workspace = true, features = ["trace", "metrics", "testing"] }
 reqwest = { workspace = true, features = ["json"] }
 serde_json.workspace = true
+tokio-rustls = { workspace = true, features = ["aws_lc_rs", "tls12"] }
 tracing-subscriber.workspace = true
 tracing-subscriber.features = ["env-filter", "fmt", "std"]
 uuid.workspace = true

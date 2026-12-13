@@ -14,6 +14,7 @@ pub mod api_calls;
 pub mod audit;
 pub mod audit_writer;
 pub mod bulk_jobs;
+pub mod certificates;
 pub mod cli;
 pub mod collections;
 mod concurrency;
@@ -21,6 +22,7 @@ pub mod config;
 pub mod config_git;
 pub mod connected_apps;
 pub mod documents;
+pub mod domains;
 pub mod edge;
 pub mod extensions;
 pub mod federation;
@@ -55,6 +57,8 @@ pub mod wiring;
 
 #[cfg(test)]
 mod authz_it;
+#[cfg(test)]
+mod domains_it;
 #[cfg(test)]
 mod internal_it;
 #[cfg(test)]
@@ -303,19 +307,45 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         )),
         settings.clone(),
     );
+    // Spec p2/06: the quota catalog feeds the write pipeline's quota stage (8b).
+    let quotas = Quotas::new(db.clone(), settings.clone()).with_owned(OwnedCounts::default().with(
+        core_modules::api::OwnVersions::RESOURCE,
+        Arc::new(core_modules::api::OwnVersions),
+    ));
+    // Kn-dev spec p9/10: the domains' hooks, routes and jobs share one state.
+    let domains = domains::Domains::new(
+        db.clone(),
+        settings.clone(),
+        QuotaMeter::new(quotas.clone()),
+        issuer_base.clone(),
+        tenants.clone(),
+    );
+    let domains_emitter = documents_emitter.clone();
+    // Kn-dev spec p9/10 R6, R15–R18: the custom hosts' certificates (ACME) and kn-edge's reads.
+    let certificates = certificates::Certificates::new(
+        certificates::Parts {
+            db: db.clone(),
+            tenants: tenants.clone(),
+            keys: field_keys.clone(),
+            emitter: domains_emitter.clone(),
+            transport: Arc::new(
+                certificates::transport::EgressTransport::new(&outbound.acme_roots, settings.clone())
+                    .map_err(BoxError::from)?,
+            ),
+            edge: Some(verifier.keys()),
+            token: internal_token.clone(),
+        },
+        settings.clone(),
+    );
     let hooks = wiring::hooks_with_authorization(
         &registry,
         &settings,
         &grants,
         &authorization,
         Some(module_bindings.clone()),
+        Some(&domains),
     )
     .map_err(|problems| problems.join("; "))?;
-    // Spec p2/06: the quota catalog feeds the write pipeline's quota stage (8b).
-    let quotas = Quotas::new(db.clone(), settings.clone()).with_owned(OwnedCounts::default().with(
-        core_modules::api::OwnVersions::RESOURCE,
-        Arc::new(core_modules::api::OwnVersions),
-    ));
     let hooks = Arc::new(hooks);
     authorization.bind_hooks(hooks.clone());
     let pipeline = Pipeline::new(registry.clone(), hooks, emitter.clone())
@@ -491,6 +521,11 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
     // Kn-dev spec p6/09 C22: a bulk job's `fileName` and `columns`, a result's `recordId` and
     // `errors`, each as its reader may see them.
     .with_extension(bulk_jobs::BULK_JOBS, Arc::new(bulk_jobs::extension::JobsExtension))
+    // Kn-dev spec p9/10 R3, R9, R15: a domain's `verification`, `routing` and `certificate`.
+    .with_extension(
+        domains::DOMAINS,
+        Arc::new(domains::extension::DomainAttributes::new(domains.clone())),
+    )
     .with_extension(
         bulk_jobs::BULK_JOB_RESULTS,
         Arc::new(bulk_jobs::extension::ResultsExtension),
@@ -748,6 +783,20 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
                     operation_plans::SWEEP_TYPE,
                     operation_plans::sweep::Sweep::new(operation_plans.clone()),
                 ),
+                // Kn-dev spec p9/10 R12–R14: due checks, expiry and reconcile, per tenant.
+                (
+                    domains::jobs::CHECKS_TYPE,
+                    domains::jobs::DomainChecks::new(domains.clone(), domains_emitter.clone()),
+                ),
+                // Kn-dev spec p9/10 R15, R16: issue and renew, per tenant; R6: revocations.
+                (
+                    certificates::CERTIFICATES_TYPE,
+                    Arc::new(certificates::jobs::Issue(certificates.clone())),
+                ),
+                (
+                    certificates::REVOCATION_TYPE,
+                    Arc::new(certificates::jobs::Revoke(certificates.clone())),
+                ),
             ],
             handlers: vec![
                 (core_flow_runs::STEP_KIND, Arc::new(flow_engine)),
@@ -776,6 +825,11 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
                 (
                     core_authz::sandboxes::ARCHIVE_KIND,
                     Arc::new(core_authz::sandboxes::SandboxRuns::new(authz_state.clone())),
+                ),
+                // Kn-dev spec p9/10 R12: a takeover's loser lapses in its own tenant.
+                (
+                    domains::jobs::RELEASED_KIND,
+                    domains::jobs::Released::new(domains.clone(), domains_emitter.clone()),
                 ),
             ],
         },
@@ -824,6 +878,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
     let observed_routes = module_route_proxy.clone();
     let module_streams_task = module_streams.task(nats.clone(), settings::broadcast(&settings));
     let bulk_jobs_state = bulk_jobs::BulkJobs::new(records.clone());
+    let domains_records = records.clone();
     let state = routes::CoreState::new(
         LayersState::new(
             settings::layers(&db, &tenants),
@@ -882,6 +937,14 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         bulk_jobs_state,
         documents_state,
         operation_plans,
+        domains::api::DomainsState {
+            domains: domains.clone(),
+            records: domains_records,
+            emitter: domains_emitter.clone(),
+            settings: settings.clone(),
+            token: internal_token.clone(),
+        },
+        certificates,
     );
     let package_hash = registry.package().hash.clone();
     let body_limit = settings::body_limit(&settings, &tenants);

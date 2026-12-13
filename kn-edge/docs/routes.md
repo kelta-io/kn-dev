@@ -56,6 +56,7 @@ handler swaps the table (rule 3). The swap is atomic, and a lower `version` is i
 | `forwardCredentials` | `true`: `Authorization` and `Cookie` reach the upstream (only on `public`). |
 | `cors` | `edge` (default: the edge answers CORS), `upstream` (the service does; its preflights are forwarded without a credential) or `public` (kn-dev spec p8/07 C3: any origin, `Access-Control-Allow-Origin: *` with no credentials, a preflight answered `204`; only with the `protected-resource-metadata` handler, which takes it always). |
 | `oauthResource` | `true` only on a module's derived `required` acting route whose path has no `*` or `**` (kn-dev spec p8/07 C1): an OAuth protected resource (Module routes → OAuth protected resources). Serialized only when `true`. |
+| `customHosts` | Kn-dev spec p9/10 R21: how the route answers on a tenant's custom host. `tenant` (the default of a `tenant: true` `root` route): a tenant path of the host's holder; `shared` (a tenantless `root` route whose path starts with a literal: `edge.robots`, `edge.custom-host`, `shell.assets`); `refresh` (a tenant `issuer` route whose path starts with a literal: `identity.token`, `identity.revoke`); `none` (every other route's default): never on a custom host. The handler `custom-host` (`GET /ui/shell/host.json`) is on one `shared` route only. |
 | `responseHeaders` | The response-header profile, default `api`. A profile value may hold four placeholders: `{issuerOrigin}` (the issuer base's origin), `{imageOrigins}` (the setting `edge.image-origins`), `{connectOrigins}` (the setting `edge.connect-origins`, kn-dev spec p6/04 C16), `{scriptHashes}` (filled per response from the upstream's `Kn-Script-Hashes`); docs/operations.md → Response headers. |
 
 ## Matching
@@ -246,6 +247,27 @@ the metadata is `404`, no `401` names it, and no token passes as a resource toke
 - A resource token reaches a route only through a document the edge already holds: a request
   with a resource token on a route this edge has not loaded yet is verified against the
   `module-routes` handler's own route and is `401`, so it never drives the miss refresh.
+
+## Custom hosts
+
+On a tenant's custom host (kn-dev spec p9/10 R21; operations.md → Custom hosts) the steps of
+Matching are replaced, the holder's slug `S` known from the host registry:
+
+1. No base selection, and no step 1a.
+2. A first segment equal to `S` is removed, and the rest matched among the `tenant` routes; the
+   target is forwarded as it is.
+3. Otherwise a first segment that is a `shared` route's first literal matches the `shared` routes
+   only, forwarded as it is; one that is a `refresh` route's matches the `refresh` routes only,
+   forwarded as the issuer base's path, then `/S`, then the request's target.
+4. Otherwise the path is matched among the `tenant` routes as if `/S` preceded it (step 3a
+   applies), and forwarded as `/S` followed by the request's target.
+5. No match is `404 NOT_FOUND`; a `none` route is never a candidate. A sign-in is never on a
+   custom host: `GET /oauth2/authorize` there is `404`.
+
+Validation (kn-routes) refuses a `customHosts` value on the wrong kind of route, a `shared` or
+`refresh` path that does not start with a literal, and two groups that claim the same first
+segment. `kn_routes::custom_host_reserved_segments` gives the first literals of the `shared` and
+`refresh` routes, which a tenant's own path never shadows on a custom host.
 
 ## Reserved top-level segments
 

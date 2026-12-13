@@ -248,9 +248,8 @@ impl Signer {
     /// `iat` now and `exp` 30 s later. No `tid`: the call is the edge's own. The value is never
     /// logged.
     pub fn sign_edge_call(&self, path: &str, now: i64) -> Option<String> {
-        let header = URL_SAFE_NO_PAD.encode(
-            serde_json::to_vec(&json!({"alg": "ES256", "typ": EDGE_CALL_TYP, "kid": &*self.kid})).ok()?,
-        );
+        let header = URL_SAFE_NO_PAD
+            .encode(serde_json::to_vec(&json!({"alg": "ES256", "typ": EDGE_CALL_TYP, "kid": &*self.kid})).ok()?);
         let body = json!({
             "iss": kn_service::assertion::ISSUER,
             "sub": kn_service::assertion::ISSUER,
@@ -1036,7 +1035,10 @@ mod tests {
         // The caller's own binding is unchanged beside it.
         assert_eq!(claims["nid"], builder.tenant.to_string());
         let platform = edge
-            .decide(&testing::authorized(&builder, "GET", "/acme/api/users", &[]), Phase::Ready)
+            .decide(
+                &testing::authorized(&builder, "GET", "/acme/api/users", &[]),
+                Phase::Ready,
+            )
             .await;
         let claims = testing::assertion_claims(&platform).unwrap();
         assert!(claims.get("hnid").is_none());

@@ -1196,6 +1196,8 @@ async fn user_table_passes_check_catalog(pool: PgPoolOptions, connect: PgConnect
     exceptions.extend(crate::testing::federation_exceptions());
     exceptions.extend(crate::testing::org_tree_exceptions());
     exceptions.extend(crate::testing::tree_scope_exceptions());
+    exceptions.extend(crate::testing::certificate_exceptions());
+    exceptions.extend(crate::testing::custom_host_exceptions());
     exceptions.push(Exception::new(
         format!("{schema}.order-items"),
         Convention::Names,

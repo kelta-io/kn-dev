@@ -3319,6 +3319,7 @@ mod record_triggers;
 
 mod runtime_faults;
 
+pub(crate) mod certificates;
 mod config_api;
 mod config_export;
 mod config_git;
@@ -3328,6 +3329,7 @@ mod definition_reads;
 mod delegated;
 mod document_config;
 mod documents;
+pub(crate) mod domains;
 mod email_suppressions;
 mod lifecycle_builds;
 mod member_quotas;

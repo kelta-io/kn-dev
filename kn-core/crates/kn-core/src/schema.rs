@@ -41,6 +41,8 @@ mod tests {
         exceptions.extend(kn_outbox::testing::catalog_exceptions_in(crate::audit::outbox_schema()));
         exceptions.extend(crate::testing::org_tree_exceptions());
         exceptions.extend(crate::testing::tree_scope_exceptions());
+        exceptions.extend(crate::testing::certificate_exceptions());
+        exceptions.extend(crate::testing::custom_host_exceptions());
         exceptions.push(Exception::new(
             "kn_data.search_document",
             Convention::TreeScoped,
@@ -567,6 +569,8 @@ mod tests {
             "org_assignment",
             "org_node",
             "org_node_closure",
+            "org_node_domain",
+            "org_node_domain_check",
             "org_node_invitation",
             "org_node_type",
             "outbox",
@@ -698,8 +702,12 @@ mod tests {
         // tenant table. Spec p2/09's `component` is a tenant table too, and so are spec p3/01's
         // `job_*` tables and `scheduled_job` (a worker's claim reads the queue in a `PlatformTx`).
         // Kn-dev spec p3/11's `approval_*` tables are tenant tables. Kn-dev spec p4/02's
-        // `module_signing_key` and `module_signing_key_rotation` are platform tables.
+        // `module_signing_key` and `module_signing_key_rotation` are platform tables. Kn-dev spec
+        // p9/10's `org_node_domain` and `org_node_domain_check` are tenant tables; `custom_host*`,
+        // `acme_account` and `acme_order_start` are platform tables (RLS forced, no policy).
         let tables = [
+            "acme_account",
+            "acme_order_start",
             "activity_source",
             "api",
             "api_call_budget",
@@ -731,6 +739,10 @@ mod tests {
             "credential_test",
             "credential_test_budget",
             "credential_type",
+            "custom_host",
+            "custom_host_certificate",
+            "custom_host_key",
+            "custom_host_revocation",
             "data_record_version",
             "document",
             "document_asset",
@@ -786,6 +798,8 @@ mod tests {
             "org_assignment",
             "org_node",
             "org_node_closure",
+            "org_node_domain",
+            "org_node_domain_check",
             "org_node_invitation",
             "org_node_type",
             "outbox",

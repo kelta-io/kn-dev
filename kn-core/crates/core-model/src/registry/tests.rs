@@ -47,6 +47,8 @@ fn built_from_embedded_package_without_db() {
             "org-node-types",
             "org-nodes",
             "org-assignments",
+            "org-node-domains",
+            "org-node-domain-checks",
             "ui-messages",
             "ui-slot-assignments",
             "validation-rules",

@@ -652,6 +652,140 @@
         "backoffSeconds": 30
       },
       "since": "p8/06"
+    },
+    {
+      "key": "core.domain-checks",
+      "displayName": "Custom domain checks",
+      "description": "Checks due custom domains, expires old pending and lapsed ones and reconciles each domain's status with the custom-host registry (kn-dev spec p9/10 R12-R14). A suspended tenant's run checks nothing (R37).",
+      "owner": "core",
+      "scopes": [
+        "tenant"
+      ],
+      "runsAs": "system",
+      "parametersSchema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "checked",
+          "expired",
+          "reconciled"
+        ],
+        "properties": {
+          "checked": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "expired": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "reconciled": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "timeoutSeconds": 300,
+      "retry": {
+        "maxAttempts": 3,
+        "backoffSeconds": 60
+      },
+      "since": "p9/10"
+    },
+    {
+      "key": "core.domain-certificates",
+      "displayName": "Custom domain certificates",
+      "description": "Orders, renews and mirrors the certificates of the tenant's custom hosts through ACME with tls-alpn-01 (kn-dev spec p9/10 R15, R16). Nothing while ACME is not configured; a suspended tenant's run orders nothing (R37).",
+      "owner": "core",
+      "scopes": [
+        "tenant"
+      ],
+      "runsAs": "system",
+      "parametersSchema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "issued",
+          "renewed",
+          "failed",
+          "skipped"
+        ],
+        "properties": {
+          "issued": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "renewed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "failed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "skipped": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "timeoutSeconds": 3600,
+      "retry": {
+        "maxAttempts": 1,
+        "backoffSeconds": 60
+      },
+      "since": "p9/10"
+    },
+    {
+      "key": "core.domain-certificate-revocation",
+      "displayName": "Custom domain certificate revocation",
+      "description": "Asks the CA to revoke the tenant's released certificates with reason cessationOfOperation and deactivates their open authorizations, retrying up to domains.acme.revocation-attempts (kn-dev spec p9/10 R6).",
+      "owner": "core",
+      "scopes": [
+        "tenant"
+      ],
+      "runsAs": "system",
+      "parametersSchema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "revoked",
+          "retried",
+          "abandoned"
+        ],
+        "properties": {
+          "revoked": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "retried": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "abandoned": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "timeoutSeconds": 900,
+      "retry": {
+        "maxAttempts": 1,
+        "backoffSeconds": 60
+      },
+      "since": "p9/10"
     }
   ]
 }

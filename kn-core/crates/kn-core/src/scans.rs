@@ -225,12 +225,16 @@ const CONFIG: &str = "a route that serves `self` operations from configuration (
 const REACH: &str = "the realtime reach probe (kn-dev spec p9/05 R19): one read of the tree's \
     closure for every binding an event's targets hold, never a record";
 const SIGN_IN: &str = "`Authenticator::signed_in`'s own lookup before the `Caller` exists (R38)";
-const GATE: &str = "the record gate without a bound user: the guest (§5 Q2), a run identity, \
-    the trait's default (R38); a bound user takes `NodeBinding::node`";
+const GATE: &str = "the record gate without a bound user: the guest on a platform host only (§5 \
+    Q2; a guest on a custom host binds its node, kn-dev spec p9/10 R33), a run identity, the \
+    trait's default (R38); a bound user takes `NodeBinding::node`";
 const INTERNAL: &str = "an `/internal/**` route: the token names no one (R38)";
 const FLOW: &str = "a flow run, its steps and tools, a webhook delivery (R38; slice 06 binds a node)";
 const BACKGROUND: &str = "no verified caller: a job, consumer, background task or startup read (R38)";
 const OPERATOR: &str = "an operator command or a migrate step (R38)";
+const DOMAINS: &str = "a custom domain's check, job or registry step (kn-dev spec p9/10): \
+    `org-node-domains` is a root collection, so the check route's caller is at the root, and a job \
+    a takeover's lapse or a decommission has no caller";
 
 /// Every `NodeBinding::root` label in kn-core's sources, with why (R38). Test code's label is
 /// `test`.
@@ -327,6 +331,12 @@ const ROOT_BINDINGS: &[(&str, &str)] = &[
     ("kn-core:oauth_resources", INTERNAL),
     ("kn-core:operation_plans/api", ROUTE),
     ("kn-core:operation_plans/consume", ROUTE),
+    ("kn-core:certificates", DOMAINS),
+    ("kn-core:domains/api", ROUTE),
+    ("kn-core:domains/check", DOMAINS),
+    ("kn-core:domains/decommission", DOMAINS),
+    ("kn-core:domains/jobs", DOMAINS),
+    ("kn-core:domains/released", DOMAINS),
     ("kn-core:operation_plans/sweep", BACKGROUND),
     ("kn-core:protection", OPERATOR),
     ("kn-core:protection/vault", OPERATOR),

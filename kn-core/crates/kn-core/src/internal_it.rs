@@ -86,3 +86,36 @@ mod templates {
         cases::template_brand_at_the_node(pool, connect).await;
     }
 }
+
+/// Kn-dev spec p9/10 R17, R18: kn-edge's challenge and certificate reads. The bodies live with the
+/// certificate fixture (`crate::authz_it::certificates`).
+mod custom_hosts {
+    use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+
+    use crate::authz_it::certificates as cases;
+
+    #[sqlx::test(migrations = false)]
+    async fn the_challenge_is_served_while_open(pool: PgPoolOptions, connect: PgConnectOptions) {
+        cases::the_challenge_is_served_while_open(pool, connect).await;
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_old_generations_challenge_is_404(pool: PgPoolOptions, connect: PgConnectOptions) {
+        cases::an_old_generations_challenge_is_404(pool, connect).await;
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn certificate_needs_the_edges_system_call(pool: PgPoolOptions, connect: PgConnectOptions) {
+        cases::certificate_needs_the_edges_system_call(pool, connect).await;
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn certificate_is_no_store_and_never_logged(pool: PgPoolOptions, connect: PgConnectOptions) {
+        cases::certificate_is_no_store_and_never_logged(pool, connect).await;
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn certificate_read_is_audited(pool: PgPoolOptions, connect: PgConnectOptions) {
+        cases::certificate_read_is_audited(pool, connect).await;
+    }
+}

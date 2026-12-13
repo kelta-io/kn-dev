@@ -7983,7 +7983,7 @@
       "key": "domains.lapsed-retention-days",
       "label": "Lapsed domain retention",
       "description": "A domain still LAPSED this long is deleted (kn-dev spec p9/10 R14).",
-      "category": "domains",
+      "category": "retention",
       "schema": {
         "type": "integer",
         "minimum": 1,

@@ -913,7 +913,10 @@ mod tests {
         // Kn-dev spec p9/10 R22: the TLS listener is optional and has its own port.
         assert_eq!(EdgeConfig::from_vars(&split(), Topology::Split).unwrap().tls_port, None);
         let vars = with(split(), &[(TLS_PORT, "8443")]);
-        assert_eq!(EdgeConfig::from_vars(&vars, Topology::Split).unwrap().tls_port, Some(8443));
+        assert_eq!(
+            EdgeConfig::from_vars(&vars, Topology::Split).unwrap().tls_port,
+            Some(8443)
+        );
         let vars = with(split(), &[(TLS_PORT, "8080")]);
         assert_eq!(
             problem(&vars, Topology::Split, TLS_PORT),

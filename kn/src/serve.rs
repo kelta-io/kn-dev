@@ -74,6 +74,8 @@ pub struct ServeConfig {
     field_keys: Arc<kn_core::config::FieldKeys>,
     /// Core's outbound TLS roots (spec p3/05 C18): the webpki roots plus `KN_TLS_EXTRA_CA_FILE`.
     egress_roots: Arc<kn_core::config::EgressRoots>,
+    /// Core's ACME roots (kn-dev spec p9/10 R15): webpki plus `KN_DOMAINS_ACME_CA_FILE`.
+    acme_roots: Arc<kn_core::config::EgressRoots>,
     /// `KN_CORE_URL` is set: identity calls core there instead of on the loopback listener.
     core_url_set: bool,
     /// `KN_CORE_INTERNAL_URL` is unset: kn-observability calls core on the loopback listener.
@@ -124,6 +126,7 @@ impl ServeConfig {
         let files = loopback.url().join(kn_files::wiring::BASE_PATH)?;
         Ok(kn_core::config::Outbound {
             egress_roots: Arc::clone(&self.egress_roots),
+            acme_roots: Arc::clone(&self.acme_roots),
             native_modules: kn_core::config::native_modules_from(Some(&format!(
                 "{}={notify},{}={identity},{}={observability},{}={mcp},{}={files}",
                 kn_notify::package::MODULE_ID,
@@ -329,6 +332,18 @@ where
         errors
     });
     let egress_roots = kn_core::config::egress_roots_from(raw(&all, kn_core::config::EXTRA_CA_FILE)).map(Arc::new);
+    let acme_roots = kn_core::config::acme_roots_from(raw(&all, kn_core::config::ACME_CA_FILE)).map(Arc::new);
+    // One result for both root sets, so the match below keeps its shape.
+    let egress_roots = match (egress_roots, acme_roots) {
+        (Ok(egress), Ok(acme)) => Ok((egress, acme)),
+        (egress, acme) => Err(ConfigErrors(
+            [egress.err(), acme.err()]
+                .into_iter()
+                .flatten()
+                .flat_map(|e| e.0)
+                .collect(),
+        )),
+    };
     let field_keys = match &bootstrap {
         Ok(bootstrap) => kn_core::config::field_keys_from(
             bootstrap.encryption_key.expose(),
@@ -354,7 +369,7 @@ where
             Ok(edge),
             Ok(()),
             Ok(field_keys),
-            Ok(egress_roots),
+            Ok((egress_roots, acme_roots)),
         ) => Ok(ServeConfig {
             bootstrap,
             identity,
@@ -367,6 +382,7 @@ where
             edge,
             field_keys,
             egress_roots,
+            acme_roots,
             core_url_set,
             observability_core_placeholder,
         }),

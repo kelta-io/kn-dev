@@ -51,7 +51,10 @@ fn the_packages_routes_validate_together() {
     // kn-edge's .well-known routes: the association file (kn-dev spec p8/02) and the protected-
     // resource metadata (kn-dev spec p8/07 C3).
     // kn-dev spec p9/10 R24: `/ui/shell/host.json` is kn-edge's.
-    assert_eq!(segments, [".well-known", "actuator", "api", "internal", "robots.txt", "ui"]);
+    assert_eq!(
+        segments,
+        [".well-known", "actuator", "api", "internal", "robots.txt", "ui"]
+    );
     // kn-dev spec p9/10 R21: the shared and refresh routes' first literals.
     let reserved: Vec<String> = kn_routes::custom_host_reserved_segments(&routes).into_iter().collect();
     assert_eq!(reserved, ["oauth2", "robots.txt", "ui"]);

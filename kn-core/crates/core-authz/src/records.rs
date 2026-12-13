@@ -93,6 +93,9 @@ pub struct Identity {
     client_ip: Option<std::net::IpAddr>,
     /// A run's identity (kn-dev spec p3/06 C2), made only by [`Identity::run`].
     run: bool,
+    /// The assertion's `hnid` on a guest request (kn-dev spec p9/10 R23, R33): the node of the
+    /// custom host it came through. `None` for a signed-in caller, whose binding is its own.
+    host_node: Option<Uuid>,
 }
 
 /// The assignment a principal read binds to (kn-dev spec p9/02 R26).
@@ -117,6 +120,7 @@ impl Identity {
             app: None,
             client_ip: None,
             run: true,
+            host_node: None,
         }
     }
 
@@ -397,8 +401,12 @@ impl Gate for RecordGate {
     }
 
     /// Kn-dev spec p9/03 R39: a verified user's request binds the user's node; a run, a guest
-    /// (§5 Q2) and an anonymous request bind the root.
+    /// on a platform host (§5 Q2) and an anonymous request bind the root. Kn-dev spec p9/10 R33:
+    /// a guest on a custom host binds the host's node, which [`Gate::caller`] checks.
     fn binding(&self, identity: &Identity) -> kn_db::NodeBinding {
+        if let Some(node) = identity.host_node.filter(|_| identity.guest && identity.user.is_none()) {
+            return kn_db::NodeBinding::node(node);
+        }
         // Kn-dev spec p9/07 R14: the bound user, whose own assignments it reads at every node.
         match identity
             .user
@@ -413,6 +421,10 @@ impl Gate for RecordGate {
     }
 
     fn at_root(&self, identity: &Identity) -> bool {
+        // Kn-dev spec p9/10 R33: a guest bound at a custom host's node other than the root.
+        if let Some(node) = identity.host_node.filter(|_| identity.user.is_none()) {
+            return node == identity.tenant.id.as_uuid();
+        }
         identity
             .user
             .and_then(|user| user.binding)
@@ -736,6 +748,14 @@ impl Gate for RecordGate {
     ) -> BoxFuture<'a, Result<RecordCaller, ApiError>> {
         Box::pin(async move {
             let Some(user) = identity.user else {
+                // Kn-dev spec p9/10 R33: the host's node must exist and not be effectively
+                // suspended, read in the request's transaction; else the guest is refused as a
+                // tenant without guest access is (spec p2/25 C11).
+                if let Some(node) = identity.host_node.filter(|_| identity.guest)
+                    && !host_node_live(tx, node).await.map_err(|e| ApiError::internal(&e))?
+                {
+                    return Err(ApiError::no_credential());
+                }
                 return Ok(if identity.guest {
                     RecordCaller::Guest {
                         tenant: identity.tenant.id,
@@ -1059,6 +1079,17 @@ impl Gate for RecordGate {
             RecordCaller::Anonymous => None,
         }
     }
+}
+
+/// Kn-dev spec p9/10 R33: whether a custom host's node exists and is not effectively suspended
+/// (01 R14), in the request's own transaction.
+async fn host_node_live(tx: &mut TenantTx<'_>, node: Uuid) -> Result<bool, sqlx::Error> {
+    let exists: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM org_node WHERE tenant_id = $1 AND id = $2)")
+        .bind(tx.tenant().as_uuid())
+        .bind(node)
+        .fetch_one(tx.conn())
+        .await?;
+    Ok(exists && !core_org_tree::effectively_suspended(tx, node).await?)
 }
 
 /// A guest's evidence, from the same private constructor: the tenant and the bundle's version.
@@ -1954,6 +1985,8 @@ impl RecordGate {
             app: assertion.app,
             client_ip: assertion.client_ip,
             run: false,
+            // R33: only a guest is bound through the host; R23: never a signed-in caller.
+            host_node: assertion.host_node.filter(|_| guest),
         })
     }
 }

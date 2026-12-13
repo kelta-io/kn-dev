@@ -74,7 +74,11 @@ impl Lookup {
             }
         }
         out.dedup();
-        if out.is_empty() { Err("no DNS resolver") } else { Ok(out) }
+        if out.is_empty() {
+            Err("no DNS resolver")
+        } else {
+            Ok(out)
+        }
     }
 }
 
@@ -349,7 +353,9 @@ mod tests {
         tokio::spawn(async move {
             let mut buffer = [0_u8; 512];
             loop {
-                let Ok((n, from)) = socket.recv_from(&mut buffer).await else { return };
+                let Ok((n, from)) = socket.recv_from(&mut buffer).await else {
+                    return;
+                };
                 seen.lock().unwrap().push(buffer[..n].to_vec());
                 if let Some(reply) = udp(&buffer[..n]) {
                     let _ = socket.send_to(&reply, from).await;
@@ -359,7 +365,9 @@ mod tests {
         let hits = tcp_hits.clone();
         tokio::spawn(async move {
             loop {
-                let Ok((mut stream, _)) = listener.accept().await else { return };
+                let Ok((mut stream, _)) = listener.accept().await else {
+                    return;
+                };
                 hits.fetch_add(1, Ordering::SeqCst);
                 let mut prefix = [0_u8; 2];
                 if stream.read_exact(&mut prefix).await.is_err() {
@@ -403,7 +411,11 @@ mod tests {
         assert_eq!(tokens.len(), 64);
         for token in &tokens {
             assert_eq!(token.len(), TOKEN_LENGTH);
-            assert!(token.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'));
+            assert!(
+                token
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+            );
         }
         assert_eq!(record_name("_kn-challenge", "a.example"), "_kn-challenge.a.example");
         assert!(record_value("t").starts_with("kn-domain-verification="));
@@ -413,7 +425,15 @@ mod tests {
     #[tokio::test]
     async fn strings_are_joined() {
         let resolver = fake(
-            |q| Some(answer(q, 0, false, &[vec!["kn-domain-", "verification=abc"], vec!["other"]], true)),
+            |q| {
+                Some(answer(
+                    q,
+                    0,
+                    false,
+                    &[vec!["kn-domain-", "verification=abc"], vec!["other"]],
+                    true,
+                ))
+            },
             none,
         )
         .await;
@@ -480,7 +500,11 @@ mod tests {
         let seen = read(&lookup(vec![resolver.addr]), "x.example").await;
         assert!(seen.has("kn-domain-verification=big"));
         assert_eq!(resolver.tcp_hits.load(Ordering::SeqCst), 1);
-        let worse = fake(|q| Some(answer(q, 0, true, &[], false)), |q| Some(answer(q, 0, true, &[], false))).await;
+        let worse = fake(
+            |q| Some(answer(q, 0, true, &[], false)),
+            |q| Some(answer(q, 0, true, &[], false)),
+        )
+        .await;
         assert_eq!(read(&lookup(vec![worse.addr]), "x.example").await, Seen::Error);
     }
 
@@ -493,7 +517,10 @@ mod tests {
         let _ = read(&lookup(vec![resolver.addr]), "_kn-challenge.a.example").await;
         let asked = resolver.names.lock().unwrap()[0].clone();
         // The question's name ends with the root label, and nothing follows the last label.
-        assert_eq!(&asked[12..], dns::query(0, "_kn-challenge.a.example.").unwrap()[12..].to_vec());
+        assert_eq!(
+            &asked[12..],
+            dns::query(0, "_kn-challenge.a.example.").unwrap()[12..].to_vec()
+        );
         assert_eq!(asked[asked.len() - 5], 0, "the root label");
         assert!(asked.windows(8).any(|w| w == b"\x07example"));
     }
@@ -501,15 +528,34 @@ mod tests {
     /// R10: every resolver is asked; two that answer differently are `DNS_ERROR`.
     #[tokio::test]
     async fn resolvers_that_disagree_are_dns_error() {
-        let one = fake(|q| Some(answer(q, 0, false, &[vec!["kn-domain-verification=a"]], false)), none).await;
-        let two = fake(|q| Some(answer(q, 0, false, &[vec!["kn-domain-verification=b"]], false)), none).await;
-        let same = fake(|q| Some(answer(q, 0, false, &[vec!["kn-domain-verification=a"]], false)), none).await;
+        let one = fake(
+            |q| Some(answer(q, 0, false, &[vec!["kn-domain-verification=a"]], false)),
+            none,
+        )
+        .await;
+        let two = fake(
+            |q| Some(answer(q, 0, false, &[vec!["kn-domain-verification=b"]], false)),
+            none,
+        )
+        .await;
+        let same = fake(
+            |q| Some(answer(q, 0, false, &[vec!["kn-domain-verification=a"]], false)),
+            none,
+        )
+        .await;
         assert_eq!(read(&lookup(vec![one.addr, two.addr]), "x.example").await, Seen::Error);
-        assert!(read(&lookup(vec![one.addr, same.addr]), "x.example").await.has("kn-domain-verification=a"));
+        assert!(
+            read(&lookup(vec![one.addr, same.addr]), "x.example")
+                .await
+                .has("kn-domain-verification=a")
+        );
         assert_eq!(same.names.lock().unwrap().len(), 1, "every resolver is asked");
         assert_eq!(agree(&[Answer::NxDomain, Answer::Values(vec![])]), values(&[]));
         assert_eq!(agree(&[]), Seen::Error);
-        assert_eq!(os_resolvers("# c\nnameserver 192.0.2.53\nnameserver fe80::1%en0\nsearch x\n").len(), 2);
+        assert_eq!(
+            os_resolvers("# c\nnameserver 192.0.2.53\nnameserver fe80::1%en0\nsearch x\n").len(),
+            2
+        );
     }
 
     fn clocks() -> Clocks {
@@ -530,24 +576,98 @@ mod tests {
         let t0: Timestamp = "2026-12-01T00:00:00Z".parse().unwrap();
         let hours = |h: i64| t0 + SignedDuration::from_hours(h);
         let c = clocks();
-        let pending = Row { status: Status::Pending, created_at: t0, status_changed_at: t0, last_checked_at: None, proof_missing_since: None };
+        let pending = Row {
+            status: Status::Pending,
+            created_at: t0,
+            status_changed_at: t0,
+            last_checked_at: None,
+            proof_missing_since: None,
+        };
         assert_eq!(due(&pending, hours(0), &c), Due::Check);
-        assert_eq!(due(&Row { last_checked_at: Some(t0), ..pending }, t0 + SignedDuration::from_secs(5), &c), Due::Wait);
+        assert_eq!(
+            due(
+                &Row {
+                    last_checked_at: Some(t0),
+                    ..pending
+                },
+                t0 + SignedDuration::from_secs(5),
+                &c
+            ),
+            Due::Wait
+        );
         assert_eq!(due(&pending, hours(168), &c), Due::Expire);
         assert_eq!(after_check(&pending, Outcome::Verified, t0, &c), Step::Activate);
-        assert_eq!(after_check(&pending, Outcome::RecordMissing, t0, &c), Step::Keep { proof_missing_since: None });
+        assert_eq!(
+            after_check(&pending, Outcome::RecordMissing, t0, &c),
+            Step::Keep {
+                proof_missing_since: None
+            }
+        );
 
-        let active = Row { status: Status::Active, ..pending };
-        assert_eq!(due(&Row { last_checked_at: Some(t0), ..active }, hours(23), &c), Due::Wait);
-        assert_eq!(due(&Row { last_checked_at: Some(t0), ..active }, hours(24), &c), Due::Check);
-        assert_eq!(after_check(&active, Outcome::RecordMissing, hours(1), &c), Step::Keep { proof_missing_since: Some(hours(1)) });
-        let missing = Row { proof_missing_since: Some(hours(1)), ..active };
-        assert_eq!(after_check(&missing, Outcome::DnsError, hours(100), &c), Step::Keep { proof_missing_since: Some(hours(1)) });
-        assert_eq!(after_check(&missing, Outcome::RecordMissing, hours(72), &c), Step::Keep { proof_missing_since: Some(hours(1)) });
-        assert_eq!(after_check(&missing, Outcome::RecordMissing, hours(73), &c), Step::Lapse(LapseReason::ProofMissing));
-        assert_eq!(after_check(&missing, Outcome::Verified, hours(50), &c), Step::Keep { proof_missing_since: None });
+        let active = Row {
+            status: Status::Active,
+            ..pending
+        };
+        assert_eq!(
+            due(
+                &Row {
+                    last_checked_at: Some(t0),
+                    ..active
+                },
+                hours(23),
+                &c
+            ),
+            Due::Wait
+        );
+        assert_eq!(
+            due(
+                &Row {
+                    last_checked_at: Some(t0),
+                    ..active
+                },
+                hours(24),
+                &c
+            ),
+            Due::Check
+        );
+        assert_eq!(
+            after_check(&active, Outcome::RecordMissing, hours(1), &c),
+            Step::Keep {
+                proof_missing_since: Some(hours(1))
+            }
+        );
+        let missing = Row {
+            proof_missing_since: Some(hours(1)),
+            ..active
+        };
+        assert_eq!(
+            after_check(&missing, Outcome::DnsError, hours(100), &c),
+            Step::Keep {
+                proof_missing_since: Some(hours(1))
+            }
+        );
+        assert_eq!(
+            after_check(&missing, Outcome::RecordMissing, hours(72), &c),
+            Step::Keep {
+                proof_missing_since: Some(hours(1))
+            }
+        );
+        assert_eq!(
+            after_check(&missing, Outcome::RecordMissing, hours(73), &c),
+            Step::Lapse(LapseReason::ProofMissing)
+        );
+        assert_eq!(
+            after_check(&missing, Outcome::Verified, hours(50), &c),
+            Step::Keep {
+                proof_missing_since: None
+            }
+        );
 
-        let lapsed = Row { status: Status::Lapsed, status_changed_at: hours(1), ..pending };
+        let lapsed = Row {
+            status: Status::Lapsed,
+            status_changed_at: hours(1),
+            ..pending
+        };
         assert_eq!(after_check(&lapsed, Outcome::Verified, hours(2), &c), Step::Activate);
         assert_eq!(due(&lapsed, hours(1 + 24 * 30), &c), Due::Expire);
         assert_eq!(Status::parse("LAPSED"), Some(Status::Lapsed));

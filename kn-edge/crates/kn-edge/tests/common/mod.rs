@@ -105,6 +105,8 @@ pub struct Running {
     pub builder: EdgeBuilder,
     pub edge: Edge,
     pub addr: SocketAddr,
+    /// The custom hosts' TLS listener, when started with [`Running::start_tls`].
+    pub tls_addr: Option<SocketAddr>,
     pub readiness: Readiness,
     signals: SignalSender,
     process: Option<JoinHandle<Exit>>,
@@ -135,6 +137,23 @@ impl Running {
         settings: &[(&str, Value)],
         drain: Duration,
     ) -> Self {
+        Self::start_listeners(builder, upstream, routes, settings, drain, false).await
+    }
+
+    /// [`Running::start_with`] plus the custom hosts' TLS listener (kn-dev spec p9/10 R22);
+    /// `builder` should be [`EdgeBuilder::tls_listener`].
+    pub async fn start_tls(builder: EdgeBuilder, upstream: SocketAddr, settings: &[(&str, Value)]) -> Self {
+        Self::start_listeners(builder, upstream, test_routes(), settings, Duration::ZERO, true).await
+    }
+
+    async fn start_listeners(
+        builder: EdgeBuilder,
+        upstream: SocketAddr,
+        routes: Vec<Value>,
+        settings: &[(&str, Value)],
+        drain: Duration,
+        tls: bool,
+    ) -> Self {
         let builder = builder.upstreams(upstreams_at(upstream));
         builder.core.set_routes(feed_with(routes));
         for (key, value) in settings {
@@ -143,13 +162,23 @@ impl Running {
         let edge = builder.build_loaded().await;
         let listener = kn_edge::bind("127.0.0.1:0".parse().unwrap()).unwrap();
         let addr = listener.local_addr().unwrap();
-        let service = Service::new(BUILD.name, Routes::new())
+        let mut service = Service::new(BUILD.name, Routes::new())
             .intake(kn_edge::intake(
                 &edge,
                 listener,
                 AdapterOptions { upstream_pool_max: 16 },
             ))
             .timings(timings(drain));
+        let mut tls_addr = None;
+        if tls {
+            let listener = kn_edge::bind("127.0.0.1:0".parse().unwrap()).unwrap();
+            tls_addr = Some(listener.local_addr().unwrap());
+            service = service.intake(kn_edge::tls_intake(
+                &edge,
+                listener,
+                AdapterOptions { upstream_pool_max: 16 },
+            ));
+        }
         let process = Process::new(BUILD).timings(timings(drain)).service(service);
         let readiness = process.readiness();
         let (signals, receiver) = Signals::channel();
@@ -165,6 +194,7 @@ impl Running {
             builder,
             edge,
             addr,
+            tls_addr,
             readiness,
             signals,
             process: Some(process),
@@ -946,5 +976,45 @@ impl Drop for Binary {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
+    }
+}
+
+/// A client connection to the TLS listener (kn-dev spec p9/10 R22).
+pub struct TlsClient {
+    pub reader: Reader<tokio::io::ReadHalf<tokio_rustls::client::TlsStream<TcpStream>>>,
+    pub writer: tokio::io::WriteHalf<tokio_rustls::client::TlsStream<TcpStream>>,
+    /// The leaf certificate the edge presented (DER).
+    pub leaf: Vec<u8>,
+}
+
+impl TlsClient {
+    /// A handshake with `sni` (`None`: no SNI) offering `http/1.1`; the client's error when the
+    /// edge refuses it.
+    pub async fn connect(addr: SocketAddr, sni: Option<&str>) -> std::io::Result<Self> {
+        let tcp = TcpStream::connect(addr).await?;
+        let connector = kn_edge_core::testing::tls_client(&[b"http/1.1"]);
+        let stream = tokio::time::timeout(
+            PATIENCE,
+            connector.connect(kn_edge_core::testing::server_name(sni), tcp),
+        )
+        .await
+        .expect("the handshake ended")?;
+        let leaf = stream.get_ref().1.peer_certificates().unwrap()[0].to_vec();
+        let (read, write) = tokio::io::split(stream);
+        Ok(Self {
+            reader: Reader::new(read),
+            writer: write,
+            leaf,
+        })
+    }
+
+    /// One request and its response on this connection.
+    pub async fn send(&mut self, request: &[u8]) -> Option<Response> {
+        self.writer.write_all(request).await.ok()?;
+        match tokio::time::timeout(PATIENCE, read_response(&mut self.reader, false)).await {
+            Ok(Ok(response)) => response,
+            Ok(Err(_)) => None,
+            Err(_) => panic!("no response within {PATIENCE:?}"),
+        }
     }
 }

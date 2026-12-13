@@ -25,8 +25,9 @@ key and no token: `docker build -f kn/Dockerfile -t kn .`.
 **`kn serve`** (`kn/src/serve.rs`, a security path: it builds the edge's trust; spec p1/01 Q10,
 spec p1/10) runs the edge in front of core and identity:
 
-- The edge (`kn_edge::service`) holds the public listener on `SERVER_PORT`, and the health-only
-  listener on `KN_EDGE_HEALTH_PORT` when set (an intake serving kn-service's health router alone:
+- The edge (`kn_edge::service`) holds the public listener on `SERVER_PORT`, the custom hosts' TLS
+  listener on `KN_EDGE_TLS_PORT` when set (`Listeners::tls`, kn-dev spec p9/10 R22), and the
+  health-only listener on `KN_EDGE_HEALTH_PORT` when set (an intake serving kn-service's health router alone:
   every axum listener of a process serves every service's routes).
 - Core, identity and notify serve one loopback listener on an ephemeral port
   (`kn::serve::LOOPBACK`), which only the edge calls. `main()` hands its bound address to the edge

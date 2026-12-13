@@ -131,11 +131,7 @@ impl HostRegistry {
     }
 
     /// One read under `edge.custom-hosts.read-timeout-ms`.
-    async fn bounded<T>(
-        &self,
-        what: &str,
-        read: impl Future<Output = Result<T, CallError>>,
-    ) -> Result<T, CallError> {
+    async fn bounded<T>(&self, what: &str, read: impl Future<Output = Result<T, CallError>>) -> Result<T, CallError> {
         let timeout = self.timeout.get();
         tokio::time::timeout(timeout, read).await.unwrap_or_else(|_| {
             Err(CallError::Unavailable(format!(
@@ -160,7 +156,11 @@ impl HostRegistry {
             match page.next {
                 // A cursor that does not move on would loop forever.
                 Some(next) if after.as_deref().is_none_or(|a| next.as_str() > a) => after = Some(next),
-                Some(_) => return Err(CallError::Unavailable("custom-hosts: the cursor did not advance".into())),
+                Some(_) => {
+                    return Err(CallError::Unavailable(
+                        "custom-hosts: the cursor did not advance".into(),
+                    ));
+                }
                 None => return Ok(hosts),
             }
         }
@@ -355,7 +355,10 @@ mod tests {
         let hosts = HostRegistry::new(core.clone(), Duration::from_millis(250).into());
         let started = tokio::time::Instant::now();
         let error = hosts.load().await.unwrap_err();
-        assert!(matches!(error, CallError::Unavailable(ref m) if m.contains("250 ms")), "{error}");
+        assert!(
+            matches!(error, CallError::Unavailable(ref m) if m.contains("250 ms")),
+            "{error}"
+        );
         assert_eq!(started.elapsed(), Duration::from_millis(250));
         assert!(!hosts.is_loaded());
 

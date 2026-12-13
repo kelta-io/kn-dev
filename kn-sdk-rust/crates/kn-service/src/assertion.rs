@@ -2029,7 +2029,10 @@ mod tests {
         let (signer, verifier) = setup();
         let node = Uuid::now_v7();
         let read = |claims: serde_json::Value| verify_at(&verifier, &signer.sign_claims(&claims), NOW);
-        assert_eq!(read(with(claims(), "hnid", json!(node.to_string()))).unwrap().host_node, Some(node));
+        assert_eq!(
+            read(with(claims(), "hnid", json!(node.to_string()))).unwrap().host_node,
+            Some(node)
+        );
         assert_eq!(read(claims()).unwrap().host_node, None);
         assert!(matches!(
             read(with(claims(), "hnid", json!("nope"))),
@@ -2050,7 +2053,9 @@ mod tests {
         let signer = TestSigner::new();
         let keys = signer.keys();
         let path = "/internal/custom-hosts/portal.example/certificate";
-        let call = keys.verify_edge_call(&edge_headers(&signer.edge_call(path, NOW)), path, NOW).unwrap();
+        let call = keys
+            .verify_edge_call(&edge_headers(&signer.edge_call(path, NOW)), path, NOW)
+            .unwrap();
         assert!(!call.jti.is_empty());
 
         let other = "/internal/custom-hosts/other.example/certificate";
@@ -2062,7 +2067,10 @@ mod tests {
             keys.verify_edge_call(&edge_headers(&signer.edge_call(path, NOW)), path, NOW + 120),
             Err(AssertionError::Expired)
         ));
-        assert!(matches!(keys.verify_edge_call(&HeaderMap::new(), path, NOW), Err(AssertionError::Missing)));
+        assert!(matches!(
+            keys.verify_edge_call(&HeaderMap::new(), path, NOW),
+            Err(AssertionError::Missing)
+        ));
         // Another key.
         let stranger = TestSigner::new();
         assert!(matches!(

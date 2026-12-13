@@ -344,7 +344,10 @@ impl Certificates {
                 return Err(Refusal::Unavailable);
             }
             Err(_) => {
-                tracing::warn!(timeout_ms = timeout.as_millis(), "custom host certificate read timed out");
+                tracing::warn!(
+                    timeout_ms = timeout.as_millis(),
+                    "custom host certificate read timed out"
+                );
                 return Err(Refusal::Unavailable);
             }
         };
@@ -370,12 +373,7 @@ impl Certificates {
         cache.clock += 1;
         let used = cache.clock;
         while cache.entries.len() >= cap && !cache.entries.contains_key(host) {
-            let Some(oldest) = cache
-                .entries
-                .iter()
-                .min_by_key(|(_, e)| e.used)
-                .map(|(h, _)| h.clone())
-            else {
+            let Some(oldest) = cache.entries.iter().min_by_key(|(_, e)| e.used).map(|(h, _)| h.clone()) else {
                 break;
             };
             cache.entries.remove(&oldest);
@@ -449,7 +447,9 @@ impl Certificates {
         if doc.host != host.host || doc.generation != host.generation {
             return Err(Refusal::Unavailable);
         }
-        let digest = URL_SAFE_NO_PAD.decode(doc.digest.as_bytes()).map_err(|_| Refusal::Unavailable)?;
+        let digest = URL_SAFE_NO_PAD
+            .decode(doc.digest.as_bytes())
+            .map_err(|_| Refusal::Unavailable)?;
         let (chain, key) = challenge_certificate(&host.host, &digest).ok_or(Refusal::Unavailable)?;
         // rustls's own certificate check refuses the critical acmeIdentifier extension it does
         // not know, so the challenge certificate is served through a fixed resolver.
@@ -660,8 +660,14 @@ mod tests {
     /// R22: the SNI is compared as `Host` is: lower case, without one trailing dot.
     #[test]
     fn sni_is_normalized() {
-        assert_eq!(normalize_sni("Portal.Example.TEST.").as_deref(), Some("portal.example.test"));
-        assert_eq!(normalize_sni("portal.example.test").as_deref(), Some("portal.example.test"));
+        assert_eq!(
+            normalize_sni("Portal.Example.TEST.").as_deref(),
+            Some("portal.example.test")
+        );
+        assert_eq!(
+            normalize_sni("portal.example.test").as_deref(),
+            Some("portal.example.test")
+        );
         assert_eq!(normalize_sni("."), None);
         assert_eq!(normalize_sni(""), None);
     }

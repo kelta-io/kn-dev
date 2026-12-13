@@ -36,6 +36,8 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`org-node-types`](#org-node-types) | `org_node_type` | core package | `config` |
 | [`org-nodes`](#org-nodes) | `org_node` | core package | `data` |
 | [`org-assignments`](#org-assignments) | `org_assignment` | core package | `data` |
+| [`org-node-domains`](#org-node-domains) | `org_node_domain` | core package | `data` |
+| [`org-node-domain-checks`](#org-node-domain-checks) | `org_node_domain_check` | core package | `log` |
 | [`ui-messages`](#ui-messages) | `ui_message` | core package | `config` |
 | [`ui-slot-assignments`](#ui-slot-assignments) | `ui_slot_assignment` | core package | `config` |
 | [`validation-rules`](#validation-rules) | `validation_rule` | core package | `config` |
@@ -750,6 +752,53 @@ Immutable: `user`, `orgNode`.
 | `profile` | `LOOKUP` → `profiles` | `profile_id` | required | The profile the user holds at the node. Not a delegation profile; a service profile only at the root of its own SERVICE user. |
 | `status` | `STRING` | `status` | required, default `"ACTIVE"`, one of ACTIVE, SUSPENDED | ACTIVE or SUSPENDED. Suspending ends the assignment's credentials: those bound before it stay dead after a resume. |
 | `lastUsedAt` | `DATETIME` | `last_used_at` | system-maintained | When a sign-in or a switch last picked the assignment. |
+
+## `org-node-domains`
+
+A tenant's custom hosts, each bound to a node of its org tree (kn-dev spec p9/10 C1). PENDING until a DNS check finds its proof, ACTIVE while it holds its host in the platform table custom_host (the only source of routing), LAPSED once it lost the proof or the host (R12, R14). Another tenant's row for the same host never conflicts at add (C2). Data, not config. Read with MANAGE_DOMAINS or VIEW_SETUP, written with MANAGE_DOMAINS; only a root binding reaches it.
+
+Org node domains · table `org_node_domain` · core package · kind `data` · tenancy `tenant` · natural key `host`
+
+Immutable: `host`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `host` | `STRING` | `host` | required, ≤ 253 chars | The host, lower case A-labels (R1, C16). Never changes. |
+| `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` | required | The node the host routes to. A node a domain names cannot be deleted (R7). |
+| `status` | `STRING` | `status` | system-maintained, one of PENDING, ACTIVE, LAPSED | PENDING, ACTIVE or LAPSED; follows custom_host (R12). |
+| `token` | `STRING` | `token` | server-only, system-maintained | The proof's token (R9): served inside verification.recordValue. |
+| `recordName` | `STRING` | `record_name` | server-only, system-maintained | The proof's record name, fixed at the add (R9): served inside verification. |
+| `proofMissingSince` | `DATETIME` | `proof_missing_since` | system-maintained | When the re-check first missed the proof of an ACTIVE row (R14). |
+| `lastCheckedAt` | `DATETIME` | `last_checked_at` | system-maintained | The last check, asked or scheduled. |
+| `lastCheckResult` | `STRING` | `last_check_result` | system-maintained, one of VERIFIED, RECORD_MISSING, IN_USE, TAKEOVER_PENDING, DNS_ERROR | The last check's result (R10). |
+| `lapsedReason` | `STRING` | `lapsed_reason` | system-maintained, one of proof-missing, taken-over, reserved | Why the row lapsed; set exactly when status is LAPSED. |
+| `statusChangedAt` | `DATETIME` | `status_changed_at` | system-maintained | When status last changed. |
+| `lastApiCheckAt` | `DATETIME` | `last_api_check_at` | server-only, system-maintained | The last check asked through the API, for R11's interval. |
+| `certificateStatus` | `STRING` | `certificate_status` | server-only, system-maintained, one of NONE, PENDING, ISSUED, FAILED | The host's certificate state (R15): served inside certificate. |
+| `certificateNotAfter` | `DATETIME` | `certificate_not_after` | server-only, system-maintained | Served inside certificate. |
+| `certificateErrorType` | `STRING` | `certificate_error_type` | server-only, system-maintained | The last ACME problem type: served inside certificate. |
+| `certificateErrorDetail` | `STRING` | `certificate_error_detail` | server-only, system-maintained | The last ACME problem detail: served inside certificate. |
+
+## `org-node-domain-checks`
+
+One DNS check of a domain's proof (kn-dev spec p9/10 R10, R11): written by the check route and the scheduled job, never edited; deleted with its domain, and only the last domains.check.history-size per domain are kept. IN_USE and TAKEOVER_PENDING never name the holder.
+
+Org node domain checks · table `org_node_domain_check` · core package · kind `log` · tenancy `tenant` · read-only
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `domain` | `MASTER_DETAIL` → `org-node-domains` | `domain_id` | required | The domain checked. |
+| `result` | `STRING` | `result` | required, one of VERIFIED, RECORD_MISSING, IN_USE, TAKEOVER_PENDING, DNS_ERROR | The check's result (R10). |
+| `checkedAt` | `DATETIME` | `checked_at` | required | When the check ran. |
+| `recordName` | `STRING` | `record_name` | required | The record name read. |
 
 ## `ui-messages`
 

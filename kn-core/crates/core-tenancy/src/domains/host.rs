@@ -45,8 +45,12 @@ impl Refusal {
     pub fn detail(self) -> &'static str {
         match self {
             Refusal::Required => "Field is required",
-            Refusal::Invalid => "The host must be an ASCII DNS host name (A-labels), without a port, a path or a trailing dot",
-            Refusal::Reserved => "The host is reserved: a public suffix, a special-use name or one of the platform's own hosts",
+            Refusal::Invalid => {
+                "The host must be an ASCII DNS host name (A-labels), without a port, a path or a trailing dot"
+            }
+            Refusal::Reserved => {
+                "The host is reserved: a public suffix, a special-use name or one of the platform's own hosts"
+            }
         }
     }
 }
@@ -184,7 +188,10 @@ mod tests {
     /// R1: the labels' shape, the length and the last label.
     #[test]
     fn label_rules() {
-        assert_eq!(parse("Portal.Customer.Example").as_deref(), Ok("portal.customer.example"));
+        assert_eq!(
+            parse("Portal.Customer.Example").as_deref(),
+            Ok("portal.customer.example")
+        );
         assert_eq!(parse("a-b.c0.example").as_deref(), Ok("a-b.c0.example"));
         invalid("localhost");
         invalid("trailing.example.test.");
@@ -227,7 +234,10 @@ mod tests {
     fn reserved_hyphen_labels_are_refused() {
         invalid("ab--cd.example.test");
         invalid("zz--x.example.test");
-        assert!(parse("abc--d.example.test").is_ok(), "only the third and fourth characters");
+        assert!(
+            parse("abc--d.example.test").is_ok(),
+            "only the third and fourth characters"
+        );
     }
 
     /// R1: missing or empty is `required`, not `invalidHost`.
@@ -274,7 +284,14 @@ mod tests {
     #[test]
     fn special_use_names_are_reserved() {
         let reserved = Reserved::default();
-        for host in ["printer.local", "a.internal", "x.invalid", "10.in-addr.arpa", "abc.onion", "a.localhost"] {
+        for host in [
+            "printer.local",
+            "a.internal",
+            "x.invalid",
+            "10.in-addr.arpa",
+            "abc.onion",
+            "a.localhost",
+        ] {
             assert!(reserved.refuses(host), "{host}");
         }
         assert!(!reserved.refuses("shop.example"));
@@ -295,6 +312,9 @@ mod tests {
         assert!(reserved.refuses("app.platform.example"));
         assert!(!reserved.refuses("platform.example"));
         assert_eq!(host_of_url("http://[::1]:80/"), Some("::1".to_owned()));
-        assert_eq!(host_of_url("https://u:p@Host.Example/x").as_deref(), Some("host.example"));
+        assert_eq!(
+            host_of_url("https://u:p@Host.Example/x").as_deref(),
+            Some("host.example")
+        );
     }
 }

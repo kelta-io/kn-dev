@@ -2304,7 +2304,9 @@ impl EdgeBuilder {
 /// key, both as PEM (kn-dev spec p9/10 tests; keys generated at test time).
 pub fn self_signed(host: &str, not_after: Timestamp) -> (String, String) {
     let mut params = rcgen::CertificateParams::new(vec![host.to_owned()]).unwrap();
-    let to_offset = |at: Timestamp| rcgen::date_time_ymd(1970, 1, 1) + std::time::Duration::from_secs(u64::try_from(at.as_second()).unwrap());
+    let to_offset = |at: Timestamp| {
+        rcgen::date_time_ymd(1970, 1, 1) + std::time::Duration::from_secs(u64::try_from(at.as_second()).unwrap())
+    };
     params.not_before = to_offset(Timestamp::now() - jiff::SignedDuration::from_hours(48));
     params.not_after = to_offset(not_after);
     let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
@@ -2385,7 +2387,12 @@ pub fn is_unrecognized_name(error: &std::io::Error) -> bool {
     error
         .get_ref()
         .and_then(|e| e.downcast_ref::<rustls::Error>())
-        .is_some_and(|e| matches!(e, rustls::Error::AlertReceived(rustls::AlertDescription::UnrecognisedName)))
+        .is_some_and(|e| {
+            matches!(
+                e,
+                rustls::Error::AlertReceived(rustls::AlertDescription::UnrecognisedName)
+            )
+        })
 }
 
 /// The decoded claims of a forwarded request's `Kn-Assertion`, or `None` for a reply or a

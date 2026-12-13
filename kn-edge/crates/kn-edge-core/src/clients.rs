@@ -20,10 +20,10 @@ use crate::audit::reporter::{AuditReport, ReportError};
 use crate::authz::PolicyDoc;
 use crate::bootstrap::UpstreamUrl;
 use crate::hosts::CustomHostPage;
-use crate::tls::{CertificateDoc, ChallengeDoc};
 use crate::pat::{LastUsed, PatDoc};
 use crate::principal::Principal;
 use crate::tenant::{TenantDoc, TenantList};
+use crate::tls::{CertificateDoc, ChallengeDoc};
 use crate::usage::UsageReport;
 
 /// The largest rate admission reply (kn-protocol `rate-admission.yaml`).
@@ -61,7 +61,11 @@ pub trait CoreApi: Send + Sync {
         _size: u32,
         _domain: Option<Uuid>,
     ) -> BoxFuture<'a, Result<CustomHostPage, CallError>> {
-        Box::pin(async { Err(CallError::Unavailable("custom hosts not implemented by Core client".into())) })
+        Box::pin(async {
+            Err(CallError::Unavailable(
+                "custom hosts not implemented by Core client".into(),
+            ))
+        })
     }
     /// `GET /internal/custom-hosts/{host}/certificate` with the edge call `Kn-System-Call`
     /// (kn-dev spec p9/10 R18): the host's certificate and key. The answer is never logged.
@@ -70,12 +74,20 @@ pub trait CoreApi: Send + Sync {
         _host: &'a str,
         _edge_call: &'a str,
     ) -> BoxFuture<'a, Result<CertificateDoc, CallError>> {
-        Box::pin(async { Err(CallError::Unavailable("custom host certificate not implemented by Core client".into())) })
+        Box::pin(async {
+            Err(CallError::Unavailable(
+                "custom host certificate not implemented by Core client".into(),
+            ))
+        })
     }
     /// `GET /internal/custom-hosts/{host}/acme-challenge` (kn-dev spec p9/10 R17): the digest of
     /// an open `tls-alpn-01` challenge.
     fn custom_host_challenge<'a>(&'a self, _host: &'a str) -> BoxFuture<'a, Result<ChallengeDoc, CallError>> {
-        Box::pin(async { Err(CallError::Unavailable("custom host challenge not implemented by Core client".into())) })
+        Box::pin(async {
+            Err(CallError::Unavailable(
+                "custom host challenge not implemented by Core client".into(),
+            ))
+        })
     }
     /// `GET /internal/edge-routes`, as JSON: the registry parses it, so a table that fails the
     /// schema is refused with its route ids, not lost as a call error.
@@ -257,11 +269,15 @@ impl InternalClient {
                 .await
                 .map_err(|e| CallError::Unavailable(format!("{path}: {}", without_url(&e))))?;
             // The body may hold a key: a parse error names the path only.
-            serde_json::from_slice(&body).map_err(|_| CallError::Unavailable(format!("{path}: the answer does not parse")))
+            serde_json::from_slice(&body)
+                .map_err(|_| CallError::Unavailable(format!("{path}: the answer does not parse")))
         };
-        tokio::time::timeout(timeout, call)
-            .await
-            .unwrap_or_else(|_| Err(CallError::Unavailable(format!("{path}: no answer within {} ms", timeout.as_millis()))))
+        tokio::time::timeout(timeout, call).await.unwrap_or_else(|_| {
+            Err(CallError::Unavailable(format!(
+                "{path}: no answer within {} ms",
+                timeout.as_millis()
+            )))
+        })
     }
 
     /// Only the policy lifecycle uses this. The timeout wraps the entire attempt sequence,
@@ -508,7 +524,10 @@ impl CoreApi for CoreClient {
     fn custom_host_challenge<'a>(&'a self, host: &'a str) -> BoxFuture<'a, Result<ChallengeDoc, CallError>> {
         Box::pin(async move {
             self.0
-                .get_json(&format!("/internal/custom-hosts/{}/acme-challenge", urlencoding_path(host)))
+                .get_json(&format!(
+                    "/internal/custom-hosts/{}/acme-challenge",
+                    urlencoding_path(host)
+                ))
                 .await
         })
     }

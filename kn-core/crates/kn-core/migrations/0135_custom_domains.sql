@@ -25,6 +25,15 @@
 --   key is a vault reference, never a column value.
 -- - `custom_host_revocation`: certificates a release took out of service, waiting for the CA's
 --   revocation (R6). Written in the release's own transaction, so a crash never loses one.
+-- - `custom_host_key`: each certificate key (R15), sealed in the vault's platform envelope (slot
+--   `kn-core/custom-host-tls-key`, credential = row id, binding `{host, generation}`). It goes
+--   with its host's `custom_host` row (a release or a takeover deletes the key in the same
+--   transaction, R6). `custom_host_certificate.key_ref` and `order_key_ref` name rows here.
+-- - `acme_account`: the platform's ACME account per directory (R15), its key sealed in the
+--   platform envelope (slot `kn-core/acme-account-key`, binding `{directoryUrl}`). Created under
+--   an advisory lock, so two jobs never create two.
+-- - `acme_order_start`: when each order started, for `domains.acme.max-orders-per-hour`; rows
+--   older than an hour are deleted when an order starts.
 
 CREATE TABLE org_node_domain (
     id uuid PRIMARY KEY,
@@ -120,18 +129,53 @@ CREATE TABLE custom_host_certificate (
     error_detail text,
     next_attempt_at timestamptz,
     attempts integer NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+    -- The order in flight (R15, R17): bound to the generation it started under. The challenge
+    -- digest is what R17 serves while the order waits on `tls-alpn-01`.
+    order_generation bigint,
+    order_started_at timestamptz,
+    order_key_ref uuid,
+    authorization_url text,
+    challenge_digest text CHECK (challenge_digest IS NULL OR char_length(challenge_digest) = 43),
+    -- The last order's failure (R16: a failed renewal keeps the old chain), mirrored as FAILED.
+    last_error_at timestamptz,
     updated_at timestamptz NOT NULL DEFAULT now()
 );
+
+CREATE TABLE custom_host_key (
+    id uuid PRIMARY KEY,
+    host text NOT NULL REFERENCES custom_host (host) ON DELETE CASCADE,
+    generation bigint NOT NULL,
+    envelope bytea NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX ix_custom_host_key_host ON custom_host_key (host);
+
+CREATE TABLE acme_account (
+    id uuid PRIMARY KEY,
+    directory_url text NOT NULL UNIQUE,
+    account_url text,
+    envelope bytea NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE acme_order_start (
+    id uuid PRIMARY KEY,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX ix_acme_order_start_created_at ON acme_order_start (created_at);
 
 CREATE TABLE custom_host_revocation (
     id uuid PRIMARY KEY,
     host text NOT NULL,
     tenant_id uuid NOT NULL,
     generation bigint NOT NULL,
-    chain_pem text NOT NULL,
+    -- An issued chain to revoke, or only an open authorization to deactivate (R15, best effort).
+    chain_pem text,
+    authorization_url text,
     attempts integer NOT NULL DEFAULT 0 CHECK (attempts >= 0),
     next_attempt_at timestamptz NOT NULL DEFAULT now(),
-    created_at timestamptz NOT NULL DEFAULT now()
+    created_at timestamptz NOT NULL DEFAULT now(),
+    CHECK (chain_pem IS NOT NULL OR authorization_url IS NOT NULL)
 );
 CREATE INDEX ix_custom_host_revocation_due ON custom_host_revocation (next_attempt_at);
 
@@ -140,7 +184,8 @@ DECLARE
     name text;
 BEGIN
     FOREACH name IN ARRAY ARRAY['custom_host', 'custom_host_certificate',
-                                'custom_host_revocation'] LOOP
+                                'custom_host_revocation', 'custom_host_key', 'acme_account',
+                                'acme_order_start'] LOOP
         EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', name);
         EXECUTE format('ALTER TABLE ONLY %I FORCE ROW LEVEL SECURITY', name);
     END LOOP;

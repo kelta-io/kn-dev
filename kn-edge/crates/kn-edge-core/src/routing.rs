@@ -1232,7 +1232,12 @@ mod tests {
     }
 
     /// What a custom-host request becomes: its route, or its answer's status.
-    async fn on_custom_host(edge: &crate::Edge, builder: &testing::EdgeBuilder, method: &str, target: &str) -> Decision {
+    async fn on_custom_host(
+        edge: &crate::Edge,
+        builder: &testing::EdgeBuilder,
+        method: &str,
+        target: &str,
+    ) -> Decision {
         let head = testing::authorized(builder, method, target, &[("host", testing::CUSTOM_HOST)]);
         edge.decide(&head, Phase::Ready).await
     }
@@ -1283,7 +1288,11 @@ mod tests {
         ];
         for (method, target, route, expected) in cases {
             let (found, forwarded) = route_and_target(on_custom_host(&edge, &builder, method, target).await);
-            assert_eq!((found.as_str(), forwarded.as_str()), (*route, *expected), "{method} {target}");
+            assert_eq!(
+                (found.as_str(), forwarded.as_str()),
+                (*route, *expected),
+                "{method} {target}"
+            );
         }
     }
 
@@ -1294,7 +1303,11 @@ mod tests {
         let builder = testing::EdgeBuilder::new().issuer("https://app.example.test/auth");
         let (edge, _) = testing::custom_host_edge(&builder).await;
         let cases: &[(&str, &str, &str)] = &[
-            ("GET", "/api/users?page%5Bsize%5D=2&sort=-name", "/acme/api/users?page%5Bsize%5D=2&sort=-name"),
+            (
+                "GET",
+                "/api/users?page%5Bsize%5D=2&sort=-name",
+                "/acme/api/users?page%5Bsize%5D=2&sort=-name",
+            ),
             ("POST", "/oauth2/token?x=1", "/auth/acme/oauth2/token?x=1"),
             ("GET", "/acme/api/users?q=a%20b", "/acme/api/users?q=a%20b"),
             ("GET", "/ui/shell/app.js?v=3", "/ui/shell/app.js?v=3"),

@@ -231,6 +231,22 @@ requester, or the drift writer). The background task `vault tenant read windows`
 `protection status`, `rewrap` and `clear --credential` cover the vault's rows of every tenant (any
 status) and the platform: see `runbooks/field-keys.md`. `rewrap` keeps `secretUpdatedAt`.
 
+## Platform keys of custom hosts (kn-dev spec p9/10 R15)
+
+Two more platform slots, sealed with `core_vault::seal` in the platform envelope (`VaultScope::Platform`,
+credential = the row's id) like the module signing keys (spec p4/02), and kept in core's own
+platform tables, never in `platform_credential`: no credentials API, page, flow or capability can
+name them. Their only Rust is `crates/kn-core/src/certificates/store.rs`.
+
+| Slot (type) | Table | Binding | Holds |
+|---|---|---|---|
+| `kn-core/acme-account-key` | `acme_account` | `{directoryUrl}` | the platform's ACME account key, one per directory, created under an advisory lock |
+| `kn-core/custom-host-tls-key` | `custom_host_key` | `{host, generation}` | a certificate's P-256 key, new per order; deleted with the host's `custom_host` row (release, takeover), by a renewal (the previous key) and by a failed or outlived order |
+
+The sealed document is `{"pkcs8": <base64url>}`. kn-edge receives a key only through
+`GET /internal/custom-hosts/{host}/certificate` (the token and kn-edge's `Kn-System-Call`), audited
+`domain-certificate.key-read`. Not yet in `protection status` or `rewrap`.
+
 ## Pages (C21)
 
 Seeded views: `core.credentials` (list, `kn.record-list`), and `core.credentials.new` and
