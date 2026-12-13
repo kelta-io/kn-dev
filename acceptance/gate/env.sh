@@ -324,6 +324,8 @@ case "$suite" in
     export UI_USERNAME="$GATE_A_USERNAME" UI_PASSWORD="$GATE_A_PASSWORD" ALLOW_MUTATION=1
     admin_a; member; platform
     mint EMPTY_TOKEN "$GATE_C_ISSUER" "$GATE_C_USERNAME" GATE_C_PASSWORD
+    # Spec p6/03 C6: a second tenant A admin, who holds MANAGE_SANDBOXES but owns no sandbox.
+    mint SECOND_ADMIN_TOKEN "$GATE_A_ISSUER" "$GATE_SECOND_USERNAME" GATE_SECOND_PASSWORD
     pat PAT_TOKEN "$A_BASE" kn-gate-config
     sample tasks ;;
   kn-ui-runtime)
