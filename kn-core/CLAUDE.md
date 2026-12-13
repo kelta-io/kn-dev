@@ -726,9 +726,11 @@ the `core` group: three `Rust tests (core k/3)` partitions of `ci.yml`. The nigh
 does the same in CI).
 Each is a `#[sqlx::test(migrations = false)]` test on its own database, provisioned with the role
 contract by `kn_db::testing::TestDatabase`; `testing::migrated` copies a template database that
-core's migrate job migrated once per Postgres server (`provision_from_template`, named from
-`migrations_fingerprint` and the crate version; copies share the template's app role, so a test
-must not alter it). Always pass `migrations = false`: without it sqlx applies `migrations/`
+core's migrate job migrated once per Postgres server and distribution set (`provision_from_template`,
+named from `migrations_fingerprint` and `testing::template_extra`: the crate version, the test
+fixtures and the hash of the process's distribution set, so a test that loads kn-notify or a
+module fixture before `migrated()` gets its own template, whichever test builds one first; copies
+share the template's app role, so a test must not alter it). Always pass `migrations = false`: without it sqlx applies `migrations/`
 itself, as the superuser.
 
 `testing::nats()` and `bare_nats()` lease one JetStream account of a per-host shared NATS
