@@ -2178,7 +2178,7 @@ mod tests {
         let d: SignInData = serde_json::from_value(json!({
             "tenantId": uuid::Uuid::nil(),
             "seeded": true,
-            "methods": [{"name":"password","kind":"password","label":null,"position":100,
+            "methods": [{"id": uuid::Uuid::from_u128(1), "name":"password","kind":"password","label":null,"position":100,
                 "userTypes":["INTERNAL","PORTAL"],"provider":null,"mfa":{"required":"never"}}],
             "theme": null,
             "locale": "en",
