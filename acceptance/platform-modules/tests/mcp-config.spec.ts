@@ -149,9 +149,15 @@ test.describe('P5.15 kn-mcp configuration tools', forSlice('p5/15'), () => {
   // -------------------------------------------------------------------------------------------
 
   test("the upgrade's consent lists the three delegated setup grants", async ({ request }) => {
-    const consent = JSON.stringify(await installApply(request, admin, null));
-    for (const grant of ['VIEW_SETUP', 'CUSTOMIZE_APPLICATION', 'MANAGE_WORKFLOWS']) expect(consent, grant).toContain(grant);
-    for (const refused of ['MODIFY_ALL_DATA', 'MANAGE_USERS', 'MANAGE_LISTVIEWS']) expect(consent, refused).not.toContain(refused);
+    const applied = await installApply(request, admin, null);
+    const delegated = (applied.delegatedGrants ?? {}) as { system?: unknown; readOnlySystem?: unknown };
+    const system = Array.isArray(delegated.system) ? delegated.system : [];
+    for (const grant of ['VIEW_SETUP', 'CUSTOMIZE_APPLICATION', 'MANAGE_WORKFLOWS']) expect(system, grant).toContain(grant);
+    // MANAGE_USERS is consented only as a read (spec p8/06 R3: `readOnlySystem`), never to use.
+    for (const refused of ['MODIFY_ALL_DATA', 'MANAGE_USERS', 'MANAGE_LISTVIEWS']) expect(system, refused).not.toContain(refused);
+    expect(delegated.readOnlySystem).toContain('MANAGE_USERS');
+    const consent = JSON.stringify(applied);
+    for (const refused of ['MODIFY_ALL_DATA', 'MANAGE_LISTVIEWS']) expect(consent, refused).not.toContain(refused);
   });
 
   test("an admin lists the eight config tools whose type enums name the tenant's types", async ({ request }) => {

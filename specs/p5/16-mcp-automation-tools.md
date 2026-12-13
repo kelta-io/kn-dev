@@ -195,7 +195,7 @@ module in Phase 5's distribution, so C1–C6 and C17 are internal and integratio
 | C12 | `› run_flow without waitSeconds answers the queued run, and get_flow_run reads it with its steps` | acceptance |
 | C12 | `› a failing flow is a run with status FAILED, not a tool error` | acceptance |
 | C12 | `› input outside the flow's input schema is a tool error at its pointer` | acceptance |
-| C8, C12 | `› an inactive flow is a FLOW_INACTIVE tool error, and run_flow takes no test argument` | acceptance |
+| C8, C12 | `› an inactive flow is not among run_flow's flows, and run_flow takes no test argument` (since spec p8/19 R21 the `flow` enum is the launchable flows, so an inactive flow is `400` at `/flow`, not `409 FLOW_INACTIVE`) | acceptance |
 | C13 | `› list_flow_runs filters by flow and status, newest first` | acceptance |
 | C8, C12 | `› a run launched through kn-mcp acts as the caller via kn-mcp` (`actor`, `actorVia`) | acceptance |
 | R3, C14 | `› submit_for_approval submits a record and a second submit is APPROVAL_PENDING` | acceptance |
