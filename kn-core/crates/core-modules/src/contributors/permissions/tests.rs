@@ -77,3 +77,15 @@ fn disabled_writer_still_blocks() {
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].code, WRITER_CONFLICT);
 }
+
+/// Kn-dev spec p9/11 R15: one writer for member and node entitlements together.
+#[test]
+fn node_entitlements_share_the_one_writer() {
+    let members = [install("alpha", grants(ENTITLEMENTS, &WRITE), true)];
+    let found = one_writer("beta", &grants(NODE_ENTITLEMENTS, &WRITE), &members);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].code, WRITER_CONFLICT);
+    let nodes = [install("alpha", grants(NODE_ENTITLEMENTS, &[RecordAction::Create]), false)];
+    assert_eq!(one_writer("beta", &grants(ENTITLEMENTS, &WRITE), &nodes).len(), 1);
+    assert!(one_writer("alpha", &grants(NODE_ENTITLEMENTS, &WRITE), &nodes).is_empty());
+}

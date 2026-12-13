@@ -1,7 +1,7 @@
 [package]
 name = "kn-mcp"
 description = "Kelta Next MCP server: record tools and collection resources for AI agents that act as the signed-in user."
-version = "1.17.0" # the module version in module/kn-module.json (kn-dev spec p5/14 C6), as kn-observability keeps its own
+version = "1.18.0" # the module version in module/kn-module.json (kn-dev spec p5/14 C6), as kn-observability keeps its own
 edition.workspace = true
 rust-version.workspace = true
 repository.workspace = true

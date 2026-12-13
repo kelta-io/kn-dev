@@ -35,7 +35,7 @@ pub const COLUMN_DISPLAY_SCHEMA_ID: &str =
 pub const DERIVE_SCHEMA_ID: &str = "https://schemas.kelta.io/kn-protocol/schemas/metadata/derive.v1.schema.json";
 
 /// The embedded files: (path under kn-protocol's `schemas/`, contents).
-const FILES: [(&str, &str); 48] = [
+const FILES: [(&str, &str); 49] = [
     (
         "config/org-node-type-parents.v1.schema.json",
         include_str!("../../../schemas/config/org-node-type-parents.v1.schema.json"),
@@ -204,6 +204,11 @@ const FILES: [(&str, &str); 48] = [
     (
         "identity/auth-method-profiles.v1.schema.json",
         include_str!("../../../schemas/identity/auth-method-profiles.v1.schema.json"),
+    ),
+    // Kn-dev spec p9/11 R1: `node-quotas.nodeTypes`.
+    (
+        "quotas/node-quota-node-types.v1.schema.json",
+        include_str!("../../../schemas/quotas/node-quota-node-types.v1.schema.json"),
     ),
     (
         "identity/oidc-provider-provisioning.v1.schema.json",

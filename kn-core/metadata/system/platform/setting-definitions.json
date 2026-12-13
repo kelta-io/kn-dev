@@ -3137,6 +3137,23 @@
       "guard": true
     },
     {
+      "key": "quotas.node.max-active",
+      "label": "Active node quotas per tenant",
+      "description": "How many active node quotas (kn-dev spec p9/11 R1) one tenant may hold. A write that adds under a capped node locks and reads once for each quota it adds to.",
+      "category": "quota",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 200
+      },
+      "default": 50,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
       "key": "tenancy.request-concurrency",
       "label": "Requests in flight per tenant",
       "description": "How many API requests of one tenant one core process serves at once; one more waits for a slot (tenancy.request-concurrency-wait-ms), then answers 503 TENANT_CONCURRENCY_LIMIT with Retry-After: 1.",

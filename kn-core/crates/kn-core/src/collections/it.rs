@@ -2216,3 +2216,30 @@ async fn reconcile_is_rerunnable(pool: PgPoolOptions, connect: PgConnectOptions)
     let (lines, failed) = f.reconcile(std::slice::from_ref(&f.scope)).await;
     assert!(!failed && items(&lines).is_empty(), "{lines:#?}");
 }
+
+/// Kn-dev spec p9/11 R10: reconcile reports a node meter trigger and the active quotas that
+/// disagree, as `ORPHANED` items, and changes neither.
+#[sqlx::test(migrations = false)]
+async fn reconcile_reports_a_missing_node_meter(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    f.collection("projects").await;
+    let quota = json!({"name": "projects", "label": "Projects", "meter": "records", "collection": "projects",
+        "nodeTypes": ["team"], "entitlement": "acc.projects", "default": 5});
+    f.create("node-quotas", quota).await.unwrap();
+    let (lines, failed) = f.reconcile(std::slice::from_ref(&f.scope)).await;
+    assert!(!failed && items(&lines).is_empty(), "a built meter agrees: {lines:#?}");
+    let schema = f.schema();
+    f.by_hand(&format!(
+        "DROP TRIGGER kn_node_meter_ins ON \"{schema}\".projects"
+    ))
+    .await;
+    let (lines, failed) = f.reconcile(std::slice::from_ref(&f.scope)).await;
+    assert!(!failed, "{lines:#?}");
+    assert_eq!(
+        items(&lines),
+        [("ORPHANED".to_owned(), "node meter projects".to_owned())],
+        "an active quota with no trigger"
+    );
+    let (lines, _) = f.reconcile(std::slice::from_ref(&f.scope)).await;
+    assert_eq!(items(&lines).len(), 1, "reported again: reconcile adds no meter");
+}

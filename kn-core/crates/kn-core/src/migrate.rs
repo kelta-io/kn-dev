@@ -57,7 +57,8 @@ pub fn steps(nats: kn_config::Nats, binary: &'static str, segments: CoreSegments
 /// spec p4/01's [`crate::module_seed::SEED_STEP`] (the seeded module versions, then their packages'
 /// platform content),
 /// [`crate::edge::ROUTES_STEP`] and [`crate::edge::POLICIES_STEP`] (one `PlatformTx` each), then
-/// slice p1/07's [`core_storage::reconcile::STEP`] (one `TenantTx` per tenant), then slice
+/// slice p1/07's [`core_storage::reconcile::STEP`] (one `TenantTx` per tenant), then kn-dev spec
+/// p9/11's [`crate::node_usage::BUILD_QUOTA_METERS`] (R34: a quota's counter never built), then slice
 /// p1/08's [`crate::collections::RESERVED_NAMES_STEP`], then kn-dev spec p8/14's
 /// [`CLEAR_UNKNOWN_ICONS`] (C2: every stored icon member outside the set removed, one `PlatformTx`
 /// per tenant), then slice
@@ -88,6 +89,8 @@ pub fn database_steps(segments: CoreSegments) -> Vec<Step> {
         crate::edge::policies_step(Arc::new(print_line)),
         crate::collections::codec_columns_step(Arc::new(print_line)),
         crate::collections::reconcile_step(Arc::new(print_line)),
+        // Kn-dev spec p9/11 R34: after reconcile, so every counted table exists.
+        crate::node_usage::build_quota_meters_step(Arc::new(print_line)),
         crate::collections::reserved_names_step(Arc::new(print_line)),
         // Kn-dev spec p8/14 C2: after the package load, so built-in rows hold set names.
         clear_unknown_icons_step(Arc::new(print_line)),

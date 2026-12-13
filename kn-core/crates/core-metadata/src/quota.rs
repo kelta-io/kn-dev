@@ -18,6 +18,7 @@
 //! `Actor::Platform` writes (`migrate`, a package install, the converter) never run it.
 
 pub mod member;
+pub mod node;
 
 use std::sync::Arc;
 

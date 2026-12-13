@@ -555,6 +555,20 @@ rows and results at the job's node; `document` at its source record's node. Each
 `org_assignment_id`: the drafting assignment, the only binding that lists, reads or carries out the
 plan below the root (`PLAN_MISMATCH` reason `binding`).
 
+### Node quotas and usage (migration 0150, kn-dev spec p9/11)
+
+| Table | Holds |
+|---|---|
+| `node_quota` | the `node-quotas` config rows: `name`, `meter` (`records`, `seats`, `portal-seats`, `nodes`), `collection` and `where` for `records`, `node_types`, `entitlement`, `default_limit`, `active`. A root table (no `org_node_id`). |
+| `node_entitlement` | one `node-entitlements` row per org node: `org_node_id` (unique, restrict), `values`, `provider`. A root collection. |
+| `org_node.entitlement_overrides` | a node's per-key overrides of its caps (R13). |
+| `org_node_usage` | direct usage per `(org_node_id, meter)`: `meter` is `seats`, `portal-seats`, `nodes` or `quota:<id>`. Never a root row. Written only by triggers: `kn_node_meter()` (statement triggers `kn_node_meter_ins`, `_upd`, `_del` on a capped table, `SECURITY INVOKER`) and the `SECURITY DEFINER` seat triggers on `org_assignment` and `platform_user`; no Rust writes it (`scans::org_node_usage_has_no_rust_writer`). |
+| `member_quota_usage` | tenant-wide rows per member quota and owner (R34), kept by `kn_node_meter()`. |
+| `org_node_period_usage` | API calls per node and UTC period (R26), recorded beside `quota_usage`. |
+
+Repairs: `DdlOp::RebuildNodeMeter` and `RebuildSeatMeters` (the migrate step
+`build-quota-meters`, `kn-core org-tree recount-usage`).
+
 ## Export guards (spec p2/20)
 
 `public.kn_export_catalog_guard` and each tenant's `<data_schema>._kn_export_snapshot_guard` are

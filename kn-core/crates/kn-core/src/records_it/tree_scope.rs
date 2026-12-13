@@ -35,6 +35,9 @@ async fn packaged_system_collections_are_root(pool: PgPoolOptions, connect: PgCo
     .unwrap();
     drop(admin);
     assert!(!scopes.is_empty());
+    for packaged in ["node-quotas", "node-entitlements"] {
+        assert!(scopes.iter().any(|(name, _, _)| name == packaged), "{packaged} is packaged");
+    }
     for (name, scope, reads) in scopes {
         // Kn-dev spec p9/05 R26: list views are read at every node and written at the root.
         // Kn-dev spec p9/07 R14: assignments are placed in the tree, reading `down`.
@@ -50,6 +53,7 @@ async fn packaged_system_collections_are_root(pool: PgPoolOptions, connect: PgCo
             | "flow-run-steps"
             | "flow-runs"
             | "flow-signals" => ("node", Some("down")),
+            // Kn-dev spec p9/11 R29: `node-quotas` and `node-entitlements` fall here.
             _ => ("root", None),
         };
         assert_eq!(

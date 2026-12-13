@@ -276,6 +276,7 @@ fn config_types_opened_by_kn_mcps_grants() {
                     "member-quotas",
                     "message-templates",
                     "metrics",
+                    "node-quotas",
                     "ui-hierarchies",
                     "ui-menus",
                     "ui-messages",

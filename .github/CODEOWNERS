@@ -577,3 +577,19 @@
 /compose/overlays/domains.yaml @cklinker
 # spec p9/10: Pebble's test CA root and config: what the test stacks' ACME client trusts
 /compose/pebble/ @cklinker
+# spec p9/11: write stage 8c: which caps above the caller's reach refuse a write, and that such a refusal names no node or numbers
+/kn-core/crates/core-metadata/src/quota/node.rs @cklinker
+# spec p9/11: the node quota save rules and the counter triggers' build and rebuild in the write's DDL session
+/kn-core/crates/core-metadata/src/quota/node/ @cklinker
+# spec p9/11: member quotas count tenant-wide whatever the caller's node (R34)
+/kn-core/crates/core-metadata/src/quota/member.rs @cklinker
+# spec p9/11: the SECURITY DEFINER seat triggers, the meter function and the counter tables' policies
+/kn-core/crates/kn-core/migrations/0150_node_quotas.sql @cklinker
+# spec p9/11: the recount runs with a root binding across a tenant's tree
+/kn-core/crates/kn-core/src/node_usage.rs @cklinker
+# spec p9/11: the usage read answers counts at any node in the caller's reach, and hides what is out of it
+/kn-core/crates/kn-core/src/node_usage/ @cklinker
+# spec p9/11: what each org node bought: written only by the one entitlements module
+/kn-core/metadata/system/collections/node-entitlements.json @cklinker
+# spec p9/11: the caps a tenant sets on its org nodes
+/kn-core/metadata/system/collections/node-quotas.json @cklinker

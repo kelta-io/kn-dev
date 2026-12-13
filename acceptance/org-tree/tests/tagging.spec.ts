@@ -83,6 +83,8 @@ const OPEN = [
   ...['GET /api/org-node-types', 'GET /api/org-node-types/{id}', 'GET /api/users', 'GET /api/users/{id}', 'PATCH /api/users/{id}'],
   ...['GET /api/admin/users/{userId}/tokens', 'GET /api/admin/users/{userId}/tokens/{id}', 'DELETE /api/admin/users/{userId}/tokens/{id}'],
   ...['GET /api/assignable-profiles', 'POST /api/org-node-invitations'],
+  // spec p9/11 R24: a node's usage, in reach
+  'GET /api/org-node-usage',
 ].map((op) => `${CORE} ${op}`)
   .concat(['GET /api/notify/push-devices', 'POST /api/notify/push-devices', 'DELETE /api/notify/push-devices/{id}'].map((op) => `${NOTIFY} ${op}`))
   .concat(

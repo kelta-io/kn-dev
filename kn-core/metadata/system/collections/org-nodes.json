@@ -80,6 +80,12 @@
         "collection": "org-nodes"
       },
       "description": "The node above it. Every node but the root has one (`400 required` without it, from the org tree's own check: the root has none and never gets one); a move changes it, never into the node's own subtree (HIERARCHY_CYCLE)."
+    },
+    {
+      "name": "entitlementOverrides",
+      "type": "ENTITLEMENTS",
+      "column": "entitlement_overrides",
+      "description": "This node's own caps, read before what it bought (kn-dev spec p9/11 R13): a node admin may only lower or divide a cap below their node."
     }
   ]
 }

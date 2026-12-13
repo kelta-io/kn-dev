@@ -5817,6 +5817,75 @@
       "successMediaType": null
     },
     {
+      "name": "list_org_node_usage",
+      "operationId": "listOrgNodeUsage",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/org-node-usage",
+      "file": "openapi/core/org-node-usage.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_NODE_USAGE"
+        },
+        "toolset": "admin"
+      },
+      "summary": "Usage of one node, or of a node's children (`VIEW_NODE_USAGE`).",
+      "description": "R24: exactly one of `filter[orgNode][eq]` (one node) and `filter[parent][eq]` (that node's\nchildren, paged by `page[number]` and `page[size]` 1–100, default 50, sorted by node `name`\nthen `id`), else `400 INVALID_QUERY` at the parameter `filter`. A node outside the caller's\nreach, or an unknown id, is `404 NOT_FOUND` for one node and an empty page for children.\nAny other parameter is `400 INVALID_QUERY` at it.",
+      "parameters": [
+        {
+          "name": "filter[orgNode][eq]",
+          "in": "query",
+          "required": false,
+          "family": "filter",
+          "description": "One node's id.",
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "name": "filter[parent][eq]",
+          "in": "query",
+          "required": false,
+          "family": "filter",
+          "description": "The parent whose children are listed.",
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "name": "page[number]",
+          "in": "query",
+          "required": false,
+          "family": "page",
+          "description": "From 1. Below 1 or unparsable is the default, 1.",
+          "schema": {
+            "type": "string",
+            "default": "1"
+          }
+        },
+        {
+          "name": "page[size]",
+          "in": "query",
+          "required": false,
+          "family": "page",
+          "description": "1–100, default 50; only with `filter[parent][eq]`.",
+          "schema": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 50
+          }
+        }
+      ],
+      "body": null,
+      "success": 200,
+      "successMediaType": "application/vnd.api+json"
+    },
+    {
       "name": "list_tenant_module_applies",
       "operationId": "listTenantModuleApplies",
       "server": "/{tenantSlug}",

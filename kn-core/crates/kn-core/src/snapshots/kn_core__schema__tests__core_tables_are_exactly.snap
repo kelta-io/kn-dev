@@ -78,6 +78,7 @@ job_type
 kn_export_catalog_guard
 list_view
 member_quota
+member_quota_usage
 message_template
 metric
 migrate_once_step
@@ -89,6 +90,8 @@ module_task
 module_version
 module_version_file
 module_wasm_binding
+node_entitlement
+node_quota
 oidc_provider
 oidc_provider_state
 operation_plan
@@ -100,6 +103,7 @@ org_node_domain_check
 org_node_invitation
 org_node_period_usage
 org_node_type
+org_node_usage
 outbox
 outbox_dead
 outbox_partition

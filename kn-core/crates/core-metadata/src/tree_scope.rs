@@ -256,6 +256,10 @@ mod tests {
             others.is_empty(),
             "every other packaged system collection stays root: {others:?}"
         );
+        // Kn-dev spec p9/11 R1, R14, R29: the node quotas and what a node bought are root.
+        for name in ["node-quotas", "node-entitlements"] {
+            assert_eq!(registry.get(name).map(|c| c.tree.scope), Some(TreeScope::Root), "{name}");
+        }
     }
 
     /// R14: a change to `tenant` clears the stored `treeReads` sent back unchanged; a new value

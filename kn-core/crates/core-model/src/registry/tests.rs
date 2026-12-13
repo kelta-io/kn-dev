@@ -72,6 +72,8 @@ fn built_from_embedded_package_without_db() {
             "module-tasks",
             "user-entitlements",
             "member-quotas",
+            "node-quotas",
+            "node-entitlements",
             "tenant-module-applies",
             "tenant-modules",
             "tenant-module-dead-letters",

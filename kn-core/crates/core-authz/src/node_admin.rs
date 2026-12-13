@@ -571,7 +571,49 @@ async fn node_rules(
     if let Some(before) = before {
         undo_check(tx, "org_node", before, after, SUSPENDED).await?;
     }
+    overrides_within(tx, before, after).await?;
     Ok(errors)
+}
+
+/// `403 ORG_NODE_OVERRIDE_EXCEEDS` (kn-dev spec p9/11 R13).
+pub const ORG_NODE_OVERRIDE_EXCEEDS: &str = "ORG_NODE_OVERRIDE_EXCEEDS";
+
+/// Kn-dev spec p9/11 R13: a node admin sets an override key only to an integer or `false` no
+/// higher than the cap the node has without it, and removes one only from at or above that cap.
+/// So a reseller divides or lowers its customers' caps and never raises them. The node is
+/// strictly below the binding (R3's check above).
+async fn overrides_within(tx: &mut TenantTx<'_>, before: Option<&Record>, after: &Record) -> Result<(), WriteError> {
+    const FIELD: &str = "entitlementOverrides";
+    if !changed(before, after, FIELD) {
+        return Ok(());
+    }
+    let Some(node) = before.and_then(|b| id_of(b, "id")).or_else(|| id_of(after, "id")) else {
+        return Ok(());
+    };
+    let empty = Map::new();
+    let old = before.and_then(|b| b.get(FIELD)).and_then(Value::as_object).unwrap_or(&empty);
+    let new = after.get(FIELD).and_then(Value::as_object).unwrap_or(&empty);
+    let keys: BTreeSet<&String> = old.keys().chain(new.keys()).collect();
+    for key in keys {
+        let (was, now) = (old.get(key), new.get(key));
+        if was == now {
+            continue;
+        }
+        let cap = core_metadata::quota::node::cap_without_override(&mut Tx::Tenant(&mut *tx), node, key).await?;
+        if !core_metadata::quota::node::override_allowed(was, now, cap) {
+            let mut meta = Map::new();
+            if let Some(cap) = cap {
+                meta.insert("limit".into(), json!(cap));
+            }
+            return Err(refused_at(
+                ORG_NODE_OVERRIDE_EXCEEDS,
+                "A node admin may only lower a node's cap: an integer or false, no higher than what the node has without it",
+                &format!("/data/attributes/{FIELD}/{}", key.replace('~', "~0").replace('/', "~1")),
+                meta,
+            ));
+        }
+    }
+    Ok(())
 }
 
 async fn user_rules(
@@ -720,7 +762,7 @@ impl ValidatorHook for NodeAdminHooks {
         let name = collection.name();
         match name {
             ORG_ASSIGNMENTS => StoredRead::each(&Trigger::AnyUpdate, name, &["user", "orgNode", "profile", "status"]),
-            ORG_NODES => StoredRead::each(&Trigger::AnyUpdate, name, &["parent", "externalKey", "status"]),
+            ORG_NODES => StoredRead::each(&Trigger::AnyUpdate, name, &["parent", "externalKey", "status", "entitlementOverrides"]),
             _ => Vec::new(),
         }
     }
