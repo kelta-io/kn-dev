@@ -131,7 +131,7 @@ test.describe('P9.03 placement', forSlice('p9/03'), () => {
     const field = await call(request, admin, 'POST', '/api/fields', {
       data: {
         type: 'fields',
-        attributes: { name: 'code', displayName: 'code', fieldType: 'STRING', unique: true },
+        attributes: { name: 'code', displayName: 'code', fieldType: 'STRING', uniqueConstraint: true },
         relationships: { collectionId: { data: { type: 'collections', id: w().nodeCol.id } } },
       },
     });
