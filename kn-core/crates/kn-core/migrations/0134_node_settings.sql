@@ -21,12 +21,14 @@ ALTER TABLE setting_value
 CREATE INDEX setting_value_org_node_idx ON setting_value (tenant_id, org_node_id) WHERE org_node_id IS NOT NULL;
 
 -- `ui_message` gains the message set (R11): null is the base catalog. The set joins the natural
--- key; the index keeps its name (the unique-error mapper names `locale` by it) and `lower(locale)`.
+-- key, so the index takes the name PostgreSQL would give `UNIQUE (tenant_id, key, locale,
+-- message_set)`: core-query's unique-error mapper computes that name from the natural key and
+-- answers a duplicate `409` by it. It keeps `lower(locale)`.
 ALTER TABLE ui_message
     ADD COLUMN message_set text
         CONSTRAINT ui_message_message_set_check
         CHECK (message_set IS NULL OR (message_set ~ '^[a-z][a-z0-9-]*$' AND char_length(message_set) <= 100));
 
 DROP INDEX ui_message_tenant_id_key_locale_key;
-CREATE UNIQUE INDEX ui_message_tenant_id_key_locale_key
+CREATE UNIQUE INDEX ui_message_tenant_id_key_locale_message_set_key
     ON ui_message (tenant_id, key, lower(locale), message_set) NULLS NOT DISTINCT;

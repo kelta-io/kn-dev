@@ -441,7 +441,19 @@ mod tests {
             .unwrap();
     }
 
-    /// Kn-dev spec p9/08 R11: `ui_message_tenant_id_key_locale_key` keeps a key's locales unique
+    /// Kn-dev spec p9/08 R11: the message index's name is the one core-query computes from the
+    /// natural key, so a duplicate row answers `409` at a field, never `500`.
+    #[test]
+    fn the_message_index_maps_to_a_field() {
+        let registry = crate::wiring::registry().unwrap();
+        let collection = registry.get("ui-messages").unwrap();
+        assert_eq!(
+            core_query::constraint::unique_field(collection, "ui_message_tenant_id_key_locale_message_set_key"),
+            Some("messageSet")
+        );
+    }
+
+    /// Kn-dev spec p9/08 R11: `ui_message_tenant_id_key_locale_message_set_key` keeps a key's locales unique
     /// ignoring case within each set (the base catalog is one set), and a set may repeat a base
     /// row's key and locale.
     #[sqlx::test(migrations = false)]
@@ -461,7 +473,7 @@ mod tests {
         };
         let unique = (
             "23505".to_owned(),
-            Some("ui_message_tenant_id_key_locale_key".to_owned()),
+            Some("ui_message_tenant_id_key_locale_message_set_key".to_owned()),
         );
         insert("en-US", None).execute(&mut admin).await.unwrap();
         let e = insert("en-us", None).execute(&mut admin).await.unwrap_err();
