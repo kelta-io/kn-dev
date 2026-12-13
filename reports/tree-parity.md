@@ -14,18 +14,18 @@ Owners that enforce the reach themselves: `core`, `kn-identity`.
 
 | Owner | reach | self | subtree-admin | root-only | public | Total |
 |---|---:|---:|---:|---:|---:|---:|
-| core | 13 | 34 | 19 | 181 | 3 | 250 |
+| core | 13 | 34 | 19 | 189 | 3 | 258 |
 | kn-edge | 0 | 0 | 0 | 0 | 1 | 1 |
 | kn-identity | 0 | 7 | 13 | 8 | 27 | 55 |
 | kn-notify | 0 | 3 | 0 | 5 | 4 | 12 |
 | module:kn-files | 0 | 0 | 0 | 7 | 0 | 7 |
 | module:kn-mcp | 0 | 0 | 0 | 2 | 0 | 2 |
 | module:kn-observability | 0 | 0 | 0 | 8 | 0 | 8 |
-| **All** | **13** | **44** | **32** | **211** | **35** | **335** |
+| **All** | **13** | **44** | **32** | **219** | **35** | **343** |
 
 ## What a non-root binding reaches today
 
-13 `reach` operations (on collections whose `treeScope` is not `root`: 2 of 67 system collections, and every user collection), 44 `self` operations and 32 `subtree-admin` operations.
+13 `reach` operations (on collections whose `treeScope` is not `root`: 2 of 69 system collections, and every user collection), 44 `self` operations and 32 `subtree-admin` operations.
 
 ## Pending, by slice
 
@@ -379,6 +379,19 @@ The operations each slice is to open. A slice that opens none of them retags eac
 | GET | `/{slug}/api/org-node-domains/{id}` | getOrgNodeDomain | root-only |  |
 | PATCH | `/{slug}/api/org-node-domains/{id}` | updateOrgNodeDomain | root-only |  |
 | DELETE | `/{slug}/api/org-node-domains/{id}` | deleteOrgNodeDomain | root-only |  |
+
+#### `openapi/core/org-node-email-domains.yaml`
+
+| Method | Path | Operation | Scope | Until |
+|---|---|---|---|---|
+| GET | `/{slug}/api/org-node-email-domain-checks` | listOrgNodeEmailDomainChecks | root-only |  |
+| POST | `/{slug}/api/org-node-email-domain-checks` | createOrgNodeEmailDomainCheck | root-only |  |
+| GET | `/{slug}/api/org-node-email-domain-checks/{id}` | getOrgNodeEmailDomainCheck | root-only |  |
+| GET | `/{slug}/api/org-node-email-domains` | listOrgNodeEmailDomains | root-only |  |
+| POST | `/{slug}/api/org-node-email-domains` | createOrgNodeEmailDomain | root-only |  |
+| GET | `/{slug}/api/org-node-email-domains/{id}` | getOrgNodeEmailDomain | root-only |  |
+| PATCH | `/{slug}/api/org-node-email-domains/{id}` | updateOrgNodeEmailDomain | root-only |  |
+| DELETE | `/{slug}/api/org-node-email-domains/{id}` | deleteOrgNodeEmailDomain | root-only |  |
 
 #### `openapi/core/platform-admin.yaml`
 
@@ -790,6 +803,8 @@ A `reach` records operation reaches a collection only when its `treeScope` is no
 | org-assignments | node | down |
 | org-node-domain-checks | root |  |
 | org-node-domains | root |  |
+| org-node-email-domain-checks | root |  |
+| org-node-email-domains | root |  |
 | org-node-types | root |  |
 | org-nodes | root |  |
 | permissions | root |  |

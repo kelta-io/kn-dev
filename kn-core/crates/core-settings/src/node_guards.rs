@@ -7,7 +7,9 @@
 //!   `setting_value_org_node_fkey` (`RESTRICT`) backs it.
 //! - **What a value names:** a row of a collection a definition that allows `org-node` names
 //!   through `x-kn-ref` (`by: key`, `onDelete: restrict`: `ui-themes`, `ui-routes`) is not deleted
-//!   while a node value names it (`409 IN_USE`, `path: "/value"`). The guard reads the live
+//!   while a node value names it (`409 IN_USE`, `path: "/value"`). A definition whose items name
+//!   the collection (an array of names: kn-identity's `identity.sign-in.allowed-methods` names
+//!   `auth-methods`, kn-dev spec p9/09 R24) keeps every row its arrays hold. The guard reads the live
 //!   definitions at each delete, so a module's definition takes part without a new binding, and
 //!   a delete of a collection no such definition names makes no query.
 
@@ -64,7 +66,7 @@ fn in_use(ids: &[Uuid], count: i64, path: &str, detail: String) -> WriteError {
 enum Probe<'p> {
     /// The values of one node.
     Node(Uuid),
-    /// The node values of `keys` whose value is `name`.
+    /// The node values of `keys` whose value is `name` or an array that holds it.
     Naming { keys: &'p [String], name: &'p str },
 }
 
@@ -74,9 +76,11 @@ async fn probe(tx: &mut Tx<'_, '_>, tenant: Uuid, probe: Probe<'_>) -> Result<(V
     const NODE_IDS: &str = "SELECT id FROM setting_value WHERE tenant_id = $1 AND org_node_id = $2 \
          ORDER BY id LIMIT 20";
     const NAMING_COUNT: &str = "SELECT count(*) FROM setting_value WHERE tenant_id = $1 \
-         AND org_node_id IS NOT NULL AND key = ANY($2) AND value = to_jsonb($3::text)";
+         AND org_node_id IS NOT NULL AND key = ANY($2) \
+         AND (value = to_jsonb($3::text) OR (jsonb_typeof(value) = 'array' AND value @> jsonb_build_array($3::text)))";
     const NAMING_IDS: &str = "SELECT id FROM setting_value WHERE tenant_id = $1 \
-         AND org_node_id IS NOT NULL AND key = ANY($2) AND value = to_jsonb($3::text) \
+         AND org_node_id IS NOT NULL AND key = ANY($2) \
+         AND (value = to_jsonb($3::text) OR (jsonb_typeof(value) = 'array' AND value @> jsonb_build_array($3::text))) \
          ORDER BY id LIMIT 20";
     const _: () = assert!(DEPENDANTS == 20);
     let (count, ids) = match probe {
@@ -154,18 +158,21 @@ impl DeleteGuard for NodeValues {
 }
 
 /// The keys of the definitions that allow `org-node` and name `collection` by key with
-/// `onDelete: restrict`.
+/// `onDelete: restrict`, in the value itself or in an array's items (kn-dev spec p9/09 R24).
 pub fn restricting_keys(registry: &Registry, collection: &str) -> Vec<String> {
+    let restricts = |reference: Option<&Value>| {
+        reference.is_some_and(|reference| {
+            reference.get("type").and_then(Value::as_str) == Some(collection)
+                && reference.get("by").and_then(Value::as_str) == Some("key")
+                && reference.get("onDelete").and_then(Value::as_str) == Some("restrict")
+        })
+    };
     registry
         .definitions()
         .filter(|d| d.allows(Scope::OrgNode))
         .filter(|d| {
-            let Some(reference) = d.schema.get("x-kn-ref") else {
-                return false;
-            };
-            reference.get("type").and_then(Value::as_str) == Some(collection)
-                && reference.get("by").and_then(Value::as_str) == Some("key")
-                && reference.get("onDelete").and_then(Value::as_str) == Some("restrict")
+            restricts(d.schema.get("x-kn-ref"))
+                || restricts(d.schema.get("items").and_then(|items| items.get("x-kn-ref")))
         })
         .map(|d| d.key.clone())
         .collect()
@@ -239,5 +246,42 @@ mod tests {
         assert_eq!(restricting_keys(&registry, "ui-themes"), ["ui.theme.active"]);
         assert_eq!(restricting_keys(&registry, "ui-routes"), ["ui.home.route"]);
         assert!(restricting_keys(&registry, "profiles").is_empty());
+    }
+
+    /// Kn-dev spec p9/09 R24: an array whose items name a collection restricts it too.
+    #[test]
+    fn array_items_restrict() {
+        let definition = |key: &str, schema: Value| kn_settings::Definition {
+            key: key.to_owned(),
+            label: key.to_owned(),
+            description: String::new(),
+            category: "sign-in-policy".to_owned(),
+            schema,
+            default: Value::Null,
+            allowed_scopes: vec![Scope::OrgNode],
+            exposure: kn_settings::Exposure::Admin,
+            write_permission: "MANAGE_USERS".to_owned(),
+            user_editable: false,
+            protected: false,
+            guard: true,
+            local: false,
+            combine: Some(kn_settings::Combine::Intersect),
+            owner: "module:kn-identity".to_owned(),
+        };
+        let reference = json!({"type": "auth-methods", "by": "key", "onDelete": "restrict"});
+        let registry = Registry::from_layers(kn_settings::Layers {
+            definitions: vec![
+                definition(
+                    "identity.sign-in.allowed-methods",
+                    json!({"type": ["array", "null"], "items": {"type": "string", "x-kn-ref": reference}}),
+                ),
+                definition("identity.mfa.required", json!({"type": ["boolean", "null"]})),
+            ],
+            ..kn_settings::Layers::default()
+        });
+        assert_eq!(
+            restricting_keys(&registry, "auth-methods"),
+            ["identity.sign-in.allowed-methods"]
+        );
     }
 }

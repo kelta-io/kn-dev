@@ -7806,6 +7806,56 @@
       }
     },
     {
+      "key": "quota.max-email-domains",
+      "label": "Email domains",
+      "description": "The tenant's verified email domains, in every status (kn-dev spec p9/09 R8). Lowering it removes nothing.",
+      "category": "quota",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "default": 25,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true,
+      "quota": {
+        "counter": "count",
+        "collection": "org-node-email-domains"
+      }
+    },
+    {
+      "key": "quota.email-domain-adds-per-day",
+      "label": "Email domain adds per day",
+      "description": "Email domains added in the current UTC day (kn-dev spec p9/09 R8). A delete refunds nothing.",
+      "category": "quota",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "default": 20,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true,
+      "quota": {
+        "counter": "period",
+        "period": "day"
+      }
+    },
+    {
       "key": "domains.challenge.label",
       "label": "Domain proof label",
       "description": "The first label of a custom domain's TXT proof record, <label>.<host> (kn-dev spec p9/10 R9). Fixed on each row when it is added, so a change applies to new rows only.",

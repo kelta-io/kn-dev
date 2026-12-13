@@ -124,7 +124,8 @@ fn plan_problem_settings_definition() {
 }
 
 /// Kn-dev spec p5/04 C2, C3: kn-identity's tenant password policy is the category
-/// `password-policy` (the setup page's one filter), each key at scopes P T N, exposure `admin`,
+/// `password-policy` (the setup page's one filter), each key at scopes P T N (and, kn-dev spec p9/09
+/// R29, `org-node` with `combine` for the keys a node tightens), exposure `admin`,
 /// `MANAGE_USERS`, a guard; the platform-only hashing keys stay `identity`. Read in place from
 /// kn-protocol through the link `kn-core/modules`.
 #[test]
@@ -159,13 +160,27 @@ fn identity_package_policy_keys_are_category_password_policy() {
     .into_iter()
     .collect();
     assert_eq!(policy, expected);
+    // Kn-dev spec p9/09 R29: the keys a node may tighten take the org-node scope and combine.
+    let node_keys: BTreeSet<(&str, &str)> = [
+        ("min-length", "max"),
+        ("dictionary-check", "any"),
+        ("personal-data-check", "any"),
+        ("history-depth", "max"),
+        ("max-age-days", "min-nonzero"),
+        ("required-character-classes", "union"),
+    ]
+    .into_iter()
+    .collect();
     for key in &expected {
         let row = category(key);
-        assert_eq!(
-            row["allowedScopes"],
-            serde_json::json!(["platform", "tier", "tenant"]),
-            "{key}"
-        );
+        let short = key.trim_start_matches("identity.password.");
+        let combine = node_keys.iter().find(|(k, _)| *k == short).map(|(_, c)| *c);
+        let scopes = match combine {
+            Some(_) => serde_json::json!(["platform", "tier", "tenant", "org-node"]),
+            None => serde_json::json!(["platform", "tier", "tenant"]),
+        };
+        assert_eq!(row["allowedScopes"], scopes, "{key}");
+        assert_eq!(row["combine"].as_str(), combine, "{key}");
         assert_eq!(row["exposure"], "admin", "{key}");
         assert_eq!(row["writePermission"], "MANAGE_USERS", "{key}");
         assert_eq!(row["guard"], true, "{key}");

@@ -9,7 +9,8 @@
   ],
   "displayField": "displayName",
   "immutableFields": [
-    "name"
+    "name",
+    "orgNodeId"
   ],
   "readPermission": [
     "VIEW_SETUP",
@@ -19,6 +20,7 @@
   "writePermission": [
     "MANAGE_USERS"
   ],
+  "nodeField": "orgNodeId",
   "agent": {
     "read": true,
     "write": "plan",
@@ -202,6 +204,17 @@
       "systemMaintained": true,
       "default": false,
       "description": "The document's authorization_response_iss_parameter_supported (RFC 9207): the callback then requires iss."
+    },
+    {
+      "name": "orgNodeId",
+      "type": "LOOKUP",
+      "column": "org_node_id",
+      "reference": {
+        "collection": "org-nodes",
+        "onDelete": "restrict"
+      },
+      "access": true,
+      "description": "The org node this provider is bound to (kn-dev spec p9/09 R12): it speaks only for the ACTIVE email domains of that node's subtree, and the sessions it signs in bind only assignments there. Never the root; empty for a tenant-wide provider. Immutable: a provider moves between nodes by a delete and a create. A node-bound row is the node's data, never in a config tree, an export, a plan or a sandbox copy. A node a provider names cannot be deleted."
     }
   ]
 }

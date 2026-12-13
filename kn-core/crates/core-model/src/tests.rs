@@ -28,7 +28,7 @@ fn every_collection_is_served_at_api_name() {
         // (kn-dev spec p6/10), `bulk-jobs` and `bulk-job-results` (kn-dev spec p6/09),
         // `document-templates` and `document-assets` (kn-dev spec p6/12), `org-node-types` and
         // `org-nodes` (kn-dev spec p9/01), `org-node-domains` and `org-node-domain-checks` (kn-dev
-        // spec p9/10).
+        // spec p9/10), `org-node-email-domains` and `org-node-email-domain-checks` (kn-dev spec p9/09).
         if ![
             "activity-sources",
             "audit-events",
@@ -51,6 +51,8 @@ fn every_collection_is_served_at_api_name() {
             "org-assignments",
             "org-node-domains",
             "org-node-domain-checks",
+            "org-node-email-domains",
+            "org-node-email-domain-checks",
             "metrics",
             "ui-messages",
             "ui-views",

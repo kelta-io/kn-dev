@@ -10,14 +10,14 @@ where kn-mcp generates the operation's tool (spec [p8/05](../specs/p8/05-mcp-ope
 C7); a `tool`, `records` or `config` operation with none is not generated, unless a hand-written
 tool serves it.
 
-300 operations, 67 system collections.
+308 operations, 69 system collections.
 
 | Agent path | Operations |
 |---|---|
-| tool read | 89 |
+| tool read | 93 |
 | never (platform) | 41 |
+| tool plan | 33 |
 | never (refused) | 32 |
-| tool plan | 29 |
 | never (caller-credential) | 24 |
 | tool write | 20 |
 | config read | 18 |
@@ -301,6 +301,19 @@ tool serves it.
 | GET | `/api/org-node-domains/{id}` | getOrgNodeDomain | tool read | admin |  |
 | PATCH | `/api/org-node-domains/{id}` | updateOrgNodeDomain | tool plan | admin | Moves a host's traffic to another node; a person approves. |
 | DELETE | `/api/org-node-domains/{id}` | deleteOrgNodeDomain | tool plan | admin | Stops a host routing and revokes its certificate; a person approves. |
+
+### core/org-node-email-domains
+
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/api/org-node-email-domain-checks` | listOrgNodeEmailDomainChecks | tool read | admin |  |
+| POST | `/api/org-node-email-domain-checks` | createOrgNodeEmailDomainCheck | tool plan | admin | A verified check activates the domain's discovery and provisioning; a person approves. |
+| GET | `/api/org-node-email-domain-checks/{id}` | getOrgNodeEmailDomainCheck | tool read | admin |  |
+| GET | `/api/org-node-email-domains` | listOrgNodeEmailDomains | tool read | admin |  |
+| POST | `/api/org-node-email-domains` | createOrgNodeEmailDomain | tool plan | admin | A proven domain sends its addresses' sign-ins to a node; a person approves (kn-dev spec p9/09 R4). |
+| GET | `/api/org-node-email-domains/{id}` | getOrgNodeEmailDomain | tool read | admin |  |
+| PATCH | `/api/org-node-email-domains/{id}` | updateOrgNodeEmailDomain | tool plan | admin | Moves a domain's sign-ins to another node or changes its sign-in method; a person approves. |
+| DELETE | `/api/org-node-email-domains/{id}` | deleteOrgNodeEmailDomain | tool plan | admin | Stops the domain's discovery and provisioning; a person approves. |
 
 ### core/platform-admin
 
@@ -654,6 +667,8 @@ User collections are not listed: an agent reads and writes them directly, as the
 | org-assignments | data | yes | plan |  | An assignment gives a user a profile at a node, as users.profileId does at the root: written only through a plan a person approves, as users is. |
 | org-node-domain-checks (read-only) | log | yes | never | platform | The check route records it; the check itself is a tool write. |
 | org-node-domains | data | yes | plan |  | A proven domain routes a host to the tenant (spec p9/10 R4), and MANAGE_DOMAINS is not delegation-grantable: a domain is written only through a plan a person approves. |
+| org-node-email-domain-checks (read-only) | log | yes | never | platform | The check route records it; the check itself is a tool write. |
+| org-node-email-domains | data | yes | plan |  | A verified email domain lets a node-bound identity provider speak for its people (spec p9/09 C3): a domain is written only through a plan a person approves. |
 | org-node-types | config | yes | plan |  | MANAGE_ORG_TREE is not delegation-grantable, so a type is written only through a plan a person approves (spec p9/01 C10). |
 | org-nodes | data | yes | plan |  | A move changes who sees what (spec p9/03), and MANAGE_ORG_TREE is not delegation-grantable: nodes are written only through a plan a person approves (spec p9/01 C10). |
 | permissions (read-only) | config | yes | never | platform | A catalog the core package and the module host seed; no tenant caller writes it. |

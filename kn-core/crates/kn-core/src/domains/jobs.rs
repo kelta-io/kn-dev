@@ -1,5 +1,5 @@
 //! The domains' jobs: the type `core.domain-checks` (R12–R14), one run per tenant in that
-//! tenant's `TenantTx`s (rule 4), and the queue kind `core.custom-host-released` (R12: a
+//! tenant's `TenantTx`s (rule 4; it also walks kn-dev spec p9/09's email domains, R9), and the queue kind `core.custom-host-released` (R12: a
 //! takeover's loser lapses in its own tenant).
 
 use std::collections::BTreeMap;
@@ -115,6 +115,10 @@ impl DomainChecks {
                 break;
             }
         }
+        // Kn-dev spec p9/09 R9: the same run checks the tenant's email domains.
+        let (email_checked, email_expired) = crate::email_domains::jobs::sweep(&self.domains, &self.emitter, scope).await?;
+        checked += email_checked;
+        expired += email_expired;
         Ok((checked, expired, reconciled))
     }
 

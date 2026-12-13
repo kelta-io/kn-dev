@@ -168,3 +168,101 @@ fn provisioning_names_its_profiles() {
     );
     assert!(provisioning_profiles(&json!({"profile": {"default": null}})).is_empty());
 }
+
+fn facts(name: &str, permissions: &[&str], assignable: &[&str]) -> crate::ceiling::ProfileFacts {
+    crate::ceiling::ProfileFacts {
+        id: Uuid::nil(),
+        name: name.to_owned(),
+        permissions: permissions.iter().map(|p| (*p).to_owned()).collect(),
+        assignable: assignable.iter().map(|p| (*p).to_owned()).collect(),
+        service: false,
+    }
+}
+
+/// Kn-dev spec p9/09 R14: a node-bound provider names a ceiling and no `emailDomains`, a
+/// tenant-wide one no ceiling; each named profile passes spec p9/07 R6 with the ceiling as the
+/// granter, or is refused at its pointer.
+#[test]
+fn ceiling_checks_every_rule() {
+    let node = "019a4b2c-3d4e-7f50-8a61-000000000d02";
+    let provisioning = json!({"create": true, "reapply": true, "attributes": {},
+        "profile": {"rules": [{"claim": "/groups", "oneOf": ["staff"], "profile": "Staff"}], "default": "Customer"}});
+    // Node-bound without a ceiling, with emailDomains: both refused; no PROVISIONING_DOMAINS.
+    let mut bound = provider();
+    bound.insert("orgNodeId".into(), json!(node));
+    let mut with_domains = provisioning.clone();
+    with_domains["emailDomains"] = json!(["customer.example"]);
+    bound.insert("provisioning".into(), with_domains);
+    let found = codes(&bound);
+    assert!(found.contains(&("provisioning/ceiling".into(), CEILING_REQUIRED.into())), "{found:?}");
+    assert!(found.contains(&("provisioning/emailDomains".into(), NOT_APPLICABLE.into())), "{found:?}");
+    assert!(!found.iter().any(|(_, c)| c == PROVISIONING_DOMAINS), "{found:?}");
+    // Node-bound with a ceiling and no emailDomains: the shape passes.
+    let mut ceilinged = provisioning.clone();
+    ceilinged["ceiling"] = json!("Customer Admin");
+    bound.insert("provisioning".into(), ceilinged.clone());
+    assert_eq!(codes(&bound), Vec::<(String, String)>::new());
+    // Tenant-wide with a ceiling: notApplicable.
+    let mut wide = provider();
+    let mut wide_provisioning = ceilinged.clone();
+    wide_provisioning["emailDomains"] = json!(["customer.example"]);
+    wide.insert("provisioning".into(), wide_provisioning);
+    assert_eq!(
+        codes(&wide),
+        vec![("provisioning/ceiling".to_owned(), NOT_APPLICABLE.to_owned())]
+    );
+    // The judge: each named profile against the ceiling, at its pointer.
+    let ceiling = facts("Customer Admin", &["MANAGE_USERS", "API_ACCESS"], &["Staff", "Customer"]);
+    let named = provisioning_profiles(&ceilinged);
+    assert_eq!(
+        named.iter().map(|(at, _)| at.as_str()).collect::<Vec<_>>(),
+        ["provisioning/profile/rules/0/profile", "provisioning/profile/default"]
+    );
+    let passing = vec![
+        (named[0].0.clone(), Some(facts("Staff", &["API_ACCESS"], &[]))),
+        (named[1].0.clone(), Some(facts("Customer", &[], &[]))),
+        // A name that is no profile is the reference guard's.
+        ("provisioning/profile/rules/1/profile".to_owned(), None),
+    ];
+    assert!(ceiling_problems(&ceiling, &passing).is_empty());
+    let refused = vec![
+        (named[0].0.clone(), Some(facts("Staff", &["MODIFY_ALL_DATA"], &[]))),
+        (named[1].0.clone(), Some(facts("Root Admin", &[], &[]))),
+    ];
+    let errors = ceiling_problems(&ceiling, &refused);
+    assert_eq!(errors.len(), 2);
+    assert_eq!(errors[0].field.as_deref(), Some("provisioning/profile/rules/0/profile"));
+    assert_eq!(errors[0].code(), PROFILE_ABOVE_CEILING);
+    assert_eq!(errors[0].meta["reason"], json!("exceeds-permissions"));
+    assert_eq!(errors[0].meta["permissions"], json!(["MODIFY_ALL_DATA"]));
+    assert_eq!(errors[1].field.as_deref(), Some("provisioning/profile/default"));
+    assert_eq!(errors[1].meta["reason"], json!("not-listed"));
+}
+
+/// Kn-dev spec p9/09 R14: `meta.reason` is the first of `not-listed`, `exceeds-permissions`,
+/// `exceeds-ceiling`.
+#[test]
+fn reason_order() {
+    let ceiling = facts("Customer Admin", &["API_ACCESS"], &["Staff"]);
+    let reason = |target: crate::ceiling::ProfileFacts| {
+        ceiling_problems(&ceiling, &[("at".to_owned(), Some(target))])
+            .first()
+            .map(|e| e.meta["reason"].clone())
+    };
+    // All three fail: not-listed first.
+    assert_eq!(reason(facts("Other", &["MANAGE_USERS"], &["Root"])), Some(json!("not-listed")));
+    // Listed, both others fail: exceeds-permissions.
+    assert_eq!(
+        reason(facts("Staff", &["MANAGE_USERS"], &["Root"])),
+        Some(json!("exceeds-permissions"))
+    );
+    // Listed, permissions held: exceeds-ceiling, naming the wider profiles.
+    let wider = ceiling_problems(&ceiling, &[("at".to_owned(), Some(facts("Staff", &["API_ACCESS"], &["Root"])))]);
+    assert_eq!(wider[0].meta["reason"], json!("exceeds-ceiling"));
+    assert_eq!(wider[0].meta["profiles"], json!(["Root"]));
+    // A service or delegation profile is never granted.
+    let mut service = facts("Staff", &[], &[]);
+    service.service = true;
+    assert_eq!(reason(service), Some(json!("not-listed")));
+    assert_eq!(reason(facts("Staff", &[], &[])), None);
+}

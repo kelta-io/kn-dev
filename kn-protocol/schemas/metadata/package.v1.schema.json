@@ -22190,7 +22190,8 @@
                       "document",
                       "org-node",
                       "org-assignment",
-                      "org-node-domain"
+                      "org-node-domain",
+                      "org-node-email-domain"
                     ]
                   }
                 },
@@ -22475,7 +22476,8 @@
                       "document",
                       "org-node",
                       "org-assignment",
-                      "org-node-domain"
+                      "org-node-domain",
+                      "org-node-email-domain"
                     ]
                   }
                 },
@@ -22688,7 +22690,8 @@
                       "document",
                       "org-node",
                       "org-assignment",
-                      "org-node-domain"
+                      "org-node-domain",
+                      "org-node-email-domain"
                     ]
                   }
                 },
@@ -22913,7 +22916,8 @@
                       "document",
                       "org-node",
                       "org-assignment",
-                      "org-node-domain"
+                      "org-node-domain",
+                      "org-node-email-domain"
                     ]
                   }
                 },
@@ -23203,7 +23207,8 @@
                       "document",
                       "org-node",
                       "org-assignment",
-                      "org-node-domain"
+                      "org-node-domain",
+                      "org-node-email-domain"
                     ]
                   }
                 },
@@ -23469,7 +23474,8 @@
                       "document",
                       "org-node",
                       "org-assignment",
-                      "org-node-domain"
+                      "org-node-domain",
+                      "org-node-email-domain"
                     ]
                   }
                 },
@@ -23700,7 +23706,8 @@
                       "document",
                       "org-node",
                       "org-assignment",
-                      "org-node-domain"
+                      "org-node-domain",
+                      "org-node-email-domain"
                     ]
                   }
                 },
@@ -23931,7 +23938,8 @@
                       "document",
                       "org-node",
                       "org-assignment",
-                      "org-node-domain"
+                      "org-node-domain",
+                      "org-node-email-domain"
                     ]
                   }
                 },
@@ -24146,7 +24154,8 @@
                       "document",
                       "org-node",
                       "org-assignment",
-                      "org-node-domain"
+                      "org-node-domain",
+                      "org-node-email-domain"
                     ]
                   }
                 },
@@ -24361,7 +24370,8 @@
                       "document",
                       "org-node",
                       "org-assignment",
-                      "org-node-domain"
+                      "org-node-domain",
+                      "org-node-email-domain"
                     ]
                   }
                 },
@@ -25264,7 +25274,8 @@
                       "document",
                       "org-node",
                       "org-assignment",
-                      "org-node-domain"
+                      "org-node-domain",
+                      "org-node-email-domain"
                     ]
                   }
                 },
@@ -25491,7 +25502,8 @@
                       "document",
                       "org-node",
                       "org-assignment",
-                      "org-node-domain"
+                      "org-node-domain",
+                      "org-node-email-domain"
                     ]
                   }
                 },
@@ -25726,7 +25738,8 @@
                       "document",
                       "org-node",
                       "org-assignment",
-                      "org-node-domain"
+                      "org-node-domain",
+                      "org-node-email-domain"
                     ]
                   }
                 },
@@ -25949,7 +25962,8 @@
                       "document",
                       "org-node",
                       "org-assignment",
-                      "org-node-domain"
+                      "org-node-domain",
+                      "org-node-email-domain"
                     ]
                   }
                 },
@@ -26298,7 +26312,8 @@
                       "document",
                       "org-node",
                       "org-assignment",
-                      "org-node-domain"
+                      "org-node-domain",
+                      "org-node-email-domain"
                     ]
                   }
                 },
@@ -26609,7 +26624,8 @@
                       "document",
                       "org-node",
                       "org-assignment",
-                      "org-node-domain"
+                      "org-node-domain",
+                      "org-node-email-domain"
                     ]
                   }
                 },
@@ -27798,6 +27814,240 @@
         {
           "audit": true,
           "category": "config",
+          "description": "An email domain was added to a node of the tenant's org tree, `PENDING` until its proof is checked (kn-dev spec p9/09 R3, R32). The target is the org-node-email-domains row; details hold the domain, the node and the sign-in method named, if any.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "domain": {
+                "maxLength": 253,
+                "minLength": 3,
+                "type": "string"
+              },
+              "orgNode": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "signInMethod": {
+                "maxLength": 63,
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "domain",
+              "orgNode",
+              "signInMethod"
+            ],
+            "type": "object"
+          },
+          "displayName": "Org node email domain added",
+          "lane": "ordinary",
+          "name": "org-node-email-domain.added",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p9/09",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.org-node-email-domain.added"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "An email domain's proof was found and the domain is `ACTIVE`: a node-bound identity provider at or above its node now speaks for it (kn-dev spec p9/09 R9, R15, R32). Details hold the domain.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "domain": {
+                "maxLength": 253,
+                "minLength": 3,
+                "type": "string"
+              }
+            },
+            "required": [
+              "domain"
+            ],
+            "type": "object"
+          },
+          "displayName": "Org node email domain verified",
+          "lane": "ordinary",
+          "name": "org-node-email-domain.verified",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p9/09",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.org-node-email-domain.verified"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "An email domain lost its proof past the grace, or became reserved (kn-dev spec p9/09 R9, R10, R32). Details hold the domain and why.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "domain": {
+                "maxLength": 253,
+                "minLength": 3,
+                "type": "string"
+              },
+              "reason": {
+                "enum": [
+                  "proof-missing",
+                  "reserved"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "domain",
+              "reason"
+            ],
+            "type": "object"
+          },
+          "displayName": "Org node email domain lapsed",
+          "lane": "ordinary",
+          "name": "org-node-email-domain.lapsed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p9/09",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.org-node-email-domain.lapsed"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "An email domain the scheduled job deleted: `PENDING` past `domains.pending-ttl-hours`, or `LAPSED` past `domains.lapsed-retention-days` (kn-dev spec p9/09 R9, R32). Details hold the domain and its status when deleted.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "domain": {
+                "maxLength": 253,
+                "minLength": 3,
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "PENDING",
+                  "LAPSED"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "domain",
+              "status"
+            ],
+            "type": "object"
+          },
+          "displayName": "Org node email domain expired",
+          "lane": "ordinary",
+          "name": "org-node-email-domain.expired",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p9/09",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.org-node-email-domain.expired"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "An email domain moved to another node of the tenant (kn-dev spec p9/09 R5, R32). Details hold the domain and the old and new nodes.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "domain": {
+                "maxLength": 253,
+                "minLength": 3,
+                "type": "string"
+              },
+              "newOrgNode": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "oldOrgNode": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "domain",
+              "oldOrgNode",
+              "newOrgNode"
+            ],
+            "type": "object"
+          },
+          "displayName": "Org node email domain moved",
+          "lane": "ordinary",
+          "name": "org-node-email-domain.moved",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p9/09",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.org-node-email-domain.moved"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "An email domain was removed with its checks (kn-dev spec p9/09 R6, R32). Details hold the domain and its status when removed.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "domain": {
+                "maxLength": 253,
+                "minLength": 3,
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "PENDING",
+                  "ACTIVE",
+                  "LAPSED"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "domain",
+              "status"
+            ],
+            "type": "object"
+          },
+          "displayName": "Org node email domain removed",
+          "lane": "ordinary",
+          "name": "org-node-email-domain.removed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p9/09",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.org-node-email-domain.removed"
+        },
+        {
+          "audit": true,
+          "category": "config",
           "description": "The CA issued the first certificate of a host's holding (kn-dev spec p9/10 R15, R36). The target is the holding domain; details hold the host, the generation and `notAfter`.",
           "detailsSchema": {
             "additionalProperties": false,
@@ -28462,7 +28712,8 @@
                       "document",
                       "org-node",
                       "org-assignment",
-                      "org-node-domain"
+                      "org-node-domain",
+                      "org-node-email-domain"
                     ]
                   }
                 },
@@ -31006,7 +31257,8 @@
                       "document",
                       "org-node",
                       "org-assignment",
-                      "org-node-domain"
+                      "org-node-domain",
+                      "org-node-email-domain"
                     ]
                   }
                 },
@@ -31233,7 +31485,8 @@
                       "document",
                       "org-node",
                       "org-assignment",
-                      "org-node-domain"
+                      "org-node-domain",
+                      "org-node-email-domain"
                     ]
                   }
                 },
@@ -32657,10 +32910,23 @@
         {
           "audit": true,
           "category": "sign-in",
-          "description": "Just-in-time provisioning created a user from a verified federated sign-in by the provider's rules (kn-dev spec p5/07). The actor is `system`, the created user the entry's user. Never a claim value, the email, the subject or its hash, or a name.",
+          "description": "Just-in-time provisioning created a user from a verified federated sign-in by the provider's rules (kn-dev spec p5/07). The actor is `system`, the created user the entry's user. A node-bound provider's create also names the node and the assignment (kn-dev spec p9/09 R16). Never a claim value, the email, the subject or its hash, or a name.",
           "detailsSchema": {
             "additionalProperties": false,
             "properties": {
+              "assignment": {
+                "description": "kn-dev spec p9/09 R16: the assignment created at orgNode; null when no profile was mapped.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "orgNode": {
+                "description": "kn-dev spec p9/09 R16: a node-bound provider's create, the verified domain's node the user was placed at.",
+                "format": "uuid",
+                "type": "string"
+              },
               "profile": {
                 "description": "The mapped profile's name, or null: then the user is PENDING_ACTIVATION.",
                 "maxLength": 255,
@@ -32721,10 +32987,18 @@
         {
           "audit": true,
           "category": "sign-in",
-          "description": "A federated sign-in reapplied the provider's rules and changed the user's profile or attributes (kn-dev spec p5/07). The actor is `system`, the user the entry's user. Never a claim value, the email, the subject or its hash, or a name.",
+          "description": "A federated sign-in reapplied the provider's rules and changed the user's profile or attributes (kn-dev spec p5/07). The actor is `system`, the user the entry's user. A node-bound provider's reapply also names the node and the assignment (kn-dev spec p9/09 R17). Never a claim value, the email, the subject or its hash, or a name.",
           "detailsSchema": {
             "additionalProperties": false,
             "properties": {
+              "assignment": {
+                "description": "kn-dev spec p9/09 R17: the user's assignment at orgNode, or null when the user has none there.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "changed": {
                 "items": {
                   "enum": [
@@ -32748,6 +33022,11 @@
                   "string",
                   "null"
                 ]
+              },
+              "orgNode": {
+                "description": "kn-dev spec p9/09 R17: a node-bound provider's reapply, the verified domain's node whose assignment was judged.",
+                "format": "uuid",
+                "type": "string"
               },
               "provider": {
                 "maxLength": 63,
@@ -37974,6 +38253,193 @@
         "VIEW_SETUP"
       ],
       "table": "org_node_domain_check"
+    },
+    {
+      "agent": {
+        "detail": "A verified email domain lets a node-bound identity provider speak for its people (spec p9/09 C3): a domain is written only through a plan a person approves.",
+        "read": true,
+        "write": "plan"
+      },
+      "description": "A tenant's verified mail domains, each bound to a node of its org tree (kn-dev spec p9/09 R1). PENDING until a DNS check finds its proof (p9/10's proof, R9), ACTIVE while it holds, LAPSED once lost. Unique per tenant only (C1). A node-bound identity provider speaks only for the ACTIVE domains of its subtree (R15); signInMethod lets the sign-in page discover a domain's method (R21). Data, not config; only a root binding reaches it.",
+      "displayName": "Org node email domains",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "description": "The mail domain, lower case A-labels (R2): it matches an email whose part after the last @, ASCII lower-cased, equals it. Never changes.",
+          "name": "domain",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 253
+          }
+        },
+        {
+          "column": "org_node_id",
+          "description": "The node the domain belongs to. A node an email domain names cannot be deleted (R7).",
+          "name": "orgNode",
+          "reference": {
+            "collection": "org-nodes",
+            "onDelete": "restrict"
+          },
+          "required": true,
+          "type": "LOOKUP"
+        },
+        {
+          "column": "sign_in_method",
+          "description": "The auth-methods name of the oidc method the sign-in page starts for this domain (R21, R23): a tenant-wide method or one bound at or above the domain's node. A method an email domain names cannot be deleted.",
+          "name": "signInMethod",
+          "reference": {
+            "collection": "auth-methods"
+          },
+          "type": "STRING",
+          "validation": {
+            "maxLength": 63
+          }
+        },
+        {
+          "description": "PENDING, ACTIVE or LAPSED (R9, R10).",
+          "enum": [
+            "PENDING",
+            "ACTIVE",
+            "LAPSED"
+          ],
+          "name": "status",
+          "systemMaintained": true,
+          "type": "STRING"
+        },
+        {
+          "description": "The proof's token (R9): served inside verification.recordValue.",
+          "name": "token",
+          "serverOnly": true,
+          "systemMaintained": true,
+          "type": "STRING"
+        },
+        {
+          "description": "The proof's record name, fixed at the add (R9): served inside verification.",
+          "name": "recordName",
+          "serverOnly": true,
+          "systemMaintained": true,
+          "type": "STRING"
+        },
+        {
+          "description": "When the re-check first missed the proof of an ACTIVE row (p9/10 R14).",
+          "name": "proofMissingSince",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        },
+        {
+          "description": "The last check, asked or scheduled.",
+          "name": "lastCheckedAt",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        },
+        {
+          "description": "The last check's result (R9).",
+          "enum": [
+            "VERIFIED",
+            "RECORD_MISSING",
+            "DNS_ERROR"
+          ],
+          "name": "lastCheckResult",
+          "systemMaintained": true,
+          "type": "STRING"
+        },
+        {
+          "description": "Why the row lapsed; set exactly when status is LAPSED.",
+          "enum": [
+            "proof-missing",
+            "reserved"
+          ],
+          "name": "lapsedReason",
+          "systemMaintained": true,
+          "type": "STRING"
+        },
+        {
+          "description": "When status last changed.",
+          "name": "statusChangedAt",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        },
+        {
+          "description": "The last check asked through the API, for the per-domain interval (R9).",
+          "name": "lastApiCheckAt",
+          "serverOnly": true,
+          "systemMaintained": true,
+          "type": "DATETIME"
+        }
+      ],
+      "immutableFields": [
+        "domain"
+      ],
+      "kind": "data",
+      "name": "org-node-email-domains",
+      "naturalKey": [
+        "domain"
+      ],
+      "readPermission": [
+        "MANAGE_USERS",
+        "VIEW_SETUP"
+      ],
+      "table": "org_node_email_domain",
+      "writePermission": [
+        "MANAGE_USERS"
+      ]
+    },
+    {
+      "agent": {
+        "detail": "The check route records it; the check itself is a tool write.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "description": "One DNS check of an email domain's proof (kn-dev spec p9/09 R9): written by the check route and the scheduled job, never edited; deleted with its domain, and only the last domains.check.history-size per domain are kept.",
+      "displayName": "Org node email domain checks",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "column": "domain_id",
+          "description": "The email domain checked.",
+          "name": "domain",
+          "reference": {
+            "collection": "org-node-email-domains",
+            "inverseName": "checks",
+            "relationshipName": "Checks"
+          },
+          "required": true,
+          "type": "MASTER_DETAIL"
+        },
+        {
+          "description": "The check's result (R9).",
+          "enum": [
+            "VERIFIED",
+            "RECORD_MISSING",
+            "DNS_ERROR"
+          ],
+          "name": "result",
+          "required": true,
+          "type": "STRING"
+        },
+        {
+          "description": "When the check ran.",
+          "name": "checkedAt",
+          "required": true,
+          "type": "DATETIME"
+        },
+        {
+          "description": "The record name read.",
+          "name": "recordName",
+          "required": true,
+          "type": "STRING"
+        }
+      ],
+      "kind": "log",
+      "name": "org-node-email-domain-checks",
+      "readOnly": true,
+      "readPermission": [
+        "MANAGE_USERS",
+        "VIEW_SETUP"
+      ],
+      "table": "org_node_email_domain_check"
     },
     {
       "agent": {
@@ -60421,16 +60887,29 @@
           "name": "profiles",
           "schema": "https://schemas.kelta.io/kn-protocol/schemas/identity/auth-method-profiles.v1.schema.json",
           "type": "JSON"
+        },
+        {
+          "access": true,
+          "column": "org_node_id",
+          "description": "The org node this method is bound to (kn-dev spec p9/09 R12, R18): an oidc method of a node-bound provider names the provider's node; every other method names none. Never the root; empty for a tenant-wide method. Immutable. A node-bound method binds only assignments at its node or below, never counts toward the lockout guard (R13), and is the node's data, never in a config tree, an export, a plan or a sandbox copy. A node a method names cannot be deleted.",
+          "name": "orgNodeId",
+          "reference": {
+            "collection": "org-nodes",
+            "onDelete": "restrict"
+          },
+          "type": "LOOKUP"
         }
       ],
       "immutableFields": [
         "name",
-        "kind"
+        "kind",
+        "orgNodeId"
       ],
       "name": "auth-methods",
       "naturalKey": [
         "name"
       ],
+      "nodeField": "orgNodeId",
       "readPermission": [
         "VIEW_SETUP",
         "MANAGE_USERS"
@@ -60913,15 +61392,28 @@
           "name": "issParameterSupported",
           "systemMaintained": true,
           "type": "BOOLEAN"
+        },
+        {
+          "access": true,
+          "column": "org_node_id",
+          "description": "The org node this provider is bound to (kn-dev spec p9/09 R12): it speaks only for the ACTIVE email domains of that node's subtree, and the sessions it signs in bind only assignments there. Never the root; empty for a tenant-wide provider. Immutable: a provider moves between nodes by a delete and a create. A node-bound row is the node's data, never in a config tree, an export, a plan or a sandbox copy. A node a provider names cannot be deleted.",
+          "name": "orgNodeId",
+          "reference": {
+            "collection": "org-nodes",
+            "onDelete": "restrict"
+          },
+          "type": "LOOKUP"
         }
       ],
       "immutableFields": [
-        "name"
+        "name",
+        "orgNodeId"
       ],
       "name": "oidc-providers",
       "naturalKey": [
         "name"
       ],
+      "nodeField": "orgNodeId",
       "readPermission": [
         "VIEW_SETUP",
         "MANAGE_USERS",
@@ -69584,6 +70076,56 @@
         },
         {
           "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "quota",
+          "default": 25,
+          "description": "The tenant's verified email domains, in every status (kn-dev spec p9/09 R8). Lowering it removes nothing.",
+          "exposure": "admin",
+          "key": "quota.max-email-domains",
+          "label": "Email domains",
+          "protected": true,
+          "quota": {
+            "collection": "org-node-email-domains",
+            "counter": "count"
+          },
+          "schema": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "quota",
+          "default": 20,
+          "description": "Email domains added in the current UTC day (kn-dev spec p9/09 R8). A delete refunds nothing.",
+          "exposure": "admin",
+          "key": "quota.email-domain-adds-per-day",
+          "label": "Email domain adds per day",
+          "protected": true,
+          "quota": {
+            "counter": "period",
+            "period": "day"
+          },
+          "schema": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        {
+          "allowedScopes": [
             "platform"
           ],
           "category": "domains",
@@ -70224,6 +70766,54 @@
         },
         {
           "key": "quota.custom-domain-adds-per-day",
+          "scope": "tier",
+          "tier": "UNLIMITED",
+          "value": 20
+        },
+        {
+          "key": "quota.max-email-domains",
+          "scope": "tier",
+          "tier": "FREE",
+          "value": 0
+        },
+        {
+          "key": "quota.email-domain-adds-per-day",
+          "scope": "tier",
+          "tier": "FREE",
+          "value": 0
+        },
+        {
+          "key": "quota.max-email-domains",
+          "scope": "tier",
+          "tier": "PROFESSIONAL",
+          "value": 25
+        },
+        {
+          "key": "quota.email-domain-adds-per-day",
+          "scope": "tier",
+          "tier": "PROFESSIONAL",
+          "value": 20
+        },
+        {
+          "key": "quota.max-email-domains",
+          "scope": "tier",
+          "tier": "ENTERPRISE",
+          "value": 25
+        },
+        {
+          "key": "quota.email-domain-adds-per-day",
+          "scope": "tier",
+          "tier": "ENTERPRISE",
+          "value": 20
+        },
+        {
+          "key": "quota.max-email-domains",
+          "scope": "tier",
+          "tier": "UNLIMITED",
+          "value": 25
+        },
+        {
+          "key": "quota.email-domain-adds-per-day",
           "scope": "tier",
           "tier": "UNLIMITED",
           "value": 20

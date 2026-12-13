@@ -286,6 +286,18 @@
           ]
         },
         {
+          "collection": "org-node-email-domain-checks",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "org-node-email-domains",
+          "actions": [
+            "read"
+          ]
+        },
+        {
           "collection": "org-node-types",
           "actions": [
             "read"

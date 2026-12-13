@@ -24,6 +24,7 @@ pub mod connected_apps;
 pub mod documents;
 pub mod domains;
 pub mod edge;
+pub mod email_domains;
 pub mod extensions;
 pub mod federation;
 pub mod flow_events;
@@ -59,6 +60,8 @@ pub mod wiring;
 mod authz_it;
 #[cfg(test)]
 mod domains_it;
+#[cfg(test)]
+mod email_domains_it;
 #[cfg(test)]
 mod internal_it;
 #[cfg(test)]
@@ -525,6 +528,11 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
     .with_extension(
         domains::DOMAINS,
         Arc::new(domains::extension::DomainAttributes::new(domains.clone())),
+    )
+    // Kn-dev spec p9/09 R1, R9: an email domain's `verification`.
+    .with_extension(
+        email_domains::EMAIL_DOMAINS,
+        Arc::new(email_domains::extension::EmailDomainAttributes),
     )
     .with_extension(
         bulk_jobs::BULK_JOB_RESULTS,

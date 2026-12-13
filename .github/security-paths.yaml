@@ -810,3 +810,30 @@ paths:
   - path: /compose/pebble/
     spec: p9/10
     reason: "Pebble's test CA root and config: what the test stacks' ACME client trusts"
+  - path: /kn-core/crates/core-tenancy/src/email_domains/
+    spec: p9/09
+    reason: "the email domain rule: which address a node-bound provider may provision and which node discovery sends it to"
+  - path: /kn-core/crates/kn-core/src/email_domains.rs
+    spec: p9/09
+    reason: "the org-node-email-domains API, the check that activates a domain, and the decommission of node-bound sign-in rows"
+  - path: /kn-core/crates/kn-core/src/email_domains/
+    spec: p9/09
+    reason: "the org-node-email-domains API, the check that activates a domain, and the decommission of node-bound sign-in rows"
+  - path: /kn-core/crates/kn-core/migrations/0142_customer_identity.sql
+    spec: p9/09
+    reason: "the email domain tables, the node binding of providers and methods, and the lockout function that ignores node-bound methods"
+  - path: /kn-core/crates/core-metadata/src/ceiling.rs
+    spec: p9/09
+    reason: "the profile ceiling judge node administration and node-bound provisioning share"
+  - path: /kn-core/crates/core-metadata/src/node_bound.rs
+    spec: p9/09
+    reason: "a provider's or method's node binding and its name rule"
+  - path: /kn-core/metadata/system/collections/org-node-email-domains.json
+    spec: p9/09
+    reason: "who adds an email domain that decides where its addresses sign in and are provisioned"
+  - path: /kn-core/metadata/system/collections/org-node-email-domain-checks.json
+    spec: p9/09
+    reason: "who runs the check that activates an email domain"
+  - path: /kn-protocol/openapi/core/org-node-email-domains.yaml
+    spec: p9/09
+    reason: "the contract of the API that adds email domains"

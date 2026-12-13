@@ -2387,6 +2387,102 @@
       "owner": "core",
       "base": "root",
       "tenant": true,
+      "pattern": "/api/org-node-email-domain-checks",
+      "method": "GET",
+      "operationId": "listOrgNodeEmailDomainChecks",
+      "file": "openapi/core/org-node-email-domains.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-email-domain-checks",
+      "method": "POST",
+      "operationId": "createOrgNodeEmailDomainCheck",
+      "file": "openapi/core/org-node-email-domains.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-email-domain-checks/{id}",
+      "method": "GET",
+      "operationId": "getOrgNodeEmailDomainCheck",
+      "file": "openapi/core/org-node-email-domains.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-email-domains",
+      "method": "GET",
+      "operationId": "listOrgNodeEmailDomains",
+      "file": "openapi/core/org-node-email-domains.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-email-domains",
+      "method": "POST",
+      "operationId": "createOrgNodeEmailDomain",
+      "file": "openapi/core/org-node-email-domains.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-email-domains/{id}",
+      "method": "GET",
+      "operationId": "getOrgNodeEmailDomain",
+      "file": "openapi/core/org-node-email-domains.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-email-domains/{id}",
+      "method": "PATCH",
+      "operationId": "updateOrgNodeEmailDomain",
+      "file": "openapi/core/org-node-email-domains.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-email-domains/{id}",
+      "method": "DELETE",
+      "operationId": "deleteOrgNodeEmailDomain",
+      "file": "openapi/core/org-node-email-domains.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
       "pattern": "/api/org-node-invitations",
       "method": "POST",
       "operationId": "createOrgNodeInvitation",
