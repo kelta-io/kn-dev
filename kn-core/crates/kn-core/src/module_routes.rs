@@ -842,6 +842,10 @@ impl ModuleRoutes {
                             kind: kn_jose::call::VIA_MODULE.to_owned(),
                             user_id: install.to_string(),
                         }),
+                        // Kn-dev spec p9/03 R39: the request's binding, which kn-jose signs only
+                        // to a native module, for core's record-access check.
+                        org_node: identity.assertion_binding().map(|b| b.node.to_string()),
+                        org_assignment: identity.assertion_binding().map(|b| b.assignment.to_string()),
                     },
                 )),
                 _ => return Err(ApiError::unauthorized().into()),
@@ -870,6 +874,10 @@ impl ModuleRoutes {
         // assertion is refused below, in (4)'s transaction, when its `sub` is an install's
         // principal (kn-dev spec p6/02 C6).
         let identity = gate.identify(head).await?;
+        // Kn-dev spec p9/03 R35: a module route is not yet served below the root.
+        if !core_api::records::Gate::at_root(gate, &identity) {
+            return Err(core_api::ApiError::org_node_not_enforced().into());
+        }
         let delegated = identity.is_delegated();
         if delegated && head.method != axum::http::Method::GET {
             return Err(Refusal::forbidden());
@@ -901,7 +909,7 @@ impl ModuleRoutes {
         let scope = gate.scope(&identity);
         let mut tx = inner
             .db
-            .begin_tenant_read(&scope)
+            .begin_tenant_read(&scope, kn_db::NodeBinding::root("kn-core:module_routes"))
             .await
             .map_err(|e| ApiError::busy(&e.to_string()))?;
         // (1), continued (kn-dev spec p6/02 C6): a module's own principal never reaches a module

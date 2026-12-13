@@ -174,7 +174,9 @@ pub(crate) async fn install(
 
 /// A tenant transaction of `tenant`.
 pub(crate) async fn begin(db: &Db, tenant: TenantId) -> TenantTx<'_> {
-    db.begin_tenant(&scope(tenant)).await.unwrap()
+    db.begin_tenant(&scope(tenant), kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap()
 }
 
 /// The outbox rows (subject, envelope), tenant and platform, oldest first.

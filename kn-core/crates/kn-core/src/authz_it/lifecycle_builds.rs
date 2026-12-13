@@ -40,7 +40,10 @@ fn dispatcher(h: &Harness, authorization: &Arc<TenantAuthorization>) -> ConfigDi
 
 async fn signal(h: &Harness, record: Uuid) -> ConfigDelivery {
     let scope = h.scope(&h.b).await;
-    let mut tx = h.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let pending = core_events::emit_config_changed(
         &h.emitter,
         &mut tx,
@@ -106,7 +109,10 @@ async fn actual_replica_dispatchers_ignore_pending_duplicates_and_discard_revoke
     }
     let profile = h.profile(&h.b, "System Administrator").await;
     let scope = h.scope(&h.b).await;
-    let mut reader = h.db.begin_tenant(&scope).await.unwrap();
+    let mut reader =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let cached = core_authz::principal::read(&mut reader, h.b.admin, false)
         .await
         .unwrap()
@@ -199,7 +205,10 @@ async fn actual_replica_dispatchers_ignore_pending_duplicates_and_discard_revoke
         .collect();
     // Force a genuinely newer head so this race exercises the full loader rather
     // than the same-head fast path. The signal below deliberately controls notification.
-    let mut advance = h.db.begin_tenant(&scope).await.unwrap();
+    let mut advance =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     sqlx::query("UPDATE authz_revision SET revision = revision + 1 WHERE tenant_id = $1")
         .bind(h.b.uuid())
         .execute(advance.conn())
@@ -223,7 +232,10 @@ async fn actual_replica_dispatchers_ignore_pending_duplicates_and_discard_revoke
         .execute(relay.conn())
         .await
         .unwrap();
-    let mut writer = h.db.begin_tenant(&scope).await.unwrap();
+    let mut writer =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     writer.security_metadata_exclusive(h.b.id).await.unwrap();
     sqlx::query("DELETE FROM profile_system_permission WHERE tenant_id = $1 AND profile_id = $2 AND permission_name <> 'API_ACCESS'")
         .bind(h.b.uuid()).bind(profile).execute(writer.conn()).await.unwrap();
@@ -504,7 +516,10 @@ async fn real_pipeline_input_write_advances_head_and_rolls_back_atomically(
     let profiles = h.registry.get("profiles").unwrap();
     let request = Request::testing(&PLATFORM, None, None);
     let revision = |db: Db, scope: TenantScope| async move {
-        let mut tx = db.begin_tenant_read(&scope).await.unwrap();
+        let mut tx = db
+            .begin_tenant_read(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
         let head: i64 = sqlx::query_scalar("SELECT revision FROM authz_revision WHERE tenant_id = $1")
             .bind(scope.id().as_uuid())
             .fetch_one(tx.conn())
@@ -514,7 +529,10 @@ async fn real_pipeline_input_write_advances_head_and_rolls_back_atomically(
         head
     };
     let before = revision(h.db.clone(), scope.clone()).await;
-    let mut tx = h.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let rollback = h
         .pipeline
         .create(
@@ -528,7 +546,10 @@ async fn real_pipeline_input_write_advances_head_and_rolls_back_atomically(
     assert!(!rollback.pending.is_empty());
     tx.rollback().await.unwrap();
     assert_eq!(revision(h.db.clone(), scope.clone()).await, before);
-    let mut tx = h.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let written = h
         .pipeline
         .create(
@@ -674,7 +695,10 @@ async fn a_head_above_the_bundle_waits_for_the_publication(pool: PgPoolOptions, 
     let scope = h.scope(&h.b).await;
     let tenant = scope.id();
     let (installed, _) = {
-        let mut tx = h.db.begin_tenant_read(&scope).await.unwrap();
+        let mut tx =
+            h.db.begin_tenant_read(&scope, kn_db::NodeBinding::root("test"))
+                .await
+                .unwrap();
         let revision: i64 = sqlx::query_scalar("SELECT revision FROM authz_revision WHERE tenant_id = $1")
             .bind(tenant.as_uuid())
             .fetch_one(tx.conn())
@@ -732,7 +756,10 @@ async fn waiters_on_one_head_do_not_starve_the_rebuild(pool: PgPoolOptions, conn
     let scope = h.scope(&h.b).await;
     let tenant = scope.id();
     let installed: i64 = {
-        let mut tx = h.db.begin_tenant_read(&scope).await.unwrap();
+        let mut tx =
+            h.db.begin_tenant_read(&scope, kn_db::NodeBinding::root("test"))
+                .await
+                .unwrap();
         let revision = sqlx::query_scalar("SELECT revision FROM authz_revision WHERE tenant_id = $1")
             .bind(tenant.as_uuid())
             .fetch_one(tx.conn())
@@ -860,7 +887,10 @@ async fn a_burst_of_events_reloads_a_tenant_once(pool: PgPoolOptions, connect: P
     collections.load().await.unwrap();
     let burst = async |rows: usize| {
         let scope = h.scope(&h.b).await;
-        let mut tx = h.db.begin_tenant(&scope).await.unwrap();
+        let mut tx =
+            h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+                .await
+                .unwrap();
         let context = kn_nats::EventContext::default();
         core_events::authz::changed(&h.emitter, &mut tx, &context, "field-types")
             .await

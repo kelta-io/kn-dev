@@ -368,14 +368,7 @@ where
     async fn admit(&self, head: &RequestHead) -> Result<Admission<G::Identity>, ApiError> {
         let inner = &self.inner;
         let identity = inner.gate.identify(head).await?;
-        // Only the edge's `ws` route sets the credential claims.
-        let credential = inner.gate.credential(&identity).ok_or_else(ApiError::unauthorized)?;
-        // Only an access token opens the socket (a PAT's `cpid` is an acting route's).
-        let jti = credential.jti().map(str::to_owned).ok_or_else(ApiError::unauthorized)?;
-        let user = inner.gate.subject(&identity).ok_or_else(ApiError::unauthorized)?;
-        if credential.expires_at() * 1000 <= now_ms() {
-            return Err(ApiError::unauthorized());
-        }
+        let (credential, jti, user) = socket_holder(&inner.gate, &identity)?;
         let decided = read_decisions(&inner.gate, &inner.engine, &inner.db, &identity, &[], API_ACCESS).await?;
         if !decided.holds {
             return Err(ApiError::new(
@@ -826,7 +819,11 @@ where
             .await;
         let scope = inner.gate.scope(identity);
         let read = async {
-            let mut tx = inner.db.begin_tenant_read(&scope).await.ok()?;
+            let mut tx = inner
+                .db
+                .begin_tenant_read(&scope, kn_db::NodeBinding::root("core-realtime:hub"))
+                .await
+                .ok()?;
             let readable = inner
                 .engine
                 .readable(&mut tx, &subscription.collection, &subscription.scope, id)
@@ -1335,6 +1332,27 @@ where
         .on_upgrade(move |socket| rt.serve(socket, admission))
 }
 
+/// The handshake's checks on a verified identity, before anything is read: the access token's
+/// claims, which only the edge's `ws` route sets, its user, and a binding at the root. Answers the
+/// token's claims and `jti`, and the user.
+fn socket_holder<G: Gate>(
+    gate: &G,
+    identity: &G::Identity,
+) -> Result<(kn_service::assertion::Credential, String, Uuid), ApiError> {
+    let credential = gate.credential(identity).ok_or_else(ApiError::unauthorized)?;
+    // Only an access token opens the socket (a PAT's `cpid` is an acting route's).
+    let jti = credential.jti().map(str::to_owned).ok_or_else(ApiError::unauthorized)?;
+    let user = gate.subject(identity).ok_or_else(ApiError::unauthorized)?;
+    // Kn-dev spec p9/03 C12: the socket's per-event check reads no reach yet (slice 05).
+    if !gate.at_root(identity) {
+        return Err(ApiError::org_node_not_enforced());
+    }
+    if credential.expires_at() * 1000 <= now_ms() {
+        return Err(ApiError::unauthorized());
+    }
+    Ok((credential, jti, user))
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
@@ -1396,5 +1414,95 @@ mod tests {
         dirty.mark(None);
         assert_eq!(dirty.take(), Some(Work::Every));
         assert_eq!(dirty.take(), None);
+    }
+
+    /// A gate whose `identify` admits any binding: the record gate's own `identify` already
+    /// refuses one below the root, so this isolates the socket's own check.
+    struct AnyBinding;
+
+    /// The identity [`AnyBinding`] answers: a signed-in access token, at the root or not.
+    struct Bound {
+        at_root: bool,
+    }
+
+    impl Gate for AnyBinding {
+        type Identity = Bound;
+        type Caller = ();
+
+        fn at_root(&self, identity: &Bound) -> bool {
+            identity.at_root
+        }
+
+        fn identify<'a>(&'a self, _head: &'a RequestHead) -> futures::future::BoxFuture<'a, Result<Bound, ApiError>> {
+            Box::pin(async { Err(ApiError::unauthorized()) })
+        }
+
+        fn scope(&self, _identity: &Bound) -> kn_db::TenantScope {
+            let id = tenant();
+            kn_db::TenantScope::new(
+                id,
+                kn_db::SchemaName::parse(&format!("t_{}", id.as_uuid().simple())).unwrap(),
+            )
+        }
+
+        fn caller<'a>(
+            &'a self,
+            _identity: &'a Bound,
+            _tx: &'a mut kn_db::TenantTx<'_>,
+        ) -> futures::future::BoxFuture<'a, Result<(), ApiError>> {
+            Box::pin(async { Ok(()) })
+        }
+
+        fn access<'a>(
+            &'a self,
+            _caller: &'a (),
+            _tx: &'a mut kn_db::TenantTx<'_>,
+            collection: &'a core_model::Collection,
+            operation: core_api::Operation,
+        ) -> futures::future::BoxFuture<'a, Result<core_query::ReadScope, ApiError>> {
+            Box::pin(async move { Err(ApiError::forbidden(operation.action(), collection.name())) })
+        }
+
+        fn admissions(
+            &self,
+            _caller: &(),
+            collection: &core_model::Collection,
+            operation: core_api::Operation,
+        ) -> Result<core_metadata::Admissions, ApiError> {
+            Err(ApiError::forbidden(operation.action(), collection.name()))
+        }
+
+        fn holds(&self, _caller: &(), _permission: &str) -> bool {
+            true
+        }
+
+        fn subject(&self, _identity: &Bound) -> Option<Uuid> {
+            Some(Uuid::nil())
+        }
+
+        fn credential(&self, _identity: &Bound) -> Option<kn_service::assertion::Credential> {
+            Some(kn_service::assertion::Credential::AccessToken {
+                expires_at: now_ms() / 1000 + 300,
+                jti: "jti-1".into(),
+            })
+        }
+
+        fn actor(&self, _caller: &()) -> Option<core_metadata::Actor> {
+            None
+        }
+    }
+
+    /// Kn-dev spec p9/03 C12: a socket's per-event check evaluates events it did not read, with no
+    /// reach image, so a binding below the root is refused at the handshake
+    /// (`403 ORG_NODE_NOT_ENFORCED`) until slice 05; a root binding passes the same checks.
+    #[test]
+    fn non_root_socket_is_refused() {
+        let refused = socket_holder(&AnyBinding, &Bound { at_root: false }).unwrap_err();
+        assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+        assert_eq!(refused.code(), "ORG_NODE_NOT_ENFORCED");
+        let (credential, jti, user) = socket_holder(&AnyBinding, &Bound { at_root: true }).unwrap();
+        assert_eq!(jti, "jti-1");
+        assert_eq!(user, Uuid::nil());
+        assert!(credential.expires_at() * 1000 > now_ms());
     }
 }

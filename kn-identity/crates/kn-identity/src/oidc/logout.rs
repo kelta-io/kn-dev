@@ -261,7 +261,11 @@ pub async fn end(
     cookie: Option<&CookieValue>,
 ) -> Result<Signed, String> {
     let scope = ctx.scope().ok_or("no tenant scope")?;
-    let mut tx = state.db.begin_tenant(&scope).await.map_err(|e| e.to_string())?;
+    let mut tx = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:oidc/logout"))
+        .await
+        .map_err(|e| e.to_string())?;
     let lock = sql::lock_user(&mut tx, request.user).await.map_err(|e| e.to_string())?;
     let cookie_key = match cookie {
         Some(CookieValue::Session { user, id }) if *user == request.user => {

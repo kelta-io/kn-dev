@@ -1,7 +1,7 @@
 ---
-source: crates/core-storage/src/reconcile/tests.rs
+source: kn-core/crates/core-storage/src/reconcile/tests.rs
 expression: "report.lines().join(\"\\n\")"
 ---
 {"kind":"item","step":"reconcile-collection-tables","tenant":"00000000-0000-0000-0000-000000000000","collection":"projects","object":"column title","action":"CREATE"}
 {"kind":"item","step":"reconcile-collection-tables","tenant":"00000000-0000-0000-0000-000000000000","object":"table old","action":"ORPHANED"}
-{"kind":"summary","step":"reconcile-collection-tables","actions":{"CREATE":1,"ORPHANED":1,"FAILED":0},"tenants":{"reconciled":1,"current":0,"failed":0}}
+{"kind":"summary","step":"reconcile-collection-tables","actions":{"CREATE":1,"UPDATE":0,"ORPHANED":1,"FAILED":0},"tenants":{"reconciled":1,"current":0,"failed":0}}

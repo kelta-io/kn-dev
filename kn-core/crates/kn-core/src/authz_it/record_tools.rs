@@ -581,7 +581,10 @@ async fn route_and_tool_answer_alike(pool: PgPoolOptions, connect: PgConnectOpti
         let error = match tool.prepare(call).await {
             Err(error) => error,
             Ok(prepared) => {
-                let mut tx = h.db.begin_tenant(&scope).await.unwrap();
+                let mut tx =
+                    h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+                        .await
+                        .unwrap();
                 let answer = prepared.call(&mut tx).await;
                 tx.rollback().await.unwrap();
                 answer.err().unwrap()

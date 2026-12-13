@@ -273,7 +273,12 @@ impl Deliveries {
     /// # Errors
     /// The read's, as text.
     pub async fn admit(&self, scope: &TenantScope, install: Uuid, delay: Duration) -> Result<Admitted, String> {
-        let mut tx = self.state.db().begin_tenant(scope).await.map_err(|e| e.to_string())?;
+        let mut tx = self
+            .state
+            .db()
+            .begin_tenant(scope, kn_db::NodeBinding::root("core-modules:deliveries"))
+            .await
+            .map_err(|e| e.to_string())?;
         let loaded = admission::load_id(&self.state, &mut tx, install)
             .await
             .map_err(|e| e.to_string())?;

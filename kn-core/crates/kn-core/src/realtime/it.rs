@@ -340,7 +340,11 @@ impl Harness {
             return written.record;
         }
         let scope = self.scope(tenant).await;
-        let mut tx = self.db.begin_tenant(&scope).await.unwrap();
+        let mut tx = self
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
         let request = Request::testing(actor, None, None);
         let collection = self.registry.get(kind).unwrap();
         let written = match id {
@@ -708,7 +712,10 @@ async fn rolled_back_write_sends_nothing(pool: PgPoolOptions, connect: PgConnect
     collections.load().await.unwrap();
     let engine = Engine::new(h.pipeline.clone(), collections)
         .with_cascade_authority(Arc::new(core_query::cascade::OpenCascadeAuthority));
-    let mut tx = h.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let gadgets = engine
         .resolve(&mut tx, "gadgets", core_query::Fresh::Registry)
         .await
@@ -981,7 +988,10 @@ async fn a_saved_route_sends_the_manifest_frame(pool: PgPoolOptions, connect: Pg
     while next_within(&mut foreign, quiet).await.is_some() {}
 
     let scope = h.scope(&h.a).await;
-    let mut tx = h.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let request = Request::testing(&PLATFORM, None, None);
     let routes = h.registry.get("ui-routes").unwrap();
     let mut pending = Vec::new();
@@ -1562,8 +1572,9 @@ async fn a_suspended_assignment_closes_the_socket(pool: PgPoolOptions, connect: 
     assert_eq!(change(&mut admin).await, ("CREATED".to_owned(), id));
 }
 
-/// Kn-dev spec p9/02 R32: `kn.inval.org-node.<id>` recomputes the tenant's sockets, so a socket
-/// bound below a node that is suspended closes `4001`.
+/// Kn-dev spec p9/02 R32: `kn.inval.org-node.<id>` recomputes the tenant's sockets. Since kn-dev
+/// spec p9/03 R35 a socket bound below the root is refused at the handshake (realtime's reach is
+/// slice 05's), so the node's suspension leaves the root socket open and nothing else.
 #[sqlx::test(migrations = false)]
 async fn a_node_event_recomputes(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
@@ -1618,9 +1629,14 @@ async fn a_node_event_recomputes(pool: PgPoolOptions, connect: PgConnectOptions)
         epoch_seconds() + 3600,
         &Uuid::now_v7().to_string(),
     );
-    let mut ws = handshake(h.running.addr, &path, &assertion, true).await.unwrap();
+    let refused = handshake(h.running.addr, &path, &assertion, true).await.unwrap_err();
+    let tungstenite::Error::Http(response) = refused else {
+        panic!("not an HTTP refusal: {refused:?}")
+    };
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    let body: Value = serde_json::from_slice(response.body().as_deref().unwrap()).unwrap();
+    assert_eq!(body["errors"][0]["code"], "ORG_NODE_NOT_ENFORCED");
     let mut root = h.socket(&h.running, tenant, member).await;
-    subscribed(&mut ws, "gadgets").await;
     subscribed(&mut root, "gadgets").await;
     h.write(
         tenant,
@@ -1630,7 +1646,15 @@ async fn a_node_event_recomputes(pool: PgPoolOptions, connect: PgConnectOptions)
         json!({"status": "SUSPENDED"}),
     )
     .await;
-    assert_eq!(close_code(&mut ws).await, 4001);
     let id = h.create(tenant, json!({"name": "the root socket stays"})).await;
-    assert_eq!(change(&mut root).await, ("CREATED".to_owned(), id));
+    let first = next(&mut root).await;
+    if first["type"] == "resync" {
+        // The create raced the recompute, which holds the tenant's events and answers them with
+        // one `resync`; once it is sent, the socket is live again.
+        let again = h.create(tenant, json!({"name": "after the recompute"})).await;
+        assert_eq!(change(&mut root).await, ("CREATED".to_owned(), again));
+    } else {
+        assert_eq!(first["type"], "record.changed", "{first}");
+        assert_eq!(first["recordId"], json!(id), "{first}");
+    }
 }

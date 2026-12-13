@@ -7468,6 +7468,22 @@
       "exposure": "platform"
     },
     {
+      "key": "org-tree.reach-array-max",
+      "label": "Reach array size",
+      "description": "The most org nodes a read below the root sends as an array of ids; a larger reach is read through the closure subquery instead (kn-dev spec p9/03 R20).",
+      "category": "org-tree",
+      "schema": {
+        "type": "integer",
+        "minimum": 64,
+        "maximum": 65536
+      },
+      "default": 2048,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
       "key": "bulk.max-concurrent-creates",
       "label": "Concurrent bulk creates",
       "description": "The most bulk record job creates one process parses at once; more answers 503 BULK_BUSY (Kn-dev spec p6/09 C13, C5).",

@@ -181,7 +181,10 @@ async fn view_render_admission_snapshot_races(pool: PgPoolOptions, connect: PgCo
     let h = Harness::new(pool, connect).await;
     h.view(&h.a, "acc.race", json!({})).await;
     let scope = h.scope(&h.a).await;
-    let mut writer = h.db.begin_tenant(&scope).await.unwrap();
+    let mut writer =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     writer.ui_input_shared().await.unwrap();
     writer.security_metadata_exclusive(scope.id()).await.unwrap();
     sqlx::query("UPDATE ui_view SET published = false WHERE name = 'acc.race'")
@@ -234,7 +237,10 @@ async fn view_validate_catalog_revision_race(pool: PgPoolOptions, connect: PgCon
     assert_eq!(first["data"]["attributes"]["valid"], json!(true));
 
     let before = h.catalog_generation(&h.a).await;
-    let mut writer = h.db.begin_tenant(&scope).await.unwrap();
+    let mut writer =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     writer.ui_input_shared().await.unwrap();
     writer.security_metadata_exclusive(scope.id()).await.unwrap();
     // Two rows, one transaction: the head moves once.

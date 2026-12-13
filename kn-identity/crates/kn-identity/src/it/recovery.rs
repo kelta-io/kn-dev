@@ -46,7 +46,12 @@ async fn mailed(s: &Stack, user: Uuid, purpose: &str) -> (Uuid, String) {
     .unwrap();
     drop(admin);
     let scope = crate::store::scope(s.tenant_id());
-    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let lock = sql::lock_user(&mut tx, user).await.unwrap();
     let intent = delivery::intent(&mut tx, &lock, id, 65536).await.unwrap().unwrap();
     let request =
@@ -192,7 +197,12 @@ async fn request_answers_after_the_floor_whatever_the_outcome(pool: PgPoolOption
     let mut bodies = Vec::new();
     // A held user lock: the post's bounded try gives up within the floor (review finding 3).
     let scope = crate::store::scope(s.tenant_id());
-    let mut held = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let mut held =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     sql::lock_user(&mut held, known.user_id).await.unwrap();
     for email in ["known@example.test", "unknown@example.test", "inactive@example.test"] {
         let started = Instant::now();

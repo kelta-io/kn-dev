@@ -657,7 +657,7 @@ async fn permissions_resource(state: &AuthzState, caller: &Caller, links: &LinkB
         let registry = state.pipeline.registry();
         let mut tx = state
             .db
-            .begin_tenant(&caller.tenant.scope())
+            .begin_tenant(&caller.tenant.scope(), kn_db::NodeBinding::root("core-authz:api"))
             .await
             .map_err(|e| ApiError::busy(&e.to_string()))?;
         let inputs = crate::access::load(&mut tx, registry, &caller.principal)
@@ -694,7 +694,7 @@ async fn zone_and_locale(state: &AuthzState, caller: &Caller) -> Result<(Option<
     let locale_default: Option<String> = settings.get::<String>(core_settings::hooks::LOCALE_DEFAULT_KEY).ok();
     let mut tx = state
         .db
-        .begin_tenant(&caller.tenant.scope())
+        .begin_tenant(&caller.tenant.scope(), kn_db::NodeBinding::root("core-authz:api"))
         .await
         .map_err(|e| ApiError::busy(&e.to_string()))?;
     let own: Option<(Option<String>, Option<String>)> =
@@ -729,7 +729,7 @@ async fn me(
             .with_source(kn_jsonapi::Source::Parameter("include".into())),
         ));
     }
-    let caller = state.auth.signed_in(&head).await?;
+    let caller = state.auth.signed_in_at_node(&head).await?;
     let links = LinkBuilder::new(&slug);
     let principal = &caller.principal;
     let user_id = principal.user_id.to_string();
@@ -805,11 +805,14 @@ async fn me_org_assignments(
             .with_source(kn_jsonapi::Source::Parameter("include".into())),
         ));
     }
-    let caller = state.auth.signed_in(&head).await?;
+    let caller = state.auth.signed_in_at_node(&head).await?;
     if !caller.principal.has(API_ACCESS) {
         return Err(ApiError::forbidden("API access required"));
     }
-    let mut tx = state.db.begin_tenant(&caller.tenant.scope()).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(&caller.tenant.scope(), kn_db::NodeBinding::root("core-authz:api"))
+        .await?;
     let live = core_identity_data::assignments::live_of(&mut tx, caller.principal.user_id)
         .await
         .map_err(|e| ApiError::internal(&e))?;
@@ -889,7 +892,7 @@ async fn manifest(
     Path(slug): Path<String>,
 ) -> Result<Response, ApiError> {
     let start = Instant::now();
-    let caller = state.auth.signed_in(&head).await?;
+    let caller = state.auth.signed_in_at_node(&head).await?;
     let authenticated = Instant::now();
     if !caller.principal.has(API_ACCESS) {
         return Err(ApiError::forbidden("API access required"));
@@ -938,7 +941,10 @@ async fn manifest(
     let theme_name: Option<String> = tenant_view
         .with_profile(caller.principal.profile_id)
         .get_or(ui_manifest::THEME_SETTING, None);
-    let mut tx = state.db.begin_tenant(&caller.tenant.scope()).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(&caller.tenant.scope(), kn_db::NodeBinding::root("core-authz:api"))
+        .await?;
     let read = async {
         let row_reads_start = Instant::now();
         let route_rows = store::list(&mut Tx::Tenant(&mut tx), routes).await?;
@@ -1709,7 +1715,7 @@ async fn update_tenant(
         // everywhere, through one derived `ConfigChanged` per sandbox; nothing of theirs is written.
         audit_pending.extend(sandboxes_changed(&state, prepared.platform(), uuid, caller.principal.user_id).await?);
     }
-    let mut tx = prepared.narrow().await?;
+    let mut tx = prepared.narrow(kn_db::NodeBinding::root("core-authz:api")).await?;
     let request = Request::platform_admin(&actor, None, caller.client.as_ref());
     let mut written = match state
         .pipeline

@@ -77,6 +77,36 @@ info:
       `If-None-Match` is ignored.
     - A platform admin's record session is bound by explicit restrictions like any caller's.
 
+    **Org tree reach (kn-dev spec p9/03).** Every caller is bound to an org node: its
+    assignment's node, or the tenant's root (the root binding, unchanged by this slice). A
+    collection's `treeScope` says where its records sit: `node` (a user collection's default:
+    each record at one node, its `orgNode` relationship), `tenant` (shared reference data, every
+    record at the root, read by every binding, written by a root binding only) or `root` (every
+    system collection: only a root binding reaches it through this API). A non-root binding
+    reaches, in a `node` collection, the records of its reach: the bound node and its
+    descendants, and with `treeReads: down-and-up` also its ancestors' records, read-only.
+    Enforced twice, by Postgres row-level security keyed on the bound node and by core's own read
+    scope, intersected with every other row condition.
+
+    - Only `GET|POST /api/{collection}` and `GET|PATCH|DELETE /api/{collection}/{id}` admit a
+      non-root binding. On a `root` collection, and on every subresource here (`_aggregate`,
+      `_history`, `_diff`, `_revert`), it answers `403` `ORG_NODE_NOT_ENFORCED` before any read.
+    - A record outside the reach answers as a missing one: absent from lists and counts, `404`
+      `NOT_FOUND` by id, `PATCH` and `DELETE` included. A write of a record read only through
+      `down-and-up`, and any write of a `tenant` collection by a non-root binding, is `403`
+      `ORG_NODE_READ_ONLY`.
+    - A create without `orgNode` is placed at the bound node (at the root in a `tenant`
+      collection); `orgNode` on a create or an update (a move) must name a node of the writer's
+      reach, down only (`400` `orgNodeNotInReach` at `/data/relationships/orgNode`). A
+      `MASTER_DETAIL` child sits at its master's node (`400` `orgNodeFollowsMaster`); a master's
+      move moves its children (`409` `CASCADE_TOO_LARGE` past `query.cascade.max-records`).
+    - A reference to a record outside the writer's reach is `400` `reference`, as a missing
+      record; to a record some reader of the referencing record cannot read, `400`
+      `referenceNotInReach` at `/data/relationships/<field>`. A move re-checks the outgoing
+      references from the new node.
+    - A unique key holds per node unless its `scope` is `tenant` (`400` `unique`; `409`
+      `UNIQUE_VIOLATION` on a race).
+
     Every answer with a body is `application/vnd.api+json`. Database failures map by kind: a
     statement timeout is `503` `QUERY_TIMEOUT`; a pool timeout, deadlock or serialization failure
     `503` `DATABASE_BUSY` with `Retry-After`; anything unexpected `500` `INTERNAL_ERROR`, with no
@@ -125,10 +155,19 @@ paths:
             A malformed query; or, `INVALID_QUERY` with `source.parameter` `page[after]`: a cursor
             that does not decode, a cursor of another collection, sort or definition version,
             `page[after]` with `page[number]`, with a `sort` of any key but `createdAt` and `id`,
-            or with an `ancestorsOf` filter and no `sort`.
+            or with an `ancestorsOf` filter and no `sort`. On `orgNode` (kn-dev spec p9/03 R16):
+            an operator other than `eq`, `neq` and `in`, `sort=orgNode` or `include=orgNode`.
         '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
-        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
-        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403':
+          $ref: '../common/jsonapi.yaml#/components/responses/Error'
+          description: |
+            A permission refusal (`FORBIDDEN`); or, for a non-root binding, a `treeScope: root`
+            collection (`ORG_NODE_NOT_ENFORCED`, kn-dev spec p9/03 R36).
+        '404':
+          $ref: '../common/jsonapi.yaml#/components/responses/Error'
+          description: |
+            An unknown or inactive collection. Records outside a non-root binding's reach are
+            absent from the page and from `meta.page.total`, never an error (kn-dev spec p9/03 R19).
         '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
         '500': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
         '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
@@ -152,12 +191,27 @@ paths:
       requestBody: { $ref: '#/components/requestBodies/Create' }
       responses:
         '201': { $ref: '#/components/responses/Created' }
-        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '400':
+          $ref: '../common/jsonapi.yaml#/components/responses/Error'
+          description: |
+            Validation errors, one per problem. Kn-dev spec p9/03: `orgNodeNotInReach` (an `orgNode`
+            outside the writer's reach, R24), `orgNodeFollowsMaster` (a `MASTER_DETAIL` child placed
+            elsewhere than its master, R29), `reference` (a target outside the writer's reach, as a
+            missing record) and `referenceNotInReach` (a target some reader of the record cannot read,
+            R28), `unique` (a duplicate within the key's scope, R31).
         '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
-        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403':
+          $ref: '../common/jsonapi.yaml#/components/responses/Error'
+          description: |
+            `FORBIDDEN`; or, for a non-root binding (kn-dev spec p9/03): `ORG_NODE_NOT_ENFORCED` on a
+            `treeScope: root` collection (R36), `ORG_NODE_READ_ONLY` on a `treeScope: tenant` one (R27).
         '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
         '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
-        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '409':
+          $ref: '../common/jsonapi.yaml#/components/responses/Error'
+          description: |
+            `TYPE_CONFLICT`, `UNIQUE_VIOLATION` (a race past the validator; the key's scope, kn-dev
+            spec p9/03 R31), `QUOTA_EXCEEDED` and the other conflicts of `errors.yaml`.
         '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
         '500': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
         '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
@@ -184,8 +238,16 @@ paths:
         '200': { $ref: '#/components/responses/Single' }
         '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
         '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
-        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
-        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403':
+          $ref: '../common/jsonapi.yaml#/components/responses/Error'
+          description: |
+            `FORBIDDEN`; or, for a non-root binding, a `treeScope: root` collection
+            (`ORG_NODE_NOT_ENFORCED`, kn-dev spec p9/03 R36).
+        '404':
+          $ref: '../common/jsonapi.yaml#/components/responses/Error'
+          description: |
+            No such record; also a record outside a non-root binding's reach (kn-dev spec p9/03
+            R19): a sibling's, or an ancestor's in a `treeReads: down` collection.
         '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
         '500': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
         '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
@@ -210,12 +272,38 @@ paths:
       requestBody: { $ref: '#/components/requestBodies/Update' }
       responses:
         '200': { $ref: '#/components/responses/Updated' }
-        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '400':
+          $ref: '../common/jsonapi.yaml#/components/responses/Error'
+          description: |
+            Validation errors, one per problem. Kn-dev spec p9/03: a move (`orgNode`) outside the
+            writer's reach (`orgNodeNotInReach`, R26), a move of a `MASTER_DETAIL` child alone
+            (`orgNodeFollowsMaster`, R29), an outgoing reference the new node cannot read
+            (`referenceNotInReach`, R28), a value the target node already holds under a `node` key
+            (`unique`, R31); on a `collections` record, `treeScope: root` on a user collection (`enum`),
+            `treeReads` on a `tenant` collection (`notApplicable`), a system collection's tree settings
+            (`immutable`) (R13, R14).
         '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
-        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
-        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403':
+          $ref: '../common/jsonapi.yaml#/components/responses/Error'
+          description: |
+            `FORBIDDEN`; or, for a non-root binding (kn-dev spec p9/03): `ORG_NODE_NOT_ENFORCED` on a
+            `treeScope: root` collection (R36); `ORG_NODE_READ_ONLY` on an ancestor's record read
+            through `treeReads: down-and-up`, or on any record of a `treeScope: tenant` collection (R27).
+        '404':
+          $ref: '../common/jsonapi.yaml#/components/responses/Error'
+          description: |
+            No such record; also a record outside a non-root binding's reach, which a move cannot
+            pull into it (kn-dev spec p9/03 R19, R26).
         '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
-        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '409':
+          $ref: '../common/jsonapi.yaml#/components/responses/Error'
+          description: |
+            `STALE_WRITE`, `CONFIRMATION_REQUIRED`, `UNIQUE_VIOLATION` and the other conflicts of
+            `errors.yaml`. Kn-dev spec p9/03: `CASCADE_TOO_LARGE` when a `MASTER_DETAIL` master's move
+            would move more children than `query.cascade.max-records` (R29); on a `collections` record,
+            `TREE_SCOPE_IN_USE` for a `treeScope` change of `node` to `tenant` while records sit off the
+            root (`meta.records`), or a tree-setting change that would break a reference
+            (`meta.references`) (R17).
         '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
         '500': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
         '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
@@ -240,10 +328,25 @@ paths:
         '204': { $ref: '../common/jsonapi.yaml#/components/responses/Deleted' }
         '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
         '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
-        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
-        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403':
+          $ref: '../common/jsonapi.yaml#/components/responses/Error'
+          description: |
+            `FORBIDDEN`; or, for a non-root binding (kn-dev spec p9/03): `ORG_NODE_NOT_ENFORCED` on a
+            `treeScope: root` collection (R36); `ORG_NODE_READ_ONLY` on an ancestor's record read
+            through `treeReads: down-and-up`, or on any record of a `treeScope: tenant` collection (R27).
+        '404':
+          $ref: '../common/jsonapi.yaml#/components/responses/Error'
+          description: |
+            No such record; also a record outside a non-root binding's reach (kn-dev spec p9/03
+            R19, R26).
         '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
-        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '409':
+          $ref: '../common/jsonapi.yaml#/components/responses/Error'
+          description: |
+            `CASCADE_TOO_LARGE`, `REFERENCED_RECORD`, `CONFIRMATION_REQUIRED`, `STALE_WRITE`. On an
+            `org-nodes` record, `IN_USE` while an assignment or a record of a `treeScope: node`
+            collection sits at the node, `meta.dependants` naming them with `path` `/orgNode` (kn-dev
+            spec p9/03 R30).
         '500': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
         '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
   /api/{collection}/_aggregate:
@@ -591,6 +694,7 @@ components:
         An absent or unreadable target row sorts last in either direction. A name the collection
         does not serve (a server-only field included) answers `400` `INVALID_QUERY` `Sort field
         does not exist in collection '<c>'`, `source.parameter` `sort`, `meta.field` the name.
+        `sort=orgNode` answers `400` `INVALID_QUERY` too (kn-dev spec p9/03 R16).
       schema: { type: string }
     filterOperator:
       name: filter[{field}][{op}]
@@ -642,6 +746,10 @@ components:
         step, so a step the caller cannot read ends the walk, and the operand itself is never in
         the answer. A walk stops at the setting `query.hierarchy.max-depth` (32): deeper rows are
         left out and `meta.truncated` is `true`. A cycle already in the data ends the walk.
+
+        `orgNode` (kn-dev spec p9/03 R16), the org node a user collection's record sits at, takes
+        `eq`, `neq` and `in` (an `org-nodes` id); any other operator answers `400`
+        `INVALID_QUERY`. It filters within the caller's reach: a node outside it matches no row.
 
         Values are read as the field's type, after trimming: a `DATETIME` takes an RFC 3339
         instant, a local date-time with or without seconds (UTC) or a date (its start, UTC); a
@@ -716,6 +824,11 @@ components:
         '<name>' on '<type>' in include path '<path>'`); and, after the queries, more included
         resources than `query.include.max-resources` (5000) (`INCLUDE_TOO_LARGE`): the answer is
         never truncated. An empty value names no path. Admitted on the list and the get only.
+
+        Kn-dev spec p9/03 R16, R23: `include=orgNode` is `400` `INVALID_QUERY` (`org-nodes` is a
+        `treeScope: root` collection), and for a non-root binding so is any path through a
+        `treeScope: root` collection. A record outside the caller's reach is left out of
+        `included` as one the caller cannot read; the relationship's `data` keeps its id.
       schema: { type: string }
     confirmDestructive:
       name: confirmDestructive
@@ -807,7 +920,8 @@ components:
         `createdAt` and `updatedAt` included. `relationships` holds every reference field and
         `createdBy`, `updatedBy` (to `users`, D6): a reference is never also an attribute; and
         (spec p2/03) each to-many relationship of the collection, named by the `inverseName` of a
-        child's reference field. Nothing
+        child's reference field; and (kn-dev spec p9/03 R16) on a user collection's record the
+        to-one `orgNode`, the org node the record sits at. Nothing
         else: no server-only or inactive field, no `tenantId`, `recordTypeId` or geo attribute.
         Values: `STRING`, `TEXT` a string; `INTEGER`, `LONG`, `DOUBLE` a number; `BOOLEAN` a
         boolean; `DATE` `YYYY-MM-DD`; `DATETIME` and the audit times RFC 3339 in UTC with `Z` (the
@@ -850,7 +964,7 @@ components:
             updatedAt: { type: string, format: date-time }
         relationships:
           type: object
-          description: Every reference field, plus `createdBy` and `updatedBy` and the to-many relationships, unless a sparse fieldset or an access hook leaves them out.
+          description: Every reference field, plus `createdBy` and `updatedBy`, the to-many relationships and, on a user collection, `orgNode` (`#/components/schemas/org-node-relationship`), unless a sparse fieldset or an access hook leaves them out.
           additionalProperties: { $ref: '#/components/schemas/relationship' }
         links:
           type: object
@@ -899,6 +1013,26 @@ components:
         data:
           type: array
           items: { $ref: '#/components/schemas/resource-identifier' }
+    org-node-relationship:
+      description: |
+        The org node a user collection's record sits at (kn-dev spec p9/03 R15, R16): stored in
+        the system column `org_node_id`, never null, served to every caller that can read the
+        record. `orgNode`, `orgNodeId` and `org_node_id` are reserved field names (`400`
+        `reserved`). Filters take `filter[orgNode][eq]`, `[neq]` and `[in]` only; `sort=orgNode`
+        and `include=orgNode` are `400` `INVALID_QUERY` (`org-nodes` is a `treeScope: root`
+        collection). Written on a create (placement) or an update (a move) through
+        `write-relationships`.
+      type: object
+      required: [data]
+      additionalProperties: false
+      properties:
+        data:
+          type: object
+          required: [type, id]
+          additionalProperties: false
+          properties:
+            type: { const: org-nodes }
+            id: { type: string, format: uuid }
     resource-identifier:
       type: object
       required: [type, id]
@@ -1021,6 +1155,26 @@ components:
         type, or `null` to clear it; an identifier without `type`, or of another type, answers
         `400` at `/data/relationships/<f>/data` (spec p2/40 A10). A name that is no reference
         field answers `400` at `/data/relationships/<f>`.
+
+        `orgNode` (kn-dev spec p9/03 R24–R29), on a user collection only: where the record sits.
+        Absent on a create, the bound node (the root in a `treeScope: tenant` collection); on an
+        update, a change is a move. It must name a node of the writer's reach, down only
+        (`400` `orgNodeNotInReach` at `/data/relationships/orgNode`; a node that does not exist
+        or is in another tenant answers the same, and so does `data: null`, which names no
+        node). A `MASTER_DETAIL` child takes its master's node (`400` `orgNodeFollowsMaster`).
+      properties:
+        orgNode:
+          type: object
+          required: [data]
+          properties:
+            data:
+              oneOf:
+                - type: object
+                  required: [type, id]
+                  properties:
+                    type: { const: org-nodes }
+                    id: { type: string }
+                - { type: 'null' }
       additionalProperties:
         type: object
         required: [data]

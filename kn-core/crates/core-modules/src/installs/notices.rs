@@ -356,7 +356,11 @@ impl NoticeHandler {
     }
 
     async fn attempt(&self, job: &Job, id: Uuid) -> Result<Outcome, NoticeError> {
-        let mut tx = self.state.db().begin_tenant(&job.tenant).await?;
+        let mut tx = self
+            .state
+            .db()
+            .begin_tenant(&job.tenant, kn_db::NodeBinding::root("core-modules:installs/notices"))
+            .await?;
         let notice = store::notice_of(&mut tx, id).await?;
         let install = match &notice {
             Some(notice) => store::get(&mut tx, notice.tenant_module_id, false).await?,
@@ -377,7 +381,11 @@ impl NoticeHandler {
                 }
             },
         };
-        let mut tx = self.state.db().begin_tenant(&job.tenant).await?;
+        let mut tx = self
+            .state
+            .db()
+            .begin_tenant(&job.tenant, kn_db::NodeBinding::root("core-modules:installs/notices"))
+            .await?;
         let (pending, enqueued) = self.settle(&mut tx, &notice, &verdict).await?;
         job.complete(&mut tx).await?;
         self.state

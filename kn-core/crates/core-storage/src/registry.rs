@@ -187,7 +187,11 @@ impl UserCollections {
                 .apply(delivery, |current, _| async move {
                     let mut next = (*current).clone();
                     if let Some(scope) = self.scope(tenant).await? {
-                        let mut tx = self.inner.db.begin_tenant(&scope).await?;
+                        let mut tx = self
+                            .inner
+                            .db
+                            .begin_tenant(&scope, kn_db::NodeBinding::root("core-storage:registry"))
+                            .await?;
                         let collections = definition::load_all(&mut tx).await?;
                         tx.commit().await?;
                         self.inner.tenant_reads.fetch_add(1, Ordering::Relaxed);
@@ -231,7 +235,11 @@ impl UserCollections {
         let scopes = self.inner.tenants.all().await.map_err(RegistryError::Tenants)?;
         let mut snapshot = Snapshot::default();
         for scope in scopes {
-            let mut tx = self.inner.db.begin_tenant(&scope).await?;
+            let mut tx = self
+                .inner
+                .db
+                .begin_tenant(&scope, kn_db::NodeBinding::root("core-storage:registry"))
+                .await?;
             let collections = definition::load_all(&mut tx).await?;
             tx.commit().await?;
             snapshot.set_tenant(scope.id(), collections);
@@ -253,7 +261,11 @@ impl UserCollections {
         let Some(scope) = self.scope(tenant).await? else {
             return Ok(Some(Vec::new()));
         };
-        let mut tx = self.inner.db.begin_tenant(&scope).await?;
+        let mut tx = self
+            .inner
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("core-storage:registry"))
+            .await?;
         let head: Option<i64> = sqlx::query_scalar(HEAD)
             .bind(tenant.as_uuid())
             .fetch_optional(tx.conn())
@@ -285,7 +297,11 @@ impl UserCollections {
         let Some(scope) = self.scope(tenant).await? else {
             return Ok(None);
         };
-        let mut tx = self.inner.db.begin_tenant(&scope).await?;
+        let mut tx = self
+            .inner
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("core-storage:registry"))
+            .await?;
         let collection = definition::load_one(&mut tx, id).await?;
         tx.commit().await?;
         Ok(collection)

@@ -8,9 +8,10 @@ use kn_db::ddl::names;
 use super::*;
 
 /// The `uc_` index of `columns` on `table`.
+/// A key's index; a key is per node unless it says `tenant` (kn-dev spec p9/03 R31).
 fn key_index(table: &str, columns: &[&str]) -> String {
     let columns: Vec<String> = columns.iter().map(|c| (*c).to_owned()).collect();
-    names::unique_key(table, &columns)
+    names::unique_key_scoped(table, &columns, kn_db::UniqueScope::Node)
 }
 
 /// How many outbox rows of the fixture's tenant name `id`.

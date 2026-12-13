@@ -113,7 +113,10 @@ impl<'db> Ledger<'db> {
                     .await
                     .map_err(|_| Unavailable::Storage)?
                     .ok_or(Refusal::Invalid("no such tenant"))?;
-                Ok(Self::Tenant(db.begin_tenant(&scope).await?))
+                Ok(Self::Tenant(
+                    db.begin_tenant(&scope, kn_db::NodeBinding::root("kn-core:admission/ledger"))
+                        .await?,
+                ))
             }
         }
     }
@@ -551,7 +554,10 @@ pub async fn spend(db: &Db, tenant: &TenantScope, user: Uuid) -> Result<Spend, R
 }
 
 async fn spend_within(db: &Db, scope: &TenantScope, user: Uuid) -> Result<Spend, Refusal> {
-    let mut ledger = Ledger::Tenant(db.begin_tenant(scope).await?);
+    let mut ledger = Ledger::Tenant(
+        db.begin_tenant(scope, kn_db::NodeBinding::root("kn-core:admission/ledger"))
+            .await?,
+    );
     let tx = &mut ledger;
     let tenant = scope.id().as_uuid();
     // No edge context: the nil id matches no row, as for `create_context`.

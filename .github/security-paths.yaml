@@ -111,6 +111,81 @@ paths:
   - path: /kn-core/crates/core-realtime/
     spec: p9/02
     reason: "which realtime socket stays open for which binding (R32)"
+  - path: /kn-sdk-rust/crates/kn-db/src/tx.rs
+    spec: p9/03
+    reason: "the node binding: SET LOCAL of app.current_org_node with the tenant in one message, and the root binding's kn_org_root role (R1–R3)"
+  - path: /kn-sdk-rust/crates/kn-db/src/predicate.rs
+    spec: p9/03
+    reason: "node_predicate: the reach a statement carries when RLS is off (R21)"
+  - path: /kn-sdk-rust/crates/kn-db/src/ddl.rs
+    spec: p9/03
+    reason: "the reach policies, org_node_id and the per-node unique indexes a user table gets (R5–R11, R31)"
+  - path: /kn-sdk-rust/crates/kn-db/src/security.rs
+    spec: p9/03
+    reason: "which role a binding runs as and what it may read (R3)"
+  - path: /kn-sdk-rust/crates/kn-db/src/export_snapshot.rs
+    spec: p9/03
+    reason: "an export's binding: it reads at the root only (R36)"
+  - path: /kn-sdk-rust/crates/kn-db/src/migrate.rs
+    spec: p9/03
+    reason: "the role contract: kn_org_root, mirror-app-grants and protect_history (R3)"
+  - path: /kn-core/crates/core-query/src/scope.rs
+    spec: p9/03
+    reason: "Condition::Reach in every read scope (R20)"
+  - path: /kn-core/crates/core-query/src/grammar.rs
+    spec: p9/03
+    reason: "the reach condition and orgNode's filters, sort and include refusals (R16, R20)"
+  - path: /kn-core/crates/core-query/src/sql.rs
+    spec: p9/03
+    reason: "how a reach renders: the array or the closure subquery (R20)"
+  - path: /kn-core/crates/core-query/src/sql/
+    spec: p9/03
+    reason: "how a reach renders (R20)"
+  - path: /kn-core/crates/core-query/src/eval.rs
+    spec: p9/03
+    reason: "the reach decided in memory for an event image (R20)"
+  - path: /kn-core/crates/core-query/src/engine.rs
+    spec: p9/03
+    reason: "the record engine's statements, unnamed for node collections, and its delete's read-only check (R22, R27)"
+  - path: /kn-core/crates/core-query/src/include.rs
+    spec: p9/03
+    reason: "what an include may reach below the root (R16, R23)"
+  - path: /kn-core/crates/core-query/src/get.rs
+    spec: p9/03
+    reason: "the by-id read a reach scopes (R21)"
+  - path: /kn-core/crates/core-query/src/cascade.rs
+    spec: p9/03
+    reason: "the cascade's reads under a reach (R21)"
+  - path: /kn-core/crates/core-metadata/src/store.rs
+    spec: p9/03
+    reason: "push_where's point probe: the predicate that isolates a node's records with RLS off (R21), and the per-node unique probe (R31)"
+  - path: /kn-core/crates/core-metadata/src/tree_scope.rs
+    spec: p9/03
+    reason: "treeScope and treeReads: the policy swap and its refusals (R13, R14, R17)"
+  - path: /kn-core/crates/core-metadata/src/placement.rs
+    spec: p9/03
+    reason: "where a record is placed and moved, its references' reach and its children's moves (R24–R29)"
+  - path: /kn-core/crates/kn-core/src/schema.rs
+    spec: p9/03
+    reason: "the catalog exception lists: each entry waives the reach policy for a table"
+  - path: /kn-core/crates/kn-core/src/testing.rs
+    spec: p9/03
+    reason: "the catalog exception lists: each entry waives the reach policy for a table"
+  - path: /kn-core/crates/kn-core/src/internal/record_access.rs
+    spec: p9/03
+    reason: "a module's record access answers within the user's reach (R39)"
+  - path: /kn-core/crates/kn-core/src/scans.rs
+    spec: p9/03
+    reason: "ROOT_BINDINGS and the node-binding and signed_in_at_node scans (R35, R38, R39)"
+  - path: /compose/postgres/10-kelta-next.sh
+    spec: p9/03
+    reason: "creates the role kn_org_root (R3)"
+  - path: /.github/actions/test-services/action.yml
+    spec: p9/03
+    reason: "creates the role kn_org_root for CI (R3)"
+  - path: /kn-identity/conformance/run.sh
+    spec: p9/03
+    reason: "creates the role kn_org_root for the conformance stack (R3)"
   - path: /kn-core/crates/core-modules/
     spec: rule 10
     reason: "kn-core security path (rule 10)"

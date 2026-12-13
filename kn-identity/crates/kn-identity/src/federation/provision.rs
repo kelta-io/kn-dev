@@ -163,7 +163,11 @@ pub async fn link(
     user: &provisioning::User,
 ) -> Result<Uuid, Stop> {
     let scope = ctx.scope().ok_or(Stop::Unavailable)?;
-    let mut tx = state.db.begin_tenant(&scope).await.map_err(|_| Stop::Unavailable)?;
+    let mut tx = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:federation/provision"))
+        .await
+        .map_err(|_| Stop::Unavailable)?;
     let lock = sql::lock_user(&mut tx, user.user_id)
         .await
         .map_err(|_| Stop::Unavailable)?;

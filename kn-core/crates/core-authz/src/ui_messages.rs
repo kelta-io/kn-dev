@@ -82,11 +82,17 @@ pub(crate) async fn catalog(
     head: RequestHead,
     Path(slug): Path<String>,
 ) -> Result<Response, ApiError> {
-    let caller = state.auth.signed_in(&head).await?;
+    let caller = state.auth.signed_in_at_node(&head).await?;
     if !caller.principal.has(API_ACCESS) {
         return Err(ApiError::forbidden("API access required"));
     }
-    let mut tx = state.db.begin_tenant(&caller.tenant.scope()).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(
+            &caller.tenant.scope(),
+            kn_db::NodeBinding::root("core-authz:ui_messages"),
+        )
+        .await?;
     let catalog = match read(&mut tx, &caller, state.pipeline.registry()).await {
         Ok(catalog) => catalog,
         Err(error) => {

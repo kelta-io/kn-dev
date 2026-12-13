@@ -111,13 +111,16 @@ platform repo is a top-level directory named as the repo, with its own `CLAUDE.m
    `ConfigChanged` handler fed by NATS, so a one-pod refresh cannot compile. Same-pod
    read-after-write is allowed only in addition to the broadcast.
 4. **Tenant isolation by type.** Tenant DB access takes a `TenantTx` (a transaction that ran
-   `SET LOCAL app.current_tenant_id`). Platform paths take a distinct `PlatformTx`. There is no
-   sentinel tenant and no "run as platform" helper. Cross-tenant work loops tenants, one
-   `TenantTx` each; only platform infrastructure (`migrate`, the outbox relay, the job queue's
-   claim) runs across tenants in one labelled `PlatformTx`, and a claimed job runs in its tenant's
-   `TenantTx` (spec p3/01). The one scoped elevation is kn-db's DDL session
-   (`TenantTx::ddl`, spec p1/07 Q4): a closed set of DDL operations on the transaction's own
-   data schema, as `kn_platform`, under the tenant's DDL lock; nothing else sets a role.
+   `SET LOCAL app.current_tenant_id` and `app.current_org_node` in one message). There is no
+   `TenantTx` without a node, and no sentinel tenant or node. Platform paths take a distinct
+   `PlatformTx`. Cross-tenant work loops tenants, one `TenantTx` each; only platform
+   infrastructure (`migrate`, the outbox relay, the job queue's claim) runs across tenants in one
+   labelled `PlatformTx`, and a claimed job runs in its tenant's `TenantTx` (spec p3/01). A path
+   with no verified caller binds the tenant's root with a labelled `NodeBinding::root`, listed
+   with its reason in its service's scan test (spec p9/03 R38). Two scoped elevations set a role,
+   both in kn-db and nowhere else: the DDL session (`TenantTx::ddl`, spec p1/07 Q4), and the root
+   binding's `kn_org_root` (spec p9/03 R3), which kn-db picks from the bound node alone and which
+   keeps its write checks.
 5. **Secrets are `Secret<T>`.** Server-only values (ciphertext, credential hashes, tokens) use a
    type with no `Serialize` impl. Secrets are credentials in the vault, never settings.
 6. **No runtime magic.** No reflection, no conditional wiring, no native-image hints. Wiring is
@@ -163,7 +166,8 @@ Each of these cost a real incident or outage in today's Kelta. Most are impossib
 construction here (rules 3–8); keep them that way.
 
 - A registry refreshed on one pod only → other pods serve stale config (rule 3).
-- A sentinel tenant id that matches no RLS policy → queries silently return zero rows (rule 4).
+- A sentinel tenant id (or org node) that matches no RLS policy → queries silently return zero
+  rows (rule 4: every `TenantTx` binds a real node, the root when there is no caller).
 - A secret stored in a plain field → served by every generic read path (rule 5).
 - A bean gated on a property supplied only as an env var → silently missing in native builds
   (rule 6; there are no gated beans here).

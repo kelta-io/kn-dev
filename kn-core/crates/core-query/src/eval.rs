@@ -42,6 +42,10 @@ pub fn matches(conditions: &[Condition], image: &Image) -> Option<bool> {
 pub fn condition(condition: &Condition, image: &Image) -> Option<bool> {
     match condition {
         Condition::Nothing => Some(false),
+        // Kn-dev spec p9/03 R21, C12 (reviewer B3): reach is decided in SQL only. Every image
+        // judged here came from a statement that carried the reach (a list, a get) or the point
+        // probe (a write's lock), so it is in reach; a move is placement's to judge (R26).
+        Condition::Reach(_) => Some(true),
         Condition::Any(conditions) => {
             let mut decided = true;
             for c in conditions {

@@ -499,6 +499,10 @@ fn raw_sql_reads_are_the_checked_list() {
             // provider's name by issuer; they serve no field.
             "core-metadata/src/oidc_providers.rs",
             "core-metadata/src/owner_rules.rs",
+            // Kn-dev spec p9/03 R24–R29: a write's placement reads the target node's row lock,
+            // the master's and a reference target's `org_node_id`, and both collections' tree
+            // settings; an id or a setting, never a field the caller is served.
+            "core-metadata/src/placement.rs",
             "core-metadata/src/provenance.rs",
             // Kn-dev spec p4/13 C5: the member-quota write checks read the collection's definition
             // row and its active quotas; they serve no field.
@@ -561,7 +565,12 @@ fn raw_sql_reads_are_the_checked_list() {
             // `org-assignments` records.
             "core-org-tree/src/assignments.rs",
             "core-org-tree/src/closure.rs",
+            // Kn-dev spec p9/03 R20, R30: the binding's reach (closure ids, never a record) and
+            // the node guard's dependants (each node collection's ids at the node, served only as
+            // `meta.dependants` keys to a caller deleting the node).
+            "core-org-tree/src/lib.rs",
             "core-org-tree/src/node_events.rs",
+            "core-org-tree/src/records.rs",
             "core-org-tree/src/root.rs",
             "core-query/src/engine.rs",
             "core-search/src/api.rs",

@@ -83,6 +83,12 @@ collections on write ownerScope: fields.fieldType
 collections on write ownerScope: fields.referenceTarget
 collections on write path: collections.path
 collections on write path: collections.systemCollection
+collections on write treeReads: collections.systemCollection
+collections on write treeReads: collections.treeReads
+collections on write treeReads: collections.treeScope
+collections on write treeScope: collections.systemCollection
+collections on write treeScope: collections.treeReads
+collections on write treeScope: collections.treeScope
 collections on write uniqueConstraints: collections.name
 collections on write uniqueConstraints: collections.systemCollection
 collections on write uniqueConstraints: collections.uniqueConstraints
@@ -144,6 +150,8 @@ fields on write collectionId: approval-processes.steps
 fields on write collectionId: approval-processes.submitterField
 fields on write collectionId: collections.name
 fields on write collectionId: collections.systemCollection
+fields on write collectionId: collections.treeReads
+fields on write collectionId: collections.treeScope
 fields on write collectionId: collections.uniqueConstraints
 fields on write collectionId: fields.collectionId
 fields on write collectionId: fields.name
@@ -215,9 +223,15 @@ fields on write picklist: fields.picklist
 fields on write picklist: global-picklists.name
 fields on write referenceCollectionId: collections.active
 fields on write referenceCollectionId: collections.name
+fields on write referenceCollectionId: collections.systemCollection
+fields on write referenceCollectionId: collections.treeReads
+fields on write referenceCollectionId: collections.treeScope
 fields on write referenceCollectionId: fields.referenceCollectionId
 fields on write referenceTarget: collections.active
 fields on write referenceTarget: collections.name
+fields on write referenceTarget: collections.systemCollection
+fields on write referenceTarget: collections.treeReads
+fields on write referenceTarget: collections.treeScope
 fields on write referenceTarget: fields.referenceTarget
 fields on write relationshipType: fields.relationshipType
 fields on write rollup: collections.name

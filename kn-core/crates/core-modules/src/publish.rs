@@ -369,7 +369,10 @@ async fn publish_route(
     if caller.amr != Some(Amr::Service) || caller.principal.user_type != core_identity_data::users::SERVICE {
         return Err(forbidden("Only a module install's principal publishes module events"));
     }
-    let mut tx = state.db().begin_tenant(&caller.tenant.scope()).await?;
+    let mut tx = state
+        .db()
+        .begin_tenant(&caller.tenant.scope(), kn_db::NodeBinding::root("core-modules:publish"))
+        .await?;
     let Some(install) = store::by_principal(&mut tx, principal).await? else {
         return Err(forbidden("Only a module install's principal publishes module events"));
     };

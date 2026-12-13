@@ -166,7 +166,11 @@ pub async fn check_credential(
     let state = attempt.state();
     attempt.set_floor(values.min_failure());
     let credential = async {
-        let mut tx = state.db.begin_tenant(scope).await.ok()?;
+        let mut tx = state
+            .db
+            .begin_tenant(scope, kn_db::NodeBinding::root("kn-identity:oidc/signin"))
+            .await
+            .ok()?;
         let credential = sql::credential(&mut tx, user.unwrap_or(NO_USER)).await.ok()?;
         tx.commit().await.ok()?;
         Some(credential)
@@ -308,7 +312,11 @@ pub async fn check_password<'a>(
         rehash,
         decided,
     } = *matched;
-    let Ok(mut tx) = state.db.begin_tenant(&scope).await else {
+    let Ok(mut tx) = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:oidc/signin"))
+        .await
+    else {
         return Checked::Unavailable;
     };
     let Ok(lock) = sql::lock_user(&mut tx, found.user_id).await else {

@@ -495,7 +495,10 @@ async fn sign_in_run(
     let scope = crate::store::scope(tenant);
     let email = checked.ask.email.as_str();
     let found = {
-        let mut tx = state.db.begin_tenant(&scope).await?;
+        let mut tx = state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:headless"))
+            .await?;
         let found = core_identity_data::signin::by_email(&mut tx, email).await?;
         tx.commit().await?;
         found
@@ -529,7 +532,10 @@ async fn sign_in_run(
         if observation.platform_admin() {
             return refused(Reason::MethodNotOffered);
         }
-        let mut tx = state.db.begin_tenant(&scope).await?;
+        let mut tx = state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:headless"))
+            .await?;
         let lock = fence::lock(&mut tx, user, deadline).await?;
         let current = match fence::target(&mut tx, &lock, &observation, deadline).await {
             Ok(Some(current)) => current,
@@ -713,7 +719,10 @@ pub async fn observe(
     values: &Values,
 ) -> Result<(), Unavailable> {
     let scope = crate::store::scope(tenant);
-    let mut tx = state.db.begin_tenant(&scope).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:headless"))
+        .await?;
     let observation = Observation {
         event_type,
         reason,

@@ -271,7 +271,7 @@ async fn record_verified(
     let deadline = Instant::now() + state.settings.platform().delivery().decision_deadline;
     tokio::time::timeout_at(deadline, async {
         let scope = crate::store::scope(tenant);
-        let mut tx = state.db.begin_tenant(&scope).await.map_err(drop)?;
+        let mut tx = state.db.begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:recovery")).await.map_err(drop)?;
         let lock = fence::lock(&mut tx, user, deadline).await.map_err(drop)?;
         if let Some(link) = redeem
             && !sql::redeem_link(&mut tx, link).await.map_err(drop)?
@@ -539,10 +539,15 @@ impl Request<'_> {
                 Err(security::Error::NotFound) => None,
                 Err(_) => return Err(Failed),
             };
-            let mut tx = tokio::time::timeout_at(deadline, self.state.db.begin_tenant(&scope))
-                .await
-                .map_err(|_| Failed)?
-                .map_err(|_| Failed)?;
+            let mut tx = tokio::time::timeout_at(
+                deadline,
+                self.state
+                    .db
+                    .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:recovery")),
+            )
+            .await
+            .map_err(|_| Failed)?
+            .map_err(|_| Failed)?;
             tx.bound_security_deadline(deadline).map_err(|_| Failed)?;
             let Some(lock) = self.try_lock(&mut tx, user).await? else {
                 return self.refuse(tx, THROTTLED, Some(user)).await;
@@ -726,7 +731,12 @@ impl Request<'_> {
     /// A refusal before any transaction: its own one, for the coalesced entry.
     async fn refuse_alone(&self, reason: &'static str, user: Option<Uuid>) -> Result<(), Failed> {
         let scope = crate::store::scope(self.tenant);
-        let tx = self.state.db.begin_tenant(&scope).await.map_err(|_| Failed)?;
+        let tx = self
+            .state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:recovery"))
+            .await
+            .map_err(|_| Failed)?;
         self.refuse(tx, reason, user).await
     }
 
@@ -843,7 +853,11 @@ async fn verify_attempt(
         return expired(&attempt, decided, Refused::Malformed, &values, &pages).await;
     };
     let link = tokio::time::timeout_at(deadline, async {
-        let mut tx = state.db.begin_tenant(&scope).await.ok()?;
+        let mut tx = state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:recovery"))
+            .await
+            .ok()?;
         tx.bound_security_deadline(deadline).ok()?;
         let link = sql::open_link(&mut tx, &hash, false).await.ok()?;
         tx.commit().await.ok()?;
@@ -936,7 +950,11 @@ async fn check_user(state: &Identity, tenant: TenantId, link: &OpenLink, deadlin
             Err(security::Error::NotFound) => None,
             Err(_) => return Err(Failed),
         };
-        let mut tx = state.db.begin_tenant(&scope).await.map_err(|_| Failed)?;
+        let mut tx = state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:recovery"))
+            .await
+            .map_err(|_| Failed)?;
         let lock = fence::lock(&mut tx, link.user_id, deadline).await.map_err(|_| Failed)?;
         let current = match observed {
             Some(observed) => match fence::target(&mut tx, &lock, &observed, deadline).await {
@@ -972,7 +990,11 @@ async fn revoke(
     deadline: Instant,
 ) -> Result<(), Failed> {
     let scope = crate::store::scope(tenant);
-    let mut tx = state.db.begin_tenant(&scope).await.map_err(|_| Failed)?;
+    let mut tx = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:recovery"))
+        .await
+        .map_err(|_| Failed)?;
     let lock = fence::lock(&mut tx, link.user_id, deadline).await.map_err(|_| Failed)?;
     revoke_in(state, tx, &lock, link, reason).await
 }
@@ -1020,7 +1042,10 @@ pub async fn cleanup(state: &Identity) -> u64 {
         let pass = async {
             let mut tx = state
                 .db
-                .begin_tenant(&crate::store::scope(id))
+                .begin_tenant(
+                    &crate::store::scope(id),
+                    kn_db::NodeBinding::root("kn-identity:recovery"),
+                )
                 .await
                 .map_err(|error| error.to_string())?;
             let n = sql::delete_ended_recovery_links(&mut tx, retention, CLEANUP_BATCH)

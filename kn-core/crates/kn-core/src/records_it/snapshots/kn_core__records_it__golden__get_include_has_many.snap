@@ -38,6 +38,12 @@ expression: "serde_json::to_string_pretty(&sorted(recorded)).unwrap()"
             "type": "users"
           }
         },
+        "orgNode": {
+          "data": {
+            "id": "tenant",
+            "type": "org-nodes"
+          }
+        },
         "owner": {
           "data": null
         },

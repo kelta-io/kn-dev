@@ -504,7 +504,9 @@ pub async fn config_refresh(
                 writeln!(out, "no tenant {slug:?}")?;
                 return Ok(false);
             };
-            let mut tx = db.begin_tenant(&tenant.scope()).await?;
+            let mut tx = db
+                .begin_tenant(&tenant.scope(), kn_db::NodeBinding::root("kn-core:cli"))
+                .await?;
             let mut pending =
                 move_tenant_heads(emitter, &mut tx, &context, config_type, &tenant_heads(config_type)).await?;
             let reload = enqueue_reload(outbox, &mut tx, config_type, &context).await?;
@@ -522,7 +524,9 @@ pub async fn config_refresh(
             let mut moved = 0_usize;
             if !heads.is_empty() {
                 for tenant in all_tenants(db).await? {
-                    let mut tx = db.begin_tenant(&tenant.scope()).await?;
+                    let mut tx = db
+                        .begin_tenant(&tenant.scope(), kn_db::NodeBinding::root("kn-core:cli"))
+                        .await?;
                     let pending = move_tenant_heads(emitter, &mut tx, &context, config_type, &heads).await?;
                     outbox.commit(tx, pending).await?;
                     moved += 1;

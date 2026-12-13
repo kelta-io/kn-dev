@@ -20,8 +20,8 @@ async fn items(h: &Harness, n: u32) -> Uuid {
     let schema = h.scope.data_schema().as_str().to_owned();
     h.tdb
         .run_as_platform(&format!(
-            "INSERT INTO \"{schema}\".items (id, tenant_id, created_at, updated_at, title) \
-             SELECT gen_random_uuid(), '{t}', timestamptz '2026-01-01' + make_interval(secs => g), now(), 'item ' || g \
+            "INSERT INTO \"{schema}\".items (id, tenant_id, org_node_id, created_at, updated_at, title) \
+             SELECT gen_random_uuid(), '{t}', '{t}', timestamptz '2026-01-01' + make_interval(secs => g), now(), 'item ' || g \
              FROM generate_series(1, {n}) g; ANALYZE \"{schema}\".items",
             t = h.scope.id()
         ))
@@ -34,7 +34,10 @@ async fn plan<V>(h: &Harness, built: impl FnOnce(&Source, &Collection) -> (Strin
 where
     V: sqlx::IntoArguments<Postgres>,
 {
-    let mut tx = h.db.begin_tenant(&h.scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let resolved = h.engine.resolve(&mut tx, "items", Fresh::Registry).await.unwrap();
     let source = Source::of(&tx, &resolved.collection).unwrap();
     let (text, values) = built(&source, &resolved.collection);
@@ -81,7 +84,10 @@ async fn default_order_reads_the_index(pool: PgPoolOptions, connect: PgConnectOp
     let query = core_query::grammar::parse(
         &[("sort".to_owned(), "-createdAt".to_owned())],
         &{
-            let mut tx = h.db.begin_tenant(&h.scope).await.unwrap();
+            let mut tx =
+                h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+                    .await
+                    .unwrap();
             let c = h
                 .engine
                 .resolve(&mut tx, "items", Fresh::Registry)

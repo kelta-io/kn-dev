@@ -47,6 +47,14 @@ pub struct Caller {
     pub binding: kn_service::assertion::Binding,
 }
 
+impl Caller {
+    /// The binding a transaction of this caller's request opens with (kn-dev spec p9/03 R39):
+    /// the caller's own node.
+    pub fn node_binding(&self) -> kn_db::NodeBinding {
+        kn_db::NodeBinding::node(self.binding.node)
+    }
+}
+
 /// The audit `client` of a request: `ip` from the verified assertion, never from a header.
 pub fn audit_client(ip: Option<std::net::IpAddr>, head: &RequestHead) -> Option<kn_audit::Client> {
     let agent = head
@@ -153,14 +161,32 @@ impl Authenticator {
         Ok((tenant, assertion))
     }
 
-    /// Steps 1 to 4: a signed-in caller.
+    /// Steps 1 to 4: a signed-in caller bound at the root. A credential bound to another node is
+    /// `403 ORG_NODE_NOT_ENFORCED` (kn-dev spec p9/03 R35): this route does not scope its reads
+    /// to a node's reach.
     pub async fn signed_in(&self, head: &RequestHead) -> Result<Caller, Refusal> {
+        self.signed_in_bound(head, false).await
+    }
+
+    /// [`Authenticator::signed_in`] that also admits a credential bound below the root: only for
+    /// the routes kn-dev spec p9/02 R28 opens to every binding (`/api/me`, the UI manifest and
+    /// copy, the caller's own settings and assignments), which read nothing of a node's reach
+    /// (kn-dev spec p9/03 R35). [`Caller::node_binding`] names the caller's node.
+    pub async fn signed_in_at_node(&self, head: &RequestHead) -> Result<Caller, Refusal> {
+        self.signed_in_bound(head, true).await
+    }
+
+    async fn signed_in_bound(&self, head: &RequestHead, at_node: bool) -> Result<Caller, Refusal> {
         let request_head = head;
         let (tenant, assertion) = self.tenant(head)?;
         let user = assertion.subject.ok_or(Refusal::NoCredential)?;
         // Kn-dev spec p9/02 R26: `sub` comes with `nid` and `aid` (the verifier refuses one without
         // both; this keeps it closed).
         let binding = assertion.binding.ok_or(Refusal::Unauthorized)?;
+        // Kn-dev spec p9/03 R35: before any read.
+        if !at_node && !binding.is_root(tenant.id.as_uuid()) {
+            return Err(Refusal::OrgNodeNotEnforced);
+        }
         if let (Some(authorization), Some(settings)) = (&self.authorization, &self.settings) {
             let wait = settings
                 .platform()
@@ -176,7 +202,7 @@ impl Authenticator {
                 .map_err(|e| Refusal::Unavailable(e.to_string()))?;
         let mut tx = self
             .db
-            .begin_tenant(&tenant.scope())
+            .begin_tenant(&tenant.scope(), kn_db::NodeBinding::root("core-authz:caller"))
             .await
             .map_err(|e| Refusal::Unavailable(e.to_string()))?;
         let read = principal::read_bound(&mut tx, user, platform_admin, Bound::Assignment(binding.assignment))
@@ -240,6 +266,40 @@ impl Authenticator {
     }
 }
 
+impl Authenticator {
+    async fn authenticated_bound(
+        &self,
+        head: &RequestHead,
+        at_node: bool,
+    ) -> Result<core_settings::api::Authenticated, Refusal> {
+        let caller = self.signed_in_bound(head, at_node).await?;
+        let (permissions, authorization) = if let Some(source) = &self.authorization {
+            let evidence = crate::records::verified_evidence(source, &caller.principal, caller.amr)
+                .ok_or_else(|| Refusal::Unavailable("authorization bundle unavailable".into()))?;
+            let permissions = source
+                .with_input(caller.tenant.id, |input| {
+                    crate::delegated::held(input, &caller.principal)
+                })
+                .ok_or_else(|| Refusal::Unavailable("authorization bundle unavailable".into()))?;
+            (permissions, Some(evidence))
+        } else {
+            (caller.principal.granted().map(str::to_owned).collect(), None)
+        };
+        Ok(core_settings::api::Authenticated {
+            principal: authz::Principal {
+                tenant: caller.tenant.scope(),
+                user_id: caller.principal.user_id,
+                profile_id: caller.principal.profile_id,
+                permissions,
+                platform_admin: caller.principal.platform_admin,
+                portal: caller.principal.user_type == "PORTAL",
+            },
+            authorization,
+            amr: caller.amr,
+        })
+    }
+}
+
 /// Kn-dev spec p9/02 R26: the principal's assignment is the one `binding` names (the read
 /// already took it by `aid` among the user's own), at `nid`, `ACTIVE` and at a node that is not
 /// effectively suspended. A re-created assignment has another id, so it never passes for a
@@ -267,33 +327,14 @@ impl PrincipalSource for Authenticator {
         &'a self,
         head: &'a RequestHead,
     ) -> BoxFuture<'a, Result<core_settings::api::Authenticated, Refusal>> {
-        Box::pin(async move {
-            let caller = self.signed_in(head).await?;
-            let (permissions, authorization) = if let Some(source) = &self.authorization {
-                let evidence = crate::records::verified_evidence(source, &caller.principal, caller.amr)
-                    .ok_or_else(|| Refusal::Unavailable("authorization bundle unavailable".into()))?;
-                let permissions = source
-                    .with_input(caller.tenant.id, |input| {
-                        crate::delegated::held(input, &caller.principal)
-                    })
-                    .ok_or_else(|| Refusal::Unavailable("authorization bundle unavailable".into()))?;
-                (permissions, Some(evidence))
-            } else {
-                (caller.principal.granted().map(str::to_owned).collect(), None)
-            };
-            Ok(core_settings::api::Authenticated {
-                principal: authz::Principal {
-                    tenant: caller.tenant.scope(),
-                    user_id: caller.principal.user_id,
-                    profile_id: caller.principal.profile_id,
-                    permissions,
-                    platform_admin: caller.principal.platform_admin,
-                    portal: caller.principal.user_type == "PORTAL",
-                },
-                authorization,
-                amr: caller.amr,
-            })
-        })
+        Box::pin(self.authenticated_bound(head, false))
+    }
+
+    fn authenticated_at_node<'a>(
+        &'a self,
+        head: &'a RequestHead,
+    ) -> BoxFuture<'a, Result<core_settings::api::Authenticated, Refusal>> {
+        Box::pin(self.authenticated_bound(head, true))
     }
 
     fn principal<'a>(&'a self, head: &'a RequestHead) -> BoxFuture<'a, Result<authz::Principal, Refusal>> {
@@ -311,3 +352,6 @@ impl PrincipalSource for Authenticator {
         })
     }
 }
+
+#[cfg(test)]
+mod tests;

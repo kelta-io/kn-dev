@@ -219,7 +219,10 @@ async fn wired(h: &Harness) -> Wired {
 
 async fn principal_of(h: &Harness, tenant: &T, user: Uuid) -> core_identity_data::me::Principal {
     let admin = core_authz::principal::grant_held(&h.db, tenant.id, user).await.unwrap();
-    let mut tx = h.db.begin_tenant(&h.scope(tenant).await).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&h.scope(tenant).await, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let principal = core_authz::principal::read(&mut tx, user, admin)
         .await
         .unwrap()
@@ -296,7 +299,10 @@ async fn an_apply_decides_on_the_pinned_principal(pool: PgPoolOptions, connect: 
     .unwrap();
     assert_eq!(evidence.amr(), core_metadata::Amr::Pat);
     assert!(evidence.pinned_permissions().unwrap().contains("MANAGE_USERS"));
-    let mut tx = preparing.narrow_for_apply().await.unwrap();
+    let mut tx = preparing
+        .narrow_for_apply(kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     let permission = NodeId::new("permissions", "VIEW_ALL_DATA");
     let keys = ApplyContext::new(
         Uuid::now_v7(),
@@ -375,7 +381,10 @@ async fn a_mixed_plan_checks_the_last_administrator_at_commit(pool: PgPoolOption
     )
     .await
     .unwrap();
-    let mut tx = preparing.narrow_for_apply().await.unwrap();
+    let mut tx = preparing
+        .narrow_for_apply(kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     let apply = w.pipeline.with_user_authorization(Some(evidence)).with_apply(context());
     let actor = Actor::User {
         tenant_id: h.a.id,
@@ -438,7 +447,10 @@ async fn an_apply_reads_the_frozen_definitions(pool: PgPoolOptions, connect: PgC
     )
     .await
     .unwrap();
-    let mut tx = preparing.narrow_for_apply().await.unwrap();
+    let mut tx = preparing
+        .narrow_for_apply(kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     let empty = Arc::new(Registry::from_layers(Layers::default()));
     let frozen = ApplyContext::new(Uuid::now_v7(), [], BTreeMap::new(), PublicDdl::default())
         .with_definitions(Arc::new(Frozen(empty)));

@@ -272,7 +272,10 @@ impl Files {
     /// # Errors
     /// [`FilesError::Unavailable`].
     pub async fn begin(&self, tenant: TenantId) -> Result<TenantTx<'_>, FilesError> {
-        Ok(self.db.begin_tenant(&scope(tenant)).await?)
+        Ok(self
+            .db
+            .begin_tenant(&scope(tenant), kn_db::NodeBinding::root("kn-files:ops"))
+            .await?)
     }
 
     async fn allowed(

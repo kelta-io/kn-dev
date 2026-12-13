@@ -224,7 +224,10 @@ impl Capability {
             .platform()
             .u64_or(READ_AUDIT_WINDOW, 3600)
             .clamp(60, 86_400);
-        let mut tx = self.db.begin_tenant(tenant).await?;
+        let mut tx = self
+            .db
+            .begin_tenant(tenant, kn_db::NodeBinding::root("kn-core:vault/config_git"))
+            .await?;
         let Some(row) = row(&mut tx, which).await? else {
             return Ok(Err(Unavailable("the credential does not exist")));
         };
@@ -351,7 +354,9 @@ pub(super) async fn close(
 pub(crate) async fn close_due(db: &Db, emitter: &Emitter, tenant: &TenantScope) -> Result<usize, kn_service::BoxError> {
     let mut closed = 0;
     loop {
-        let mut tx = db.begin_tenant(tenant).await?;
+        let mut tx = db
+            .begin_tenant(tenant, kn_db::NodeBinding::root("kn-core:vault/config_git"))
+            .await?;
         let due = store::tenant_due_windows(&mut tx, CLOSE_BATCH).await?;
         let mut pending = Vec::with_capacity(due.len());
         for (window, principal) in &due {

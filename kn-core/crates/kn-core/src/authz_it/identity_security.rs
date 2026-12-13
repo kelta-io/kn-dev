@@ -33,7 +33,7 @@ async fn initialized(pool: PgPoolOptions, connect: PgConnectOptions) -> (TestDat
     (tdb, db, TenantScope::new(t, SchemaName::parse(&schema).unwrap()), p, u)
 }
 async fn stamp(db: &Db, scope: &TenantScope, user: Uuid) -> String {
-    let mut tx = db.begin_tenant(scope).await.unwrap();
+    let mut tx = db.begin_tenant(scope, kn_db::NodeBinding::root("test")).await.unwrap();
     tx.security_metadata_shared(scope.id()).await.unwrap();
     let p = security::target(&mut tx, user).await.unwrap().unwrap();
     tx.rollback().await.unwrap();
@@ -43,7 +43,7 @@ async fn stamp(db: &Db, scope: &TenantScope, user: Uuid) -> String {
 async fn subject_epochs_reject_aba_and_rollback_without_pool_nesting(pool: PgPoolOptions, connect: PgConnectOptions) {
     let (_tdb, db, scope, _p, u) = initialized(pool, connect).await;
     let before = stamp(&db, &scope, u).await;
-    let mut tx = db.begin_tenant(&scope).await.unwrap();
+    let mut tx = db.begin_tenant(&scope, kn_db::NodeBinding::root("test")).await.unwrap();
     tx.security_metadata_exclusive(scope.id()).await.unwrap();
     sqlx::query("UPDATE platform_user SET email='changed@example.test' WHERE tenant_id=$1 AND id=$2")
         .bind(scope.id().as_uuid())
@@ -54,7 +54,7 @@ async fn subject_epochs_reject_aba_and_rollback_without_pool_nesting(pool: PgPoo
     tx.rollback().await.unwrap();
     assert_eq!(before, stamp(&db, &scope, u).await);
     for email in ["changed@example.test", "first@example.test"] {
-        let mut tx = db.begin_tenant(&scope).await.unwrap();
+        let mut tx = db.begin_tenant(&scope, kn_db::NodeBinding::root("test")).await.unwrap();
         tx.security_metadata_exclusive(scope.id()).await.unwrap();
         sqlx::query("UPDATE platform_user SET email=$3 WHERE tenant_id=$1 AND id=$2")
             .bind(scope.id().as_uuid())
@@ -71,7 +71,7 @@ async fn subject_epochs_reject_aba_and_rollback_without_pool_nesting(pool: PgPoo
         "away-and-back is a newer semantic identity"
     );
     let committed = stamp(&db, &scope, u).await;
-    let mut tx = db.begin_tenant(&scope).await.unwrap();
+    let mut tx = db.begin_tenant(&scope, kn_db::NodeBinding::root("test")).await.unwrap();
     tx.security_metadata_exclusive(scope.id()).await.unwrap();
     sqlx::query("UPDATE identity_user_security SET user_epoch=9223372036854775807 WHERE tenant_id=$1 AND user_id=$2")
         .bind(scope.id().as_uuid())
@@ -120,7 +120,7 @@ async fn profile_and_grant_epochs_are_transactional_and_unrelated_user_edits_do_
 ) {
     let (_tdb, db, scope, p, u) = initialized(pool, connect).await;
     let before = stamp(&db, &scope, u).await;
-    let mut tx = db.begin_tenant(&scope).await.unwrap();
+    let mut tx = db.begin_tenant(&scope, kn_db::NodeBinding::root("test")).await.unwrap();
     tx.security_metadata_exclusive(scope.id()).await.unwrap();
     let other = Uuid::now_v7();
     sqlx::query("INSERT INTO platform_user(id,tenant_id,email,user_type,status,updated_at) VALUES($1,$2,'other@example.test','INTERNAL','ACTIVE',now())").bind(other).bind(scope.id().as_uuid()).execute(tx.conn()).await.unwrap();
@@ -133,7 +133,7 @@ async fn profile_and_grant_epochs_are_transactional_and_unrelated_user_edits_do_
         .unwrap();
     tx.commit().await.unwrap();
     assert_eq!(before, stamp(&db, &scope, u).await);
-    let mut tx = db.begin_tenant(&scope).await.unwrap();
+    let mut tx = db.begin_tenant(&scope, kn_db::NodeBinding::root("test")).await.unwrap();
     tx.security_metadata_exclusive(scope.id()).await.unwrap();
     sqlx::query("INSERT INTO profile_system_permission(id,tenant_id,profile_id,permission_name,updated_at) VALUES($1,$2,$3,'MANAGE_USERS',now())").bind(Uuid::now_v7()).bind(scope.id().as_uuid()).bind(p).execute(tx.conn()).await.unwrap();
     tx.commit().await.unwrap();
@@ -163,7 +163,7 @@ async fn unguarded_security_writer_rolls_back_and_projection_cannot_acquire_late
 ) {
     let (_tdb, db, scope, _p, u) = initialized(pool, connect).await;
     let before = stamp(&db, &scope, u).await;
-    let mut tx = db.begin_tenant(&scope).await.unwrap();
+    let mut tx = db.begin_tenant(&scope, kn_db::NodeBinding::root("test")).await.unwrap();
     assert!(security::target(&mut tx, u).await.is_err());
     assert!(
         sqlx::query("UPDATE platform_user SET email='unguarded@example.test' WHERE tenant_id=$1 AND id=$2")
@@ -291,7 +291,10 @@ async fn strict_admission_and_policy_rpcs_use_authoritative_current_sources(
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["value"], json!(true));
     assert_eq!(body["source"]["kind"], json!("PACKAGED_DEFAULT"));
-    let mut tx = h.db.begin_tenant(&h.scope(&h.b).await).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&h.scope(&h.b).await, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let setting = Uuid::now_v7();
     sqlx::query("INSERT INTO setting_value(id,tenant_id,scope,key,value,updated_at) VALUES($1,$2,'tenant','identity.auto-invite-on-create','false',clock_timestamp())").bind(setting).bind(h.b.uuid()).execute(tx.conn()).await.unwrap();
     tx.commit().await.unwrap();
@@ -334,7 +337,10 @@ async fn strict_admission_and_policy_rpcs_use_authoritative_current_sources(
 #[sqlx::test(migrations = false)]
 async fn password_policy_observation_answers_the_asked_version(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
-    let mut tx = h.db.begin_tenant(&h.scope(&h.b).await).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&h.scope(&h.b).await, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let setting = Uuid::now_v7();
     sqlx::query("INSERT INTO setting_value(id,tenant_id,scope,key,value,updated_at) VALUES($1,$2,'tenant','identity.password.required-character-classes','[\"digit\"]',clock_timestamp())").bind(setting).bind(h.b.uuid()).execute(tx.conn()).await.unwrap();
     tx.commit().await.unwrap();
@@ -459,7 +465,7 @@ async fn causal_receipt_rolls_back_with_source_and_outlives_relay_without_mutabl
         correlation_id: None,
         user_id: Some(user),
     };
-    let mut tx = db.begin_tenant(&scope).await.unwrap();
+    let mut tx = db.begin_tenant(&scope, kn_db::NodeBinding::root("test")).await.unwrap();
     let _pending = core_events::invitations::emit(
         &emitter,
         &mut tx,
@@ -472,7 +478,7 @@ async fn causal_receipt_rolls_back_with_source_and_outlives_relay_without_mutabl
     .await
     .unwrap();
     tx.rollback().await.unwrap();
-    let mut tx = db.begin_tenant(&scope).await.unwrap();
+    let mut tx = db.begin_tenant(&scope, kn_db::NodeBinding::root("test")).await.unwrap();
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM identity_creation_receipt WHERE id=$1")
             .bind(work.id)
@@ -500,7 +506,7 @@ async fn causal_receipt_rolls_back_with_source_and_outlives_relay_without_mutabl
         .await
         .unwrap();
     drop(admin);
-    let mut tx = db.begin_tenant(&scope).await.unwrap();
+    let mut tx = db.begin_tenant(&scope, kn_db::NodeBinding::root("test")).await.unwrap();
     let source:String=sqlx::query_scalar("SELECT initiator->>'credentialKind' FROM identity_creation_receipt WHERE tenant_id=$1 AND user_id=$2 AND id=$3").bind(scope.id().as_uuid()).bind(user).bind(work.id).fetch_one(tx.conn()).await.unwrap();
     assert_eq!(source, "PAT");
     assert!(
@@ -830,7 +836,10 @@ async fn subject_observation_waits_for_writer_then_reads_committed_rc_generation
     let h = Harness::new(pool, connect).await;
     let scope = h.scope(&h.b).await;
     let before = stamp(&h.db, &scope, h.b.admin).await;
-    let mut writer = h.db.begin_tenant(&scope).await.unwrap();
+    let mut writer =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     writer.security_metadata_exclusive(scope.id()).await.unwrap();
     sqlx::query("UPDATE platform_user SET email='waited-subject@example.test' WHERE tenant_id=$1 AND id=$2")
         .bind(h.b.uuid())
@@ -1377,11 +1386,17 @@ async fn creation_protection_proof_is_bound_to_generated_user_transaction_and_te
         "narrowed source cannot gain same-Tx platform protection"
     );
     tx.rollback().await.unwrap();
-    let mut wrong_tx = h.db.begin_tenant(&scope).await.unwrap();
+    let mut wrong_tx =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     wrong_tx.security_metadata_shared(scope.id()).await.unwrap();
     assert!(!gate.invitation_source_unprotected(&wrong_tx, evidence.as_deref(), created, user));
     wrong_tx.rollback().await.unwrap();
-    let mut wrong_tenant = h.db.begin_tenant(&foreign).await.unwrap();
+    let mut wrong_tenant =
+        h.db.begin_tenant(&foreign, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     wrong_tenant.security_metadata_shared(foreign.id()).await.unwrap();
     assert!(!gate.invitation_source_unprotected(&wrong_tenant, evidence.as_deref(), created, user));
     wrong_tenant.rollback().await.unwrap();
@@ -1401,10 +1416,10 @@ async fn guarded_target_projects_exact_current_lifecycle_timestamps_and_rejects_
         .await
         .unwrap();
     source.commit().await.unwrap();
-    let mut unguarded = db.begin_tenant(&scope).await.unwrap();
+    let mut unguarded = db.begin_tenant(&scope, kn_db::NodeBinding::root("test")).await.unwrap();
     assert!(security::target(&mut unguarded, user).await.is_err());
     unguarded.rollback().await.unwrap();
-    let mut observation = db.begin_tenant(&scope).await.unwrap();
+    let mut observation = db.begin_tenant(&scope, kn_db::NodeBinding::root("test")).await.unwrap();
     observation.security_metadata_shared(scope.id()).await.unwrap();
     let before = security::target(&mut observation, user).await.unwrap().unwrap();
     assert_eq!(
@@ -1437,7 +1452,7 @@ async fn guarded_target_projects_exact_current_lifecycle_timestamps_and_rejects_
             .unwrap();
         writer.commit().await.unwrap();
     }
-    let mut observation = db.begin_tenant(&scope).await.unwrap();
+    let mut observation = db.begin_tenant(&scope, kn_db::NodeBinding::root("test")).await.unwrap();
     observation.security_metadata_shared(scope.id()).await.unwrap();
     let current = security::target(&mut observation, user).await.unwrap().unwrap();
     assert_eq!(current.status, "ACTIVE");

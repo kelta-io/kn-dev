@@ -69,7 +69,10 @@ fn field_codes(body: &Value) -> Vec<(String, String)> {
 async fn message_write_takes_the_tenant_fence(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
     let scope = h.scope(&h.a).await;
-    let mut writer = h.db.begin_tenant(&scope).await.unwrap();
+    let mut writer =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     writer.ui_input_shared().await.unwrap();
     writer.security_metadata_exclusive(scope.id()).await.unwrap();
     let write = async {

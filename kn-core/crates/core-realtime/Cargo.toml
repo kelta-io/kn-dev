@@ -37,6 +37,7 @@ uuid.workspace = true
 uuid.features = ["v5", "v7"]
 
 [dev-dependencies]
+core-metadata.workspace = true
 core-query = { workspace = true, features = ["testing"] }
 core-catalogs.workspace = true
 tokio = { workspace = true, features = ["macros", "rt", "test-util", "time"] }

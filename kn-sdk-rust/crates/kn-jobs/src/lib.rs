@@ -29,6 +29,9 @@ mod queue;
 mod schema;
 mod worker;
 
+#[cfg(test)]
+mod scans;
+
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 

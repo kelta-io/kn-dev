@@ -324,7 +324,7 @@ async fn run(
     let body = body(bytes, limits.preview_max_pages)?;
     let mut tx = records
         .db()
-        .begin_tenant_read(&scope)
+        .begin_tenant_read(&scope, kn_db::NodeBinding::root("kn-core:documents/preview"))
         .await
         .map_err(|e| ApiError::internal(&e))?;
     // Step 2.

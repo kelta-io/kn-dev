@@ -70,6 +70,14 @@ pub fn name_error(value: Option<&Value>, field: &str, reserved: bool) -> Option<
         Some(Value::String(s)) => s.as_str(),
         Some(_) => return None,
     };
+    // Kn-dev spec p9/03 R16: the org tree's names, whoever writes.
+    if core_model::tree::RESERVED_NAMES.contains(&name) {
+        return Some(FieldError::new(
+            field,
+            "reserved",
+            format!("Field name '{name}' is reserved and cannot be used"),
+        ));
+    }
     if reserved && RESERVED_FIELD_NAMES.contains(&name) {
         return Some(invalid(
             field,
@@ -509,6 +517,22 @@ impl DefaultsHook for FieldRules {
                 );
                 if relationship.is_some() {
                     self.reference(&context, tx, record, &mut errors).await?;
+                    // Kn-dev spec p9/03 R29, C21: a child's readers are its master's.
+                    if relationship == Some(Relationship::MasterDetail)
+                        && errors.is_empty()
+                        && let Some(target_id) = uuid(record, "referenceCollectionId")
+                        && let Some(target) = collection_row(&context, tx, target_id).await?
+                    {
+                        let own = crate::tree_scope::tree_of(&parent);
+                        let theirs = crate::tree_scope::tree_of(&target);
+                        if !is_user_collection(&target) || own != theirs {
+                            errors.push(FieldError::new(
+                                "referenceCollectionId",
+                                crate::tree_scope::TREE_SCOPE_MISMATCH,
+                                "A master-detail field needs a target with the same treeScope and treeReads",
+                            ));
+                        }
+                    }
                 } else {
                     derived(record, "referenceTarget", Value::Null, api, &mut errors);
                     derived(record, "referenceCollectionId", Value::Null, api, &mut errors);
@@ -539,7 +563,16 @@ impl DefaultsHook for FieldRules {
         let parent = Trigger::Field("collectionId".into());
         let field_type = Trigger::Field("fieldType".into());
         // The refusal of a system parent echoes its name.
-        let mut reads = StoredRead::each(&parent, COLLECTIONS, &["systemCollection", "name"]);
+        let mut reads = StoredRead::each(
+            &parent,
+            COLLECTIONS,
+            &[
+                "systemCollection",
+                "name",
+                crate::tree_scope::SCOPE,
+                crate::tree_scope::READS,
+            ],
+        );
         // The derived attributes come from the tenant's type.
         reads.extend(StoredRead::each(
             &field_type,
@@ -551,7 +584,13 @@ impl DefaultsHook for FieldRules {
             reads.extend(StoredRead::each(
                 &Trigger::Field(sent.into()),
                 COLLECTIONS,
-                &["name", "active"],
+                &[
+                    "name",
+                    "active",
+                    "systemCollection",
+                    crate::tree_scope::SCOPE,
+                    crate::tree_scope::READS,
+                ],
             ));
         }
         // An absent `fieldOrder` follows the collection's last.

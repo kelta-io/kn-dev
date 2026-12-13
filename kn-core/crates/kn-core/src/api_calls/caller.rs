@@ -424,7 +424,11 @@ impl Prepared {
     }
 
     async fn budget(&self, tenant: &TenantScope, max: u64) -> Result<Budget, FlowError> {
-        let mut tx = self.db.begin_tenant(tenant).await.map_err(internal)?;
+        let mut tx = self
+            .db
+            .begin_tenant(tenant, kn_db::NodeBinding::root("kn-core:api_calls/caller"))
+            .await
+            .map_err(internal)?;
         let taken = take_budget(&mut tx, max).await.map_err(internal)?;
         tx.commit().await.map_err(internal)?;
         Ok(taken)

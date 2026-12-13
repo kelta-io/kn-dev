@@ -142,7 +142,10 @@ async fn answer(
     resource: &str,
     caller: Option<Uuid>,
 ) -> Result<Option<serde_json::Value>, String> {
-    let mut tx = db.begin_tenant_read(&tenant.scope()).await.map_err(|e| e.to_string())?;
+    let mut tx = db
+        .begin_tenant_read(&tenant.scope(), kn_db::NodeBinding::root("kn-core:oauth_resources"))
+        .await
+        .map_err(|e| e.to_string())?;
     let Some(found) = core_modules::routes::oauth_resource(&mut tx, public_base, &tenant.slug, resource)
         .await
         .map_err(|e| e.to_string())?

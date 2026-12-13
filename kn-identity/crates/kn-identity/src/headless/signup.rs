@@ -190,7 +190,10 @@ async fn run(
     let values = &checked.values;
     // 6. The read-only throttles, then the user.
     let (found, (mine, all)) = {
-        let mut tx = state.db.begin_tenant(&scope).await?;
+        let mut tx = state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:headless/signup"))
+            .await?;
         let counts = super::store::signup_counts(&mut tx, email, values.magic_link_window()).await?;
         let found = core_identity_data::signin::by_email(&mut tx, email).await?;
         tx.commit().await?;
@@ -296,7 +299,10 @@ async fn run(
             }
             Err(_) => return Err(Unavailable),
         };
-        let mut tx = state.db.begin_tenant(&scope).await?;
+        let mut tx = state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:headless/signup"))
+            .await?;
         super::store::lock_signups(&mut tx).await?;
         let lock = fence::lock(&mut tx, user, deadline).await?;
         let current = match fence::target(&mut tx, &lock, &observation, deadline).await {

@@ -259,7 +259,13 @@ pub(crate) async fn reset_tenant(
         }
         _ => {
             // No Cedar bundle wired (unit wiring): the access stage's open default.
-            let tx = state.db.begin_tenant(&caller.tenant.scope()).await?;
+            let tx = state
+                .db
+                .begin_tenant(
+                    &caller.tenant.scope(),
+                    kn_db::NodeBinding::root("core-authz:config_reset"),
+                )
+                .await?;
             let admissions = collections.iter().fold(
                 core_metadata::Admissions::from_access_stage(None, None),
                 |admissions, collection| {

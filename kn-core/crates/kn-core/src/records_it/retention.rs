@@ -270,7 +270,10 @@ async fn each_predicate_uses_its_index(pool: PgPoolOptions, connect: PgConnectOp
         for table in tables {
             for select in [table.select, table.select_locked] {
                 let explain: &'static str = Box::leak(format!("EXPLAIN {select}").into_boxed_str());
-                let mut tx = h.db.begin_tenant(&h.scope).await.unwrap();
+                let mut tx =
+                    h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+                        .await
+                        .unwrap();
                 sqlx::query("SET LOCAL enable_seqscan = off")
                     .execute(tx.conn())
                     .await

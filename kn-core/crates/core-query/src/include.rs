@@ -220,6 +220,11 @@ pub async fn plan<T: Targets>(
         if path.len() > 1 && parent.is_none() {
             continue;
         }
+        // Kn-dev spec p9/03 R16: `org-nodes` is a `root` collection; its relationship is never
+        // included.
+        if name == core_model::tree::ORG_NODE_FIELD && collection.origin == core_model::Origin::User {
+            return Err(QueryError::new(INCLUDE, "Relationship 'orgNode' cannot be included").into());
+        }
         // A hidden traversal is the `403` of the parameter, at any depth, before any level is read.
         if scope.is_some_and(|scope| scope.hides(collection, name)) {
             return Err(QueryError::hidden("include", collection.name()).into());

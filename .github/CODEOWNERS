@@ -73,6 +73,56 @@
 /kn-core/crates/core-identity-data/src/assignments.rs @cklinker
 # spec p9/02: which realtime socket stays open for which binding (R32)
 /kn-core/crates/core-realtime/ @cklinker
+# spec p9/03: the node binding: SET LOCAL of app.current_org_node with the tenant in one message, and the root binding's kn_org_root role (R1–R3)
+/kn-sdk-rust/crates/kn-db/src/tx.rs @cklinker
+# spec p9/03: node_predicate: the reach a statement carries when RLS is off (R21)
+/kn-sdk-rust/crates/kn-db/src/predicate.rs @cklinker
+# spec p9/03: the reach policies, org_node_id and the per-node unique indexes a user table gets (R5–R11, R31)
+/kn-sdk-rust/crates/kn-db/src/ddl.rs @cklinker
+# spec p9/03: which role a binding runs as and what it may read (R3)
+/kn-sdk-rust/crates/kn-db/src/security.rs @cklinker
+# spec p9/03: an export's binding: it reads at the root only (R36)
+/kn-sdk-rust/crates/kn-db/src/export_snapshot.rs @cklinker
+# spec p9/03: the role contract: kn_org_root, mirror-app-grants and protect_history (R3)
+/kn-sdk-rust/crates/kn-db/src/migrate.rs @cklinker
+# spec p9/03: Condition::Reach in every read scope (R20)
+/kn-core/crates/core-query/src/scope.rs @cklinker
+# spec p9/03: the reach condition and orgNode's filters, sort and include refusals (R16, R20)
+/kn-core/crates/core-query/src/grammar.rs @cklinker
+# spec p9/03: how a reach renders: the array or the closure subquery (R20)
+/kn-core/crates/core-query/src/sql.rs @cklinker
+# spec p9/03: how a reach renders (R20)
+/kn-core/crates/core-query/src/sql/ @cklinker
+# spec p9/03: the reach decided in memory for an event image (R20)
+/kn-core/crates/core-query/src/eval.rs @cklinker
+# spec p9/03: the record engine's statements, unnamed for node collections, and its delete's read-only check (R22, R27)
+/kn-core/crates/core-query/src/engine.rs @cklinker
+# spec p9/03: what an include may reach below the root (R16, R23)
+/kn-core/crates/core-query/src/include.rs @cklinker
+# spec p9/03: the by-id read a reach scopes (R21)
+/kn-core/crates/core-query/src/get.rs @cklinker
+# spec p9/03: the cascade's reads under a reach (R21)
+/kn-core/crates/core-query/src/cascade.rs @cklinker
+# spec p9/03: push_where's point probe: the predicate that isolates a node's records with RLS off (R21), and the per-node unique probe (R31)
+/kn-core/crates/core-metadata/src/store.rs @cklinker
+# spec p9/03: treeScope and treeReads: the policy swap and its refusals (R13, R14, R17)
+/kn-core/crates/core-metadata/src/tree_scope.rs @cklinker
+# spec p9/03: where a record is placed and moved, its references' reach and its children's moves (R24–R29)
+/kn-core/crates/core-metadata/src/placement.rs @cklinker
+# spec p9/03: the catalog exception lists: each entry waives the reach policy for a table
+/kn-core/crates/kn-core/src/schema.rs @cklinker
+# spec p9/03: the catalog exception lists: each entry waives the reach policy for a table
+/kn-core/crates/kn-core/src/testing.rs @cklinker
+# spec p9/03: a module's record access answers within the user's reach (R39)
+/kn-core/crates/kn-core/src/internal/record_access.rs @cklinker
+# spec p9/03: ROOT_BINDINGS and the node-binding and signed_in_at_node scans (R35, R38, R39)
+/kn-core/crates/kn-core/src/scans.rs @cklinker
+# spec p9/03: creates the role kn_org_root (R3)
+/compose/postgres/10-kelta-next.sh @cklinker
+# spec p9/03: creates the role kn_org_root for CI (R3)
+/.github/actions/test-services/action.yml @cklinker
+# spec p9/03: creates the role kn_org_root for the conformance stack (R3)
+/kn-identity/conformance/run.sh @cklinker
 # spec rule 10: kn-core security path (rule 10)
 /kn-core/crates/core-modules/ @cklinker
 # spec rule 10: kn-core security path (rule 10)

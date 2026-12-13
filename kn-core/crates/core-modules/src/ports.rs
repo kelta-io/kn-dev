@@ -163,12 +163,16 @@ impl Requester {
                 user_type: "SERVICE".to_owned(),
                 source: Some(kn_jose::call::SOURCE_PORT.to_owned()),
                 via: None,
+                org_node: None,
+                org_assignment: None,
             },
             Self::System { module_id } => Caller {
                 sub: module_id.clone(),
                 user_type: kn_jose::call::USER_TYPE_SYSTEM.to_owned(),
                 source: Some(kn_jose::call::SOURCE_PORT.to_owned()),
                 via: None,
+                org_node: None,
+                org_assignment: None,
             },
         }
     }
@@ -723,7 +727,7 @@ pub async fn find(
         Source::Install => {
             let mut tx = state
                 .db()
-                .begin_tenant_read(&tenant.scope())
+                .begin_tenant_read(&tenant.scope(), kn_db::NodeBinding::root("core-modules:ports"))
                 .await
                 .map_err(ApiError::from)?;
             let loaded = admission::load(state, &mut tx, module_id)
@@ -1201,7 +1205,10 @@ async fn port_call_route(
     if caller.amr != Some(Amr::Service) || caller.principal.user_type != core_identity_data::users::SERVICE {
         return Err(refused(INSTALL, None, None, "forbidden", forbidden()));
     }
-    let mut tx = state.db().begin_tenant(&caller.tenant.scope()).await?;
+    let mut tx = state
+        .db()
+        .begin_tenant(&caller.tenant.scope(), kn_db::NodeBinding::root("core-modules:ports"))
+        .await?;
     let Some(install) = store::by_principal(&mut tx, caller.principal.user_id).await? else {
         return Err(refused(INSTALL, None, None, "forbidden", forbidden()));
     };

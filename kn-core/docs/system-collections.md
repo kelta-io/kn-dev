@@ -156,6 +156,8 @@ Collections · table `collection` · kernel · kind `config` · tenancy `tenant`
 | `displayName` | `STRING` | `display_name` | ≤ 100 chars | Label shown in the UI instead of the raw name. |
 | `description` | `STRING` | `description` | ≤ 500 chars | Free-text description of what this record is for. |
 | `icon` | `STRING` | `icon` | ≤ 50 chars | The collection's icon, a name of the icon set: drawn beside its records' header, reference chips, related lists and menu links without an icon of their own. |
+| `treeScope` | `STRING` | `tree_scope` | default `"node"`, one of node, tenant, root, ≤ 10 chars | Where the collection's records sit in the org tree: node (each record belongs to a node and a binding reads its reach), tenant (shared data every node reads and only the root writes) or root (system collections: only a root binding reaches them). |
+| `treeReads` | `STRING` | `tree_reads` | one of down, down-and-up, ≤ 20 chars | On a node collection: down (a node reads its own and its descendants' records) or down-and-up (also its ancestors' records, read-only). Null on a tenant or root collection. |
 | `path` | `STRING` | `path` | system-maintained, ≤ 255 chars | API path the collection's records are served at. |
 | `active` | `BOOLEAN` | `active` | default `true` | Whether the record is active; inactive rows are ignored by the runtime. |
 | `systemCollection` | `BOOLEAN` | `system_collection` | system-maintained, default `false` | Whether the collection is platform metadata rather than tenant data. |

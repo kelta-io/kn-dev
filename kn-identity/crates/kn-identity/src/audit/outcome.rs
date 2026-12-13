@@ -297,7 +297,10 @@ async fn count_once(
 ) -> Result<Step, Unwritten> {
     let state = attempt.state();
     let scope = attempt.scope().ok_or(Unwritten)?;
-    let mut tx = state.db.begin_tenant(&scope).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:audit/outcome"))
+        .await?;
     let lock = fence::lock(&mut tx, credential.user_id, deadline)
         .await
         .map_err(|_| Unwritten)?;
@@ -396,7 +399,10 @@ async fn window(
 ) -> Result<Step, Unwritten> {
     let state = attempt.state();
     let scope = attempt.scope().ok_or(Unwritten)?;
-    let mut tx = state.db.begin_tenant(&scope).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:audit/outcome"))
+        .await?;
     tx.bound_security_deadline(deadline).map_err(|_| Unwritten)?;
     let mut staged = Staged::new();
     match purpose {
@@ -455,7 +461,10 @@ pub async fn settle_change(attempt: &Attempt, decided: Decided, user: Uuid, reas
         let deadline = Instant::now() + state.settings.platform().delivery().decision_deadline;
         timeout_at(deadline, async {
             let scope = task.scope().ok_or(Unwritten)?;
-            let mut tx = state.db.begin_tenant(&scope).await?;
+            let mut tx = state
+                .db
+                .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:audit/outcome"))
+                .await?;
             tx.bound_security_deadline(deadline).map_err(|_| Unwritten)?;
             let event = task.stamp(events::password_change_failed(user, reason)).build()?;
             let mut staged = Staged::new();
@@ -502,7 +511,10 @@ pub async fn settle_redeem(attempt: &Attempt, decided: Decided, refused: Refused
         let deadline = Instant::now() + state.settings.platform().delivery().decision_deadline;
         timeout_at(deadline, async {
             let scope = task.scope().ok_or(Unwritten)?;
-            let mut tx = state.db.begin_tenant(&scope).await?;
+            let mut tx = state
+                .db
+                .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:audit/outcome"))
+                .await?;
             tx.bound_security_deadline(deadline).map_err(|_| Unwritten)?;
             // Kn-dev spec p5/10 C17: a known link's entry carries its purpose.
             let (reason, link, user, purpose) = match &refused {
@@ -571,7 +583,10 @@ pub async fn settle_federation(
         let deadline = Instant::now() + state.settings.platform().delivery().decision_deadline;
         timeout_at(deadline, async {
             let scope = task.scope().ok_or(Unwritten)?;
-            let mut tx = state.db.begin_tenant(&scope).await?;
+            let mut tx = state
+                .db
+                .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:audit/outcome"))
+                .await?;
             tx.bound_security_deadline(deadline).map_err(|_| Unwritten)?;
             let observation = Observation {
                 event_type: SIGN_IN_FAILED,

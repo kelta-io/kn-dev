@@ -159,7 +159,10 @@ async fn enqueue_group(
     items: Vec<Checked>,
 ) -> Result<(), kn_audit::AuditError> {
     let tenant = scope.id().as_uuid();
-    let mut tx = state.db.begin_tenant(scope).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(scope, kn_db::NodeBinding::root("kn-core:audit/intake"))
+        .await?;
     let mut pending = Vec::new();
     let mut keys = 0_i64;
     for item in items {

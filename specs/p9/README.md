@@ -61,10 +61,10 @@ provider adds a second node.
 
 | # | Slice | Repos | Inventory rows | Depends on | Spec |
 |---|---|---|---|---|---|
-| 00 | **Spike (blocking)**. Closure-table RLS at 1M rows, 10k nodes, depth 8: list, count, `_aggregate` and search p99 with and without the root fast path; `WITH CHECK` correctness under concurrent node moves. Fallback: an `ltree` path on each record (moves rewrite records). Decides design call 1. | kn-sdk-rust (kn-db), kn-core | `core.tenancy.org-tree` | — | ✅ #1018–#1021: [`00-closure-rls-spike.md`](00-closure-rls-spike.md), [`RESULT.md`](../../spikes/p9-00-closure-rls/RESULT.md). The closure table stands: correctness green, 98 of 107 timing cells with C6–C10, moves 35–90 ms, K = 2048; the residual misses accepted (spec Q3, Q5); C10's root role allowed (spec Q4) |
+| 00 | **Spike (blocking)**. Closure-table RLS at 1M rows, 10k nodes, depth 8: list, count, `_aggregate` and search p99 with and without the root fast path; `WITH CHECK` correctness under concurrent node moves. Fallback: an `ltree` path on each record (moves rewrite records). Decides design call 1. | kn-sdk-rust (kn-db), kn-core | `core.tenancy.org-tree` | — | ✅ #1018–#1021: [`00-closure-rls-spike.md`](00-closure-rls-spike.md), [`RESULT.md`](https://github.com/kelta-io/kn-dev/blob/f59a0b2768d4be8c6c5d99651c9547eb2da51600/spikes/p9-00-closure-rls/RESULT.md). The closure table stands: correctness green, 98 of 107 timing cells with C6–C10, moves 35–90 ms, K = 2048; the residual misses accepted (spec Q3, Q5); C10's root role allowed (spec Q4) |
 | 01 | **Org tree model** (security). `org-node-types` config type, the `org-nodes` system collection, the closure table and its maintenance, the root node at provisioning, node moves, node status, quotas `quota.max-org-nodes` and `quota.max-tree-depth`; `tenant_isolation` as one init plan (C6), platform-wide. | kn-core, kn-sdk-rust (kn-db), kn-protocol; the C6 policy migration in kn-identity, kn-notify, kn-files, and its test in kn-dev `kn/` | `core.tenancy.org-tree` | 00 | ✅ #1026: [`01-org-tree-model.md`](01-org-tree-model.md) (spec #1022). The `core-org-tree` crate, the closure table under the tenant's tree lock, the root at provisioning and the step `create-org-tree-roots`, C6's init-plan `tenant_isolation` in every service with the step `rewrite-tenant-isolation`; `acceptance/org-tree` 24 of 24 |
 | 02 | **Assignments and tokens** (security). `org-assignments`; every existing user's root assignment, carrying today's profile; the token claims `org_node` and `org_assignment`; `profile_id` from the assignment; the assignment picker and the switch; `nid` in `Kn-Assertion`; `Authenticator::signed_in` checks the assignment; revocation when an assignment or node changes. | kn-identity, kn-edge, kn-core, kn-protocol, kn-shell | `core.authz.org-assignments` | 01 | ✅ [`02-assignments-and-tokens.md`](02-assignments-and-tokens.md) (spec #1027). `org-assignments` and every user's root assignment (kn-core 0130, the step `create-root-assignments`), the claims `org_node` and `org_assignment`, `nid`/`aid` in `Kn-Assertion`, the picker and the refresh-based switch (kn-identity 0019), the edge's binding checks and `NON_ROOT_ROUTES`, the shell's switcher; cases in `acceptance/org-tree/` |
-| 03 | **Data-plane enforcement** (security). The required node scope on `TenantTx`; the GUC `app.current_org_node`; the `org_node_reach` policy on every tree-scoped table; the `orgNode` system field; `treeScope` and `treeReads`; placement and reference rules; per-node unique scope; the catalog check; `read_scope` and Cedar composition. | kn-sdk-rust, kn-core, kn-protocol | `core.authz.org-reach` | 01; paired with 02 | 🟡 Spec reviewed: [`03-data-plane-enforcement.md`](03-data-plane-enforcement.md) (#1033; §5 Q1–Q3 decided as recommended, 2026-12-13: unique keys per node by default, a guest at the root until slice 10, `409 TREE_SCOPE_IN_USE` for a `node` → `tenant` change with records off the root; the reviewer bot's 23 findings answered in its §9); cases in `acceptance/org-tree/` |
+| 03 | **Data-plane enforcement** (security). The required node scope on `TenantTx`; the GUC `app.current_org_node`; the `org_node_reach` policy on every tree-scoped table; the `orgNode` system field; `treeScope` and `treeReads`; placement and reference rules; per-node unique scope; the catalog check; `read_scope` and Cedar composition. | kn-sdk-rust, kn-core, kn-protocol | `core.authz.org-reach` | 01; paired with 02 | ✅ [`03-data-plane-enforcement.md`](03-data-plane-enforcement.md) (spec #1033). kn-db's `NodeBinding`, the GUC and `kn_org_root`, the reach policies of every user table, `orgNode`, `treeScope`/`treeReads`, placement and references, per-node unique keys, the reach in the read scope (an array to K = 2048, a closure subquery above), every other surface refused below the root, kn-edge's interim tree guard; `acceptance/org-tree` cases tagged `@p9-03` |
 | 04 | **Fail-closed surface tagging** (security). `x-kn-tree` on every kn-protocol operation, the lint that refuses an untagged one, core's refusal of a non-root caller on `root-only`, and `reports/tree-parity.md`. Pattern: spec p8/04. | kn-protocol, kn-core, kn-edge, kn-sdk-rust (`kn-routes`) | `core.authz.org-reach` | 03 | 🟡 Spec reviewed: [`04-surface-tagging.md`](04-surface-tagging.md) (#1037; §5 Q1–Q3 decided as recommended, 2026-12-13: the caller's own routes and PATs open as `self`, telemetry and mail logs stay `root-only`; the reviewer bot's 19 findings answered in its §9). Five scopes (`reach`, `self`, `subtree-admin`, `root-only`, `public`) with `until` naming the slice that opens an operation; one generated table read by the edge (replacing `NON_ROOT_ROUTES`) and core's gate; cases in `acceptance/org-tree/` |
 | 05 | **Read surfaces** (security). Search (`search_document.org_node_id`), the realtime check, `_aggregate`, metrics (p8/09), record history, list views, record exports. | kn-core | `core.authz.org-reach` | 04 | 🟡 Spec reviewed: [`05-read-surfaces.md`](05-read-surfaces.md) (#1041; §5 Q1–Q2 decided as recommended, 2026-12-13: history follows the record when a record or a node moves, the provider's shared list views show read-only at every node; the reviewer bot's 22 findings answered in its §9). Search keeps reach on the live record, so `search_document` gets no node column and a move needs no reindex (spike 00 Q6); realtime decides reach per event from the closure; collection history and `_revert` stay `root-only`; shared list views read at every node through a new `treeScope: root-write`; cases in `acceptance/org-tree/` |
 | 06 | **Async and module surfaces** (security). Flows, jobs and approvals with a node context, per-node schedule fan-out and bounded `runAs`; `orgNodeId` in the event envelope and outbox; node context in the module SDK; kn-files; kn-mcp; the audit log's node. | kn-core, kn-sdk-rust, kn-files, kn-mcp, kn-protocol | `core.authz.org-reach` | 04 | 🟡 Spec reviewed: [`06-async-and-module-surfaces.md`](06-async-and-module-surfaces.md) (spec #1042; §5 Q1–Q4 decided as recommended, 2026-12-13). Work carries a node context `(node, assignment, boundAt)`, never a reach; every hop rebinds and checks it, and new work only narrows. Runs bind their trigger's node, `runAt: root` opts out, schedules fan out per node type; the envelope and outbox carry `orgNodeId`; module routes declare `tree`; kn-files and kn-mcp open as `reach`; module tasks and action calls stay at the root; ancestor reads, the root's included, are audited. Cases in `acceptance/org-tree/` |
@@ -135,13 +135,18 @@ reason.
      one function. This is the second closed exception to CLAUDE.md rule 4 beside the DDL
      session; the slice that builds it (03) amends rule 4 in its PR.
    - There is no "all nodes" bypass. Tenant-wide reach is a root assignment, held and audited like
-     any other assignment.
+     any other assignment. Departure (spec 03 R38): a transaction with no verified caller (jobs,
+     consumers, outbox and migrate steps, internal routes that act for no user, flow runs, the
+     guest routes) binds the root with a labelled `NodeBinding::root`, each label listed with its
+     reason in its service's scan test. A path with no caller has no node to bind; slice 06 gives
+     jobs, flows and consumers a node and shrinks the list.
    - `PlatformTx` and the per-tenant loops are unchanged (CLAUDE.md rule 4).
 3. **Defense in depth.**
    - `read_scope` (`kn-core/crates/core-authz/src/read_scope.rs`) adds the same reach condition
      to `ReadScope.rows`. It composes with owner scope and field security by intersection.
-   - The compiled Cedar bundle gains an `OrgNode` entity, so a profile's grant applies only within
-     reach.
+   - The reach stays a row condition, not a Cedar `OrgNode` entity (spec 03 C4): the profile is
+     already the assignment's, so Cedar decides per node, and the closure moves with every node
+     move. The intersection with the profile's grants holds by `read_scope` (spec 03 R20).
    - Repository tests run with RLS off (`predicate_only_tx`) as they do today, so the app-level
      predicate alone must also hold.
 4. **The profile comes from the assignment.**
@@ -157,13 +162,15 @@ reason.
      only at root. It never becomes visible to every node.
    - `treeReads: down` is the default. `down-and-up` lets descendants read an ancestor's records
      read-only, for example a reseller's price list for its customers.
-   - A composite unique constraint gets an optional `perNode` scope.
+   - A unique key has a scope (spec 03 R31): `node`, the default (§5 Q1, decided), or `tenant`,
+     opted in per key.
 6. **Placement rules in the write pipeline.**
    - A create is stamped with the active node, unless the caller places it at a node within their
      reach.
    - Moving a record between nodes needs both nodes within reach.
-   - A record may reference only records visible from its own node. RLS already hides
-     out-of-reach targets, so such a lookup reads as "not found".
+   - A record may reference only records that every node able to read it can read (spec 03 R28,
+     C21). A target outside the writer's reach reads as "not found"; one the writer reads but the
+     record's readers may not is `referenceNotInReach`.
    - A node move needs the old and the new parent within reach. Records keep their node.
 7. **Fail closed across the API.** Every kn-protocol operation carries `x-kn-tree`, with one of
    three values:

@@ -67,7 +67,10 @@ async fn global_options_change_only_on_committed_config_delivery(pool: PgPoolOpt
     let actor = h.actor();
     let request = Request::testing(&actor, None, None);
     let global = h.pipeline.registry().get("global-picklists").unwrap();
-    let mut tx = h.db.begin_tenant(&h.scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let written = h
         .pipeline
         .update(
@@ -80,7 +83,10 @@ async fn global_options_change_only_on_committed_config_delivery(pool: PgPoolOpt
         .await
         .unwrap();
     let receipts = h.emitter.outbox().commit(tx, written.pending).await.unwrap();
-    let mut read = h.db.begin_tenant(&h.scope).await.unwrap();
+    let mut read =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let old = h.engine.resolve(&mut read, "tickets", Fresh::Registry).await.unwrap();
     assert_eq!(
         old.collection.field("state").unwrap().spec.picklist.as_ref().unwrap()["values"][0]["label"],
@@ -90,7 +96,10 @@ async fn global_options_change_only_on_committed_config_delivery(pool: PgPoolOpt
     for receipt in &receipts {
         h.dispatcher.echo(receipt).await.unwrap();
     }
-    let mut read = h.db.begin_tenant(&h.scope).await.unwrap();
+    let mut read =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let new = h.engine.resolve(&mut read, "tickets", Fresh::Registry).await.unwrap();
     assert_eq!(
         new.collection.field("state").unwrap().spec.picklist.as_ref().unwrap()["values"][0]["label"],

@@ -18,18 +18,24 @@ Provisioned outside migrations, by the compose init script or CNPG, never by a m
 | `kn_platform` | `NOLOGIN NOSUPERUSER BYPASSRLS NOCREATEROLE NOCREATEDB` | Owns the database, `public` and every kn object. `PlatformTx` and `migrate` switch to it. |
 | app role (any name; the one `DATABASE_URL` names) | `LOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB`, member of `kn_platform` | Every service session. RLS applies to it; `NOINHERIT` keeps `kn_platform`'s ownership out of reach until a `PlatformTx` runs `SET LOCAL ROLE`. |
 | database | new, `OWNER kn_platform` | `public` then belongs to `kn_platform` (`pg_database_owner`). |
+| `kn_org_root` | `NOLOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT NOCREATEROLE NOCREATEDB`, the app role its member; never a member of the app role or `kn_platform` | A root binding (kn-dev spec p9/03 R3) takes it with `SET LOCAL ROLE` in its `BEGIN`: the reach policies are `TO` the app role, so the root falls under `tenant_isolation` and its own write checks only. Its privileges mirror the app role's, both ways (R6). |
 
 ```sql
 CREATE ROLE kn_platform NOLOGIN NOSUPERUSER BYPASSRLS NOCREATEROLE NOCREATEDB;
 CREATE ROLE kn_app LOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB
        PASSWORD '<secret>';
 GRANT kn_platform TO kn_app;
+CREATE ROLE kn_org_root NOLOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT NOCREATEROLE NOCREATEDB;
+GRANT kn_org_root TO kn_app;
 CREATE DATABASE kelta_next OWNER kn_platform;
 ```
 
 `kn-core migrate` checks this shape before it touches the schema and refuses, one line per
 problem, an app role that is a superuser, has `BYPASSRLS`, inherits `kn_platform` or is not its
-member, and a database or `public` not owned by `kn_platform`.
+member, and a database or `public` not owned by `kn_platform`. It refuses as well a missing
+`kn_org_root`, one that can log in, is a superuser, bypasses RLS, is a member of another role or
+holds grants unequal to the app role's, and any policy on a data table `TO` another role (kn-dev
+spec p9/03 R5, R6, R12a); `serve`'s schema check reads the same contract.
 
 ### CNPG
 
@@ -471,6 +477,29 @@ Test databases only: `migrate()` in `testing.rs` also runs `src/testing/assignme
 superuser, into the schema `kn_test`: a user's first root assignment written by
 `core_org_tree::assignments::write_root` takes the id kn-service's `TestSigner` signs by default,
 and `kn_test.root_profile`, `pre_slice` and `raw_profile` are the fixtures' profile writes.
+
+### Reach (migration 0131, kn-dev spec p9/03)
+
+Every `TenantTx` binds a node: its `BEGIN` sets `app.current_org_node` beside
+`app.current_tenant_id`, and a root binding (the node is the tenant) adds `SET LOCAL ROLE
+kn_org_root` (`kn_db::NodeBinding`; a path with no caller binds the root with a labelled
+`NodeBinding::root`, listed in its service's `scans::root_bindings`). Columns added:
+`collection.tree_scope` (`node`, `tenant`, `root`; every system collection `root`) and
+`collection.tree_reads` (`down`, `down-and-up` on a `node` collection, else null).
+
+A **tree-scoped table** (every user collection's, in its tenant's data schema) has `org_node_id uuid
+NOT NULL` (→ `org_node`, the record's node; reconcile adds it at the tenant's root to a table from
+before, C10) with its index, and, beside `tenant_isolation`, one restrictive policy set
+(`kn_db::policy::tree_policies`): `node`/`down` reads and writes the bound node's subtree
+(`org_node_id IN (SELECT descendant_id FROM org_node_closure …)`, writes checked by one closure
+probe), `down-and-up` also reads the node's ancestors, `tenant` is read by every node and written
+at the root only (`ck_<t>_root`). Every set is `TO` the app role; the root's own set checks that the
+node it writes is one of its tenant's. A `treeScope` change swaps the set under the collection's
+lock (`TenantTx::ddl`'s `ReplaceTreePolicies`); `node` → `tenant` with records off the root is `409
+TREE_SCOPE_IN_USE`. A unique key is per node by default (`(tenant_id, org_node_id, …)`), tenant-wide
+when the key says `scope: tenant`. `check_catalog`'s convention 8 refuses a data table without the
+column, its index or exactly one set (`kn_core::testing::tree_scope_exceptions` lists the system
+tables that are not tree-scoped, each with its reason).
 
 ## Export guards (spec p2/20)
 

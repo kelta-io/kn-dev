@@ -751,14 +751,16 @@ fn unique_ops(table: &str, before: Option<&Map<String, Value>>, after: &Map<Stri
             .unwrap_or_default()
     };
     let (old, new) = (items(before), items(Some(after)));
-    let columns = |item: &Vec<String>| item.iter().map(|f| column_name(f)).collect::<Vec<_>>();
+    let columns = |item: &core_model::UniqueItem| item.fields.iter().map(|f| column_name(f)).collect::<Vec<_>>();
     let removed = old.iter().filter(|o| !new.contains(o)).map(|i| DdlOp::DropUniqueKey {
         table: table.to_owned(),
         columns: columns(i),
+        scope: storage::unique_scope(i.scope),
     });
     let added = new.iter().filter(|n| !old.contains(n)).map(|i| DdlOp::CreateUniqueKey {
         table: table.to_owned(),
         columns: columns(i),
+        scope: storage::unique_scope(i.scope),
     });
     removed.chain(added).collect()
 }
@@ -775,12 +777,22 @@ fn ddl_of(
     let mut ops = Vec::new();
     if node.kind == COLLECTIONS {
         let name = form.and_then(|f| text(f, "name")).unwrap_or(&node.key);
+        let tree = form.map(core_metadata::tree_scope::tree_of).unwrap_or_default();
         match action {
-            Action::Create => ops.extend(storage::create_table(name)),
+            Action::Create => ops.extend(storage::create_table(name, tree)),
             Action::Delete => ops.push(storage::drop_table(name)),
             Action::Replace => {
                 ops.push(storage::drop_table(name));
-                ops.extend(storage::create_table(name));
+                ops.extend(storage::create_table(name, tree));
+            }
+            // Kn-dev spec p9/03 R11: a change of tree settings swaps the policy set.
+            Action::Update | Action::Reset
+                if stored.map(|s| core_metadata::tree_scope::tree_of(&s.content)) != Some(tree) =>
+            {
+                ops.push(DdlOp::ReplaceTreePolicies {
+                    table: name.to_owned(),
+                    scope: storage::tree_policies(tree),
+                });
             }
             _ => {}
         }
@@ -831,6 +843,9 @@ fn ddl_line(op: &DdlOp) -> DdlLine {
         | DdlOp::AddSystemColumn { table, .. }
         | DdlOp::CreateUniqueKey { table, .. }
         | DdlOp::DropUniqueKey { table, .. }
+        | DdlOp::AddOrgNodeColumn { table }
+        | DdlOp::CreateNodeOrderIndex { table }
+        | DdlOp::ReplaceTreePolicies { table, .. }
         | DdlOp::LockTableShare { table } => (Some(table.clone()), None),
         DdlOp::AddColumn { table, column, .. }
         | DdlOp::DropColumn { table, column }

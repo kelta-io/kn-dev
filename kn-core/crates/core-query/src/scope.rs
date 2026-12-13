@@ -62,6 +62,15 @@ impl ReadScope {
         }
     }
 
+    /// The same scope narrowed to a binding's reach (kn-dev spec p9/03 R20), intersected with
+    /// every other row condition.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn with_reach(mut self, reach: crate::grammar::Reach) -> Self {
+        self.rows.get_or_insert_with(Vec::new).push(Condition::Reach(reach));
+        self
+    }
+
     /// The same scope with the access stage's readable identities and governance answer.
     #[doc(hidden)]
     #[must_use]

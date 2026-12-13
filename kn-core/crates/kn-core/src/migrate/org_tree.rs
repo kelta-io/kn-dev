@@ -174,7 +174,9 @@ async fn root_assignments(
     emitter: &Emitter,
     tenant: &registry::Tenant,
 ) -> Result<(usize, u64, usize), BoxError> {
-    let mut tx = db.begin_tenant(&tenant.scope()).await?;
+    let mut tx = db
+        .begin_tenant(&tenant.scope(), kn_db::NodeBinding::root("kn-core:migrate/org_tree"))
+        .await?;
     let root: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM org_node WHERE tenant_id = $1 AND id = $1)")
         .bind(tenant.id.as_uuid())
         .fetch_one(tx.conn())

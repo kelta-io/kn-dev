@@ -407,7 +407,10 @@ impl Inner {
     }
 
     async fn load(&self, claimed: &ClaimedJob, scope: TenantScope) -> Result<Option<Job>> {
-        let mut tx = self.db.begin_tenant(&scope).await?;
+        let mut tx = self
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-jobs:worker"))
+            .await?;
         let row = sqlx::query(self.sql().load)
             .bind(claimed.id)
             .bind(claimed.tenant.as_uuid())
@@ -456,7 +459,10 @@ impl Inner {
     }
 
     async fn renew(&self, job: &Job, lease: Duration) -> Result<bool> {
-        let mut tx = self.db.begin_tenant(&job.tenant).await?;
+        let mut tx = self
+            .db
+            .begin_tenant(&job.tenant, kn_db::NodeBinding::root("kn-jobs:worker"))
+            .await?;
         let renewed = sqlx::query(self.sql().renew)
             .bind(job.id)
             .bind(job.tenant.id().as_uuid())
@@ -471,7 +477,10 @@ impl Inner {
 
     /// Removes a done job, unless its handler already did.
     async fn finish(&self, job: &Job) -> Result<()> {
-        let mut tx = self.db.begin_tenant(&job.tenant).await?;
+        let mut tx = self
+            .db
+            .begin_tenant(&job.tenant, kn_db::NodeBinding::root("kn-jobs:worker"))
+            .await?;
         sqlx::query(self.sql().complete)
             .bind(job.id)
             .bind(job.tenant.id().as_uuid())
@@ -484,7 +493,10 @@ impl Inner {
 
     async fn retry(&self, job: &Job, error: &str) -> Result<()> {
         let delay = job.policy.backoff_after(job.attempt);
-        let mut tx = self.db.begin_tenant(&job.tenant).await?;
+        let mut tx = self
+            .db
+            .begin_tenant(&job.tenant, kn_db::NodeBinding::root("kn-jobs:worker"))
+            .await?;
         sqlx::query(self.sql().retry)
             .bind(job.id)
             .bind(job.tenant.id().as_uuid())
@@ -499,7 +511,10 @@ impl Inner {
     }
 
     async fn release(&self, job: &Job) -> Result<()> {
-        let mut tx = self.db.begin_tenant(&job.tenant).await?;
+        let mut tx = self
+            .db
+            .begin_tenant(&job.tenant, kn_db::NodeBinding::root("kn-jobs:worker"))
+            .await?;
         sqlx::query(self.sql().release)
             .bind(job.id)
             .bind(job.tenant.id().as_uuid())
@@ -515,7 +530,10 @@ impl Inner {
     async fn give_up(&self, claimed: &ClaimedJob, job: &Job, handler: &dyn Handler, why: GiveUp) -> Result<()> {
         tracing::warn!(job = %job.id, kind = %job.kind, reason = ?why, "the queue gives up on a job");
         let recorded = async {
-            let mut tx = self.db.begin_tenant(&job.tenant).await?;
+            let mut tx = self
+                .db
+                .begin_tenant(&job.tenant, kn_db::NodeBinding::root("kn-jobs:worker"))
+                .await?;
             handler.give_up(job, &mut tx, why).await?;
             job.complete(&mut tx).await?;
             tx.commit().await?;

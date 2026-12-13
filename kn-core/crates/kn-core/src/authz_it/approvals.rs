@@ -619,7 +619,7 @@ async fn submit_errors_have_flow_names(pool: PgPoolOptions, connect: PgConnectOp
                 actor_via: None,
             };
             let prepared = tool.prepare(call).await?;
-            let mut tx = db.begin_tenant(scope).await.unwrap();
+            let mut tx = db.begin_tenant(scope, kn_db::NodeBinding::root("test")).await.unwrap();
             let answer = prepared.call(&mut tx).await;
             match answer {
                 Ok(output) => {
@@ -699,7 +699,10 @@ async fn submit_errors_have_flow_names(pool: PgPoolOptions, connect: PgConnectOp
         actor_via: None,
     };
     let prepared = update.prepare(call).await.unwrap();
-    let mut tx = h.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let error = prepared.call(&mut tx).await.err().unwrap();
     tx.rollback().await.unwrap();
     assert_eq!(error.name, record_tools::CONFLICT);

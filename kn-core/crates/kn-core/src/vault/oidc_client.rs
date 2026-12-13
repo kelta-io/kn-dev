@@ -196,7 +196,10 @@ pub(crate) async fn read(
         .u64_or(READ_AUDIT_WINDOW, 3600)
         .clamp(60, 86_400);
     let scope = tenant.scope();
-    let mut tx = state.db.begin_tenant(&scope).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-core:vault/oidc_client"))
+        .await?;
     let found = provider(&mut tx, &request.provider).await?;
     let provider = match admit(found.as_ref()) {
         Ok(provider) => provider,

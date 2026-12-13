@@ -75,7 +75,7 @@ async fn unlock_zeroes_the_count_and_the_lock_under_the_user_lock(pool: PgPoolOp
     let mut barrier =
         s.h.state
             .db
-            .begin_tenant(&crate::store::scope(s.tenant_id()))
+            .begin_tenant(&crate::store::scope(s.tenant_id()), kn_db::NodeBinding::root("test"))
             .await
             .unwrap();
     sql::lock_user(&mut barrier, user).await.unwrap();
@@ -125,7 +125,12 @@ async fn unlock_touches_no_flag_session_grant_or_link(pool: PgPoolOptions, conne
     s.seed_grant(&principal, CLIENT, None).await;
     s.flag(user).await;
     let scope = crate::store::scope(s.tenant_id());
-    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let lock = sql::lock_user(&mut tx, user).await.unwrap();
     let now = sql::fresh_now(&mut tx).await.unwrap();
     let key = crate::session::session_key(s.tenant, user, "synthetic-session");
@@ -194,7 +199,7 @@ async fn a_concurrent_failure_and_unlock_serialize(pool: PgPoolOptions, connect:
     let mut barrier =
         s.h.state
             .db
-            .begin_tenant(&crate::store::scope(s.tenant_id()))
+            .begin_tenant(&crate::store::scope(s.tenant_id()), kn_db::NodeBinding::root("test"))
             .await
             .unwrap();
     sql::lock_user(&mut barrier, ada.user_id).await.unwrap();

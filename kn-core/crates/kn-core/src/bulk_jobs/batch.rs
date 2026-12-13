@@ -331,14 +331,18 @@ impl BatchHandler {
         let db = self.records.db();
         let Some((job_id, cursor)) = payload(job) else {
             tracing::warn!(job = %job.id, "bulk batch: a job without its payload is dropped");
-            let mut tx = db.begin_tenant(&job.tenant).await?;
+            let mut tx = db
+                .begin_tenant(&job.tenant, kn_db::NodeBinding::root("kn-core:bulk_jobs/batch"))
+                .await?;
             job.complete(&mut tx).await?;
             tx.commit().await?;
             return Ok(Outcome::Done);
         };
         // The owner, read before the batch's transaction for its run identity.
         let owner = {
-            let mut tx = db.begin_tenant_read(&job.tenant).await?;
+            let mut tx = db
+                .begin_tenant_read(&job.tenant, kn_db::NodeBinding::root("kn-core:bulk_jobs/batch"))
+                .await?;
             store::owner_of(&mut tx, job_id).await?
         };
         let gate = self.records.gate();
@@ -351,7 +355,9 @@ impl BatchHandler {
             },
             None => None,
         };
-        let mut tx = db.begin_tenant(&job.tenant).await?;
+        let mut tx = db
+            .begin_tenant(&job.tenant, kn_db::NodeBinding::root("kn-core:bulk_jobs/batch"))
+            .await?;
         let Some(row) = store::lock_job(&mut tx, job_id).await? else {
             job.complete(&mut tx).await?;
             tx.commit().await?;

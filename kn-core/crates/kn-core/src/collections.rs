@@ -142,7 +142,9 @@ pub fn enqueue_search_reindex_step(out: Arc<dyn Fn(&str) + Send + Sync>) -> Step
             let mut failures = Failures::new();
             for scope in tenant_scopes(db).await? {
                 let added = async {
-                    let mut tx = db.begin_tenant(&scope).await?;
+                    let mut tx = db
+                        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-core:collections"))
+                        .await?;
                     let job = core_storage::search::enqueue_first(&mut tx).await?;
                     tx.commit().await?;
                     Ok::<_, kn_db::DbError>(job)
@@ -186,7 +188,7 @@ pub fn reserved_names_step(out: Arc<dyn Fn(&str) + Send + Sync>) -> Step {
             let reserved: std::collections::BTreeSet<String> = crate::wiring::reserved_segments().into_iter().collect();
             let mut failures = Failures::new();
             for scope in tenant_scopes(db).await? {
-                let mut tx = db.begin_tenant(&scope).await?;
+                let mut tx = db.begin_tenant(&scope, kn_db::NodeBinding::root("test")).await?;
                 let collections = core_storage::definition::load_all(&mut tx).await;
                 tx.rollback().await?;
                 let collections = match collections {
@@ -275,7 +277,7 @@ pub async fn system_name_collisions(
     let mut failures = Failures::new();
     for tenant in tenants.into_iter().filter(|t| t.status != TenantStatus::Decommissioned) {
         let scope = tenant.scope();
-        let mut tx = db.begin_tenant(&scope).await?;
+        let mut tx = db.begin_tenant(&scope, kn_db::NodeBinding::root("test")).await?;
         let collections = core_storage::definition::load_all(&mut tx).await;
         tx.rollback().await?;
         match collections {

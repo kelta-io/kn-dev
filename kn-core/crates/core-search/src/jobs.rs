@@ -323,7 +323,10 @@ impl Jobs {
         self.retry(scope, &limits, &config).await?;
         self.reindex(scope, &limits, &config, cancel).await?;
         self.cover(scope, &limits, &config, cancel).await?;
-        let mut tx = self.db.begin_tenant(scope).await?;
+        let mut tx = self
+            .db
+            .begin_tenant(scope, kn_db::NodeBinding::root("core-search:jobs"))
+            .await?;
         let capped: i64 = sqlx::query_scalar(CAPPED)
             .bind(tenant(&tx))
             .bind(limits.retry_max_attempts)
@@ -335,7 +338,10 @@ impl Jobs {
 
     /// Step 1: failed records.
     pub async fn retry(&self, scope: &TenantScope, limits: &IndexSettings, config: &str) -> Result<(), DbError> {
-        let mut tx = self.db.begin_tenant(scope).await?;
+        let mut tx = self
+            .db
+            .begin_tenant(scope, kn_db::NodeBinding::root("core-search:jobs"))
+            .await?;
         let claimed: Vec<(Uuid, Uuid)> = sqlx::query_as(CLAIM_RETRIES)
             .bind(tenant(&tx))
             .bind(limits.batch_size)
@@ -346,7 +352,10 @@ impl Jobs {
             .await?;
         tx.commit().await?;
         for (collection, record) in claimed {
-            let mut tx = self.db.begin_tenant(scope).await?;
+            let mut tx = self
+                .db
+                .begin_tenant(scope, kn_db::NodeBinding::root("core-search:jobs"))
+                .await?;
             let indexed = self
                 .indexer
                 .index_by_id(&mut tx, collection, record, config, limits.max_field_bytes)
@@ -379,7 +388,10 @@ impl Jobs {
         record: Uuid,
         class: &str,
     ) -> Result<(), DbError> {
-        let mut tx = self.db.begin_tenant(scope).await?;
+        let mut tx = self
+            .db
+            .begin_tenant(scope, kn_db::NodeBinding::root("core-search:jobs"))
+            .await?;
         sqlx::query(FAILED)
             .bind(tenant(&tx))
             .bind(Uuid::now_v7())
@@ -401,7 +413,10 @@ impl Jobs {
         cancel: &CancellationToken,
     ) -> Result<(), DbError> {
         let lease = Uuid::now_v7();
-        let mut tx = self.db.begin_tenant(scope).await?;
+        let mut tx = self
+            .db
+            .begin_tenant(scope, kn_db::NodeBinding::root("core-search:jobs"))
+            .await?;
         let row = sqlx::query(CLAIM_JOB)
             .bind(tenant(&tx))
             .bind(lease)
@@ -429,7 +444,10 @@ impl Jobs {
                 Err(error) => {
                     let class = class_of(&error);
                     tracing::warn!(job = %job.id, error_class = class, "search: a reindex batch failed");
-                    let mut tx = self.db.begin_tenant(scope).await?;
+                    let mut tx = self
+                        .db
+                        .begin_tenant(scope, kn_db::NodeBinding::root("core-search:jobs"))
+                        .await?;
                     sqlx::query(FAIL_ATTEMPT)
                         .bind(tenant(&tx))
                         .bind(job.id)
@@ -448,7 +466,10 @@ impl Jobs {
 
     /// The collections a job walks after its cursor, in id order.
     async fn job_collections(&self, scope: &TenantScope, job: &Job) -> Result<Vec<Uuid>, DbError> {
-        let mut tx = self.db.begin_tenant(scope).await?;
+        let mut tx = self
+            .db
+            .begin_tenant(scope, kn_db::NodeBinding::root("core-search:jobs"))
+            .await?;
         let mut ids: Vec<Uuid> = match job.collection {
             Some(id) => vec![id],
             None => definition::load_all(&mut tx)
@@ -484,7 +505,10 @@ impl Jobs {
         let next = collections.get(1).copied();
         let batch = u64::try_from(limits.batch_size).unwrap_or(500);
         // One batch in one transaction, the cursor saved with it under the lease.
-        let mut tx = self.db.begin_tenant(scope).await?;
+        let mut tx = self
+            .db
+            .begin_tenant(scope, kn_db::NodeBinding::root("core-search:jobs"))
+            .await?;
         let Some(collection) = definition::load_one(&mut tx, current).await? else {
             tx.rollback().await?;
             return self.advance(scope, limits, job, next, 0).await;
@@ -515,7 +539,10 @@ impl Jobs {
             Err(_) => {
                 // A SQL error aborted the batch: rerun it one record per transaction.
                 tx.rollback().await?;
-                tx = self.db.begin_tenant(scope).await?;
+                tx = self
+                    .db
+                    .begin_tenant(scope, kn_db::NodeBinding::root("core-search:jobs"))
+                    .await?;
                 self.index_alone(scope, limits, &collection, &ids, config).await?
             }
         };
@@ -609,7 +636,10 @@ impl Jobs {
         next: Option<Uuid>,
         indexed: i64,
     ) -> Result<Step, DbError> {
-        let mut tx = self.db.begin_tenant(scope).await?;
+        let mut tx = self
+            .db
+            .begin_tenant(scope, kn_db::NodeBinding::root("core-search:jobs"))
+            .await?;
         let saved: Option<i32> = sqlx::query_scalar(SAVE_CURSOR)
             .bind(tenant(&tx))
             .bind(job.id)
@@ -633,7 +663,10 @@ impl Jobs {
     }
 
     async fn end_pass(&self, scope: &TenantScope, job: &mut Job) -> Result<Step, DbError> {
-        let mut tx = self.db.begin_tenant(scope).await?;
+        let mut tx = self
+            .db
+            .begin_tenant(scope, kn_db::NodeBinding::root("core-search:jobs"))
+            .await?;
         let state: Option<String> = sqlx::query_scalar(END_PASS)
             .bind(tenant(&tx))
             .bind(job.id)
@@ -682,7 +715,10 @@ impl Jobs {
     ) -> Result<i64, DbError> {
         let mut indexed = 0;
         for id in ids {
-            let mut tx = self.db.begin_tenant(scope).await?;
+            let mut tx = self
+                .db
+                .begin_tenant(scope, kn_db::NodeBinding::root("core-search:jobs"))
+                .await?;
             match self
                 .indexer
                 .index(&mut tx, &collection.name, *id, config, limits.max_field_bytes)
@@ -718,7 +754,10 @@ impl Jobs {
         config: &str,
         cancel: &CancellationToken,
     ) -> Result<(), DbError> {
-        let mut tx = self.db.begin_tenant(scope).await?;
+        let mut tx = self
+            .db
+            .begin_tenant(scope, kn_db::NodeBinding::root("core-search:jobs"))
+            .await?;
         let uncovered: Vec<Uuid> = sqlx::query_scalar(UNCOVERED)
             .bind(tenant(&tx))
             .fetch_all(tx.conn())
@@ -763,7 +802,10 @@ impl Jobs {
         config: &str,
         walk: &mut Walk,
     ) -> Result<bool, DbError> {
-        let mut tx = self.db.begin_tenant(scope).await?;
+        let mut tx = self
+            .db
+            .begin_tenant(scope, kn_db::NodeBinding::root("core-search:jobs"))
+            .await?;
         let found = match definition::load_one(&mut tx, walk.collection).await? {
             Some(found) => definition::load_by_name(&mut tx, &found.name, true).await?,
             None => None,

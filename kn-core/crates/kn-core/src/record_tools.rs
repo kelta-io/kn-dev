@@ -208,6 +208,16 @@ pub(crate) enum RecordAccess {
     Update,
 }
 
+/// Who [`principal_record_access`] decides for: the principal, the install it acts through
+/// (kn-dev spec p8/05 C9) and, for a user's route call, the node its request was bound to (kn-dev
+/// spec p9/03 R39).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Asker {
+    pub(crate) principal: Uuid,
+    pub(crate) via: Option<Uuid>,
+    pub(crate) binding: Option<kn_service::assertion::Binding>,
+}
+
 /// **The record-access decision** of kn-dev spec p6/04 C6: for each of `ids`, whether
 /// `principal` (a user of `tenant`, or an install's service principal) would be admitted by a
 /// `GET` (`Read`) or an empty `PATCH` (`Update`) of that record of `collection`: the collection
@@ -223,16 +233,25 @@ pub(crate) enum RecordAccess {
 pub(crate) async fn principal_record_access(
     records: &RecordsState<RecordGate>,
     tenant: kn_db::TenantId,
-    principal: Uuid,
-    via: Option<Uuid>,
+    asker: Asker,
     collection: &str,
     ids: &[String],
     access: RecordAccess,
 ) -> Result<Vec<bool>, ApiError> {
     // Kn-dev spec p8/05 C9, p8/06 R7: with `via`, the identity is delegated, so the caller is
     // built two-sided (`principal::delegate`) and an install whose delegation no longer holds is
-    // refused.
-    let Some(identity) = records.gate().run_identity(tenant, principal, via) else {
+    // refused. Kn-dev spec p9/03 R39: with `binding`, it reads at that node, the assignment
+    // checked live.
+    let Asker {
+        principal,
+        via,
+        binding,
+    } = asker;
+    let identity = match binding {
+        Some(binding) => records.gate().bound_run_identity(tenant, principal, via, binding),
+        None => records.gate().run_identity(tenant, principal, via),
+    };
+    let Some(identity) = identity else {
         return Err(ApiError::unauthorized());
     };
     identity_record_access(records, &identity, collection, ids, access).await
@@ -257,9 +276,10 @@ pub(crate) async fn identity_record_access(
     let gate = records.gate();
     gate.ready(identity).await?;
     let scope = gate.scope(identity);
+    // Kn-dev spec p9/03 R39: the identity's own node (the root for an unbound run).
     let mut tx = records
         .db()
-        .begin_tenant(&scope)
+        .begin_tenant(&scope, gate.binding(identity))
         .await
         .map_err(|e| ApiError::internal(&e))?;
     let caller = gate.caller(identity, &mut tx).await?;
@@ -316,7 +336,7 @@ pub(crate) async fn records_exist(
 
     let mut tx = records
         .db()
-        .begin_tenant_read(scope)
+        .begin_tenant_read(scope, kn_db::NodeBinding::root("kn-core:record_tools"))
         .await
         .map_err(|e| ApiError::internal(&e))?;
     let mut answers = vec![false; ids.len()];

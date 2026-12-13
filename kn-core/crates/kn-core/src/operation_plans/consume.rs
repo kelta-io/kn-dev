@@ -208,7 +208,10 @@ pub(crate) async fn reserve(
         return Err(Refused::Mismatch(Mismatch::Session));
     }
     let audit = state.audit()?;
-    let mut tx = state.db.begin_tenant(scope).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(scope, kn_db::NodeBinding::root("kn-core:operation_plans/consume"))
+        .await?;
     let Some(plan) = store::get(&mut tx, id, true).await? else {
         return Err(Refused::Mismatch(Mismatch::State));
     };
@@ -287,7 +290,10 @@ pub(crate) async fn record_outcome(
     codes: &[String],
 ) -> Result<Option<Plan>, core_authz::error::ApiError> {
     let audit = state.audit()?;
-    let mut tx = state.db.begin_tenant(scope).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(scope, kn_db::NodeBinding::root("kn-core:operation_plans/consume"))
+        .await?;
     let outcome = if status < 400 { "applied" } else { "failed" };
     let codes = json!(clamp_codes(codes.iter().cloned()));
     let Some(plan) = store::decide(&mut tx, id, outcome, i32::from(status), &codes).await? else {

@@ -56,6 +56,7 @@ fn projects() -> UserCollection {
         track_history: false,
         flow_access: core_model::FlowAccess::Write,
         icon: None,
+        tree: core_model::Tree::default(),
     }
 }
 
@@ -81,11 +82,14 @@ fn a_missing_schema_creates_everything() {
             "table projects",
             "rls projects",
             "policy tenant_isolation",
+            "column org_node_id",
+            "index no_projects",
+            "tree policies projects",
             "column title",
         ]
     );
     assert!(diff.others.is_empty());
-    assert!(matches!(diff.ops[4].1, DdlOp::AddColumn { .. }));
+    assert!(matches!(diff.ops[7].1, DdlOp::AddColumn { .. }));
 }
 
 /// A column of another type fails; one without a field is orphaned; a table without a
@@ -144,6 +148,9 @@ fn mismatches_fail_and_orphans_are_reported() {
             "constraint tk_projects",
             "constraint ck_projects_tenant",
             "index co_projects",
+            "column org_node_id",
+            "index no_projects",
+            "tree policies projects",
         ]
     );
 }
@@ -152,7 +159,10 @@ fn mismatches_fail_and_orphans_are_reported() {
 #[test]
 fn unique_keys_are_created_and_orphans_reported() {
     let mut keyed = projects();
-    keyed.unique_constraints = vec![vec!["title".into(), "createdAt".into()]];
+    keyed.unique_constraints = vec![core_model::UniqueItem {
+        fields: vec!["title".into(), "createdAt".into()],
+        scope: core_model::UniqueScope::Node,
+    }];
     let created = diff(
         Uuid::nil(),
         &schema(),
@@ -165,7 +175,11 @@ fn unique_keys_are_created_and_orphans_reported() {
         last.0.object,
         format!(
             "index {}",
-            names::unique_key("projects", &["title".to_owned(), "created_at".to_owned()])
+            names::unique_key_scoped(
+                "projects",
+                &["title".to_owned(), "created_at".to_owned()],
+                kn_db::UniqueScope::Node
+            )
         )
     );
     assert!(matches!(&last.1, DdlOp::CreateUniqueKey { columns, .. } if columns == &["title", "created_at"]));
@@ -176,7 +190,11 @@ fn unique_keys_are_created_and_orphans_reported() {
         columns: Vec::new(),
         backs_constraint: false,
     };
-    let kept = names::unique_key("projects", &["title".to_owned(), "created_at".to_owned()]);
+    let kept = names::unique_key_scoped(
+        "projects",
+        &["title".to_owned(), "created_at".to_owned()],
+        kn_db::UniqueScope::Node,
+    );
     let stale = names::unique_key("projects", &["title".to_owned()]);
     let table = CatalogTable {
         indexes: vec![index(kept), index(stale.clone())],
@@ -255,12 +273,20 @@ fn the_tenant_check_pins_the_schemas_tenant() {
                 not_null: c.not_null(),
                 default: c.default().map(str::to_owned),
             })
-            .chain([CatalogColumn {
-                name: "title".into(),
-                data_type: "text".into(),
-                not_null: false,
-                default: None,
-            }])
+            .chain([
+                CatalogColumn {
+                    name: "title".into(),
+                    data_type: "text".into(),
+                    not_null: false,
+                    default: None,
+                },
+                CatalogColumn {
+                    name: "org_node_id".into(),
+                    data_type: "uuid".into(),
+                    not_null: true,
+                    default: None,
+                },
+            ])
             .collect();
         let mut tables = BTreeMap::new();
         tables.insert(
@@ -275,15 +301,25 @@ fn the_tenant_check_pins_the_schemas_tenant() {
                     name: "tenant_isolation".into(),
                     contract_form: true,
                 }],
-                indexes: vec![CatalogIndex {
-                    name: names::creation_order("projects"),
-                    unique: false,
-                    columns: kn_db::ddl::CREATION_ORDER_COLUMNS
-                        .iter()
-                        .map(|c| (*c).to_owned())
-                        .collect(),
-                    backs_constraint: false,
-                }],
+                indexes: vec![
+                    CatalogIndex {
+                        name: names::creation_order("projects"),
+                        unique: false,
+                        columns: kn_db::ddl::CREATION_ORDER_COLUMNS
+                            .iter()
+                            .map(|c| (*c).to_owned())
+                            .collect(),
+                        backs_constraint: false,
+                    },
+                    CatalogIndex {
+                        name: names::node_order("projects"),
+                        unique: false,
+                        columns: kn_db::ddl::NODE_ORDER_COLUMNS.iter().map(|c| (*c).to_owned()).collect(),
+                        backs_constraint: false,
+                    },
+                ],
+                tree_scope: Some(kn_db::TreeScope::Node { up: false }),
+                has_tree_policies: true,
             },
         );
         DataCatalog {

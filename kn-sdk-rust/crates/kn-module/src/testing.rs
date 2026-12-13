@@ -1580,6 +1580,8 @@ impl TestPlatform {
                 user_type: "SERVICE".to_owned(),
                 source: Some(kn_jose::call::SOURCE_PORT.to_owned()),
                 via: None,
+                org_node: None,
+                org_assignment: None,
             })
         }
     }
@@ -2332,6 +2334,8 @@ mod tests {
             user_type: kn_jose::call::USER_TYPE_SYSTEM.to_owned(),
             source: Some(kn_jose::call::SOURCE_PORT.to_owned()),
             via: None,
+            org_node: None,
+            org_assignment: None,
         };
         let options = CallOptions {
             caller: Some(system.clone()),
@@ -2353,6 +2357,8 @@ mod tests {
             user_type: "INTERNAL".to_owned(),
             source: None,
             via: None,
+            org_node: None,
+            org_assignment: None,
         };
         let call = SignedCall::new(Method::POST, "/actions/echo")
             .query("b=2&a=1")

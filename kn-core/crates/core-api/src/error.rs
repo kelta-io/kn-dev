@@ -311,6 +311,16 @@ impl ApiError {
         )
     }
 
+    /// `403 ORG_NODE_NOT_ENFORCED` (kn-dev spec p9/03 R35, R36): a route or collection that does
+    /// not scope its reads to a node's reach, for a caller bound below the root.
+    pub fn org_node_not_enforced() -> Self {
+        Self::new(
+            StatusCode::FORBIDDEN,
+            core_settings::api::ORG_NODE_NOT_ENFORCED,
+            core_settings::api::ORG_NODE_NOT_ENFORCED_DETAIL,
+        )
+    }
+
     /// `404 TENANT_NOT_FOUND`.
     pub fn tenant_not_found(slug: &str) -> Self {
         Self::worded(StatusCode::NOT_FOUND, "TENANT_NOT_FOUND", &[("slug", slug)])

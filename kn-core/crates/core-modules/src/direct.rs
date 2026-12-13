@@ -141,6 +141,8 @@ pub fn caller_claim(user_id: Uuid, user_type: &str, via: Option<Uuid>) -> Caller
             kind: VIA_MODULE.to_owned(),
             user_id: principal.to_string(),
         }),
+        org_node: None,
+        org_assignment: None,
     }
 }
 
@@ -547,7 +549,10 @@ async fn list_route(
             }
         }
     }
-    let mut tx = state.db().begin_tenant_read(&caller.tenant.scope()).await?;
+    let mut tx = state
+        .db()
+        .begin_tenant_read(&caller.tenant.scope(), kn_db::NodeBinding::root("core-modules:direct"))
+        .await?;
     let listed = callable(&state, &mut tx, &caller, module.as_deref()).await?;
     tx.commit().await?;
     let page = core_authz::api::page(&query, PAGE_DEFAULT, PAGE_MAX);
@@ -584,7 +589,10 @@ async fn get_route(
     let Some((module_id, _)) = declared::split_key(&id) else {
         return Err(not_found(None));
     };
-    let mut tx = state.db().begin_tenant_read(&caller.tenant.scope()).await?;
+    let mut tx = state
+        .db()
+        .begin_tenant_read(&caller.tenant.scope(), kn_db::NodeBinding::root("core-modules:direct"))
+        .await?;
     let listed = callable(&state, &mut tx, &caller, Some(module_id)).await?;
     tx.commit().await?;
     let found = listed
@@ -627,7 +635,10 @@ async fn take_rate(state: &ModulesState, caller: &RequestCaller, bytes: &[u8]) -
         return Ok(());
     };
     let platform = state.settings().platform();
-    let mut tx = state.db().begin_tenant(&caller.tenant.scope()).await?;
+    let mut tx = state
+        .db()
+        .begin_tenant(&caller.tenant.scope(), kn_db::NodeBinding::root("core-modules:direct"))
+        .await?;
     let Some(install) = store::by_module(&mut tx, module_id, false).await? else {
         tx.commit().await?;
         return Ok(());
@@ -661,7 +672,10 @@ async fn take_rate(state: &ModulesState, caller: &RequestCaller, bytes: &[u8]) -
 async fn find(state: &ModulesState, caller: &RequestCaller, key: &str) -> Result<(InstallCall, Action, Row), ApiError> {
     let unknown = || not_found(Some("/data/attributes/action"));
     let (module_id, action_key) = declared::split_key(key).ok_or_else(unknown)?;
-    let mut tx = state.db().begin_tenant_read(&caller.tenant.scope()).await?;
+    let mut tx = state
+        .db()
+        .begin_tenant_read(&caller.tenant.scope(), kn_db::NodeBinding::root("core-modules:direct"))
+        .await?;
     let loaded = admission::load(state, &mut tx, module_id)
         .await
         .map_err(|e| crate::api::internal(&e))?;
@@ -1054,7 +1068,10 @@ async fn audit(
         duration_ms: u64::try_from(duration.as_millis()).unwrap_or(u64::MAX),
     };
     let written = async {
-        let mut tx = state.db().begin_tenant(&caller.tenant.scope()).await?;
+        let mut tx = state
+            .db()
+            .begin_tenant(&caller.tenant.scope(), kn_db::NodeBinding::root("core-modules:direct"))
+            .await?;
         let receipt = crate::api::tenant_audit(
             state,
             &mut tx,

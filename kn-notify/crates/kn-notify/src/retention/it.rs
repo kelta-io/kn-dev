@@ -123,7 +123,11 @@ async fn the_selects_use_the_ended_index(pool: PgPoolOptions, connect: PgConnect
     let stack = setup(pool, connect).await;
     for select in [SELECT, SELECT_LOCKED] {
         let explain: &'static str = Box::leak(format!("EXPLAIN {select}").into_boxed_str());
-        let mut tx = stack.db.begin_tenant(&stack.a).await.unwrap();
+        let mut tx = stack
+            .db
+            .begin_tenant(&stack.a, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
         sqlx::query("SET LOCAL enable_seqscan = off")
             .execute(tx.conn())
             .await

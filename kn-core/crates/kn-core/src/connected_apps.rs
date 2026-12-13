@@ -160,7 +160,10 @@ async fn list(
             .after
             .filter(|(t, _)| *t == tenant.id.as_uuid())
             .map(|(_, app)| app);
-        let mut tx = state.db.begin_tenant(&tenant.scope()).await?;
+        let mut tx = state
+            .db
+            .begin_tenant(&tenant.scope(), kn_db::NodeBinding::root("kn-core:connected_apps"))
+            .await?;
         let page = core_modules::connected_apps::page(&mut tx, after, want).await?;
         tx.commit().await?;
         for (app, row) in page {
@@ -207,7 +210,10 @@ async fn one(
         Some(user) => Some((user, core_authz::principal::grant_held(&state.db, tenant, user).await?)),
         None => None,
     };
-    let mut tx = state.db.begin_tenant(&found.scope()).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(&found.scope(), kn_db::NodeBinding::root("kn-core:connected_apps"))
+        .await?;
     let row = core_modules::connected_apps::one(&mut tx, &state.registry, app, caller).await?;
     tx.commit().await?;
     match row {

@@ -425,3 +425,97 @@ fn hierarchy_operators_refused_elsewhere() {
     let error = parse_with(&[("filter[owner][descendantOf]", "0195a1b2-0000-7000-8000-000000000001")]).unwrap_err();
     assert!(error.detail.contains("does not apply"), "{}", error.detail);
 }
+
+/// Kn-dev spec p9/03 R16: `filter[orgNode]` takes `eq`, `neq` and `in` only, and `orgNode` is
+/// never a sort key. A system collection serves no `orgNode` at all.
+#[test]
+fn org_node_operators() {
+    let collection = crate::testing::user_gadgets();
+    let node = "0192f1a2-b3c4-7d5e-8f70-8192a3b4c5d6";
+    for op in ["eq", "neq", "in"] {
+        let key = format!("filter[orgNode][{op}]");
+        let query =
+            parse(&params(&[(key.as_str(), node)]), &collection, 200).unwrap_or_else(|e| panic!("{key}: {}", e.detail));
+        assert_eq!(query.filters.len(), 1, "{key}");
+    }
+    for (op, value) in [
+        ("gt", node),
+        ("gte", node),
+        ("lt", node),
+        ("lte", node),
+        ("contains", "a"),
+        ("starts", "a"),
+        ("ends", "a"),
+        ("icontains", "a"),
+        ("istarts", "a"),
+        ("iends", "a"),
+        ("ieq", "a"),
+        ("isnull", "true"),
+    ] {
+        let key = format!("filter[orgNode][{op}]");
+        let error = parse(&params(&[(key.as_str(), value)]), &collection, 200).unwrap_err();
+        assert_eq!(error.parameter, key);
+        assert!(
+            error.detail.contains("does not apply to orgNode"),
+            "{key}: {}",
+            error.detail
+        );
+        assert_eq!(error.field.as_deref(), Some("orgNode"), "{key}");
+    }
+    for sort in ["orgNode", "-orgNode", "name,orgNode"] {
+        let error = parse(&params(&[("sort", sort)]), &collection, 200).unwrap_err();
+        assert_eq!(error.parameter, "sort", "{sort}");
+        assert_eq!(error.detail, "orgNode cannot be sorted", "{sort}");
+    }
+    // The other fields of the same collection keep their operators and their sort.
+    assert!(
+        parse(
+            &params(&[("filter[name][contains]", "a"), ("sort", "name")]),
+            &collection,
+            200
+        )
+        .is_ok()
+    );
+    // A system collection has no `orgNode` relationship to filter on.
+    assert!(parse_with(&[("filter[orgNode][eq]", node)]).is_err());
+}
+
+/// Kn-dev spec p9/03 R16: `orgNode`, `orgNodeId` and `org_node_id` are reserved: a field
+/// definition that takes one is `400 reserved`, whoever writes it (API or package), and a
+/// user collection serves exactly one `orgNode`, the system relationship to `org-nodes`.
+#[test]
+fn org_node_is_reserved() {
+    assert_eq!(
+        core_model::tree::RESERVED_NAMES,
+        ["orgNode", "org_node_id", "orgNodeId"]
+    );
+    for name in core_model::tree::RESERVED_NAMES {
+        for api in [true, false] {
+            let error = core_metadata::fields::name_error(Some(&json!(name)), "name", api)
+                .unwrap_or_else(|| panic!("{name} is reserved (api: {api})"));
+            assert_eq!(error.code.as_deref(), Some("reserved"), "{name}");
+            assert_eq!(error.field.as_deref(), Some("name"), "{name}");
+        }
+    }
+    // Names that only look alike stay free.
+    for name in ["orgNodes", "org_node", "myOrgNode"] {
+        assert!(
+            core_metadata::fields::name_error(Some(&json!(name)), "name", true).is_none(),
+            "{name}"
+        );
+    }
+    let collection = crate::testing::user_gadgets();
+    let org_node: Vec<&core_model::Field> = collection
+        .fields
+        .iter()
+        .filter(|f| core_model::tree::RESERVED_NAMES.contains(&f.name()))
+        .collect();
+    assert_eq!(org_node.len(), 1, "one orgNode");
+    assert_eq!(org_node[0].name(), core_model::tree::ORG_NODE_FIELD);
+    assert_eq!(org_node[0].column.as_str(), core_model::tree::ORG_NODE_COLUMN);
+    // The registry refuses a second declaration of the name on a user collection.
+    let mut spec = gadgets().spec;
+    spec.fields.push(core_model::FieldSpec::new("orgNode", "STRING"));
+    let problems = crate::testing::registry().resolve_user(&spec).unwrap_err();
+    assert!(problems.iter().any(|p| p.contains("orgNode")), "{problems:?}");
+}

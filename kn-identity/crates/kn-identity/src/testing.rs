@@ -1042,7 +1042,7 @@ impl CoreApi for StubCore {
             }
             let tenant = kn_db::TenantId::from_uuid(tenant).map_err(|_| Error::Unavailable)?;
             let scope = crate::store::scope(tenant);
-            let mut tx = tokio::time::timeout_at(deadline, db.begin_tenant(&scope))
+            let mut tx = tokio::time::timeout_at(deadline, db.begin_tenant(&scope, kn_db::NodeBinding::root("test")))
                 .await
                 .map_err(|_| Error::Unavailable)?
                 .map_err(|_| Error::Unavailable)?;
@@ -1098,7 +1098,7 @@ impl CoreApi for StubCore {
                 .is_some_and(|p| p.platform_admin);
             let tenant = kn_db::TenantId::from_uuid(tenant).map_err(|_| Error::Unavailable)?;
             let scope = crate::store::scope(tenant);
-            let mut tx = tokio::time::timeout_at(deadline, db.begin_tenant(&scope))
+            let mut tx = tokio::time::timeout_at(deadline, db.begin_tenant(&scope, kn_db::NodeBinding::root("test")))
                 .await
                 .map_err(|_| Error::Unavailable)?
                 .map_err(|_| Error::Unavailable)?;
@@ -1140,7 +1140,10 @@ impl CoreApi for StubCore {
             let value = self.automatic_value.lock().unwrap().ok_or(Error::Unavailable)?;
             let (db, ttl) = self.security.lock().unwrap().clone().ok_or(Error::Unavailable)?;
             let scope = crate::store::scope(kn_db::TenantId::from_uuid(tenant).map_err(|_| Error::Unavailable)?);
-            let mut tx = db.begin_tenant(&scope).await.map_err(|_| Error::Unavailable)?;
+            let mut tx = db
+                .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+                .await
+                .map_err(|_| Error::Unavailable)?;
             tx.bound_security_deadline(deadline).map_err(|_| Error::Unavailable)?;
             let now = crate::store::sql::fresh_now(&mut tx)
                 .await
@@ -1163,7 +1166,10 @@ impl CoreApi for StubCore {
             use crate::core_client::security::{Error, testing as fixtures};
             let (db, ttl) = self.security.lock().unwrap().clone().ok_or(Error::Unavailable)?;
             let scope = crate::store::scope(kn_db::TenantId::from_uuid(tenant).map_err(|_| Error::Unavailable)?);
-            let mut tx = db.begin_tenant(&scope).await.map_err(|_| Error::Unavailable)?;
+            let mut tx = db
+                .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+                .await
+                .map_err(|_| Error::Unavailable)?;
             tx.bound_security_deadline(deadline).map_err(|_| Error::Unavailable)?;
             let now = crate::store::sql::fresh_now(&mut tx)
                 .await
@@ -1664,7 +1670,11 @@ impl CoreApi for StubCore {
             }
             let probe = self.receipts.lock().unwrap().probe.clone();
             if let Some((db, scope)) = probe {
-                let opened = tokio::time::timeout(std::time::Duration::from_secs(2), db.begin_tenant(&scope)).await;
+                let opened = tokio::time::timeout(
+                    std::time::Duration::from_secs(2),
+                    db.begin_tenant(&scope, kn_db::NodeBinding::root("test")),
+                )
+                .await;
                 let probed = matches!(opened, Ok(Ok(_)));
                 self.receipts.lock().unwrap().probed = probed;
             }

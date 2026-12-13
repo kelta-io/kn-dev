@@ -149,18 +149,37 @@ pub trait Gate: Send + Sync + 'static {
     /// The caller, read in the request's transaction (step 4).
     type Caller: Send + Sync + 'static;
 
+    /// The node a transaction of `identity`'s request binds (kn-dev spec p9/03 R39): a verified
+    /// user's own node, the root (labelled) for a caller with none. The default is the root.
+    fn binding(&self, _identity: &Self::Identity) -> kn_db::NodeBinding {
+        kn_db::NodeBinding::root("core-api:records")
+    }
+
+    /// Whether `identity` is bound at the tenant's root (kn-dev spec p9/03 R36). The default
+    /// is.
+    fn at_root(&self, _identity: &Self::Identity) -> bool {
+        true
+    }
+
     /// Open a write transaction with request-local immutable security evidence. The default
     /// keeps ordinary tenant writes; Core may complete a closed privileged read preparation.
     fn begin_write<'a>(
         &'a self,
         db: &'a kn_db::Db,
-        _identity: &'a Self::Identity,
+        identity: &'a Self::Identity,
         scope: kn_db::TenantScope,
         _collection: &'a str,
         _resource: Option<&'a str>,
         _operation: Operation,
     ) -> BoxFuture<'a, Result<WriteTransaction<'a>, ApiError>> {
-        Box::pin(async move { Ok((db.begin_tenant(&scope).await.map_err(db_error)?, None)) })
+        Box::pin(async move {
+            Ok((
+                db.begin_tenant(&scope, self.binding(identity))
+                    .await
+                    .map_err(db_error)?,
+                None,
+            ))
+        })
     }
 
     /// The part of a record tool's call before its step's transaction (kn-dev spec p3/06 C3):
@@ -184,6 +203,12 @@ pub trait Gate: Send + Sync + 'static {
 
     /// Step 2: verifies the request's identity and resolves the URL's tenant.
     fn identify<'a>(&'a self, head: &'a RequestHead) -> BoxFuture<'a, Result<Self::Identity, ApiError>>;
+
+    /// Step 2 of the record routes (kn-dev spec p9/03 R34, R35): as [`Self::identify`], which
+    /// refuses a binding below the root, but admits one. Only the record routes call it.
+    fn identify_at_node<'a>(&'a self, head: &'a RequestHead) -> BoxFuture<'a, Result<Self::Identity, ApiError>> {
+        self.identify(head)
+    }
 
     /// The preflight of a subject-less request (spec p2/25 → Guest answers, step 3): before any
     /// transaction, from the gate's own memory. A gate with no such caller has nothing to refuse.
@@ -619,7 +644,23 @@ enum Op {
     Aggregate,
 }
 
+/// Whether a request bound below the root is refused before any read (kn-dev spec p9/03 R36):
+/// every form on a `root` collection (`root_collection`: a system collection), and the forms a
+/// later slice scopes on any collection. At the root nothing is refused here.
+fn refused_off_root(at_root: bool, op: &Op, root_collection: bool) -> bool {
+    !at_root && (op.unscoped() || root_collection)
+}
+
 impl Op {
+    /// Whether a binding below the root is refused this form (kn-dev spec p9/03 R36): history,
+    /// diffs, reverts and aggregates do not yet read within a node's reach.
+    fn unscoped(&self) -> bool {
+        matches!(
+            self,
+            Op::History(_) | Op::CollectionHistory | Op::Version(..) | Op::Diff(_) | Op::Revert(..) | Op::Aggregate
+        )
+    }
+
     /// What the guest preflight keys on.
     fn guest_route(&self) -> GuestRoute {
         match self {
@@ -1181,7 +1222,10 @@ pub async fn read_decisions<G: Gate>(
     let mut answers: Vec<Option<Result<ReadDecision, ApiError>>> = names.iter().map(|_| None).collect();
     let mut holds = false;
     for fresh in [Fresh::Registry, Fresh::Database { lock: false }] {
-        let mut tx = db.begin_tenant_read(&scope).await.map_err(db_error)?;
+        let mut tx = db
+            .begin_tenant_read(&scope, gate.binding(identity))
+            .await
+            .map_err(db_error)?;
         let caller = gate.caller(identity, &mut tx).await?;
         holds = gate.permission_result(&caller, permission)?;
         for (name, answer) in names.iter().zip(answers.iter_mut()) {
@@ -1275,6 +1319,15 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
     } = *call;
     let scope = state.gate.scope(identity);
     let operation = op.operation();
+    // Kn-dev spec p9/03 R36: off the root, a `root` collection and the forms a later slice
+    // scopes are refused before any read.
+    if refused_off_root(
+        state.gate.at_root(identity),
+        op,
+        state.engine.pipeline().registry().get(call.name).is_some(),
+    ) {
+        return Err(ApiError::org_node_not_enforced().into());
+    }
     // 4.
     let resource = match op {
         Op::Update(id, _) | Op::Delete(id) | Op::Revert(id, _) => Some(id.as_str()),
@@ -1296,7 +1349,14 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
             .begin_write(&state.db, identity, scope, call.name, resource, operation)
             .await?
     } else {
-        (state.db.begin_tenant_read(&scope).await.map_err(db_error)?, None)
+        (
+            state
+                .db
+                .begin_tenant_read(&scope, state.gate.binding(identity))
+                .await
+                .map_err(db_error)?,
+            None,
+        )
     };
     let wrote = match within(call, &mut tx, prepared_evidence, fresh).await? {
         Entered::Read(answer) => {
@@ -1846,14 +1906,16 @@ async fn perform<G: Gate>(
             Ok(
                 Request::caller(actor, admissions, Some(ctx.request_id.as_str()), client.as_ref())
                     .within(call.session)
-                    .with_lookups(&lookups),
+                    .with_lookups(&lookups)
+                    .with_cascade_max(view.u64_or(CASCADE_MAX_RECORDS, 10_000)),
             )
         }
         (Some(actor), Some(admissions), Origin::Bulk(bulk)) => {
             Ok(
                 Request::bulk(actor, admissions, Some(ctx.request_id.as_str()), bulk.job)
                     .within(call.session)
-                    .with_lookups(&lookups),
+                    .with_lookups(&lookups)
+                    .with_cascade_max(view.u64_or(CASCADE_MAX_RECORDS, 10_000)),
             )
         }
         (Some(actor), Some(admissions), Origin::Tool(tool)) => Ok(Request::workflow(
@@ -1865,7 +1927,8 @@ async fn perform<G: Gate>(
             tool.literal,
         )
         .within(call.session)
-        .with_lookups(&lookups)),
+        .with_lookups(&lookups)
+        .with_cascade_max(view.u64_or(CASCADE_MAX_RECORDS, 10_000))),
         _ => Err(ApiError::unauthorized()),
     };
     // The caller's entry for this collection: a write has one, or fails closed.
@@ -2373,6 +2436,9 @@ impl<G: Gate> include::Targets for RequestTargets<'_, '_, '_, G> {
                 Err(other) => return Err(other.into()),
             };
             let collection = resolved.collection;
+            if let Err(refused) = include_reaches(self.tx.is_root(), name, &collection) {
+                return Err(refused.into());
+            }
             let scope = match self
                 .gate
                 .access(self.caller, self.tx, &collection, Operation::Read)
@@ -2389,6 +2455,18 @@ impl<G: Gate> include::Targets for RequestTargets<'_, '_, '_, G> {
             Ok(Some(include::Target { collection, scope }))
         })
     }
+}
+
+/// Kn-dev spec p9/03 R23: off the root, an include never reaches a `root` collection (every
+/// system collection): the binding reads nothing of it, so the path is the parameter's `400`.
+fn include_reaches(at_root: bool, name: &str, collection: &Collection) -> Result<(), core_query::QueryError> {
+    if at_root || collection.origin == core_model::Origin::User {
+        return Ok(());
+    }
+    Err(core_query::QueryError::new(
+        "include",
+        format!("Collection '{name}' cannot be included at this org node"),
+    ))
 }
 
 /// Resolves one-hop to-one sort fields with the same access stage as an include.
@@ -2775,7 +2853,7 @@ async fn serve<G: Gate>(
     params: &[(String, String)],
 ) -> Result<Response, ApiError> {
     // 2.
-    let identity = state.gate.identify(head).await?;
+    let identity = state.gate.identify_at_node(head).await?;
     // 3.
     state.gate.preflight(&identity, name, op.guest_route())?;
     let guest = state.gate.is_guest(&identity);
@@ -3052,6 +3130,108 @@ mod tests {
         assert_eq!(path_without_tenant("/acme/api/gadgets/1"), "/api/gadgets/1");
         assert_eq!(path_without_tenant("/acme/api"), "/api");
         assert_eq!(path_without_tenant("/internal/x"), "/internal/x");
+    }
+
+    /// Kn-dev spec p9/03 R23: below the root an include path never reaches a system collection
+    /// (`treeScope: root`): the parameter's `400`, naming it. A user collection is included at
+    /// every binding (its rows are narrowed to the reach, R20), and the root includes both.
+    #[test]
+    fn root_collection_include_is_refused_off_root() {
+        let system = crate::testing::gadgets();
+        assert_ne!(system.origin, core_model::Origin::User);
+        assert_eq!(system.tree.scope, core_model::TreeScope::Root);
+        let user = {
+            let mut user = system.clone();
+            user.origin = core_model::Origin::User;
+            user.tree = core_model::Tree::default();
+            user
+        };
+        let refused = include_reaches(false, "gadgets", &system).unwrap_err();
+        assert_eq!(refused.parameter, "include");
+        assert_eq!(
+            refused.detail,
+            "Collection 'gadgets' cannot be included at this org node"
+        );
+        assert!(!refused.forbidden, "a 400, not a 403");
+        let answer = ApiError::from(refused);
+        assert_eq!(answer.status(), StatusCode::BAD_REQUEST);
+        assert!(include_reaches(false, "gadgets", &user).is_ok());
+        assert!(include_reaches(true, "gadgets", &system).is_ok());
+        assert!(include_reaches(true, "gadgets", &user).is_ok());
+    }
+
+    /// Kn-dev spec p9/03 R36: behind the edge, core itself refuses a binding below the root
+    /// `403 ORG_NODE_NOT_ENFORCED` on `_aggregate`, `_history` (a record's, a version, the
+    /// collection's), `_diff` and `_revert` of any collection, and on every form of a `root`
+    /// collection: list views (`list-views`), the export of a bulk job's results
+    /// (`bulk-job-results`, read through `list_with`), metrics, sandboxes, flow runs. The plain
+    /// record routes of a user collection admit it (R34). `attempt` asks this before step 4, so
+    /// nothing is read. `_search`, config exports and `/api/me/list-views` never reach here:
+    /// they identify through `Gate::identify` or `Authenticator::signed_in`, which refuse the
+    /// binding first (`core_authz::caller::tests::signed_in_refuses_a_non_root_binding`).
+    #[test]
+    fn non_root_refused_on_subresources() {
+        let id = || "0190c0de-0000-7000-8000-000000000001".to_string();
+        let body = || Bytes::from_static(b"{}");
+        let subresources = [
+            ("_aggregate", Op::Aggregate),
+            ("{id}/_history", Op::History(id())),
+            ("_history", Op::CollectionHistory),
+            ("{id}/_history/{version}", Op::Version(id(), "1".to_string())),
+            ("{id}/_diff", Op::Diff(id())),
+            ("{id}/_revert", Op::Revert(id(), body())),
+        ];
+        let records = [
+            ("list", Op::List),
+            ("get", Op::Get(id())),
+            ("create", Op::Create(body())),
+            ("update", Op::Update(id(), body())),
+            ("delete", Op::Delete(id())),
+        ];
+
+        // A user collection: every subresource is refused below the root, the record routes
+        // are not; the root is refused nothing.
+        for (form, op) in &subresources {
+            assert!(refused_off_root(false, op, false), "{form} admitted below the root");
+            assert!(!refused_off_root(true, op, false), "{form} refused at the root");
+        }
+        for (form, op) in &records {
+            assert!(
+                !refused_off_root(false, op, false),
+                "{form} of a user collection refused"
+            );
+        }
+
+        // A `root` collection: every form, below the root only.
+        let registry = crate::testing::registry();
+        for name in [
+            "list-views",
+            "bulk-job-results",
+            "bulk-jobs",
+            "metrics",
+            "sandboxes",
+            "flow-runs",
+            "gadgets",
+        ] {
+            let collection = registry
+                .get(name)
+                .unwrap_or_else(|| panic!("{name} is a system collection"));
+            assert_eq!(collection.tree.scope, core_model::TreeScope::Root, "{name}");
+            for (form, op) in subresources.iter().chain(&records) {
+                assert!(
+                    refused_off_root(false, op, true),
+                    "{form} of {name} admitted below the root"
+                );
+                assert!(
+                    !refused_off_root(true, op, true),
+                    "{form} of {name} refused at the root"
+                );
+            }
+        }
+
+        let refused = ApiError::org_node_not_enforced();
+        assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+        assert_eq!(refused.code(), "ORG_NODE_NOT_ENFORCED");
     }
 }
 

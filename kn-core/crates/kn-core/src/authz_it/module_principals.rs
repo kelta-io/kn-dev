@@ -61,7 +61,11 @@ impl Harness {
 
     /// `create` for install `id` of `tenant`, committed.
     pub(super) async fn principal(&self, tenant: &T, id: Uuid, name: &str, grants: &Grants) -> Principal {
-        let mut tx = self.db.begin_tenant(&self.scope(tenant).await).await.unwrap();
+        let mut tx = self
+            .db
+            .begin_tenant(&self.scope(tenant).await, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
         let done = self
             .principals()
             .create(&mut tx, &install(id), name, grants)
@@ -74,7 +78,11 @@ impl Harness {
     /// One step, committed when it succeeds; the `kn.inval.principal` rows it enqueued, counted in
     /// its transaction (the running relay deletes them once published).
     async fn step(&self, tenant: &T, id: Uuid, principal: &Principal, step: Step) -> Result<i64, PrincipalError> {
-        let mut tx = self.db.begin_tenant(&self.scope(tenant).await).await.unwrap();
+        let mut tx = self
+            .db
+            .begin_tenant(&self.scope(tenant).await, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
         let kind = format!("kn.inval.principal.{}", principal.user_id);
         // Rows of earlier steps the relay has not published yet are not this step's.
         let earlier: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM outbox WHERE kind = $1")
@@ -115,7 +123,11 @@ impl Harness {
         principal: &Principal,
         grants: &Grants,
     ) -> Result<(), PrincipalError> {
-        let mut tx = self.db.begin_tenant(&self.scope(tenant).await).await.unwrap();
+        let mut tx = self
+            .db
+            .begin_tenant(&self.scope(tenant).await, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
         match self
             .principals()
             .set_grants(&mut tx, &install(id), principal, grants)
@@ -410,7 +422,10 @@ async fn only_module_host_writes_service_rows(pool: PgPoolOptions, connect: PgCo
         .await
         .unwrap();
     assert_eq!(h.service_row(principal.user_id).await.4.as_deref(), Some("Renamed"));
-    let mut tx = h.db.begin_tenant(&h.scope(&h.a).await).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&h.scope(&h.a).await, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let request = Request::platform(PlatformWriter::MODULE_HOST, None, None);
     let users = h.registry.get(USERS).unwrap();
     let refused = h
@@ -430,7 +445,10 @@ async fn lookup_never_matches_service(pool: PgPoolOptions, connect: PgConnectOpt
     let principal = h
         .principal(&h.b, Uuid::now_v7(), "Sample sync", &Grants::default())
         .await;
-    let mut tx = h.db.begin_tenant(&h.scope(&h.b).await).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&h.scope(&h.b).await, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     for login in ["Sample sync", "sample sync", MODULE, &principal.user_id.to_string(), ""] {
         assert!(signin::lookup(&mut tx, login).await.unwrap().is_none(), "{login}");
     }
@@ -625,7 +643,10 @@ async fn grant_rows_of_a_service_profile_refuse_every_api_writer(pool: PgPoolOpt
     }
 
     // Another platform writer through the pipeline.
-    let mut tx = h.db.begin_tenant(&h.scope(&h.a).await).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&h.scope(&h.a).await, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let request = Request::testing(&PLATFORM, None, None);
     let (kind, id) = &rows[0];
     let refused = h
@@ -1289,7 +1310,11 @@ impl Harness {
     /// The delegation profile of install `id` of `tenant` with `grants`, created (`profile`
     /// `None`) or rewritten as the module host, committed; its id.
     async fn delegation(&self, tenant: &T, id: Uuid, profile: Option<Uuid>, grants: &Grants) -> Uuid {
-        let mut tx = self.db.begin_tenant(&self.scope(tenant).await).await.unwrap();
+        let mut tx = self
+            .db
+            .begin_tenant(&self.scope(tenant).await, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
         let done = self
             .principals()
             .set_delegated_grants(&mut tx, &install(id), profile, grants)
@@ -1507,7 +1532,10 @@ async fn only_module_host_writes_the_delegation_profile(pool: PgPoolOptions, con
         .await;
     managed(status, &body);
     // Another platform writer through the pipeline.
-    let mut tx = h.db.begin_tenant(&h.scope(&h.a).await).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&h.scope(&h.a).await, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let request = Request::testing(&PLATFORM, None, None);
     let refused = h
         .pipeline

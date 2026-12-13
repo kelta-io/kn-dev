@@ -1302,7 +1302,10 @@ async fn grant_and_holder_write_are_ordered_by_the_early_guard_and_row_lock(
 ) {
     let h = Harness::new(pool, connect).await;
     let scope = h.scope(&h.b).await;
-    let mut write = h.db.begin_tenant(&scope).await.unwrap();
+    let mut write =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     write.security_metadata_exclusive(h.b.id).await.unwrap();
     sqlx::query("SELECT pg_advisory_xact_lock($1)")
         .bind(0x6b6e_5f61_646d_696e_i64)
@@ -1660,7 +1663,9 @@ async fn internal_reads(pool: PgPoolOptions, connect: PgConnectOptions) {
 async fn principal_reads_are_tenant_bound(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
     let scope_b = h.scope(&h.b).await;
-    let mut tx = kn_db::testing::predicate_only_tx(&h.db, &scope_b).await.unwrap();
+    let mut tx = kn_db::testing::predicate_only_tx(&h.db, &scope_b, kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     assert!(
         core_authz::principal::read(&mut tx, h.a.admin, false)
             .await
@@ -2640,7 +2645,10 @@ async fn every_write_path_checks_the_permission(pool: PgPoolOptions, connect: Pg
     let scope = h.scope(&h.b).await;
     let collections = h.registry.get(core_model::kernel::COLLECTIONS).unwrap();
     for (actor, refused) in [(&as_member, true), (&PLATFORM, false)] {
-        let mut tx = h.db.begin_tenant(&scope).await.unwrap();
+        let mut tx =
+            h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+                .await
+                .unwrap();
         let request = Request::testing(actor, None, None);
         let written = h
             .pipeline

@@ -189,7 +189,11 @@ pub async fn resolve(
 ) -> Result<Resolved, Refused> {
     let scope = ctx.scope().ok_or(Stop::Unavailable)?;
     let existing = async {
-        let mut tx = state.db.begin_tenant(&scope).await.ok()?;
+        let mut tx = state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:federation/link"))
+            .await
+            .ok()?;
         let found = links::by_subject(&mut tx, claimed.issuer, claimed.subject.expose())
             .await
             .ok()?;
@@ -421,7 +425,11 @@ pub async fn write(
 /// Unavailable.
 pub async fn has_issuer_link(state: &Identity, ctx: &TenantCtx, user: Uuid, issuer: &str) -> Result<bool, Stop> {
     let scope = ctx.scope().ok_or(Stop::Unavailable)?;
-    let mut tx = state.db.begin_tenant(&scope).await.map_err(|_| Stop::Unavailable)?;
+    let mut tx = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:federation/link"))
+        .await
+        .map_err(|_| Stop::Unavailable)?;
     let lock = crate::store::sql::lock_user(&mut tx, user)
         .await
         .map_err(|_| Stop::Unavailable)?;

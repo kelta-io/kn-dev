@@ -779,7 +779,11 @@ async fn a_hidden_required_field_is_400_with_no_pointer(pool: PgPoolOptions, con
 async fn a_guest_refusal_opens_no_transaction(pool: PgPoolOptions, connect: PgConnectOptions) {
     let w = World::new(pool, connect, all()).await;
     let scope = w.h.scope(&w.h.b).await;
-    let mut held = w.h.db.begin_tenant(&scope).await.unwrap();
+    let mut held =
+        w.h.db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     held.security_metadata_exclusive(w.h.b.id).await.unwrap();
     let started = Instant::now();
     for target in ["profiles", "profile-object-permissions", "collections", "fields"] {
@@ -1063,7 +1067,10 @@ async fn identify_opens_no_transaction_for_no_subject(pool: PgPoolOptions, conne
     let path = api_path(&h.b, "users");
     let (status, body) = h.call(Method::GET, &path, &h.b, None, None).await;
     refused(status, &body);
-    let held = h.db.begin_tenant(&scope).await.unwrap();
+    let held =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let started = Instant::now();
     let (status, body) = h.call(Method::GET, &path, &h.b, None, None).await;
     refused(status, &body);
