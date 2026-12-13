@@ -365,7 +365,7 @@ R38) with R19's reason.
 
 Security slice: the reviewer bot reviewed this spec and its cases on the spec's PR (#1041, at
 `763aa3e49`): 2 blocking, 9 should-fix, 11 nits. Every finding was checked against the code; 21
-are accepted, 1 is declined with its reason.
+are accepted (S9 in part), 1 is declined with its reason.
 
 | # | Finding | Disposition |
 |---|---|---|
