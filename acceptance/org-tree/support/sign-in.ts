@@ -578,7 +578,7 @@ export async function issuerCall(
   path: string,
   token: string,
   body?: unknown,
-): Promise<{ status: number; code: string | null }> {
+): Promise<{ status: number; code: string | null; data: unknown }> {
   const url = reach(`${issuer as string}${path}`);
   const headers: Record<string, string> = { Authorization: `Bearer ${token}`, Accept: 'application/vnd.api+json' };
   if (body !== undefined) {
@@ -589,12 +589,14 @@ export async function issuerCall(
   method);
   const text = await credentialText(response);
   let code: string | null = null;
+  let data: unknown;
   try {
     const parsed: unknown = JSON.parse(text);
     const errors = isRecord(parsed) && Array.isArray(parsed.errors) ? parsed.errors : [];
     code = isRecord(errors[0]) && typeof errors[0].code === 'string' ? errors[0].code : null;
+    data = isRecord(parsed) ? parsed.data : undefined;
   } catch {
     code = null;
   }
-  return { status: response.status(), code };
+  return { status: response.status(), code, data };
 }
