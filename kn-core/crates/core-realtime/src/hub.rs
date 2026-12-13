@@ -40,6 +40,10 @@ use crate::watches::{Admitted, Refused, Watches};
 /// One access token's sockets: its tenant, user and `jti` (kn-dev spec p9/02 R32).
 type TokenKey = (TenantId, Uuid, String);
 
+/// The span of one closure probe (kn-dev spec p9/05 R19): one per event of a `node` collection
+/// with targets below the root, one read statement, bound `NodeBinding::root("realtime-reach")`.
+pub const PROBE_SPAN: &str = "realtime.reach.probe";
+
 /// The socket's route, after the tenant's slug (spec p2/02; core's `realtime.socket` route).
 pub const ROUTE_PATH: &str = "/{slug}/ws/realtime";
 
@@ -883,7 +887,12 @@ where
             tx.commit().await.ok()?;
             Some(pairs)
         };
-        let pairs = read.await;
+        let span = tracing::info_span!(
+            PROBE_SPAN,
+            kn.realtime.targets = targets.len(),
+            kn.realtime.event_nodes = events.len()
+        );
+        let pairs = tracing::Instrument::instrument(read, span).await;
         if pairs.is_none() {
             tracing::warn!(collection = %collection, "realtime reach probe failed; the event is not delivered below the root");
         }

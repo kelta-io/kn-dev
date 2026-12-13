@@ -34,8 +34,10 @@ use kn_nats::{Nats, NatsOptions};
 use kn_service::assertion::testing::TestSigner;
 use kn_service::assertion::{Credential, Verifier};
 use kn_service::{Exit, Process, Routes, Service, SignalSender, Signals, Timings};
+use kn_telemetry::testing::Traced;
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
+use sqlx::AssertSqlSafe;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinHandle;
@@ -377,9 +379,8 @@ impl Harness {
             .await;
     }
 
-    /// An explicit P2/14 reader of gadgets, with no setup/global-data permissions. Built-in
-    /// profiles remain fixed; all grants use production API transactions and local echoes.
-    async fn reader_profile(&self, tenant: &T) -> String {
+    /// A profile holding only `API_ACCESS`: it reads no collection. Its name and id.
+    async fn bare_profile(&self, tenant: &T) -> (String, String) {
         let name = format!("Realtime Reader {}", Uuid::now_v7());
         let profile_path = format!("/{}/api/profiles", tenant.slug);
         let body = json!({"data": {"type": "profiles", "attributes": {"name": name}}});
@@ -394,7 +395,7 @@ impl Harness {
             )
             .await;
         assert_eq!(status, StatusCode::CREATED, "{body}");
-        let profile = body["data"]["id"].as_str().unwrap();
+        let profile = body["data"]["id"].as_str().unwrap().to_owned();
         let profile_ref = json!({"data": {"type": "profiles", "id": profile}});
         let permissions_path = format!("/{}/api/profile-system-permissions", tenant.slug);
         let body = json!({"data": {"type": "profile-system-permissions", "attributes": {"permissionName": "API_ACCESS"}, "relationships": {"profileId": profile_ref}}});
@@ -409,6 +410,14 @@ impl Harness {
             )
             .await;
         assert_eq!(status, StatusCode::CREATED, "{body}");
+        (name, profile)
+    }
+
+    /// An explicit P2/14 reader of gadgets, with no setup/global-data permissions. Built-in
+    /// profiles remain fixed; all grants use production API transactions and local echoes.
+    async fn reader_profile(&self, tenant: &T) -> String {
+        let (name, profile) = self.bare_profile(tenant).await;
+        let profile_ref = json!({"data": {"type": "profiles", "id": profile}});
         let mut admin = self.tdb.admin().await;
         let collection: Uuid =
             sqlx::query_scalar("SELECT id FROM collection WHERE tenant_id = $1 AND name = 'gadgets'")
@@ -1210,6 +1219,18 @@ impl Gate for NarrowGate {
         self.inner.admissions(caller, collection, operation)
     }
 
+    fn binding(&self, identity: &Self::Identity) -> kn_db::NodeBinding {
+        self.inner.binding(identity)
+    }
+
+    fn at_root(&self, identity: &Self::Identity) -> bool {
+        self.inner.at_root(identity)
+    }
+
+    fn bound(&self, identity: &Self::Identity) -> Option<(Uuid, Uuid)> {
+        self.inner.bound(identity)
+    }
+
     fn identify<'a>(&'a self, head: &'a RequestHead) -> BoxFuture<'a, Result<Self::Identity, ApiError>> {
         self.inner.identify(head)
     }
@@ -1278,6 +1299,11 @@ struct Narrowed {
 
 impl Narrowed {
     async fn start(h: &Harness, min: i64) -> Self {
+        Self::start_with(h, Some(min), h.db.clone()).await
+    }
+
+    /// The service with `min` (`None`: core's gate as it is) and its delivery reads on `db`.
+    async fn start_with(h: &Harness, min: Option<i64>, db: Db) -> Self {
         let tenants = TenantRegistry::new(h.db.clone());
         tenants.load().await.unwrap();
         let settings = crate::settings::over(&h.db, &tenants);
@@ -1290,22 +1316,30 @@ impl Narrowed {
             tenants.clone(),
             h.db.clone(),
         );
+        // Kn-dev spec p9/04 R14: the tree gate admits a socket bound below the root, as core's
+        // routes mount it.
+        let tree_gate = core_authz::tree_gate::TreeGate::new(&auth, settings.clone());
         let gate = NarrowGate {
             inner: RecordGate::new(auth, h.db.clone()),
-            min: Arc::new(Mutex::new(Some(min))),
+            min: Arc::new(Mutex::new(min)),
         };
         let routable_tenants = tenants.clone();
         let realtime = Realtime::new(Parts {
             gate,
             engine: Engine::new(h.pipeline.clone(), collections)
                 .with_cascade_authority(Arc::new(core_query::cascade::OpenCascadeAuthority)),
-            db: h.db.clone(),
+            db,
             settings: settings.clone(),
             routable: Arc::new(move |tenant| routable_tenants.get(tenant).is_some_and(|t| t.is_routable())),
         });
         let nats = connect_nats(&h.server).await;
         let (startup, background) = realtime.tasks(nats, crate::settings::broadcast(&settings));
-        let routes = Realtime::<NarrowGate>::add(Routes::new()).with_state(realtime.clone());
+        let routes = Realtime::<NarrowGate>::add(Routes::new())
+            .route_layer(axum::middleware::from_fn_with_state(
+                tree_gate,
+                core_authz::tree_gate::layer,
+            ))
+            .with_state(realtime.clone());
         let mut service = Service::new("realtime-test", routes);
         for task in startup {
             service = service.startup_task(task);
@@ -1349,6 +1383,23 @@ impl Narrowed {
             &path,
             epoch_seconds() + 3600,
             &jti,
+        );
+        let mut ws = handshake(self.addr, &path, &assertion, true).await.unwrap();
+        subscribed(&mut ws, "gadgets").await;
+        ws
+    }
+
+    /// `user`'s socket bound to `(node, assignment)`, subscribed to `gadgets`.
+    async fn node_socket(&self, tenant: &T, user: Uuid, node: Uuid, assignment: Uuid) -> Ws {
+        let path = tenant.socket_path();
+        let binding = kn_service::assertion::Binding { node, assignment };
+        let assertion = self.signer.bound(binding).for_socket(
+            crate::AUDIENCE,
+            tenant.uuid(),
+            user,
+            &path,
+            epoch_seconds() + 3600,
+            &Uuid::now_v7().to_string(),
         );
         let mut ws = handshake(self.addr, &path, &assertion, true).await.unwrap();
         subscribed(&mut ws, "gadgets").await;
@@ -1797,4 +1848,588 @@ async fn a_suspended_ancestor_closes_a_socket_below_it(pool: PgPoolOptions, conn
             break;
         }
     }
+}
+
+// --- Kn-dev spec p9/05: reach decided at delivery (R17, R19–R21) ---
+
+fn admin_of(tenant: &T) -> Actor {
+    Actor::User {
+        tenant_id: tenant.id,
+        user_id: tenant.admin,
+        via: None,
+    }
+}
+
+/// A tree under `tenant`'s root: regions North and South, and a team under North.
+struct Tree {
+    north: Uuid,
+    team: Uuid,
+    south: Uuid,
+}
+
+async fn tree(h: &Harness, tenant: &T) -> Tree {
+    let actor = admin_of(tenant);
+    for (name, parent) in [("region", "root"), ("team", "region")] {
+        h.write(
+            tenant,
+            &actor,
+            core_org_tree::TYPES,
+            None,
+            json!({"name": name, "displayName": name, "allowedParents": [parent]}),
+        )
+        .await;
+    }
+    let node = async |name: &str, kind: &str, parent: Uuid| {
+        id_of(
+            &h.write(
+                tenant,
+                &actor,
+                core_org_tree::NODES,
+                None,
+                json!({"name": name, "nodeType": kind, "parent": parent.to_string()}),
+            )
+            .await,
+        )
+    };
+    let north = node("North", "region", tenant.uuid()).await;
+    let team = node("North team", "team", north).await;
+    let south = node("South", "region", tenant.uuid()).await;
+    // Each node's `kn.inval.org-node` recompute, over before a socket opens.
+    tokio::time::sleep(QUIET).await;
+    Tree { north, team, south }
+}
+
+/// `member`'s assignment at `node`, with their profile.
+async fn assign(h: &Harness, tenant: &T, member: Uuid, node: Uuid) -> Uuid {
+    let assignment = Uuid::now_v7();
+    let mut db = h.tdb.admin().await;
+    sqlx::query(
+        "INSERT INTO org_assignment (id, tenant_id, user_id, org_node_id, profile_id) \
+         SELECT $1, $2, $3, $4, profile_id FROM platform_user WHERE tenant_id = $2 AND id = $3",
+    )
+    .bind(assignment)
+    .bind(tenant.uuid())
+    .bind(member)
+    .bind(node)
+    .execute(&mut db)
+    .await
+    .unwrap();
+    assignment
+}
+
+/// Moves the leaf `node` from under `from` to under `to` in the tables alone: no write, so no
+/// `kn.inval.org-node` reaches the hub (its recompute held back for good).
+async fn move_leaf(h: &Harness, tenant: &T, node: Uuid, from: Uuid, to: Uuid) {
+    let mut db = h.tdb.admin().await;
+    sqlx::raw_sql(AssertSqlSafe(format!(
+        "BEGIN; \
+         DELETE FROM org_node_closure WHERE tenant_id = '{t}' AND ancestor_id = '{from}' AND descendant_id = '{node}'; \
+         INSERT INTO org_node_closure (tenant_id, ancestor_id, descendant_id, depth) VALUES ('{t}', '{to}', '{node}', 1); \
+         UPDATE org_node SET parent_id = '{to}' WHERE tenant_id = '{t}' AND id = '{node}'; \
+         COMMIT",
+        t = tenant.uuid()
+    )))
+    .execute(&mut db)
+    .await
+    .unwrap();
+}
+
+/// Waits until `ws` hears a record created at `node` with no `resync` before it, then drains
+/// what else it holds.
+async fn settle(h: &Harness, tenant: &T, ws: &mut Ws, node: Uuid) {
+    for n in 0..5 {
+        let warm = create_at(h, tenant, node, json!({"name": format!("warm {n}")})).await;
+        loop {
+            let message = next(ws).await;
+            if message["type"] == "resync" {
+                break;
+            }
+            if message["type"] == "record.changed" && message["recordId"] == json!(warm) {
+                while next_within(ws, Duration::from_millis(300)).await.is_some() {}
+                return;
+            }
+        }
+    }
+    panic!("the socket never settled");
+}
+
+/// Writes with `make` until `ws` hears the record it names: a `resync` (a recompute holding
+/// the tenant's events) may stand for one.
+async fn hear(ws: &mut Ws, mut make: impl AsyncFnMut() -> String) {
+    for _ in 0..5 {
+        let id = make().await;
+        loop {
+            let message = next(ws).await;
+            if message["type"] == "resync" {
+                break;
+            }
+            assert_eq!(message["type"], "record.changed", "{message}");
+            if message["recordId"] == json!(id) {
+                return;
+            }
+        }
+    }
+    panic!("never heard on this socket");
+}
+
+/// The probes the hub ran so far (kn-dev spec p9/05 R19): one span each.
+fn probes(traced: &Traced) -> Vec<opentelemetry_sdk::trace::SpanData> {
+    traced
+        .spans()
+        .into_iter()
+        .filter(|span| span.name == core_realtime::PROBE_SPAN)
+        .collect()
+}
+
+/// Kn-dev spec p9/05 R17: a view watch is admitted as the render is at the binding. A `setup`
+/// view a render below the root answers `404 VIEW_NOT_FOUND` gets the not-found frame there;
+/// the same user's root socket watches it.
+#[sqlx::test(migrations = false)]
+async fn view_watch_follows_render_admission(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let tenant = &h.a;
+    let member = h.user(tenant, "member@acme.example.test", "System Administrator").await;
+    let t = tree(&h, tenant).await;
+    let assignment = assign(&h, tenant, member, t.north).await;
+    let watch = json!({"type": "view.subscribe", "subscriptionId": Uuid::now_v7(), "view": "core.views"});
+    let mut root = h.socket(&h.running, tenant, member).await;
+    send(&mut root, watch.clone()).await;
+    let answer = next(&mut root).await;
+    assert_eq!(answer["type"], "view.subscribed", "{answer}");
+    let mut node = node_socket(&h, tenant, member, t.north, assignment).await;
+    send(&mut node, watch).await;
+    let answer = next(&mut node).await;
+    assert_eq!(answer["type"], "view.denied", "{answer}");
+    assert_eq!(answer["code"], "VIEW_NOT_FOUND", "{answer}");
+}
+
+/// Kn-dev spec p9/05 R19: one probe per event, whatever its targets: two bindings at two nodes
+/// (one of them with two sockets) cost one closure read, which carries both nodes.
+#[sqlx::test(migrations = false)]
+async fn probe_is_one_statement_per_event(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let traced = Traced::new();
+    let _default = tracing::dispatcher::set_default(traced.dispatch());
+    let h = Harness::new(pool, connect).await;
+    let tenant = &h.a;
+    let t = tree(&h, tenant).await;
+    let north_member = h.reader_user(tenant, "north@acme.example.test").await;
+    let south_member = h.reader_user(tenant, "south@acme.example.test").await;
+    let at_north = assign(&h, tenant, north_member, t.north).await;
+    let at_south = assign(&h, tenant, south_member, t.south).await;
+    let mut north = node_socket(&h, tenant, north_member, t.north, at_north).await;
+    let mut north_too = node_socket(&h, tenant, north_member, t.north, at_north).await;
+    let mut south = node_socket(&h, tenant, south_member, t.south, at_south).await;
+    for ws in [&mut north, &mut north_too, &mut south] {
+        subscribed(ws, "gadgets").await;
+    }
+    settle(&h, tenant, &mut north, t.north).await;
+    settle(&h, tenant, &mut south, t.south).await;
+    while next_within(&mut north_too, Duration::from_millis(300)).await.is_some() {}
+
+    let before = probes(&traced).len();
+    let id = create_at(&h, tenant, t.team, json!({"name": "one event"})).await;
+    assert_eq!(change(&mut north).await, ("CREATED".to_owned(), id.clone()));
+    assert_eq!(change(&mut north_too).await, ("CREATED".to_owned(), id));
+    // South heard only its own record: the team's was decided out of its reach.
+    let marker = create_at(&h, tenant, t.south, json!({"name": "marker"})).await;
+    assert_eq!(change(&mut south).await, ("CREATED".to_owned(), marker));
+    let after = probes(&traced);
+    assert_eq!(after.len() - before, 2, "one probe per event");
+    for span in &after[before..] {
+        let targets = span
+            .attributes
+            .iter()
+            .find(|kv| kv.key.as_str() == "kn.realtime.targets")
+            .map(|kv| kv.value.to_string());
+        assert_eq!(targets.as_deref(), Some("2"), "the distinct target nodes");
+    }
+}
+
+/// Kn-dev spec p9/05 R19: root targets, a `tenant` collection and a `root-write` collection
+/// need no probe; each event is still delivered.
+#[sqlx::test(migrations = false)]
+async fn no_probe_for_root_tenant_or_root_write(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let traced = Traced::new();
+    let _default = tracing::dispatcher::set_default(traced.dispatch());
+    let h = Harness::new(pool, connect).await;
+    let tenant = &h.a;
+    let body = json!({"data": {"type": "collection-definitions", "attributes": {
+        "name": "notes", "displayName": "Notes", "displayField": "name", "treeScope": "tenant",
+        "fields": [{"name": "name", "type": "STRING", "required": true}]}}});
+    let path = format!("/{}/api/collection-definitions", tenant.slug);
+    let (status, body) = h
+        .call(&h.running, Method::POST, &path, tenant, tenant.admin, Some(body))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    h.served(&h.running, tenant, "notes").await;
+    let member = h.user(tenant, "member@acme.example.test", "System Administrator").await;
+    let t = tree(&h, tenant).await;
+    let assignment = assign(&h, tenant, member, t.north).await;
+    let mut root = h.socket(&h.running, tenant, member).await;
+    subscribed(&mut root, "gadgets").await;
+    let mut node = node_socket(&h, tenant, member, t.north, assignment).await;
+    subscribed(&mut node, "notes").await;
+    subscribed(&mut node, "list-views").await;
+    settle(&h, tenant, &mut root, tenant.uuid()).await;
+    let note = async |name: &str| {
+        let path = format!("/{}/api/notes", tenant.slug);
+        let body = json!({"data": {"type": "notes", "attributes": {"name": name}}});
+        let (status, body) = h
+            .call(&h.running, Method::POST, &path, tenant, tenant.admin, Some(body))
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        body["data"]["id"].as_str().unwrap().to_owned()
+    };
+    // The node socket settles on a note.
+    let mut settled = false;
+    for n in 0..5 {
+        let warm = note(&format!("warm {n}")).await;
+        let message = next(&mut node).await;
+        if message["type"] == "record.changed" && message["recordId"] == json!(warm) {
+            settled = true;
+            break;
+        }
+    }
+    assert!(settled, "the node socket never settled");
+    while next_within(&mut node, Duration::from_millis(300)).await.is_some() {}
+
+    let before = probes(&traced).len();
+    hear(&mut root, async || {
+        create_at(&h, tenant, t.north, json!({"name": "a root target's"})).await
+    })
+    .await;
+    hear(&mut node, async || note("a tenant collection's").await).await;
+    let mut admin = h.tdb.admin().await;
+    let gadgets: Uuid = sqlx::query_scalar("SELECT id FROM collection WHERE tenant_id = $1 AND name = 'gadgets'")
+        .bind(tenant.uuid())
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+    drop(admin);
+    // A list view is config too: its write recomputes the tenant's sockets, which may answer
+    // its event with the recompute's `resync`. Either way no probe runs.
+    let body = json!({"data": {"type": "list-views",
+        "attributes": {"name": "shared", "displayName": "Shared", "columns": ["name"]},
+        "relationships": {"collectionId": {"data": {"type": "collections", "id": gadgets}}}}});
+    let path = format!("/{}/api/list-views", tenant.slug);
+    let (status, body) = h
+        .call(&h.running, Method::POST, &path, tenant, tenant.admin, Some(body))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let view = json!(body["data"]["id"].as_str().unwrap());
+    loop {
+        let message = next(&mut node).await;
+        if message["type"] == "resync" || message["recordId"] == view {
+            break;
+        }
+    }
+    assert_eq!(probes(&traced).len(), before, "no probe");
+}
+
+/// Kn-dev spec p9/05 R19, R21 (d): the team moved from North to South with the
+/// `kn.inval.org-node` recompute held back: the next team event is decided on the moved
+/// closure and not delivered at North.
+#[sqlx::test(migrations = false)]
+async fn node_move_before_the_recompute_is_not_delivered(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let tenant = &h.a;
+    let t = tree(&h, tenant).await;
+    let member = h.reader_user(tenant, "member@acme.example.test").await;
+    let assignment = assign(&h, tenant, member, t.north).await;
+    let mut ws = node_socket(&h, tenant, member, t.north, assignment).await;
+    subscribed(&mut ws, "gadgets").await;
+    settle(&h, tenant, &mut ws, t.north).await;
+    let before = create_at(&h, tenant, t.team, json!({"name": "before the move"})).await;
+    assert_eq!(change(&mut ws).await, ("CREATED".to_owned(), before));
+    move_leaf(&h, tenant, t.team, t.north, t.south).await;
+    create_at(&h, tenant, t.team, json!({"name": "after the move"})).await;
+    let marker = create_at(&h, tenant, t.north, json!({"name": "marker"})).await;
+    assert_eq!(change(&mut ws).await, ("CREATED".to_owned(), marker));
+}
+
+/// Kn-dev spec p9/05 R20: a slim event is re-read at the subscriber's binding: the node socket
+/// hears North's subtree only, the same user's root socket every node.
+#[sqlx::test(migrations = false)]
+async fn slim_event_rereads_at_the_subscribers_node(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::with(pool, connect, &[("events.max-payload-bytes", "2000")]).await;
+    let tenant = &h.a;
+    let t = tree(&h, tenant).await;
+    let member = h.reader_user(tenant, "member@acme.example.test").await;
+    let assignment = assign(&h, tenant, member, t.north).await;
+    let mut node = node_socket(&h, tenant, member, t.north, assignment).await;
+    subscribed(&mut node, "gadgets").await;
+    let mut root = h.socket(&h.running, tenant, member).await;
+    subscribed(&mut root, "gadgets").await;
+    settle(&h, tenant, &mut node, t.north).await;
+    settle(&h, tenant, &mut root, tenant.uuid()).await;
+    let south = create_at(&h, tenant, t.south, json!({"name": "slim south", "note": long_note()})).await;
+    let team = create_at(&h, tenant, t.team, json!({"name": "slim team", "note": long_note()})).await;
+    assert_eq!(change(&mut root).await, ("CREATED".to_owned(), south));
+    assert_eq!(change(&mut root).await, ("CREATED".to_owned(), team.clone()));
+    assert_eq!(change(&mut node).await, ("CREATED".to_owned(), team));
+}
+
+/// Kn-dev spec p9/05 R20: the re-read computes reach in its own transaction: after the team
+/// moves out of North (no recompute), a slim team event is not delivered at North.
+#[sqlx::test(migrations = false)]
+async fn reread_reads_reach_afresh(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::with(pool, connect, &[("events.max-payload-bytes", "2000")]).await;
+    let tenant = &h.a;
+    let t = tree(&h, tenant).await;
+    let member = h.reader_user(tenant, "member@acme.example.test").await;
+    let assignment = assign(&h, tenant, member, t.north).await;
+    let mut ws = node_socket(&h, tenant, member, t.north, assignment).await;
+    subscribed(&mut ws, "gadgets").await;
+    settle(&h, tenant, &mut ws, t.north).await;
+    let before = create_at(&h, tenant, t.team, json!({"name": "slim before", "note": long_note()})).await;
+    assert_eq!(change(&mut ws).await, ("CREATED".to_owned(), before));
+    move_leaf(&h, tenant, t.team, t.north, t.south).await;
+    create_at(&h, tenant, t.team, json!({"name": "slim after", "note": long_note()})).await;
+    let marker = create_at(&h, tenant, t.north, json!({"name": "slim marker", "note": long_note()})).await;
+    assert_eq!(change(&mut ws).await, ("CREATED".to_owned(), marker));
+}
+
+/// Kn-dev spec p9/05 R19: a failed probe (the delivery reads' pool closed) delivers nothing to
+/// a binding below the root, while the same hub's root socket, which needs no probe, hears the
+/// event.
+#[sqlx::test(migrations = false)]
+async fn probe_failure_delivers_nothing(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let tenant = &h.a;
+    let t = tree(&h, tenant).await;
+    let member = h.reader_user(tenant, "member@acme.example.test").await;
+    let assignment = assign(&h, tenant, member, t.north).await;
+    let reads = h.tdb.db();
+    let hub = Narrowed::start_with(&h, None, reads.clone()).await;
+    let mut node = hub.node_socket(tenant, member, t.north, assignment).await;
+    let mut root = hub.socket(tenant, member).await;
+    settle(&h, tenant, &mut node, t.north).await;
+    while next_within(&mut root, Duration::from_millis(300)).await.is_some() {}
+    reads.close().await;
+    let id = create_at(&h, tenant, t.north, json!({"name": "unprobed"})).await;
+    assert_eq!(change(&mut root).await, ("CREATED".to_owned(), id));
+    quiet(&mut node).await;
+    hub.stop().await;
+}
+
+/// Tenant transactions that wait at most 300 ms for a connection; platform ones as configured.
+struct ShortAcquire;
+
+impl kn_db::TxTimeouts for ShortAcquire {
+    fn tenant(&self, scope: &TenantScope) -> kn_db::Timeouts {
+        kn_db::Timeouts {
+            acquire: Duration::from_millis(300),
+            ..kn_db::DbOptions::default().tenant(scope)
+        }
+    }
+
+    fn platform(&self, label: &'static str) -> kn_db::Timeouts {
+        kn_db::DbOptions::default().platform(label)
+    }
+}
+
+/// Kn-dev spec p9/05 R19 (rule 8): a probe past its transaction's timeout (the delivery reads'
+/// one connection held, so its `begin` waits out the acquire timeout) delivers nothing to a
+/// binding below the root, while the root socket hears the event; once the connection is back,
+/// delivery goes on.
+#[sqlx::test(migrations = false)]
+async fn probe_timeout_delivers_nothing(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let tenant = &h.a;
+    let t = tree(&h, tenant).await;
+    let member = h.reader_user(tenant, "member@acme.example.test").await;
+    let assignment = assign(&h, tenant, member, t.north).await;
+    let mut database = h.tdb.database();
+    database.pool_max = 1;
+    let reads = h.tdb.db_for(&database).with_timeouts(Arc::new(ShortAcquire));
+    let hub = Narrowed::start_with(&h, None, reads.clone()).await;
+    let mut node = hub.node_socket(tenant, member, t.north, assignment).await;
+    let mut root = hub.socket(tenant, member).await;
+    settle(&h, tenant, &mut node, t.north).await;
+    while next_within(&mut root, Duration::from_millis(300)).await.is_some() {}
+    let held = reads
+        .begin_platform("test: the delivery reads' one connection")
+        .await
+        .unwrap();
+    let id = create_at(&h, tenant, t.north, json!({"name": "unprobed"})).await;
+    assert_eq!(change(&mut root).await, ("CREATED".to_owned(), id));
+    quiet(&mut node).await;
+    held.rollback().await.unwrap();
+    let marker = create_at(&h, tenant, t.north, json!({"name": "marker"})).await;
+    assert_eq!(change(&mut node).await, ("CREATED".to_owned(), marker));
+    hub.stop().await;
+}
+
+/// Kn-dev spec p9/05 R21 (c): the assignment's profile changes to one that reads no gadgets:
+/// the node socket's subscription is re-scoped (`FORBIDDEN`), the root socket's stays.
+#[sqlx::test(migrations = false)]
+async fn profile_change_rescopes_a_node_socket(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let tenant = &h.a;
+    let t = tree(&h, tenant).await;
+    let member = h.reader_user(tenant, "member@acme.example.test").await;
+    let assignment = assign(&h, tenant, member, t.north).await;
+    let mut node = node_socket(&h, tenant, member, t.north, assignment).await;
+    subscribed(&mut node, "gadgets").await;
+    let mut root = h.socket(&h.running, tenant, member).await;
+    subscribed(&mut root, "gadgets").await;
+    settle(&h, tenant, &mut node, t.north).await;
+    let (_, bare) = h.bare_profile(tenant).await;
+    h.write(
+        tenant,
+        &PLATFORM,
+        core_org_tree::assignments::ASSIGNMENTS,
+        Some(assignment),
+        json!({"profile": bare}),
+    )
+    .await;
+    loop {
+        let message = next(&mut node).await;
+        if message["type"] == "record.changed" || message["type"] == "resync" {
+            continue;
+        }
+        assert_eq!(message["type"], "error", "{message}");
+        assert_eq!(message["code"], "FORBIDDEN", "{message}");
+        assert_eq!(message["collection"], "gadgets", "{message}");
+        break;
+    }
+    let id = h.create(tenant, json!({"name": "the root socket stays"})).await;
+    loop {
+        let message = next(&mut root).await;
+        if message["type"] == "resync" {
+            let again = h.create(tenant, json!({"name": "after the recompute"})).await;
+            assert_eq!(change(&mut root).await, ("CREATED".to_owned(), again));
+            break;
+        }
+        assert_eq!(message["type"], "record.changed", "{message}");
+        if message["recordId"] == json!(id) {
+            break;
+        }
+    }
+}
+
+/// Kn-dev spec p9/05 R21 (f): `gadgets`' `treeReads` turns `down-and-up`: its `ConfigChanged`
+/// suspends and re-scopes the node socket, which then hears a record at the root, its
+/// ancestor, without closing.
+#[sqlx::test(migrations = false)]
+async fn tree_settings_change_suspends_then_rescopes(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let tenant = &h.a;
+    let t = tree(&h, tenant).await;
+    let member = h.reader_user(tenant, "member@acme.example.test").await;
+    let assignment = assign(&h, tenant, member, t.north).await;
+    let mut ws = node_socket(&h, tenant, member, t.north, assignment).await;
+    subscribed(&mut ws, "gadgets").await;
+    settle(&h, tenant, &mut ws, t.north).await;
+    create_at(&h, tenant, tenant.uuid(), json!({"name": "above, unheard"})).await;
+    let marker = create_at(&h, tenant, t.north, json!({"name": "marker"})).await;
+    assert_eq!(change(&mut ws).await, ("CREATED".to_owned(), marker));
+
+    let mut admin = h.tdb.admin().await;
+    let gadgets: Uuid = sqlx::query_scalar("SELECT id FROM collection WHERE tenant_id = $1 AND name = 'gadgets'")
+        .bind(tenant.uuid())
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+    drop(admin);
+    h.write(
+        tenant,
+        &admin_of(tenant),
+        COLLECTIONS,
+        Some(gadgets),
+        json!({"treeReads": "down-and-up"}),
+    )
+    .await;
+    // The change reaches the hub on its own stream: a record written before the hub re-scoped
+    // is decided on the old settings, so the root's records repeat until one is heard.
+    for n in 0.. {
+        assert!(n < 10, "a record at the root was never heard");
+        let above = create_at(&h, tenant, tenant.uuid(), json!({"name": format!("above {n}")})).await;
+        let mut heard = false;
+        while let Some(message) = next_within(&mut ws, Duration::from_millis(1000)).await {
+            if message["type"] == "record.changed" && message["recordId"] == json!(above) {
+                heard = true;
+                break;
+            }
+        }
+        if heard {
+            break;
+        }
+    }
+}
+
+/// Kn-dev spec p9/05 §6 Timing (R19's budget): the probe on spike 00's shape, 1,000 targets on
+/// 100 nodes (their 100 distinct nodes), offered at 1,000 events a second for 60 s and run
+/// one after another as a replica's delivery runs them, each in its own root-bound read
+/// transaction (`realtime-reach`). It reports the probe's p99 and the lag at the end; a p99
+/// above 2 ms or a lag of a second or more fails it, a finding for Craig.
+#[ignore = "timing: 60 s, run by the nightly job"]
+#[sqlx::test(migrations = false)]
+async fn probe_timing(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let tenant = &h.a;
+    let actor = admin_of(tenant);
+    for (name, parent) in [("region", "root"), ("team", "region")] {
+        h.write(
+            tenant,
+            &actor,
+            core_org_tree::TYPES,
+            None,
+            json!({"name": name, "displayName": name, "allowedParents": [parent]}),
+        )
+        .await;
+    }
+    let mut nodes = Vec::with_capacity(100);
+    for r in 0..10 {
+        let region = id_of(
+            &h.write(
+                tenant,
+                &actor,
+                core_org_tree::NODES,
+                None,
+                json!({"name": format!("region {r}"), "nodeType": "region", "parent": tenant.uuid().to_string()}),
+            )
+            .await,
+        );
+        nodes.push(region);
+        for n in 0..9 {
+            nodes.push(id_of(
+                &h.write(
+                    tenant,
+                    &actor,
+                    core_org_tree::NODES,
+                    None,
+                    json!({"name": format!("team {r}.{n}"), "nodeType": "team", "parent": region.to_string()}),
+                )
+                .await,
+            ));
+        }
+    }
+    let scope = h.scope(tenant).await;
+    const EVENTS: u32 = 60_000;
+    let started = tokio::time::Instant::now();
+    let mut took = Vec::with_capacity(EVENTS as usize);
+    for i in 0..EVENTS {
+        tokio::time::sleep_until(started + Duration::from_millis(u64::from(i))).await;
+        let at = i as usize;
+        // An update's two images, at two nodes.
+        let event = [nodes[at % 100], nodes[(at * 7 + 3) % 100]];
+        let begun = Instant::now();
+        let mut tx =
+            h.db.begin_tenant_read(&scope, kn_db::NodeBinding::root("realtime-reach"))
+                .await
+                .unwrap();
+        core_org_tree::reach_pairs(&mut tx, &nodes, &event).await.unwrap();
+        tx.commit().await.unwrap();
+        took.push(begun.elapsed());
+    }
+    let lag = started.elapsed().saturating_sub(Duration::from_secs(60));
+    took.sort_unstable();
+    let p99 = took[took.len() * 99 / 100];
+    println!(
+        "probe_timing: p99 {p99:?}, median {:?}, lag at the end {lag:?}",
+        took[took.len() / 2]
+    );
+    assert!(p99 <= Duration::from_millis(2), "probe p99 {p99:?} above 2 ms");
+    assert!(lag < Duration::from_secs(1), "one replica fell behind by {lag:?}");
 }

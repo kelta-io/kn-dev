@@ -467,3 +467,97 @@ async fn root_write_admits_personal_rows(pool: PgPoolOptions, connect: PgConnect
     tx.rollback().await.unwrap();
     h.stop().await;
 }
+
+/// Kn-dev spec p9/05 R3: at a node, the surfaces' statements are never prepared as named
+/// statements: the aggregate, the hierarchy walk and its truncated probe, the readable check (a
+/// history check's too), the label re-read and the search branch. Run on a fresh pool, so the
+/// session has prepared nothing before.
+#[sqlx::test(migrations = false)]
+async fn surface_statements_are_unnamed(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use core_search::backend::{Branch, PgBackend, SearchBackend as _, SearchPlan};
+    let h = Harness::new(pool, connect).await;
+    let (collection_id, fields) = super::search::tickets(&h).await;
+    super::hierarchy::add_field(
+        &h,
+        json!({"collectionId": collection_id.to_string(), "name": "parent", "fieldType": "LOOKUP",
+               "referenceTarget": "tickets", "hierarchical": true}),
+    )
+    .await
+    .unwrap();
+    let t = h.tree().await;
+    let top = h.at("tickets", t.a1, json!({"subject": "delta top"})).await;
+    let under = h
+        .at_linked(
+            "tickets",
+            t.a,
+            json!({"subject": "delta under"}),
+            &[("parent", "tickets", Some(&top))],
+        )
+        .await;
+    let under_id = Uuid::try_parse(&under).unwrap();
+    for id in [&top, &under] {
+        super::search::index(&h, Uuid::try_parse(id).unwrap()).await;
+    }
+    let db = h.tdb.db();
+    let mut tx = db
+        .begin_tenant_read(&h.scope, kn_db::NodeBinding::node(t.a))
+        .await
+        .unwrap();
+    let tickets = h
+        .engine
+        .resolve(&mut tx, "tickets", Fresh::Registry)
+        .await
+        .unwrap()
+        .collection;
+    let scope = ReadScope::testing_all().with_reach(Reach::Nodes(vec![t.a, t.a1].into()));
+    let params = vec![("filter[parent][descendantOf]".to_owned(), top.clone())];
+    let mut aggregate =
+        core_query::aggregate::parse(&params, &tickets, &scope, core_query::aggregate::Limits::new(200, 3)).unwrap();
+    core_query::hierarchy::bind(&mut aggregate.filters, scope.conditions(), 32);
+    let mut list = core_query::grammar::parse(&params, &tickets, 200).unwrap();
+    core_query::hierarchy::bind(&mut list.filters, scope.conditions(), 32);
+    let page = Page {
+        number: 1,
+        size: 10,
+        requested: None,
+    };
+    let plan = SearchPlan::new(
+        vec![Branch {
+            collection: tickets.clone(),
+            id: collection_id,
+            fields: fields.values().copied().collect(),
+            scope: scope.clone(),
+        }],
+        "english".into(),
+        "delta:*".into(),
+    );
+    for _ in 0..3 {
+        let groups = h
+            .engine
+            .aggregate(&mut tx, &tickets, &aggregate, &scope, 100, 2)
+            .await
+            .unwrap();
+        assert_eq!(groups.iter().map(|g| g.count).sum::<u64>(), 1, "the walk finds `under`");
+        h.engine.list(&mut tx, &tickets, &list, &page).await.unwrap();
+        assert!(!h.engine.truncated(&mut tx, &tickets, &list).await.unwrap());
+        assert!(h.engine.readable(&mut tx, &tickets, &scope, under_id).await.unwrap());
+        h.engine
+            .history(&mut tx, &tickets, &under, &page, &scope)
+            .await
+            .unwrap();
+        h.engine
+            .labels(&mut tx, &tickets, &scope, &[under_id], None)
+            .await
+            .unwrap();
+        assert_eq!(PgBackend.query(&mut tx, &plan, 10).await.unwrap().len(), 2);
+    }
+    let named: Vec<String> =
+        sqlx::query_scalar("SELECT statement FROM pg_prepared_statements WHERE statement LIKE '%' || $1 || '%'")
+            .bind(tickets.table())
+            .fetch_all(tx.conn())
+            .await
+            .unwrap();
+    assert!(named.is_empty(), "{named:#?}");
+    tx.rollback().await.unwrap();
+    h.stop().await;
+}

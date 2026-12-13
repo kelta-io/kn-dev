@@ -229,3 +229,107 @@ async fn drivers_count_only_reach(pool: PgPoolOptions, connect: PgConnectOptions
     let (_, body) = h.call(Method::GET, &results, None).await;
     assert_eq!(body["data"]["attributes"]["total"]["value"], "1000", "{body}");
 }
+
+/// `accounts` and `orders` (`amount`, `closed`, the lookup `account`), and the metric
+/// `order-amount` with the dimension `account`.
+async fn orders(h: &Harness) {
+    h.define(
+        "accounts",
+        Some("name"),
+        json!([{"name": "name", "type": "STRING"}]),
+        true,
+    )
+    .await;
+    h.define(
+        "orders",
+        Some("name"),
+        json!([
+            {"name": "name", "type": "STRING"},
+            {"name": "amount", "type": "INTEGER"},
+            {"name": "closed", "type": "DATETIME"},
+            {"name": "account", "type": "LOOKUP", "reference": {"collection": "accounts"}}
+        ]),
+        true,
+    )
+    .await;
+    h.system_write(
+        METRICS,
+        None,
+        json!({
+            "name": "order-amount",
+            "displayName": "Order amount",
+            "collection": "orders",
+            "measure": {"kind": "sum", "field": "amount"},
+            "timeField": "closed",
+            "dimensions": [{"field": "account"}],
+            "goodDirection": "up",
+            "defaultRange": "30d",
+            "active": true
+        }),
+    )
+    .await;
+}
+
+/// Kn-dev spec p9/05 R10: a dimension's reference label is read under the target's scope at the
+/// caller's binding; a target out of reach keeps its id as the label, as a hidden one does.
+#[sqlx::test(migrations = false)]
+async fn out_of_reach_label_is_the_id(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    orders(&h).await;
+    let t = h.tree().await;
+    let acme = h.at("accounts", t.a1, json!({"name": "acme"})).await;
+    h.at_linked(
+        "orders",
+        t.a,
+        json!({"name": "o", "amount": 7, "closed": "2026-01-15T00:00:00Z"}),
+        &[("account", "accounts", Some(&acme))],
+    )
+    .await;
+    let results = format!("metric-definitions/order-amount/results?{JANUARY}&groupBy=account");
+    let label = async |node: Option<Uuid>| -> (Value, Value) {
+        h.bind(node);
+        let (status, body) = h.call(Method::GET, &results, None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let group = &body["data"]["attributes"]["groups"][0];
+        assert_eq!(group["key"]["account"], json!(acme), "{body}");
+        (group["label"]["account"].clone(), group["value"].clone())
+    };
+    assert_eq!(label(None).await, (json!("acme"), json!("7")));
+    assert_eq!(
+        label(Some(t.a)).await,
+        (json!("acme"), json!("7")),
+        "A reads A1's account"
+    );
+    // A1 moves under B: the account leaves A's reach; the order stays at A.
+    h.system_update(core_org_tree::NODES, t.a1, json!({"parent": t.b.to_string()}), false)
+        .await;
+    assert_eq!(label(Some(t.a)).await, (json!(acme), json!("7")));
+    assert_eq!(label(None).await, (json!("acme"), json!("7")));
+}
+
+/// Kn-dev spec p9/05 R11: the definitions are decided at the caller's binding: at a node a
+/// readable metric is listed and answered as at the root (no base filter); one over a collection
+/// the caller does not read is neither, at the node as at the root.
+#[sqlx::test(migrations = false)]
+async fn definitions_decided_at_the_binding(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    deals(&h).await;
+    let t = h.tree().await;
+    let (_, at_root) = h.call(Method::GET, "metric-definitions/deal-amount", None).await;
+    let (_, list_at_root) = h.call(Method::GET, "metric-definitions", None).await;
+    h.bind(Some(t.a1));
+    let (status, one) = h.call(Method::GET, "metric-definitions/deal-amount", None).await;
+    assert_eq!(status, StatusCode::OK, "{one}");
+    assert_eq!(one["data"], at_root["data"], "{one}");
+    assert!(one["data"]["attributes"].get("filter").is_none(), "{one}");
+    let (status, list) = h.call(Method::GET, "metric-definitions", None).await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    assert_eq!(list["data"], list_at_root["data"], "{list}");
+    h.deny("deals");
+    let (status, list) = h.call(Method::GET, "metric-definitions", None).await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    assert_eq!(list["data"], json!([]), "{list}");
+    let (status, body) = h.call(Method::GET, "metric-definitions/deal-amount", None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert_eq!(code(&body), "METRIC_NOT_FOUND", "{body}");
+}

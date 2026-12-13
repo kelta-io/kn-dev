@@ -120,7 +120,7 @@ async fn field_ids(h: &Harness, collection: Uuid) -> BTreeMap<String, Uuid> {
     rows.into_iter().collect()
 }
 
-async fn index(h: &Harness, record: Uuid) -> Outcome {
+pub(super) async fn index(h: &Harness, record: Uuid) -> Outcome {
     let mut tx =
         h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
             .await
@@ -1498,10 +1498,31 @@ async fn tickets_at_nodes(h: &Harness) -> (super::tree::Tree, BTreeMap<&'static 
     (t, ids)
 }
 
-/// R5, R6: at a node each branch keeps only the reach, inside the statement, so a hit out of
-/// reach never takes a readable one's place on the page.
+/// R5, R6: at a node each branch keeps only the reach, inside the statement: A finds A's and
+/// A1's tickets, A1 its own, B its own; none finds the root's.
 #[sqlx::test(migrations = false)]
 async fn reach_is_inside_the_statement(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let (t, ids) = tickets_at_nodes(&h).await;
+    let (server, _) = search_server(&h).await;
+    let (_, body) = search(&h, &server, "delta").await;
+    assert_eq!(hit_ids(&body).len(), 4, "the root finds every ticket: {body}");
+    for (node, names) in [(t.a, vec!["a", "a1"]), (t.a1, vec!["a1"]), (t.b, vec!["b"])] {
+        h.bind(Some(node));
+        let (status, body) = search(&h, &server, "delta").await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let mut found = hit_ids(&body);
+        found.sort();
+        let mut expected: Vec<String> = names.iter().map(|n| ids[n].to_string()).collect();
+        expected.sort();
+        assert_eq!(found, expected, "at {names:?}: {body}");
+    }
+}
+
+/// R5 (p2/32 C11): rank reads only admitted rows, so twelve better-ranked tickets at B never push
+/// A's readable ones off A's page.
+#[sqlx::test(migrations = false)]
+async fn out_of_reach_rows_do_not_crowd_out(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
     let (t, ids) = tickets_at_nodes(&h).await;
     for _ in 0..12 {
@@ -1515,10 +1536,16 @@ async fn reach_is_inside_the_statement(pool: PgPoolOptions, connect: PgConnectOp
         index(&h, Uuid::try_parse(&id).unwrap()).await;
     }
     let (server, _) = search_server(&h).await;
-    let (_, body) = search(&h, &server, "delta").await;
-    assert!(hit_ids(&body).len() > 4, "the root finds every ticket: {body}");
-    h.bind(Some(t.a));
     let url = search_url(&server, &[("filter[text]", "delta"), ("page[size]", "2")]);
+    let (_, body) = read(h.http.get(url.clone()).send().await.unwrap()).await;
+    let first = hit_ids(&body);
+    assert!(
+        first
+            .iter()
+            .all(|id| *id != ids["a"].to_string() && *id != ids["a1"].to_string()),
+        "the root's first page is B's better-ranked tickets: {body}"
+    );
+    h.bind(Some(t.a));
     let (status, body) = read(h.http.get(url).send().await.unwrap()).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let mut found = hit_ids(&body);
@@ -1526,9 +1553,6 @@ async fn reach_is_inside_the_statement(pool: PgPoolOptions, connect: PgConnectOp
     let mut expected = vec![ids["a"].to_string(), ids["a1"].to_string()];
     expected.sort();
     assert_eq!(found, expected, "{body}");
-    h.bind(Some(t.a1));
-    let (_, body) = search(&h, &server, "delta").await;
-    assert_eq!(hit_ids(&body), vec![ids["a1"].to_string()], "{body}");
 }
 
 /// C1: `search_document` carries no node, so a node's move changes what a binding finds at the

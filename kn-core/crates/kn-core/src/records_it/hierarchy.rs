@@ -29,7 +29,7 @@ async fn nodes(h: &Harness) -> Uuid {
     id
 }
 
-async fn add_field(h: &Harness, body: Value) -> Result<(), WriteError> {
+pub(super) async fn add_field(h: &Harness, body: Value) -> Result<(), WriteError> {
     let actor = h.actor();
     let request = Request::testing(&actor, None, None);
     let fields = h.pipeline.registry().get("fields").unwrap();

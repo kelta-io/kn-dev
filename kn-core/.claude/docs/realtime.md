@@ -50,9 +50,9 @@ the messages. This page is how kn-core builds it.
 - **The probe** (R19): one statement per event for every reach-holding binding of the event,
   `core_org_tree::reach_pairs` over the event images' `orgNode`s (data and previous) and the
   bound nodes, in a read `TenantTx` bound `NodeBinding::root("realtime-reach")` (listed in
-  `scans::root_bindings`) under the delivery reads' permit, its timeout the transaction's
-  `statement_timeout`. A failed or timed-out probe delivers nothing to those bindings
-  (`Filtered::Error`). No probe runs when no target holds a reach (root, `tenant`, `root-write`).
+  `scans::root_bindings`) under the delivery reads' permit, its timeouts the transaction's
+  (acquire and `statement_timeout`), traced as the span `PROBE_SPAN`. A failed or timed-out
+  probe delivers nothing to those bindings (`Filtered::Error`). No probe runs when no target holds a reach (root, `tenant`, `root-write`).
 - **The check** (`check::check` with `InReach`): per image a three-valued AND of the reach
   (`Some(true|false)`) and the rest of the scope (`eval::matches_in_reach`). Its table (R21):
 
