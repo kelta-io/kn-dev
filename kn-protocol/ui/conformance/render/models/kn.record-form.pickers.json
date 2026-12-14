@@ -1,0 +1,1273 @@
+{
+  "catalog": [
+    {
+      "a11y": {
+        "pattern": "form"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.record-form",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "collection": {
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "fieldControls": {
+            "additionalProperties": {
+              "additionalProperties": false,
+              "properties": {
+                "filter": {
+                  "additionalProperties": {
+                    "type": "string",
+                    "x-kn-bindable": true
+                  },
+                  "type": "object"
+                },
+                "value": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                }
+              },
+              "type": "object"
+            },
+            "type": "object"
+          },
+          "id": {
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "routes": {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "type": "string"
+              },
+              "edit": {
+                "type": "string"
+              },
+              "list": {
+                "type": "string"
+              },
+              "new": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "list"
+            ],
+            "type": "object"
+          },
+          "slots": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "collection"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [
+        {
+          "multiple": true,
+          "name": "sections"
+        }
+      ],
+      "surface": "runtime",
+      "version": "1.3.0"
+    }
+  ],
+  "context": {
+    "capabilities": [],
+    "locale": "x-fixture",
+    "now": "2026-03-31T12:00:00Z",
+    "renderer": "web",
+    "slug": "acme",
+    "timeZone": "Europe/Berlin",
+    "weekStart": 1
+  },
+  "description": "kn.record-form pickers from metadata (kn-dev spec p8/22): a create of places. status (enum) is a select with its default; kind (a string whose x-kn-ref is by key, to kinds, natural key code) is a reference control whose options and value are keys, labelled by the display field; parent's starting value (fieldControls.parent.value) is labelled by one read of the record. The create sends the key and the parent relationship.",
+  "manifest": {
+    "messages": {
+      "blocks.check.required": "{field} is required.",
+      "blocks.conflict.description": "Someone saved this record after you opened it.",
+      "blocks.conflict.keep": "Keep editing",
+      "blocks.conflict.reload": "Reload",
+      "blocks.conflict.title": "Changed elsewhere",
+      "blocks.form.cancel": "Cancel",
+      "blocks.form.editTitle": "Edit {name}",
+      "blocks.form.loading": "Loading form",
+      "blocks.form.newTitle": "New {collection}",
+      "blocks.form.save": "Save",
+      "blocks.form.saved": "Saved.",
+      "blocks.form.summary": "Fix these to save:",
+      "blocks.record.unknownField": "This field does not exist.",
+      "blocks.reference.search": "Search {collection}"
+    },
+    "principal": {
+      "id": "u1",
+      "permissions": {
+        "objectPermissions": {
+          "items": {
+            "canCreate": true,
+            "canDelete": true,
+            "canEdit": true,
+            "canRead": true
+          },
+          "kinds": {
+            "canRead": true
+          },
+          "places": {
+            "canCreate": true,
+            "canEdit": true,
+            "canRead": true
+          },
+          "users": {
+            "canRead": true
+          }
+        }
+      }
+    },
+    "routes": [
+      {
+        "area": "app",
+        "name": "records.detail",
+        "path": "/r/:collection/:id",
+        "permissions": [],
+        "target": {
+          "kind": "component",
+          "params": {
+            "collection": {
+              "$route": "collection"
+            }
+          },
+          "ref": "kn.record-detail"
+        }
+      },
+      {
+        "area": "app",
+        "name": "records.list",
+        "path": "/r/:collection",
+        "permissions": [],
+        "target": {
+          "kind": "component",
+          "params": {
+            "collection": {
+              "$route": "collection"
+            }
+          },
+          "ref": "kn.record-list"
+        }
+      }
+    ]
+  },
+  "runners": [
+    "core"
+  ],
+  "steps": [
+    {
+      "expect": {
+        "effects": [
+          {
+            "frame": {
+              "subscriptionId": "00000000-0000-4000-8000-000000000001",
+              "type": "view.subscribe",
+              "view": "acme.page"
+            },
+            "kind": "realtime.send"
+          },
+          {
+            "afterMs": 5000,
+            "id": "e1",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "1",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": []
+                  },
+                  "status": "pending",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": null,
+              "name": null
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "open",
+        "sizeClass": "regular",
+        "target": {
+          "view": "acme.page"
+        }
+      }
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e2",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/ui-views/acme.page/render",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e3",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "frame": {
+          "sequence": "1",
+          "subscriptionId": "00000000-0000-4000-8000-000000000001",
+          "type": "view.subscribed",
+          "watchGeneration": "0190a0c0-0000-7000-8000-0000000000aa"
+        },
+        "kind": "realtime"
+      }
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e4",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/collection-definitions/places",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e5",
+            "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e6",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/field-types",
+            "query": [
+              [
+                "sort",
+                "key"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e7",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "a11y": {
+                          "role": "form",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "form",
+                        "key": "kn.record-form",
+                        "kind": "component",
+                        "model": {
+                          "loadingText": "Loading form",
+                          "status": "loading"
+                        },
+                        "props": {
+                          "collection": "places",
+                          "fieldControls": {
+                            "parent": {
+                              "value": "p1"
+                            }
+                          },
+                          "routes": {
+                            "detail": "records.detail",
+                            "list": "records.list"
+                          }
+                        },
+                        "slots": {},
+                        "status": "ready",
+                        "testId": "view-node-form",
+                        "version": "1.0.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+              "name": "acme.page"
+            }
+          }
+        ]
+      },
+      "input": {
+        "id": "e2",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "area": "app",
+                "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+                "contractVersion": 1,
+                "definition": {
+                  "actions": {},
+                  "nodes": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "form",
+                      "kind": "component",
+                      "props": {
+                        "collection": "places",
+                        "fieldControls": {
+                          "parent": {
+                            "value": "p1"
+                          }
+                        },
+                        "routes": {
+                          "detail": "records.detail",
+                          "list": "records.list"
+                        }
+                      },
+                      "slots": {},
+                      "type": "kn.record-form"
+                    }
+                  ],
+                  "schemaVersion": 1,
+                  "sources": {},
+                  "state": {}
+                },
+                "viewVersion": 1
+              },
+              "id": "acme.page",
+              "meta": {
+                "effectiveLimits": {
+                  "maxActions": 64,
+                  "maxActionsPerEvent": 8,
+                  "maxBindingSegments": 16,
+                  "maxBytes": 262144,
+                  "maxDepth": 32,
+                  "maxNodes": 500,
+                  "maxSourceConcurrency": 4,
+                  "maxSourcePageSize": 200,
+                  "maxSources": 12,
+                  "sourceTimeoutMs": 5000
+                },
+                "viewStamp": {
+                  "authzRevision": "1",
+                  "catalogGeneration": "1",
+                  "globalGeneration": "1",
+                  "limitGeneration": "1",
+                  "subjectId": "0190a0c0-0000-7000-8000-000000000001",
+                  "tenantId": "0190a0c0-0000-7000-8000-000000000002"
+                }
+              },
+              "type": "view-renders"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": []
+      },
+      "input": {
+        "id": "e6",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "companions": [
+                    {
+                      "suffix": "currency_code"
+                    }
+                  ],
+                  "key": "currency",
+                  "renderer": "currency",
+                  "storageType": "decimal"
+                },
+                "id": "currency",
+                "type": "field-types"
+              },
+              {
+                "attributes": {
+                  "companions": [],
+                  "key": "decimal",
+                  "renderer": "number",
+                  "storageType": "decimal"
+                },
+                "id": "decimal",
+                "type": "field-types"
+              },
+              {
+                "attributes": {
+                  "companions": [],
+                  "key": "datetime",
+                  "renderer": "datetime",
+                  "storageType": "datetime"
+                },
+                "id": "datetime",
+                "type": "field-types"
+              },
+              {
+                "attributes": {
+                  "companions": [],
+                  "key": "number",
+                  "renderer": "number",
+                  "storageType": "float"
+                },
+                "id": "number",
+                "type": "field-types"
+              },
+              {
+                "attributes": {
+                  "companions": [],
+                  "key": "picklist",
+                  "renderer": "picklist",
+                  "storageType": "text"
+                },
+                "id": "picklist",
+                "type": "field-types"
+              },
+              {
+                "attributes": {
+                  "companions": [],
+                  "key": "reference",
+                  "renderer": "reference",
+                  "storageType": "uuid"
+                },
+                "id": "reference",
+                "type": "field-types"
+              },
+              {
+                "attributes": {
+                  "companions": [],
+                  "key": "string",
+                  "renderer": "text",
+                  "storageType": "text"
+                },
+                "id": "string",
+                "type": "field-types"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      }
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e8",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/collection-definitions/kinds",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e9",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "id": "e4",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "displayField": "name",
+                "displayName": "Places",
+                "fields": [
+                  {
+                    "name": "name",
+                    "required": true,
+                    "type": "string"
+                  },
+                  {
+                    "name": "kind",
+                    "required": true,
+                    "type": "string"
+                  },
+                  {
+                    "default": "ACTIVE",
+                    "enum": [
+                      "ACTIVE",
+                      "SUSPENDED"
+                    ],
+                    "name": "status",
+                    "required": true,
+                    "type": "string"
+                  },
+                  {
+                    "hierarchical": true,
+                    "name": "parent",
+                    "reference": {
+                      "target": "places"
+                    },
+                    "type": "reference"
+                  }
+                ],
+                "name": "places",
+                "readOnly": false,
+                "schema": {
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "x-kn-ref": {
+                        "by": "key",
+                        "onDelete": "restrict",
+                        "scope": "tenant",
+                        "type": "kinds"
+                      }
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "enum": [
+                        "ACTIVE",
+                        "SUSPENDED"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              },
+              "id": "places",
+              "type": "collection-definitions"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      }
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e10",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/places/p1",
+            "query": [
+              [
+                "fields[places]",
+                "name"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e11",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "form",
+                "op": "add",
+                "path": "/model/cancel",
+                "value": {
+                  "label": "Cancel",
+                  "link": {
+                    "params": {
+                      "collection": "places"
+                    },
+                    "route": "records.list"
+                  }
+                }
+              },
+              {
+                "id": "form",
+                "op": "add",
+                "path": "/model/fields",
+                "value": [
+                  {
+                    "disabled": false,
+                    "error": null,
+                    "field": "name",
+                    "help": null,
+                    "label": "name",
+                    "renderer": "text",
+                    "required": true,
+                    "value": ""
+                  },
+                  {
+                    "disabled": false,
+                    "error": null,
+                    "field": "kind",
+                    "help": null,
+                    "label": "kind",
+                    "reference": {
+                      "collection": "kinds",
+                      "options": [],
+                      "placeholder": "Search Kinds",
+                      "selectedLabel": null,
+                      "status": "idle"
+                    },
+                    "renderer": "reference",
+                    "required": true,
+                    "value": null
+                  },
+                  {
+                    "disabled": false,
+                    "error": null,
+                    "field": "status",
+                    "free": false,
+                    "help": null,
+                    "label": "status",
+                    "options": [
+                      {
+                        "disabled": false,
+                        "label": "ACTIVE",
+                        "value": "ACTIVE"
+                      },
+                      {
+                        "disabled": false,
+                        "label": "SUSPENDED",
+                        "value": "SUSPENDED"
+                      }
+                    ],
+                    "renderer": "picklist",
+                    "required": true,
+                    "value": "ACTIVE"
+                  },
+                  {
+                    "disabled": false,
+                    "error": null,
+                    "field": "parent",
+                    "help": null,
+                    "hierarchical": true,
+                    "label": "parent",
+                    "reference": {
+                      "collection": "places",
+                      "options": [],
+                      "placeholder": "Search Places",
+                      "selectedLabel": "p1",
+                      "status": "idle"
+                    },
+                    "renderer": "reference",
+                    "required": false,
+                    "value": "p1"
+                  }
+                ]
+              },
+              {
+                "id": "form",
+                "op": "remove",
+                "path": "/model/loadingText"
+              },
+              {
+                "id": "form",
+                "op": "add",
+                "path": "/model/saveLabel",
+                "value": "Save"
+              },
+              {
+                "id": "form",
+                "op": "add",
+                "path": "/model/saving",
+                "value": false
+              },
+              {
+                "id": "form",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "ready"
+              },
+              {
+                "id": "form",
+                "op": "add",
+                "path": "/model/title",
+                "value": "New Places"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e8",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "displayField": "label",
+                "displayName": "Kinds",
+                "fields": [
+                  {
+                    "name": "code",
+                    "type": "string"
+                  },
+                  {
+                    "name": "label",
+                    "type": "string"
+                  }
+                ],
+                "name": "kinds",
+                "readOnly": false,
+                "schema": {
+                  "properties": {},
+                  "type": "object",
+                  "x-kn-natural-key": [
+                    "code"
+                  ]
+                }
+              },
+              "id": "kinds",
+              "type": "collection-definitions"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "form",
+                "op": "replace",
+                "path": "/model/fields/3/reference/selectedLabel",
+                "value": "North"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e10",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "name": "North"
+              },
+              "id": "p1",
+              "type": "places"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      }
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e12",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/kinds",
+            "query": [
+              [
+                "page[size]",
+                "10"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e13",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "form",
+                "op": "replace",
+                "path": "/model/fields/1/reference/status",
+                "value": "loading"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "search",
+        "node": "form",
+        "payload": {
+          "field": "kind",
+          "text": ""
+        },
+        "session": "s1"
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "form",
+                "op": "add",
+                "path": "/model/fields/1/reference/options/-",
+                "value": {
+                  "label": "Sales area",
+                  "value": "area"
+                }
+              },
+              {
+                "id": "form",
+                "op": "add",
+                "path": "/model/fields/1/reference/options/-",
+                "value": {
+                  "label": "Team",
+                  "value": "team"
+                }
+              },
+              {
+                "id": "form",
+                "op": "replace",
+                "path": "/model/fields/1/reference/status",
+                "value": "ready"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e12",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "code": "area",
+                  "label": "Sales area"
+                },
+                "id": "k1",
+                "type": "kinds"
+              },
+              {
+                "attributes": {
+                  "code": "team",
+                  "label": "Team"
+                },
+                "id": "k2",
+                "type": "kinds"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "form",
+                "op": "replace",
+                "path": "/model/fields/1/reference/selectedLabel",
+                "value": "Sales area"
+              },
+              {
+                "id": "form",
+                "op": "replace",
+                "path": "/model/fields/1/value",
+                "value": "area"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "change",
+        "node": "form",
+        "payload": {
+          "field": "kind",
+          "value": "area"
+        },
+        "session": "s1"
+      }
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e14",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/kinds",
+            "query": [
+              [
+                "filter[label][icontains]",
+                "te"
+              ],
+              [
+                "page[size]",
+                "10"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e15",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "form",
+                "op": "replace",
+                "path": "/model/fields/1/reference/status",
+                "value": "loading"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "search",
+        "node": "form",
+        "payload": {
+          "field": "kind",
+          "text": "te"
+        },
+        "session": "s1"
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "form",
+                "op": "replace",
+                "path": "/model/fields/1/reference/options",
+                "value": [
+                  {
+                    "label": "Team",
+                    "value": "team"
+                  }
+                ]
+              },
+              {
+                "id": "form",
+                "op": "replace",
+                "path": "/model/fields/1/reference/status",
+                "value": "ready"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e14",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "code": "team",
+                  "label": "Team"
+                },
+                "id": "k2",
+                "type": "kinds"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "form",
+                "op": "replace",
+                "path": "/model/fields/0/value",
+                "value": "East"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "change",
+        "node": "form",
+        "payload": {
+          "field": "name",
+          "value": "East"
+        },
+        "session": "s1"
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "form",
+                "op": "replace",
+                "path": "/model/fields/2/value",
+                "value": "SUSPENDED"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "change",
+        "node": "form",
+        "payload": {
+          "field": "status",
+          "value": "SUSPENDED"
+        },
+        "session": "s1"
+      }
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "body": {
+              "data": {
+                "attributes": {
+                  "kind": "area",
+                  "name": "East",
+                  "status": "SUSPENDED"
+                },
+                "relationships": {
+                  "parent": {
+                    "data": {
+                      "id": "p1",
+                      "type": "places"
+                    }
+                  }
+                },
+                "type": "places"
+              }
+            },
+            "headers": {},
+            "id": "e16",
+            "kind": "http",
+            "method": "POST",
+            "path": "/api/places",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e17",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "form",
+                "op": "replace",
+                "path": "/model/fields/0/disabled",
+                "value": true
+              },
+              {
+                "id": "form",
+                "op": "replace",
+                "path": "/model/fields/1/disabled",
+                "value": true
+              },
+              {
+                "id": "form",
+                "op": "replace",
+                "path": "/model/fields/2/disabled",
+                "value": true
+              },
+              {
+                "id": "form",
+                "op": "replace",
+                "path": "/model/fields/3/disabled",
+                "value": true
+              },
+              {
+                "id": "form",
+                "op": "replace",
+                "path": "/model/saving",
+                "value": true
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "submit",
+        "node": "form",
+        "session": "s1"
+      }
+    }
+  ]
+}

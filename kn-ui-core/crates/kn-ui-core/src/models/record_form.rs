@@ -76,6 +76,8 @@ const SEARCH_STEP: &str = "search:";
 const LOOKUP_STEP: &str = "lookup:";
 /// Kn-dev spec p9/13 R14: a field's named choices list, read once per form.
 const CHOICES_STEP: &str = "choices:";
+/// Kn-dev spec p8/22: the read that labels a reference's value no search or record labelled.
+const LABEL_STEP: &str = "label:";
 /// R14: the one page of choices read; a longer list says so.
 pub(crate) const CHOICES_MAX: usize = 200;
 /// The event the form raises once it saved (kn-dev spec p8/16 R21).
@@ -147,6 +149,7 @@ pub(crate) fn start(
         "derived",
         "lookups",
         "deriveWaiting",
+        "labels",
     ] {
         controller.set_local(io, node, name, Value::Null);
     }
@@ -186,7 +189,7 @@ pub(crate) fn resume(
             })
             .collect();
         for (field, text) in waiting {
-            search(controller, io, node, props, &field, &text);
+            search(controller, io, env, node, props, &field, &text);
         }
         return;
     }
@@ -212,7 +215,14 @@ pub(crate) fn resume(
         Catalog::Ready(ref schema) if types.is_some() => {
             // R19: a lookup is typed as its target field, so the targets' definitions come first.
             // One that fails leaves its derivations to the server.
-            let targets = lookup_targets(schema);
+            let mut targets = lookup_targets(schema);
+            // Kn-dev spec p8/22: a by-key reference takes its target's natural key from it.
+            targets.extend(
+                visible_fields(schema, env)
+                    .into_iter()
+                    .filter_map(|field| key_target(env, schema, field))
+                    .map(str::to_owned),
+            );
             controller.collection_schemas(io, targets.iter().map(String::as_str));
             let mut waiting = false;
             for target in &targets {
@@ -402,6 +412,7 @@ fn reset_values(
         derive(controller, io, env, node, props, &[], &every, &given);
     }
     refresh_applicability(controller, io, env, node, props);
+    read_labels(controller, io, env, node, props, false);
 }
 
 pub(crate) fn answered(
@@ -463,10 +474,12 @@ pub(crate) fn answered(
             crate::models::signature::context_ready(controller, io, env, node);
         }
         SAVE_STEP => save_answered(controller, io, env, node, &props, reply),
+        _ if step.starts_with(LABEL_STEP) => label_answered(controller, io, node, step, reply),
         _ if step.starts_with(SEARCH_STEP) => search_answered(controller, io, node, step, reply),
         _ if step.starts_with(CHOICES_STEP) => choices_answered(controller, io, node, step, reply),
         _ if step.starts_with(LOOKUP_STEP) => {
             lookup_answered(controller, io, env, node, &props, step, reply);
+            read_labels(controller, io, env, node, &props, true);
         }
         _ => crate::models::record_list::refs_answered(controller, io, node, step, reply),
     }
@@ -488,15 +501,21 @@ pub(crate) fn search_answered(
         Some(document) => {
             let target = str_of(&search, "target").map(str::to_owned);
             let schema = target.as_deref().and_then(|t| controller.schema_of(t));
+            // Kn-dev spec p8/22: a by-key reference's option is the key, not the id.
+            let key = str_of(&search, "key");
             let options: Vec<Value> = document["data"]
                 .as_array()
                 .into_iter()
                 .flatten()
-                .map(|record| {
-                    object([
-                        ("value", record["id"].clone()),
-                        ("label", Value::from(display_value(record, schema))),
-                    ])
+                .filter_map(|record| {
+                    let (value, label) = match key {
+                        None => (record["id"].clone(), display_value(record, schema)),
+                        Some(key) => {
+                            let value = field_value(record, key)?.as_str()?;
+                            (Value::from(value), key_label(record, schema, value))
+                        }
+                    };
+                    Some(object([("value", value), ("label", Value::from(label))]))
                 })
                 .collect();
             search["options"] = Value::Array(options);
@@ -2074,6 +2093,7 @@ fn change(
     } else {
         value
     };
+    remember_pick(controller, io, node, field, &value);
     let mut values = local_object(controller, node, "values");
     values.insert(field.to_owned(), value.clone());
     controller.set_local(io, node, "values", Value::Object(values));
@@ -2101,6 +2121,7 @@ fn change(
     );
     // R17: every change may move a field in or out of applying.
     refresh_applicability(controller, io, env, node, props);
+    read_labels(controller, io, env, node, props, true);
     // After a submit (or a wizard step's check) a change checks its field again
     // (`reValidateMode: onChange`).
     if controller
@@ -2130,6 +2151,7 @@ fn change(
 fn search(
     controller: &mut Controller,
     io: &mut Io,
+    env: &Env<'_>,
     node: &str,
     props: &Map<String, Value>,
     field: &str,
@@ -2139,24 +2161,39 @@ fn search(
         choices_search(controller, io, node, field, text, &choices);
         return;
     }
-    let Some(target) = props_target(controller, props, field) else {
-        return;
+    let (target, key) = match props_target(controller, props, field) {
+        Some(target) => (target, None),
+        None => {
+            let Some(reference) = props_key_ref(controller, env, props, field) else {
+                return;
+            };
+            (reference.target, Some(reference.key))
+        }
     };
     let filters = props
         .get("fieldControls")
         .map_or(&Value::Null, |controls| &controls[field]["filter"])
         .clone();
-    reference_search(controller, io, node, &target, field, text, &filters);
+    reference_search(
+        controller,
+        io,
+        node,
+        (&target, key.as_deref()),
+        field,
+        text,
+        &filters,
+    );
 }
 
-/// A reference field's search on `node` (the form's, or a detail's inline edit): `filters` are
+/// A reference field's search on `node` (the form's, or a detail's inline edit) of `target`, whose
+/// options are its ids, or with `key` (a by-key string, kn-dev spec p8/22) that attribute. `filters` are
 /// `{field: value}` equalities added to the query. The step's local keeps `status`, `text`,
 /// `target` and the `options`.
 pub(crate) fn reference_search(
     controller: &mut Controller,
     io: &mut Io,
     node: &str,
-    target: &str,
+    (target, key): (&str, Option<&str>),
     field: &str,
     text: &str,
     filters: &Value,
@@ -2175,6 +2212,7 @@ pub(crate) fn reference_search(
                     ("status", Value::from("loading")),
                     ("text", Value::from(text)),
                     ("target", Value::from(target.as_str())),
+                    ("key", key.map_or(Value::Null, Value::from)),
                 ]),
             );
             return;
@@ -2191,7 +2229,10 @@ pub(crate) fn reference_search(
         let display = str_of(&target_schema, "displayField")
             .and_then(|name| field_named(&target_schema, name));
         match display {
-            None => query.push(("filter[id][eq]".to_owned(), text.to_owned())),
+            None => query.push((
+                format!("filter[{}][eq]", key.unwrap_or("id")),
+                text.to_owned(),
+            )),
             Some(display) => {
                 let textual = matches!(renderer_of(display, &types), "text" | "textarea");
                 query.push((
@@ -2219,6 +2260,7 @@ pub(crate) fn reference_search(
     kept["status"] = Value::from("loading");
     kept["text"] = Value::from(text);
     kept["target"] = Value::from(target.as_str());
+    kept["key"] = key.map_or(Value::Null, Value::from);
     controller.set_local(io, node, &step, kept);
     let path = format!("/api/{}", encode_component(&target));
     if !controller.block_http(
@@ -2257,7 +2299,7 @@ pub(crate) fn event(
                     .get("text")
                     .and_then(Value::as_str)
                     .unwrap_or_default();
-                search(controller, io, node, props, &field, text);
+                search(controller, io, env, node, props, &field, text);
             }
         }
         "submit" => {
@@ -2308,6 +2350,296 @@ pub(crate) fn control_event(
     payload["field"] = Value::from(field);
     let form_props = controller.block_props(&form).cloned().unwrap_or_default();
     event(controller, io, env, &form, &form_props, name, &payload)
+}
+
+// ---- kn-dev spec p8/22: pickers from metadata ----
+
+/// The collection a `STRING` field's values are keys of: its served `x-kn-ref` with `by: "key"`
+/// (spec p2/08), when the caller may read it. A platform resource and a key scoped `within`
+/// another are not offered.
+fn key_target<'a>(env: &Env<'_>, schema: &'a Value, field: &Value) -> Option<&'a str> {
+    if field.get("reference").is_some() || field["writeOnly"] == Value::Bool(true) {
+        return None;
+    }
+    let property = &schema["schema"]["properties"][name_of(field)];
+    let reference = &property["x-kn-ref"];
+    if property["type"] != "string"
+        || reference["by"] != "key"
+        || reference["scope"] != "tenant"
+        || reference.get("within").is_some()
+        || reference.get("credentialTypes").is_some()
+    {
+        return None;
+    }
+    str_of(reference, "type").filter(|target| crate::fields::object_permission(env, target).read)
+}
+
+/// A by-key reference's target and the one attribute its natural key is.
+struct KeyRef {
+    target: String,
+    key: String,
+}
+
+/// [`key_target`] once the target's definition is held: a target without a one-field natural key
+/// (or whose definition cannot be read) keeps the text box.
+fn key_ref(
+    controller: &Controller,
+    env: &Env<'_>,
+    schema: &Value,
+    field: &Value,
+) -> Option<KeyRef> {
+    let target = key_target(env, schema, field)?;
+    let key = match controller.schema_of(target)?["schema"]["x-kn-natural-key"].as_array() {
+        Some(parts) if parts.len() == 1 => parts[0].as_str()?.to_owned(),
+        _ => return None,
+    };
+    Some(KeyRef {
+        target: target.to_owned(),
+        key,
+    })
+}
+
+fn props_key_ref(
+    controller: &Controller,
+    env: &Env<'_>,
+    props: &Map<String, Value>,
+    field: &str,
+) -> Option<KeyRef> {
+    let (schema, _) = schema_types(controller, props)?;
+    key_ref(controller, env, &schema, field_named(&schema, field)?)
+}
+
+/// A by-key reference's control in place of the text box: the lookup's picker over its target.
+fn key_control(
+    controller: &Controller,
+    env: &Env<'_>,
+    form: &str,
+    field: &Value,
+    value: &Value,
+    stored: Option<String>,
+    mut model: Value,
+) -> Value {
+    let Some((schema, _)) = controller
+        .block_props(form)
+        .and_then(|props| schema_types(controller, props))
+    else {
+        return model;
+    };
+    let Some(reference) = key_ref(controller, env, &schema, field) else {
+        return model;
+    };
+    let value = match value {
+        Value::String(text) if text.is_empty() => Value::Null,
+        other => other.clone(),
+    };
+    model["renderer"] = Value::from("reference");
+    model["value"] = value.clone();
+    model["reference"] = reference_control_to(
+        controller,
+        env,
+        form,
+        name_of(field),
+        &reference.target,
+        &value,
+        stored,
+    );
+    model
+}
+
+/// A key's label: the target record's display value, else the key itself.
+fn key_label(record: &Value, schema: Option<&Value>, key: &str) -> String {
+    schema
+        .and_then(|schema| str_of(schema, "displayField"))
+        .and_then(|display| field_value(record, display))
+        .and_then(Value::as_str)
+        .filter(|label| !label.is_empty())
+        .map_or_else(|| key.to_owned(), str::to_owned)
+}
+
+/// A string field's `enum` as select options, the stored value kept when the list lacks it.
+fn enum_options(field: &Value, renderer: &str, value: &Value) -> Option<Value> {
+    if !matches!(renderer, "text" | "textarea") || field["writeOnly"] == Value::Bool(true) {
+        return None;
+    }
+    let listed: Vec<&str> = field["enum"]
+        .as_array()?
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    if listed.is_empty() {
+        return None;
+    }
+    let option = |code: &str, disabled: bool| {
+        object([
+            ("value", Value::from(code)),
+            ("label", Value::from(code)),
+            ("disabled", Value::Bool(disabled)),
+        ])
+    };
+    let mut options: Vec<Value> = listed.iter().map(|code| option(code, false)).collect();
+    if let Some(held) = value.as_str()
+        && !held.is_empty()
+        && !listed.contains(&held)
+    {
+        options.push(option(held, true));
+    }
+    Some(Value::Array(options))
+}
+
+/// The label kept for `field`'s `value`: a picked option's, or the label read's.
+fn known_label(controller: &Controller, form: &str, field: &str, value: &Value) -> Option<String> {
+    let kept = controller.local(form, "labels")?.get(field)?;
+    if kept["value"] != *value {
+        return None;
+    }
+    if let Some(label) = str_of(kept, "label") {
+        return Some(label.to_owned());
+    }
+    let record = kept.get("record").filter(|record| record.is_object())?;
+    let schema = controller.schema_of(str_of(kept, "target")?)?;
+    Some(match str_of(kept, "key") {
+        None => display_value(record, Some(schema)),
+        Some(_) => key_label(record, Some(schema), value.as_str()?),
+    })
+}
+
+/// A value picked from the field's options keeps its label after the options change.
+fn remember_pick(controller: &mut Controller, io: &mut Io, node: &str, field: &str, value: &Value) {
+    let Some(label) = controller
+        .local(node, &format!("{SEARCH_STEP}{field}"))
+        .and_then(|search| search["options"].as_array())
+        .into_iter()
+        .flatten()
+        .find(|option| option["value"] == *value)
+        .and_then(|option| str_of(option, "label"))
+        .map(str::to_owned)
+    else {
+        return;
+    };
+    let mut labels = local_object(controller, node, "labels");
+    labels.insert(
+        field.to_owned(),
+        object([("value", value.clone()), ("label", Value::from(label))]),
+    );
+    controller.set_local(io, node, "labels", Value::Object(labels));
+}
+
+/// Kn-dev spec p8/22: one read for each reference value that no record or option labels: a
+/// view's starting value, a derived one, a by-key one. A field with named choices reads its list.
+/// `derived_only`: after a change, only what a derivation set; the user's own pick has its label.
+fn read_labels(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    props: &Map<String, Value>,
+    derived_only: bool,
+) {
+    let Some((schema, _)) = schema_types(controller, props) else {
+        return;
+    };
+    let values = local_object(controller, node, "values");
+    let derived = local_strings(controller, node, "derived");
+    let record = record_of(controller, node);
+    for field in form_fields(controller, env, node, &schema, props) {
+        let name = name_of(&field);
+        if derived_only && !derived.iter().any(|each| each == name) {
+            continue;
+        }
+        let Some(value) = values
+            .get(name)
+            .and_then(Value::as_str)
+            .filter(|value| !value.is_empty())
+        else {
+            continue;
+        };
+        let stored = record
+            .as_ref()
+            .and_then(|record| field_value(record, name))
+            .and_then(Value::as_str);
+        if let Some(choices) = choices_of(controller, props, name) {
+            if stored != Some(value)
+                && controller
+                    .local(node, &format!("{SEARCH_STEP}{name}"))
+                    .is_none()
+            {
+                choices_search(controller, io, node, name, "", &choices);
+            }
+            continue;
+        }
+        let kept = controller
+            .local(node, "labels")
+            .and_then(|labels| labels.get(name));
+        if kept.is_some_and(|kept| kept["value"] == value) {
+            continue;
+        }
+        let (target, key) = match str_of(&field["reference"], "target") {
+            Some(target) => {
+                if !crate::fields::object_permission(env, target).read || stored == Some(value) {
+                    continue;
+                }
+                (target.to_owned(), None)
+            }
+            None => match key_ref(controller, env, &schema, &field) {
+                Some(reference) => (reference.target, Some(reference.key)),
+                None => continue,
+            },
+        };
+        let display = match controller.collection_schema(io, node, &target) {
+            Catalog::Ready(schema) => str_of(&schema, "displayField").map(str::to_owned),
+            _ => None,
+        };
+        let mut labels = local_object(controller, node, "labels");
+        labels.insert(
+            name.to_owned(),
+            object([
+                ("value", Value::from(value)),
+                ("target", Value::from(target.as_str())),
+                ("key", key.as_deref().map_or(Value::Null, Value::from)),
+            ]),
+        );
+        controller.set_local(io, node, "labels", Value::Object(labels));
+        let mut query = Vec::new();
+        if let Some(display) = display {
+            let fields = match &key {
+                Some(key) if *key != display => format!("{display},{key}"),
+                _ => display,
+            };
+            query.push((format!("fields[{target}]"), fields));
+        }
+        let mut path = format!("/api/{}", encode_component(&target));
+        match &key {
+            Some(key) => {
+                query.push((format!("filter[{key}][eq]"), value.to_owned()));
+                query.push(("page[size]".to_owned(), "1".to_owned()));
+            }
+            None => path = format!("{path}/{}", encode_component(value)),
+        }
+        let step = format!("{LABEL_STEP}{name}");
+        controller.block_cancel(io, node, &step);
+        let _ = controller.block_http(
+            io,
+            node,
+            &step,
+            Request::get(path, query, REQUEST_TIMEOUT_MS),
+        );
+    }
+}
+
+/// A label read's answer. A failed one leaves the value as its own label.
+fn label_answered(controller: &mut Controller, io: &mut Io, node: &str, step: &str, reply: &Reply) {
+    let field = &step[LABEL_STEP.len()..];
+    let mut labels = local_object(controller, node, "labels");
+    let Some(kept) = labels.get_mut(field) else {
+        return;
+    };
+    let data = reply.ok_body().map(|document| &document["data"]);
+    let record = match data {
+        Some(Value::Array(rows)) => rows.first(),
+        other => other.filter(|data| data.is_object()),
+    };
+    kept["record"] = record.cloned().unwrap_or(Value::Null);
+    controller.set_local(io, node, "labels", Value::Object(labels));
 }
 
 // ---- models ----
@@ -2409,8 +2741,9 @@ fn control_model(
     let values = local_object(controller, form, "values");
     let errors = local_object(controller, form, "errors");
     let value = values.get(name).cloned().unwrap_or(Value::Null);
-    let stored = stored_label(controller, form, field, &value);
-    control_of(
+    let stored = stored_label(controller, form, field, &value)
+        .or_else(|| known_label(controller, form, name, &value));
+    let model = control_of(
         controller,
         env,
         form,
@@ -2421,9 +2754,10 @@ fn control_model(
             error: errors.get(name).and_then(|error| str_of(error, "message")),
             busy: controller.block_busy(form, SAVE_STEP),
             stored_record: record_of(controller, form).is_some(),
-            stored_label: stored,
+            stored_label: stored.clone(),
         },
-    )
+    );
+    key_control(controller, env, form, field, &value, stored, model)
 }
 
 /// What one control shows beside its field: the values of its form (or row), its error, whether
@@ -2489,6 +2823,12 @@ pub(crate) fn control_of(
     {
         model["affix"] = affix;
     }
+    // Kn-dev spec p8/22: a string with an `enum` is a select of its values.
+    if let Some(options) = enum_options(field, renderer, &value) {
+        model["renderer"] = Value::from("picklist");
+        model["options"] = options;
+        model["free"] = Value::Bool(false);
+    }
     match renderer {
         "picklist" | "multi_picklist" => {
             model["options"] = picklist_options(field, &value, values);
@@ -2553,8 +2893,20 @@ pub(crate) fn reference_control(
     value: &Value,
     stored: Option<String>,
 ) -> Value {
-    let name = name_of(field);
     let target = str_of(&field["reference"], "target").unwrap_or_default();
+    reference_control_to(controller, env, form, name_of(field), target, value, stored)
+}
+
+/// [`reference_control`] of field `name` pointing at `target`: a lookup's, or a by-key string's.
+fn reference_control_to(
+    controller: &Controller,
+    env: &Env<'_>,
+    form: &str,
+    name: &str,
+    target: &str,
+    value: &Value,
+    stored: Option<String>,
+) -> Value {
     let search = controller.local(form, &format!("{SEARCH_STEP}{name}"));
     let selected = value.as_str().map(|id| {
         let label = stored
@@ -3719,6 +4071,61 @@ mod tests {
         let price = control(&core, "price");
         assert_eq!(price["affix"], json!({"end": "kr"}), "{price}");
         assert_eq!(price["value"]["$amount"], json!("1234.50"));
+    }
+
+    // ---- kn-dev spec p8/22: pickers from metadata ----
+
+    /// The pickers fixture up to its form being ready, after `edit`.
+    fn pickers(edit: impl FnOnce(&mut Value)) -> crate::UiCore {
+        let (fixture, now) = load("pickers", edit);
+        let mut core = core_of(&fixture);
+        replay(&mut core, &fixture, &now, 0..=6);
+        core
+    }
+
+    #[test]
+    fn a_target_the_caller_cannot_read_keeps_the_text_box() {
+        let core = pickers(|fixture| {
+            fixture["manifest"]["principal"]["permissions"]["objectPermissions"]["kinds"] =
+                json!({"canRead": false});
+        });
+        assert_eq!(control_of(&core, "form", "kind")["renderer"], "text");
+    }
+
+    #[test]
+    fn a_composite_key_keeps_the_text_box() {
+        let core = pickers(|fixture| {
+            fixture["steps"][5]["input"]["result"]["body"]["data"]["attributes"]["schema"]["x-kn-natural-key"] =
+                json!(["code", "label"]);
+        });
+        assert_eq!(control_of(&core, "form", "kind")["renderer"], "text");
+    }
+
+    #[test]
+    fn a_scoped_key_keeps_the_text_box() {
+        let core = pickers(|fixture| {
+            fixture["steps"][4]["input"]["result"]["body"]["data"]["attributes"]["schema"]["properties"]
+                ["kind"]["x-kn-ref"]["within"] = json!("self");
+        });
+        assert_eq!(control_of(&core, "form", "kind")["renderer"], "text");
+    }
+
+    #[test]
+    fn a_stored_value_outside_the_enum_stays_offered() {
+        let field = json!({"name": "status", "enum": ["a", "b"]});
+        assert_eq!(
+            super::enum_options(&field, "text", &json!("c")),
+            Some(json!([
+                {"value": "a", "label": "a", "disabled": false},
+                {"value": "b", "label": "b", "disabled": false},
+                {"value": "c", "label": "c", "disabled": true},
+            ]))
+        );
+        assert_eq!(super::enum_options(&field, "integer", &json!("a")), None);
+        assert_eq!(
+            super::enum_options(&json!({"enum": []}), "text", &json!("a")),
+            None
+        );
     }
 
     // ---- kn-dev spec p9/13 R14: choices from a named list ----
