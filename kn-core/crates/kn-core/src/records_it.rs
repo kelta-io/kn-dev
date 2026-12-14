@@ -60,6 +60,7 @@ mod hooks;
 mod org_node;
 // Kn-dev spec p9/06.
 mod outbox_it;
+mod freeze;
 mod placement;
 mod reach;
 // Kn-dev spec p9/05.
