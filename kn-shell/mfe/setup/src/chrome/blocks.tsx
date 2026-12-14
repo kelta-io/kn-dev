@@ -17,6 +17,7 @@ import {
 } from '@kn/shell-api/setup';
 import { Breadcrumb, type BreadcrumbItem, useT } from '@kn/ui';
 import { type ReactNode, useState } from 'react';
+import { setupHome } from './setupHome.ts';
 
 const text = (value: unknown): string | undefined => (typeof value === 'string' && value !== '' ? value : undefined);
 
@@ -66,12 +67,15 @@ export function SetupBrand(): ReactNode {
   return <Brand />;
 }
 
-/** `kn.setup-breadcrumb`: the home route's title, then the current page's. */
+/**
+ * `kn.setup-breadcrumb`: the home route's title, then the current page's. A `homeRoute` the
+ * manifest does not list falls back to the first offered setup route (kn-dev spec p9/13 R1).
+ */
 export function SetupBreadcrumb({ props }: ViewComponentProps): ReactNode {
   const t = useT();
   const routes = useRouteTable();
   const navigation = useNavigation();
-  const home = text(props.homeRoute) ?? '';
+  const home = setupHome(text(props.homeRoute) ?? '', routes);
   const row = routes.current;
   const homeTitle = text(props.homeLabel) ?? routes.get(home)?.title ?? t('shell.setup.title');
   const items: BreadcrumbItem[] =

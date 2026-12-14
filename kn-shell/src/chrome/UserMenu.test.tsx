@@ -38,9 +38,17 @@ describe('user menu', () => {
     await waitFor(() => expect(view.router.state.location.pathname).toBe('/acme-co/setup'));
   });
 
-  it('offers no Setup when the server left core.setup out, whatever the caller holds', async () => {
-    await openMenu(SEED_ROUTES.filter((row) => row.name !== 'core.setup'));
+  it('offers no Setup when the server left every setup route out, whatever the caller holds', async () => {
+    await openMenu(SEED_ROUTES.filter((row) => row.area !== 'setup'));
     expect(screen.queryByTestId('user-menu-setup')).toBeNull();
+  });
+
+  it('without the hub, Setup opens the first offered setup route (kn-dev spec p9/13 R1)', async () => {
+    // Below the root the manifest lists no `core.setup`, so its menu link is gone; the entry falls
+    // back by category, then sortOrder.
+    const view = await openMenu(SEED_ROUTES.filter((row) => row.name !== 'core.setup'));
+    await view.user.click(screen.getByTestId('user-menu-setup'));
+    await waitFor(() => expect(view.router.state.location.pathname).toBe('/acme-co/collections'));
   });
 
   it('offers API tokens when its route exists and self-service is on (spec p2/01)', async () => {
@@ -226,5 +234,93 @@ describe('user menu', () => {
     await view.user.click(await screen.findByTestId('user-menu-button'));
     await view.user.click(await screen.findByTestId('assignment-a2'));
     expect(await screen.findByText('You can no longer work there. Nothing changed.')).toBeVisible();
+  });
+
+  describe('the bounded switch group (kn-dev spec p9/13 R18, R23)', () => {
+    const NODES = ['North', 'South', 'East', 'West', 'Zürich office', 'Oslo', 'Lima', 'Pune', 'Quito', 'Rome'];
+    const ids = NODES.map((_, index) => `a${index + 1}`);
+    const document = () => ({
+      data: ids.map((id, index) => ({
+        type: 'org-assignments',
+        id,
+        relationships: {
+          orgNode: { data: { type: 'org-nodes', id: `n${index + 1}` } },
+          profile: { data: { type: 'profiles', id: 'p' } },
+        },
+      })),
+      included: [
+        ...NODES.map((name, index) => ({
+          type: 'org-nodes',
+          id: `n${index + 1}`,
+          attributes: { name, nodeType: index === 4 ? 'branch' : 'customer' },
+        })),
+        { type: 'profiles', id: 'p', attributes: { name: 'Node Admin' } },
+      ],
+    });
+    const render = (active: string, settings: Readonly<Record<string, unknown>> = {}) =>
+      renderShell('/app/home', {
+        orgAssignmentId: active,
+        settings,
+        api: {
+          'GET /api/collections': () => list([]),
+          'GET /api/me/org-assignments': () => jsonApi(200, document()),
+        },
+      });
+    const shownIds = () => ids.filter((id) => screen.queryByTestId(`assignment-${id}`) !== null);
+
+    it('the switch group is bounded and keeps the active one', async () => {
+      // At most `ui.org-switcher.menu-items` in served order; the active one replaces the last.
+      const bounded = render('a9', { 'ui.org-switcher.menu-items': 3 });
+      await bounded.user.click(await screen.findByTestId('user-menu-button'));
+      await screen.findByTestId('assignment-a1');
+      expect(shownIds()).toEqual(['a1', 'a2', 'a9']);
+      expect(screen.getByTestId('assignment-a9')).toHaveAttribute('aria-checked', 'true');
+      expect(screen.getByTestId('assignment-all')).toHaveTextContent('All places…');
+      bounded.unmount();
+
+      // The default is 7, and a value outside 1–20 is the default; an active one among them stays.
+      const fallback = render('a2', { 'ui.org-switcher.menu-items': 0 });
+      await fallback.user.click(await screen.findByTestId('user-menu-button'));
+      await screen.findByTestId('assignment-a1');
+      expect(shownIds()).toEqual(['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7']);
+      // A choice sends only an id read from the list.
+      await fallback.user.click(screen.getByTestId('assignment-a3'));
+      await waitFor(() => expect(fallback.switchAssignment).toHaveBeenCalledWith('a3'));
+      const sent = (fallback.switchAssignment.mock.calls as unknown as readonly (readonly [string])[]).map(
+        ([id]) => id,
+      );
+      expect(sent.every((id) => ids.includes(id))).toBe(true);
+      fallback.unmount();
+
+      // Within the bound there is no "All places…".
+      const all = render('a1', { 'ui.org-switcher.menu-items': 20 });
+      await all.user.click(await screen.findByTestId('user-menu-button'));
+      await screen.findByTestId('assignment-a10');
+      expect(shownIds()).toEqual(ids);
+      expect(screen.queryByTestId('assignment-all')).toBeNull();
+    });
+
+    it('all places lists every assignment and filters', async () => {
+      const view = render('a1', { 'ui.org-switcher.menu-items': 2 });
+      await view.user.click(await screen.findByTestId('user-menu-button'));
+      await view.user.click(await screen.findByTestId('assignment-all'));
+      const dialog = await screen.findByTestId('assignment-dialog');
+      // Every live assignment, in served order, "node — type — profile".
+      const rows = () => [...dialog.querySelectorAll('[data-testid^="assignment-row-"]')];
+      expect(rows().map((row) => row.getAttribute('data-testid'))).toEqual(ids.map((id) => `assignment-row-${id}`));
+      expect(screen.getByTestId('assignment-row-a5')).toHaveTextContent('Zürich office — branch — Node Admin');
+      expect(screen.getByTestId('assignment-row-a1')).toHaveAttribute('aria-current', 'true');
+      // Case- and accent-insensitive.
+      await view.user.type(screen.getByTestId('assignment-filter'), 'ZURICH');
+      expect(rows().map((row) => row.getAttribute('data-testid'))).toEqual(['assignment-row-a5']);
+      await view.user.clear(screen.getByTestId('assignment-filter'));
+      await view.user.type(screen.getByTestId('assignment-filter'), 'BRANCH');
+      expect(rows().map((row) => row.getAttribute('data-testid'))).toEqual(['assignment-row-a5']);
+      await view.user.clear(screen.getByTestId('assignment-filter'));
+      await view.user.type(screen.getByTestId('assignment-filter'), 'nowhere');
+      expect(rows()).toEqual([]);
+      expect(screen.getByTestId('assignment-none')).toBeVisible();
+      expect(view.switchAssignment).not.toHaveBeenCalled();
+    });
   });
 });

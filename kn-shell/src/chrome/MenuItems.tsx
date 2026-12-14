@@ -9,14 +9,16 @@ import { externalTarget, useCurrentPage, useShellNavigation } from '../router/na
 import { useShell } from '../shell/context.tsx';
 import { MenuCount, menuCountOf, useMenuCountSlots } from './MenuCount.tsx';
 import { regionItems } from './menus.ts';
+import { setupEntry } from './setupEntry.ts';
 
 /** A region's items for the area. The `app` region takes the row `name`, else its first. */
 export function useRegionItems(region: MenuRegion, area: MenuArea, name?: string | null): UiMenuItems {
-  const { menus, routes } = useShell();
+  const { menus, routes, setupCategories } = useShell();
   const navigation = useShellNavigation();
   const rows = menus.filter((row) => row.region === region);
   const row = rows.find((candidate) => candidate.name === name) ?? rows[0];
-  return regionItems(region, row?.items, area, navigation.has).map((item) =>
+  const setupRoute = setupEntry(routes.rows, setupCategories);
+  return regionItems(region, row?.items, area, navigation.has, setupRoute).map((item) =>
     item.label === undefined && item.route !== undefined
       ? { ...item, label: routes.get(item.route)?.title ?? item.key }
       : item,

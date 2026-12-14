@@ -7,6 +7,7 @@ import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { Outlet, useRouteError } from 'react-router';
 import { NewVersionError, reloadForNewVersion } from '../boot/chunk.ts';
 import { MenuCountContext, MenuCountSlots, maxMenuCounts } from '../chrome/MenuCount.tsx';
+import { useWorkHere } from '../org/workHere.tsx';
 import { AccessDeniedRoute } from '../pages/AccessDenied.tsx';
 import { BarePage, NewVersion, NotFound } from '../pages/status.tsx';
 import { useRealtimeRegistry } from '../realtime/provider.tsx';
@@ -27,6 +28,8 @@ export function ShellRoot({
   readonly recordActions?: Readonly<Record<string, RecordAction>>;
 }): ReactNode {
   const { permissions, settings, principal, moduleRoutes } = useShell();
+  // "Work here" reads the caller's assignments to decide where it shows (kn-dev spec p9/13 R19).
+  const actions = useWorkHere(recordActions);
   const realtime = useRealtimeRegistry();
   // One allocation of count badges across the menus on screen (kn-dev spec p3/12 C10).
   const [countSlots] = useState(() => new MenuCountSlots(maxMenuCounts(settings)));
@@ -48,10 +51,11 @@ export function ShellRoot({
     <BlocksProvider
       navigation={navigation}
       permissions={permissions}
-      recordActions={recordActions}
+      recordActions={actions}
       fallbacks={FALLBACKS}
       settings={settings}
       userId={principal.userId}
+      orgNodeId={principal.bindingNodeId}
       realtime={realtime}
       moduleRoutes={moduleRoutes}
       files={webFiles}

@@ -45,6 +45,7 @@ import {
   moduleVersionsDescriptor,
 } from './modules.ts';
 import { emailTestSendDescriptor } from './notify.ts';
+import { orgNodeProvisionDescriptor } from './org.ts';
 import {
   adminChangesDescriptor,
   collectionBasicsDescriptor,
@@ -146,6 +147,7 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   // Spec p3/15: the git page.
   configGitDescriptor,
   emailTestSendDescriptor,
+  orgNodeProvisionDescriptor,
   // Spec p6/03: the sandboxes page.
   sandboxesDescriptor,
   // Spec p3/13: the flow designer.

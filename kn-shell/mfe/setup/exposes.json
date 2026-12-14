@@ -336,6 +336,11 @@
     "entry": "src/blocks/index.ts",
     "export": "emailTestSendBlock"
   },
+  "core.org-node-provision": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "orgNodeProvisionBlock"
+  },
   "kn.flow-designer": {
     "kind": "block",
     "entry": "src/blocks/flows/index.ts",
