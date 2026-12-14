@@ -12,10 +12,11 @@ enum Flow {
     /// The fixture mode also starts from a clean device state (no last workspace, no session)
     /// unless `keepSession`, so every test sees the first screen whatever ran before it.
     /// `workspace` also serves the fixture workspace (p8/02 R62): signed in, the chrome shows.
-    static func launch(keepSession: Bool = false, offline: Bool = false, workspace: Bool = false) -> XCUIApplication {
+    static func launch(keepSession: Bool = false, offline: Bool = false, workspace: Bool = false, assignments: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["KN_UI_TEST_AUTH"] = "fixture"
-        if workspace { app.launchEnvironment["KN_UI_TEST_WORKSPACE"] = "1" }
+        if workspace || assignments { app.launchEnvironment["KN_UI_TEST_WORKSPACE"] = "1" }
+        if assignments { app.launchEnvironment["KN_UI_TEST_ASSIGNMENTS"] = "1" }
         if keepSession { app.launchEnvironment["KN_UI_TEST_KEEP_SESSION"] = "1" }
         if offline { app.launchEnvironment["KN_UI_TEST_OFFLINE"] = "1" }
         app.launch()
@@ -114,6 +115,29 @@ final class SignInTests: XCTestCase {
         Flow.menu(app, "menu-switch-workspace", title: "Switch workspace")
         Flow.chooseWorkspace(app)
         XCTAssertTrue(app.staticTexts["signed-in-workspace"].waitForExistence(timeout: Flow.screenTimeout))
+        XCTAssertFalse(app.buttons["sign-in"].exists)
+    }
+
+    /// kn-dev spec p9/13 R20, R21: the user menu's picker switches the session in place: no
+    /// browser, the workspace's session restarts at the home route under the new binding.
+    @MainActor
+    func testSwitchInPlace() {
+        let app = Flow.launch(assignments: true)
+        Flow.chooseWorkspace(app)
+        let button = app.buttons["sign-in"]
+        XCTAssertTrue(button.waitForExistence(timeout: Flow.screenTimeout))
+        Flow.tap(button)
+        let home = app.descendants(matching: .any).matching(identifier: "home-title").firstMatch
+        XCTAssertTrue(home.waitForExistence(timeout: Flow.screenTimeout), "the home route never showed")
+        let bound = app.staticTexts["debug-assignment"]
+        XCTAssertTrue(bound.waitForExistence(timeout: 5))
+        XCTAssertEqual(Flow.text(bound), "assignment-north")
+        // The session read the list when it started, so the first open draws the rows.
+        Flow.menu(app, "assignment-assignment-south", title: "South · Member")
+        let switched = NSPredicate(format: "label == %@ OR value == %@", "assignment-south", "assignment-south")
+        expectation(for: switched, evaluatedWith: bound)
+        waitForExpectations(timeout: Flow.screenTimeout)
+        XCTAssertTrue(home.waitForExistence(timeout: Flow.screenTimeout), "the home route did not reopen")
         XCTAssertFalse(app.buttons["sign-in"].exists)
     }
 }

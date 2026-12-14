@@ -88,6 +88,26 @@ p1/06), which answers `401`, `404` `TENANT_NOT_FOUND` or `503`.
   platform `ConfigChanged` on `kn.config.setting-platform-values.changed`, no version.
 - A delete of nothing is a success with no event (C13).
 
+### Node admins (kn-dev spec p9/07 R28–R30)
+
+- A definition may set `nodeAdminEditable: true` only with the `org-node` scope, not `protected`
+  and not a `quota` (`definitions::node_admin_problems`, `400 notApplicable` at
+  `/nodeAdminEditable`). `nodeAdminChoices` names an unmarked list setting with the `org-node`
+  scope whose items reference the same type as the marked key (`x-kn-ref`). Both are columns of
+  `setting_definition` (migration `0170_node_admin_settings.sql`), read per request. Core marks
+  `ui.theme.active`, `ui.messages.set`, `ui.home.route` (with `ui.theme.choices`,
+  `ui.messages.choices`, `ui.home.choices`) and `ui.brand.name`.
+- On `/api/admin/setting-values` a binding below the root is a node admin
+  (`node_admin::NodeAdmin::of`): it lists and reads only marked values at nodes in its reach
+  (`sees`), and writes only them (`check_write`): its binding node and below, the definition's
+  write permission on its bound profile, and for a key with choices a name in the effective list at
+  that node (`400 notAChoice` at `/data/attributes/value`). Any other key or scope is
+  `403 FORBIDDEN` `meta.reason: nodeAdmin`; a node out of reach `400 orgNodeNotInReach`.
+- `GET /api/setting-choices?filter[key]=&filter[orgNode]=` (`node_admin::add`) answers each
+  choice at the node as `{name, displayName}`, for a marked key with choices and a caller who may
+  write it there. The choice lists' `x-kn-ref` are `restrict`: a theme a list names, at a node or
+  the tenant, is `409 IN_USE` on delete.
+
 ## Hooks (`core_settings::hooks`, bound in `kn_core::wiring::bind`)
 
 - `tenants` defaults `default-tier`: a blank `edition` becomes `tenancy.default-tier`.
@@ -149,8 +169,10 @@ limit is the effective value (`null` = unlimited); tier values are core seed con
   actor but `Platform`: `store::member_quotas` (one indexed read on `(tenant_id, collection)
   WHERE active`, in the write's transaction, no cache), the owner (`ownerField`, else `createdBy`;
   a null `LOOKUP` owner or a `createdBy` of a create is the actor), the owner's `userType` against
-  `appliesTo`, the lock `kn.member-quota:{tenant}:{name}:{owner}`, the count as core
-  (`count_matching`, no read scope) and `409 QUOTA_EXCEEDED` with `meta.kind: "member"`, `quota`,
+  `appliesTo`, the lock `kn.member-quota:{tenant}:{name}:{owner}`, the count (kn-dev
+  spec p9/11 R34, Craig 2026-12-13: the trigger-kept tenant-wide counter `member_quota_usage`,
+  read by `store::member_quota_used`, so a caller bound below the root still counts the owner's
+  rows at every node) and `409 QUOTA_EXCEEDED` with `meta.kind: "member"`, `quota`,
   `entitlement`, `limit`, `used`, `owner`. Spec p2/06's own refusals carry `meta.kind: "tenant"`.
   The write checks of `member-quotas` (`member::bind`): `MEMBER_QUOTA_COLLECTION_INVALID` (not a
   tenant data collection, a `writableBy` one, or `meta.reason: "owner-scope"`),
@@ -164,6 +186,22 @@ limit is the effective value (`null` = unlimited); tier values are core seed con
   `nullOwnerReadable`: the one named exception to spec p2/25 R7, a row with no owner is readable
   by every reader of the collection (the `OwnerRule.ownerless_readable` policy and the
   `Condition::Any` of `read_scope::owner_condition`; security path `crates/core-authz/`).
+- **Node quotas** (kn-dev spec p9/11, `core_metadata::quota::node`): `node-quotas` (table
+  `node_quota`, a root config type) caps a meter (`records` of one node-scoped collection with an
+  optional `where`, `seats`, `portal-seats`, `nodes`) for the nodes of chosen `nodeTypes`. A node's
+  cap is its `org-nodes.entitlementOverrides[entitlement]`, else its `node-entitlements` row's
+  value, else the quota's `default` (R3; `false` 0, `true`/`null` no limit). The counters
+  (`org_node_usage`, direct per node, none at the root) are kept by `kn_node_meter()` statement
+  triggers on each capped table (`DdlOp::AddNodeMeter`, built when the quota is saved) and by the
+  seat triggers on `org_assignment` and `platform_user`. Stage 8c runs after 8b for every actor
+  but `Platform`: for each capped node at or above the written row's node, the lock
+  `kn.node-quota:{tenant}:{quota}:{node}`, the subtree's sum and `409 QUOTA_EXCEEDED`
+  `meta.kind: "node"`; a cap above the caller's binding answers `meta.scope: "ancestor"` with no
+  node, limit or used (R7). `quotas.node.max-active` (platform, 1–200, default 50) bounds the
+  active quotas. Repairs: `kn-core org-tree recount-usage --tenant <id>`; the migrate step
+  `build-quota-meters`; `reconcile-collection-tables` reports a trigger without a quota and the
+  reverse as `ORPHANED` items. `rate.node-share` (an `org-node` setting) is the node's share of the
+  tenant's rate budget (Rate admission → Node key).
 - **Usage**: `/{slug}/api/admin/settings` adds the quota spec to a quota's definition and
   `meta.usage` (`core_settings::quota::usage`: `count` from the store, `period` from
   `quota_usage`), read in one `TenantTx`; a failed read omits the usage and logs a warning.
@@ -302,3 +340,18 @@ Seeded beside `ui.layout.collapsed`, with the same scope, exposure and default: 
 `<view>/<node>` to the primary pane's share of a `kn.split-view`, a number from 0.2 to 0.6. The
 UI core writes it by read-modify-write when the user moves the divider and keeps the newest 500
 entries; kn-core reads nothing from it.
+
+## The provider console's client settings (kn-dev spec p9/13 R11, R18)
+
+Seeded in `core_settings::seed` and `metadata/system/platform/setting-definitions.json`, both
+core-owned, exposure `client` (served through the manifest's settings), scopes platform and tenant
+only, so never a node admin's (no `org-node` scope, not `nodeAdminEditable`) and one value per
+tenant:
+
+- `ui.org-console.usage-warn-ratio`: a number 0.5–0.99, default 0.8. kn-ui-core's
+  `org_node_usage::health` shows a node `near` its cap when a meter with a limit above 0 has
+  `used ≥ limit × ratio`.
+- `ui.org-switcher.menu-items`: an integer 1–20, default 7. The most live assignments the user
+  menu's switch group lists before "All places…".
+
+kn-core reads neither. Test: `core_settings::seed::tests::console_settings_definitions`.

@@ -75,6 +75,12 @@ pub const SIGNUP_PROFILES: &str = "signup-profiles";
 pub const PROFILE_IN_USE: &str = "PROFILE_IN_USE";
 /// `409`: a setup-grade grant on a profile an active `selfSignup` app signs users up with.
 pub const PROFILE_USED_BY_SIGNUP: &str = "PROFILE_USED_BY_SIGNUP";
+/// The hook name of `assignableProfiles`' rules (kn-dev spec p9/07 R5).
+pub const ASSIGNABLE_PROFILES: &str = "assignable-profiles";
+/// `profiles.assignableProfiles` (kn-dev spec p9/07 R5).
+pub const ASSIGNABLE_PROFILES_FIELD: &str = "assignableProfiles";
+/// `400 profileNotAssignable`: a service or delegation profile is never granted (R5).
+pub const PROFILE_NOT_ASSIGNABLE_FIELD: &str = "profileNotAssignable";
 
 /// The detail of the built-in guard's refusal of a change.
 pub fn built_in_detail(name: &str) -> String {
@@ -115,6 +121,8 @@ pub fn bind(builder: HooksBuilder) -> HooksBuilder {
             .ownership(collection, SERVICE_PROFILES, service.clone());
     }
     builder
+        .normalize(PROFILES, ASSIGNABLE_PROFILES, Arc::new(AssignableProfiles))
+        .validator(PROFILES, ASSIGNABLE_PROFILES, Arc::new(AssignableProfiles))
         .validator(PROFILES, BUILT_IN, built_in.clone())
         .delete_guard(PROFILES, BUILT_IN, built_in.clone())
         .delete_guard(PROFILES, GRANTS_FOLLOW, follow.clone())
@@ -291,8 +299,9 @@ impl ValidatorHook for BuiltInProfiles {
     }
 }
 
-/// Whether users of the transaction's tenant hold profile `$2`.
-const HELD_BY_USERS: &str = "SELECT EXISTS (SELECT 1 FROM platform_user WHERE tenant_id = $1 AND profile_id = $2)";
+/// Whether users of the transaction's tenant hold profile `$2`: an assignment at any node (kn-dev
+/// spec p9/02 R6, C2: "who holds this profile" reads `org_assignment`, not the root projection).
+const HELD_BY_USERS: &str = "SELECT EXISTS (SELECT 1 FROM org_assignment WHERE tenant_id = $1 AND profile_id = $2)";
 
 impl DeleteGuard for BuiltInProfiles {
     fn check<'a>(
@@ -837,5 +846,124 @@ impl DeleteGuard for GrantsFollow {
     fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
         // `check` always passes, and `prepare` deletes without answering the caller.
         Vec::new()
+    }
+}
+
+/// Kn-dev spec p9/07 R5: `profiles.assignableProfiles` is a set of profile names, sorted and
+/// deduplicated on write. An unknown name is the reference guard's (G1, through `x-kn-ref`); a
+/// service or delegation profile is `400 profileNotAssignable` at its index.
+pub struct AssignableProfiles;
+
+/// The names of `value`, sorted and deduplicated; `None` when it is not an array of strings.
+pub fn sorted_names(value: &Value) -> Option<Vec<Value>> {
+    let items = value.as_array()?;
+    let mut names: Vec<&str> = items.iter().map(Value::as_str).collect::<Option<_>>()?;
+    names.sort_unstable();
+    names.dedup();
+    Some(names.into_iter().map(|n| Value::String(n.to_owned())).collect())
+}
+
+impl core_metadata::hooks::NormalizeHook for AssignableProfiles {
+    fn normalize<'a>(
+        &'a self,
+        _context: HookContext<'a>,
+        _before: Option<&'a Record>,
+        body: &'a mut Record,
+    ) -> Result<(), WriteError> {
+        if let Some(value) = body.get_mut(ASSIGNABLE_PROFILES_FIELD)
+            && let Some(sorted) = sorted_names(value)
+        {
+            *value = Value::Array(sorted);
+        }
+        Ok(())
+    }
+
+    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+        // It rewrites the value sent and reads nothing stored.
+        Vec::new()
+    }
+}
+
+const NOT_ASSIGNABLE_NAMES: &str = "SELECT name FROM profile WHERE tenant_id = $1 AND name = ANY($2) \
+     AND (service_principal OR delegation)";
+
+impl ValidatorHook for AssignableProfiles {
+    fn validate<'a>(
+        &'a self,
+        _context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        before: Option<&'a Record>,
+        after: &'a Record,
+    ) -> BoxFuture<'a, Result<Vec<FieldError>, WriteError>> {
+        async move {
+            let value = after.get(ASSIGNABLE_PROFILES_FIELD);
+            if before.is_some_and(|b| b.get(ASSIGNABLE_PROFILES_FIELD) == value) {
+                return Ok(Vec::new());
+            }
+            let names: Vec<String> = value
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect();
+            let Some(tenant) = tx.tenant() else {
+                return Ok(Vec::new());
+            };
+            if names.is_empty() {
+                return Ok(Vec::new());
+            }
+            let refused: Vec<String> = match tx {
+                Tx::Tenant(t) => {
+                    sqlx::query_scalar(NOT_ASSIGNABLE_NAMES)
+                        .bind(tenant.as_uuid())
+                        .bind(&names)
+                        .fetch_all(t.conn())
+                        .await?
+                }
+                Tx::PlatformFor(t, _) | Tx::Platform(t) => {
+                    sqlx::query_scalar(NOT_ASSIGNABLE_NAMES)
+                        .bind(tenant.as_uuid())
+                        .bind(&names)
+                        .fetch_all(t.conn())
+                        .await?
+                }
+            };
+            Ok(names
+                .iter()
+                .enumerate()
+                .filter(|(_, name)| refused.contains(name))
+                .map(|(i, _)| {
+                    FieldError::new(
+                        &format!("{ASSIGNABLE_PROFILES_FIELD}/{i}"),
+                        PROFILE_NOT_ASSIGNABLE_FIELD,
+                        "A service or delegation profile is never assigned",
+                    )
+                })
+                .collect())
+        }
+        .boxed()
+    }
+
+    fn reads(&self, collection: &Collection) -> Vec<StoredRead> {
+        StoredRead::each(&Trigger::AnyUpdate, collection.name(), &[ASSIGNABLE_PROFILES_FIELD])
+    }
+}
+
+#[cfg(test)]
+mod assignable_tests {
+    use serde_json::json;
+
+    use super::sorted_names;
+
+    /// Kn-dev spec p9/07 R5: the list is a set of names, sorted on write.
+    #[test]
+    fn assignable_profiles_are_sorted_and_deduplicated() {
+        assert_eq!(
+            sorted_names(&json!(["b", "a", "b"])),
+            Some(vec![json!("a"), json!("b")])
+        );
+        assert_eq!(sorted_names(&json!([])), Some(vec![]));
+        assert_eq!(sorted_names(&json!(["a", 1])), None, "left to the schema");
+        assert_eq!(sorted_names(&json!(null)), None);
     }
 }

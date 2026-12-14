@@ -1634,6 +1634,40 @@
       "exposure": "client"
     },
     {
+      "key": "ui.org-console.usage-warn-ratio",
+      "label": "Usage warning ratio",
+      "description": "The share of a cap at which the provider console shows a node as near its cap (kn-dev spec p9/13 R11): a meter with a limit above 0 and used at least limit × this ratio. Set for the whole tenant, so every viewer sees one level per node.",
+      "category": "ui",
+      "schema": {
+        "type": "number",
+        "minimum": 0.5,
+        "maximum": 0.99
+      },
+      "default": 0.8,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "client"
+    },
+    {
+      "key": "ui.org-switcher.menu-items",
+      "label": "Places in the switch menu",
+      "description": "The most live assignments the user menu's switch group shows, most recently used first, the active one always among them (kn-dev spec p9/13 R18, R21). With more, the group ends with \"All places…\", a searchable list of every one.",
+      "category": "ui",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 20
+      },
+      "default": 7,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "client"
+    },
+    {
       "key": "ui.list-views.max-personal-per-collection",
       "label": "Saved views per collection",
       "description": "The personal list views one user may save for one collection (spec p2/28).",
@@ -1794,7 +1828,7 @@
     {
       "key": "ui.theme.active",
       "label": "Theme",
-      "description": "The ui-themes row a tenant or profile uses (spec p2/23). Null is the built-in theme. A theme this names cannot be deleted.",
+      "description": "The ui-themes row a tenant, an org node or a profile uses (spec p2/23; kn-dev spec p9/08). Null is the built-in theme. A theme this names cannot be deleted.",
       "category": "ui.theme",
       "schema": {
         "type": [
@@ -1813,9 +1847,162 @@
       "default": null,
       "allowedScopes": [
         "tenant",
+        "org-node",
         "profile"
       ],
-      "exposure": "client"
+      "exposure": "client",
+      "nodeAdminEditable": true,
+      "nodeAdminChoices": "ui.theme.choices"
+    },
+    {
+      "key": "ui.messages.set",
+      "label": "Message set",
+      "description": "The ui-messages set a tenant or an org node reads (kn-dev spec p9/08 R11): per key, the set's row in the caller's locale, else the base catalog's. Null: the base catalog.",
+      "category": "ui.theme",
+      "schema": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "maxLength": 100,
+        "pattern": "^[a-z][a-z0-9-]*$"
+      },
+      "default": null,
+      "allowedScopes": [
+        "tenant",
+        "org-node"
+      ],
+      "exposure": "client",
+      "nodeAdminEditable": true,
+      "nodeAdminChoices": "ui.messages.choices"
+    },
+    {
+      "key": "ui.home.route",
+      "label": "Home route",
+      "description": "The ui-routes row the shell opens first (kn-dev spec p9/08 R12), when it has no path parameters and the caller may open it; else core.app for internal users and core.portal for portal users. Null: that rule. A route this names cannot be deleted.",
+      "category": "ui.theme",
+      "schema": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "maxLength": 100,
+        "x-kn-ref": {
+          "by": "key",
+          "onDelete": "restrict",
+          "scope": "tenant",
+          "type": "ui-routes"
+        }
+      },
+      "default": null,
+      "allowedScopes": [
+        "tenant",
+        "org-node",
+        "profile"
+      ],
+      "exposure": "client",
+      "nodeAdminEditable": true,
+      "nodeAdminChoices": "ui.home.choices"
+    },
+    {
+      "key": "ui.brand.name",
+      "label": "Brand name",
+      "description": "The name a tenant's or an org node's users see on the sign-in pages, in the shell's brand and in mail (kn-dev spec p9/08 C7). Null: the tenant's name.",
+      "category": "ui.theme",
+      "schema": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "minLength": 1,
+        "maxLength": 100,
+        "pattern": "^[^\\p{Cc}\\p{Cf}]*$"
+      },
+      "default": null,
+      "allowedScopes": [
+        "tenant",
+        "org-node"
+      ],
+      "exposure": "client",
+      "nodeAdminEditable": true
+    },
+    {
+      "key": "ui.theme.choices",
+      "label": "Theme choices",
+      "description": "The ui-themes rows a node admin may pick for ui.theme.active at an org node and below (kn-dev spec p9/07 R30). The provider places them at a customer's node; empty: a node admin picks none. A theme this names cannot be deleted.",
+      "category": "ui.theme",
+      "schema": {
+        "type": "array",
+        "maxItems": 100,
+        "uniqueItems": true,
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "x-kn-ref": {
+            "by": "key",
+            "onDelete": "restrict",
+            "scope": "tenant",
+            "type": "ui-themes"
+          }
+        }
+      },
+      "default": [],
+      "allowedScopes": [
+        "tenant",
+        "org-node"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "ui.messages.choices",
+      "label": "Message set choices",
+      "description": "The ui-messages sets a node admin may pick for ui.messages.set at an org node and below (kn-dev spec p9/07 R30). The provider places them at a customer's node; empty: a node admin picks none.",
+      "category": "ui.theme",
+      "schema": {
+        "type": "array",
+        "maxItems": 100,
+        "uniqueItems": true,
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        }
+      },
+      "default": [],
+      "allowedScopes": [
+        "tenant",
+        "org-node"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "ui.home.choices",
+      "label": "Home route choices",
+      "description": "The ui-routes rows a node admin may pick for ui.home.route at an org node and below (kn-dev spec p9/07 R30). The provider places them at a customer's node; empty: a node admin picks none. A route this names cannot be deleted.",
+      "category": "ui.theme",
+      "schema": {
+        "type": "array",
+        "maxItems": 100,
+        "uniqueItems": true,
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "x-kn-ref": {
+            "by": "key",
+            "onDelete": "restrict",
+            "scope": "tenant",
+            "type": "ui-routes"
+          }
+        }
+      },
+      "default": [],
+      "allowedScopes": [
+        "tenant",
+        "org-node"
+      ],
+      "exposure": "admin"
     },
     {
       "key": "ui.theme.mode",
@@ -2578,6 +2765,22 @@
       "exposure": "platform"
     },
     {
+      "key": "realtime.delivery.max-batch-events",
+      "label": "Realtime events per delivery batch",
+      "description": "The most record events one core replica takes into one delivery batch: the events already queued behind the one it handles, never waiting for more. One closure probe per tenant answers a batch's events at a node (kn-dev spec p9/05 R19). 1 turns batching off.",
+      "category": "realtime",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000
+      },
+      "default": 100,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
       "key": "pat.max-live-per-user",
       "label": "Personal access tokens per user",
       "description": "The most live (not revoked, not expired) personal access tokens one user may hold; a mint over it answers 409 TOO_MANY_TOKENS (spec p2/01).",
@@ -3033,6 +3236,25 @@
       "exposure": "platform"
     },
     {
+      "key": "rate.node-share",
+      "label": "Org node share of the tenant budget",
+      "description": "The share of a tenant's API rate and burst one org node's subtree may use together (kn-dev spec p9/11 R17-R22). Set on an org node; the nearest node at or above a request's node that holds a value decides, and null there means no node cap for that subtree. Core reads it in the admission transaction. It does nothing until quota.api-calls-per-day is finite.",
+      "category": "rate",
+      "schema": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "minimum": 0.001,
+        "exclusiveMaximum": 1
+      },
+      "default": null,
+      "allowedScopes": [
+        "org-node"
+      ],
+      "exposure": "admin"
+    },
+    {
       "key": "quotas.member.max-per-collection",
       "label": "Member quotas per collection",
       "description": "How many active member quotas (kn-dev spec p4/13 C5) one collection may carry. Every write of the collection reads and counts for each of them.",
@@ -3043,6 +3265,23 @@
         "maximum": 100
       },
       "default": 20,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "quotas.node.max-active",
+      "label": "Active node quotas per tenant",
+      "description": "How many active node quotas (kn-dev spec p9/11 R1) one tenant may hold. A write that adds under a capped node locks and reads once for each quota it adds to.",
+      "category": "quota",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 200
+      },
+      "default": 50,
       "allowedScopes": [
         "platform"
       ],
@@ -3372,6 +3611,41 @@
         "maximum": 65536
       },
       "default": 1024,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "audit.ancestor-reads",
+      "label": "Audit ancestor reads",
+      "description": "on: a read at a node that returns rows strictly below it, the root included, writes one records.ancestor-read audit event; off skips it (kn-dev spec p9/06 R57, R59). Tenant scope only.",
+      "category": "audit",
+      "schema": {
+        "type": "string",
+        "enum": [
+          "on",
+          "off"
+        ]
+      },
+      "default": "on",
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true
+    },
+    {
+      "key": "audit.ancestor-reads.max-nodes",
+      "label": "Ancestor read nodes",
+      "description": "The most node ids a records.ancestor-read event lists; nodeCount still counts every node (kn-dev spec p9/06 R57, R59).",
+      "category": "audit",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100
+      },
+      "default": 20,
       "allowedScopes": [
         "platform"
       ],
@@ -4741,6 +5015,22 @@
       "exposure": "platform"
     },
     {
+      "key": "jobs.fan-out.batch-size",
+      "label": "Fan-out batch size",
+      "description": "Nodes one batch of a fan-out tick starts runs at, in one transaction (kn-dev spec p9/06 R23).",
+      "category": "jobs",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000
+      },
+      "default": 200,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
       "key": "jobs.max-concurrent-per-tenant",
       "label": "Jobs per tenant",
       "description": "Queue jobs of one tenant running at once in one service, so one tenant's backlog cannot starve the others (spec p3/01 C14).",
@@ -4983,6 +5273,42 @@
         "type": "boolean"
       },
       "default": true,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS",
+      "guard": true
+    },
+    {
+      "key": "org-tree.invitations.retention.max-age-days",
+      "label": "Org node invitation retention",
+      "description": "Org node invitations written longer ago than this are deleted by core.org-node-invitations.retention (kn-dev spec p9/07 R23). The hourly invitation limit counts the last hour only.",
+      "category": "retention",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 3650
+      },
+      "default": 30,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS",
+      "guard": true
+    },
+    {
+      "key": "org-tree.invitations.retention.dry-run",
+      "label": "Org node invitation retention dry run",
+      "description": "core.org-node-invitations.retention counts what it would delete and deletes nothing.",
+      "category": "retention",
+      "schema": {
+        "type": "boolean"
+      },
+      "default": false,
       "allowedScopes": [
         "platform",
         "tenant"
@@ -7468,6 +7794,41 @@
       "exposure": "platform"
     },
     {
+      "key": "org-tree.invitations.max-per-hour",
+      "label": "Invitations per hour",
+      "description": "The most invitations to an org node one user sends in an hour, counted from the invitations of the last hour; past it the invitation answers 429 INVITATION_LIMIT_EXCEEDED with Retry-After (kn-dev spec p9/07 R23). A tenant may only lower it.",
+      "category": "org-tree",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 100,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "org-tree.reach-array-max",
+      "label": "Reach array size",
+      "description": "The most org nodes a read below the root sends as an array of ids; a larger reach is read through the closure subquery instead (kn-dev spec p9/03 R20).",
+      "category": "org-tree",
+      "schema": {
+        "type": "integer",
+        "minimum": 64,
+        "maximum": 65536
+      },
+      "default": 2048,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
       "key": "bulk.max-concurrent-creates",
       "label": "Concurrent bulk creates",
       "description": "The most bulk record job creates one process parses at once; more answers 503 BULK_BUSY (Kn-dev spec p6/09 C13, C5).",
@@ -7615,6 +7976,504 @@
         "tenant"
       ],
       "exposure": "admin"
+    },
+    {
+      "key": "quota.max-custom-domains",
+      "label": "Custom domains",
+      "description": "The tenant's custom domains, in every status (kn-dev spec p9/10 R8). Lowering it removes nothing.",
+      "category": "quota",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "default": 25,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true,
+      "quota": {
+        "counter": "count",
+        "collection": "org-node-domains"
+      }
+    },
+    {
+      "key": "quota.custom-domain-adds-per-day",
+      "label": "Custom domain adds per day",
+      "description": "Custom domains added in the current UTC day (kn-dev spec p9/10 R8). A delete refunds nothing.",
+      "category": "quota",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "default": 20,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true,
+      "quota": {
+        "counter": "period",
+        "period": "day"
+      }
+    },
+    {
+      "key": "domains.challenge.label",
+      "label": "Domain proof label",
+      "description": "The first label of a custom domain's TXT proof record, <label>.<host> (kn-dev spec p9/10 R9). Fixed on each row when it is added, so a change applies to new rows only.",
+      "category": "domains",
+      "schema": {
+        "type": "string",
+        "pattern": "^_[a-z0-9-]{1,62}$"
+      },
+      "default": "_kn-challenge",
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "domains.dns.resolvers",
+      "label": "Domain proof resolvers",
+      "description": "The recursive resolvers a domain check asks, every one of them, as ip:port (or host:port, resolved once through the OS); empty is the OS resolver (kn-dev spec p9/10 R10). Answers that differ are DNS_ERROR. A validating resolver is the deployment's choice.",
+      "category": "domains",
+      "schema": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 260,
+          "pattern": "^[^\\s/@?#]+:[0-9]{1,5}$"
+        },
+        "maxItems": 8,
+        "uniqueItems": true
+      },
+      "default": [],
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true,
+      "guard": true
+    },
+    {
+      "key": "domains.dns.timeout-ms",
+      "label": "Domain DNS query timeout",
+      "description": "One DNS query's bound (kn-dev spec p9/10 R10, rule 8).",
+      "category": "domains",
+      "schema": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 10000
+      },
+      "default": 2000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "domains.dns.attempts",
+      "label": "Domain DNS attempts",
+      "description": "UDP attempts per resolver per check (kn-dev spec p9/10 R10).",
+      "category": "domains",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 3
+      },
+      "default": 2,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "domains.check.min-interval-seconds",
+      "label": "Domain check interval",
+      "description": "The least time between two checks of one domain asked through the API (429 RATE_LIMIT_EXCEEDED); the scheduled job never checks a domain checked within it (kn-dev spec p9/10 R11, R13).",
+      "category": "domains",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 3600
+      },
+      "default": 10,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "domains.check.deadline-ms",
+      "label": "Domain check deadline",
+      "description": "A whole check's bound, every resolver included; below core's request deadline (kn-dev spec p9/10 R10, rule 8).",
+      "category": "domains",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 25000
+      },
+      "default": 10000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "domains.check.history-size",
+      "label": "Domain checks kept",
+      "description": "The checks kept per domain (kn-dev spec p9/10 R11).",
+      "category": "domains",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100
+      },
+      "default": 20,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "domains.takeover.confirm-seconds",
+      "label": "Domain takeover confirmation",
+      "description": "How long after a contender is first seen a second check may take a host whose holder's proof is gone (kn-dev spec p9/10 R12).",
+      "category": "domains",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 86400
+      },
+      "default": 300,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "domains.check.pending-interval-minutes",
+      "label": "Pending domain check interval",
+      "description": "How often the job checks a PENDING domain (kn-dev spec p9/10 R13).",
+      "category": "domains",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1440
+      },
+      "default": 5,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "domains.pending-ttl-hours",
+      "label": "Pending domain lifetime",
+      "description": "A domain still PENDING this long after its add is deleted (kn-dev spec p9/10 R13).",
+      "category": "domains",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 2160
+      },
+      "default": 168,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "domains.recheck-interval-hours",
+      "label": "Domain re-check interval",
+      "description": "How often the job re-checks an ACTIVE or LAPSED domain (kn-dev spec p9/10 R14).",
+      "category": "domains",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 168
+      },
+      "default": 24,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "domains.lapse-after-hours",
+      "label": "Domain lapse grace",
+      "description": "How long an ACTIVE domain's proof may be missing before it lapses; DNS errors never count (kn-dev spec p9/10 R14, C3).",
+      "category": "domains",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 720
+      },
+      "default": 72,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "domains.lapsed-retention-days",
+      "label": "Lapsed domain retention",
+      "description": "A domain still LAPSED this long is deleted (kn-dev spec p9/10 R14).",
+      "category": "retention",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 365
+      },
+      "default": 30,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "domains.reserved-suffixes",
+      "label": "Reserved domain suffixes",
+      "description": "Hosts no tenant may add, each with every host under it, beside the platform's own hosts, the special-use names and the Public Suffix List (kn-dev spec p9/10 R2). An active domain whose host becomes reserved lapses at its next re-check.",
+      "category": "domains",
+      "schema": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "pattern": "^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$"
+        },
+        "maxItems": 100,
+        "uniqueItems": true
+      },
+      "default": [],
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true,
+      "guard": true
+    },
+    {
+      "key": "domains.routing-target",
+      "label": "Custom domain routing target",
+      "description": "The host a customer points a custom domain at with a CNAME, shown as routing.cnameTarget; reserved with every host under it (kn-dev spec p9/10 R2, R3). Null shows none.",
+      "category": "domains",
+      "schema": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "pattern": "^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$"
+      },
+      "default": null,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true,
+      "guard": true
+    },
+    {
+      "key": "domains.acme.directory-url",
+      "label": "ACME directory",
+      "description": "The ACME CA's directory URL; null issues no certificate (kn-dev spec p9/10 R15). Set it only when the edge has KN_EDGE_TLS_PORT.",
+      "category": "domains",
+      "schema": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "maxLength": 2048,
+        "pattern": "^https://[^\\s?#@]+$"
+      },
+      "default": null,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true,
+      "guard": true
+    },
+    {
+      "key": "domains.acme.terms-of-service-agreed",
+      "label": "ACME terms agreed",
+      "description": "The operator agreed to the CA's terms of service; false issues no certificate (kn-dev spec p9/10 R15).",
+      "category": "domains",
+      "schema": {
+        "type": "boolean"
+      },
+      "default": false,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true,
+      "guard": true
+    },
+    {
+      "key": "domains.acme.contact",
+      "label": "ACME contact",
+      "description": "The ACME account's contact URIs (kn-dev spec p9/10 R15).",
+      "category": "domains",
+      "schema": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 320,
+          "pattern": "^mailto:[^\\s,]+@[^\\s,]+$"
+        },
+        "maxItems": 4,
+        "uniqueItems": true
+      },
+      "default": [],
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true,
+      "guard": true
+    },
+    {
+      "key": "domains.acme.http-timeout-ms",
+      "label": "ACME call timeout",
+      "description": "One ACME HTTP call's bound (kn-dev spec p9/10 R15, R6, rule 8).",
+      "category": "domains",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 60000
+      },
+      "default": 10000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "domains.acme.order-timeout-seconds",
+      "label": "ACME order timeout",
+      "description": "A whole order's bound (kn-dev spec p9/10 R15).",
+      "category": "domains",
+      "schema": {
+        "type": "integer",
+        "minimum": 30,
+        "maximum": 3600
+      },
+      "default": 300,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "domains.acme.renew-before-days",
+      "label": "Certificate renewal threshold",
+      "description": "Without a renewal window from the CA, a certificate is renewed when fewer days than this remain (kn-dev spec p9/10 R16).",
+      "category": "domains",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 60
+      },
+      "default": 30,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "domains.acme.max-orders-per-hour",
+      "label": "ACME orders per hour",
+      "description": "Orders platform-wide per hour; an order over the cap waits for the next hour (kn-dev spec p9/10 R15).",
+      "category": "domains",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 1000
+      },
+      "default": 50,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "domains.acme.backoff-initial-minutes",
+      "label": "ACME first backoff",
+      "description": "The wait after a failed order or revocation, doubling (kn-dev spec p9/10 R15, R6).",
+      "category": "domains",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1440
+      },
+      "default": 60,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "domains.acme.backoff-max-hours",
+      "label": "ACME longest backoff",
+      "description": "The longest wait between attempts (kn-dev spec p9/10 R15, R6).",
+      "category": "domains",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 168
+      },
+      "default": 24,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "domains.acme.revocation-attempts",
+      "label": "Certificate revocation attempts",
+      "description": "Attempts to revoke a released host's certificate before domain-certificate.revocation-failed (kn-dev spec p9/10 R6).",
+      "category": "domains",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 20
+      },
+      "default": 5,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true
     }
   ]
 }

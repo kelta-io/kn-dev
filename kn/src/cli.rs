@@ -11,6 +11,7 @@ use std::process::ExitCode;
 use clap::{Parser, Subcommand};
 use kn_core::cli::{EventsCommand, OutboxCommand, RateAdmissionCommand, StreamsCommand};
 use kn_core::module_signing::cli::ModulesCommand;
+use kn_core::node_usage::OrgTreeCommand;
 use kn_core::protection::ProtectionCommand;
 
 use crate::config_export::ConfigCommand;
@@ -67,6 +68,12 @@ pub enum Command {
         /// What to do.
         #[command(subcommand)]
         command: ModulesCommand,
+    },
+    /// kn-core's org tree counters (kn-dev spec p9/11 R10): `org-tree recount-usage`.
+    OrgTree {
+        /// What to do.
+        #[command(subcommand)]
+        command: OrgTreeCommand,
     },
     /// kn-identity's `bootstrap` and `identity-client-secret`.
     #[command(flatten)]
@@ -125,6 +132,7 @@ pub fn main() -> ExitCode {
         Command::RateAdmission { command } => kn_core::cli::rate_admission_with(command, crate::DECLARED_VARS),
         Command::Protection { command } => kn_core::protection::protection_with(command, crate::DECLARED_VARS),
         Command::Modules { command } => kn_core::module_signing::cli::modules_with(command, crate::DECLARED_VARS),
+        Command::OrgTree { command } => kn_core::cli::org_tree_with(command, crate::DECLARED_VARS),
         Command::Identity(command) => command.run(),
         Command::Config { command } => command.run(),
     }
@@ -147,6 +155,19 @@ mod tests {
         assert_eq!(parse(&["kn"]), Command::Serve);
         assert_eq!(parse(&["kn", "serve"]), Command::Serve);
         assert_eq!(parse(&["kn", "migrate"]), Command::Migrate);
+    }
+
+    #[test]
+    fn org_tree_recount_usage_parses_as_kn_cores() {
+        // Kn-dev spec p9/11 R10.
+        assert_eq!(
+            parse(&["kn", "org-tree", "recount-usage", "tenant-a"]),
+            Command::OrgTree {
+                command: OrgTreeCommand::RecountUsage {
+                    tenant: "tenant-a".into()
+                }
+            }
+        );
     }
 
     #[test]

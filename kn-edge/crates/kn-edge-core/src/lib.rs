@@ -56,6 +56,7 @@ pub mod framing;
 pub mod guest;
 pub mod headers;
 pub mod health;
+pub mod hosts;
 pub mod jwks;
 pub mod jwt;
 pub mod limits;
@@ -72,7 +73,9 @@ pub mod startup;
 pub mod strip;
 pub mod tenant;
 pub mod tenant_policies;
+pub mod tls;
 pub mod trace;
+pub mod tree_guard;
 pub mod upgrade;
 pub mod usage;
 

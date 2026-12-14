@@ -141,8 +141,9 @@ impl Fixture {
         );
         let a = provision(&setup, &provisioner, &first.emitter, "tenant-a").await;
         let b = provision(&setup, &provisioner, &first.emitter, "tenant-b").await;
-        // Each root's `org-node.created` (spec p9/01 R7): the cases count their own events.
-        assert_eq!(crate::testing::drop_root_audits(&tdb).await, 2);
+        // Each root's `org-node.created` (spec p9/01 R7) and each admin's root assignment's
+        // `org-assignment.created` (spec p9/02 R9): the cases count their own events.
+        assert_eq!(crate::testing::drop_root_audits(&tdb).await, 4);
         let Stack {
             tenants,
             settings,
@@ -198,14 +199,22 @@ impl Fixture {
 
     /// Commits `event` on the tenant's audit queue.
     pub(crate) async fn enqueue(&self, tenant: &T, event: AuditEvent) {
-        let mut tx = self.db.begin_tenant(&tenant.scope).await.unwrap();
+        let mut tx = self
+            .db
+            .begin_tenant(&tenant.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
         let pending = kn_audit::enqueue(&self.queue, &mut tx, event).await.unwrap();
         self.queue.outbox().commit(tx, vec![pending]).await.unwrap();
     }
 
     /// What the relay would deliver for each of the tenant's pending records.
     pub(crate) async fn messages(&self, tenant: &T) -> Vec<WorkMessage> {
-        let mut tx = self.db.begin_tenant(&tenant.scope).await.unwrap();
+        let mut tx = self
+            .db
+            .begin_tenant(&tenant.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
         let rows: Vec<PendingRow> = sqlx::query_as(
             "SELECT event_id, producer, schema_version, payload, platform_actor FROM audit_pending ORDER BY event_id",
         )
@@ -383,7 +392,10 @@ fn details_schemas_match_catalog() {
 #[sqlx::test(migrations = false)]
 async fn rolled_back_action_leaves_no_event(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = Fixture::new(pool, connect).await;
-    let mut tx = f.db.begin_tenant(&f.a.scope).await.unwrap();
+    let mut tx =
+        f.db.begin_tenant(&f.a.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let _pending = kn_audit::enqueue(&f.queue, &mut tx, pat_created(f.a.admin))
         .await
         .unwrap();
@@ -397,7 +409,10 @@ async fn rolled_back_action_leaves_no_event(pool: PgPoolOptions, connect: PgConn
 async fn capacity_unavailable_before_lookup_has_uniform_503(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = Fixture::new(pool, connect).await;
     closed_ordinary(f.queue.capacity(), f.a.uuid());
-    let mut tx = f.db.begin_tenant(&f.a.scope).await.unwrap();
+    let mut tx =
+        f.db.begin_tenant(&f.a.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let refused = pats::mint(
         &mut tx,
         &audit_of(&f),
@@ -409,6 +424,7 @@ async fn capacity_unavailable_before_lookup_has_uniform_503(pool: PgPoolOptions,
         },
         &attributes("closed"),
         Limits::default(),
+        core_identity_data::pats::MintBinding::Root,
     )
     .await;
     tx.rollback().await.unwrap();
@@ -421,7 +437,10 @@ async fn capacity_unavailable_before_lookup_has_uniform_503(pool: PgPoolOptions,
 async fn audit_persistence_failure_rolls_back_action(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = Fixture::new(pool, connect).await;
     f.admin("ALTER TABLE audit_pending RENAME TO audit_pending_gone").await;
-    let mut tx = f.db.begin_tenant(&f.a.scope).await.unwrap();
+    let mut tx =
+        f.db.begin_tenant(&f.a.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let refused = pats::mint(
         &mut tx,
         &audit_of(&f),
@@ -433,6 +452,7 @@ async fn audit_persistence_failure_rolls_back_action(pool: PgPoolOptions, connec
         },
         &attributes("gone"),
         Limits::default(),
+        core_identity_data::pats::MintBinding::Root,
     )
     .await;
     assert!(refused.is_err());
@@ -473,7 +493,10 @@ async fn self_revoke_loop_cannot_reach_containment(pool: PgPoolOptions, connect:
     let f = Fixture::new(pool, connect).await;
     closed_ordinary(f.queue.capacity(), f.a.uuid());
     let own = admin_revoke(f.a.admin, f.a.admin);
-    let mut tx = f.db.begin_tenant(&f.a.scope).await.unwrap();
+    let mut tx =
+        f.db.begin_tenant(&f.a.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let refused = kn_audit::enqueue(&f.queue, &mut tx, own).await;
     tx.rollback().await.unwrap();
     assert!(
@@ -520,6 +543,7 @@ async fn a_tenant_admin_cannot_write_the_capacity_settings(pool: PgPoolOptions, 
             permissions: [definition.write_permission.clone()].into(),
             platform_admin,
             portal: false,
+            org_node: None,
         };
         for level in [Level::Tenant, Level::Tier, Level::Platform] {
             assert!(!may_write(&principal(false), &definition, level), "{key}");
@@ -547,7 +571,10 @@ async fn pat_churn_past_the_limit_answers_429_and_commits_nothing(pool: PgPoolOp
         user_id: f.a.admin,
         via: None,
     };
-    let mut tx = f.db.begin_tenant(&f.a.scope).await.unwrap();
+    let mut tx =
+        f.db.begin_tenant(&f.a.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let first = pats::mint(
         &mut tx,
         &audit_of(&f),
@@ -555,11 +582,15 @@ async fn pat_churn_past_the_limit_answers_429_and_commits_nothing(pool: PgPoolOp
         &actor,
         &attributes("first"),
         Limits::default(),
+        core_identity_data::pats::MintBinding::Root,
     )
     .await
     .unwrap();
     f.queue.outbox().commit(tx, first.pending).await.unwrap();
-    let mut tx = f.db.begin_tenant(&f.a.scope).await.unwrap();
+    let mut tx =
+        f.db.begin_tenant(&f.a.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let refused = pats::mint(
         &mut tx,
         &audit_of(&f),
@@ -567,6 +598,7 @@ async fn pat_churn_past_the_limit_answers_429_and_commits_nothing(pool: PgPoolOp
         &actor,
         &attributes("second"),
         Limits::default(),
+        core_identity_data::pats::MintBinding::Root,
     )
     .await;
     tx.rollback().await.unwrap();
@@ -595,7 +627,10 @@ async fn refusal_writes_no_event_and_counts(pool: PgPoolOptions, connect: PgConn
         .capacity()
         .record_levels(f.a.uuid(), Levels::default(), limited(1));
     f.enqueue(&f.a, pat_created(f.a.admin)).await;
-    let mut tx = f.db.begin_tenant(&f.a.scope).await.unwrap();
+    let mut tx =
+        f.db.begin_tenant(&f.a.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let refused = kn_audit::enqueue(&f.queue, &mut tx, pat_created(f.a.admin)).await;
     tx.rollback().await.unwrap();
     assert!(

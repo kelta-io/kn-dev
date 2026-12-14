@@ -29,8 +29,11 @@ use crate::web::{AppState, Identity, TenantCtx, found, pairs, resolve, set_cooki
 pub struct Prompt {
     /// `none`.
     pub none: bool,
-    /// `login` or `select_account`: show the form.
+    /// `login`: show the form.
     pub login: bool,
+    /// `select_account`: the picker after the session or the sign-in (kn-dev spec p9/02 R11 (a),
+    /// C11).
+    pub select_account: bool,
     /// `consent`: the consent step asks even when the user approved before (kn-dev spec p5/09
     /// C3); ignored for a client that never asks.
     pub consent: bool,
@@ -105,16 +108,20 @@ fn claims_well_formed(raw: &str) -> bool {
 
 /// Steps 1 and 2: the request of `pairs` for tenant `slug`, for a platform client.
 pub fn check(pairs: &[(String, String)], slug: &str, values: &Values) -> Result<AuthRequest, AuthError> {
-    check_with(pairs, slug, values, &|_| None)
+    check_with(pairs, slug, values, &|_| None, &|_| None)
 }
 
 /// Steps 1 and 2: the request of `pairs` for tenant `slug`. `apps` resolves a `client_id` that is
 /// not in `identity.clients` to one of the tenant's active connected apps (kn-dev spec p5/08 C9).
+/// `hosts` answers the host node of an `ACTIVE` custom host of the issuer's tenant (kn-dev spec
+/// p9/10 R27): a first-party `origin-tenant-callback` client may redirect to
+/// `https://<host>/auth/callback` on one, and the grant keeps its node as `host_node` (R29).
 pub fn check_with(
     pairs: &[(String, String)],
     slug: &str,
     values: &Values,
     apps: &dyn Fn(&str) -> Option<Client>,
+    hosts: &dyn Fn(&str) -> Option<Uuid>,
 ) -> Result<AuthRequest, AuthError> {
     let page = |_| AuthError::Page(NOT_VALID);
     let client_id = single(pairs, "client_id").map_err(page)?.filter(|v| !v.is_empty());
@@ -125,7 +132,10 @@ pub fn check_with(
     let Some(client) = values.client(client_id).or_else(|| apps(client_id)) else {
         return Err(AuthError::Page(NOT_VALID));
     };
-    if !clients::redirect_allowed_in(&client, slug, redirect_uri, &values.native_schemes()) {
+    // Kn-dev spec p9/10 R27: a custom host's callback is judged before the client's own rule,
+    // which can never match it (the shell's own callback carries the slug).
+    let host_node = super::redirect::callback_node(&client, redirect_uri, hosts);
+    if host_node.is_none() && !clients::redirect_allowed_in(&client, slug, redirect_uri, &values.native_schemes()) {
         return Err(AuthError::Page(NOT_VALID));
     }
 
@@ -280,7 +290,8 @@ pub fn check_with(
         for value in &values {
             match *value {
                 "none" => prompt.none = true,
-                "login" | "select_account" => prompt.login = true,
+                "login" => prompt.login = true,
+                "select_account" => prompt.select_account = true,
                 "consent" => prompt.consent = true,
                 _ => return Err(fail(&state, "invalid_request", "Unknown prompt value.")),
             }
@@ -313,6 +324,8 @@ pub fn check_with(
                 host: u.host.clone(),
                 title: String::new(),
             }),
+            host_node,
+            host_hint: None,
         },
         client,
         prompt,
@@ -320,6 +333,25 @@ pub fn check_with(
         id_token_hint: get("id_token_hint").map(str::to_owned),
         login_hint: get("login_hint").map(str::to_owned),
     })
+}
+
+/// Kn-dev spec p9/10 R30 (b): the request's `kn_org_node` when the authorization has a host node
+/// and the hint names it or a node below it (core's subtree of the host node, read once here);
+/// otherwise `None`, and the host node brands the pages. A failed read is `None` too: the hint
+/// only changes how a page looks, so the host's brand is the safe answer.
+async fn host_hint(state: &Identity, tenant: Uuid, host_node: Option<Uuid>, raw: &str) -> Option<Uuid> {
+    let host_node = host_node?;
+    let hint = crate::pages::branding::hint(raw)?;
+    if hint == host_node || host_node == tenant {
+        return Some(hint);
+    }
+    match state.core.org_node_subtree(tenant, host_node).await {
+        Ok(nodes) => nodes.iter().any(|n| n.id == hint).then_some(hint),
+        Err(error) => {
+            tracing::warn!(%error, "the host node's subtree could not be read; the host brands the request");
+            None
+        }
+    }
 }
 
 /// The result of the user check (finding 3; spec 09b finding 2).
@@ -362,7 +394,11 @@ pub async fn user_check(
 /// opens a transaction; the session read and touch take no lock.
 async fn purge_dead_session(state: &Identity, ctx: &TenantCtx, user: Uuid, key: &str) -> Result<(), ()> {
     let scope = ctx.scope().ok_or(())?;
-    let mut tx = state.db.begin_tenant(&scope).await.map_err(drop)?;
+    let mut tx = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:oidc/authorize"))
+        .await
+        .map_err(drop)?;
     let lock = sql::lock_user(&mut tx, user).await.map_err(drop)?;
     session::purge(&state.kv, &tx, &lock, key).await.map_err(drop)?;
     tx.commit().await.map_err(drop)
@@ -378,6 +414,7 @@ pub fn subject_of(principal: &Principal) -> Subject {
         user_type: principal.user_type.clone(),
         display_name: principal.name().to_owned(),
         email_verified: principal.email_verified,
+        binding: None,
     }
 }
 
@@ -497,7 +534,8 @@ async fn run(state: &Identity, slug: &str, method: &Method, uri: &Uri, headers: 
             state.connected_apps.client(tenant, id)
         }
     };
-    let request = match check_with(&raw_pairs, &ctx.tenant.slug, &values, &apps) {
+    let hosts = |host: &str| state.hosts.node_of(tenant, host);
+    let mut request = match check_with(&raw_pairs, &ctx.tenant.slug, &values, &apps, &hosts) {
         Ok(request) => request,
         Err(AuthError::Page(message)) => return tenant_pages(state, &ctx, headers).await.sign_in_error(message),
         Err(AuthError::Redirect {
@@ -507,6 +545,7 @@ async fn run(state: &Identity, slug: &str, method: &Method, uri: &Uri, headers: 
             description,
         }) => return error_redirect(&ctx, &redirect_uri, s.as_deref(), error, description),
     };
+    request.grant.host_hint = host_hint(state, tenant, request.grant.host_node, raw).await;
     let spec = CookieSpec::new(
         &values.cookie_name(),
         ctx.id(),
@@ -570,6 +609,7 @@ async fn run(state: &Identity, slug: &str, method: &Method, uri: &Uri, headers: 
                             Ok(None) => {}
                             Ok(Some(session)) => {
                                 let cookie_value = cookie.as_deref().unwrap_or_default();
+                                let authorize_url = format!("{}?{raw}", ctx.path("/oauth2/authorize"));
                                 let input = crate::consent::StepInput {
                                     grant: &request.grant,
                                     prompt_none: request.prompt.none,
@@ -578,6 +618,9 @@ async fn run(state: &Identity, slug: &str, method: &Method, uri: &Uri, headers: 
                                     session: &session,
                                     session_key: &key,
                                     cookie_value,
+                                    select_account: request.prompt.select_account,
+                                    pick: None,
+                                    authorize_url: &authorize_url,
                                 };
                                 return match crate::consent::step(state, &ctx, subject_of(&principal), input).await {
                                     Ok(location) => found(&location),
@@ -634,6 +677,9 @@ async fn run(state: &Identity, slug: &str, method: &Method, uri: &Uri, headers: 
         authorize_url: format!("{}?{raw}", ctx.path("/oauth2/authorize")),
         expires_at: now + pending_ttl,
         prompt_login: request.prompt.login,
+        select_account: request.prompt.select_account,
+        org_assignment: None,
+        org_node: None,
         prompt_consent: request.prompt.consent,
         max_age: request.max_age,
     };
@@ -801,7 +847,8 @@ mod tests {
         let p = |v: &str| check(&with(ok_pairs(), "prompt", Some(v)), "acme", &values);
         assert!(p("none").unwrap().prompt.none);
         assert!(p("login").unwrap().prompt.login);
-        assert!(p("select_account").unwrap().prompt.login);
+        let select = p("select_account").unwrap().prompt;
+        assert!(select.select_account && !select.login);
         assert!(p("consent").unwrap().prompt.consent);
         assert!(!p("login").unwrap().prompt.consent);
         assert_eq!(error_of(p("none login")), "invalid_request");

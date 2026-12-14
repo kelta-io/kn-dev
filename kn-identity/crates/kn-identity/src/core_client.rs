@@ -13,13 +13,13 @@ use futures::future::BoxFuture;
 use jiff::Timestamp;
 use kn_audit::receipts::{Lookup, LookupRequest, LookupResponse};
 use kn_config::{Live, Secret};
-use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use url::Url;
 use uuid::Uuid;
 
 /// Every core route kn-identity calls, as `(method, path)`; the client calls no other.
-pub const ROUTES: [(&str, &str); 21] = [
+pub const ROUTES: [(&str, &str); 24] = [
     ("GET", "/internal/tenants"),
     ("GET", "/internal/tenants/{id}"),
     ("GET", "/internal/principals/{tenantId}/{userId}"),
@@ -41,7 +41,129 @@ pub const ROUTES: [(&str, &str); 21] = [
     ("GET", OAUTH_RESOURCES),
     ("POST", plans::RESERVATIONS),
     ("POST", plans::OUTCOMES),
+    ("POST", ASSIGNMENT_USES),
+    ("GET", NODE_SUBTREE),
+    ("GET", CUSTOM_HOSTS),
 ];
+
+/// Kn-dev spec p9/02 R16: records an assignment's use (`lastUsedAt`), no body, `204`.
+pub const ASSIGNMENT_USES: &str = "/internal/org-assignments/{tenantId}/{id}/uses";
+/// Kn-dev spec p9/02 R30, C7 (kn-protocol `org-node-subtree.v1`): a node and every descendant,
+/// each with its effective cutoff.
+pub const NODE_SUBTREE: &str = "/internal/org-nodes/{tenantId}/{id}/subtree";
+/// The cap of one [`NODE_SUBTREE`] answer: `quota.max-org-nodes` ids and cutoffs.
+pub const MAX_SUBTREE_BYTES: usize = 8 << 20;
+
+/// Kn-dev spec p9/10 R18, R19 (kn-protocol `openapi/internal/custom-hosts.yaml`): the custom-host
+/// registry, one page of at most [`CUSTOM_HOSTS_PAGE_SIZE`] hosts ordered by host, or with
+/// `filter[domain]` the one host a domain holds.
+pub const CUSTOM_HOSTS: &str = "/internal/custom-hosts";
+/// The page size kn-identity asks for (the internal contract's page size).
+pub const CUSTOM_HOSTS_PAGE_SIZE: u32 = 500;
+/// The cap of one page of [`CUSTOM_HOSTS`]: 500 hosts of at most 253 characters and four ids.
+pub const MAX_CUSTOM_HOSTS_PAGE_BYTES: usize = 1 << 20;
+
+/// One custom host and its holder (kn-protocol `schemas/internal/custom-host.v1`).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CustomHost {
+    /// The host name, lower-case ASCII.
+    pub host: String,
+    /// The tenant that holds it.
+    pub tenant_id: Uuid,
+    /// The domain row that holds it.
+    pub domain_id: Uuid,
+    /// The host node.
+    pub org_node_id: Uuid,
+    /// Changes whenever the holder changes.
+    pub generation: i64,
+}
+
+/// One page of [`CUSTOM_HOSTS`].
+#[derive(Clone, Debug, Deserialize)]
+pub struct CustomHostPage {
+    /// The hosts, by host.
+    pub data: Vec<CustomHost>,
+    /// The next page's cursor (`page[after]`); none on the last page.
+    pub next: Option<String>,
+}
+
+/// Which assignment a principal read answers for (kn-dev spec p9/02 C14).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum At {
+    /// The user's root assignment (`orgAssignment=root`).
+    Root,
+    /// One assignment (`orgAssignment=<id>`).
+    Assignment(Uuid),
+}
+
+impl At {
+    /// The query value.
+    pub fn query(self) -> String {
+        match self {
+            Self::Root => "root".to_owned(),
+            Self::Assignment(id) => id.to_string(),
+        }
+    }
+}
+
+/// The assignment a principal read answers with `orgAssignment` (kn-protocol `principal.v1`
+/// `assignment`).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssignmentState {
+    /// The assignment.
+    pub id: Uuid,
+    /// Its node.
+    pub org_node_id: Uuid,
+    /// `ACTIVE` or `SUSPENDED`.
+    pub status: String,
+    /// Its node, or an ancestor, is suspended (spec p9/01 R14).
+    pub effectively_suspended: bool,
+    /// The effective cutoff (R34): the latest of its own and of its node's and every ancestor's.
+    #[serde(default)]
+    pub access_cutoff_at: Option<Timestamp>,
+}
+
+/// One node of a [`NODE_SUBTREE`] answer.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SubtreeNode {
+    /// The node.
+    pub id: Uuid,
+    /// Its effective cutoff.
+    pub access_cutoff_at: Option<Timestamp>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Subtree {
+    nodes: Vec<SubtreeNode>,
+}
+
+/// One live assignment of a user, as core's lookup answers it (kn-protocol `user-lookup.v1`
+/// `assignments`; kn-dev spec p9/02 R12, R33).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LiveAssignment {
+    /// The assignment.
+    pub id: Uuid,
+    /// Its node.
+    pub org_node_id: Uuid,
+    /// The node's name.
+    pub org_node_name: String,
+    /// The node type's `displayName`.
+    pub org_node_type_display_name: String,
+    /// The assignment's profile.
+    pub profile_id: Uuid,
+    /// Its name.
+    pub profile_name: String,
+    /// The last binding (R16).
+    #[serde(default)]
+    pub last_used_at: Option<Timestamp>,
+    /// When it was made.
+    pub created_at: Timestamp,
+}
 
 /// Core's resource read (kn-dev spec p8/07 C11, C13, C21; kn-protocol
 /// `schemas/internal/oauth-resource.v1`): `?resource=<uri>[&caller=<userId>]`.
@@ -308,6 +430,10 @@ pub struct Principal {
     /// The install's delegation profile: only on a `SERVICE` principal (kn-dev spec p5/01 C6).
     #[serde(default)]
     pub delegation_profile_id: Option<Uuid>,
+    /// With `orgAssignment`: the assignment read (kn-dev spec p9/02 C14), `None` when it names no
+    /// assignment of this user, and without the parameter.
+    #[serde(default)]
+    pub assignment: Option<AssignmentState>,
 }
 
 /// The user type of a module install's service principal (kn-dev spec p4/02 C14).
@@ -390,6 +516,19 @@ pub struct LoginMatch {
     /// `email_verified`. Absent from an older core: `false`.
     #[serde(default)]
     pub email_verified: bool,
+    /// The user's live assignments (kn-dev spec p9/02 R12, R33), by `lastUsedAt` (most recent
+    /// first, never used last), node name, id. `profileId` and `profileName` above are the root
+    /// assignment's.
+    #[serde(default)]
+    pub assignments: Vec<LiveAssignment>,
+}
+
+impl LoginMatch {
+    /// The profile names of the live assignments (kn-dev spec p9/02 R33): a sign-in method passes
+    /// when it allows one of them.
+    pub fn profile_names(&self) -> impl Iterator<Item = &str> {
+        self.assignments.iter().map(|a| a.profile_name.as_str())
+    }
 }
 
 /// A match of `POST /internal/users/lookup` with `anyStatus` (kn-dev spec p5/03 → The request,
@@ -461,21 +600,58 @@ pub trait CoreApi: Send + Sync + 'static {
     ) -> BoxFuture<'_, Result<security::CreationReceipt, security::Error>> {
         Box::pin(async { Err(security::Error::Unavailable) })
     }
+    /// Kn-dev spec p9/07 R22: core's org node invitation, a `NODE_INVITATION` trigger's receipt.
+    fn node_invitation(
+        &self,
+        _tenant: Uuid,
+        _operation: Uuid,
+        _deadline: tokio::time::Instant,
+    ) -> BoxFuture<'_, Result<security::CreationReceipt, security::Error>> {
+        Box::pin(async { Err(security::Error::Unavailable) })
+    }
     /// `GET /internal/tenants`.
     fn tenants(&self) -> BoxFuture<'_, Result<Vec<TenantDoc>, CoreError>>;
     /// `GET /internal/tenants/{id}`.
     fn tenant(&self, id: Uuid) -> BoxFuture<'_, Result<TenantDoc, CoreError>>;
     /// `GET /internal/principals/{tenantId}/{userId}`.
     fn principal(&self, tenant: Uuid, user: Uuid) -> BoxFuture<'_, Result<Principal, CoreError>>;
-    /// `GET /internal/principals/{tenantId}/{userId}?via=<act.sub>` (kn-dev spec p8/06 R5(a)): the
-    /// two-sided principal of a delegated request. A core without it fails closed.
+    /// `GET /internal/principals/{tenantId}/{userId}?orgAssignment=<id|root>` (kn-dev spec p9/02
+    /// C14): the principal with the assignment's profile, permissions and state. A core without it
+    /// fails closed.
+    fn principal_at(&self, _tenant: Uuid, _user: Uuid, _at: At) -> BoxFuture<'_, Result<Principal, CoreError>> {
+        Box::pin(async { Err(CoreError::Unavailable("no assignment-keyed principal read".to_owned())) })
+    }
+    /// `GET /internal/principals/{tenantId}/{userId}?via=<act.sub>&orgAssignment=<id>` (kn-dev spec
+    /// p8/06 R5(a), p9/02 C14): the two-sided principal of a delegated request, the caller side
+    /// the assignment's. A core without it fails closed.
     fn principal_via(
         &self,
         _tenant: Uuid,
         _user: Uuid,
         _via: Uuid,
+        _assignment: Uuid,
     ) -> BoxFuture<'_, Result<plans::ViaPrincipal, CoreError>> {
         Box::pin(async { Err(CoreError::Unavailable("no via-keyed principal read".to_owned())) })
+    }
+    /// `POST /internal/org-assignments/{tenantId}/{id}/uses` (kn-dev spec p9/02 R16). A core
+    /// without it fails.
+    fn record_assignment_use(&self, _tenant: Uuid, _assignment: Uuid) -> BoxFuture<'_, Result<(), CoreError>> {
+        Box::pin(async { Err(CoreError::Unavailable("no assignment uses".to_owned())) })
+    }
+    /// `GET /internal/org-nodes/{tenantId}/{id}/subtree` (kn-dev spec p9/02 R30). A core without it
+    /// fails closed.
+    fn org_node_subtree(&self, _tenant: Uuid, _node: Uuid) -> BoxFuture<'_, Result<Vec<SubtreeNode>, CoreError>> {
+        Box::pin(async { Err(CoreError::Unavailable("no org-node subtree".to_owned())) })
+    }
+    /// `GET /internal/custom-hosts?page[after]=&page[size]=&filter[domain]=` (kn-dev spec p9/10
+    /// R18, R19): one page of the custom-host registry, or the host `domain` holds. A core without
+    /// it fails closed.
+    fn custom_hosts<'a>(
+        &'a self,
+        _after: Option<&'a str>,
+        _domain: Option<Uuid>,
+    ) -> BoxFuture<'a, Result<CustomHostPage, CoreError>> {
+        Box::pin(async { Err(CoreError::Unavailable("no custom hosts".to_owned())) })
     }
     /// `POST /internal/operation-plans/{id}/reservations` (kn-dev spec p8/06 R12). A core without
     /// it fails closed.
@@ -515,11 +691,13 @@ pub trait CoreApi: Send + Sync + 'static {
     }
     /// `GET /internal/identity/sign-in/{tenantId}?locales=…` (kn-dev spec p5/02 C7): the tenant's
     /// methods, theme and identity copy, at most [`sign_in::MAX_SIGN_IN_DATA_BYTES`], on the core
-    /// timeout. `locales` is already normalized ([`crate::pages::copy::locales`]). A core without
-    /// it fails closed.
+    /// timeout. `locales` is already normalized ([`crate::pages::copy::locales`]). `org_node`, a
+    /// non-root node only, is sent as `orgNode` (kn-dev spec p9/08 R14): the theme, copy and brand
+    /// name at that node. A core without it fails closed.
     fn sign_in_data<'a>(
         &'a self,
         _tenant: Uuid,
+        _org_node: Option<Uuid>,
         _locales: &'a [String],
     ) -> BoxFuture<'a, Result<sign_in::SignInData, sign_in::SignInDataError>> {
         Box::pin(async { Err(sign_in::SignInDataError::Unavailable("no sign-in data".to_owned())) })
@@ -703,6 +881,14 @@ impl CoreApi for HttpCore {
     ) -> BoxFuture<'_, Result<security::CreationReceipt, security::Error>> {
         Box::pin(security::creation_receipt(self, tenant, user, operation, deadline))
     }
+    fn node_invitation(
+        &self,
+        tenant: Uuid,
+        operation: Uuid,
+        deadline: tokio::time::Instant,
+    ) -> BoxFuture<'_, Result<security::CreationReceipt, security::Error>> {
+        Box::pin(security::node_invitation(self, tenant, operation, deadline))
+    }
     fn security_admit(
         &self,
         request: security::AdmissionRequest,
@@ -751,15 +937,81 @@ impl CoreApi for HttpCore {
         })
     }
 
+    fn principal_at(&self, tenant: Uuid, user: Uuid, at: At) -> BoxFuture<'_, Result<Principal, CoreError>> {
+        Box::pin(async move {
+            let read: Principal = self
+                .get(
+                    &format!("/internal/principals/{tenant}/{user}?orgAssignment={}", at.query()),
+                    ROUTES[2].1,
+                )
+                .await?;
+            // The answer is the one asked for, or it is no answer.
+            match (at, &read.assignment) {
+                (At::Assignment(id), Some(found)) if found.id != id => {
+                    Err(CoreError::Unavailable("another assignment's answer".to_owned()))
+                }
+                _ => Ok(read),
+            }
+        })
+    }
+
+    fn record_assignment_use(&self, tenant: Uuid, assignment: Uuid) -> BoxFuture<'_, Result<(), CoreError>> {
+        Box::pin(async move {
+            let request = self
+                .client
+                .post(self.url(&format!("/internal/org-assignments/{tenant}/{assignment}/uses"))?);
+            self.send(request, ASSIGNMENT_USES).await.map(drop)
+        })
+    }
+
+    fn custom_hosts<'a>(
+        &'a self,
+        after: Option<&'a str>,
+        domain: Option<Uuid>,
+    ) -> BoxFuture<'a, Result<CustomHostPage, CoreError>> {
+        Box::pin(async move {
+            let mut url = self.url(CUSTOM_HOSTS)?;
+            {
+                let mut query = url.query_pairs_mut();
+                if let Some(after) = after {
+                    query.append_pair("page[after]", after);
+                }
+                query.append_pair("page[size]", &CUSTOM_HOSTS_PAGE_SIZE.to_string());
+                if let Some(domain) = domain {
+                    query.append_pair("filter[domain]", &domain.to_string());
+                }
+            }
+            let bytes = self
+                .send_capped(self.client.get(url), CUSTOM_HOSTS, Some(MAX_CUSTOM_HOSTS_PAGE_BYTES))
+                .await?;
+            serde_json::from_slice(&bytes).map_err(|e| CoreError::Unavailable(e.to_string()))
+        })
+    }
+
+    fn org_node_subtree(&self, tenant: Uuid, node: Uuid) -> BoxFuture<'_, Result<Vec<SubtreeNode>, CoreError>> {
+        Box::pin(async move {
+            let request = self
+                .client
+                .get(self.url(&format!("/internal/org-nodes/{tenant}/{node}/subtree"))?);
+            let bytes = self.send_capped(request, NODE_SUBTREE, Some(MAX_SUBTREE_BYTES)).await?;
+            let read: Subtree = serde_json::from_slice(&bytes).map_err(|e| CoreError::Unavailable(e.to_string()))?;
+            Ok(read.nodes)
+        })
+    }
+
     fn principal_via(
         &self,
         tenant: Uuid,
         user: Uuid,
         via: Uuid,
+        assignment: Uuid,
     ) -> BoxFuture<'_, Result<plans::ViaPrincipal, CoreError>> {
         Box::pin(async move {
             let read: plans::ViaPrincipal = self
-                .get(&format!("/internal/principals/{tenant}/{user}?via={via}"), ROUTES[2].1)
+                .get(
+                    &format!("/internal/principals/{tenant}/{user}?via={via}&orgAssignment={assignment}"),
+                    ROUTES[2].1,
+                )
                 .await?;
             // The answer is computed through the install this request names, or it is no answer.
             if read.via != via {
@@ -833,10 +1085,11 @@ impl CoreApi for HttpCore {
     fn sign_in_data<'a>(
         &'a self,
         tenant: Uuid,
+        org_node: Option<Uuid>,
         locales: &'a [String],
     ) -> BoxFuture<'a, Result<sign_in::SignInData, sign_in::SignInDataError>> {
         // Logged by the caller, once per tenant per minute (`pages::read`).
-        Box::pin(sign_in::read(self, tenant, locales))
+        Box::pin(sign_in::read(self, tenant, org_node, locales))
     }
 
     fn connected_apps<'a>(
@@ -993,7 +1246,7 @@ mod tests {
             )
         } else if path == PRINCIPAL_GRANT_JWKS || path == MODULE_CALL_JWKS {
             r#"{"keys":[]}"#.to_owned()
-        } else if path == CONNECTED_APPS {
+        } else if path == CONNECTED_APPS || path == CUSTOM_HOSTS {
             r#"{"data":[],"next":null}"#.to_owned()
         } else if path.starts_with("/internal/connected-apps/") {
             let mut parts = path.rsplit('/');
@@ -1006,6 +1259,11 @@ mod tests {
             r#"{"credential":"00000000-0000-7000-8000-000000000009","credentialType":"oidc-client","properties":{"issuer":"https://idp.test","clientId":"kelta"},"secret":{"clientSecret":"s3cret-value"}}"#.to_owned()
         } else if path.ends_with("/federated-users") {
             r#"{"outcome":"created","user":{"userId":"00000000-0000-7000-8000-000000000002","email":"a@x.test","profileId":null,"profileName":null,"userType":"INTERNAL","displayName":"A","firstName":null,"lastName":null,"updatedAt":"2026-01-01T00:00:00Z","statusChangedAt":"2026-01-01T00:00:00Z","status":"PENDING_ACTIVATION"}}"#.to_owned()
+        } else if path.starts_with("/internal/org-nodes/") {
+            format!(
+                r#"{{"nodes":[{{"id":"{}","accessCutoffAt":null}}]}}"#,
+                path.split('/').nth(4).unwrap_or_default()
+            )
         } else if path == "/internal/users/lookup" {
             r#"{"userId":"00000000-0000-7000-8000-000000000002","email":"a@x.test","userType":"INTERNAL","displayName":"A","statusChangedAt":"2026-01-01T00:00:00Z"}"#.to_owned()
         } else {
@@ -1035,6 +1293,7 @@ mod tests {
                         (false, 3) if path.starts_with("/internal/users/") => "{userId}",
                         (false, 3) if path.ends_with("/federated-users") => "{tenantId}",
                         (false, 3) if path.starts_with("/internal/oauth-resources/") => "{tenantId}",
+                        (false, 3) if path.starts_with("/internal/org-") => "{tenantId}",
                         _ => "{id}",
                     }
                     .to_owned()
@@ -1056,8 +1315,18 @@ mod tests {
         core.tenants().await.unwrap();
         core.tenant(t).await.unwrap();
         core.principal(t, u).await.unwrap();
+        core.principal_at(t, u, At::Root).await.unwrap();
         core.lookup(t, "a@x.test").await.unwrap();
         core.record_login(t, u).await.unwrap();
+        core.record_assignment_use(t, u).await.unwrap();
+        assert_eq!(core.org_node_subtree(t, t).await.unwrap().len(), 1);
+        assert!(
+            core.custom_hosts(Some("a.test"), Some(u))
+                .await
+                .unwrap()
+                .data
+                .is_empty()
+        );
         let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
         // The stub deliberately returns no security DTO: every strict parser must refuse it,
         // while the actual client still proves each declared HTTP method/path was invoked.
@@ -1085,7 +1354,7 @@ mod tests {
         };
         assert!(core.audit_receipts(lookup).await.is_err());
         core.principal_grant_jwks().await.unwrap();
-        core.sign_in_data(t, &["en".to_owned()]).await.unwrap();
+        core.sign_in_data(t, None, &["en".to_owned()]).await.unwrap();
         core.connected_apps(Some(t), Some("a.b")).await.unwrap();
         core.connected_app(t, u, Some(u)).await.unwrap();
         core.module_call_jwks().await.unwrap();
@@ -1201,7 +1470,19 @@ mod tests {
         assert!(matches!(core.record_login(t, u).await, Err(CoreError::Unavailable(_))));
         assert!(matches!(core.tenant(t).await, Err(CoreError::Unavailable(_))));
         assert!(matches!(
-            core.sign_in_data(t, &[]).await,
+            core.principal_at(t, u, At::Root).await,
+            Err(CoreError::Unavailable(_))
+        ));
+        assert!(matches!(
+            core.record_assignment_use(t, u).await,
+            Err(CoreError::Unavailable(_))
+        ));
+        assert!(matches!(
+            core.org_node_subtree(t, u).await,
+            Err(CoreError::Unavailable(_))
+        ));
+        assert!(matches!(
+            core.sign_in_data(t, None, &[]).await,
             Err(sign_in::SignInDataError::Unavailable(_))
         ));
         assert!(started.elapsed() < Duration::from_secs(3));

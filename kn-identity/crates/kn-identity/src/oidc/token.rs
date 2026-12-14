@@ -268,7 +268,7 @@ pub async fn authenticated_client(
             let scope = ctx.scope().ok_or(TokenError::Unavailable)?;
             let mut tx = state
                 .db
-                .begin_tenant(&scope)
+                .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:oidc/token"))
                 .await
                 .map_err(|_| TokenError::Unavailable)?;
             let presented = Secret::new(secret.clone());
@@ -349,7 +349,7 @@ async fn checked_client(
     form: &[(String, String)],
 ) -> Result<Client, TokenError> {
     let (client, _) = authenticated_client(state, ctx, headers, form).await?;
-    if client.refresh_token_cookie && !refresh::origin_allowed(state, headers) {
+    if client.refresh_token_cookie && !refresh::origin_allowed(state, ctx, headers) {
         return Err(TokenError::BadRequest(
             "invalid_request",
             "The request's Origin is not allowed for this client.",
@@ -399,13 +399,20 @@ async fn grant(state: &Identity, ctx: &TenantCtx, headers: &HeaderMap, body: Str
         let parameters = checked.and_then(|client| {
             let token =
                 refresh_token.map_err(|_| TokenError::BadRequest("invalid_request", "A parameter is repeated."))?;
-            Ok((client, token, field("scope")?, resource_param(&form)?))
+            Ok((
+                client,
+                token,
+                field("scope")?,
+                resource_param(&form)?,
+                field("org_assignment")?,
+            ))
         });
         return match parameters {
-            Ok((client, token, scope, resource)) => {
+            Ok((client, token, scope, resource, org_assignment)) => {
                 let asked = refresh::Asked {
                     scope,
                     resource: resource.as_deref(),
+                    org_assignment,
                 };
                 Ok(refresh::grant(state, ctx, headers, &client, token, asked).await)
             }
@@ -566,7 +573,7 @@ async fn redeem(
     let now = state.clock.now();
     let mut tx = state
         .db
-        .begin_tenant(&scope)
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:oidc/token"))
         .await
         .map_err(|_| TokenError::Unavailable)?;
     // 1. The user lock.
@@ -597,6 +604,18 @@ async fn redeem(
             return Err(INVALID_GRANT);
         }
         Err(CoreError::NotFound | CoreError::Unavailable(_)) => return Err(TokenError::Unavailable),
+    }
+    // 3b. Kn-dev spec p9/02 R17: the code's assignment, read again under the lock, is live and
+    // was picked after its cutoff (R34); else nothing is issued.
+    let pick = code.subject.binding.ok_or(INVALID_GRANT)?;
+    match state
+        .core
+        .principal_at(ctx.id(), user, crate::core_client::At::Assignment(pick.assignment))
+        .await
+    {
+        Ok(read) if crate::assignments::judge_principal(&read, pick.bound(), pick.at).is_ok() => {}
+        Ok(_) | Err(CoreError::NotFound) => return Err(INVALID_GRANT),
+        Err(CoreError::Unavailable(_)) => return Err(TokenError::Unavailable),
     }
     // 3a. Consent (kn-dev spec p5/09 C9): an app that requires it holds the user's consent for
     // every scope of the code, read under the lock, so a withdrawal before this point wins.
@@ -693,6 +712,8 @@ async fn redeem(
                     family_expires_at: *family_expires_at,
                 }),
             device,
+            binding: pick.bound(),
+            sign_in_method: code.sign_in_method.as_deref(),
         },
     )
     .await;
@@ -733,6 +754,8 @@ async fn redeem(
             .commit_audited(&state.outbox, tx, Vec::new(), crate::audit::Staged::new(), &state.audit)
             .await
             .map_err(|_| TokenError::Unavailable)?;
+        // Kn-dev spec p9/02 R16.
+        crate::assignments::record_use(state, ctx.id(), pick.assignment).await;
         return Ok(refresh::token_answer(
             client,
             &refresh::RefreshCookie::of(state, ctx),
@@ -763,6 +786,7 @@ async fn redeem(
     if client.app.is_some() {
         crate::metrics::connected_app_token("authorization_code", "issued");
     }
+    crate::assignments::record_use(state, ctx.id(), pick.assignment).await;
     Ok(refresh::token_answer(
         client,
         &refresh::RefreshCookie::of(state, ctx),
@@ -813,6 +837,8 @@ mod tests {
                 dpop_jkt: None,
                 resource: None,
                 url_client: None,
+                host_node: None,
+                host_hint: None,
             },
             subject: subject(),
             auth_time: Timestamp::now(),
@@ -823,6 +849,7 @@ mod tests {
             state: CodeState::Issued,
             grant_id: None,
             expires_at: Timestamp::now(),
+            sign_in_method: None,
         }
     }
 

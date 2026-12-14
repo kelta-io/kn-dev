@@ -283,6 +283,8 @@ impl Stack {
             "exp": now + 30,
             "tid": self.tenant.to_string(),
             "sub": sub.to_string(),
+            "nid": self.tenant.to_string(),
+            "aid": crate::testing::root_assignment(self.tenant, sub).to_string(),
             "amr": "oidc",
             "htm": method,
             "htu": route,

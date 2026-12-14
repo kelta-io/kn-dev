@@ -50,6 +50,8 @@ pub struct CoreState {
     bulk_jobs: crate::bulk_jobs::BulkJobs,
     documents: crate::documents::Documents,
     operation_plans: crate::operation_plans::OperationPlans,
+    domains: crate::domains::api::DomainsState,
+    certificates: crate::certificates::Certificates,
 }
 
 impl std::fmt::Debug for CoreState {
@@ -85,6 +87,8 @@ impl CoreState {
         bulk_jobs: crate::bulk_jobs::BulkJobs,
         documents: crate::documents::Documents,
         operation_plans: crate::operation_plans::OperationPlans,
+        domains: crate::domains::api::DomainsState,
+        certificates: crate::certificates::Certificates,
     ) -> Self {
         Self {
             layers,
@@ -110,7 +114,21 @@ impl CoreState {
             bulk_jobs,
             documents,
             operation_plans,
+            domains,
+            certificates,
         }
+    }
+}
+
+impl FromRef<CoreState> for crate::certificates::Certificates {
+    fn from_ref(state: &CoreState) -> Self {
+        state.certificates.clone()
+    }
+}
+
+impl FromRef<CoreState> for crate::domains::api::DomainsState {
+    fn from_ref(state: &CoreState) -> Self {
+        state.domains.clone()
     }
 }
 
@@ -284,6 +302,8 @@ fn table(routes: Routes<CoreState>) -> Routes<CoreState> {
     let routes = crate::flow_runs::add(routes);
     // Kn-dev spec p8/09 R7, R9, R15: the metric catalog, results and drivers.
     let routes = crate::metric_definitions::add::<CoreState, RecordGate>(routes);
+    // Kn-dev spec p9/11 R23–R25: a node's usage.
+    let routes = crate::node_usage::api::add::<CoreState, RecordGate>(routes);
     let routes = crate::webhooks::add(routes);
     let routes = core_modules::api::add(routes);
     let routes = core_modules::installs::api::add(routes);
@@ -300,6 +320,10 @@ fn table(routes: Routes<CoreState>) -> Routes<CoreState> {
     let routes = crate::connected_apps::add(routes);
     // Kn-dev spec p8/07 C11: kn-identity's read of a tenant's OAuth resource routes.
     let routes = crate::oauth_resources::add(routes);
+    // Kn-dev spec p9/10 R11, R18: a domain's check and the custom-host registry.
+    let routes = crate::domains::api::add(routes);
+    // Kn-dev spec p9/10 R17, R18: kn-edge's challenge and certificate reads.
+    let routes = crate::certificates::routes::add(routes);
     let routes = core_modules::tasks_api::add(routes);
     let routes = crate::module_signing::add(routes);
     let routes = crate::module_routes::add(routes);
@@ -310,17 +334,32 @@ fn table(routes: Routes<CoreState>) -> Routes<CoreState> {
 /// p1/06) and edge feeds (spec p1/10), `/api/me/**`, the platform tenant API and the settings API
 /// (spec p1/04, p1/06), and record CRUD behind core-authz's gate (spec p1/08), the realtime socket (spec p2/02) and search (spec p2/32), with core's `405`
 /// envelope (spec p1/08 R3).
-pub fn routes(state: CoreState, settings: kn_settings::Settings) -> Routes {
+///
+/// The route layers, innermost first: the plan gate (kn-dev spec p8/06 D10), the per-tenant
+/// concurrency limit, then the tree gate (kn-dev spec p9/04 R14), last so it is the outermost: a
+/// request it refuses takes no concurrency slot, reserves no plan and runs no extractor.
+pub fn routes(state: CoreState, settings: kn_settings::Settings, auth: core_authz::caller::Authenticator) -> Routes {
     // Kn-dev spec p8/06 R8, R12 (D10): the plan gate, over every route the table registers.
     let plans = state.operation_plans.clone();
+    let tree_gate = core_authz::tree_gate::TreeGate::new(&auth, settings.clone());
+    let concurrency = crate::concurrency::Concurrency::new(auth, settings.clone());
+    let not_allowed_settings = settings.clone();
     table(Routes::new())
         .route_layer(axum::middleware::from_fn_with_state(
             plans,
             crate::operation_plans::consume::layer,
         ))
+        .route_layer(axum::middleware::from_fn_with_state(
+            concurrency,
+            crate::concurrency::limit,
+        ))
+        .route_layer(axum::middleware::from_fn_with_state(
+            tree_gate,
+            core_authz::tree_gate::layer,
+        ))
         .method_not_allowed_fallback(
             move |id: kn_service::RequestId, head: core_settings::api::RequestHead| {
-                core_api::routes::method_not_allowed(settings.clone(), id, head)
+                core_api::routes::method_not_allowed(not_allowed_settings.clone(), id, head)
             },
         )
         .with_state(state)
@@ -403,16 +442,113 @@ mod tests {
                 continue;
             }
             let sample = route.path.replace("{id}", "0193a0b4-0000-7000-8000-000000000000");
-            let records = sample.matches('/').count() == 3 && route.path.ends_with("/{id}");
+            let one = sample.matches('/').count() == 3 && route.path.ends_with("/{id}");
+            // Kn-dev spec p9/10: a plan-tier create of a collection the generic routes serve.
+            let create = route.method == "POST" && sample.matches('/').count() == 2;
+            let generic = if create {
+                "/{slug}/api/{collection}"
+            } else {
+                "/{slug}/api/{collection}/{id}"
+            };
             assert!(
-                records
-                    && routes.contains(&format!("{} /{{slug}}/api/{{collection}}/{{id}}", route.method))
+                (one || create)
+                    && routes.contains(&format!("{} {generic}", route.method))
                     && core_authz::agent_tier::literal_route(route.method, &sample) == Some(route),
                 "{} {} is no route of core's table",
                 route.method,
                 route.path
             );
         }
+    }
+
+    /// Whether core's router template `template` (after `/{slug}`) serves the concrete `segments`:
+    /// a literal equals, `{name}` takes one segment, `{*rest}` the non-empty rest.
+    fn serves(template: &str, segments: &[&str]) -> bool {
+        let parts: Vec<&str> = template.trim_start_matches('/').split('/').collect();
+        let mut i = 0;
+        for part in &parts {
+            if part.starts_with("{*") {
+                return i < segments.len();
+            }
+            let Some(segment) = segments.get(i) else {
+                return false;
+            };
+            if !(part.starts_with('{') || part == segment) {
+                return false;
+            }
+            i += 1;
+        }
+        i == segments.len()
+    }
+
+    /// Kn-dev spec p9/04 R16: core's routes and the tree table's `core` entries agree both ways.
+    /// (a) each `/{slug}/…` route has an entry of exactly its method and shape; (b) the two
+    /// catch-alls are named: the module catch-all asks `module:<id>` (R14) and the webhook
+    /// catch-all takes `POST /hooks/{flow}`; (c) each `core` entry, its parameters filled, is
+    /// served by a route of this table (a literal operation may be served by a generic template).
+    #[test]
+    fn routes_and_table_agree() {
+        use kn_routes::Method;
+        let table = core_authz::tree_gate::table().unwrap_or_else(|e| panic!("tree table: {e}"));
+        let routes: Vec<(String, String)> = super::route_table()
+            .iter()
+            .filter_map(|r| {
+                r.path
+                    .strip_prefix("/{slug}")
+                    .filter(|rest| rest.starts_with('/'))
+                    .map(|rest| (r.method.to_owned(), rest.to_owned()))
+            })
+            .collect();
+        assert!(routes.len() > 150, "core's tenant routes: {}", routes.len());
+        let mut missing = Vec::new();
+        for (method, template) in &routes {
+            let parsed = Method::parse(method).unwrap_or_else(|| panic!("{method}"));
+            match template.as_str() {
+                // (b) the module catch-all: a module's own entries answer (R14, R16 (b)).
+                "/modules/{*rest}" => continue,
+                // (b) the webhook catch-all takes `POST /hooks/{flow}`.
+                "/hooks/{*flow}" => {
+                    let entry = table.entry_of_shape("core", Method::Post, "/hooks/{flow}");
+                    assert!(
+                        entry.is_some_and(|e| e.tree.scope == kn_routes::tree::Scope::Public),
+                        "POST /hooks/{{flow}} is a public core entry"
+                    );
+                    assert_eq!(method, "POST", "the webhook catch-all is POST only");
+                    continue;
+                }
+                _ => {}
+            }
+            if template.contains("{*") || table.entry_of_shape("core", parsed, template).is_none() {
+                missing.push(format!("{method} {template}"));
+            }
+        }
+        assert!(
+            missing.is_empty(),
+            "routes of core without a `core` entry of their shape (R16 (a)): {missing:#?}"
+        );
+        let mut unserved = Vec::new();
+        for entry in table
+            .entries()
+            .filter(|e| e.owner == "core" && e.tenant && e.base == kn_routes::Base::Root)
+        {
+            let path: Vec<&str> = entry
+                .pattern
+                .trim_start_matches('/')
+                .split('/')
+                .map(|s| if s.starts_with('{') { "x01" } else { s })
+                .collect();
+            let method = match entry.method {
+                Method::Head => "GET".to_owned(),
+                other => other.to_string(),
+            };
+            if !routes.iter().any(|(m, t)| *m == method && serves(t, &path)) {
+                unserved.push(format!("{} {}", entry.method, entry.pattern));
+            }
+        }
+        assert!(
+            unserved.is_empty(),
+            "`core` entries no route of core serves (R16 (c)): {unserved:#?}"
+        );
     }
 
     #[test]

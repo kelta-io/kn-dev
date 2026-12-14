@@ -13,6 +13,7 @@ use axum::body::Bytes;
 use axum::extract::{FromRef, Path, RawQuery, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
+use core_identity_data::assignments::{self, Bound};
 use core_identity_data::{pats, signin};
 use core_tenancy::{Tenant, reads};
 use kn_config::Secret;
@@ -111,6 +112,12 @@ where
         .post("/internal/users/lookup", lookup)
         .post("/internal/users/{userId}/logins", record_login)
         .get("/internal/pats/{tenantId}/{sha256}", pat_lookup)
+        .post("/internal/org-assignments/{tenantId}/{id}/uses", assignment_used)
+        .get("/internal/org-nodes/{tenantId}/{id}/subtree", node_subtree)
+        .get(
+            crate::org_invitations::INTERNAL_PATH,
+            crate::identity_security::uncached(crate::org_invitations::internal_read),
+        )
         .post("/internal/pats/last-used", pat_last_used)
 }
 
@@ -236,11 +243,11 @@ async fn get_message_templates(
     if query.len() > 512 {
         return Ok(StatusCode::BAD_REQUEST.into_response());
     }
-    let pairs: Vec<_> = url::form_urlencoded::parse(query.as_bytes()).collect();
-    if pairs.len() != 1 || pairs[0].0 != "locales" {
+    // Kn-dev spec p9/08 R18: `locales`, and an optional `orgNode`, each once.
+    let Some((raw_locales, org_node)) = sign_in::node_query(&query, "locales", true) else {
         return Ok(StatusCode::BAD_REQUEST.into_response());
-    }
-    let Some(locales) = core_metadata::message_templates::candidates(&pairs[0].1) else {
+    };
+    let Some(locales) = core_metadata::message_templates::candidates(&raw_locales) else {
         return Ok(StatusCode::BAD_REQUEST.into_response());
     };
     let Some(found) = named(&state, tenant).await? else {
@@ -253,12 +260,19 @@ async fn get_message_templates(
             "Template configuration is unavailable",
         )
     })?;
-    let mut tx = state.db.begin_tenant(&found.scope()).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(&found.scope(), kn_db::NodeBinding::root("core-authz:internal"))
+        .await?;
     let variants = core_metadata::message_templates::read(&mut tx, &key, &locales, registry).await?;
     let brand = match (&variants, state.settings.as_ref()) {
         (Some(_), Some(settings)) => {
-            let (theme, origins) = template_variants::active(settings, &mut tx).await?;
-            Some(template_variants::brand(theme.as_ref(), &origins))
+            let branding = template_variants::at(settings, &mut tx, org_node).await?;
+            Some(template_variants::brand(
+                branding.theme.as_ref(),
+                &branding.origins,
+                branding.brand_name.as_deref(),
+            ))
         }
         _ => None,
     };
@@ -275,17 +289,27 @@ async fn get_message_templates(
     }
 }
 
-/// The principal read's one query parameter, `via` (kn-dev spec p8/06 R5 (a)): a uuid, at most
-/// once; any other parameter is `400`.
-fn principal_via(query: Option<&str>) -> Result<Option<Uuid>, ApiError> {
+/// The principal read's query parameters (kn-dev spec p8/06 R5 (a), p9/02 C14): `via`, a uuid,
+/// and `orgAssignment`, a uuid or `root`, each at most once; any other parameter is `400`.
+fn principal_query(query: Option<&str>) -> Result<(Option<Uuid>, Bound), ApiError> {
+    let mut via = None;
+    let mut bound = Bound::Unbound;
     let Some(query) = query.filter(|q| !q.is_empty()) else {
-        return Ok(None);
+        return Ok((via, bound));
     };
-    let pairs: Vec<_> = url::form_urlencoded::parse(query.as_bytes()).collect();
-    match pairs.as_slice() {
-        [(name, value)] if name == "via" => uuid(value, "via").map(Some),
-        _ => Err(ApiError::invalid("The only query parameter is via")),
+    let mut seen = std::collections::BTreeSet::new();
+    for (name, value) in url::form_urlencoded::parse(query.as_bytes()) {
+        if !seen.insert(name.to_string()) {
+            return Err(ApiError::invalid("A query parameter is given twice"));
+        }
+        match name.as_ref() {
+            "via" => via = Some(uuid(&value, "via")?),
+            "orgAssignment" if value == "root" => bound = Bound::Root,
+            "orgAssignment" => bound = Bound::Assignment(uuid(&value, "orgAssignment")?),
+            _ => return Err(ApiError::invalid("The only query parameters are via and orgAssignment")),
+        }
     }
+    Ok((via, bound))
 }
 
 async fn get_principal(
@@ -297,20 +321,26 @@ async fn get_principal(
     check(&state, &headers)?;
     let tenant = tenant_id(uuid(&tenant, "tenantId")?)?;
     let user = uuid(&user, "userId")?;
-    let via = principal_via(query.as_deref())?;
+    let (via, bound) = principal_query(query.as_deref())?;
     let not_found = || ApiError::not_found("Principal not found");
     let Some(found) = named(&state, tenant).await? else {
         return Err(not_found());
     };
     let platform_admin = principal::grant_held(&state.db, tenant, user).await?;
-    let mut tx = state.db.begin_tenant(&found.scope()).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(&found.scope(), kn_db::NodeBinding::root("core-authz:internal"))
+        .await?;
     // Kn-dev spec p8/06 R5 (a): with `via`, the two-sided principal a delegated request of this
     // caller through that install holds; a `via` that is no enabled install's principal is 404.
-    let read = principal::read_caller(&mut tx, user, platform_admin, via).await?;
+    let read = principal::read_caller(&mut tx, user, platform_admin, via, bound).await?;
     let install = principal::service_install(&mut tx, user).await?;
     tx.commit().await?;
     match read {
-        Some(principal) => Ok(json(StatusCode::OK, principal::internal_doc(&principal, install))),
+        Some(principal) => Ok(json(
+            StatusCode::OK,
+            principal::internal_doc(&principal, install, bound),
+        )),
         None => Err(not_found()),
     }
 }
@@ -339,7 +369,10 @@ async fn lookup(State(state): State<InternalState>, headers: HeaderMap, bytes: B
     let Some(found) = named(&state, tenant_id(request.tenant_id)?).await? else {
         return Err(not_found());
     };
-    let mut tx = state.db.begin_tenant(&found.scope()).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(&found.scope(), kn_db::NodeBinding::root("core-authz:internal"))
+        .await?;
     if request.any_status {
         let matched = signin::by_email(&mut tx, &request.login).await?;
         tx.commit().await?;
@@ -373,7 +406,10 @@ async fn record_login(
     let Some(found) = named(&state, tenant_id(request.tenant_id)?).await? else {
         return Err(not_found());
     };
-    let mut tx = state.db.begin_tenant(&found.scope()).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(&found.scope(), kn_db::NodeBinding::root("core-authz:internal"))
+        .await?;
     let recorded = signin::record_login(&mut tx, user).await?;
     tx.commit().await?;
     if recorded {
@@ -419,16 +455,92 @@ async fn pat_lookup(
     let Some(found) = named(&state, tenant).await? else {
         return Err(not_found());
     };
-    let mut tx = state.db.begin_tenant(&found.scope()).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(&found.scope(), kn_db::NodeBinding::root("core-authz:internal"))
+        .await?;
     let token = pats::lookup(&mut tx, &hash).await?;
     tx.commit().await?;
     match token {
         Some(token) => Ok(json(
             StatusCode::OK,
-            json!({ "id": token.id, "userId": token.user_id, "expiresAt": token.expires_at.to_string() }),
+            json!({
+                "id": token.id,
+                "userId": token.user_id,
+                "expiresAt": token.expires_at.to_string(),
+                "createdAt": token.created_at.to_string(),
+                "orgAssignmentId": token.org_assignment_id,
+                "orgNodeId": token.org_node_id,
+            }),
         )),
         None => Err(not_found()),
     }
+}
+
+/// `POST /internal/org-assignments/{tenantId}/{id}/uses` (kn-dev spec p9/02 R11): the assignment
+/// was used to sign in or switch; `204`, or `404` for an unknown tenant or assignment.
+async fn assignment_used(
+    State(state): State<InternalState>,
+    headers: HeaderMap,
+    Path((tenant, id)): Path<(String, String)>,
+) -> Result<Response, ApiError> {
+    check(&state, &headers)?;
+    let not_found = || ApiError::not_found("Assignment not found");
+    let (Some(tenant), Ok(id)) = (
+        Uuid::parse_str(&tenant).ok().and_then(|t| TenantId::from_uuid(t).ok()),
+        Uuid::parse_str(&id),
+    ) else {
+        return Err(not_found());
+    };
+    let Some(found) = named(&state, tenant).await? else {
+        return Err(not_found());
+    };
+    let mut tx = state
+        .db
+        .begin_tenant(&found.scope(), kn_db::NodeBinding::root("core-authz:internal"))
+        .await?;
+    let used = assignments::mark_used(&mut tx, id).await?;
+    tx.commit().await?;
+    if used {
+        Ok(StatusCode::NO_CONTENT.into_response())
+    } else {
+        Err(not_found())
+    }
+}
+
+/// `GET /internal/org-nodes/{tenantId}/{id}/subtree` (kn-dev spec p9/02 R30,
+/// `org-node-subtree.v1`): the node and every descendant with its effective cutoff; `404` for an
+/// unknown tenant or node.
+async fn node_subtree(
+    State(state): State<InternalState>,
+    headers: HeaderMap,
+    Path((tenant, id)): Path<(String, String)>,
+) -> Result<Response, ApiError> {
+    check(&state, &headers)?;
+    let not_found = || ApiError::not_found("Org node not found");
+    let (Some(tenant), Ok(id)) = (
+        Uuid::parse_str(&tenant).ok().and_then(|t| TenantId::from_uuid(t).ok()),
+        Uuid::parse_str(&id),
+    ) else {
+        return Err(not_found());
+    };
+    let Some(found) = named(&state, tenant).await? else {
+        return Err(not_found());
+    };
+    let mut tx = state
+        .db
+        .begin_tenant(&found.scope(), kn_db::NodeBinding::root("core-authz:internal"))
+        .await?;
+    let nodes = assignments::subtree(&mut tx, id).await?;
+    tx.commit().await?;
+    let Some(nodes) = nodes else {
+        return Err(not_found());
+    };
+    let nodes: Vec<_> = nodes
+        .into_iter()
+        .map(|(id, at)| json!({ "id": id, "accessCutoffAt": at.map(|at| at.to_string()) }))
+        .collect();
+    Ok(json(StatusCode::OK, json!({ "nodes": nodes })))
 }
 
 #[derive(Deserialize)]
@@ -480,7 +592,10 @@ async fn pat_last_used(
         kn_telemetry::tenant::record(&unit, tenant.as_uuid());
         tracing::Instrument::instrument(
             async {
-                let mut tx = state.db.begin_tenant(&found.scope()).await?;
+                let mut tx = state
+                    .db
+                    .begin_tenant(&found.scope(), kn_db::NodeBinding::root("core-authz:internal"))
+                    .await?;
                 pats::stamp_last_used(&mut tx, at, &hashes).await?;
                 tx.commit().await?;
                 Ok::<(), ApiError>(())

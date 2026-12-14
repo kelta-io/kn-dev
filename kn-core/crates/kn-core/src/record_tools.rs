@@ -64,6 +64,9 @@ const REQUESTS: &str = "approval-requests";
 pub const NOT_FOUND: &str = "Record.NotFound";
 /// `403` of any code, and a collection without the tool's flow access.
 pub const FORBIDDEN: &str = "Record.Forbidden";
+/// `details.reason` of a [`FORBIDDEN`] for a `root` collection named by a run below the root
+/// (kn-dev spec p9/06 R18).
+pub const ROOT_COLLECTION: &str = "root-collection";
 /// `400` field codes and `ROLLUP_OVERFLOW`.
 pub const INVALID: &str = "Record.Invalid";
 /// `VALIDATION_RULE_FAILED`, `VALIDATION_RULE_ERROR`.
@@ -208,6 +211,16 @@ pub(crate) enum RecordAccess {
     Update,
 }
 
+/// Who [`principal_record_access`] decides for: the principal, the install it acts through
+/// (kn-dev spec p8/05 C9) and, for a user's route call, the node its request was bound to (kn-dev
+/// spec p9/03 R39).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Asker {
+    pub(crate) principal: Uuid,
+    pub(crate) via: Option<Uuid>,
+    pub(crate) binding: Option<kn_service::assertion::Binding>,
+}
+
 /// **The record-access decision** of kn-dev spec p6/04 C6: for each of `ids`, whether
 /// `principal` (a user of `tenant`, or an install's service principal) would be admitted by a
 /// `GET` (`Read`) or an empty `PATCH` (`Update`) of that record of `collection`: the collection
@@ -223,16 +236,25 @@ pub(crate) enum RecordAccess {
 pub(crate) async fn principal_record_access(
     records: &RecordsState<RecordGate>,
     tenant: kn_db::TenantId,
-    principal: Uuid,
-    via: Option<Uuid>,
+    asker: Asker,
     collection: &str,
     ids: &[String],
     access: RecordAccess,
 ) -> Result<Vec<bool>, ApiError> {
     // Kn-dev spec p8/05 C9, p8/06 R7: with `via`, the identity is delegated, so the caller is
     // built two-sided (`principal::delegate`) and an install whose delegation no longer holds is
-    // refused.
-    let Some(identity) = records.gate().run_identity(tenant, principal, via) else {
+    // refused. Kn-dev spec p9/03 R39: with `binding`, it reads at that node, the assignment
+    // checked live.
+    let Asker {
+        principal,
+        via,
+        binding,
+    } = asker;
+    let identity = match binding {
+        Some(binding) => records.gate().bound_run_identity(tenant, principal, via, binding),
+        None => records.gate().run_identity(tenant, principal, via),
+    };
+    let Some(identity) = identity else {
         return Err(ApiError::unauthorized());
     };
     identity_record_access(records, &identity, collection, ids, access).await
@@ -257,9 +279,10 @@ pub(crate) async fn identity_record_access(
     let gate = records.gate();
     gate.ready(identity).await?;
     let scope = gate.scope(identity);
+    // Kn-dev spec p9/03 R39: the identity's own node (the root for an unbound run).
     let mut tx = records
         .db()
-        .begin_tenant(&scope)
+        .begin_tenant(&scope, gate.binding(identity))
         .await
         .map_err(|e| ApiError::internal(&e))?;
     let caller = gate.caller(identity, &mut tx).await?;
@@ -316,7 +339,7 @@ pub(crate) async fn records_exist(
 
     let mut tx = records
         .db()
-        .begin_tenant_read(scope)
+        .begin_tenant_read(scope, kn_db::NodeBinding::root("kn-core:record_tools"))
         .await
         .map_err(|e| ApiError::internal(&e))?;
     let mut answers = vec![false; ids.len()];
@@ -341,14 +364,19 @@ pub(crate) async fn records_exist(
 
 /// The run's identity for the documents tool `document.generate` (kn-dev spec p6/12 C29): its one
 /// caller is [`documents`], so the run-identity scan (spec p3/06 C2) keeps its two paths. `None`:
-/// the tenant answers no requests, or the actor is no user of it.
+/// the tenant answers no requests, or the actor is no user of it. With `binding` (a run below the
+/// root, kn-dev spec p9/06 R18, R32), it reads at the run's node as its assignment.
 pub(crate) fn run_identity_for_documents(
     records: &RecordsState<RecordGate>,
     tenant: kn_db::TenantId,
     actor: Uuid,
     via: Option<Uuid>,
+    binding: Option<kn_service::assertion::Binding>,
 ) -> Option<Identity> {
-    records.gate().run_identity(tenant, actor, via)
+    match binding {
+        Some(binding) => records.gate().bound_run_identity(tenant, actor, via, binding),
+        None => records.gate().run_identity(tenant, actor, via),
+    }
 }
 
 /// The record tools over `records`, keyed for the engine's tool table.
@@ -405,17 +433,27 @@ impl StepTool for RecordTool {
     fn prepare<'a>(&'a self, call: ToolCall<'a>) -> BoxFuture<'a, Result<Box<dyn Prepared + 'a>, FlowError>> {
         async move {
             // C2: a run acts only as a user of its own tenant, never as a guest or the platform.
+            // Kn-dev spec p9/06 R18: a run below the root acts through its stored assignment, at
+            // its node: the step's transaction is bound there, and the caller read checks that
+            // assignment live and takes its profile.
+            let binding = call.context.filter(|context| !context.is_system()).and_then(|context| {
+                Some(kn_service::assertion::Binding {
+                    node: context.node(),
+                    assignment: context.assignment()?,
+                })
+            });
             let (actor, identity) = call
                 .actor
                 .and_then(|actor| {
-                    let identity = self
-                        .records
-                        .gate()
-                        .run_identity(call.tenant.id(), actor, call.actor_via)?;
+                    let gate = self.records.gate();
+                    let identity = match binding {
+                        Some(binding) => gate.bound_run_identity(call.tenant.id(), actor, call.actor_via, binding),
+                        None => gate.run_identity(call.tenant.id(), actor, call.actor_via),
+                    }?;
                     Some((actor, identity))
                 })
                 .ok_or_else(|| FlowError::new(ACTOR_UNAVAILABLE, "the run has no user to act as"))?;
-            spend(&self.records, call.tenant, actor).await?;
+            spend(&self.records, call.tenant, actor, binding.map(|binding| binding.node)).await?;
             let (collection, operation) = operation(self.kind, call.parameters)?;
             let ready = entry::tool_ready(&self.records, &identity)
                 .await
@@ -482,6 +520,7 @@ pub(crate) async fn spend(
     records: &RecordsState<RecordGate>,
     tenant: &TenantScope,
     actor: Uuid,
+    node: Option<Uuid>,
 ) -> Result<(), FlowError> {
     let finite = match records.settings().tenant(tenant.id()).await {
         Ok(view) => !matches!(view.get::<Option<u64>>(API_CALLS_PER_DAY), Ok(None)),
@@ -490,7 +529,7 @@ pub(crate) async fn spend(
     if !finite {
         return Ok(());
     }
-    match ledger::spend(records.db(), tenant, actor).await {
+    match ledger::spend(records.db(), tenant, actor, node).await {
         Ok(Spend::Unlimited | Spend::Spent) => Ok(()),
         Ok(Spend::Exhausted { retry_ms }) => {
             Err(FlowError::new(BUSY, "the tenant's admission budget is spent")
@@ -794,6 +833,15 @@ fn output(
 /// The flow error a record answer names (C6): its name, `details` from each error object's
 /// code, source and rule, and a cause listing them, never a value.
 pub(crate) fn refusal(error: &ApiError) -> FlowError {
+    // Kn-dev spec p9/06 R18: a run below the root names a `root` collection, which 03 R36
+    // refuses over HTTP the same way.
+    if error.code() == core_settings::api::ORG_NODE_NOT_ENFORCED {
+        return FlowError::new(
+            FORBIDDEN,
+            "the run's org node is below the root, and the collection is read and written only at the root",
+        )
+        .with_facts([("reason", Value::String(ROOT_COLLECTION.to_owned()))]);
+    }
     let name = name_of(error.status().as_u16(), error.code());
     if name == errors::TIMEOUT {
         return FlowError::new(errors::TIMEOUT, "a statement passed the task's timeout");

@@ -495,7 +495,10 @@ async fn sign_in_run(
     let scope = crate::store::scope(tenant);
     let email = checked.ask.email.as_str();
     let found = {
-        let mut tx = state.db.begin_tenant(&scope).await?;
+        let mut tx = state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:headless"))
+            .await?;
         let found = core_identity_data::signin::by_email(&mut tx, email).await?;
         tx.commit().await?;
         found
@@ -510,10 +513,12 @@ async fn sign_in_run(
     let data = crate::pages::read::sign_in_data(state, ctx, &[])
         .await
         .map_err(|_| Unavailable)?;
-    let Some(method) = data
-        .magic_link_offered(&found.user_type, found.profile_name.as_deref())
-        .cloned()
-    else {
+    // Kn-dev spec p9/02 R33: the method allows one of the user's live assignments.
+    let live = crate::assignments::live_of(state, tenant.as_uuid(), user, Some(email))
+        .await
+        .map_err(|_| Unavailable)?;
+    let profiles = || live.iter().map(|a| a.profile_name.as_str());
+    let Some(method) = data.magic_link_allowing(&found.user_type, profiles()).cloned() else {
         return Ok(Requested::Refused(Some(user), Reason::MethodNotOffered, None));
     };
     let refused = |reason| Ok(Requested::Refused(Some(user), reason, Some(method.name.clone())));
@@ -527,7 +532,10 @@ async fn sign_in_run(
         if observation.platform_admin() {
             return refused(Reason::MethodNotOffered);
         }
-        let mut tx = state.db.begin_tenant(&scope).await?;
+        let mut tx = state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:headless"))
+            .await?;
         let lock = fence::lock(&mut tx, user, deadline).await?;
         let current = match fence::target(&mut tx, &lock, &observation, deadline).await {
             Ok(Some(current)) => current,
@@ -549,20 +557,20 @@ async fn sign_in_run(
             tx.rollback().await?;
             return refused(Reason::MethodNotOffered);
         }
-        // The offer again, on the locked row: the type or profile may have changed.
+        // The offer again, on the locked row: the type may have changed.
         let fresh = core_identity_data::signin::by_id(&mut tx, user).await?;
-        let Some(method) = fresh
+        let Some((row, method)) = fresh
             .as_ref()
-            .and_then(|(row, _)| data.magic_link_offered(&row.user_type, row.profile_name.as_deref()))
+            .and_then(|(row, _)| Some((row, data.magic_link_allowing(&row.user_type, profiles())?)))
         else {
             tx.rollback().await?;
             return refused(Reason::MethodNotOffered);
         };
-        let profile = fresh.as_ref().and_then(|(row, _)| row.profile_name.clone());
-        // Headless sign-in has no MFA step: a user whose rule asks for a factor gets nothing.
-        if let crate::mfa::Decision::Step(_) =
-            crate::mfa::decide(&mut tx, &lock, method, profile.as_deref(), None).await?
-        {
+        // Headless sign-in has no MFA step: a user whose rule asks for a factor gets nothing. The
+        // rule is judged on the assignment the link code will bind (R15's non-interactive pick).
+        let profile =
+            crate::assignments::mfa_profile(method, &row.user_type, &live, None, false, row.profile_name.as_deref());
+        if let crate::mfa::Decision::Step(_) = crate::mfa::decide(&mut tx, &lock, method, profile, None).await? {
             tx.rollback().await?;
             return refused(Reason::MfaRequired);
         }
@@ -612,6 +620,9 @@ pub async fn mint(
     let link = Uuid::now_v7();
     let intent = Uuid::now_v7();
     let identity = IntentIdentity::new(tenant, intent, user, Some(link), purpose).map_err(|_| Unavailable)?;
+    // Kn-dev spec p9/08 R17: the mail carries the recipient's node; its link opens the app, not
+    // an identity page, so it carries no `kn_org_node`.
+    let node = crate::delivery::node::of_recipient(&mut tx, &lock).await?;
     let action = mailed_link(&ask.redirect_uri, &code.token, ask.state.as_deref(), &ctx.issuer);
     let expires = expires_at.to_string();
     let mut variables = BTreeMap::from([("actionUrl", action.expose().as_str()), ("expiresAt", expires.as_str())]);
@@ -623,7 +634,7 @@ pub async fn mint(
         variables.insert("firstName", name);
     }
     let limit = state.settings.platform().delivery().max_request_bytes;
-    let request = FrozenRequest::freeze(identity, &recipient, variables, limit).map_err(|_| Unavailable)?;
+    let request = FrozenRequest::freeze(identity, &recipient, variables, node, limit).map_err(|_| Unavailable)?;
     let envelope = state.delivery_key.seal(identity, &request).map_err(|_| Unavailable)?;
     let revoked = delivery::insert_link(
         &mut tx,
@@ -651,6 +662,7 @@ pub async fn mint(
                 nonce: ask.nonce.as_deref(),
                 code_challenge: &ask.code_challenge,
             }),
+            activates: false,
         },
     )
     .await?;
@@ -665,6 +677,7 @@ pub async fn mint(
             protected: current.protected,
             envelope: &envelope,
             expires_at: Some(expires_at),
+            org_node: node,
         },
     )
     .await?;
@@ -711,7 +724,10 @@ pub async fn observe(
     values: &Values,
 ) -> Result<(), Unavailable> {
     let scope = crate::store::scope(tenant);
-    let mut tx = state.db.begin_tenant(&scope).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:headless"))
+        .await?;
     let observation = Observation {
         event_type,
         reason,

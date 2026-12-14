@@ -73,6 +73,7 @@ impl Stack {
             loopback,
             public: kn_edge::bind(SocketAddr::from(([127, 0, 0, 1], port))).unwrap(),
             health: None,
+            tls: None,
         };
         let mut process = Process::new(kn::BUILD).timings(Timings {
             drain_delay: Duration::from_millis(200),
@@ -201,7 +202,7 @@ async fn create(stack: &Stack, principals: &Principals, emitter: &core_outbox::E
     let (_, scope) = stack.tenant().await;
     let id = Uuid::now_v7();
     let db = stack.db();
-    let mut tx = db.begin_tenant(&scope).await.unwrap();
+    let mut tx = db.begin_tenant(&scope, kn_db::NodeBinding::root("test")).await.unwrap();
     let done = principals
         .create(&mut tx, &install(id), "Sample Sync", &Grants::default())
         .await
@@ -228,7 +229,7 @@ async fn lifecycle(
     let (principals, emitter) = life;
     let (_, scope) = stack.tenant().await;
     let db = stack.db();
-    let mut tx = db.begin_tenant(&scope).await.unwrap();
+    let mut tx = db.begin_tenant(&scope, kn_db::NodeBinding::root("test")).await.unwrap();
     let pending = match step {
         Step::Suspend => principals.suspend(&mut tx, &install(id), principal).await,
         Step::Resume => principals.resume(&mut tx, &install(id), principal).await,

@@ -175,7 +175,13 @@ async fn reach_in(
 
 /// The caller's [`Reach`] in a read transaction of its own.
 async fn reach(state: &AuthzState, caller: &Caller, types: &ConfigTypes) -> Result<Reach, ApiError> {
-    let mut tx = state.db.begin_tenant(&caller.tenant.scope()).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(
+            &caller.tenant.scope(),
+            kn_db::NodeBinding::root("core-authz:config_api"),
+        )
+        .await?;
     let read = reach_in(state, &mut tx, caller, types).await;
     match read {
         Ok(reach) => {
@@ -230,7 +236,13 @@ pub(crate) fn filters<'q>(query: &'q QueryParams, allowed: &[&str]) -> Result<Ve
 /// The tenant's config snapshot, as the caller may read it.
 async fn snapshot(state: &AuthzState, caller: &Caller, types: &ConfigTypes) -> Result<Snapshot, ApiError> {
     let platform = core_settings::definitions::DefinitionRows::new(state.settings.clone());
-    let mut tx = state.db.begin_tenant(&caller.tenant.scope()).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(
+            &caller.tenant.scope(),
+            kn_db::NodeBinding::root("core-authz:config_api"),
+        )
+        .await?;
     let loaded = config::load(&mut Tx::Tenant(&mut tx), types, state.pipeline.hooks(), &platform).await;
     let loaded = match loaded {
         Ok(snapshot) => snapshot,
@@ -444,7 +456,13 @@ async fn snapshot_with_deleted(
     name: &str,
 ) -> Result<(Snapshot, Vec<core_metadata::reset::Deleted>), ApiError> {
     let platform = core_settings::definitions::DefinitionRows::new(state.settings.clone());
-    let mut tx = state.db.begin_tenant(&caller.tenant.scope()).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(
+            &caller.tenant.scope(),
+            kn_db::NodeBinding::root("core-authz:config_api"),
+        )
+        .await?;
     let read = async {
         let loaded = config::load(&mut Tx::Tenant(&mut tx), types, state.pipeline.hooks(), &platform).await?;
         let deleted = if state.pipeline.registry().get(name).is_some() {

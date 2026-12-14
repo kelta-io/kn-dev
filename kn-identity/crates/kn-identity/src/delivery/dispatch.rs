@@ -31,7 +31,11 @@ pub async fn attempt(
 async fn run(state: &crate::web::Identity, tenant: TenantId, id: Uuid, deadline: Instant) -> Result<(), Unavailable> {
     let scope = crate::store::scope(tenant);
     let controls = state.settings.platform().delivery();
-    let mut tx = state.db.begin_tenant(&scope).await.map_err(|_| Unavailable)?;
+    let mut tx = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:delivery/dispatch"))
+        .await
+        .map_err(|_| Unavailable)?;
     tx.bound_security_deadline(deadline).map_err(|_| Unavailable)?;
     // ID-only discovery: no ciphertext/recipient is read before metadata/user fencing.
     let user: Option<Uuid> =
@@ -51,7 +55,11 @@ async fn run(state: &crate::web::Identity, tenant: TenantId, id: Uuid, deadline:
             Err(security::Error::NotFound) => None,
             Err(_) => return Err(Unavailable),
         };
-        let mut tx = state.db.begin_tenant(&scope).await.map_err(|_| Unavailable)?;
+        let mut tx = state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:delivery/dispatch"))
+            .await
+            .map_err(|_| Unavailable)?;
         let lock = fence::lock(&mut tx, user, deadline).await.map_err(|_| Unavailable)?;
         let current = if let Some(observed) = observed {
             match fence::target(&mut tx, &lock, &observed, deadline).await {
@@ -84,8 +92,22 @@ async fn run(state: &crate::web::Identity, tenant: TenantId, id: Uuid, deadline:
         }
         let now = sql::fresh_now(&mut tx).await.map_err(|_| Unavailable)?;
         let expired = intent.expires_at.is_some_and(|value| value <= now);
+        // Kn-dev spec p9/07 R22 (decided 2026-12-13): a pending invitee is mailed only the link
+        // its node invitation marked as activating it.
+        let activating = match intent.identity.link() {
+            Some(link) if current.as_ref().is_some_and(fence::Current::invitee_pending) => sqlx::query_scalar(
+                "SELECT coalesce((SELECT activates_user FROM identity.claim_link WHERE tenant_id=$1 AND user_id=$2 AND id=$3),false)",
+            )
+            .bind(tenant.as_uuid())
+            .bind(user)
+            .bind(link)
+            .fetch_one(tx.conn())
+            .await
+            .map_err(|_| Unavailable)?,
+            _ => false,
+        };
         let valid_target = current.as_ref().is_some_and(|value| {
-            value.admits(intent.identity.purpose())
+            (value.admits(intent.identity.purpose()) || (activating && value.invitee_pending()))
                 && value.generation == intent.generation
                 && (!value.protected || intent.protected)
         });
@@ -151,7 +173,11 @@ async fn run(state: &crate::web::Identity, tenant: TenantId, id: Uuid, deadline:
             .await;
         // A new ordinary transaction records only this already-dispatched result. It never
         // issues/mints or uses a remote observation as authority to reopen terminal work.
-        let mut tx = state.db.begin_tenant(&scope).await.map_err(|_| Unavailable)?;
+        let mut tx = state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:delivery/dispatch"))
+            .await
+            .map_err(|_| Unavailable)?;
         let lock = fence::lock(&mut tx, user, deadline).await.map_err(|_| Unavailable)?;
         match accepted {
             Ok(message) => store::accepted(&mut tx, &lock, id, message).await?,

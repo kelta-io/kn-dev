@@ -1,4 +1,5 @@
-// The boot state machine (spec p1/11 → Boot): config, secure context, where, workspace, session,
+// The boot state machine (spec p1/11 → Boot): config, the host (kn-dev spec p9/10 R26), secure
+// context, where, workspace, session,
 // signed-in loads, Ready. Before a session exists the API client gets no session port: no token
 // is sent and a 401 is bootstrap-error, never sign-in, so a 401 during bootstrap cannot loop
 // sign-in (agent guide pitfall). Ready only when every signed-in load succeeded.
@@ -6,12 +7,14 @@ import { completeCallback } from '../auth/callback.ts';
 import { tenantIssuer } from '../auth/issuer.ts';
 import { rememberReturnPath } from '../auth/login.ts';
 import type { IssuerCallError } from '../auth/oidc.ts';
+import { storeBoundNode } from '../auth/orgNode.ts';
 import { type RefreshOutcome, refreshSession } from '../auth/refresh.ts';
 import { backoffMs, MAX_RETRIES } from '../auth/retry.ts';
 import { type ApiSession, createApiSession, endSessionAndSignIn, type SessionDeps } from '../auth/session.ts';
 import { canRefresh, readSession, sessionDisplayName, sessionEmail } from '../auth/storage.ts';
 import { rememberWorkspace } from '../workspaces/recent.ts';
 import { loadShellConfig, type ShellConfig } from './config.ts';
+import { browserOriginStores, enterMount, type HostAnswer, loadHost, type OriginStores } from './host.ts';
 import { loadSignedIn, type SignedInLoads, timeoutSetting } from './loads.ts';
 import { type ApiFactory, type BootApi, isApiErrorLike } from './ports.ts';
 import {
@@ -57,6 +60,11 @@ export type BootState =
       readonly config: ShellConfig;
       readonly workspace: Workspace;
       readonly email: string | null;
+      /**
+       * The edge refused the binding (`403 ORG_NODE_NOT_ENFORCED`, kn-dev spec p9/02 R28): the
+       * page offers "Choose where to work", a sign-in with `prompt=select_account` (C16).
+       */
+      readonly chooseWhere: boolean;
     }
   | {
       readonly kind: 'ready';
@@ -76,6 +84,10 @@ export interface BootDeps extends Omit<SessionDeps, 'currentPath'> {
   /** `ui.http.timeout-ms` once the settings are loaded. */
   readonly setTimeoutMs: (ms: number) => void;
   readonly loadConfig?: () => Promise<ShellConfig>;
+  /** `/ui/shell/host.json` (kn-dev spec p9/10 R26); the browser's fetch when absent. */
+  readonly loadHost?: () => Promise<HostAnswer>;
+  /** The origin's IndexedDB and service workers, cleared when a custom host names another slug. */
+  readonly originStores?: Pick<OriginStores, 'indexedDB' | 'serviceWorker'>;
 }
 
 const bootError = (reason: BootErrorReason, requestId: string | null = null): BootState => ({
@@ -110,6 +122,9 @@ async function refreshAtBoot(config: ShellConfig, slug: string, seen: number, de
     await deps.sleep(backoffMs(attempt, outcome.error.retryAfterMs));
   }
 }
+
+/** The edge's answer to a binding below the root outside its allow-list (kn-dev spec p9/02 R28). */
+export const ORG_NODE_NOT_ENFORCED = 'ORG_NODE_NOT_ENFORCED';
 
 /** A safe-mode read the server refused: the caller is not eligible (any more). */
 const refusedSafeRead = (error: unknown): boolean =>
@@ -158,6 +173,19 @@ export async function runBoot(deps: BootDeps, signal?: AbortSignal): Promise<Boo
   let config: ShellConfig;
   try {
     config = await (deps.loadConfig ?? (() => loadShellConfig(deps.fetch, deps.timeoutMs())))();
+  } catch {
+    return bootError('config');
+  }
+  // 1b. Host (kn-dev spec p9/10 R26): a custom host is the whole workspace.
+  try {
+    const host = await (deps.loadHost ?? (() => loadHost(deps.fetch, deps.timeoutMs())))();
+    const browser = deps.originStores ?? browserOriginStores();
+    await enterMount(host, deps.origin, {
+      localStorage: deps.localStorage,
+      sessionStorage: deps.sessionStorage,
+      indexedDB: browser.indexedDB,
+      serviceWorker: browser.serviceWorker,
+    });
   } catch {
     return bootError('config');
   }
@@ -250,6 +278,7 @@ export async function runBoot(deps: BootDeps, signal?: AbortSignal): Promise<Boo
         config,
         workspace,
         email: sessionEmail(readSession(deps.localStorage, slug, issuer) ?? session),
+        chooseWhere: error.code === ORG_NODE_NOT_ENFORCED,
       };
     }
     if (error.status === 404 && error.code === 'TENANT_NOT_FOUND') {
@@ -269,6 +298,8 @@ export async function runBoot(deps: BootDeps, signal?: AbortSignal): Promise<Boo
   if (timeout !== null) {
     deps.setTimeoutMs(timeout);
   }
+  // The next sign-in names this node's brand (kn-dev spec p9/08 R13); a root binding clears it.
+  storeBoundNode(deps.localStorage, slug, loads.principal.orgNodeId);
   const current = readSession(deps.localStorage, slug, issuer) ?? session;
   const email = loads.principal.email ?? sessionEmail(current);
   rememberWorkspace(deps.localStorage, {

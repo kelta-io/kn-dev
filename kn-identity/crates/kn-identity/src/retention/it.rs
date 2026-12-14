@@ -38,10 +38,11 @@ impl Stack {
         let mut admin = self.tdb.admin().await;
         sqlx::query_scalar(
             "INSERT INTO identity.grant (id, tenant_id, user_id, client_id, scope, auth_time, expires_at, \
-             created_at, updated_at, grant_type, revoked_at, revoke_reason) \
+             created_at, updated_at, grant_type, revoked_at, revoke_reason, org_assignment_id, org_node_id) \
              SELECT gen_random_uuid(), $1, $2, 'kelta-platform', ARRAY['openid'], now() - interval '400 days', \
              now() + make_interval(days => $3), now() - interval '400 days', now(), 'authorization_code', \
-             CASE WHEN $5 THEN now() - interval '1 day' END, CASE WHEN $5 THEN 'sign-out' END \
+             CASE WHEN $5 THEN now() - interval '1 day' END, CASE WHEN $5 THEN 'sign-out' END, \
+             gen_random_uuid(), $1 \
              FROM generate_series(1, $4) RETURNING id",
         )
         .bind(self.tenant)

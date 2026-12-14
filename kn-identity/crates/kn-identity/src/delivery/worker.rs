@@ -72,11 +72,19 @@ async fn handle(state: &crate::web::Identity, message: &jetstream::Message, dead
             Ok(value) => value,
             Err(_) => return Outcome::Quarantine(category, bad),
         };
-        let receipt = match state
-            .core
-            .creation_receipt(candidate.tenant(), candidate.user(), candidate.operation(), deadline)
-            .await
-        {
+        // Kn-dev spec p9/07 R22: a node invitation's receipt is core's invitation row.
+        let receipt = if candidate.origin() == crate::core_client::security::Origin::NodeInvitation {
+            state
+                .core
+                .node_invitation(candidate.tenant(), candidate.operation(), deadline)
+                .await
+        } else {
+            state
+                .core
+                .creation_receipt(candidate.tenant(), candidate.user(), candidate.operation(), deadline)
+                .await
+        };
+        let receipt = match receipt {
             Ok(value) => value,
             Err(crate::core_client::security::Error::NotFound) => {
                 return Outcome::Quarantine(category, Reason::UnknownCreationReceipt);
@@ -226,7 +234,7 @@ async fn recover_one(state: &crate::web::Identity, tenant: TenantId, after: Uuid
     let deadline = Instant::now() + controls.decision_deadline;
     let row=tokio::time::timeout_at(deadline,async {
         let scope=crate::store::scope(tenant);
-        let mut tx=state.db.begin_tenant(&scope).await.map_err(|_|())?;
+        let mut tx=state.db.begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:delivery/worker")).await.map_err(|_|())?;
         tx.bound_security_deadline(deadline).map_err(|_|())?;
         let id:Option<Uuid>=sqlx::query_scalar("SELECT id FROM identity.delivery_intent WHERE tenant_id=$1 AND id>$2 AND ((state IN ('PENDING','RETRYING') AND (next_attempt_at<=clock_timestamp() OR expires_at<=clock_timestamp())) OR (state='ACCEPTED' AND sealed_request IS NOT NULL)) ORDER BY id LIMIT 1")
             .bind(tenant.as_uuid()).bind(after).fetch_optional(tx.conn()).await.map_err(|_|())?;

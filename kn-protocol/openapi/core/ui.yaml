@@ -52,6 +52,7 @@ paths:
       operationId: getUiManifest
       x-kn-agent: {expose: never, reason: transport, detail: "The shell's boot and safe-mode reads, which no agent needs."}
       x-kn-caller: member
+      x-kn-tree: {scope: self}
       summary: The routes the caller may open and the setup categories they name.
       description: |
         The `ui-manifests` singleton (`id` = the caller's user id) with `routes` and
@@ -94,6 +95,7 @@ paths:
       operationId: getUiMessages
       x-kn-agent: {expose: never, reason: transport, detail: "The shell's boot and safe-mode reads, which no agent needs."}
       x-kn-caller: member
+      x-kn-tree: {scope: self}
       summary: The caller's message catalog, in the caller's locale.
       description: |
         The `ui-message-catalogs` singleton (kn-dev spec p2/41 → Copy), `id` the chosen locale:
@@ -124,6 +126,7 @@ paths:
       operationId: getSafeUiManifest
       x-kn-agent: {expose: never, reason: transport, detail: "The shell's boot and safe-mode reads, which no agent needs."}
       x-kn-caller: admin
+      x-kn-tree: {scope: self}
       summary: Safe mode's manifest, built from the embedded package's rows.
       description: |
         Safe mode (kn-dev spec p2/41 → Recovery). Eligible: a caller with current
@@ -156,6 +159,7 @@ paths:
       operationId: renderSafeUiView
       x-kn-agent: {expose: never, reason: transport, detail: "The shell's boot and safe-mode reads, which no agent needs."}
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       summary: One packaged view definition, for safe mode.
       description: |
         Safe mode's render (kn-dev spec p2/41 → Recovery): the `view-renders` document of
@@ -192,6 +196,7 @@ paths:
       operationId: getSafeUiMessages
       x-kn-agent: {expose: never, reason: transport, detail: "The shell's boot and safe-mode reads, which no agent needs."}
       x-kn-caller: admin
+      x-kn-tree: {scope: self}
       summary: Safe mode's message catalog, from the embedded package's rows.
       description: |
         The `ui-message-catalogs` singleton of `GET /api/ui/messages`, built from the embedded
@@ -220,6 +225,7 @@ paths:
       operationId: createSafeUiEntry
       x-kn-agent: {expose: never, reason: transport, detail: "The shell's boot and safe-mode reads, which no agent needs."}
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       x-kn-no-location: Nonpersisted entry; its fresh resource id has no GET, list or retained representation.
       summary: Records the caller entering safe mode.
       description: |
@@ -258,6 +264,7 @@ paths:
       operationId: listOwnMenus
       x-kn-agent: {expose: tool, tier: read, gate: none, toolset: me}
       x-kn-caller: member
+      x-kn-tree: {scope: self}
       summary: The caller's personal menus (at most one).
       responses:
         '200':
@@ -274,6 +281,7 @@ paths:
       operationId: createOwnMenu
       x-kn-agent: {expose: tool, tier: write, gate: none, toolset: me}
       x-kn-caller: member
+      x-kn-tree: {scope: self}
       summary: Creates the caller's personal menu. A second one answers `409`.
       requestBody:
         required: true
@@ -306,6 +314,7 @@ paths:
       operationId: getOwnMenu
       x-kn-agent: {expose: tool, tier: read, gate: none, toolset: me}
       x-kn-caller: member
+      x-kn-tree: {scope: self}
       summary: One of the caller's personal menus.
       responses:
         '200':
@@ -323,6 +332,7 @@ paths:
       operationId: updateOwnMenu
       x-kn-agent: {expose: tool, tier: write, gate: none, toolset: me}
       x-kn-caller: member
+      x-kn-tree: {scope: self}
       summary: Updates the caller's personal menu. A stale `If-Match` answers `409` `STALE_WRITE`.
       parameters:
         - name: If-Match
@@ -353,6 +363,7 @@ paths:
       operationId: deleteOwnMenu
       x-kn-agent: {expose: tool, tier: write, gate: none, toolset: me}
       x-kn-caller: member
+      x-kn-tree: {scope: self}
       summary: Deletes the caller's personal menu.
       responses:
         '204':
@@ -366,6 +377,7 @@ paths:
       operationId: listOwnListViews
       x-kn-agent: {expose: tool, tier: read, gate: none, toolset: me}
       x-kn-caller: member
+      x-kn-tree: {scope: self}
       summary: The caller's saved list views, of one collection with `filter[collectionId][eq]`.
       parameters:
         - name: filter[collectionId][eq]
@@ -387,6 +399,7 @@ paths:
       operationId: createOwnListView
       x-kn-agent: {expose: tool, tier: write, gate: none, toolset: me}
       x-kn-caller: member
+      x-kn-tree: {scope: self}
       summary: Saves a list view for the caller. Past the limit per collection answers `400`.
       requestBody:
         required: true
@@ -419,6 +432,7 @@ paths:
       operationId: getOwnListView
       x-kn-agent: {expose: tool, tier: read, gate: none, toolset: me}
       x-kn-caller: member
+      x-kn-tree: {scope: self}
       summary: One of the caller's saved list views.
       responses:
         '200':
@@ -436,6 +450,7 @@ paths:
       operationId: updateOwnListView
       x-kn-agent: {expose: tool, tier: write, gate: none, toolset: me}
       x-kn-caller: member
+      x-kn-tree: {scope: self}
       summary: Updates one of the caller's list views. A stale `If-Match` answers `409` `STALE_WRITE`.
       parameters:
         - name: If-Match
@@ -466,6 +481,7 @@ paths:
       operationId: deleteOwnListView
       x-kn-agent: {expose: tool, tier: write, gate: none, toolset: me}
       x-kn-caller: member
+      x-kn-tree: {scope: self}
       summary: Deletes one of the caller's list views.
       responses:
         '204':

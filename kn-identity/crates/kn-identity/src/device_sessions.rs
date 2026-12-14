@@ -5,7 +5,8 @@
 //!   refresh family of first-party clients (the web shell, the CLI, the native app, the watch).
 //!   The caller is a user's code-flow token on a `credential-issuance` route, so the edge signs
 //!   the token's `jti` and `current` marks the caller's own grant. `filter[user]` (and another
-//!   user's session) needs core's `DEVICE_SESSIONS` admission, else `404`, never `403`.
+//!   user's session, another user's sign-out) needs core's `DEVICE_SESSIONS` admission for the
+//!   credential's binding, root or not (kn-dev spec p9/07 R24, R25), else `404`, never `403`.
 //! - The delete: in one `TenantTx` under the owner's lock, the revoke procedure on the grant
 //!   (`user-revoke`, or `admin-revoke` for another user's), and for a web grant its browser session
 //!   purged, so the shell cannot mint a new grant from it. `device-session.revoked` is staged.
@@ -28,7 +29,7 @@ use uuid::Uuid;
 
 use crate::audit::{Staged, events};
 use crate::connected_apps::routes::{DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, cursor_links};
-use crate::core_client::security::{Action, AdmissionRequest, Resource as Target};
+use crate::core_client::security::Action;
 use crate::delivery::commands::{Failure, code_flow_caller};
 use crate::store::revoke::{Reason, Revocations, Selector};
 use crate::store::sql::{self, device::DeviceSession};
@@ -94,16 +95,13 @@ async fn current_grant(tx: &mut kn_db::TenantTx<'_>, caller: &Caller) -> Result<
         .map(|g| g.id))
 }
 
-/// Core's `DEVICE_SESSIONS` admission on `target` for a caller who is not `target`. Every
-/// refusal but an outage is `404`: another user's sessions are not disclosed (R21).
+/// Core's `DEVICE_SESSIONS` admission on `target` for a caller who is not `target`, at the
+/// root or below it (kn-dev spec p9/07 R24, R25). Every refusal but an outage is `404`: another
+/// user's sessions are not disclosed (R21).
 async fn admit(state: &Identity, ctx: &TenantCtx, target: Uuid) -> Result<(), ErrorObject> {
-    let deadline = tokio::time::Instant::now() + state.settings.platform().delivery().decision_deadline;
-    let resource = Target::User { user_id: target };
-    let request =
-        AdmissionRequest::for_context(ctx, Action::DeviceSessions, ctx.id(), resource).map_err(|_| not_found())?;
-    match state.core.security_admit(request, deadline).await {
-        Ok(admission) if admission.current(Action::DeviceSessions, ctx.id(), resource, state.clock.now()) => Ok(()),
-        Ok(_) | Err(crate::core_client::security::Error::Unavailable) => Err(unavailable()),
+    match crate::authority::other_user(state, ctx, Action::DeviceSessions, target).await {
+        Ok(()) => Ok(()),
+        Err(crate::core_client::security::Error::Unavailable) => Err(unavailable()),
         Err(_) => Err(not_found()),
     }
 }
@@ -228,7 +226,11 @@ pub async fn list(
         }
         let fields = fields_of(&params);
         let scope = ctx.scope().ok_or_else(unavailable)?;
-        let mut tx = state.db.begin_tenant(&scope).await.map_err(storage)?;
+        let mut tx = state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:device_sessions"))
+            .await
+            .map_err(storage)?;
         let current = current_grant(&mut tx, &caller).await?;
         let mut rows = sql::device::page_of(&mut tx, user, after, i64::try_from(size + 1).unwrap_or(i64::MAX))
             .await
@@ -265,7 +267,11 @@ async fn visible(
 ) -> Result<(DeviceSession, crate::clients::Client, Option<Uuid>), ErrorObject> {
     let id = Uuid::parse_str(id).map_err(|_| not_found())?;
     let scope = ctx.scope().ok_or_else(unavailable)?;
-    let mut tx = state.db.begin_tenant(&scope).await.map_err(storage)?;
+    let mut tx = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:device_sessions"))
+        .await
+        .map_err(storage)?;
     let row = sql::device::by_id(&mut tx, id).await.map_err(storage)?;
     let current = current_grant(&mut tx, caller).await?;
     tx.commit().await.map_err(storage)?;
@@ -329,7 +335,11 @@ async fn end_one(state: &Identity, ctx: &TenantCtx, id: &str) -> Result<(), Erro
     let owner = row.user_id;
     let by_admin = owner != caller.user;
     let scope = ctx.scope().ok_or_else(unavailable)?;
-    let mut tx = state.db.begin_tenant(&scope).await.map_err(storage)?;
+    let mut tx = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:device_sessions"))
+        .await
+        .map_err(storage)?;
     let lock = sql::lock_user(&mut tx, owner).await.map_err(storage)?;
     // Read again under the lock: a revoke that committed first wins, and the delete is `404`.
     let row = sql::device::by_id(&mut tx, row.id)
@@ -453,7 +463,11 @@ async fn everywhere(state: &Identity, ctx: &TenantCtx, body: &str) -> Result<Res
         admit(state, ctx, user).await?;
     }
     let scope = ctx.scope().ok_or_else(unavailable)?;
-    let mut tx = state.db.begin_tenant(&scope).await.map_err(storage)?;
+    let mut tx = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:device_sessions"))
+        .await
+        .map_err(storage)?;
     let lock = sql::lock_user(&mut tx, user).await.map_err(storage)?;
     // Self-service keeps the caller's own grant unless asked (as a password change does).
     let keep = if by_admin || include_current {

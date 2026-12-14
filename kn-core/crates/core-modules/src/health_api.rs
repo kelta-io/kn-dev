@@ -131,7 +131,10 @@ async fn check_route(
     let scope = caller.tenant.scope();
     let monitor = Monitor::new(state.clone());
 
-    let mut tx = state.db().begin_tenant(&scope).await?;
+    let mut tx = state
+        .db()
+        .begin_tenant(&scope, kn_db::NodeBinding::root("core-modules:health_api"))
+        .await?;
     let install = store::get(&mut tx, id, false)
         .await?
         .ok_or_else(|| versions::not_found(&raw))?;
@@ -148,7 +151,10 @@ async fn check_route(
 
     let result = monitor.probe(&scope, &install).await;
 
-    let mut tx = state.db().begin_tenant(&scope).await?;
+    let mut tx = state
+        .db()
+        .begin_tenant(&scope, kn_db::NodeBinding::root("core-modules:health_api"))
+        .await?;
     // The install may have been disabled or removed during the call: then nothing is recorded.
     let after = match store::get(&mut tx, id, false).await? {
         Some(found) if found.status == Status::Active.as_str() => {

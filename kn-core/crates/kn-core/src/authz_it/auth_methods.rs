@@ -237,7 +237,10 @@ async fn package_load_and_reset_run_the_guard(pool: PgPoolOptions, connect: PgCo
     let scope = h.scope(&h.a).await;
 
     force(&h, &h.a, "UPDATE auth_method SET enabled = false WHERE tenant_id = $1").await;
-    let mut tx = h.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let refused = core_metadata::auth_methods::lockout_in(&mut tx).await.unwrap_err();
     tx.rollback().await.unwrap();
     assert!(

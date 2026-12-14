@@ -271,6 +271,30 @@ pub(crate) fn push_where(
         qb.push(format!(" AND t.{} = ", quote(column)));
         qb.push_bind(tenant.as_uuid());
     }
+    // Kn-dev spec p9/03 R21: below the root, a node collection's statement carries the point
+    // probe of the bound node (with `down-and-up`, its reverse too), so the predicate alone
+    // isolates as the policy does.
+    if let Tx::Tenant(t) = tx
+        && !t.is_root()
+        && crate::placement::places(collection)
+    {
+        let (tenant, node) = (t.tenant().as_uuid(), t.node());
+        let column = format!("t.{}", quote(core_model::tree::ORG_NODE_COLUMN));
+        let closure = " FROM public.org_node_closure c WHERE c.tenant_id = ";
+        qb.push(format!(" AND (EXISTS (SELECT 1{closure}"));
+        qb.push_bind(tenant);
+        qb.push(" AND c.ancestor_id = ");
+        qb.push_bind(node);
+        qb.push(format!(" AND c.descendant_id = {column})"));
+        if collection.tree.up() {
+            qb.push(format!(" OR EXISTS (SELECT 1{closure}"));
+            qb.push_bind(tenant);
+            qb.push(format!(" AND c.ancestor_id = {column} AND c.descendant_id = "));
+            qb.push_bind(node);
+            qb.push(")");
+        }
+        qb.push(")");
+    }
     Ok(())
 }
 
@@ -710,12 +734,23 @@ fn push_shared(qb: &mut QueryBuilder<Postgres>, collection: &Collection) {
     }
 }
 
+/// [`push_shared`], and an org node's row too (kn-dev spec p9/08 C14): the config snapshot (a
+/// tree, an export, a plan, the graph) holds neither. A lookup by key ([`find_by`]) still finds a
+/// node's row, which the settings service reads to update it.
+fn push_config(qb: &mut QueryBuilder<Postgres>, collection: &Collection) {
+    for name in collection.spec.row_owner_fields() {
+        if let Some(field) = collection.field(name) {
+            qb.push(format!(" AND t.{} IS NULL", quote(&field.column)));
+        }
+    }
+}
+
 fn personal_column(collection: &Collection) -> Option<&str> {
     let name = collection.spec.personal_field.as_deref()?;
     collection.field(name).map(|field| field.column.as_str())
 }
 
-/// [`list`] without personal rows (spec p2/22 P3).
+/// [`list`] without personal rows (spec p2/22 P3) or org nodes' rows (kn-dev spec p9/08 C14).
 pub async fn list_shared(tx: &mut Tx<'_, '_>, collection: &Collection) -> Result<Vec<Record>, WriteError> {
     let mut qb = QueryBuilder::new(format!(
         "SELECT {} FROM {} AS t",
@@ -723,7 +758,7 @@ pub async fn list_shared(tx: &mut Tx<'_, '_>, collection: &Collection) -> Result
         table_of(tx, collection)?
     ));
     push_where(&mut qb, tx, collection)?;
-    push_shared(&mut qb, collection);
+    push_config(&mut qb, collection);
     qb.push(" ORDER BY t.\"id\"");
     let rows: Vec<String> = on_conn!(tx, |conn| qb.build_query_scalar().fetch_all(conn).await)?;
     rows.iter().map(|r| to_record(collection, r)).collect()
@@ -758,7 +793,8 @@ pub async fn delete_owned(tx: &mut Tx<'_, '_>, collection: &Collection, owner: U
     Ok(done.rows_affected())
 }
 
-/// At most `limit` rows of `collection`, by id (a configuration export's bounded read).
+/// At most `limit` rows of `collection`, by id (a configuration export's bounded read): no personal
+/// rows and no org node's rows (kn-dev spec p9/08 C14), as [`list_shared`].
 pub async fn list_at_most(
     tx: &mut Tx<'_, '_>,
     collection: &Collection,
@@ -770,7 +806,7 @@ pub async fn list_at_most(
         table_of(tx, collection)?
     ));
     push_where(&mut qb, tx, collection)?;
-    push_shared(&mut qb, collection);
+    push_config(&mut qb, collection);
     qb.push(" ORDER BY t.\"id\" LIMIT ");
     qb.push_bind(i64::try_from(limit).unwrap_or(i64::MAX));
     let rows: Vec<String> = on_conn!(tx, |conn| qb.build_query_scalar().fetch_all(conn).await)?;
@@ -913,12 +949,18 @@ pub async fn unique_taken(
     field: &Field,
     value: &Value,
     except: Option<Uuid>,
+    node: Option<Uuid>,
 ) -> Result<bool, WriteError> {
     let mut qb = QueryBuilder::new(format!(
         "SELECT EXISTS (SELECT 1 FROM {} AS t",
         table_of(tx, collection)?
     ));
     push_where(&mut qb, tx, collection)?;
+    // Kn-dev spec p9/03 R31: a field's unique key holds per node; `node` is the record's.
+    if let Some(node) = node.filter(|_| crate::placement::places(collection)) {
+        qb.push(format!(" AND t.{} = ", quote(core_model::tree::ORG_NODE_COLUMN)));
+        qb.push_bind(node);
+    }
     qb.push(format!(" AND t.{} = ", quote(&field.column)));
     push_value(&mut qb, field, value)?;
     if let Some(except) = except {
@@ -1068,6 +1110,8 @@ pub async fn advisory_lock(tx: &mut Tx<'_, '_>, key: &str) -> Result<(), WriteEr
 
 /// One active member quota row (kn-dev spec p4/13 C5), as the quota stage reads it.
 pub struct MemberQuotaRow {
+    /// The row's id: its counter's key (kn-dev spec p9/11 R34).
+    pub id: Uuid,
     /// `name`.
     pub name: String,
     /// `label`.
@@ -1090,6 +1134,7 @@ pub async fn member_quotas(tx: &mut Tx<'_, '_>, collection: &str) -> Result<Vec<
     let query = sqlx::query_as::<
         _,
         (
+            Uuid,
             String,
             String,
             String,
@@ -1099,7 +1144,7 @@ pub async fn member_quotas(tx: &mut Tx<'_, '_>, collection: &str) -> Result<Vec<
             Option<String>,
         ),
     >(
-        "SELECT name, label, entitlement, where_filter, applies_to, default_limit, message \
+        "SELECT id, name, label, entitlement, where_filter, applies_to, default_limit, message \
          FROM member_quota WHERE collection = $1 AND active ORDER BY name",
     )
     .bind(collection);
@@ -1107,7 +1152,8 @@ pub async fn member_quotas(tx: &mut Tx<'_, '_>, collection: &str) -> Result<Vec<
     Ok(rows
         .into_iter()
         .map(
-            |(name, label, entitlement, matching, applies_to, default_limit, message)| MemberQuotaRow {
+            |(id, name, label, entitlement, matching, applies_to, default_limit, message)| MemberQuotaRow {
+                id,
                 name,
                 label,
                 entitlement,
@@ -1129,6 +1175,18 @@ pub async fn entitlement_values(tx: &mut Tx<'_, '_>, user: Uuid) -> Result<Optio
     }
     let default = sqlx::query_scalar::<_, Value>("SELECT \"values\" FROM user_entitlement WHERE user_id IS NULL");
     Ok(on_conn!(tx, |conn| default.fetch_optional(conn).await)?)
+}
+
+/// Kn-dev spec p9/11 R34: how many rows member quota `quota` counts for `owner`, tenant-wide,
+/// from the counter the collection's meter trigger keeps (`0` with no row). The counter is a root
+/// table with no node, so the answer is the same from every binding.
+pub async fn member_quota_used(tx: &mut Tx<'_, '_>, quota: Uuid, owner: Uuid) -> Result<i64, WriteError> {
+    let query = sqlx::query_scalar::<_, i64>(
+        "SELECT COALESCE((SELECT used FROM member_quota_usage WHERE member_quota_id = $1 AND owner_id = $2), 0)",
+    )
+    .bind(quota)
+    .bind(owner);
+    Ok(on_conn!(tx, |conn| query.fetch_one(conn).await)?)
 }
 
 /// `user`'s `userType` (`None`: no such user in this tenant).

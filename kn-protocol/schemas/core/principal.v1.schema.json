@@ -95,6 +95,8 @@
             "user",
             "profile",
             "tenant",
+            "orgAssignment",
+            "orgNode",
             "permissions"
           ],
           "additionalProperties": false,
@@ -175,6 +177,60 @@
                   "properties": {
                     "type": {
                       "const": "tenants"
+                    },
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            },
+            "orgAssignment": {
+              "type": "object",
+              "required": [
+                "data"
+              ],
+              "additionalProperties": false,
+              "description": "(kn-dev spec p9/02 R27) The org assignment the caller's credential is bound to; `profile` is its profile.",
+              "properties": {
+                "data": {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "id"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "type": {
+                      "const": "org-assignments"
+                    },
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            },
+            "orgNode": {
+              "type": "object",
+              "required": [
+                "data"
+              ],
+              "additionalProperties": false,
+              "description": "(kn-dev spec p9/02 R27) That assignment's org node.",
+              "properties": {
+                "data": {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "id"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "type": {
+                      "const": "org-nodes"
                     },
                     "id": {
                       "type": "string",

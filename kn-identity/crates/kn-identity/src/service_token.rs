@@ -227,10 +227,31 @@ pub(crate) fn audience_tenant(state: &Identity, aud: &str) -> Option<TenantDoc> 
     (state.issuer.tenant_issuer(&tenant.slug) == aud).then_some(tenant)
 }
 
+/// Kn-dev spec p9/02 R18: a principal's token is bound to its root assignment, which must be live.
+///
+/// # Errors
+///
+/// `invalid_grant` `principal_assignment`.
+pub(crate) fn root_pick(principal: &Principal, at: jiff::Timestamp) -> Result<crate::assignments::Pick, Refusal> {
+    let root = principal
+        .assignment
+        .as_ref()
+        .filter(|a| a.org_node_id == principal.tenant_id)
+        .ok_or(Refusal::InvalidGrant("principal_assignment"))?;
+    let pick = crate::assignments::Pick::of_state(root, at);
+    crate::assignments::judge(Some(root), pick.bound(), at)
+        .map_err(|_| Refusal::InvalidGrant("principal_assignment"))?;
+    Ok(pick)
+}
+
 /// (9), and again under the lock: core's principal, a `SERVICE` user that is `ACTIVE` and not
-/// retired.
+/// retired, read with its root assignment (kn-dev spec p9/02 R18).
 async fn service_principal(state: &Identity, tenant: Uuid, principal: Uuid) -> Result<Principal, Refusal> {
-    match state.core.principal(tenant, principal).await {
+    match state
+        .core
+        .principal_at(tenant, principal, crate::core_client::At::Root)
+        .await
+    {
         Ok(found) if found.user_id == principal && found.tenant_id == tenant && found.is_active_service() => Ok(found),
         Ok(_) => Err(Refusal::InvalidGrant("principal_inactive")),
         Err(CoreError::NotFound) => Err(Refusal::InvalidGrant("principal_unknown")),
@@ -309,7 +330,10 @@ async fn mint(
     let tenant_id = TenantId::from_uuid(tenant.id).map_err(|_| Refusal::InvalidGrant("tenant_id"))?;
     let mut tx = state
         .db
-        .begin_tenant(&crate::store::scope(tenant_id))
+        .begin_tenant(
+            &crate::store::scope(tenant_id),
+            kn_db::NodeBinding::root("kn-identity:service_token"),
+        )
         .await
         .map_err(|_| Refusal::Unavailable("storage"))?;
     let lock = sql::lock_user(&mut tx, principal).await.map_err(storage)?;
@@ -330,7 +354,12 @@ async fn mint(
         user_type: current.user_type.clone(),
         display_name: current.name().to_owned(),
         email_verified: false,
+        binding: Some(root_pick(&current, at)?),
     };
+    let binding = subject
+        .binding
+        .map(|b| b.bound())
+        .ok_or(Refusal::InvalidGrant("principal_assignment"))?;
     let issuer = state.issuer.tenant_issuer(&tenant.slug);
     let issued = claims::issue_service(
         &state.keys,
@@ -346,16 +375,24 @@ async fn mint(
     // suspend the revoke has not reached yet, then a resume) is revoked, never reused.
     let mut revocations = Revocations::new();
     let grant = match sql::live_service_grant(&mut tx, &lock).await.map_err(storage)? {
-        Some((id, created)) if created >= current.status_changed_at => id,
+        Some((id, created, assignment)) if created >= current.status_changed_at && assignment == binding.assignment => {
+            id
+        }
         stale => {
-            if let Some((id, _)) = stale {
+            if let Some((id, _, assignment)) = stale {
+                // A grant of another root assignment (removed and made again) ends as removed.
+                let reason = if assignment == binding.assignment {
+                    Reason::UserInactive
+                } else {
+                    Reason::AssignmentRemoved
+                };
                 revocations
-                    .revoke(&state.outbox, &mut tx, &lock, Selector::Grant(id), Reason::UserInactive)
+                    .revoke(&state.outbox, &mut tx, &lock, Selector::Grant(id), reason)
                     .await
                     .map_err(|_| Refusal::Unavailable("storage"))?;
             }
             let id = Uuid::now_v7();
-            sql::insert_service_grant(&mut tx, &lock, id, at, issued.access_expires_at)
+            sql::insert_service_grant(&mut tx, &lock, id, at, issued.access_expires_at, binding)
                 .await
                 .map_err(storage)?;
             id
@@ -442,7 +479,13 @@ async fn cleanup_tenant(
     tenant: TenantId,
     (retention, delegated): (Duration, Duration),
 ) -> Result<ServiceTokenCleanup, Box<dyn std::error::Error + Send + Sync>> {
-    let mut tx = state.db.begin_tenant(&crate::store::scope(tenant)).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(
+            &crate::store::scope(tenant),
+            kn_db::NodeBinding::root("kn-identity:service_token"),
+        )
+        .await?;
     let deleted = sql::delete_expired_service_tokens(&mut tx, retention, delegated).await?;
     tx.commit().await?;
     Ok(deleted)

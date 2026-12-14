@@ -287,7 +287,12 @@ pub(crate) mod it {
         failed_once(&s).await;
         let scope = crate::store::scope(s.tenant_id());
         let source = Source::new(s.h.state.clone());
-        let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+        let mut tx =
+            s.h.state
+                .db
+                .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+                .await
+                .unwrap();
         let settings = kn_audit::CapacitySettings::default();
         let extra = source.extra_ordinary(&mut tx, settings).await.unwrap();
         assert_eq!(extra, settings.charge_bytes);

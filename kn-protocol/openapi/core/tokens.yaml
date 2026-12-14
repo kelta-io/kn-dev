@@ -47,6 +47,7 @@ paths:
       operationId: listOwnTokens
       x-kn-agent: {expose: never, reason: caller-credential}
       x-kn-caller: member
+      x-kn-tree: {scope: self}
       summary: The caller's tokens that are not revoked, expired ones included, newest first.
       responses:
         '200':
@@ -63,7 +64,9 @@ paths:
       operationId: mintOwnToken
       x-kn-agent: {expose: never, reason: caller-credential}
       x-kn-caller: member
+      x-kn-tree: {scope: self}
       summary: Mints a token for the caller (steps 1–7 above).
+      description: (kn-dev spec p9/02 R24) The token acts as the caller's current org assignment.
       requestBody:
         required: true
         content:
@@ -84,6 +87,7 @@ paths:
       operationId: getOwnToken
       x-kn-agent: {expose: never, reason: caller-credential}
       x-kn-caller: member
+      x-kn-tree: {scope: self}
       summary: One of the caller's tokens that is not revoked.
       description: The token's `links.self` and the mint's `Location`. The same `404` cases as the revoke. No `token` attribute.
       responses:
@@ -103,6 +107,7 @@ paths:
       operationId: revokeOwnToken
       x-kn-agent: {expose: never, reason: caller-credential}
       x-kn-caller: member
+      x-kn-tree: {scope: self}
       summary: Revokes one of the caller's tokens; any credential may, the token itself included.
       description: A malformed id, an unknown id, another user's token or a revoked one answers `404` `NOT_FOUND`, detail `Personal access token '<id>' not found`. An expired token can be revoked.
       responses:
@@ -118,6 +123,7 @@ paths:
       operationId: listUserTokens
       x-kn-agent: {expose: never, reason: caller-credential}
       x-kn-caller: admin
+      x-kn-tree: {scope: subtree-admin}
       summary: A user's tokens, as the self-service list shows them.
       description: '`MANAGE_USERS` (else `403` `FORBIDDEN`, detail `Insufficient permissions: MANAGE_USERS required`); `userId` a user of the URL''s tenant (else `404` `NOT_FOUND`, detail `User ''<userId>'' not found`).'
       responses:
@@ -137,12 +143,16 @@ paths:
       operationId: mintUserToken
       x-kn-agent: {expose: never, reason: caller-credential}
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       summary: Mints a token for a user of the tenant; `createdBy` is the admin.
       description: |
         `MANAGE_USERS`, then the user check as for the list, then: a user who holds the
         platform-admin grant is managed only by a platform admin (`403` `FORBIDDEN`, detail
         `Platform admins are managed by platform admins`). Then steps 1 and 3–7 above;
         `pat.self-service-enabled` does not apply.
+        (kn-dev spec p9/02 R24) The token acts as the `orgAssignment` relationship, a live
+        assignment of the user, default the user's root assignment; any other value answers
+        `400` `reference` at `/data/relationships/orgAssignment`.
       requestBody:
         required: true
         content:
@@ -165,6 +175,7 @@ paths:
       operationId: getUserToken
       x-kn-agent: {expose: never, reason: caller-credential}
       x-kn-caller: admin
+      x-kn-tree: {scope: subtree-admin}
       summary: One of a user's tokens that is not revoked (the checks of the admin list).
       description: The token's `links.self` and the mint's `Location`. The same `404` cases as the revoke. No `token` attribute.
       responses:
@@ -184,6 +195,7 @@ paths:
       operationId: revokeUserToken
       x-kn-agent: {expose: never, reason: caller-credential}
       x-kn-caller: admin
+      x-kn-tree: {scope: subtree-admin}
       summary: Revokes one of a user's tokens (the checks of the admin mint, then the self-service revoke).
       responses:
         '204': { $ref: '../common/jsonapi.yaml#/components/responses/Deleted' }

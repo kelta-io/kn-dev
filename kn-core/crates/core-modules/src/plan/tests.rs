@@ -937,6 +937,54 @@ fn route_widening_table() {
 /// Kn-dev spec p8/07 C1: an acting route that gains `oauthResource` widens (`before.oauthResource`
 /// null, `after.oauthResource` true); one that keeps or drops it does not; a new resource route
 /// shows the flag.
+/// Kn-dev spec p9/06 R46: an upgrade that opens a route below the root, or moves it from `self`
+/// to `reach`, widens; one that closes it does not, and an added route names its `tree`.
+#[test]
+fn opening_a_route_below_the_root_widens() {
+    let route = |tree: Option<&str>| {
+        let mut route = json!({"key": "mine", "path": "/mine", "methods": ["GET"], "auth": "required",
+            "permission": "API_ACCESS", "actsFor": "caller"});
+        if let Some(tree) = tree {
+            route["tree"] = json!(tree);
+        }
+        routes_file(json!([route]))
+    };
+    let entry = |before: Value, after: Value| {
+        vec![
+            json!({"kind": "capability", "file": "module-routes.json", "pointer": "/routes/0",
+            "before": {"tree": before}, "after": {"tree": after}}),
+        ]
+    };
+    assert_eq!(
+        route_widening(Some(&route(None)), Some(&route(Some("self")))),
+        entry(Value::Null, json!("self"))
+    );
+    assert_eq!(
+        route_widening(Some(&route(Some("root-only"))), Some(&route(Some("self")))),
+        entry(json!("root-only"), json!("self"))
+    );
+    assert_eq!(
+        route_widening(Some(&route(Some("self"))), Some(&route(Some("reach")))),
+        entry(json!("self"), json!("reach"))
+    );
+    // Closing, or keeping, widens nothing.
+    for (before, after) in [
+        (Some("reach"), Some("self")),
+        (Some("self"), None),
+        (Some("self"), Some("root-only")),
+        (Some("self"), Some("self")),
+        (None, Some("root-only")),
+    ] {
+        assert!(
+            route_widening(Some(&route(before)), Some(&route(after))).is_empty(),
+            "{before:?} -> {after:?}"
+        );
+    }
+    // A new route below the root names its tree.
+    let added = route_widening(None, Some(&route(Some("self"))));
+    assert_eq!(added[0]["after"]["tree"], "self");
+}
+
 #[test]
 fn oauth_resource_widens() {
     let route = |flag: bool| {
@@ -1287,6 +1335,7 @@ fn delegated_setup_grants_are_setup_grade_and_bound() {
             "MANAGE_WORKFLOWS",
             "GENERATE_DOCUMENTS",
             "VIEW_CREDENTIALS",
+            "VIEW_NODE_USAGE",
             "VIEW_EMAIL_LOG",
             "SEND_EMAIL",
             "KN_FILES__USE",
@@ -1297,7 +1346,13 @@ fn delegated_setup_grants_are_setup_grade_and_bound() {
         delegated.read_only_system,
         ["MANAGE_USERS", "MANAGE_CONNECTED_APPS", "MANAGE_SANDBOXES"]
     );
-    let not_setup_grade = ["GENERATE_DOCUMENTS", "VIEW_CREDENTIALS", "SEND_EMAIL", "KN_FILES__USE"];
+    let not_setup_grade = [
+        "GENERATE_DOCUMENTS",
+        "VIEW_CREDENTIALS",
+        "VIEW_NODE_USAGE",
+        "SEND_EMAIL",
+        "KN_FILES__USE",
+    ];
     for name in &delegated.system {
         let facts = &catalog.permissions[name];
         assert!(facts.delegation_grantable && !facts.platform_only, "{name}");
@@ -1530,7 +1585,7 @@ fn seeded_catalog() -> grants::Catalog {
 
 /// Kn-dev spec p8/06 R3: a `readOnlySystem` name must be `delegationReadable` and not in
 /// `system`; otherwise `PERMISSION_NOT_GRANTABLE` with `meta.reason: delegated-read`. The shipped
-/// catalog flags exactly the four admin permissions.
+/// catalog flags exactly the four admin permissions and `VIEW_NODE_USAGE` (kn-dev spec p9/11 R25).
 #[test]
 fn read_only_system_needs_delegation_readable() {
     let catalog = seeded_catalog();
@@ -1546,7 +1601,8 @@ fn read_only_system_needs_delegation_readable() {
             "MANAGE_CONNECTED_APPS",
             "MANAGE_EGRESS",
             "MANAGE_SANDBOXES",
-            "MANAGE_USERS"
+            "MANAGE_USERS",
+            "VIEW_NODE_USAGE"
         ]
     );
     let manifest = json!({"permissions": {"delegated": {

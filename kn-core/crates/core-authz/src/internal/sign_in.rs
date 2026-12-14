@@ -56,18 +56,16 @@ fn no_store(response: &mut Response) {
 /// comma-separated tags, each lower case and of the `ui-messages` locale pattern. `None`: a list
 /// core cannot read (`400`).
 pub fn locales(query: Option<&str>) -> Option<Vec<String>> {
-    let query = query.unwrap_or_default();
-    if query.len() > 512 {
-        return None;
-    }
-    let pairs: Vec<(String, String)> = url::form_urlencoded::parse(query.as_bytes())
-        .map(|(k, v)| (k.into_owned(), v.into_owned()))
-        .collect();
-    let raw = match pairs.as_slice() {
-        [] => String::new(),
-        [(name, value)] if name == "locales" => value.clone(),
-        _ => return None,
-    };
+    Some(query_of(query)?.0)
+}
+
+/// The requested locales ([`locales`]) and the optional `orgNode` (kn-dev spec p9/08 R14).
+pub fn query_of(query: Option<&str>) -> Option<(Vec<String>, Option<uuid::Uuid>)> {
+    let (raw, node) = node_query(query.unwrap_or_default(), "locales", false)?;
+    Some((tags_of(&raw)?, node))
+}
+
+fn tags_of(raw: &str) -> Option<Vec<String>> {
     if raw.is_empty() {
         return Some(vec![ui_messages::FALLBACK_LOCALE.to_owned()]);
     }
@@ -79,6 +77,30 @@ pub fn locales(query: Option<&str>) -> Option<Vec<String>> {
         tags.push(tag.to_owned());
     }
     (tags.len() <= MAX_LOCALES).then_some(tags)
+}
+
+/// A query of one `list` parameter (required when `required`) and an optional `orgNode` UUID
+/// (kn-dev spec p9/08 R14, R18), each at most once, at most 512 bytes; any other parameter is
+/// `None` (`400`). An `orgNode` that names no node is still read: the route answers the root.
+pub fn node_query(query: &str, list: &str, required: bool) -> Option<(String, Option<uuid::Uuid>)> {
+    if query.len() > 512 {
+        return None;
+    }
+    let mut value = None;
+    let mut node = None;
+    for (name, given) in url::form_urlencoded::parse(query.as_bytes()) {
+        if name == list && value.is_none() {
+            value = Some(given.into_owned());
+        } else if name == "orgNode" && node.is_none() {
+            node = Some(given.parse::<uuid::Uuid>().ok()?);
+        } else {
+            return None;
+        }
+    }
+    if required && value.is_none() {
+        return None;
+    }
+    Some((value.unwrap_or_default(), node))
 }
 
 /// `^[a-z]{2,3}(-[a-z0-9]{2,8})*$`, at most 20 characters: the `ui-messages` locale pattern after
@@ -266,21 +288,29 @@ async fn methods(tx: &mut TenantTx<'_>) -> Result<(Vec<Value>, bool), sqlx::Erro
     Ok((methods, seeded))
 }
 
-/// The `ui-messages` rows of `keys` in the candidate locales and `en`.
+/// The `ui-messages` rows of `keys` in the candidate locales and `en`, of the base catalog and of
+/// `set` (kn-dev spec p9/08 R11, R14): a key with a row of the set in those locales takes only the
+/// set's rows, so the set's copy wins in any locale, as the shell's catalog does.
 async fn message_rows(
     tx: &mut TenantTx<'_>,
     keys: &BTreeSet<String>,
     locales: &[String],
+    set: Option<&str>,
 ) -> Result<Vec<MessageRow>, sqlx::Error> {
     let mut wanted: Vec<String> = candidates(locales).into_iter().map(|(_, c)| c).collect();
     wanted.push(ui_messages::FALLBACK_LOCALE.to_owned());
     sqlx::query_as(
-        "SELECT key, locale, text FROM ui_message WHERE tenant_id = $1 AND key = ANY($2) \
-         AND replace(lower(locale), '_', '-') = ANY($3)",
+        "SELECT key, locale, text FROM ui_message m WHERE tenant_id = $1 AND key = ANY($2) \
+         AND replace(lower(locale), '_', '-') = ANY($3) \
+         AND (message_set IS NULL OR message_set = $4) \
+         AND (message_set IS NOT NULL OR $4::text IS NULL OR NOT EXISTS ( \
+             SELECT 1 FROM ui_message s WHERE s.tenant_id = m.tenant_id AND s.key = m.key \
+             AND s.message_set = $4 AND replace(lower(s.locale), '_', '-') = ANY($3)))",
     )
     .bind(tx.tenant().as_uuid())
     .bind(keys.iter().cloned().collect::<Vec<_>>())
     .bind(wanted)
+    .bind(set)
     .fetch_all(tx.conn())
     .await
 }
@@ -308,7 +338,7 @@ pub(crate) async fn get(
     let Ok(tenant) = uuid(&tenant, "tenantId").and_then(tenant_id) else {
         return Ok(StatusCode::BAD_REQUEST.into_response());
     };
-    let Some(locales) = locales(query.as_deref()) else {
+    let Some((locales, org_node)) = query_of(query.as_deref()) else {
         tracing::error!(tenant = %tenant.as_uuid(), "sign-in data: a locale list core cannot read");
         return Ok(StatusCode::BAD_REQUEST.into_response());
     };
@@ -322,11 +352,23 @@ pub(crate) async fn get(
             "Sign-in data is unavailable",
         ));
     };
-    let mut tx = state.db.begin_tenant(&found.scope()).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(&found.scope(), kn_db::NodeBinding::root("core-authz:internal/sign_in"))
+        .await?;
+    // Kn-dev spec p9/08 R14: the theme, copy and brand name at the node's path; the methods are
+    // the tenant's at any node.
+    let branding = match template_variants::at(settings, &mut tx, org_node).await {
+        Ok(read) => read,
+        Err(error) => {
+            tx.rollback().await?;
+            return Err(error);
+        }
+    };
     let read = async {
         let (methods, seeded) = methods(&mut tx).await?;
         let keys = keys(ui_messages::packaged(registry).into_keys(), &methods);
-        let rows = message_rows(&mut tx, &keys, &locales).await?;
+        let rows = message_rows(&mut tx, &keys, &locales, branding.message_set.as_deref()).await?;
         Ok::<_, sqlx::Error>((methods, seeded, keys, rows))
     }
     .await;
@@ -337,14 +379,8 @@ pub(crate) async fn get(
             return Err(core_metadata::WriteError::Database(error).into());
         }
     };
-    let (theme, origins) = match template_variants::active(settings, &mut tx).await {
-        Ok(read) => read,
-        Err(error) => {
-            tx.rollback().await?;
-            return Err(error);
-        }
-    };
     tx.commit().await?;
+    let (theme, origins) = (branding.theme, branding.origins);
     if !seeded {
         tracing::error!(
             tenant = %tenant.as_uuid(),
@@ -362,6 +398,8 @@ pub(crate) async fn get(
         theme.as_ref().map_or(Value::Null, |t| theme_json(t, &origins)),
     );
     document.insert("locale".into(), json!(locale));
+    document.insert("orgNodeId".into(), json!(branding.org_node));
+    document.insert("brandName".into(), json!(branding.brand_name));
     let (document, dropped) = answer(document, messages, MAX_ANSWER);
     if !dropped.is_empty() {
         tracing::error!(

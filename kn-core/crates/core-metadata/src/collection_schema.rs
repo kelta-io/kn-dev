@@ -917,6 +917,12 @@ fn build(
         .map(Value::String)
         .or_else(|| collection.get("icon").filter(|v| v.is_string()).cloned())
         .unwrap_or(Value::Null);
+    // Kn-dev spec p9/03 R13, R14: a system collection's from its definition, else the row's.
+    let tree = match definition {
+        Some(collection) => collection.tree,
+        None if system => core_model::Tree::ROOT,
+        None => crate::tree_scope::tree_of(collection),
+    };
     let json_schema = json_schema(registry, name, system, user)?;
     let schema_hash = schema::schema_hash(&json_schema);
     let attributes = json!({
@@ -929,6 +935,8 @@ fn build(
         "trackHistory": collection.get("trackHistory").and_then(Value::as_bool).unwrap_or(false),
         "kind": kind,
         "tenancy": tenancy,
+        "treeScope": tree.scope.as_str(),
+        "treeReads": tree.served_reads(),
         "fields": out,
         "schema": json_schema,
         "schemaHash": schema_hash,

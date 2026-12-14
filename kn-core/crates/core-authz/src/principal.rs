@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 
+use core_identity_data::assignments::{self, Bound};
 use core_identity_data::me::{Delegation, MANAGE_TENANTS, Principal, display_name};
 use kn_db::{Db, DbError, TenantId, TenantTx};
 use serde_json::{Value, json};
@@ -15,11 +16,11 @@ use crate::field_access::copies_lost;
 pub const GRANT_TX: &str = "platform-admin-grant";
 
 /// The user, its profile's name, in the transaction's tenant.
+/// The profile is the bound assignment's (kn-dev spec p9/02 R26), never `platform_user.profile_id`.
 const USER: &str = "SELECT u.email, u.user_type, u.status, \
-     (extract(epoch FROM u.status_changed_at) * 1000000)::bigint, u.profile_id, p.name, u.first_name, u.last_name, \
+     (extract(epoch FROM u.status_changed_at) * 1000000)::bigint, u.first_name, u.last_name, \
      (extract(epoch FROM u.retired_at) * 1000000)::bigint, (extract(epoch FROM u.email_verified_at) * 1000000)::bigint \
-     FROM platform_user u LEFT JOIN profile p ON p.tenant_id = u.tenant_id AND p.id = u.profile_id \
-     WHERE u.tenant_id = $1 AND u.id = $2";
+     FROM platform_user u WHERE u.tenant_id = $1 AND u.id = $2";
 
 /// Every system permission a profile holds: each row is a grant (spec p2/04 C2).
 const PERMISSIONS: &str =
@@ -34,8 +35,6 @@ type UserRow = (
     String,
     String,
     i64,
-    Option<Uuid>,
-    Option<String>,
     Option<String>,
     Option<String>,
     Option<i64>,
@@ -91,19 +90,37 @@ async fn lost_copies(
         .collect())
 }
 
-/// Reads `user` in `tx`'s tenant; `platform_admin` is the grant read by [`grant_held`]. `None`
-/// when the user is missing, whatever its status: the caller decides what a status means.
+/// [`read_bound`] bound to the user's root assignment: the reads that are not a request's (an
+/// approver, a sandbox owner, a fixture).
 pub async fn read(tx: &mut TenantTx<'_>, user: Uuid, platform_admin: bool) -> Result<Option<Principal>, sqlx::Error> {
+    read_bound(tx, user, platform_admin, Bound::Root).await
+}
+
+/// Reads `user` in `tx`'s tenant bound to the assignment `bound` names (kn-dev spec p9/02 R26,
+/// C14): the profile, its name and its system permissions are that assignment's, and
+/// `platform_admin` (the grant read by [`grant_held`]) holds only when it is the root assignment.
+/// Without the assignment (unbound, missing, another user's) the principal holds no profile and
+/// no permission. `None` when the user is missing, whatever its status: the caller decides what a
+/// status, or the assignment's state, means.
+pub async fn read_bound(
+    tx: &mut TenantTx<'_>,
+    user: Uuid,
+    platform_admin: bool,
+    bound: Bound,
+) -> Result<Option<Principal>, sqlx::Error> {
     let tenant = tx.tenant();
     let row: Option<UserRow> = sqlx::query_as(USER)
         .bind(tenant.as_uuid())
         .bind(user)
         .fetch_optional(tx.conn())
         .await?;
-    let Some((email, user_type, status, changed, profile_id, profile_name, first, last, retired, verified)) = row
-    else {
+    let Some((email, user_type, status, changed, first, last, retired, verified)) = row else {
         return Ok(None);
     };
+    let assignment = assignments::find(tx, user, bound).await?;
+    let profile_id = assignment.as_ref().map(|a| a.profile_id);
+    let profile_name = assignment.as_ref().and_then(|a| a.profile_name.clone());
+    let platform_admin = platform_admin && assignment.as_ref().is_some_and(|a| a.is_root(tenant));
     let mut system_permissions = BTreeMap::new();
     if let Some(profile) = profile_id {
         let rows: Vec<(String, bool)> = sqlx::query_as(PERMISSIONS)
@@ -134,6 +151,7 @@ pub async fn read(tx: &mut TenantTx<'_>, user: Uuid, platform_admin: bool) -> Re
         delegation: None,
         read_only_system: std::collections::BTreeSet::new(),
         read_intent: false,
+        assignment,
     }))
 }
 
@@ -267,8 +285,9 @@ pub async fn read_caller(
     user: Uuid,
     platform_admin: bool,
     via: Option<Uuid>,
+    bound: Bound,
 ) -> Result<Option<Principal>, sqlx::Error> {
-    let Some(principal) = read(tx, user, platform_admin).await? else {
+    let Some(principal) = read_bound(tx, user, platform_admin, bound).await? else {
         return Ok(None);
     };
     match via {
@@ -293,11 +312,15 @@ pub async fn grant_held(db: &Db, tenant: TenantId, user: Uuid) -> Result<bool, D
 /// `GET /internal/principals/{tenantId}/{userId}` (kn-protocol `principal.v1`): the granted
 /// names only, never `MANAGE_TENANTS` (finding 15). `install` is [`service_install`]'s answer: a
 /// `SERVICE` row's `tenantModuleId` and `delegationProfileId` (kn-dev spec p5/01), null otherwise.
-pub fn internal_doc(principal: &Principal, install: Option<(Uuid, Option<Uuid>)>) -> Value {
+///
+/// `bound` is the read's `orgAssignment` (kn-dev spec p9/02 C14): with one the answer carries
+/// `assignment` (null when it names no assignment of this user); without one it has no such
+/// member and holds no profile or permission.
+pub fn internal_doc(principal: &Principal, install: Option<(Uuid, Option<Uuid>)>, bound: Bound) -> Value {
     let granted: Vec<&str> = principal.granted().collect();
     let service = principal.user_type == "SERVICE";
     let install = install.filter(|_| service);
-    json!({
+    let mut doc = json!({
         "tenantModuleId": install.map(|(id, _)| id),
         "delegationProfileId": install.and_then(|(_, profile)| profile),
         "userId": principal.user_id,
@@ -317,5 +340,12 @@ pub fn internal_doc(principal: &Principal, install: Option<(Uuid, Option<Uuid>)>
         "readOnlySystemPermissions": principal.read_only_system.iter().collect::<Vec<_>>(),
         "via": principal.via(),
         "platformAdmin": principal.platform_admin,
-    })
+    });
+    if bound != Bound::Unbound {
+        doc["assignment"] = principal
+            .assignment
+            .as_ref()
+            .map_or(Value::Null, assignments::Assignment::internal_doc);
+    }
+    doc
 }

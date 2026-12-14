@@ -226,7 +226,13 @@ async fn define_once(
     let (Some(collections_type), Some(fields_type)) = (registry.get(COLLECTIONS), registry.get(FIELDS)) else {
         return Err(ApiError::internal(&"the collections or fields collection is missing"));
     };
-    let mut tx = state.db.begin_tenant(&caller.tenant.scope()).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(
+            &caller.tenant.scope(),
+            kn_db::NodeBinding::root("core-authz:collections"),
+        )
+        .await?;
     // The access stage's entries for both collections, and P6: this write bumps the revision, so
     // it compares under its exclusive lock, before the write.
     let admissions = match &state.authorization {
@@ -394,6 +400,54 @@ fn removed(view: Option<&CallerDefinitions>, row: &core_metadata::store::Record)
     view.zip(id).is_some_and(|(view, id)| view.removed_rows.contains(&id))
 }
 
+/// Whether `caller` is bound at the tenant's root (kn-dev spec p9/03 R1).
+fn at_root(caller: &Caller) -> bool {
+    caller.binding.is_root(caller.tenant.id.as_uuid())
+}
+
+/// Whether `name`'s definition is served at a binding (kn-dev spec p9/05 R23, amended by kn-dev
+/// spec p9/13 R4): at the root every one; below it, every collection but a `root` one (every
+/// system collection but `root-write` ones), except a `root` collection a node admin reads
+/// through a literal operation of the tree table while `held` holds its read permission
+/// ([`crate::node_admin::definition_served`]). The route's Cedar read of `collections` stays its
+/// gate: it serves definitions, not `collections` rows, and a definition holds no record data.
+fn defined_at(
+    at_root: bool,
+    registry: &core_model::SystemCollectionRegistry,
+    name: &str,
+    held: impl Fn(&str) -> bool,
+) -> bool {
+    at_root
+        || registry.get(name).is_none_or(|collection| {
+            collection.tree.scope != core_model::TreeScope::Root || crate::node_admin::definition_served(name, held)
+        })
+}
+
+/// Kn-dev spec p9/13 R4, 07 R17: below the root a definition whose members a node admin reads
+/// through an allow-list ([`crate::node_admin::member_fields`], `users`) lists only those.
+fn node_admin_projection(at_root: bool, schema: &mut Value, name: &str) {
+    if at_root {
+        return;
+    }
+    let Some(members) = crate::node_admin::member_fields(name) else {
+        return;
+    };
+    let hidden: BTreeSet<String> = schema
+        .get("fields")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|f| f.get("name").and_then(Value::as_str))
+        .filter(|n| !members.contains(n))
+        .map(str::to_owned)
+        .collect();
+    let view = core_metadata::collection_schema::DefinitionView {
+        hidden,
+        ..Default::default()
+    };
+    core_metadata::collection_schema::project(schema, &view);
+}
+
 /// `GET /{slug}/api/collection-definitions/{name}`.
 pub(crate) async fn definition(
     State(state): State<AuthzState>,
@@ -436,7 +490,21 @@ async fn definition_once(
             "read",
         )?;
     }
-    let mut tx = state.db.begin_tenant(&caller.tenant.scope()).await?;
+    // Kn-dev spec p9/05 R23: below the root a `root` collection is answered as an unknown one.
+    if !defined_at(at_root(&caller), registry, &name, |p| caller.principal.has(p)) {
+        return Err(ApiError::new(
+            StatusCode::NOT_FOUND,
+            COLLECTION_NOT_FOUND,
+            format!("Collection not found: {name}"),
+        ));
+    }
+    let mut tx = state
+        .db
+        .begin_tenant(
+            &caller.tenant.scope(),
+            kn_db::NodeBinding::root("core-authz:collections"),
+        )
+        .await?;
     let read = async {
         let Some(definition) = collection_schema::get(&mut Tx::Tenant(&mut tx), registry, &name).await? else {
             return Ok(None);
@@ -537,6 +605,7 @@ fn served_definition(
     if let Some(view) = &view {
         core_metadata::collection_schema::project(&mut schema, &view.view);
     }
+    node_admin_projection(at_root(caller), &mut schema, &name);
     schema["formulaTimeZone"] = json!(zone);
     let collection_scope = view.as_ref().and_then(|view| view.collections.as_ref());
     let field_scope = view.as_ref().and_then(|view| view.fields.as_ref());
@@ -740,7 +809,7 @@ fn readable_related(
 }
 
 /// The attribute names of a `collection-definitions` resource (collection-schema.v1).
-const ATTRIBUTES: [&str; 12] = [
+const ATTRIBUTES: [&str; 14] = [
     "name",
     "displayName",
     "systemCollection",
@@ -749,6 +818,8 @@ const ATTRIBUTES: [&str; 12] = [
     "displayField",
     "kind",
     "tenancy",
+    "treeScope",
+    "treeReads",
     "fields",
     "schema",
     "schemaHash",
@@ -820,13 +891,22 @@ async fn definitions_once(
             "read",
         )?;
     }
-    let mut tx = state.db.begin_tenant(&caller.tenant.scope()).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(
+            &caller.tenant.scope(),
+            kn_db::NodeBinding::root("core-authz:collections"),
+        )
+        .await?;
     // Filter and page on the names, then read and build only the page: a request for ten names
     // must not read or build every collection's definition.
     let read = async {
         let active = collection_schema::active_collections(&mut Tx::Tenant(&mut tx), registry).await?;
+        // Kn-dev spec p9/05 R23: below the root the `root` collections are left out.
+        let at_root = at_root(&caller);
         let mut listed: Vec<String> = active
             .names()
+            .filter(|name| defined_at(at_root, registry, name, |p| caller.principal.has(p)))
             .filter(|name| names.iter().all(|set| set.contains(*name)))
             .map(str::to_owned)
             .collect();
@@ -895,4 +975,123 @@ async fn definitions_once(
         .meta("page", page_meta(number, size, total, pages, requested))
         .links(page_links);
     Ok(document(StatusCode::OK, document_.to_value()))
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+
+    use super::*;
+
+    /// Kn-dev spec p9/05 R23: below the root the definitions leave out every `root` collection
+    /// (its `{name}` is `404 COLLECTION_NOT_FOUND`, as an unknown one); a `root-write` system
+    /// collection and every user collection (not in the registry) stay. The root serves all (R28).
+    fn registry() -> core_model::SystemCollectionRegistry {
+        let files: Vec<(&str, &str)> = core_model::package::CORE_FILES
+            .iter()
+            .filter(|(path, _)| !path.starts_with("platform/"))
+            .copied()
+            .collect();
+        let package = core_model::Package::parse(
+            &files,
+            &core_model::kernel::collections(),
+            core_model::package::CORE_VERSION,
+        )
+        .unwrap();
+        core_model::SystemCollectionRegistry::build(
+            package,
+            Vec::new(),
+            &[],
+            core_model::registry::DEFAULT_REGEX_BACKTRACK_LIMIT,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn definitions_drop_root_collections_off_root() {
+        let registry = registry();
+        let none = |_: &str| false;
+        let all = |_: &str| true;
+        for name in ["users", "profiles", "org-nodes", "collections", "fields"] {
+            assert!(
+                !defined_at(false, &registry, name, none),
+                "{name} served below the root"
+            );
+            assert!(defined_at(true, &registry, name, none), "{name} not served at the root");
+        }
+        assert!(
+            defined_at(false, &registry, "list-views", none),
+            "a root-write collection is served"
+        );
+        assert!(
+            defined_at(false, &registry, "ui-hierarchies", none),
+            "hierarchies are root-write (kn-dev spec p9/13 R3)"
+        );
+        assert!(
+            defined_at(false, &registry, "customer_orders", none),
+            "a user collection is served"
+        );
+        assert!(defined_at(true, &registry, "customer_orders", all));
+    }
+
+    /// Kn-dev spec p9/13 R4: below the root a `root` collection's definition is served when the
+    /// tree table holds a `subtree-admin` `GET /api/<name>` of core's and the caller holds its
+    /// read permission (07 R10, R13, R16); `users` lists only 07 R17's members. Every other
+    /// `root` collection stays `404`, whatever the caller holds.
+    #[test]
+    fn definitions_follow_the_tree_table() {
+        let registry = registry();
+        let held = |names: &'static [&'static str]| move |p: &str| names.contains(&p);
+        assert!(defined_at(false, &registry, "org-nodes", held(&["MANAGE_ORG_TREE"])));
+        assert!(defined_at(false, &registry, "org-nodes", held(&["VIEW_SETUP"])));
+        assert!(defined_at(
+            false,
+            &registry,
+            "org-node-types",
+            held(&["MANAGE_ORG_TREE"])
+        ));
+        assert!(!defined_at(false, &registry, "org-node-types", held(&["VIEW_SETUP"])));
+        assert!(defined_at(false, &registry, "users", held(&["MANAGE_USERS"])));
+        assert!(!defined_at(false, &registry, "users", held(&["MANAGE_ORG_TREE"])));
+        assert!(!defined_at(false, &registry, "org-nodes", held(&["MANAGE_USERS"])));
+        for name in ["profiles", "collections", "fields", "permissions", "ui-views"] {
+            assert!(
+                !defined_at(false, &registry, name, |_| true),
+                "{name} has no subtree-admin read: not served below the root"
+            );
+        }
+        // Exactly the table's subtree-admin `GET /api/<name>` collections are opened.
+        let mut opened: Vec<&str> = registry
+            .collections()
+            .iter()
+            .filter(|c| c.tree.scope == core_model::TreeScope::Root)
+            .map(|c| c.name())
+            .filter(|name| defined_at(false, &registry, name, |_| true))
+            .collect();
+        opened.sort_unstable();
+        assert_eq!(opened, ["org-node-types", "org-nodes", "users"]);
+
+        let mut schema = json!({
+            "fields": [{"name": "email"}, {"name": "profileId"}, {"name": "firstName"}],
+            "schema": {"type": "object", "properties": {"email": {}, "profileId": {}, "firstName": {}},
+                       "required": ["email", "profileId"]},
+        });
+        node_admin_projection(true, &mut schema, "users");
+        assert_eq!(
+            schema["fields"].as_array().unwrap().len(),
+            3,
+            "the root sees every member"
+        );
+        node_admin_projection(false, &mut schema, "users");
+        assert_eq!(schema["fields"], json!([{"name": "email"}, {"name": "firstName"}]));
+        assert_eq!(schema["schema"]["required"], json!(["email"]));
+        assert!(schema["schema"]["properties"].get("profileId").is_none());
+        let mut nodes = json!({"fields": [{"name": "name"}, {"name": "externalKey"}]});
+        node_admin_projection(false, &mut nodes, "org-nodes");
+        assert_eq!(
+            nodes["fields"].as_array().unwrap().len(),
+            2,
+            "org-nodes keeps its members"
+        );
+    }
 }

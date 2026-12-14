@@ -258,6 +258,12 @@ impl Api {
         let tenant_id =
             TenantId::from_uuid(assertion.tenant).map_err(|_| ApiError::unauthorized())?;
         let user = assertion.subject.ok_or_else(ApiError::unauthorized)?;
+        // Kn-dev spec p9/02 C14: permissions are the bound assignment's; the verifier gives a
+        // subject its binding always.
+        let binding = assertion.binding.ok_or_else(ApiError::unauthorized)?;
+        let assignment = binding.assignment;
+        // Kn-dev spec p9/08 R19: the caller's `nid`, `None` at the root (whose id is the tenant's).
+        let org_node = (!binding.is_root(assertion.tenant)).then_some(binding.node);
         let tenant = self
             .core
             .tenant(assertion.tenant, self.settings.platform().core_timeout())
@@ -279,7 +285,7 @@ impl Api {
             let via = assertion.actor.ok_or_else(forbidden)?;
             let read = self
                 .core
-                .principal_via(tenant.id, user, via, values.core_timeout())
+                .principal_via(tenant.id, user, assignment, via, values.core_timeout())
                 .await
                 .map_err(|_| unavailable())?
                 .ok_or_else(forbidden)?;
@@ -287,7 +293,7 @@ impl Api {
         } else {
             let principal = self
                 .core
-                .principal(tenant.id, user, values.core_timeout())
+                .principal(tenant.id, user, Some(assignment), values.core_timeout())
                 .await
                 .map_err(|_| unavailable())?
                 .ok_or_else(forbidden)?;
@@ -311,10 +317,14 @@ impl Api {
             tenant_id,
             tenant,
             user,
+            node: binding.node,
+
+            org_node,
             values,
         })
     }
-    /// Renders `send` with the variant its locale chooses. With `refuse_secrets` (a flow's send,
+    /// Renders `send` with the variant its locale chooses, and the brand at its node (kn-dev
+    /// spec p9/08 R18: core's template read takes `orgNode`; `None` is the root). With `refuse_secrets` (a flow's send,
     /// kn-dev spec p3/10 C7; a port caller that is not a system module, p4/07 C22) a key whose
     /// variants have a secret variable is refused at `templateKey` before anything renders: a
     /// run's state, or another module, keeps every value it was given.
@@ -335,7 +345,13 @@ impl Api {
             variants, brand, ..
         } = self
             .core
-            .templates(tenant.id, &send.key, &candidates, values.core_timeout())
+            .templates(
+                tenant.id,
+                &send.key,
+                &candidates,
+                send.org_node,
+                values.core_timeout(),
+            )
             .await
             .map_err(|_| unavailable())?
             .ok_or_else(unknown_template)?;
@@ -389,7 +405,8 @@ impl Api {
                 tenant_brand: &template::Brand::checked(
                     brand.logo_url.as_deref(),
                     brand.primary_color.as_deref(),
-                ),
+                )
+                .named(brand.name.as_deref()),
                 recipient: &send.recipient,
                 variables: send.variables.expose(),
             },
@@ -466,6 +483,12 @@ pub(crate) struct Caller {
     pub(crate) tenant_id: TenantId,
     pub(crate) tenant: core_client::Tenant,
     pub(crate) user: Uuid,
+    /// The node the caller's assertion is bound to (`nid`): the node its events name (kn-dev
+    /// spec p9/06 R36).
+    pub(crate) node: Uuid,
+
+    /// The node of the caller's binding (`nid`, kn-dev spec p9/08 R19); `None` at the root.
+    pub(crate) org_node: Option<Uuid>,
     pub(crate) values: Values,
 }
 pub(crate) fn unavailable() -> ApiError {
@@ -660,7 +683,7 @@ async fn list(
         let scope = store::scope(caller.tenant_id);
         let mut tx = api
             .db
-            .begin_tenant(&scope)
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-notify:api"))
             .await
             .map_err(|_| unavailable())?;
         let document = email_log::page(&mut tx, &context.links, &query).await?;
@@ -687,7 +710,7 @@ async fn get(
         let scope = store::scope(caller.tenant_id);
         let mut tx = api
             .db
-            .begin_tenant(&scope)
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-notify:api"))
             .await
             .map_err(|_| unavailable())?;
         let document = email_log::one(&mut tx, id, &context.links, &params)
@@ -719,15 +742,17 @@ async fn send(State(api): State<Arc<Api>>, Path(slug): Path<String>, request: Re
             .tenant(typed)
             .await
             .map_err(|_| unavailable())?;
-        let input = admission::public(
+        let mut input = admission::public(
             &bytes(body, admission_values.body_bytes()).await?,
             admission_values.variable_bytes(),
         )?;
         let caller = api.caller(&parts, &slug, "SEND_EMAIL").await?;
+        // Kn-dev spec p9/08 R19: a public send is the caller's node's mail.
+        input.org_node = caller.org_node;
         let scope = store::scope(caller.tenant_id);
         let mut tx = api
             .db
-            .begin_tenant(&scope)
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-notify:api"))
             .await
             .map_err(|_| unavailable())?;
         store::lock(&mut tx).await.map_err(|_| unavailable())?;
@@ -786,10 +811,12 @@ async fn send(State(api): State<Arc<Api>>, Path(slug): Path<String>, request: Re
                 suppressed,
                 headers: None,
                 message_id: None,
+                org_node: input.org_node,
             },
             &EventContext {
                 correlation_id: Some(context.request_id.as_str().to_owned()),
                 user_id: Some(caller.user),
+                org_node: Some(caller.node),
             },
         )
         .await
@@ -1154,7 +1181,7 @@ impl Api {
         let scope = store::scope(typed);
         let mut tx = self
             .db
-            .begin_tenant(&scope)
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-notify:api"))
             .await
             .map_err(|_| unavailable())?;
         store::lock(&mut tx).await.map_err(|_| unavailable())?;
@@ -1213,10 +1240,12 @@ impl Api {
                 suppressed,
                 headers: None,
                 message_id: None,
+                org_node: None,
             },
             &EventContext {
                 correlation_id: Some(call.run_id.to_string()),
                 user_id: actor,
+                org_node: None,
             },
         )
         .await

@@ -153,7 +153,13 @@ impl Stack {
             .unwrap()
         };
         let scope = crate::store::scope(self.tenant_id());
-        let mut tx = self.h.state.db.begin_tenant(&scope).await.unwrap();
+        let mut tx = self
+            .h
+            .state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
         let lock = sql::lock_user(&mut tx, user).await.unwrap();
         let intent = crate::delivery::store::intent(&mut tx, &lock, id, 65536)
             .await
@@ -209,7 +215,13 @@ impl Stack {
     /// The user's subject generation, as core's projection computes it.
     async fn generation(&self, user: Uuid) -> String {
         let scope = crate::store::scope(self.tenant_id());
-        let mut tx = self.h.state.db.begin_tenant(&scope).await.unwrap();
+        let mut tx = self
+            .h
+            .state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
         tx.security_metadata_shared(tx.tenant()).await.unwrap();
         let row = core_identity_data::security::target(&mut tx, user)
             .await
@@ -229,7 +241,7 @@ impl Stack {
             Box::pin(async move {
                 let user = user.ok_or(Refused::EmailTaken)?;
                 let scope = crate::store::scope(kn_db::TenantId::from_uuid(tenant).unwrap());
-                let mut tx = db.begin_tenant(&scope).await.unwrap();
+                let mut tx = db.begin_tenant(&scope, kn_db::NodeBinding::root("test")).await.unwrap();
                 tx.security_metadata_shared(tx.tenant()).await.unwrap();
                 let row = core_identity_data::security::target(&mut tx, user)
                     .await
@@ -252,7 +264,7 @@ impl Stack {
             let db = db.clone();
             Box::pin(async move {
                 let scope = crate::store::scope(kn_db::TenantId::from_uuid(tenant).unwrap());
-                let mut tx = db.begin_tenant(&scope).await.unwrap();
+                let mut tx = db.begin_tenant(&scope, kn_db::NodeBinding::root("test")).await.unwrap();
                 tx.security_metadata_exclusive(tx.tenant()).await.unwrap();
                 sqlx::query(
                     "UPDATE platform_user SET status = 'ACTIVE', signup_pending_until = NULL, \
@@ -590,4 +602,63 @@ async fn no_reason_reaches_the_answer_or_a_log_line(pool: PgPoolOptions, connect
             .any(|e| e["eventType"] == "portal-signup.refused" && e["payload"]["details"]["reason"] == "staff-account"),
         "{events:?}"
     );
+}
+
+/// Kn-dev spec p9/02 R15: a link-code redemption takes the default rule (the one used last); with
+/// no live assignment it is `invalid_grant` and the link stays open.
+#[sqlx::test(migrations = false)]
+async fn link_code_takes_the_default_rule(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = headless_stack(pool, connect, false, Vec::new()).await;
+    let user = s.user_with_kind(PORTAL_EMAIL, "PORTAL").await;
+    let root = crate::testing::root_assignment(s.tenant, user.user_id);
+    let node = s.h.core.add_node("Portal", None);
+    let team = s.h.core.add_assignment(s.tenant, user.user_id, node, "Portal", &[]);
+    s.h.core
+        .change_assignment(team, |a| a.last_used_at = Some(jiff::Timestamp::now()));
+
+    accepted(&s.ask_link(PORTAL_EMAIL).await);
+    let (_, code) = s.mailed_code(user.user_id).await;
+    s.h.core.suspend_assignment(root, jiff::Timestamp::now());
+    s.h.core.suspend_assignment(team, jiff::Timestamp::now());
+    let refused = s.token_with(&code, CLIENT_ID, REDIRECT).await;
+    assert_eq!(refused.json()["error"], "invalid_grant", "{}", refused.body);
+    assert!(s.link_codes(user.user_id).await[0].2, "the link stays open");
+
+    s.h.core.resume_assignment(team);
+    s.h.core.change_assignment(team, |a| a.cutoff = None);
+    let issued = s.token_with(&code, CLIENT_ID, REDIRECT).await;
+    assert_eq!(issued.status, 200, "{}", issued.body);
+    let claims = crate::it::oauth_resources::claims_of(issued.json()["access_token"].as_str().unwrap());
+    assert_eq!(claims["org_assignment"], json!(team));
+}
+
+/// Kn-dev spec p9/02 R33: the headless link code's method is judged on the user's live
+/// assignments, not the root profile: with the method limited to "Portal Team", a user holding it
+/// only at a node (no root assignment) gets a code that binds that assignment; a user with only a
+/// root assignment of another profile gets none.
+#[sqlx::test(migrations = false)]
+async fn a_non_root_assignment_signs_in_by_link_code(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = headless_stack(pool, connect, false, Vec::new()).await;
+    let mut methods = portal_methods();
+    methods["methods"][1]["profiles"] = json!(["Portal Team"]);
+    s.h.core.set_sign_in(SignInStub::Data(methods));
+    let user = s.user_with_kind(PORTAL_EMAIL, "PORTAL").await;
+    accepted(&s.ask_link(PORTAL_EMAIL).await);
+    assert!(
+        s.link_codes(user.user_id).await.is_empty(),
+        "the root profile alone gets no code"
+    );
+
+    s.h.core
+        .remove_assignment(crate::testing::root_assignment(s.tenant, user.user_id));
+    let node = s.h.core.add_node("Partners", None);
+    let team =
+        s.h.core
+            .add_assignment(s.tenant, user.user_id, node, "Portal Team", &[]);
+    accepted(&s.ask_link(PORTAL_EMAIL).await);
+    let (_, code) = s.mailed_code(user.user_id).await;
+    let issued = s.token_with(&code, CLIENT_ID, REDIRECT).await;
+    assert_eq!(issued.status, 200, "{}", issued.body);
+    let claims = crate::it::oauth_resources::claims_of(issued.json()["access_token"].as_str().unwrap());
+    assert_eq!(claims["org_assignment"], json!(team));
 }

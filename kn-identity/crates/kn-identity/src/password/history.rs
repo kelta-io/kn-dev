@@ -155,7 +155,11 @@ pub async fn prepare(
     }
     let scope = crate::store::scope(tenant);
     let (snapshot, entries) = async {
-        let mut tx = state.db.begin_tenant(&scope).await.ok()?;
+        let mut tx = state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:password/history"))
+            .await
+            .ok()?;
         let lock = crate::delivery::fence::lock(&mut tx, user, deadline).await.ok()?;
         let credential = sql::credential_for_update(&mut tx, &lock).await.ok()?;
         let entries = sql::history::newest(&mut tx, &lock, limits.depth.saturating_sub(1))
@@ -423,7 +427,10 @@ impl Prunes {
 pub async fn prune_tenant(state: &crate::web::Identity, tenant: TenantId, depth: u32) -> Result<u64, sqlx::Error> {
     let mut tx = state
         .db
-        .begin_tenant(&crate::store::scope(tenant))
+        .begin_tenant(
+            &crate::store::scope(tenant),
+            kn_db::NodeBinding::root("kn-identity:password/history"),
+        )
         .await
         .map_err(|error| sqlx::Error::Protocol(error.to_string()))?;
     let deleted = sql::history::prune_tenant(&mut tx, depth).await?;

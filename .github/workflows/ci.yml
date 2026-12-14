@@ -178,7 +178,7 @@ jobs:
         timeout-minutes: 2
         run: |
           set -euo pipefail
-          pattern='AssertSqlSafe|set_config|app\.current_tenant_id|set[[:space:]]+(local[[:space:]]+)?role'
+          pattern='AssertSqlSafe|set_config|app\.current_tenant_id|app\.current_org_node|set[[:space:]]+(local[[:space:]]+)?role'
           # spikes/ ships in no binary: a spike that measures the binding writes it by hand (p9/00).
           if git grep -niE -- "$pattern" -- '*.rs' ':!kn-sdk-rust/crates/kn-db' ':!spikes'; then
             echo "::error::Tenant binding or raw SQL outside kn-sdk-rust/crates/kn-db. Use kn_db's TenantTx/PlatformTx (CLAUDE.md, rule 4)."
@@ -189,8 +189,9 @@ jobs:
         run: |
           set -euo pipefail
           # The tenant of a signal comes only from kn_telemetry::tenant::record; its attribute names
-          # are kn-telemetry's constants (`tenant::ATTRIBUTE`, `LOKI_ATTRIBUTE`, `VISIBLE_FIELD`).
-          pattern='kn\.tenant\.id|kn_tenant_id|kn_telemetry_visible'
+          # are kn-telemetry's constants (`tenant::ATTRIBUTE`, `LOKI_ATTRIBUTE`, `VISIBLE_FIELD`, and
+          # `NODE_ATTRIBUTE`, kn-dev spec p9/06 R62).
+          pattern='kn\.tenant\.id|kn_tenant_id|kn_telemetry_visible|kn\.org_node\.id'
           if git grep -nE -- "$pattern" -- '*.rs' ':!kn-sdk-rust/crates/kn-telemetry'; then
             echo "::error::A tenant field name outside kn-telemetry. Record the tenant with kn_telemetry::tenant::record and use its constants (spec p5/17 C1)."
             exit 1

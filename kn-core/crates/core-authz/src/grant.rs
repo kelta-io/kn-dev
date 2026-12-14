@@ -168,7 +168,10 @@ impl Grants {
             let Some(scope) = self.tenants.scope(tenant).await.map_err(|e| ApiError::internal(&e))? else {
                 continue;
             };
-            let mut tx = self.db.begin_tenant(&scope).await?;
+            let mut tx = self
+                .db
+                .begin_tenant(&scope, kn_db::NodeBinding::root("core-authz:grant"))
+                .await?;
             let active: Vec<Uuid> = sqlx::query_scalar(ACTIVE_USERS)
                 .bind(tenant.as_uuid())
                 .bind(&users)
@@ -222,7 +225,10 @@ impl Grants {
                 continue;
             };
             let ids: Vec<Uuid> = ids.into_iter().collect();
-            let mut tx = self.db.begin_tenant(&scope).await?;
+            let mut tx = self
+                .db
+                .begin_tenant(&scope, kn_db::NodeBinding::root("core-authz:grant"))
+                .await?;
             let found: Vec<(Uuid, String)> = sqlx::query_as(EMAILS)
                 .bind(tenant)
                 .bind(&ids)
@@ -534,6 +540,7 @@ async fn event(
     let context = EventContext {
         correlation_id: None,
         user_id: actor_user(actor),
+        org_node: None,
     };
     let changed = ConfigChanged {
         collection: PLATFORM_ADMINS.to_owned(),

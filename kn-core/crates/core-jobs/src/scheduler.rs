@@ -141,7 +141,10 @@ impl Scheduler {
     pub async fn tick_tenant(&self, tenant: &TenantScope) -> kn_jobs::Result<Pass> {
         let ceiling = timeout_ceiling(&self.settings, tenant.id()).await;
         let grace = self.tick.get() * 2;
-        let mut tx = self.db.begin_tenant(tenant).await?;
+        let mut tx = self
+            .db
+            .begin_tenant(tenant, kn_db::NodeBinding::root("core-jobs:scheduler"))
+            .await?;
         let now_us: i64 = sqlx::query_scalar("SELECT (extract(epoch FROM now()) * 1000000)::bigint")
             .fetch_one(tx.conn())
             .await?;
@@ -251,7 +254,9 @@ impl Scheduler {
             .and_then(|s| u64::try_from(s).ok())
             .map(Duration::from_secs);
         let job = NewJob::new(RUN_KIND, json!({ "runId": run_id })).with_policy(ty.policy(row_timeout, ceiling));
-        self.queue.enqueue(tx, job).await?;
+        // Kn-dev spec p9/06 R21: a scheduled job runs at the root (a fan-out starts its node runs).
+        let system = kn_jobs::NodeContext::system(tenant, "core.job-run");
+        self.queue.enqueue(tx, &system, job).await?;
         Ok(true)
     }
 }

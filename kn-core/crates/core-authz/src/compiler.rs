@@ -324,6 +324,13 @@ fn entity_type(attributes: Value) -> Value {
 }
 
 fn schema(resources: impl Iterator<Item = String>) -> Result<Schema, Refused> {
+    Schema::from_json_value(schema_json(resources)).map_err(refuse)
+}
+
+/// The Cedar schema of a bundle whose record resource types are `resources`, as JSON. It has no
+/// org-node entity (kn-dev spec p9/03 C4): a binding's reach is a row condition of the read
+/// scope, not a Cedar decision.
+fn schema_json(resources: impl Iterator<Item = String>) -> Value {
     let resources: Vec<String> = resources.collect();
     let mut types = serde_json::Map::new();
     types.insert("Tenant".into(), entity_type(json!({})));
@@ -398,7 +405,7 @@ fn schema(resources: impl Iterator<Item = String>) -> Result<Schema, Refused> {
             "resourceTypes": ["Field"], "context": {"type": "Record", "attributes": {}}}}),
         );
     }
-    Schema::from_json_value(json!({"": {"entityTypes": types, "actions": actions}})).map_err(refuse)
+    json!({"": {"entityTypes": types, "actions": actions}})
 }
 
 // This is policy generation logic, not a second request-time authorization path. False
@@ -1416,6 +1423,7 @@ mod tests {
             delegation: None,
             read_only_system: std::collections::BTreeSet::new(),
             read_intent: false,
+            assignment: None,
         }
     }
 
@@ -2139,5 +2147,19 @@ mod tests {
                     .allows()
             );
         }
+    }
+
+    /// Kn-dev spec p9/03 C4: the Cedar schema of a bundle is unchanged by the org tree. Reach is a
+    /// row condition of the read scope, so there is no `OrgNode` entity, no node attribute on a
+    /// principal or a resource, and no node action. The snapshot pins the whole schema.
+    #[test]
+    fn bundle_is_unchanged() {
+        let schema = schema_json(["accounts".to_owned(), "notes".to_owned()].into_iter());
+        let text = serde_json::to_string_pretty(&schema).unwrap();
+        for word in ["OrgNode", "orgNode", "org_node", "reach"] {
+            assert!(!text.contains(word), "the Cedar schema names {word}");
+        }
+        assert!(Schema::from_json_value(schema).is_ok(), "the schema is valid Cedar");
+        insta::assert_snapshot!(text);
     }
 }

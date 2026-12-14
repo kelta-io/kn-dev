@@ -276,14 +276,14 @@ final class AppModel: PushSink {
 
     // MARK: Sign-in, sign-out, switching (R27, R34, R44)
 
-    /// - Parameter switchUser: "Sign in as someone else" (`prompt=login`, R28).
-    func signIn(browser system: any WebAuthenticator, switchUser: Bool = false) async {
+    /// - Parameter prompt: `.login` for "Sign in as someone else" (R28).
+    func signIn(browser system: any WebAuthenticator, prompt: SignInPrompt = .standard) async {
         guard case let .signIn(workspace) = phase, let context = contexts[workspace] else { return }
         problem = nil
         phase = .signingIn(workspace)
         let browser = auth.browser ?? system
         do {
-            let signedIn = try await SignIn(context: context, transport: auth.transport, keys: auth.keys).run(with: browser, switchUser: switchUser)
+            let signedIn = try await SignIn(context: context, transport: auth.transport, keys: auth.keys).run(with: browser, prompt: prompt)
             try await session(for: context).adopt(signedIn)
             phase = .signedIn(workspace)
             if auth.asksForPush, !device.pushAsked { showsPushExplanation = true }
@@ -292,6 +292,75 @@ final class AppModel: PushSink {
             if let key = error.messageKey { problem = .signIn(key) }
             phase = .signIn(workspace)
         }
+    }
+
+    /// How many times each workspace's binding moved in place (kn-dev spec p9/13 R20): every
+    /// screen of the workspace restarts its session when its count changes.
+    private(set) var bindings: [WorkspaceURL: Int] = [:]
+
+    /// `shell.switch-assignment` (kn-dev spec p9/13 R20): the session's grant is bound to `id` in
+    /// place, through `WorkspaceAuth`'s refresh single flight with the grant's DPoP proof, after
+    /// every in-flight request of the workspace is cancelled. On tokens the workspace's screens
+    /// restart their sessions (manifest, `/api/me`, the core, the socket, the home route), with no
+    /// browser and no new grant. On a step-up (`insufficient_user_authentication`, or no live
+    /// refresh) the workspace signs in again with `prompt=select_account` and the new session
+    /// replaces the old (`switchBySignIn`). `invalid_target` and other failures change nothing
+    /// and answer the menu's message; `invalid_grant` or a `401` end the session as a failed
+    /// refresh does. The watch's grant is its own and does not move (p9/02 §5 Q2).
+    /// - Parameters:
+    ///   - id: an id of `menu`, which the menu read from `GET /api/me/org-assignments` (R23).
+    /// - Returns: the message key of a failure, for a toast; `nil` on success, cancel or an end.
+    func switchAssignment(to id: String, in menu: AssignmentMenu, browser system: any WebAuthenticator) async -> String? {
+        guard case let .signedIn(workspace) = phase, menu.canSwitch(to: id) else { return nil }
+        guard let session = await sessions.session(for: workspace.description) else { return "shell.assignment.failed" }
+        switch await session.switchAssignment(to: id) {
+        case .switched:
+            bindings[workspace, default: 0] += 1
+            return nil
+        case .stepUp:
+            return await switchBySignIn(browser: system)
+        case .invalidTarget:
+            return "shell.assignment.invalid"
+        case .failed:
+            return "shell.assignment.failed"
+        case .ended:
+            // `onEnd` already showed sign-in.
+            return nil
+        }
+    }
+
+    /// The step-up form of a switch (kn-dev spec p9/02 §6): the workspace signs in again with
+    /// `prompt=select_account`, so kn-identity's picker chooses the assignment, and the new session
+    /// replaces the old one, whose grant `WorkspaceAuth.adopt` revokes (or keeps `revoke-pending`,
+    /// as sign-out does). The screen leaves and comes back, so the manifest and `/api/me` are read
+    /// again under the new token. A cancel or a failure keeps the old session and revokes nothing.
+    /// - Returns: the message key of a failure, for a toast; `nil` on success or cancel.
+    private func switchBySignIn(browser system: any WebAuthenticator) async -> String? {
+        guard case let .signedIn(workspace) = phase else { return nil }
+        let context: SignInContext
+        switch await self.context(for: workspace) {
+        case let .success(known):
+            context = known
+        case let .failure(.signIn(key)):
+            return key
+        case .failure:
+            return "shell.workspace.unavailable"
+        }
+        problem = nil
+        phase = .signingIn(workspace)
+        let browser = auth.browser ?? system
+        let session = await session(for: context)
+        var failure: String?
+        do {
+            let signedIn = try await SignIn(context: context, transport: auth.transport, keys: auth.keys).run(with: browser, prompt: .selectAccount)
+            try await session.adopt(signedIn)
+            watchSignedIn(context)
+        } catch {
+            failure = error.messageKey
+        }
+        // The old session may have ended while the browser was open (R33, R37).
+        phase = await session.isSignedIn ? .signedIn(workspace) : .signIn(workspace)
+        return failure
     }
 
     /// `shell.sign-out` (p8/02 R17, p8/03 R34).

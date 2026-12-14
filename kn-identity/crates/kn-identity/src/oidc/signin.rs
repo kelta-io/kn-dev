@@ -22,7 +22,7 @@ use crate::core_client::sign_in::{SignInData, SignInMethod};
 use crate::core_client::{CoreError, LoginMatch};
 use crate::mfa::{Decision, SecondFactorDone};
 use crate::pages::copy::Key;
-use crate::pages::read::{request_locales, sign_in_data, tenant_pages, ui_locales_of};
+use crate::pages::read::{request_locales, sign_in_data_at, tenant_pages, ui_locales_of};
 use crate::pages::{SignInForm, restart_location};
 use crate::session::{self, CookieSpec, CookieValue, Session};
 use crate::settings::Values;
@@ -117,6 +117,9 @@ pub struct SignInHow<'a> {
     /// `method` `federation` with the oidc method and its provider, and a wrong password is
     /// `link-confirm-failed`.
     pub federation: Option<&'a crate::audit::outcome::Federation>,
+    /// The assignment the sign-in is for, picked before it (kn-dev spec p9/02 R33): its profile
+    /// decides the MFA step. `None`: the default pick's (R11 (b), (c)), else the root profile's.
+    pub assignment: Option<Uuid>,
 }
 
 /// The sign-in form's `method`.
@@ -163,7 +166,11 @@ pub async fn check_credential(
     let state = attempt.state();
     attempt.set_floor(values.min_failure());
     let credential = async {
-        let mut tx = state.db.begin_tenant(scope).await.ok()?;
+        let mut tx = state
+            .db
+            .begin_tenant(scope, kn_db::NodeBinding::root("kn-identity:oidc/signin"))
+            .await
+            .ok()?;
         let credential = sql::credential(&mut tx, user.unwrap_or(NO_USER)).await.ok()?;
         tx.commit().await.ok()?;
         Some(credential)
@@ -277,9 +284,10 @@ pub async fn check_password<'a>(
     };
     // The type and profiles checks run right after the lookup, before every credential branch
     // (kn-dev spec p5/02 C12, p5/06 C15).
+    // Kn-dev spec p9/02 R33: the method allows at least one live assignment's profile.
     let offered = found
         .as_ref()
-        .is_none_or(|m| password_method.offers(&m.user_type, m.profile_name.as_deref()));
+        .is_none_or(|m| crate::assignments::allows_any(password_method, &m.user_type, &m.assignments));
     let checked = check_credential(
         attempt,
         decided,
@@ -304,7 +312,11 @@ pub async fn check_password<'a>(
         rehash,
         decided,
     } = *matched;
-    let Ok(mut tx) = state.db.begin_tenant(&scope).await else {
+    let Ok(mut tx) = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:oidc/signin"))
+        .await
+    else {
         return Checked::Unavailable;
     };
     let Ok(lock) = sql::lock_user(&mut tx, found.user_id).await else {
@@ -339,7 +351,15 @@ pub async fn check_password<'a>(
     // kn-dev spec p5/05 C4, C6: the MFA step, before the forced or expired change (C6 → Order).
     // A federated confirmation decides it with the oidc method (`federation::flow`).
     let done = if how.federation.is_none() {
-        match crate::mfa::decide(&mut tx, &lock, password_method, found.profile_name.as_deref(), None).await {
+        let profile = crate::assignments::mfa_profile(
+            password_method,
+            &found.user_type,
+            &found.assignments,
+            how.assignment,
+            true,
+            found.profile_name.as_deref(),
+        );
+        match crate::mfa::decide(&mut tx, &lock, password_method, profile, None).await {
             Ok(Decision::Done(done)) => Some(done),
             Ok(Decision::Step(factor)) => {
                 let Ok(epoch) = crate::delivery::store::credential_epoch(&mut tx, &lock).await else {
@@ -480,6 +500,7 @@ pub fn subject_of_match(m: &LoginMatch) -> Subject {
         user_type: m.user_type.clone(),
         display_name: m.display_name.clone(),
         email_verified: m.email_verified,
+        binding: None,
     }
 }
 
@@ -508,14 +529,22 @@ pub(crate) const OTHER_BROWSER: Key = Key("module.kn-identity.sign-in.other-brow
 /// The sign-in data of a sign-in form render or post, read before any password work (kn-dev spec
 /// p5/02 C7): `None` when it cannot be read, or the tenant has no method row at all. The caller
 /// then answers the `503` page: which methods are offered is never guessed (fail closed).
+/// `branding` names the request's authorize URL (its `ui_locales`) and what brands the page
+/// (kn-dev spec p9/08 R15: [`crate::pages::branding_node`]); the methods are the tenant's at any
+/// node (R16).
 pub(crate) async fn form_data(
     state: &Identity,
     ctx: &TenantCtx,
     headers: &HeaderMap,
-    authorize_url: &str,
+    branding: crate::pages::Branding<'_>,
 ) -> Option<SignInData> {
-    let locales = request_locales(headers, ui_locales_of(authorize_url).as_deref());
-    sign_in_data(state, ctx, &locales).await.ok().filter(|data| data.seeded)
+    let ui_locales = branding.authorize_url.and_then(ui_locales_of);
+    let locales = request_locales(headers, ui_locales.as_deref());
+    let node = crate::pages::branding_node(ctx.id(), branding);
+    sign_in_data_at(state, ctx, node, &locales)
+        .await
+        .ok()
+        .filter(|data| data.seeded)
 }
 
 /// The restart of an expired or used form (R9): `303` to the checked `authorize_url` with the
@@ -563,7 +592,7 @@ pub async fn page(
         Ok(_) => return tenant_pages(&state, &ctx, &headers).await.sign_in_error(NO_REQUEST),
         Err(_) => return tenant_pages(&state, &ctx, &headers).await.unavailable(),
     };
-    let Some(data) = form_data(&state, &ctx, &headers, &pending.authorize_url).await else {
+    let Some(data) = form_data(&state, &ctx, &headers, pending.branding()).await else {
         return state.pages.for_tenant(&ctx.tenant.name).unavailable();
     };
     let spec = cookie_spec(&state, &ctx, &values);
@@ -576,7 +605,7 @@ pub async fn page(
     let Ok(tenant_values) = state.settings.tenant(tenant_id).await else {
         return state.pages.for_data(&ctx.tenant.name, &data).unavailable();
     };
-    let forgot = crate::recovery::forgot_url(&ctx, &tenant_values, id);
+    let forgot = crate::recovery::forgot_url(&ctx, &tenant_values, id, data.org_node_id);
     let magic_link_action = ctx.path(crate::magic_link::REQUEST);
     let form = SignInForm {
         action: &action,
@@ -686,7 +715,7 @@ async fn submit_attempt(
         return tenant_pages(&state, &ctx, &headers).await.sign_in_error(OTHER_BROWSER);
     }
     // Before any password work: which methods are offered is never guessed (kn-dev spec p5/02 C7).
-    let Some(data) = form_data(&state, &ctx, &headers, &pending.value.authorize_url).await else {
+    let Some(data) = form_data(&state, &ctx, &headers, pending.value.branding()).await else {
         return unavailable();
     };
     let pages = state.pages.for_data(&ctx.tenant.name, &data);
@@ -697,12 +726,13 @@ async fn submit_attempt(
         method: PASSWORD,
         password_method: data.password_method(),
         federation: None,
+        assignment: pending.value.org_assignment,
     };
     let checked = check_password(&state, &attempt, &ctx, &tenant_values, &login, password, how).await;
     let render = |failed: bool| {
         let action = ctx.path("/login");
         let start = ctx.path(crate::federation::flow::START);
-        let forgot = crate::recovery::forgot_url(&ctx, &tenant_values, &auth_request);
+        let forgot = crate::recovery::forgot_url(&ctx, &tenant_values, &auth_request, data.org_node_id);
         let magic_link_action = ctx.path(crate::magic_link::REQUEST);
         let form = SignInForm {
             action: &action,
@@ -911,6 +941,9 @@ pub(crate) async fn finish_sign_in(
         session: &session,
         session_key: &key,
         cookie_value: &cookie_value,
+        select_account: pending.select_account,
+        pick: pending.org_assignment,
+        authorize_url: &pending.authorize_url,
     };
     let location = match crate::consent::step(state, ctx, subject_of_match(found), input).await {
         Ok(location) => location,

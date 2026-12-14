@@ -41,6 +41,7 @@ paths:
       x-kn-agent: {expose: never, reason: caller-credential, detail: "The caller's own devices and their push tokens."}
       summary: The caller's own devices, newest first.
       x-kn-caller: member
+      x-kn-tree: {scope: self}
       responses:
         '200':
           description: The caller's devices (at most 100).
@@ -56,6 +57,7 @@ paths:
       x-kn-agent: {expose: never, reason: caller-credential, detail: "The caller's own devices and their push tokens."}
       summary: Registers one device of the caller (steps 1–5 above).
       x-kn-caller: member
+      x-kn-tree: {scope: self}
       requestBody:
         required: true
         content:
@@ -94,6 +96,7 @@ paths:
       x-kn-agent: {expose: never, reason: caller-credential, detail: "The caller's own devices and their push tokens."}
       summary: Deletes one of the caller's devices (sign-out, workspace removal).
       x-kn-caller: member
+      x-kn-tree: {scope: self}
       responses:
         '204': { description: Deleted. }
         '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
@@ -106,6 +109,7 @@ paths:
       x-kn-agent: {expose: tool, tier: plan, gate: {system: SEND_PUSH}}
       summary: Queues one push to one user (steps 1–8 above).
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       requestBody:
         required: true
         content:
@@ -138,6 +142,7 @@ paths:
       x-kn-agent: {expose: tool, tier: read, gate: {system: SEND_PUSH}}
       summary: One push and its delivery state (`SEND_PUSH`).
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       responses:
         '200':
           description: The push.

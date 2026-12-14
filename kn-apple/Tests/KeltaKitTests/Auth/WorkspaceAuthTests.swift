@@ -75,6 +75,58 @@ struct WorkspaceAuthTests {
         #expect(stand.fixture.revoked == [signedIn.record.refreshToken])
     }
 
+    /// kn-dev spec p9/02 C16: `shell.switch-assignment` signs in again with `select_account`;
+    /// the new session replaces the old, whose grant is revoked as sign-out revokes it.
+    @Test func aReplacingSignInRevokesTheOldGrant() async throws {
+        let stand = Stand()
+        let auth = try await stand.signedIn()
+        let old = try #require(try stand.store.record(for: stand.workspace.description)).refreshToken
+        let context = try await stand.context()
+        let switched = try await SignIn(context: context, transport: stand.transport, keys: softwareKeys)
+            .run(with: FixtureBrowser(issuer: stand.fixture), prompt: .selectAccount)
+        try await auth.adopt(switched)
+        #expect(stand.fixture.revoked == [old])
+        #expect(try stand.store.record(for: stand.workspace.description)?.refreshToken == switched.record.refreshToken)
+        #expect(stand.store.pendingRevocations().isEmpty)
+        #expect(try await auth.accessToken() == switched.accessToken)
+        #expect(stand.ends.all.isEmpty)
+    }
+
+    @Test func aReplacedGrantThatCannotBeRevokedIsKeptPending() async throws {
+        let stand = Stand()
+        let auth = try await stand.signedIn()
+        let old = try #require(try stand.store.record(for: stand.workspace.description)).refreshToken
+        let context = try await stand.context()
+        let switched = try await SignIn(context: context, transport: stand.transport, keys: softwareKeys)
+            .run(with: FixtureBrowser(issuer: stand.fixture), prompt: .selectAccount)
+        stand.fixture.setOffline(true)
+        try await auth.adopt(switched)
+        #expect(stand.fixture.revoked.isEmpty)
+        #expect(stand.store.pendingRevocations()[stand.workspace.description]?.refreshToken == old)
+        #expect(try stand.store.record(for: stand.workspace.description)?.refreshToken == switched.record.refreshToken)
+        stand.fixture.setOffline(false)
+        await AuthSessions(store: stand.store, transport: stand.transport).sendPendingRevocations(allowLoopbackHTTP: false)
+        #expect(stand.fixture.revoked == [old])
+        #expect(stand.store.pendingRevocations().isEmpty)
+    }
+
+    /// A switch whose new record cannot be stored keeps the old session and revokes only the new
+    /// grant.
+    @Test func aFailedReplacingWriteKeepsTheOldGrant() async throws {
+        let stand = Stand()
+        let auth = try await stand.signedIn()
+        let old = try #require(try stand.store.record(for: stand.workspace.description)).refreshToken
+        let context = try await stand.context()
+        let switched = try await SignIn(context: context, transport: stand.transport, keys: softwareKeys)
+            .run(with: FixtureBrowser(issuer: stand.fixture), prompt: .selectAccount)
+        stand.store.failNextWrites(true)
+        await #expect(throws: SignInError.storeFailed) { try await auth.adopt(switched) }
+        stand.store.failNextWrites(false)
+        #expect(stand.fixture.revoked == [switched.record.refreshToken])
+        #expect(try stand.store.record(for: stand.workspace.description)?.refreshToken == old)
+        #expect(await auth.isSignedIn)
+    }
+
     @Test func aTimeoutKeepsTheRecordAndTheRetryPresentsTheSameToken() async throws {
         let clock = TestClock()
         let stand = Stand(deadline: 0.3, clock: clock)

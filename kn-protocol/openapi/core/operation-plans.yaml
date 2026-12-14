@@ -7,7 +7,9 @@ info:
   description: |-
     A delegated token never performs an operation tagged `x-kn-agent.tier: plan` (`403 OPERATION_NEEDS_APPROVAL`). It stores an operation plan instead: the operation, its parameters and its body, with the digest of that exact request. Storing it changes nothing else.
 
-    The person carries it out with `kelta approve <id>` at a terminal on their signed-in session. The CLI builds the request from its own copy of `generated/agent-tools.json`, never from the row, shows it, and on a typed confirmation sends it as the person with the header `Kn-Operation-Plan: <id>`. The service that owns the operation consumes the plan in its own transaction (core) or under a reservation (kn-identity, kn-notify: `openapi/internal/operation-plans.yaml`), and only when the plan is `pending`, the caller's `amr` is `oidc`, the caller is `requestedBy`, the matched operation is the plan's and the request digest matches; otherwise `409 PLAN_MISMATCH` and nothing runs.
+    The person carries it out with `kelta approve <id>` at a terminal on their signed-in session. The CLI builds the request from its own copy of `generated/agent-tools.json`, never from the row, shows it, and on a typed confirmation sends it as the person with the header `Kn-Operation-Plan: <id>`. The service that owns the operation consumes the plan in its own transaction (core) or under a reservation (kn-identity, kn-notify: `openapi/internal/operation-plans.yaml`), and only when the plan is `pending`, the caller's `amr` is `oidc`, the caller is `requestedBy`, the matched operation is the plan's, the request digest matches and, in core, the caller's credential is bound to the assignment that drafted the plan (kn-dev spec p9/06 R33, reason `binding`); otherwise `409 PLAN_MISMATCH` and nothing runs.
+
+    **Org tree** (kn-dev spec p9/06 R33): a plan keeps the drafting request's assignment. A caller bound below the tenant's root lists and reads only their own plans drafted at that assignment; `VIEW_SETUP`'s every-plan read applies only at the root.
 
     **Request digest:** lower-case hex SHA-256 over the RFC 8785 (JCS) form of `{tenantId, operation, method, pathTemplate, parameters, body}`, where `method` and `pathTemplate` are the operation's in `agent-tools.json`, `parameters` holds every path and query parameter as a string, and for `applyConfigTree` and `applyTenantModulePlan` and `refreshSandbox` the body's digest member (`planDigest`) is removed first.
 
@@ -25,6 +27,7 @@ paths:
       operationId: listOperationPlans
       x-kn-agent: {expose: tool, tier: read, gate: none, toolset: admin}
       x-kn-caller: member
+      x-kn-tree: {scope: self}
       summary: Operation plans. A delegated caller sees its own; a session caller its own, and with `VIEW_SETUP` the tenant's.
       description: Newest first. `filter[state]` narrows to one state. `pending` plans past `expiresAt` read as `expired`.
       parameters:
@@ -66,6 +69,7 @@ paths:
       operationId: createOperationPlan
       x-kn-agent: {expose: tool, tier: write, gate: none, detail: "Drafting changes nothing; kn-mcp's draft_* tools call it (spec p8/06 R17)."}
       x-kn-caller: member
+      x-kn-tree: {scope: self}
       summary: Drafts a plan-tier operation for its person to carry out. Changes nothing else.
       description: |-
         Checks, in order: the body (`400` at its pointer); `operation` is plannable (`422 OPERATION_NOT_PLANNABLE`); each parameter against its schema and the body against the operation's request schema, at most `operations.plans.max-body-bytes` (`400` under `/data/attributes/parameters` or `/data/attributes/body`); `slug` or a foreign `tenantId` (`422 CROSS_TENANT_PLAN`); `basis` present exactly for `applyConfigTree` and `applyTenantModulePlan`, its digest equal to the body's `planDigest` (`400`); the caller's meet holds the operation's `gate`, where for this check a delegated caller's read-only grants count too (`403 FORBIDDEN`); fewer than `operations.plans.max-pending` pending plans (`429 TOO_MANY_PENDING_PLANS`). Audited `operation-plan.created`.
@@ -113,6 +117,7 @@ paths:
       operationId: getOperationPlan
       x-kn-agent: {expose: tool, tier: read, gate: none, toolset: admin}
       x-kn-caller: member
+      x-kn-tree: {scope: self}
       summary: One operation plan, under the list's visibility; another's or an unknown id is `404`.
       parameters:
       - name: id
@@ -150,6 +155,7 @@ paths:
       operationId: withdrawOperationPlan
       x-kn-agent: {expose: tool, tier: write, gate: none, toolset: admin, destructive: false}
       x-kn-caller: member
+      x-kn-tree: {scope: self}
       summary: The requester withdraws a pending plan, by any `amr`.
       description: 'Attributes `{state: "withdrawn"}` only. Another caller''s plan is `404`; a plan that is not `pending` is `409 CONFLICT` with `meta.state`. Audited `operation-plan.withdrawn`.' 
       parameters:

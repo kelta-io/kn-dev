@@ -362,8 +362,9 @@ such a collection (`cascade_unclamped`, and `module_written` for `writableBy: mo
 deleting a user deletes their rows though no caller may.
 
 **One writer per tenant** (C3, `core_modules::contributors::permissions`). An install's consent
-may hold `create`, `edit` or `delete` on `user-entitlements` only when no other install's consent
-does, enabled or not. The plan reads every install in its own transaction (`store::all`), which is
+may hold `create`, `edit` or `delete` on `user-entitlements` or `node-entitlements` (kn-dev spec
+p9/11 R15: one writer for both kinds) only when no other install's consent holds such a write on
+either, enabled or not. The plan reads every install in its own transaction (`store::all`), which is
 the apply's, under the tenant guard, so two applies cannot both pass; otherwise the blocker
 `ENTITLEMENTS_WRITER_CONFLICT` at `/permissions/objects/<n>` with `meta.writer`.
 
@@ -377,6 +378,14 @@ so this is the second lock). The `Entitlements` contributor deletes the rows `pr
 in the apply's transaction when the module is uninstalled, or upgraded to a consent that holds no
 write on the collection; the plan counts them in `destructive` as `{type: "user-entitlements", key:
 <module id>, count}`, so the apply needs the admin's allowance. Disabling keeps the rows.
+
+**Node entitlements** (kn-dev spec p9/11 R13–R16). `node-entitlements` (table `node_entitlement`,
+a root collection: one row per org node, `values` of type `ENTITLEMENTS`) is written the same way
+by the same one module, with the same `provider` stamp and uninstall delete. A node quota reads
+its cap from the node's own row (R3). A tenant admin overrides a value per node through
+`org-nodes.entitlementOverrides`; a writer below the root may set an override only within its
+own node's cap (`core_authz::node_admin::overrides_within`, `403 ORG_NODE_OVERRIDE_EXCEEDS`).
+`VIEW_NODE_USAGE` (not setup grade, delegation grantable and readable) reads `GET /api/org-node-usage`.
 
 ## Setup grade and author limits (spec p2/41)
 
@@ -597,3 +606,142 @@ the engine decides on the meet as the record API does, and never one-sided.
   (`check_visibility`, `compared_kinds`) covers the types it names, its steps' and their cascade
   members'; a `full` plan, and the check before planning, covers every in-tree type. So a
   delegated merge plan is not refused for an unrelated type its meet cannot read.
+
+## Work at a node (kn-dev spec p9/06)
+
+Queued and continued work carries a **node context** (`kn_jobs::NodeContext`: node, assignment,
+`boundAt`), made only by `bound` (the enqueuing transaction's binding, checked), `narrowed` (a node
+in the transaction's reach) or `system` (the root, no assignment). Every hop (a queue job, a flow
+step, a resume, a bulk batch) runs `core_org_tree::hop::check` before it acts, in a transaction
+bound at the context's node: the node exists (a), neither it nor an ancestor is suspended and no
+cutoff passed `boundAt` (b), the assignment is live and the actor's (c), and the node is in the
+assignment's reach (d). An ended context ends the work for good (`org-context-ended: <reason>`,
+`Flow.OrgContextEnded`, a bulk job's `ORG_CONTEXT_ENDED`); a resume never revives it.
+
+- **Flow runs** are tree-scoped `node` (`flow_run`, `flow_run_step`, `flow_signal`): a launch
+  binds the caller's assignment, a record run the record's node as the writer's covering
+  assignment, an event run the event's node, a webhook or schedule the root; `runAs` acts through
+  its nearest live assignment covering the run's node (`Flow.RunAsOutOfReach` when none). A flow
+  may opt in to `runAt: root` only with a `runAs` holding a live root assignment.
+- **Schedules** run at the root unless `fanOut: {nodeType}` starts one run per active node of the
+  type (`jobs.fan-out.batch-size` per batch, idempotent per node).
+- **Approvals, bulk jobs and documents** sit at their record's or creator's node; operation plans
+  are the drafting assignment's own (`409 PLAN_MISMATCH` reason `binding`).
+- **Record tools** act as the run's assignment; a root-only collection below the root is
+  `Record.Forbidden` with `details.reason` `root-collection`.
+- **Unfinished runs and bulk jobs hold their node** against a delete (`409 IN_USE`).
+
+## Assignments and bound credentials (kn-dev spec p9/02)
+
+A signed-in request is bound to one **org assignment** (the assertion's `nid` and `aid`,
+`kn_service::assertion::Binding`). The caller's profile is the bound assignment's, read live in the
+request's transaction (core-authz `caller`, `records`, `views::bound_profile!`, `config_plan`'s
+`ACTOR`): an assignment that is not `ACTIVE`, whose node or an ancestor is `SUSPENDED`, or whose user
+is not `ACTIVE`, answers `401`. The platform-admin bit needs a binding at the root
+(`Binding::is_root`). The principal read (`/internal/principals/{tenantId}/{userId}`) takes
+`?orgAssignment=<uuid|root>`; `/api/me` names `orgAssignment` and `orgNode`, and
+`GET /api/me/org-assignments` lists the caller's live assignments.
+
+- **Writes** of `org-assignments` need `MANAGE_USERS` or `MODIFY_ALL_DATA`; they are prepared as a
+  profile write (the admin lock and the commit's `LAST_PLATFORM_ADMIN` minimum,
+  `records::UserWritePlan`). On a root row, `users::RootAssignmentHolders` keeps spec p1/06 C23: only a
+  platform admin changes a platform-admin grant holder's root assignment.
+- **Readers of `platform_user.profile_id`** are classified (`kn_core::scans`): the caller's profile
+  reads the bound assignment; "who holds this profile" reads `org_assignment` at any node
+  (`profiles::BuiltInProfiles`, `409 REFERENCED_RECORD`); tenant-wide authority keeps the projection,
+  which is the live root assignment's.
+- **PATs** are bound at mint to the minting assignment (self-service) or to the root or a named
+  assignment of the owner (admin route); removing or suspending the assignment revokes them
+  (`pats::revoke_bound`), and a node's suspension enqueues `org-node-pat-revoke`
+  (`core_org_tree::node_events::PatRevoke`), which revokes the subtree's PATs in batches.
+- **Realtime**: the hub recomputes a tenant's sockets on `kn.inval.org-node.>` as on
+  `kn.inval.principal.>`; a socket whose assignment stops being live closes `4001`.
+
+Tests: `authz_it::org_assignments`, `authz_it::federated_users::auth_methods_lockout_is_kept`,
+`org_tree_it::assignments`, `realtime::it::{a_suspended_assignment_closes_the_socket,
+a_node_event_recomputes}`, `schema::tests::{profile_id_has_one_writer,
+another_trigger_cannot_write_profile_id}`, `scans`, `wiring::tests::agent_tiers_match_the_write_permission`.
+
+## Node administration (kn-dev spec p9/07)
+
+A caller bound below the root administers its subtree through the `subtree-admin` operations of
+kn-protocol's `openapi/core/org-admin.yaml`, `core/tokens.yaml` and `identity/*.yaml`. The tree gate
+records the matched scope (`tree_gate::admitted_scope`); a `delegated` caller is refused on every
+`subtree-admin` operation (`403 FORBIDDEN`, `meta.reason: delegated`, R31). Node admin is
+`core_authz::node_admin` (`admits`, pipeline hooks `node-admin` on `users`, `org-nodes`,
+`org-assignments`) and `read_scope::node_admin`:
+
+- **Permissions** are the bound profile's, read on the assignment, never `platform_user.profile_id`
+  (R2): `users` and `org-assignments` need `MANAGE_USERS`; `org-nodes` reads `MANAGE_ORG_TREE` or
+  `VIEW_SETUP`, writes and `org-node-types` `MANAGE_ORG_TREE`. `MODIFY_ALL_DATA` administers nothing
+  below the root.
+- **Reach.** `org-nodes` are read in the binding's subtree and written strictly below it
+  (`403 ORG_NODE_NOT_BELOW`; a parent out of reach is `400 orgNodeNotInReach`). `users` are read as a
+  directory: users with a live assignment in the subtree, with `DIRECTORY_FIELDS` only.
+  `org-assignments` are `treeScope: node`, `treeReads: down` (migration
+  `0133_delegated_node_admin.sql`): a binding reads the subtree's rows and, through
+  `app.current_user_id` (`kn_db::NodeBinding::node_of_user`), the caller's own rows at every node.
+- **The ceiling** (R5, R6): a node admin grants only a profile its own profile lists in
+  `profiles.assignableProfiles`, whose permissions its own hold, and whose own ceiling is within its
+  own: `403 PROFILE_NOT_ASSIGNABLE` at the `profile` relationship, `meta.reason` `not-listed`,
+  `exceeds-permissions` (`meta.permissions`) or `exceeds-ceiling` (`meta.profiles`).
+  `GET /api/assignable-profiles` lists the caller's set.
+- **Owned users** (R8–R10): account changes (`firstName`, `lastName`, `locale`, `timezone`,
+  `status` `ACTIVE`↔`INACTIVE`) need every live assignment of the user strictly below the binding
+  and no service or platform-admin user: `403 USER_NOT_OWNED`. A node admin never changes itself or
+  its own assignment (`403 NODE_ADMIN_SELF`) and never creates a user except by invitation.
+- **Suspensions** a node admin makes record their node (`suspended_by_node`,
+  `deactivated_by_node`); only an admin at or above that node undoes them (R12).
+- **Invitations** (`POST /api/org-node-invitations`, `core_authz::org_invitations`): an existing or
+  new user gets an assignment at a node in reach with a ceiling-checked profile, written as
+  `PlatformWriter::ORG_INVITATIONS`, `org_node_invitation` row, audit `org-node-invitation.sent`,
+  limit `org-tree.invitations.max-per-hour` (`429 INVITATION_LIMIT_EXCEEDED`). The internal read
+  answers `existingUser`: kn-identity mails a `PENDING_ACTIVATION` user the invitation created a
+  link that activates it, through `core_identity_data::signin::activate_invitee` in its
+  redemption transaction, and brands the mail at the invited node (R22, decided 2026-12-13).
+- **Branding** (R28–R30): `/api/admin/setting-values` is `subtree-admin`. A node admin writes,
+  reads and deletes `org-node` values of definitions marked `nodeAdminEditable`, at its binding node
+  and below, with the definition's write permission held by its bound profile
+  (`core_settings::node_admin::check_write`; another scope or key `403 FORBIDDEN`
+  `meta.reason: nodeAdmin`, a node out of reach `400 orgNodeNotInReach`). A key with
+  `nodeAdminChoices` takes only a name the effective choice list at that node holds
+  (`400 notAChoice`); `GET /api/setting-choices` lists them (`.claude/docs/settings.md` → Node
+  admins).
+- **Tokens** (R27): `/api/admin/users/{userId}/tokens` lists and revokes only tokens bound strictly
+  below the binding, of a user in the directory; minting stays `root-only`.
+- **kn-identity** asks core's admission for every other-user branch
+  (`core_authz::identity_security::decide`, `schemas/internal/identity-security.v1`), so its MFA,
+  federation, device-session and delivery routes follow the same ownership (R24, R25).
+- **UI**: `ui-routes.nodeAdmin` routes (`core.org.*`) are the only setup routes a non-root manifest
+  lists (`ui_manifest::at_binding`, R35), and a `setup` view renders below the root only as the
+  target or chrome of one of them (kn-dev spec p9/13 R2, `views::Views::offered_at_node`).
+- **Definitions** (kn-dev spec p9/13 R4): below the root, `GET /api/collection-definitions[/{name}]`
+  serves a `root` collection only when the tree table tags its `GET /api/<name>` `subtree-admin`
+  (owner core) and the bound profile holds that collection's read permission
+  (`node_admin::definition_served`); `users` is served projected to `DIRECTORY_FIELDS`
+  (`node_admin::member_fields`), the fields 07 R17 lists. Today that opens `org-nodes`,
+  `org-node-types` and `users`.
+- **Child counts** (kn-dev spec p9/13 R7): `GET /api/org-nodes/_aggregate` is a literal
+  `subtree-admin` operation. Below the root it is a count (`node_admin::aggregate_count_only`,
+  through `Gate::aggregate_refused`): `groupBy` among `parent`, `nodeType`, `status`; `filter` with
+  `eq`, `neq` or `in` on those and `id`; any other parameter (a measure, `timeBucket`, `timeZone`,
+  another field, `ancestorsOf`/`descendantOf`, `page`) is `400 INVALID_QUERY` at itself. It reads
+  as `GET /api/org-nodes` does (`MANAGE_ORG_TREE` or `VIEW_SETUP`, else `403`; the subtree only);
+  a delegated request is refused by the gate. A root binding keeps the generic `_aggregate`.
+- **Trees** (kn-dev spec p9/13 R3): `ui-hierarchies` is `treeScope: root-write` (migration
+  `0190_ui_hierarchy_root_write.sql`): every binding reads tree definitions, only the root writes
+  them (`403 ORG_NODE_READ_ONLY`). A level filter may use `{"$user": "orgNode"}` (the binding
+  node's id) on `org-nodes`' `id` or a lookup to `org-nodes`, with `eq` or `neq` (core-views
+  `relative`, `invalidToken` elsewhere); a menu count refuses it.
+
+Tests: `core_authz::node_admin::tests` (`org_node_aggregate_is_count_only`),
+`core_authz::collections::tests::definitions_follow_the_tree_table`,
+`core_authz::views::tests::setup_view_at_a_node_needs_an_offered_route`,
+`core_views::relative::tests::org_node_placements`, `core_metadata::menus::tests::org_node_token_refused`,
+`core_authz::tree_gate::tests::literal_operations_are_subtree_admin`,
+`core_authz::identity_security::tests`, `core_settings::definitions::tests::{node_admin_editable_needs_org_node_scope,
+packaged_marked_keys, node_admin_choices_names_a_list_setting}`,
+`core_settings::node_admin::tests::a_node_admin_sees_marked_values_in_reach`, DB tests
+`authz_it::node_admin` (`a_node_admin_brands_its_reach`, `a_value_outside_the_choices_is_refused`,
+`choices_follow_the_node`); black-box
+`acceptance/org-tree/tests/node-admin.spec.ts`, `node-invitations.spec.ts`.

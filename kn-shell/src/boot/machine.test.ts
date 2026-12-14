@@ -1,4 +1,9 @@
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { createElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
+import { App } from '../app/App.tsx';
+import type { AppDeps } from '../app/deps.ts';
 import { localLocks } from '../auth/locks.ts';
 import type { ApiSession } from '../auth/session.ts';
 import { readSession, writeSession } from '../auth/storage.ts';
@@ -50,6 +55,7 @@ function meDocument(): Record<string, unknown> {
       relationships: {
         user: { data: { type: 'users', id: 'u1' } },
         profile: { data: { type: 'profiles', id: 'p1' } },
+        orgAssignment: { data: { type: 'org-assignments', id: 'a1' } },
         tenant: { data: { type: 'tenants', id: 't1' } },
         permissions: {
           data: { type: 'principal-permissions', id: 'u1' },
@@ -199,6 +205,8 @@ function make(options: { path?: string; routes?: Record<string, Route>; issuer?:
     apiFor,
     setTimeoutMs,
     loadConfig: async () => CONFIG,
+    // A platform host (kn-dev spec p9/10 R26): custom-host mode is boot/host.test.ts's.
+    loadHost: async () => ({ kind: 'platform' }),
   };
   return { deps, calls, issuerCalls, navigation, localStorage, sessionStorage, sleeps, setTimeoutMs };
 }
@@ -251,6 +259,9 @@ describe('boot', () => {
       email: 'admin@example.com',
       displayName: 'Ada Admin',
       profileId: 'p1',
+      orgAssignmentId: 'a1',
+      orgNodeId: null,
+      bindingNodeId: null,
       timeZone: null,
       locale: null,
     });
@@ -267,6 +278,35 @@ describe('boot', () => {
     expect(listWorkspaces(t.localStorage)).toEqual([
       { slug: SLUG, name: 'Acme', users: [{ email: 'admin@example.com', name: 'Ada Admin' }], lastUsedAt: NOW },
     ]);
+  });
+
+  it('boot stores the bound node, and clears it at the root', async () => {
+    // kn-dev spec p9/08 R13: the next authorization request names the node in `kn_org_node`.
+    const TENANT = '019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0001';
+    const NODE = '019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0701';
+    const boundAt = (node: string) => () => {
+      const doc = meDocument();
+      const data = doc.data as { relationships: Record<string, unknown> };
+      data.relationships.tenant = { data: { type: 'tenants', id: TENANT } };
+      data.relationships.orgNode = { data: { type: 'org-nodes', id: node } };
+      return ok(doc);
+    };
+    const atNode = make({ routes: { ...signedInRoutes(), [ME]: boundAt(NODE) } });
+    signIn(atNode.localStorage);
+    const state = await runBoot(atNode.deps);
+    expect(state.kind === 'ready' && state.loads.principal.orgNodeId).toBe(NODE);
+    expect(state.kind === 'ready' && state.loads.principal.bindingNodeId).toBe(NODE);
+    expect(atNode.localStorage.getItem(`kelta_org_node:${SLUG}`)).toBe(NODE);
+
+    // A root binding (the node's id is the tenant's) removes it: the next sign-in sends none.
+    const atRoot = make({ routes: { ...signedInRoutes(), [ME]: boundAt(TENANT) } });
+    signIn(atRoot.localStorage);
+    atRoot.localStorage.setItem(`kelta_org_node:${SLUG}`, NODE);
+    const root = await runBoot(atRoot.deps);
+    expect(root.kind === 'ready' && root.loads.principal.orgNodeId).toBeNull();
+    // The shared core still binds `{"$user": "orgNode"}` to the root node (kn-dev spec p9/13 R5).
+    expect(root.kind === 'ready' && root.loads.principal.bindingNodeId).toBe(TENANT);
+    expect(atRoot.localStorage.getItem(`kelta_org_node:${SLUG}`)).toBeNull();
   });
 
   it('a failed /api/me load stops boot', async () => {
@@ -291,8 +331,39 @@ describe('boot', () => {
     const t = make({ routes });
     signIn(t.localStorage);
     const state = await runBoot(t.deps);
-    expect(state).toMatchObject({ kind: 'access-denied', email: 'admin@example.com', workspace: { name: 'Acme' } });
+    expect(state).toMatchObject({
+      kind: 'access-denied',
+      email: 'admin@example.com',
+      workspace: { name: 'Acme' },
+      chooseWhere: false,
+    });
     expect(t.navigation.moves).toEqual([]);
+  });
+
+  it('a refused boot offers choose where to work', async () => {
+    // The edge refuses a binding below the root off its allow-list (kn-dev spec p9/02 R28, C16).
+    const routes = { ...signedInRoutes(), '/api/me/settings': () => fail(403, 'ORG_NODE_NOT_ENFORCED') };
+    const t = make({ routes });
+    signIn(t.localStorage);
+    await expect(runBoot(t.deps)).resolves.toMatchObject({
+      kind: 'access-denied',
+      email: 'admin@example.com',
+      chooseWhere: true,
+    });
+    // Nothing left the page: "Choose where to work" is the user's click, and the session stays.
+    expect(t.navigation.moves).toEqual([]);
+    expect(readSession(t.localStorage, SLUG, ISSUER)).not.toBeNull();
+
+    // The page offers it; the click signs in again with the issuer's picker and comes back here.
+    const deps: AppDeps = { ...t.deps, document, window, bundles: {} as AppDeps['bundles'] };
+    render(createElement(App, { deps }));
+    await userEvent.setup().click(await screen.findByTestId('choose-where-to-work'));
+    await waitFor(() => expect(t.navigation.moves).toHaveLength(1));
+    const url = new URL(t.navigation.moves[0]?.[1] ?? '');
+    expect(url.searchParams.get('prompt')).toBe('select_account');
+    expect(JSON.parse(t.sessionStorage.getItem(`kelta_auth_transaction:${SLUG}`) ?? '{}').returnTo).toBe(
+      `/${SLUG}/app/home`,
+    );
   });
 
   it('a 403 on /api/me (no API_ACCESS) shows access denied, never sign-in', async () => {

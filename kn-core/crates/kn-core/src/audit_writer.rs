@@ -54,8 +54,9 @@ const INSERT_RECEIPT: &str = "INSERT INTO audit_receipt (event_id, tenant_id, pr
 /// usage by it (spec p3/04 C10).
 const INSERT_EVENT: &str = "INSERT INTO audit_event (id, tenant_id, occurred_at, event_type, category, severity, \
      actor_type, actor_id, actor_login, user_id, target_type, target_id, target_name, client_ip, user_agent, \
-     correlation_id, details, payload_bytes, actor_via_id) \
-     VALUES ($1, $2, $3::text::timestamptz, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)";
+     correlation_id, details, payload_bytes, actor_via_id, actor_org_node_id, actor_org_assignment_id) \
+     VALUES ($1, $2, $3::text::timestamptz, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, \
+     $20, $21)";
 
 const USAGE: &str = "INSERT INTO audit_storage_usage (tenant_id, stored_bytes, stored_rows, updated_at) \
      VALUES ($1, $2, 1, now()) ON CONFLICT (tenant_id) DO UPDATE SET \
@@ -213,7 +214,11 @@ impl AuditWriter {
             .await
             .map_err(transient)?
             .ok_or_else(|| permanent("unknown tenant"))?;
-        let mut tx = self.db.begin_tenant(&scope).await.map_err(transient)?;
+        let mut tx = self
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-core:audit_writer"))
+            .await
+            .map_err(transient)?;
         let known: Option<Vec<u8>> = sqlx::query_scalar(RECEIPT)
             .bind(tenant)
             .bind(envelope.event_id)
@@ -228,7 +233,11 @@ impl AuditWriter {
             self.store_paired(event, actor, tenant).await?;
         }
         let (window, phase) = window_of(&event.details);
-        let mut tx = self.db.begin_tenant(&scope).await.map_err(transient)?;
+        let mut tx = self
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-core:audit_writer"))
+            .await
+            .map_err(transient)?;
         let inserted: Option<i32> = sqlx::query_scalar(INSERT_RECEIPT)
             .bind(envelope.event_id)
             .bind(tenant)
@@ -273,6 +282,9 @@ impl AuditWriter {
             .bind(event.bytes)
             // Kn-dev spec p5/01 C18: the module a delegated request came through.
             .bind(payload.actor.via.as_ref().map(|via| via.user_id))
+            // Kn-dev spec p9/06 R56: the actor's node, the root when the producer named none.
+            .bind(payload.actor.org_node.unwrap_or(tenant))
+            .bind(payload.actor.org_assignment)
             .execute(tx.conn())
             .await
             .map_err(transient)?;
@@ -310,7 +322,10 @@ impl AuditWriter {
         }
         let subject = Subject::new(crate::streams::event_subject(tenant, event.entry.name)).map_err(transient)?;
         let key = PartitionKey::new([tenant.as_bytes().as_slice(), event.entry.name.as_bytes()]);
-        let message = OutboxMessage::new(subject, payload, key).with_id(event.envelope.event_id);
+        // Kn-dev spec p9/06 R37: the copy keeps the node its envelope names.
+        let message = OutboxMessage::new(subject, payload, key)
+            .with_id(event.envelope.event_id)
+            .with_org_node(event.envelope.org_node_id);
         self.outbox.enqueue(tx, message).await.map(Some).map_err(transient)
     }
 
@@ -391,7 +406,10 @@ pub(crate) async fn file_dead_letter(db: &Db, scope: Option<TenantScope>, letter
     let event_id = event_id_of(message);
     match scope {
         Some(scope) => {
-            let mut tx = db.begin_tenant(&scope).await.map_err(|e| e.to_string())?;
+            let mut tx = db
+                .begin_tenant(&scope, kn_db::NodeBinding::root("kn-core:audit_writer"))
+                .await
+                .map_err(|e| e.to_string())?;
             sqlx::query(DEAD_TENANT)
                 .bind(id)
                 .bind(scope.id().as_uuid())

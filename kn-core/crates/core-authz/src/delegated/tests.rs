@@ -97,6 +97,7 @@ fn caller(tenant: TenantId, profile: Uuid, delegation: Option<Uuid>) -> Principa
         }),
         read_only_system: std::collections::BTreeSet::new(),
         read_intent: false,
+        assignment: None,
     }
 }
 
@@ -278,8 +279,10 @@ fn guest_admission_never_applies() {
         expires_at: 0,
         credential: None,
         client_ip: None,
+        host_node: None,
         resource: None,
         app: None,
+        binding: None,
     };
     use kn_service::assertion::Amr;
     let principal = Uuid::now_v7();
@@ -590,6 +593,8 @@ fn no_raw_profile_read_for_delegated() {
     ];
     let found = crate::field_access::scans::users_of(&[
         "principal::read(",
+        // Kn-dev spec p9/02: the bound read, the caller's profile from its assignment.
+        "principal::read_bound(",
         "input.profiles.get(",
         "bundle.input.profiles.get(",
         "bundle.fields.profile(",

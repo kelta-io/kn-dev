@@ -5,8 +5,8 @@ Spec: kn-dev `specs/p5/02-sign-in-methods.md`. Code: `crates/kn-identity/src/pag
 
 ## The sign-in data read
 
-`core_client::sign_in::read` calls core's `GET /internal/identity/sign-in/{tenantId}?locales=…`
-with `KN_INTERNAL_TOKEN`, bounded by `identity.core-call.timeout-ms` and a 256 KiB body cap. The
+`core_client::sign_in::read` calls core's
+`GET /internal/identity/sign-in/{tenantId}?locales=…[&orgNode=…]` with `KN_INTERNAL_TOKEN`, bounded by `identity.core-call.timeout-ms` and a 256 KiB body cap. The
 answer carries the enabled `auth-methods` rows, the tenant-scope theme and the identity copy.
 
 - It is read on every render and every password check. Nothing is cached (rule 3), so nothing
@@ -30,6 +30,47 @@ answer carries the enabled `auth-methods` rows, the tenant-scope theme and the i
   A request's input can change which copy shows. It can never stop the page from rendering.
 - The stub core (`testing::StubCore`) answers per `SignInStub`: `Seeded` (default), `Data`,
   `Fail`, `Hang`, `NotActive` or `RouteMissing`. `sign_in_reads()` lists the reads.
+
+## The branding node
+
+Spec: kn-dev `specs/p9/08-node-settings-and-branding.md` R14–R17, C8. Code: `pages/branding.rs`,
+`delivery/node.rs`.
+
+- A page is branded by one org node, picked by `pages::branding_node` in kn-dev spec p9/10
+  R30's order (08's R15 with the custom host's node):
+  1. (a) the picked assignment's node (`Pending.org_node`, set by the picker's step-up; the
+     consent request's `assignment.pick.node`), for the consent page and the sign-in and MFA
+     steps after the pick;
+  2. (b) the request's hint: `kn_org_node` on the original authorize URL, read from the pending
+     state's `authorize_url` as `ui_locales` is (`Pending::branding`), when the authorization
+     has no host node, or when the hint names the host node or a node below it
+     (`Grant.host_hint`, judged once at authorize; `Branding::of_grant`);
+  3. (b′) the host node (`Grant.host_node`, the node of the custom host the redirect URI names);
+  4. (c) outside an authorization only, the page's own `kn_org_node` query parameter:
+     forgot-password, magic-link, claim and verify-email;
+  5. (d) the root.
+
+  Test: `pages::branding::tests::branding_node_order`.
+- A hint counts only as one UUID other than the root (`Uuid::try_parse` on a single
+  `kn_org_node`). Anything else, an external key included, is no hint and never an error.
+- A node other than the root goes to core's read as `orgNode`. Core answers `orgNodeId` (the
+  node it resolved, `null` for the root or a node it does not hold) and `brandName` (sign-in data
+  v1.5; both read as `null` from an older core). The pages carry `orgNodeId` on: a form's action
+  keeps `kn_org_node=<orgNodeId>` (`branding::with_node`), so the post's answer is branded alike.
+- R16: the node only brands. It never picks or preselects an assignment, never changes the
+  methods or a credential check, and never reaches a code, a grant, a token or the audit log.
+  Sign-out pages and the error pages before a request is proven stay at the root, except that a
+  sign-out whose checked post-logout URI is on a custom host is branded by that host's node
+  (kn-dev spec p9/10 R29, `Branding::host`).
+- The `<title>`, the logo's `alt`, the name shown without a logo and every `{tenant}` of the copy
+  take `brandName` (re-checked: 1–100 characters, not blank, no control or format character),
+  else the tenant's name. The theme is handled as before.
+- Mail (R17, C8): `delivery::node::of_recipient` takes the recipient's default node (02 R15's
+  rule over the live assignments, read in the queueing transaction under the user lock). It is
+  frozen on the intent (`org_node_id`), sent to kn-notify as `orgNode`, and every mailed link to
+  an identity page carries it as `kn_org_node`; never the root, and never the asking page's node.
+- The stub core records each read's node (`sign_in_nodes()`) and answers a node of `add_node`
+  with its brand (`set_brand`; the tenant id for the root's).
 
 ## Fail closed, fail open
 

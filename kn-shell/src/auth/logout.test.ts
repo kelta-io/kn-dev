@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { setMount } from '../boot/mount.ts';
 import {
   CONFIG,
   discoveryDocument,
@@ -13,6 +14,7 @@ import {
   SLUG,
 } from '../testing/fakes.ts';
 import {
+  assignmentSwitchKey,
   CALLBACK_PROCESSED_KEY,
   justLoggedOutKey,
   loginAttemptsKey,
@@ -49,6 +51,7 @@ function make(routes = discoveryRoute()) {
   });
   localStorage.setItem(recentRecordsKey(SLUG), '[]');
   localStorage.setItem(themeKey(SLUG), '{}');
+  localStorage.setItem(assignmentSwitchKey(SLUG), '1');
   localStorage.setItem(themeKey('other-co'), '{}');
   localStorage.setItem('kelta_recent_tenants', '[]');
   for (const key of [transactionKey(SLUG), loginAttemptsKey(SLUG), returnToKey(SLUG), CALLBACK_PROCESSED_KEY]) {
@@ -74,6 +77,7 @@ describe('sign-out', () => {
     expect(localStorage.getItem(sessionKey(SLUG))).toBeNull();
     expect(localStorage.getItem(recentRecordsKey(SLUG))).toBeNull();
     expect(localStorage.getItem(themeKey(SLUG))).toBeNull();
+    expect(localStorage.getItem(assignmentSwitchKey(SLUG))).toBeNull();
     // Other workspaces and the remembered workspaces stay.
     expect(localStorage.getItem(sessionKey('other-co'))).not.toBeNull();
     expect(localStorage.getItem(themeKey('other-co'))).toBe('{}');
@@ -134,5 +138,47 @@ describe('sign-out', () => {
     const input = document.querySelector('input');
     expect(input?.value).toBe('"><img src=x onerror=alert(1)>');
     expect(document.querySelector('img')).toBeNull();
+  });
+});
+
+describe('sign-out on a custom host (kn-dev spec p9/10 R26)', () => {
+  const HOST = 'https://portal.customer.example';
+
+  it('sign-out revokes on the host before end-session', async () => {
+    setMount({ kind: 'host', slug: SLUG, origin: HOST });
+    const order: string[] = [];
+    vi.spyOn(HTMLFormElement.prototype, 'submit').mockImplementation(function (this: HTMLFormElement) {
+      order.push(`end-session ${this.action}`);
+    });
+    const { deps, calls } = make({
+      ...discoveryRoute(),
+      [`${HOST}/oauth2/revoke`]: () => {
+        order.push('revoke');
+        return new Response(null, { status: 200 });
+      },
+    });
+    await signOut(CONFIG, SLUG, { ...deps, origin: HOST });
+    expect(order).toEqual(['revoke', `end-session ${ISSUER}/connect/logout`]);
+    const revoke = calls.find((call) => call.url === `${HOST}/oauth2/revoke`);
+    expect(revoke?.method).toBe('POST');
+    // The cookie client's revocation: the host's cookie, never a token parameter.
+    expect(revoke?.credentials).toBe('include');
+    expect(revoke?.body).toBe('client_id=kelta-platform');
+    const form = document.querySelector('form');
+    const fields = Object.fromEntries(new FormData(form ?? undefined).entries());
+    expect(fields.post_logout_redirect_uri).toBe(`${HOST}/login?logged_out=true`);
+  });
+
+  it('a failed revocation still ends the session at the issuer', async () => {
+    setMount({ kind: 'host', slug: SLUG, origin: HOST });
+    const submit = vi.spyOn(HTMLFormElement.prototype, 'submit').mockImplementation(() => undefined);
+    const { deps } = make({
+      ...discoveryRoute(),
+      [`${HOST}/oauth2/revoke`]: () => {
+        throw new TypeError('offline');
+      },
+    });
+    await signOut(CONFIG, SLUG, { ...deps, origin: HOST });
+    expect(submit).toHaveBeenCalledOnce();
   });
 });

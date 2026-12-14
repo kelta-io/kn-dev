@@ -873,3 +873,164 @@ async fn a_launch_runs_against_a_named_record(pool: PgPoolOptions, connect: PgCo
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
     assert_eq!(pointer(&body), "/data/attributes/collection", "{body}");
 }
+
+/// A run's node context: `(org_node_id, org_assignment_id, bound_at in µs)`.
+async fn context_of(h: &Harness, run: Uuid) -> (Uuid, Option<Uuid>, i64) {
+    let mut admin = h.tdb.admin().await;
+    sqlx::query_as(
+        "SELECT org_node_id, org_assignment_id, (extract(epoch FROM bound_at) * 1000000)::bigint \
+         FROM flow_run WHERE id = $1",
+    )
+    .bind(run)
+    .fetch_one(&mut admin)
+    .await
+    .unwrap()
+}
+
+/// `user`'s assignment at `b`'s root.
+async fn root_assignment(h: &Harness, user: Uuid) -> Uuid {
+    let mut admin = h.tdb.admin().await;
+    sqlx::query_scalar("SELECT id FROM org_assignment WHERE tenant_id = $1 AND user_id = $2 AND org_node_id = $1")
+        .bind(h.b.uuid())
+        .bind(user)
+        .fetch_one(&mut admin)
+        .await
+        .unwrap()
+}
+
+/// Kn-dev spec p9/06 R11, R36: an update that moves a record names its new node, and the old one
+/// as `previousOrgNodeId`; the run it starts binds the new node.
+#[sqlx::test(migrations = false)]
+async fn moved_record_triggers_at_its_new_node(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    invoices(&h).await;
+    record_flow(&h, "updated", on(&["UPDATED"]), None, true).await;
+    let records = consumer(&h).await;
+    let x = h.region_node(&h.b, "X").await;
+    let id = invoice(&h, h.b.admin, json!({"title": "moving"})).await;
+    let moved = json!({"data": {"type": "invoices", "id": id,
+        "relationships": {"orgNode": {"data": {"type": "org-nodes", "id": x}}}}});
+    let (status, body) = h
+        .call(
+            Method::PATCH,
+            &api_path(&h.b, &format!("invoices/{id}")),
+            &h.b,
+            Some(h.b.admin),
+            Some(moved),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (event, envelope) = last_event(&h).await;
+    assert_eq!(envelope["eventType"], "record.updated");
+    assert_eq!(envelope["orgNodeId"], json!(x));
+    assert_eq!(envelope["payload"]["previousOrgNodeId"], json!(h.b.uuid()));
+    assert_eq!(
+        records.start(&message(&h, &envelope)).await.unwrap(),
+        Outcome::Started(1)
+    );
+    let run = &runs_of(&h, event).await[0];
+    assert_eq!((run.actor_id, run.actor_source.as_str()), (Some(h.b.admin), "WRITER"));
+    let (node, assignment, _) = context_of(&h, run.id).await;
+    assert_eq!(node, x, "the run binds the record's new node");
+    assert_eq!(assignment, Some(root_assignment(&h, h.b.admin).await));
+}
+
+/// Kn-dev spec p9/06 R11: the event carries the writer's bound assignment and the instant its
+/// write saw it alive, and the run the writer acts in keeps both.
+#[sqlx::test(migrations = false)]
+async fn writer_assignment_and_bound_at_are_carried(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    invoices(&h).await;
+    record_flow(&h, "created", on(&["CREATED"]), None, true).await;
+    let records = consumer(&h).await;
+    invoice(&h, h.b.admin, json!({"title": "bound"})).await;
+    let (event, envelope) = last_event(&h).await;
+    let assignment = root_assignment(&h, h.b.admin).await;
+    assert_eq!(envelope["orgNodeId"], json!(h.b.uuid()), "an invoice at the root");
+    assert_eq!(envelope["payload"]["actorOrgAssignment"], json!(assignment));
+    let bound: jiff::Timestamp = envelope["payload"]["actorBoundAt"].as_str().unwrap().parse().unwrap();
+    assert_eq!(
+        records.start(&message(&h, &envelope)).await.unwrap(),
+        Outcome::Started(1)
+    );
+    let run = &runs_of(&h, event).await[0];
+    assert_eq!((run.actor_id, run.actor_source.as_str()), (Some(h.b.admin), "WRITER"));
+    let (node, stored, bound_us) = context_of(&h, run.id).await;
+    assert_eq!((node, stored), (h.b.uuid(), Some(assignment)));
+    assert_eq!(bound_us, bound.as_microsecond(), "the write's boundAt, not the start's");
+}
+
+/// Kn-dev spec p9/06 R11: an event whose `actorOrgAssignment` is null (a system writer, or no live
+/// assignment at the write's node) runs as `runAs`, even with an active writer named.
+#[sqlx::test(migrations = false)]
+async fn null_assignment_routes_to_run_as(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    invoices(&h).await;
+    let runner = h.user(&h.b, "runner@tenant-b.example.com", "Standard User").await;
+    record_flow(
+        &h,
+        "created",
+        on(&["CREATED"]),
+        Some("runner@tenant-b.example.com"),
+        true,
+    )
+    .await;
+    let records = consumer(&h).await;
+    invoice(&h, h.b.admin, json!({"title": "unbound"})).await;
+    let (_, mut envelope) = last_event(&h).await;
+    let event = Uuid::now_v7();
+    envelope["eventId"] = json!(event);
+    envelope["payload"]["actorOrgAssignment"] = Value::Null;
+    envelope["payload"]["actorBoundAt"] = Value::Null;
+    assert_eq!(
+        envelope["userId"],
+        json!(h.b.admin.to_string()),
+        "an active writer is named"
+    );
+    assert_eq!(
+        records.start(&message(&h, &envelope)).await.unwrap(),
+        Outcome::Started(1)
+    );
+    let run = &runs_of(&h, event).await[0];
+    assert_eq!((run.actor_id, run.actor_source.as_str()), (Some(runner), "RUN_AS"));
+    let (_, assignment, _) = context_of(&h, run.id).await;
+    assert_eq!(
+        assignment,
+        Some(root_assignment(&h, runner).await),
+        "runAs's own assignment"
+    );
+}
+
+/// Kn-dev spec p9/06 R39: an event about a node deleted since the write starts no run and is
+/// acked, counted `node-deleted`; one whose `X-Org-Node-Id` disagrees with its envelope is
+/// refused like any malformed event.
+#[sqlx::test(migrations = false)]
+async fn deleted_node_is_acked_and_counted(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    invoices(&h).await;
+    record_flow(&h, "created", on(&["CREATED"]), None, true).await;
+    let records = consumer(&h).await;
+    invoice(&h, h.b.admin, json!({"title": "orphan"})).await;
+    let (event, mut envelope) = last_event(&h).await;
+    envelope["orgNodeId"] = json!(Uuid::now_v7());
+    assert_eq!(
+        records.start(&message(&h, &envelope)).await.unwrap(),
+        Outcome::NodeDeleted
+    );
+    assert_eq!(Outcome::NodeDeleted.label(), "node-deleted");
+    records.handle(&message(&h, &envelope)).await.unwrap();
+    assert!(runs_of(&h, event).await.is_empty(), "no run");
+
+    let (event, envelope) = last_event(&h).await;
+    let mut mismatched = message(&h, &envelope);
+    mismatched
+        .headers
+        .push((kn_nats::headers::ORG_NODE_ID.to_owned(), Uuid::now_v7().to_string()));
+    assert_eq!(records.start(&mismatched).await.unwrap(), Outcome::NoFlow);
+    assert!(runs_of(&h, event).await.is_empty());
+    let mut agreeing = message(&h, &envelope);
+    agreeing
+        .headers
+        .push((kn_nats::headers::ORG_NODE_ID.to_owned(), h.b.uuid().to_string()));
+    assert_eq!(records.start(&agreeing).await.unwrap(), Outcome::Started(1));
+}

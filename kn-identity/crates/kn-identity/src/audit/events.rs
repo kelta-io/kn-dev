@@ -5,8 +5,8 @@ use kn_audit::details::{
     DelegatedTokenIssued, DelegationSource, DeviceAuthorizationApproved, DeviceAuthorizationDenied,
     DeviceSessionRevoked, EmailVerificationRequested, EmailVerified, FederatedIdentityLinked,
     FederatedIdentityUnlinked, MfaEnrolled, MfaLocked, MfaReset, PasswordChangeFailed, PasswordChanged,
-    PasswordExpired, PortalSignupCompleted, ServiceTokenIssued, SessionEnded, SignInFailed, SignInSucceeded,
-    TokenDpopMismatch, TokenReuseDetected, UserSignedOutEverywhere,
+    PasswordExpired, PortalSignupCompleted, ServiceTokenIssued, SessionAssignmentSwitched, SessionEnded, SignInFailed,
+    SignInSucceeded, TokenDpopMismatch, TokenReuseDetected, UserSignedOutEverywhere,
 };
 use kn_audit::{Actor, AuditEvent, AuditEventBuilder, Target};
 use uuid::Uuid;
@@ -358,6 +358,20 @@ pub fn token_reuse(user: Uuid, grant: Uuid, client_id: &str, grants_revoked: u32
         })
 }
 
+/// `session.assignment-switched` (kn-dev spec p9/02 R22): the user switched the grant's
+/// assignment; the target is the grant.
+pub fn assignment_switched(user: Uuid, grant: Uuid, client_id: &str, from: Uuid, to: Uuid) -> AuditEventBuilder {
+    AuditEvent::builder("session.assignment-switched")
+        .actor(Actor::user(user))
+        .user(Some(user))
+        .target(Some(Target::new("grant", grant.to_string(), None)))
+        .details(&SessionAssignmentSwitched {
+            client_id: client_id.to_owned(),
+            from_assignment: from,
+            to_assignment: to,
+        })
+}
+
 /// `token.dpop-mismatch` (kn-dev spec p8/03 R8): anonymous, like reuse.
 pub fn dpop_mismatch(user: Uuid, grant: Uuid, client_id: &str, grants_revoked: u32) -> AuditEventBuilder {
     AuditEvent::builder("token.dpop-mismatch")
@@ -404,6 +418,19 @@ pub fn signed_out_everywhere(
             grants_revoked,
             sessions_ended,
             by_admin,
+        })
+}
+
+/// `user.status-changed` from `PENDING_ACTIVATION` to `ACTIVE` (kn-dev spec p9/07 R22, decided
+/// 2026-12-13): the invited `user` redeemed the link that activated it. The actor is the user.
+pub fn invitee_activated(user: Uuid) -> AuditEventBuilder {
+    AuditEvent::builder("user.status-changed")
+        .actor(Actor::user(user))
+        .user(Some(user))
+        .target(Some(Target::new("user", user.to_string(), None)))
+        .details(&kn_audit::details::UserStatusChanged {
+            from: "PENDING_ACTIVATION".to_owned(),
+            to: "ACTIVE".to_owned(),
         })
 }
 

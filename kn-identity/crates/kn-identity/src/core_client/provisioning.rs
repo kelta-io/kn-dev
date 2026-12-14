@@ -232,6 +232,8 @@ impl User {
             updated_at: Some(self.updated_at),
             status_changed_at: self.status_changed_at,
             email_verified: self.email_verified,
+            // The step reads the live assignments itself (kn-dev spec p9/02 R11).
+            assignments: Vec::new(),
         }
     }
 }

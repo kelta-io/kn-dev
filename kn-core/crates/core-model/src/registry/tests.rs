@@ -46,6 +46,9 @@ fn built_from_embedded_package_without_db() {
             "ui-hierarchies",
             "org-node-types",
             "org-nodes",
+            "org-assignments",
+            "org-node-domains",
+            "org-node-domain-checks",
             "ui-messages",
             "ui-slot-assignments",
             "validation-rules",
@@ -69,6 +72,8 @@ fn built_from_embedded_package_without_db() {
             "module-tasks",
             "user-entitlements",
             "member-quotas",
+            "node-quotas",
+            "node-entitlements",
             "tenant-module-applies",
             "tenant-modules",
             "tenant-module-dead-letters",
@@ -143,8 +148,16 @@ fn user_collection_without_fields_resolves() {
     spec.owner = None;
     let collection = registry.resolve_user(&spec).unwrap();
     let names: Vec<&str> = collection.fields.iter().map(Field::name).collect();
-    assert_eq!(names, crate::spec::AUDIT_FIELDS);
-    assert!(collection.fields.iter().all(|f| f.audit));
+    // Kn-dev spec p9/03 R16: every user collection has its `orgNode` after the audit fields.
+    let mut want = crate::spec::AUDIT_FIELDS.to_vec();
+    want.push(crate::tree::ORG_NODE_FIELD);
+    assert_eq!(names, want);
+    assert!(
+        collection
+            .fields
+            .iter()
+            .all(|f| f.audit == (f.name() != crate::tree::ORG_NODE_FIELD))
+    );
 
     let problems = resolve_problems(&registry, &spec, Origin::Package);
     assert!(
@@ -331,6 +344,7 @@ fn service_grantable_defaults_and_seeds() {
             "MANAGE_CONNECTED_APPS",
             "MANAGE_CREDENTIALS",
             "MANAGE_DELEGATED_ADMINS",
+            "MANAGE_DOMAINS",
             "MANAGE_EGRESS",
             "MANAGE_GROUPS",
             "MANAGE_MODULES",
@@ -371,6 +385,7 @@ fn every_permission_declares_delegation_grantable() {
             "MANAGE_CONNECTED_APPS",
             "MANAGE_CREDENTIALS",
             "MANAGE_DELEGATED_ADMINS",
+            "MANAGE_DOMAINS",
             "MANAGE_EGRESS",
             "MANAGE_MODULES",
             "MANAGE_ORG_TREE",

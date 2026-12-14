@@ -130,26 +130,23 @@ async fn provision_both(tdb: &TestDatabase) {
 
 /// A migrated database with both tenants, on a stack with kn-notify as `kn migrate` leaves it
 /// (kn-dev spec p4/07 C27: kn-notify's step registers its version after core's, and this process
-/// loads the set as serve does). Without platform settings it is a copy of one template per
-/// Postgres server, provisioned once (its outbox rows still pending, as after a provision here);
-/// platform settings are written first, so those tenants are provisioned per test.
+/// loads the set as serve does): a copy of one template per Postgres server, provisioned once (its
+/// outbox rows still pending, as after a provision here). Platform settings are written into the
+/// copy, after the tenants and before the process loads its settings: provisioning both tenants
+/// per test took most of a module test's time.
 async fn provisioned(pool: PgPoolOptions, connect: PgConnectOptions, platform: &[(&str, &str)]) -> TestDatabase {
     crate::testing::load_kn_notify();
-    if platform.is_empty() {
-        let sets = [crate::schema::migrations()];
-        let fingerprint = kn_db::testing::migrations_fingerprint(
-            &sets,
-            &format!("{}\nauthz_it two tenants with kn-notify", env!("CARGO_PKG_VERSION")),
-        );
-        return TestDatabase::provision_from_template(pool, connect, &fingerprint, async |tdb| {
-            crate::testing::migrate(tdb).await;
-            crate::testing::register_kn_notify(&tdb.db()).await;
-            provision_both(tdb).await;
-        })
-        .await;
-    }
-    let tdb = migrated(pool, connect).await;
-    crate::testing::register_kn_notify(&tdb.db()).await;
+    let sets = [crate::schema::migrations()];
+    let fingerprint = kn_db::testing::migrations_fingerprint(
+        &sets,
+        &crate::testing::template_extra("\nauthz_it two tenants with kn-notify"),
+    );
+    let tdb = TestDatabase::provision_from_template(pool, connect, &fingerprint, async |tdb| {
+        crate::testing::migrate(tdb).await;
+        crate::testing::register_kn_notify(&tdb.db()).await;
+        provision_both(tdb).await;
+    })
+    .await;
     for (key, value) in platform {
         tdb.run_as_platform(&format!(
             "DELETE FROM setting_platform_value WHERE key = '{key}'; \
@@ -158,7 +155,6 @@ async fn provisioned(pool: PgPoolOptions, connect: PgConnectOptions, platform: &
         ))
         .await;
     }
-    provision_both(&tdb).await;
     tdb
 }
 
@@ -752,7 +748,7 @@ async fn me_answers_the_caller(pool: PgPoolOptions, connect: PgConnectOptions) {
     // C18: a profile change shows on the next call.
     let admin_profile = h.profile(&h.b, "System Administrator").await;
     let mut admin = h.tdb.admin().await;
-    sqlx::query("UPDATE platform_user SET profile_id = $1 WHERE id = $2")
+    sqlx::query("SELECT kn_test.root_profile((SELECT tenant_id FROM platform_user WHERE id = $2), $2, $1)")
         .bind(admin_profile)
         .bind(member)
         .execute(&mut admin)
@@ -1302,7 +1298,10 @@ async fn grant_and_holder_write_are_ordered_by_the_early_guard_and_row_lock(
 ) {
     let h = Harness::new(pool, connect).await;
     let scope = h.scope(&h.b).await;
-    let mut write = h.db.begin_tenant(&scope).await.unwrap();
+    let mut write =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     write.security_metadata_exclusive(h.b.id).await.unwrap();
     sqlx::query("SELECT pg_advisory_xact_lock($1)")
         .bind(0x6b6e_5f61_646d_696e_i64)
@@ -1591,7 +1590,8 @@ async fn internal_reads(pool: PgPoolOptions, connect: PgConnectOptions) {
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 
-    let principal = format!("/internal/principals/{}/{}", h.a.uuid(), h.a.admin);
+    // Kn-dev spec p9/02 C14: the platform-admin flag holds only with the root binding.
+    let principal = format!("/internal/principals/{}/{}?orgAssignment=root", h.a.uuid(), h.a.admin);
     let (status, body) = h.internal(Method::GET, &principal, Some(TOKEN), None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["platformAdmin"], json!(true));
@@ -1659,7 +1659,9 @@ async fn internal_reads(pool: PgPoolOptions, connect: PgConnectOptions) {
 async fn principal_reads_are_tenant_bound(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
     let scope_b = h.scope(&h.b).await;
-    let mut tx = kn_db::testing::predicate_only_tx(&h.db, &scope_b).await.unwrap();
+    let mut tx = kn_db::testing::predicate_only_tx(&h.db, &scope_b, kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     assert!(
         core_authz::principal::read(&mut tx, h.a.admin, false)
             .await
@@ -2639,7 +2641,10 @@ async fn every_write_path_checks_the_permission(pool: PgPoolOptions, connect: Pg
     let scope = h.scope(&h.b).await;
     let collections = h.registry.get(core_model::kernel::COLLECTIONS).unwrap();
     for (actor, refused) in [(&as_member, true), (&PLATFORM, false)] {
-        let mut tx = h.db.begin_tenant(&scope).await.unwrap();
+        let mut tx =
+            h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+                .await
+                .unwrap();
         let request = Request::testing(actor, None, None);
         let written = h
             .pipeline
@@ -2760,8 +2765,8 @@ async fn the_catalog_and_the_held_rows(pool: PgPoolOptions, connect: PgConnectOp
     assert_eq!(status, StatusCode::OK, "{body}");
     let entries = body["data"].as_array().unwrap();
     // Kn-dev spec p6/12 C34: GENERATE_DOCUMENTS and DELETE_DOCUMENTS; p8/02 R52: SEND_PUSH;
-    // p9/01 C9: MANAGE_ORG_TREE.
-    assert_eq!(entries.len(), 27);
+    // p9/01 C9: MANAGE_ORG_TREE; p9/10 R4: MANAGE_DOMAINS; p9/11 R25: VIEW_NODE_USAGE.
+    assert_eq!(entries.len(), 29);
     let platform_only: Vec<&str> = entries
         .iter()
         .filter(|e| e["attributes"]["platformOnly"] == json!(true))
@@ -2784,8 +2789,9 @@ async fn the_catalog_and_the_held_rows(pool: PgPoolOptions, connect: PgConnectOp
         )
         .await,
         // Kn-dev spec p6/12 C34: seven rows of GENERATE_DOCUMENTS and DELETE_DOCUMENTS;
-        // p8/02 R52: one row of SEND_PUSH; p9/01 C9: System Administrator's MANAGE_ORG_TREE.
-        45
+        // p8/02 R52: one row of SEND_PUSH; p9/01 C9: System Administrator's MANAGE_ORG_TREE;
+        // p9/10 R4: System Administrator's MANAGE_DOMAINS; p9/11 R25: its VIEW_NODE_USAGE.
+        47
     );
 }
 
@@ -2891,7 +2897,7 @@ async fn profiles_are_tenant_data(pool: PgPoolOptions, connect: PgConnectOptions
     // R7: a held profile is not deleted, and keeps its grants.
     let member = h.user(&h.b, "member@tenant-b.example.com", "Standard User").await;
     let mut db = h.tdb.admin().await;
-    sqlx::query("UPDATE platform_user SET profile_id = $1 WHERE id = $2")
+    sqlx::query("SELECT kn_test.root_profile((SELECT tenant_id FROM platform_user WHERE id = $2), $2, $1)")
         .bind(Uuid::parse_str(&profile).unwrap())
         .bind(member)
         .execute(&mut db)
@@ -2910,7 +2916,7 @@ async fn profiles_are_tenant_data(pool: PgPoolOptions, connect: PgConnectOptions
         )
     );
     let standard = h.profile(&h.b, "Standard User").await;
-    sqlx::query("UPDATE platform_user SET profile_id = $1 WHERE id = $2")
+    sqlx::query("SELECT kn_test.root_profile((SELECT tenant_id FROM platform_user WHERE id = $2), $2, $1)")
         .bind(standard)
         .bind(member)
         .execute(&mut db)
@@ -2997,7 +3003,7 @@ async fn me_reports_the_access_model(pool: PgPoolOptions, connect: PgConnectOpti
 
     let member = h.user(&h.b, "reader@tenant-b.example.com", "Standard User").await;
     let mut db = h.tdb.admin().await;
-    sqlx::query("UPDATE platform_user SET profile_id = $1 WHERE id = $2")
+    sqlx::query("SELECT kn_test.root_profile((SELECT tenant_id FROM platform_user WHERE id = $2), $2, $1)")
         .bind(Uuid::parse_str(&profile).unwrap())
         .bind(member)
         .execute(&mut db)
@@ -3008,8 +3014,8 @@ async fn me_reports_the_access_model(pool: PgPoolOptions, connect: PgConnectOpti
     let system = body["data"]["attributes"]["systemPermissions"].as_object().unwrap();
     assert_eq!(
         system.len(),
-        27,
-        "26 grantable entries (kn-dev spec p5/12 C15: MANAGE_EMAIL_RELAY; p6/03: MANAGE_SANDBOXES; p6/10: MANAGE_EGRESS; p6/09: BULK_RECORD_JOBS; p6/12: GENERATE_DOCUMENTS, DELETE_DOCUMENTS; p8/02 R52: SEND_PUSH; p9/01 C9: MANAGE_ORG_TREE) and MANAGE_TENANTS: {system:?}"
+        29,
+        "28 grantable entries (kn-dev spec p5/12 C15: MANAGE_EMAIL_RELAY; p6/03: MANAGE_SANDBOXES; p6/10: MANAGE_EGRESS; p6/09: BULK_RECORD_JOBS; p6/12: GENERATE_DOCUMENTS, DELETE_DOCUMENTS; p8/02 R52: SEND_PUSH; p9/01 C9: MANAGE_ORG_TREE; p9/10 R4: MANAGE_DOMAINS; p9/11 R25: VIEW_NODE_USAGE) and MANAGE_TENANTS: {system:?}"
     );
     assert_eq!(system["VIEW_ALL_DATA"], json!(true));
     assert_eq!(system["MANAGE_USERS"], json!(false));
@@ -3034,6 +3040,9 @@ async fn me_reports_the_access_model(pool: PgPoolOptions, connect: PgConnectOpti
             "credential-types": {"key": "READ_ONLY"},
             "fields": {"collectionId": "READ_ONLY", "name": "READ_ONLY", "picklist": "READ_ONLY"},
             "job-types": {"key": "READ_ONLY"},
+            // Kn-dev spec p9/11 R1: a `node-quotas` row names `org-node-types` by key, which
+            // need MANAGE_ORG_TREE.
+            "org-node-types": {"name": "READ_ONLY"},
             "permissions": {"name": "READ_ONLY"},
             // No `profile-system-permissions` entry: the signup guard's app lookup is an
             // invariant check, not a caller read (kn-dev spec p5/11; Phase 5 gate diagnostic 1,
@@ -3287,6 +3296,7 @@ mod revisions;
 
 mod tenant_documents;
 
+pub(crate) mod ancestor_reads;
 pub(crate) mod apis;
 mod apply_prereqs;
 mod approvals;
@@ -3309,6 +3319,7 @@ mod record_triggers;
 
 mod runtime_faults;
 
+pub(crate) mod certificates;
 mod config_api;
 mod config_export;
 mod config_git;
@@ -3318,6 +3329,8 @@ mod definition_reads;
 mod delegated;
 mod document_config;
 mod documents;
+pub(crate) mod domain_jobs;
+pub(crate) mod domains;
 mod email_suppressions;
 mod lifecycle_builds;
 mod member_quotas;
@@ -3346,9 +3359,12 @@ mod module_tokens;
 mod modules;
 pub(crate) mod native_installs;
 mod native_jobs;
+pub(crate) mod node_admin;
+pub(crate) mod node_settings;
 mod notify_seed;
 mod oidc_discovery;
 mod oidc_providers;
+mod org_assignments;
 pub(crate) mod platform_modules;
 mod record_access;
 mod record_tools;
@@ -3358,7 +3374,7 @@ mod routes;
 mod run_as;
 mod run_identity;
 mod run_record_scope;
-mod sandboxes;
+pub(crate) mod sandboxes;
 mod setup_audit;
 mod sign_in;
 mod slots;

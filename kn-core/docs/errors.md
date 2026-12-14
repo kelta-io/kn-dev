@@ -92,7 +92,7 @@ the edge).
 | 409 | `STALE_WRITE` | `This record was modified since you opened it. …` | R30 |
 | 409 | `UNIQUE_VIOLATION` | `Unique constraint violation: field '<field>' in collection '<name>' already has value '<value>'`, `source.pointer` at the field | R26 (a race past the validator) |
 | 409 | `REFERENCED_RECORD` | `Record '<id>' in collection '<name>' is still referenced by other records and cannot be deleted` | R27 |
-| 409 | `QUOTA_EXCEEDED` | `Quota '<label>' allows <limit>; <used> in use` (a member quota: its `message`), `meta.kind` (`tenant`, or `member`), `meta.quota`, `meta.limit`, `meta.used`, `meta.parentId` (a `per` quota); a member quota also `meta.entitlement`, `meta.owner` | spec p2/06 C6: the pipeline's quota stage (8b) on a write that adds a counted row |
+| 409 | `QUOTA_EXCEEDED` | `Quota '<label>' allows <limit>; <used> in use` (a member quota: its `message`), `meta.kind` (`tenant`, `member` or `node`), `meta.quota`, `meta.limit`, `meta.used`, `meta.parentId` (a `per` quota); a member quota also `meta.entitlement`, `meta.owner`; a node quota (kn-dev spec p9/11 R7, stage 8c) `meta.entitlement` and `meta.orgNode`, or, for a cap above the caller's binding, `meta.scope: "ancestor"` with no node, limit or used | spec p2/06 C6: the pipeline's quota stage (8b) on a write that adds a counted row |
 | 409 | `DEFAULT_VIEW_EXISTS` | `The collection already has a default view: '<id>'`, `meta.existing` (that view's id); nothing changes the other row | spec p2/28 R6: a `list-views` write with `isDefault` when its collection and owner already have one |
 | 409 | `TIER_IN_USE` | `Tier '<code>' is in use`, `meta.tenants` (tenants on it), `meta.defaultTier` (whether `tenancy.default-tier` names it) | spec p2/06 Q3: `DELETE /{slug}/api/admin/tiers/{code}` |
 | 409 | `CASCADE_TOO_LARGE` | `Deleting record '<id>' would delete more than <limit> records`, `meta.counts` | C22 |
@@ -561,3 +561,15 @@ DOCUMENT_GENERATION_TIMEOUT` past the deadline. A preview stores nothing and spe
 A failed operation leaves its plan `failed` with the status and up to 20 error codes; core
 reserves the plan before the handler and records the outcome after it (D10).
 
+
+## Node administration (kn-dev spec p9/07, `crates/core-authz/src/node_admin.rs`)
+
+| Status | Code | When |
+|---|---|---|
+| `403` | `ORG_NODE_NOT_BELOW` | a node admin's write names its binding node or a node not strictly below it (`source.pointer` `/data/id` or the `orgNode` relationship) |
+| `403` | `PROFILE_NOT_ASSIGNABLE` | a granted profile outside the node admin's ceiling, at `/data/relationships/profile`; `meta.reason` `not-listed`, `exceeds-permissions` (`meta.permissions`) or `exceeds-ceiling` (`meta.profiles`) |
+| `403` | `USER_NOT_OWNED` | an account change of a user with a live assignment outside the binding's subtree, a service user or a platform admin |
+| `403` | `NODE_ADMIN_SELF` | a node admin's change of itself or of its own assignment |
+| `403` | `FORBIDDEN` | `meta.reason: delegated` on a `subtree-admin` operation (R31); `meta.reason: nodeAdmin` for a member a node admin may not change |
+| `429` | `INVITATION_LIMIT_EXCEEDED` | more invitations in the last hour than `org-tree.invitations.max-per-hour`, with `Retry-After` |
+| `400` | `orgNodeNotInReach` | a field error: a parent or invited node out of the binding's reach |

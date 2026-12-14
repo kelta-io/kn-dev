@@ -89,6 +89,8 @@ struct Call<'a> {
     pat: Option<(i64, Uuid)>,
     /// `rsrc`: the resource URI the edge checked a resource token against (kn-dev spec p8/07 C5).
     resource: Option<String>,
+    /// `nid` and `aid`: the user's binding, else the root's default one (kn-dev spec p9/06).
+    binding: Option<kn_service::assertion::Binding>,
 }
 
 impl<'a> Call<'a> {
@@ -104,7 +106,14 @@ impl<'a> Call<'a> {
             credential: None,
             pat: None,
             resource: None,
+            binding: None,
         }
+    }
+
+    /// The call bound to `binding` (kn-dev spec p9/06).
+    fn bound(mut self, binding: kn_service::assertion::Binding) -> Self {
+        self.binding = Some(binding);
+        self
     }
 
     /// An `oidc` call with an access token's `cexp` and `cjti` `jti` (kn-dev spec p5/01 C13).
@@ -153,6 +162,16 @@ impl<'a> Call<'a> {
 
 fn now() -> i64 {
     jiff::Timestamp::now().as_second()
+}
+
+/// A `caller` claim without its binding (`nid`, `aid`; kn-dev spec p9/06 R43).
+fn without_binding(caller: &Value) -> Value {
+    let mut caller = caller.clone();
+    if let Some(object) = caller.as_object_mut() {
+        object.remove("nid");
+        object.remove("aid");
+    }
+    caller
 }
 
 /// The installed module and its fixture.
@@ -218,7 +237,11 @@ impl Proxy {
         if let Some(resource) = &call.resource {
             object.insert("rsrc".into(), json!(resource));
         }
-        self.f.h.running.signer.sign_claims(&claims)
+        if let Some(binding) = call.binding {
+            object.insert("nid".into(), json!(binding.node));
+            object.insert("aid".into(), json!(binding.assignment));
+        }
+        self.f.h.running.sign_bound(&claims)
     }
 
     async fn send(&self, call: Call<'_>) -> reqwest::Response {
@@ -1020,12 +1043,58 @@ pub(crate) async fn caller_only_on_required_routes(pool: PgPoolOptions, connect:
     let hook = Call::new(Method::POST, "/webhooks/stripe", None).body("application/json", "{}");
     assert_eq!(p.send(hook).await.status(), StatusCode::OK);
     let [plans, hook] = p.calls().try_into().unwrap();
+    // Kn-dev spec p9/06 R43: the caller claim names the request's binding, here the root.
+    let binding = kn_service::assertion::testing::default_binding(p.f.h.b.uuid(), p.admin());
     assert_eq!(
         claims_of(&plans)["caller"],
-        json!({ "sub": p.admin(), "user_type": "INTERNAL" })
+        json!({ "sub": p.admin(), "user_type": "INTERNAL",
+                "nid": binding.node, "aid": binding.assignment })
     );
     assert!(claims_of(&hook).get("caller").is_none());
     assert_eq!(claims_of(&plans)["sub"], p.install.to_string());
+}
+
+/// Kn-dev spec p9/06 R43, R45: a route call's caller claim names the request's binding (`nid`,
+/// `aid`); bound below the root, a route of a module with no tree entry and no `tree` of its
+/// own is `403 ORG_NODE_NOT_ENFORCED` before any call.
+pub(crate) async fn caller_claim_names_the_binding(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let p = Proxy::new(pool, connect).await;
+    let tenant = p.f.h.b.uuid();
+    let mut admin = p.f.h.tdb.admin().await;
+    let (root_assignment, profile): (Uuid, Uuid) = sqlx::query_as(
+        "SELECT id, profile_id FROM org_assignment WHERE tenant_id = $1 AND user_id = $2 AND org_node_id = $1",
+    )
+    .bind(tenant)
+    .bind(p.admin())
+    .fetch_one(&mut admin)
+    .await
+    .unwrap();
+    drop(admin);
+    let at_root = kn_service::assertion::Binding {
+        node: tenant,
+        assignment: root_assignment,
+    };
+    let call = Call::new(Method::GET, "/plans", Some(p.admin())).bound(at_root);
+    assert_eq!(p.send(call).await.status(), StatusCode::OK);
+    let [plans] = p.calls().try_into().unwrap();
+    let caller = &claims_of(&plans)["caller"];
+    assert_eq!(caller["nid"], json!(tenant), "{caller}");
+    assert_eq!(caller["aid"], json!(root_assignment), "{caller}");
+
+    let x = p.f.h.region_node(&p.f.h.b, "X").await;
+    let (status, body) = p.f.h.assign(&p.f.h.b, p.admin(), p.admin(), x, profile).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let assignment = Uuid::parse_str(body["data"]["id"].as_str().unwrap()).unwrap();
+    let below = kn_service::assertion::Binding { node: x, assignment };
+    let (status, code, body) = p
+        .refused(Call::new(Method::GET, "/plans", Some(p.admin())).bound(below))
+        .await;
+    assert_eq!(
+        (status, code.as_str()),
+        (StatusCode::FORBIDDEN, "ORG_NODE_NOT_ENFORCED"),
+        "{body}"
+    );
+    assert!(p.calls().len() == 1, "no call below the root");
 }
 
 // --- Kn-dev spec p8/05 C9, p8/06 R7: delegated callers on a module route ---
@@ -1087,10 +1156,11 @@ pub(crate) async fn delegated_get_on_delegated_callers_carries_via_not_the_token
     );
     let claims = claims_of(&seen);
     assert_eq!(
-        claims["caller"],
+        without_binding(&claims["caller"]),
         json!({ "sub": p.admin(), "user_type": "INTERNAL", "via": { "type": "module", "userId": via } }),
         "{claims}"
     );
+    assert_eq!(claims["caller"]["nid"], json!(p.f.h.b.uuid()), "{claims}");
     assert!(claims["route"].get("actsFor").is_none(), "{claims}");
     assert!(p.delegations().is_empty(), "no delegated token is minted");
     // The caller's own call carries no `via`.

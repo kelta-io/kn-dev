@@ -1,0 +1,551 @@
+//! Scans of kn-core's sources for kn-dev spec p9/02 (C1, C2), p9/03 (R35, R38, R39) and p9/08 (R11).
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+
+fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            if path.file_name().is_some_and(|name| name == "target") {
+                continue;
+            }
+            rust_files(&path, out);
+        } else if path.extension().is_some_and(|ext| ext == "rs") {
+            out.push(path);
+        }
+    }
+}
+
+/// A test source: none of its SQL serves a request.
+fn is_test(path: &str) -> bool {
+    path.ends_with("_it.rs")
+        || path.contains("_it/")
+        || path.ends_with("/it.rs")
+        || path.contains("/it/")
+        || path.ends_with("/tests.rs")
+        || path.contains("/tests/")
+        || path.contains("scans")
+        || path.contains("/testing")
+}
+
+/// What a reader of `platform_user.profile_id` means (C2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Reads {
+    /// "The caller": reads the bound assignment.
+    Bound,
+    /// "Who holds this profile": reads `org_assignment` at any node.
+    Holders,
+    /// Tenant-wide authority, or a path only a root binding reaches (the edge admits a non-root
+    /// binding only on R28's list): the projection, which is the root assignment's.
+    Root,
+}
+
+/// Every non-test source that names `platform_user` and `profile_id`, by path under `crates/`,
+/// with what its readers mean and why.
+const CLASSIFIED: &[(&str, Reads, &str)] = &[
+    (
+        "core-authz/src/principal.rs",
+        Reads::Bound,
+        "the principal read: the profile is the assignment's",
+    ),
+    (
+        "core-authz/src/records.rs",
+        Reads::Bound,
+        "the record write's actor reads its bound assignment; the admin counts are tenant-wide (root)",
+    ),
+    (
+        "core-authz/src/config_plan.rs",
+        Reads::Bound,
+        "the apply's actor reads its bound assignment",
+    ),
+    (
+        "core-authz/src/views.rs",
+        Reads::Bound,
+        "the view proof and caller facts read the bound assignment; safe mode is root-only",
+    ),
+    (
+        "core-authz/src/author.rs",
+        Reads::Root,
+        "a view author's grants: ui writes admit only root bindings",
+    ),
+    (
+        "core-authz/src/grant.rs",
+        Reads::Root,
+        "LAST_PLATFORM_ADMIN counts root profiles (R8)",
+    ),
+    (
+        "core-authz/src/api.rs",
+        Reads::Root,
+        "platform-admin admission needs the root binding",
+    ),
+    (
+        "core-authz/src/loader.rs",
+        Reads::Root,
+        "a module's service principal holds only its root assignment",
+    ),
+    (
+        "core-metadata/src/loader.rs",
+        Reads::Root,
+        "LAST_PLATFORM_ADMIN at a package install (R8)",
+    ),
+    (
+        "core-modules/src/actions.rs",
+        Reads::Root,
+        "a run's actor acts at the root",
+    ),
+    (
+        "core-identity-data/src/security.rs",
+        Reads::Root,
+        "kn-identity's tenant-wide security stamp",
+    ),
+    (
+        "core-identity-data/src/signin.rs",
+        Reads::Root,
+        "the sign-in lookup's root profile; live assignments come beside it (R33)",
+    ),
+    (
+        "core-identity-data/src/assignments.rs",
+        Reads::Holders,
+        "the assignments themselves",
+    ),
+    (
+        "core-org-tree/src/hop.rs",
+        Reads::Bound,
+        "the hop check (kn-dev spec p9/06 R3): the work's own assignment's profile, never the projection",
+    ),
+    (
+        "core-org-tree/src/assignments.rs",
+        Reads::Holders,
+        "R3's write path and the assignment rules",
+    ),
+    (
+        "kn-core/src/federation/provision.rs",
+        Reads::Root,
+        "JIT provisioning writes users.profileId, the root assignment (R3)",
+    ),
+    (
+        "kn-core/src/schema.rs",
+        Reads::Root,
+        "its tests of C2's one writer (`profile_id_has_one_writer`); no production read",
+    ),
+    (
+        "core-authz/src/node_admin.rs",
+        Reads::Bound,
+        "kn-dev spec p9/07 R2: the node admin's profile is the bound assignment's; it names platform_user only for ownership and status",
+    ),
+    (
+        "core-authz/src/identity_security.rs",
+        Reads::Bound,
+        "kn-dev spec p9/07 R24: kn-identity's admission judges the bound assignment's profile",
+    ),
+    (
+        "core-authz/src/org_invitations.rs",
+        Reads::Holders,
+        "kn-dev spec p9/07 R20: the invitation's assignment and its row name the granted profile",
+    ),
+    (
+        "core-metadata/src/flows.rs",
+        Reads::Holders,
+        "kn-dev spec p9/06 R5, R15, R16: runAs reads its assignments' profiles; platform_user only for the email and status",
+    ),
+    (
+        "kn-core/src/migrate/org_tree.rs",
+        Reads::Holders,
+        "create-root-assignments reads the projection once to create the assignments",
+    ),
+];
+
+/// C2: every reader of `platform_user.profile_id` is classified; a new one fails until it is.
+#[test]
+fn profile_id_readers_are_classified() {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let crates = crates.canonicalize().unwrap_or(crates);
+    let mut files = Vec::new();
+    rust_files(&crates, &mut files);
+    assert!(files.len() > 100, "the scan found the crates");
+    let found: Vec<String> = files
+        .iter()
+        .filter_map(|path| {
+            let relative = path.strip_prefix(&crates).ok()?.to_string_lossy().replace('\\', "/");
+            if is_test(&format!("/{relative}")) {
+                return None;
+            }
+            let text = std::fs::read_to_string(path).ok()?;
+            (text.contains("platform_user") && text.contains("profile_id")).then_some(relative)
+        })
+        .collect();
+    let classified: BTreeMap<&str, (Reads, &str)> = CLASSIFIED
+        .iter()
+        .map(|(path, reads, why)| (*path, (*reads, *why)))
+        .collect();
+    let unclassified: Vec<&String> = found
+        .iter()
+        .filter(|path| !classified.contains_key(path.as_str()))
+        .collect();
+    assert!(
+        unclassified.is_empty(),
+        "classify these readers of platform_user.profile_id (kn-dev spec p9/02 C2): {unclassified:?}"
+    );
+    let stale: Vec<&&str> = classified
+        .keys()
+        .filter(|path| !found.iter().any(|f| f == **path))
+        .collect();
+    assert!(stale.is_empty(), "these classified files no longer read it: {stale:?}");
+}
+
+/// C1: an access token's `profile_id` claim is never read for authorization: no kn-core source
+/// reads a claim of that name (the assertion carries none).
+#[test]
+fn no_reader_of_the_profile_id_claim() {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut files = Vec::new();
+    rust_files(&crates, &mut files);
+    assert!(files.len() > 100, "the scan found the crates");
+    let needles = [
+        ["claims", ".profile_id"].concat(),
+        ["get(\"", "profile_id", "\")"].concat(),
+        ["[\"", "profile_id", "\"]"].concat(),
+    ];
+    // A row's column (`row.try_get("profile_id")`, a SQL read) is not a claim.
+    let column = ["try_", "get(\"", "profile_id", "\")"].concat();
+    let found: Vec<String> = files
+        .iter()
+        .filter(|path| {
+            std::fs::read_to_string(path).is_ok_and(|text| {
+                let text = text.replace(column.as_str(), "");
+                needles.iter().any(|needle| text.contains(needle.as_str()))
+            })
+        })
+        .map(|path| path.display().to_string())
+        .collect();
+    assert!(found.is_empty(), "a reader of the profile_id claim: {found:?}");
+}
+
+/// Why a transaction binds the root (kn-dev spec p9/03 R38, R39).
+const ROUTE: &str = "a route whose operations are `root-only` (`x-kn-tree`): core's tree gate and \
+    `Authenticator::tenant` refuse a binding below the root before it reads (kn-dev spec p9/04 \
+    R14, R15), so its caller is at the root";
+const ENTRY: &str = "a route that serves `self` operations (kn-dev spec p9/04): the caller's own \
+    rows in system tables only, which a binding below the root cannot read";
+const CONFIG: &str = "a route that serves `self` operations from configuration (collection \
+    definitions, views), never a record (kn-dev spec p9/05 R23, R24): its admission filters what a \
+    binding below the root is served";
+const REACH: &str = "the realtime reach probe (kn-dev spec p9/05 R19): one read of the tree's \
+    closure for every binding an event's targets hold, never a record";
+const SIGN_IN: &str = "`Authenticator::signed_in`'s own lookup before the `Caller` exists (R38)";
+const GATE: &str = "the record gate without a bound user: the guest on a platform host only (§5 \
+    Q2; a guest on a custom host binds its node, kn-dev spec p9/10 R33), a run identity, the \
+    trait's default (R38); a bound user takes `NodeBinding::node`";
+const INTERNAL: &str = "an `/internal/**` route: the token names no one (R38)";
+const FLOW: &str = "a flow run, its steps and tools, a webhook delivery (R38; slice 06 binds a node)";
+const BACKGROUND: &str = "no verified caller: a job, consumer, background task or startup read (R38)";
+const OPERATOR: &str = "an operator command or a migrate step (R38)";
+const DOMAINS: &str = "a custom domain's check, job or registry step (kn-dev spec p9/10): \
+    `org-node-domains` is a root collection, so the check route's caller is at the root, and a job \
+    a takeover's lapse or a decommission has no caller";
+
+/// Every `NodeBinding::root` label in kn-core's sources, with why (R38). Test code's label is
+/// `test`.
+const ROOT_BINDINGS: &[(&str, &str)] = &[
+    ("core-api:formula_checks", ROUTE),
+    ("core-api:records", GATE),
+    ("core-authz:api", ENTRY),
+    ("core-authz:caller", SIGN_IN),
+    ("core-authz:collections", CONFIG),
+    ("core-authz:config_api", ROUTE),
+    ("core-authz:config_audit", ROUTE),
+    ("core-authz:config_export", ROUTE),
+    ("core-authz:config_plan", ROUTE),
+    ("core-authz:config_reset", ROUTE),
+    ("core-authz:flow_launch", ENTRY),
+    ("core-authz:grant", ROUTE),
+    ("core-authz:internal", INTERNAL),
+    ("core-authz:internal/sign_in", INTERNAL),
+    ("core-authz:internal/org-node-invitations", INTERNAL),
+    ("core-authz:loader", BACKGROUND),
+    ("core-authz:package_apply", ROUTE),
+    ("core-authz:pats", ENTRY),
+    ("core-authz:personal", ENTRY),
+    ("core-authz:records", GATE),
+    ("core-authz:safe_mode", ENTRY),
+    ("core-authz:sandboxes", ROUTE),
+    ("core-authz:ui_messages", ENTRY),
+    ("core-authz:views", CONFIG),
+    ("core-flow-runs:job", FLOW),
+    ("core-flow-runs:webhook", FLOW),
+    ("core-jobs:retention", BACKGROUND),
+    ("core-jobs:retention/audit", BACKGROUND),
+    ("core-jobs:run", BACKGROUND),
+    ("core-jobs:scheduler", BACKGROUND),
+    ("core-modules:actions", FLOW),
+    ("core-modules:api", ROUTE),
+    ("core-modules:dead_api", ROUTE),
+    ("core-modules:deliveries", BACKGROUND),
+    ("core-modules:direct", ROUTE),
+    ("core-modules:health", BACKGROUND),
+    ("core-modules:health_api", ROUTE),
+    ("core-modules:installs/api", ROUTE),
+    ("core-modules:installs/notices", BACKGROUND),
+    ("core-modules:jobs", BACKGROUND),
+    ("core-modules:ports", ROUTE),
+    ("core-modules:publish", ROUTE),
+    ("core-modules:quotas", ROUTE),
+    ("core-modules:store", BACKGROUND),
+    ("core-modules:tasks_api", ROUTE),
+    ("core-org-tree:node_events", BACKGROUND),
+    ("core-search:api", ROUTE),
+    ("core-search:consumer", BACKGROUND),
+    ("core-search:jobs", BACKGROUND),
+    ("core-settings:api", ENTRY),
+    ("core-settings:internal", INTERNAL),
+    ("core-settings:layers", BACKGROUND),
+    ("core-settings:service", BACKGROUND),
+    ("core-storage:codec_columns", OPERATOR),
+    ("core-storage:reconcile", OPERATOR),
+    ("core-storage:registry", BACKGROUND),
+    ("kn-core:admission/ledger", FLOW),
+    ("kn-core:admission/operator", OPERATOR),
+    ("kn-core:api_calls/caller", FLOW),
+    ("kn-core:audit/intake", BACKGROUND),
+    ("kn-core:audit/receipts", BACKGROUND),
+    ("kn-core:audit_writer", BACKGROUND),
+    ("kn-core:audit_writer/dead", BACKGROUND),
+    ("kn-core:bulk_jobs/retention", BACKGROUND),
+    ("kn-core:cli", OPERATOR),
+    ("kn-core:collections", OPERATOR),
+    ("kn-core:config_git/drift", BACKGROUND),
+    ("kn-core:config_git/push", BACKGROUND),
+    ("kn-core:config_git/request", ROUTE),
+    ("kn-core:connected_apps", INTERNAL),
+    ("kn-core:documents/preview", ROUTE),
+    ("kn-core:documents/retention", BACKGROUND),
+    ("kn-core:federation", ROUTE),
+    ("kn-core:federation/job", BACKGROUND),
+    ("kn-core:federation/provision", INTERNAL),
+    ("kn-core:flow_events", BACKGROUND),
+    ("kn-core:flow_records", BACKGROUND),
+    ("kn-core:internal/email_verifications", INTERNAL),
+    ("kn-core:internal/module_records", INTERNAL),
+    ("kn-core:internal/portal_signups", INTERNAL),
+    ("kn-core:migrate/org_tree", OPERATOR),
+    ("kn-core:module_deliveries", BACKGROUND),
+    ("kn-core:module_fanout", BACKGROUND),
+    ("kn-core:module_routes", ROUTE),
+    ("kn-core:module_routes/streams", BACKGROUND),
+    ("kn-core:node_usage", OPERATOR),
+    ("kn-core:oauth_resources", INTERNAL),
+    ("kn-core:operation_plans/api", ENTRY),
+    ("kn-core:operation_plans/consume", ENTRY),
+    ("kn-core:certificates", DOMAINS),
+    ("kn-core:domains/api", ROUTE),
+    ("kn-core:domains/check", DOMAINS),
+    ("kn-core:domains/decommission", DOMAINS),
+    ("kn-core:domains/jobs", DOMAINS),
+    ("kn-core:domains/released", DOMAINS),
+    ("kn-core:operation_plans/sweep", BACKGROUND),
+    ("kn-core:protection", OPERATOR),
+    ("kn-core:protection/vault", OPERATOR),
+    ("kn-core:record_tools", FLOW),
+    ("kn-core:settings", BACKGROUND),
+    ("kn-core:tenancy", BACKGROUND),
+    ("kn-core:vault/api_operation", FLOW),
+    ("kn-core:vault/config_git", BACKGROUND),
+    ("kn-core:vault/credential_test", ROUTE),
+    ("kn-core:vault/module_read", ROUTE),
+    ("kn-core:vault/oidc_client", INTERNAL),
+    ("kn-core:vault/relay", INTERNAL),
+    ("kn-core:vault/webhook", FLOW),
+    ("kn-core:webhooks", FLOW),
+    ("realtime-reach", REACH),
+];
+
+/// Every source that calls `NodeBinding::node`, with why (R39).
+const NODE_BINDINGS: &[(&str, &str)] = &[
+    (
+        "core-authz/src/caller.rs",
+        "`Caller::node_binding`: the verified caller's bound node",
+    ),
+    (
+        "core-authz/src/records.rs",
+        "the record gate's binding of a bound user (R34, R39), and of a guest on a custom host at \
+         the host's node (kn-dev spec p9/10 R33)",
+    ),
+];
+
+/// Every non-test source under `crates/`, by relative path, with its text.
+fn sources() -> Vec<(String, String)> {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let crates = crates.canonicalize().unwrap_or(crates);
+    let mut files = Vec::new();
+    rust_files(&crates, &mut files);
+    assert!(files.len() > 100, "the scan found the crates");
+    files
+        .iter()
+        .filter_map(|path| {
+            let relative = path.strip_prefix(&crates).ok()?.to_string_lossy().replace('\\', "/");
+            if is_test(&format!("/{relative}")) {
+                return None;
+            }
+            Some((relative, std::fs::read_to_string(path).ok()?))
+        })
+        .collect()
+}
+
+/// R38: every root binding's label is listed with its reason, and none is stale.
+#[test]
+fn root_bindings() {
+    let needle = ["NodeBinding::", "root(\""].concat();
+    let mut found = BTreeSet::new();
+    for (_, text) in sources() {
+        for (at, _) in text.match_indices(needle.as_str()) {
+            let rest = &text[at + needle.len()..];
+            if let Some(end) = rest.find('"') {
+                found.insert(rest[..end].to_owned());
+            }
+        }
+    }
+    found.remove("test");
+    let listed: BTreeMap<&str, &str> = ROOT_BINDINGS.iter().copied().collect();
+    let unlisted: Vec<&String> = found.iter().filter(|l| !listed.contains_key(l.as_str())).collect();
+    assert!(
+        unlisted.is_empty(),
+        "list these root bindings with a reason (kn-dev spec p9/03 R38): {unlisted:?}"
+    );
+    let stale: Vec<&&str> = listed.keys().filter(|l| !found.contains(**l)).collect();
+    assert!(
+        stale.is_empty(),
+        "these listed root bindings no longer exist: {stale:?}"
+    );
+}
+
+/// R39: a request with a verified caller binds its node; only the listed sources make a node
+/// binding, and every other request handler's root binding is one of [`ROOT_BINDINGS`]' reasons.
+#[test]
+fn request_handlers_bind_the_caller() {
+    // `assigned(`: a node with the caller's assignment (kn-dev spec p9/06 R56).
+    let needles = [
+        ["NodeBinding::", "node("].concat(),
+        ["NodeBinding::", "assigned("].concat(),
+    ];
+    let found: BTreeSet<String> = sources()
+        .into_iter()
+        .filter(|(_, text)| needles.iter().any(|needle| text.contains(needle.as_str())))
+        .map(|(path, _)| path)
+        .collect();
+    let listed: BTreeSet<String> = NODE_BINDINGS.iter().map(|(path, _)| (*path).to_owned()).collect();
+    assert_eq!(found, listed, "the node bindings (kn-dev spec p9/03 R39)");
+    assert!(
+        ROOT_BINDINGS.iter().filter(|(_, why)| *why == ROUTE).count() > 0,
+        "request handlers that refuse below the root are classified"
+    );
+}
+
+/// Kn-dev spec p9/08 R11: every SQL reader of `ui_message` names the set it reads, and the
+/// readers are the ones the spec lists; the metric labels read through the engine and keep the
+/// base catalog.
+#[test]
+fn ui_message_readers_name_the_set() {
+    const READERS: &[&str] = &[
+        "core-authz/src/internal/sign_in.rs",
+        "core-authz/src/ui_messages.rs",
+        "kn-core/src/config_git.rs",
+    ];
+    let mut found: Vec<String> = sources()
+        .into_iter()
+        .filter(|(_, text)| text.contains("FROM ui_message"))
+        .map(|(relative, text)| {
+            assert!(
+                text.contains("message_set"),
+                "{relative} reads ui_message without naming the set"
+            );
+            relative
+        })
+        .collect();
+    found.sort();
+    assert_eq!(
+        found, READERS,
+        "a new reader of ui_message names its set and joins R11's list"
+    );
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let metrics = std::fs::read_to_string(crates.join("kn-core/src/metric_definitions.rs")).unwrap();
+    assert!(
+        metrics.contains("messageSet"),
+        "the metric labels keep the base catalog"
+    );
+}
+
+/// Kn-dev spec p9/10 R12, C4: `core_tenancy::domains::claim` is the one writer of `custom_host`
+/// (the claim, its release, move and contender writes, each in its labelled `PlatformTx`); every
+/// other source reads it.
+#[test]
+fn claim_is_the_only_path_to_custom_host() {
+    let writes = [
+        "insert into custom_host",
+        "update custom_host",
+        "delete from custom_host",
+    ];
+    let mut writers = BTreeSet::new();
+    for (path, text) in sources() {
+        let lower = text.to_ascii_lowercase();
+        for write in writes {
+            for (at, _) in lower.match_indices(write) {
+                let next = lower[at + write.len()..].chars().next();
+                if !next.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_') {
+                    writers.insert(path.clone());
+                }
+            }
+        }
+    }
+    assert_eq!(
+        writers,
+        BTreeSet::from(["core-tenancy/src/domains/claim.rs".to_owned()]),
+        "only the claim writes custom_host"
+    );
+    use core_tenancy::domains::claim;
+    assert_eq!(
+        [
+            claim::CLAIM,
+            claim::RELEASE,
+            claim::MOVE,
+            claim::REGISTRY,
+            claim::CERTIFICATE
+        ],
+        [
+            "domain claim",
+            "custom-host release",
+            "custom-host move",
+            "custom-host registry",
+            "custom-host certificate"
+        ],
+        "the labelled PlatformTxs of custom_host"
+    );
+}
+
+/// Kn-dev spec p9/11 R9, R34: the counters `org_node_usage` and `member_quota_usage` are kept by
+/// the database (the triggers of migration 0150 and the ones kn-db's `DdlOp::AddNodeMeter`
+/// renders) and rebuilt by kn-db's `RebuildNodeMeter` and `RebuildSeatMeters`; no kn-core source
+/// writes them, so a count cannot drift from a write path that forgot the trigger's rule.
+#[test]
+fn org_node_usage_has_no_rust_writer() {
+    let mut writers = BTreeSet::new();
+    for (path, text) in sources() {
+        let lower = text.to_ascii_lowercase();
+        for table in ["org_node_usage", "member_quota_usage"] {
+            for write in ["insert into ", "update ", "delete from "] {
+                let needle = format!("{write}{table}");
+                for (at, _) in lower.match_indices(needle.as_str()) {
+                    let next = lower[at + needle.len()..].chars().next();
+                    if !next.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_') {
+                        writers.insert(path.clone());
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        writers.is_empty(),
+        "only the database writes the node counters: {writers:?}"
+    );
+}

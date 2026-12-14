@@ -269,9 +269,15 @@ async fn tenant_caller<'db>(
     };
     let scope = gate.scope(&identity);
     let mut tx = if write {
-        state.db().begin_tenant(&scope).await?
+        state
+            .db()
+            .begin_tenant(&scope, kn_db::NodeBinding::root("core-modules:api"))
+            .await?
     } else {
-        state.db().begin_tenant_read(&scope).await?
+        state
+            .db()
+            .begin_tenant_read(&scope, kn_db::NodeBinding::root("core-modules:api"))
+            .await?
     };
     if write {
         gate.lock_caller(&identity, &mut tx).await?;
@@ -1031,6 +1037,7 @@ pub(crate) fn context(request_id: &RequestId, user: Option<Uuid>) -> EventContex
     EventContext {
         correlation_id: Some(request_id.as_str().to_owned()),
         user_id: user,
+        org_node: None,
     }
 }
 
@@ -1123,7 +1130,10 @@ async fn fetch_failed(
         host: host_of(url),
     };
     let written = async {
-        let mut tx = state.db().begin_tenant(scope).await?;
+        let mut tx = state
+            .db()
+            .begin_tenant(scope, kn_db::NodeBinding::root("core-modules:api"))
+            .await?;
         let pending = tenant_audit(
             state,
             &mut tx,
@@ -1429,7 +1439,10 @@ async fn store_tenant(
     fetched: &Fetched,
 ) -> Result<(Version, StatusCode), ApiError> {
     let manifest = &fetched.manifest;
-    let mut tx = state.db().begin_tenant(scope).await?;
+    let mut tx = state
+        .db()
+        .begin_tenant(scope, kn_db::NodeBinding::root("core-modules:api"))
+        .await?;
     tenant::serialize(&mut tx).await?;
     let details = ModuleVersionFetched {
         module_id: manifest.id.clone(),

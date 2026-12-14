@@ -57,7 +57,8 @@ pub fn steps(nats: kn_config::Nats, binary: &'static str, segments: CoreSegments
 /// spec p4/01's [`crate::module_seed::SEED_STEP`] (the seeded module versions, then their packages'
 /// platform content),
 /// [`crate::edge::ROUTES_STEP`] and [`crate::edge::POLICIES_STEP`] (one `PlatformTx` each), then
-/// slice p1/07's [`core_storage::reconcile::STEP`] (one `TenantTx` per tenant), then slice
+/// slice p1/07's [`core_storage::reconcile::STEP`] (one `TenantTx` per tenant), then kn-dev spec
+/// p9/11's [`crate::node_usage::BUILD_QUOTA_METERS`] (R34: a quota's counter never built), then slice
 /// p1/08's [`crate::collections::RESERVED_NAMES_STEP`], then kn-dev spec p8/14's
 /// [`CLEAR_UNKNOWN_ICONS`] (C2: every stored icon member outside the set removed, one `PlatformTx`
 /// per tenant), then slice
@@ -77,6 +78,8 @@ pub fn database_steps(segments: CoreSegments) -> Vec<Step> {
         load_core_metadata_package(),
         // Kn-dev spec p9/01 R8, C6: after the package load, which brings the `root` type.
         org_tree::create_roots_step(Arc::new(print_line)),
+        // Kn-dev spec p9/02 R4: after the roots.
+        org_tree::create_root_assignments_step(Arc::new(print_line)),
         org_tree::rewrite_isolation_step(Arc::new(print_line)),
         crate::quota::remove_api_call_tier_seeds_step(),
         crate::settings::remove_module_ui_settings_step(),
@@ -86,6 +89,8 @@ pub fn database_steps(segments: CoreSegments) -> Vec<Step> {
         crate::edge::policies_step(Arc::new(print_line)),
         crate::collections::codec_columns_step(Arc::new(print_line)),
         crate::collections::reconcile_step(Arc::new(print_line)),
+        // Kn-dev spec p9/11 R34: after reconcile, so every counted table exists.
+        crate::node_usage::build_quota_meters_step(Arc::new(print_line)),
         crate::collections::reserved_names_step(Arc::new(print_line)),
         // Kn-dev spec p8/14 C2: after the package load, so built-in rows hold set names.
         clear_unknown_icons_step(Arc::new(print_line)),
@@ -408,7 +413,8 @@ mod tests {
         sqlx::raw_sql(
             "DROP ROLE IF EXISTS kn_core_test_bypassrls; \
              CREATE ROLE kn_core_test_bypassrls LOGIN NOINHERIT BYPASSRLS PASSWORD 'kn-core-test'; \
-             GRANT kn_platform TO kn_core_test_bypassrls",
+             GRANT kn_platform TO kn_core_test_bypassrls; \
+             GRANT kn_org_root TO kn_core_test_bypassrls",
         )
         .execute(&mut admin)
         .await
@@ -562,6 +568,7 @@ mod tests {
                 crate::collections::SYSTEM_NAMES_STEP,
                 core_metadata::loader::STEP,
                 org_tree::CREATE_ROOTS,
+                org_tree::CREATE_ROOT_ASSIGNMENTS,
                 org_tree::REWRITE_ISOLATION,
                 crate::quota::REMOVE_API_CALL_TIER_SEEDS,
                 crate::settings::REMOVE_MODULE_UI_SETTINGS,
@@ -571,6 +578,7 @@ mod tests {
                 crate::edge::POLICIES_STEP,
                 core_storage::codec_columns::STEP,
                 core_storage::reconcile::STEP,
+                crate::node_usage::BUILD_QUOTA_METERS,
                 crate::collections::RESERVED_NAMES_STEP,
                 CLEAR_UNKNOWN_ICONS,
                 crate::tenancy::WARN_EDGE_SEGMENTS,
@@ -931,6 +939,7 @@ mod tests {
                 crate::collections::SYSTEM_NAMES_STEP,
                 core_metadata::loader::STEP,
                 org_tree::CREATE_ROOTS,
+                org_tree::CREATE_ROOT_ASSIGNMENTS,
                 org_tree::REWRITE_ISOLATION,
                 crate::quota::REMOVE_API_CALL_TIER_SEEDS,
                 crate::settings::REMOVE_MODULE_UI_SETTINGS,
@@ -940,6 +949,7 @@ mod tests {
                 crate::edge::POLICIES_STEP,
                 core_storage::codec_columns::STEP,
                 core_storage::reconcile::STEP,
+                crate::node_usage::BUILD_QUOTA_METERS,
                 crate::collections::RESERVED_NAMES_STEP,
                 CLEAR_UNKNOWN_ICONS,
                 crate::tenancy::WARN_EDGE_SEGMENTS,

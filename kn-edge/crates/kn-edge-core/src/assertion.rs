@@ -5,7 +5,8 @@
 //! `aws-lc-rs`: header `{"alg": "ES256", "typ": "JWT", "kid"}` with `kid` the RFC 7638 thumbprint
 //! of the signing key's public key (the same `kid` as `kn_service::assertion::thumbprint`);
 //! claims `iss` `kn-edge`, `aud` the route's service, `iat` now, `exp` = `iat` + 30 s, `tid`,
-//! `sub` and `amr` when a credential was verified, `htm` the method and `htu` the path and query
+//! `sub` and `amr` when a credential was verified, with `nid` and `aid`, the org node and the
+//! assignment the credential is bound to (kn-dev spec p9/02 R26, C13), `htm` the method and `htu` the path and query
 //! as forwarded, `cip` the client address the edge resolved (kn-dev spec p2/11 C16; canonical, so
 //! an IPv4-mapped address reads as IPv4). On a `ws` or `sse` route also `cexp` and `cjti`, the access token's `exp` and `jti`, so
 //! the service can end the socket at expiry and on revocation without seeing the token (kn-dev
@@ -23,6 +24,7 @@ use aws_lc_rs::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPai
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use kn_config::Secret;
+use kn_service::assertion::Binding;
 use serde_json::json;
 use uuid::Uuid;
 
@@ -44,6 +46,19 @@ pub const AMR_DELEGATED: &str = "delegated";
 /// The `amr` of a user token issued to a connected app by the code flow (kn-dev spec p5/08 C17):
 /// a person acts through an app, so every rule written `amr != "oidc"` binds it.
 pub const AMR_APP: &str = "app";
+
+/// The header of an edge call (kn-dev spec p9/10 R18): the one call the edge signs for itself,
+/// core's `GET /internal/custom-hosts/{host}/certificate`.
+pub const EDGE_CALL_HEADER: &str = "kn-system-call";
+
+/// The JOSE `typ` of an edge call.
+pub const EDGE_CALL_TYP: &str = "kn-edge-call+jwt";
+
+/// The `aud` of an edge call: the certificate route, fixed.
+pub const EDGE_CALL_AUDIENCE: &str = "kn-internal://kn-core/internal/custom-hosts/certificate";
+
+/// An edge call's lifetime (the verifier refuses more than 60 s).
+pub const EDGE_CALL_LIFETIME_SECS: i64 = 30;
 
 /// The credential an assertion names (kn-dev spec p2/02 E10, p5/01 C13).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,6 +94,9 @@ pub struct Claims<'a> {
     pub tenant: Uuid,
     /// `sub`, with `amr`: the verified user, `None` for an anonymous request.
     pub subject: Option<Uuid>,
+    /// `nid` and `aid`, exactly with `subject` (kn-dev spec p9/02 R26, C13): the org node and the
+    /// assignment the credential is bound to. A subject without one is never signed.
+    pub binding: Option<Binding>,
     /// `amr` with `subject`: how the credential was verified, [`AMR_OIDC`], [`AMR_PAT`],
     /// [`AMR_SERVICE`] or [`AMR_DELEGATED`].
     pub amr: &'a str,
@@ -104,6 +122,9 @@ pub struct Claims<'a> {
     /// to, on a route tagged `credential-source` only (kn-dev spec p6/09 C2: a bulk job records
     /// the app that created it).
     pub app: Option<&'a str>,
+    /// `hnid`: the org node of the custom host the request arrived on (kn-dev spec p9/10 R23),
+    /// on a custom host only. It never changes `nid`/`aid`.
+    pub host_node: Option<Uuid>,
 }
 
 /// The edge's signer.
@@ -173,9 +194,12 @@ impl Signer {
         )
     }
 
-    /// A fresh assertion. `None` only if the signing primitive fails, which the caller answers
-    /// with `503`.
+    /// A fresh assertion. `None` if the signing primitive fails, or for a subject without a
+    /// binding (or a binding without a subject), which the caller answers with `503`.
     pub fn sign(&self, claims: &Claims<'_>) -> Option<String> {
+        if claims.subject.is_some() != claims.binding.is_some() {
+            return None;
+        }
         let mut body = json!({
             "iss": kn_service::assertion::ISSUER,
             "aud": claims.audience,
@@ -186,9 +210,14 @@ impl Signer {
             "htu": claims.target,
             "cip": crate::client_ip::canonical(claims.client).to_string(),
         });
-        if let Some(subject) = claims.subject {
+        if let Some(node) = claims.host_node {
+            body["hnid"] = json!(node.to_string());
+        }
+        if let (Some(subject), Some(binding)) = (claims.subject, claims.binding) {
             body["sub"] = json!(subject.to_string());
             body["amr"] = json!(claims.amr);
+            body["nid"] = json!(binding.node.to_string());
+            body["aid"] = json!(binding.assignment.to_string());
             if let Some(actor) = claims.actor {
                 body["act"] = json!(actor.to_string());
             }
@@ -210,8 +239,33 @@ impl Signer {
                 body["capp"] = json!(app);
             }
         }
-        let payload = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&body).ok()?);
-        let signing_input = format!("{}.{payload}", self.header);
+        self.compact(&self.header, &body)
+    }
+
+    /// An edge call for `GET path` (kn-dev spec p9/10 R18): header `{"alg": "ES256", "typ":
+    /// "kn-edge-call+jwt", "kid"}` with the assertion key's `kid`, claims `iss` and `sub`
+    /// `kn-edge`, `aud` [`EDGE_CALL_AUDIENCE`], `htm` `GET`, `htu` the exact path, a fresh `jti`,
+    /// `iat` now and `exp` 30 s later. No `tid`: the call is the edge's own. The value is never
+    /// logged.
+    pub fn sign_edge_call(&self, path: &str, now: i64) -> Option<String> {
+        let header = URL_SAFE_NO_PAD
+            .encode(serde_json::to_vec(&json!({"alg": "ES256", "typ": EDGE_CALL_TYP, "kid": &*self.kid})).ok()?);
+        let body = json!({
+            "iss": kn_service::assertion::ISSUER,
+            "sub": kn_service::assertion::ISSUER,
+            "aud": EDGE_CALL_AUDIENCE,
+            "htm": "GET",
+            "htu": path,
+            "jti": Uuid::new_v4().to_string(),
+            "iat": now,
+            "exp": now + EDGE_CALL_LIFETIME_SECS,
+        });
+        self.compact(&header, &body)
+    }
+
+    fn compact(&self, header: &str, body: &serde_json::Value) -> Option<String> {
+        let payload = URL_SAFE_NO_PAD.encode(serde_json::to_vec(body).ok()?);
+        let signing_input = format!("{header}.{payload}");
         let signature = self.key.sign(&self.rng, signing_input.as_bytes()).ok()?;
         Some(format!(
             "{signing_input}.{}",
@@ -267,6 +321,7 @@ mod tests {
             audience: "kn-core",
             tenant,
             subject,
+            binding: subject.map(|subject| kn_service::assertion::testing::default_binding(tenant, subject)),
             method: "GET",
             target: "/acme/api/users?sort=-id",
             client: "203.0.113.7".parse().unwrap(),
@@ -276,6 +331,7 @@ mod tests {
             actor: None,
             resource: None,
             app: None,
+            host_node: None,
         }
     }
 
@@ -294,6 +350,30 @@ mod tests {
         assert_eq!(body["tid"], tenant.to_string());
         assert_eq!(body["sub"], user.to_string());
         assert_eq!(body["amr"], "oidc");
+        // Kn-dev spec p9/02 R26: the binding goes with `sub`, and never without it.
+        let binding = kn_service::assertion::testing::default_binding(tenant, user);
+        assert_eq!(body["nid"], binding.node.to_string());
+        assert_eq!(body["aid"], binding.assignment.to_string());
+        let unbound = Claims {
+            binding: None,
+            ..claims(tenant, Some(user))
+        };
+        assert_eq!(
+            signer.sign(&unbound),
+            None,
+            "a subject is never signed without its binding"
+        );
+        let anonymous = Claims {
+            binding: Some(binding),
+            ..claims(tenant, None)
+        };
+        assert_eq!(
+            signer.sign(&anonymous),
+            None,
+            "a binding is never signed without a subject"
+        );
+        let (_, body) = decode(&signer.sign(&claims(tenant, None)).unwrap());
+        assert!(body.get("nid").is_none() && body.get("aid").is_none());
         // kn-service's verifier accepts it, within its lifetime only.
         assert!(verify(
             &signer,
@@ -403,6 +483,10 @@ mod tests {
             audience: "kn-identity",
             tenant: Uuid::now_v7(),
             subject: Some(Uuid::now_v7()),
+            binding: Some(Binding {
+                node: Uuid::now_v7(),
+                assignment: Uuid::now_v7(),
+            }),
             method: "OPTIONS",
             target: &target,
             client: "2001:db8:ffff:ffff:ffff:ffff:ffff:ffff".parse().unwrap(),
@@ -412,6 +496,8 @@ mod tests {
             actor: None,
             resource: None,
             app: None,
+            // A custom host's `hnid` (kn-dev spec p9/10 R23) is part of the longest assertion.
+            host_node: Some(Uuid::now_v7()),
         };
         let token = signer.sign(&claims).unwrap();
         assert!(token.len() < CAP, "{} bytes", token.len());
@@ -926,5 +1012,36 @@ mod tests {
         ));
         let (_, body) = decode(&signer.sign(&Claims { amr: AMR_PAT, ..app }).unwrap());
         assert!(body.get("capp").is_none());
+    }
+
+    /// Kn-dev spec p9/10 R23: `hnid` (the custom host's org node) is signed on a request that came
+    /// through a custom host, and only there; the platform host's assertion has none.
+    #[tokio::test]
+    async fn hnid_on_custom_host_routes_only() {
+        let builder = testing::EdgeBuilder::new();
+        let node = Uuid::now_v7();
+        builder
+            .core
+            .add_custom_host_at(testing::CUSTOM_HOST, builder.tenant, node);
+        let edge = builder.build_loaded().await;
+        let custom = edge
+            .decide(
+                &testing::authorized(&builder, "GET", "/api/users", &[("host", testing::CUSTOM_HOST)]),
+                Phase::Ready,
+            )
+            .await;
+        let claims = testing::assertion_claims(&custom).unwrap();
+        assert_eq!(claims["hnid"], node.to_string());
+        // The caller's own binding is unchanged beside it.
+        assert_eq!(claims["nid"], builder.tenant.to_string());
+        let platform = edge
+            .decide(
+                &testing::authorized(&builder, "GET", "/acme/api/users", &[]),
+                Phase::Ready,
+            )
+            .await;
+        let claims = testing::assertion_claims(&platform).unwrap();
+        assert!(claims.get("hnid").is_none());
+        assert!(matches!(platform, Decision::Forward(_)));
     }
 }

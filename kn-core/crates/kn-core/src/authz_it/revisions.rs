@@ -44,7 +44,11 @@ impl Fixture {
     }
 
     async fn revision(&self) -> i64 {
-        let mut tx = self.db.begin_tenant_read(&self.scope).await.unwrap();
+        let mut tx = self
+            .db
+            .begin_tenant_read(&self.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
         let revision = sqlx::query_scalar("SELECT revision FROM authz_revision WHERE tenant_id = $1")
             .bind(self.tenant.as_uuid())
             .fetch_one(tx.conn())
@@ -68,6 +72,7 @@ fn context() -> EventContext {
     EventContext {
         correlation_id: None,
         user_id: None,
+        org_node: None,
     }
 }
 
@@ -75,7 +80,10 @@ fn context() -> EventContext {
 async fn revision_is_transactional_and_bumps_once_per_transaction(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = Fixture::new(pool, connect).await;
     assert_eq!(f.revision().await, 0, "initialized before tenant becomes usable");
-    let mut tx = f.db.begin_tenant(&f.scope).await.unwrap();
+    let mut tx =
+        f.db.begin_tenant(&f.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let _first = authz::changed(&f.emitter, &mut tx, &context(), "profiles")
         .await
         .unwrap()
@@ -93,7 +101,10 @@ async fn revision_is_transactional_and_bumps_once_per_transaction(pool: PgPoolOp
         "rollback preserves neither revision nor notification"
     );
 
-    let mut tx = f.db.begin_tenant(&f.scope).await.unwrap();
+    let mut tx =
+        f.db.begin_tenant(&f.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let first = authz::changed(&f.emitter, &mut tx, &context(), "profile-object-permissions")
         .await
         .unwrap()
@@ -117,7 +128,10 @@ async fn revision_is_transactional_and_bumps_once_per_transaction(pool: PgPoolOp
 #[sqlx::test(migrations = false)]
 async fn revision_serializes_concurrent_writers_in_commit_order(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = Fixture::new(pool, connect).await;
-    let mut first = f.db.begin_tenant(&f.scope).await.unwrap();
+    let mut first =
+        f.db.begin_tenant(&f.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let receipt = authz::changed(&f.emitter, &mut first, &context(), "profiles")
         .await
         .unwrap()
@@ -127,7 +141,7 @@ async fn revision_serializes_concurrent_writers_in_commit_order(pool: PgPoolOpti
     let emitter = f.emitter.clone();
     let (started, observed) = tokio::sync::oneshot::channel();
     let mut second = tokio::spawn(async move {
-        let mut tx = db.begin_tenant(&scope).await.unwrap();
+        let mut tx = db.begin_tenant(&scope, kn_db::NodeBinding::root("test")).await.unwrap();
         started.send(()).unwrap();
         let receipt = authz::changed(&emitter, &mut tx, &context(), "permissions")
             .await
@@ -161,7 +175,10 @@ async fn revision_serializes_concurrent_writers_in_commit_order(pool: PgPoolOpti
 #[sqlx::test(migrations = false)]
 async fn settings_do_not_bump_and_exhaustion_aborts_without_event(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = Fixture::new(pool, connect).await;
-    let mut tx = f.db.begin_tenant(&f.scope).await.unwrap();
+    let mut tx =
+        f.db.begin_tenant(&f.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     assert!(
         authz::changed(&f.emitter, &mut tx, &context(), "setting-values")
             .await
@@ -170,14 +187,20 @@ async fn settings_do_not_bump_and_exhaustion_aborts_without_event(pool: PgPoolOp
     );
     tx.commit().await.unwrap();
     assert_eq!(f.revision().await, 0);
-    let mut tx = f.db.begin_tenant(&f.scope).await.unwrap();
+    let mut tx =
+        f.db.begin_tenant(&f.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     sqlx::query("UPDATE authz_revision SET revision = 9007199254740991 WHERE tenant_id = $1")
         .bind(f.tenant.as_uuid())
         .execute(tx.conn())
         .await
         .unwrap();
     tx.commit().await.unwrap();
-    let mut tx = f.db.begin_tenant(&f.scope).await.unwrap();
+    let mut tx =
+        f.db.begin_tenant(&f.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     assert!(authz::changed(&f.emitter, &mut tx, &context(), "fields").await.is_err());
     tx.rollback().await.unwrap();
     assert_eq!(f.revision().await, 9007199254740991);

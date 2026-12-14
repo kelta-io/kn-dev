@@ -32,6 +32,8 @@ pub const SHELL_URL: &str = "KN_SHELL_URL";
 pub const CLI_URL: &str = "KN_CLI_URL";
 /// A health-only listener without PROXY.
 pub const HEALTH_PORT: &str = "KN_EDGE_HEALTH_PORT";
+/// The TLS listener for custom hosts (kn-dev spec p9/10 R22); unset: no TLS listener.
+pub const TLS_PORT: &str = "KN_EDGE_TLS_PORT";
 /// `off` or `required`.
 pub const PROXY_PROTOCOL: &str = "KN_EDGE_PROXY_PROTOCOL";
 /// `http` or `https`.
@@ -46,7 +48,7 @@ pub const SIGNING_KEY_FILE: &str = "KN_EDGE_ASSERTION_SIGNING_KEY_FILE";
 pub const SIGNING_KEY: &str = "KN_EDGE_ASSERTION_SIGNING_KEY";
 
 /// Every variable this crate reads that `kn_config::SCHEMA` does not list.
-pub const NAMES: [&str; 14] = [
+pub const NAMES: [&str; 15] = [
     ISSUER_URI,
     CORE_URL,
     NOTIFY_URL,
@@ -55,6 +57,7 @@ pub const NAMES: [&str; 14] = [
     SHELL_URL,
     CLI_URL,
     HEALTH_PORT,
+    TLS_PORT,
     PROXY_PROTOCOL,
     PUBLIC_SCHEME,
     THREADS,
@@ -122,6 +125,13 @@ pub const VARS: ServiceVars = ServiceVars {
             default: None,
             secret: false,
             format: "integer 1-65535, different from SERVER_PORT",
+        },
+        VarSpec {
+            name: TLS_PORT,
+            required: false,
+            default: None,
+            secret: false,
+            format: "integer 1-65535, different from SERVER_PORT and KN_EDGE_HEALTH_PORT; the custom hosts' TLS listener",
         },
         VarSpec {
             name: PROXY_PROTOCOL,
@@ -385,6 +395,9 @@ pub struct EdgeConfig {
     pub server_port: u16,
     /// `KN_EDGE_HEALTH_PORT`: a health-only listener without PROXY.
     pub health_port: Option<u16>,
+    /// `KN_EDGE_TLS_PORT`: the custom hosts' TLS listener (kn-dev spec p9/10 R22). Unset: none,
+    /// and custom hosts are served on the public listener.
+    pub tls_port: Option<u16>,
     /// `KN_EDGE_PROXY_PROTOCOL`.
     pub proxy_protocol: ProxyProtocol,
     /// `KN_EDGE_PUBLIC_SCHEME`.
@@ -561,6 +574,7 @@ impl EdgeConfig {
         let issuer = r.required(ISSUER_URI, IssuerBase::parse);
         let server_port = r.with_default("SERVER_PORT", 8080, |v| parse_int::<u16>(v, 1, u16::MAX));
         let health_port = r.optional(HEALTH_PORT, |v| parse_int::<u16>(v, 1, u16::MAX));
+        let tls_port = r.optional(TLS_PORT, |v| parse_int::<u16>(v, 1, u16::MAX));
         let proxy_protocol = r.with_default(PROXY_PROTOCOL, ProxyProtocol::Off, parse_proxy_protocol);
         let public_scheme = r.with_default(PUBLIC_SCHEME, PublicScheme::Http, parse_public_scheme);
         let threads = r.optional(THREADS, |v| parse_int::<usize>(v, 1, 256));
@@ -579,6 +593,11 @@ impl EdgeConfig {
         {
             r.error(HEALTH_PORT, "must differ from SERVER_PORT");
         }
+        if let (Some(Some(tls)), Some(server)) = (tls_port, server_port)
+            && (tls == server || health_port.flatten() == Some(tls))
+        {
+            r.error(TLS_PORT, "must differ from SERVER_PORT and KN_EDGE_HEALTH_PORT");
+        }
         let errors = std::mem::take(&mut r.errors);
         match (
             nats,
@@ -586,6 +605,7 @@ impl EdgeConfig {
             issuer,
             server_port,
             health_port,
+            tls_port,
             proxy_protocol,
             public_scheme,
             threads,
@@ -600,6 +620,7 @@ impl EdgeConfig {
                 Some(issuer),
                 Some(server_port),
                 Some(health_port),
+                Some(tls_port),
                 Some(proxy_protocol),
                 Some(public_scheme),
                 Some(threads),
@@ -613,6 +634,7 @@ impl EdgeConfig {
                 issuer,
                 server_port,
                 health_port,
+                tls_port,
                 proxy_protocol,
                 public_scheme,
                 threads,
@@ -888,6 +910,20 @@ mod tests {
             problem(&vars, Topology::Split, HEALTH_PORT),
             "must differ from SERVER_PORT"
         );
+        // Kn-dev spec p9/10 R22: the TLS listener is optional and has its own port.
+        assert_eq!(EdgeConfig::from_vars(&split(), Topology::Split).unwrap().tls_port, None);
+        let vars = with(split(), &[(TLS_PORT, "8443")]);
+        assert_eq!(
+            EdgeConfig::from_vars(&vars, Topology::Split).unwrap().tls_port,
+            Some(8443)
+        );
+        let vars = with(split(), &[(TLS_PORT, "8080")]);
+        assert_eq!(
+            problem(&vars, Topology::Split, TLS_PORT),
+            "must differ from SERVER_PORT and KN_EDGE_HEALTH_PORT"
+        );
+        let vars = with(split(), &[(TLS_PORT, "9000"), (HEALTH_PORT, "9000")]);
+        assert!(problem(&vars, Topology::Split, TLS_PORT).contains("KN_EDGE_HEALTH_PORT"));
     }
 
     #[test]

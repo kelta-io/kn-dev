@@ -17,14 +17,17 @@
 //! principal by the `htu` path below the native base (`/routes/…`: `caller.sub` of an `INTERNAL`
 //! or `PORTAL` user; `/ports/…`: `caller.sub` of the calling install's `SERVICE` principal, signed
 //! in the claim, never the unsigned body's `tenantModule`; `/jobs/…`: no principal, `exists` only;
-//! any other path, a `SYSTEM` caller and every other combination is `403 RECORD_ACCESS_REFUSED`);
+//! any other path, a `SYSTEM` caller and every other combination is `403 RECORD_ACCESS_REFUSED`;
+//! a route call's user must come with `caller.nid` and `caller.aid`, the binding of the request
+//! it serves, else `403`: kn-dev spec p9/03 R39, p9/06 R43);
 //! the module has a non-withdrawn distribution version whose manifest declares
 //! `recordAccess: true` (`401`); the tenant is routable (`401`). M12's replay guard is not run
 //! (the module consumed the `jti` when it verified the call, and one call may ask twice), nor
 //! `htu` against this request.
 //!
 //! The decision is `record_tools::principal_record_access` (the `GET` or empty-`PATCH` decision,
-//! in one rolled-back `TenantTx`) or, for `exists`, `record_tools::records_exist`. A missing record
+//! in one rolled-back `TenantTx` bound to the user's node, so a record outside that user's reach
+//! answers `allowed: false`) or, for `exists`, `record_tools::records_exist`. A missing record
 //! and an unreadable one both answer `allowed: false`. Answers are plain JSON with
 //! `Cache-Control: no-store`; nothing in the body is logged.
 
@@ -108,6 +111,10 @@ pub(crate) struct Forwarded {
     /// install's principal from the signed `caller.via`. The decision is then two-sided: the
     /// caller's side and the install's delegation side, as for any delegated record read.
     pub(crate) via: Option<Uuid>,
+    /// Kn-dev spec p9/03 R39: on a route call, the org node and assignment the user's request
+    /// was bound to (the signed `caller.nid` and `caller.aid`, kn-dev spec p9/06 R43), so the answer
+    /// stays within that user's reach. `None` for a port call's install and a job.
+    pub(crate) binding: Option<kn_service::assertion::Binding>,
 }
 
 /// Why an assertion names no one.
@@ -209,11 +216,24 @@ pub(crate) fn verify(assertion: &str, keys: &KeySet, issuer: &str, now: i64) -> 
         }
         Some(_) => return Err(Forbidden("caller.via")),
     };
+    // Kn-dev spec p9/03 R39: a user's route call names the binding of the request it serves;
+    // one without it has no reach to answer within.
+    let binding = match principal {
+        Principal::User(_) => {
+            let caller = caller.ok_or(Forbidden("caller"))?;
+            match (caller.node(), caller.assignment()) {
+                (Some(node), Some(assignment)) => Some(kn_service::assertion::Binding { node, assignment }),
+                _ => return Err(Forbidden("a route call without the caller's org binding")),
+            }
+        }
+        Principal::Service(_) | Principal::Job => None,
+    };
     Ok(Forwarded {
         module_id: module_id.to_owned(),
         tenant,
         principal,
         via,
+        binding,
     })
 }
 
@@ -311,8 +331,11 @@ pub(crate) async fn post(State(calls): State<super::InternalCalls>, headers: Hea
             record_tools::principal_record_access(
                 records,
                 forwarded.tenant,
-                principal,
-                forwarded.via,
+                record_tools::Asker {
+                    principal,
+                    via: forwarded.via,
+                    binding: forwarded.binding,
+                },
                 &request.collection,
                 ids,
                 access,

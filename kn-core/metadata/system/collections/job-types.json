@@ -103,6 +103,14 @@
       "description": "maxAttempts and backoffSeconds (doubled per attempt) for a transient failure."
     },
     {
+      "name": "fanOut",
+      "type": "BOOLEAN",
+      "column": "fan_out",
+      "required": true,
+      "default": false,
+      "description": "Whether a schedule may fan this type out over the org nodes of a type (kn-dev spec p9/06 R22)."
+    },
+    {
       "name": "since",
       "type": "STRING",
       "validation": {

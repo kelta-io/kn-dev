@@ -70,12 +70,17 @@ fi
       await assert.rejects(run('bash', [script], { env }));
     }
     status = 200; title = 'Tenant Display Name'; heading = 'Password set';
+    // A case that must succeed after retries takes the longest deadline: it ends as soon as the
+    // stub answers 200, so it is no slower, and a busy runner that slows each round trip cannot
+    // run it out (CI runs 49023034828 and 49063126635: two refused posts outlived a 5 s deadline).
+    // Only the cases that check the deadline itself set a short one, and they assert upper bounds.
+    const patient = { ...env, TENANT_SLUG: 'gate-a', SETTLE_SECONDS: '120' };
     reads = [404, 200]; getCount = 0; postCount = 0;
-    await run('bash', [script], { env: { ...env, TENANT_SLUG: 'gate-a', SETTLE_SECONDS: '3' } });
+    await run('bash', [script], { env: patient });
     assert.equal(getCount, 2);
     assert.equal(postCount, 1);
     reads = [403, 200]; getCount = 0; postCount = 0;
-    await assert.rejects(run('bash', [script], { env: { ...env, TENANT_SLUG: 'gate-a', SETTLE_SECONDS: '3' } }));
+    await assert.rejects(run('bash', [script], { env: patient }));
     assert.equal(getCount, 1);
     assert.equal(postCount, 0);
     reads = [404, 404, 404, 404]; getCount = 0; postCount = 0;
@@ -84,12 +89,12 @@ fi
     assert.equal(postCount, 0);
     // A post that reaches a replica which has not observed the tenant yet is sent again.
     reads = []; posts = ['', '']; getCount = 0; postCount = 0;
-    await run('bash', [script], { env: { ...env, TENANT_SLUG: 'gate-a', SETTLE_SECONDS: '5' } });
+    await run('bash', [script], { env: patient });
     assert.equal(getCount, 1);
     assert.equal(postCount, 3);
     // A 404 with a body, or a bodyless 404 for the stack's own admin, is final.
     reads = []; posts = ['<h1>Not found</h1>']; getCount = 0; postCount = 0;
-    await assert.rejects(run('bash', [script], { env: { ...env, TENANT_SLUG: 'gate-a', SETTLE_SECONDS: '5' } }));
+    await assert.rejects(run('bash', [script], { env: patient }));
     assert.equal(postCount, 1);
     reads = []; posts = ['']; getCount = 0; postCount = 0;
     await assert.rejects(run('bash', [script], { env }));

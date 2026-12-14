@@ -143,7 +143,10 @@ pub(crate) async fn read(
         .u64_or(READ_AUDIT_WINDOW, 3600)
         .clamp(60, 86_400);
     let scope = tenant.scope();
-    let mut tx = state.db.begin_tenant(&scope).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-core:vault/relay"))
+        .await?;
     let row = by_name(&mut tx, &name).await?;
     let binding = match check(state.types, &host, row.as_ref()) {
         Ok(binding) => binding,

@@ -97,20 +97,35 @@ impl DeleteGuard for TypeHooks {
                 .and_then(Value::as_str)
                 .unwrap_or_default()
                 .to_owned();
-            let (ids, count) = closure::nodes_of_type(tx, &name, DEPENDANTS).await?;
+            let (ids, nodes) = closure::nodes_of_type(tx, &name, DEPENDANTS).await?;
+            // Kn-dev spec p9/06 R22: a schedule's fan-out names the type (restrict delete).
+            let schedules = closure::schedules_of_type(tx, &name, DEPENDANTS).await?;
+            let count = nodes + i64::try_from(schedules.len()).unwrap_or(i64::MAX);
             if count == 0 {
                 return Ok(());
             }
-            let dependants: Vec<Value> = ids
+            let mut dependants: Vec<Value> = ids
                 .iter()
                 .map(|id| json!({"type": NODES, "key": id.to_string(), "path": "/nodeType"}))
                 .collect();
+            dependants.extend(
+                schedules
+                    .iter()
+                    .map(|id| json!({"type": "scheduled-jobs", "key": id.to_string(), "path": "/fanOut/nodeType"})),
+            );
             let mut meta = Map::new();
             meta.insert("dependantCount".into(), json!(count));
             meta.insert("dependants".into(), Value::Array(dependants));
             Err(WriteError::Conflict {
                 code: core_metadata::guards::references::IN_USE,
-                detail: format!("'{name}' is the type of {count} org nodes"),
+                detail: if schedules.is_empty() {
+                    format!("'{name}' is the type of {nodes} org nodes")
+                } else {
+                    format!(
+                        "'{name}' is the type of {nodes} org nodes and the fan-out of {} schedules",
+                        schedules.len()
+                    )
+                },
                 meta,
             })
         }

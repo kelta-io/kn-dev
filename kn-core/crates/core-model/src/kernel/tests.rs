@@ -139,6 +139,8 @@ fn kernel_matches_reference() {
                     "delegatedDirectActions",
                     // Kn-dev spec p8/06 R3.
                     "delegatedReadOnlySystem",
+                    // Kn-dev spec p9/07 R5: the node admin's ceiling.
+                    "assignableProfiles",
                 ] {
                     let flag = profiles["fields"]
                         .as_array()
@@ -199,6 +201,17 @@ fn kernel_matches_reference() {
                 let fields = expected["fields"].as_array_mut().unwrap();
                 let at = fields.iter().position(|f| f["name"] == "description").unwrap() + 1;
                 fields.insert(at, icon);
+                // Kn-dev spec p9/03 R13, R14: the tree settings (after `icon`).
+                for (offset, name) in ["treeScope", "treeReads"].into_iter().enumerate() {
+                    let tree = added["fields"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .find(|x| x["name"] == name)
+                        .unwrap()
+                        .clone();
+                    expected["fields"].as_array_mut().unwrap().insert(at + 1 + offset, tree);
+                }
             }
             // Spec p1/07 Q6: `immutable` and `columnName` are new kernel fields.
             "fields" => {

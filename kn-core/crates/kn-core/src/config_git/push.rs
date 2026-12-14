@@ -153,7 +153,11 @@ impl PushHandler {
             return Ok(Outcome::Done);
         };
         let tenant = &job.tenant;
-        let mut tx = self.git.db.begin_tenant(tenant).await?;
+        let mut tx = self
+            .git
+            .db
+            .begin_tenant(tenant, kn_db::NodeBinding::root("kn-core:config_git/push"))
+            .await?;
         let loaded = match store::load(&mut tx, id).await? {
             Some(loaded) if !store::is_final(&loaded.status) => loaded,
             _ => {
@@ -187,7 +191,11 @@ impl PushHandler {
             Err(_) => Err(Failed::of(Code::DeadlineExceeded)),
         };
         let last = job.attempt >= job.policy.max_attempts;
-        let mut tx = self.git.db.begin_tenant(tenant).await?;
+        let mut tx = self
+            .git
+            .db
+            .begin_tenant(tenant, kn_db::NodeBinding::root("kn-core:config_git/push"))
+            .await?;
         let mut pending: Vec<PendingReceipt> = Vec::new();
         let outcome = match result {
             Ok(pushed) => {
@@ -283,7 +291,11 @@ impl PushHandler {
             .await
             .ok()
             .and_then(|view| view.get::<String>(core_settings::hooks::LOCALE_DEFAULT_KEY).ok());
-        let mut tx = self.git.db.begin_tenant(&host.tenant).await?;
+        let mut tx = self
+            .git
+            .db
+            .begin_tenant(&host.tenant, kn_db::NodeBinding::root("kn-core:config_git/push"))
+            .await?;
         let title = match &host.title {
             Some(title) => CommitTitle::Given(title.clone()),
             None => CommitTitle::Message(message(&mut tx, locale.as_deref(), COMMIT_TITLE, DEFAULT_TITLE).await?),
@@ -349,6 +361,7 @@ impl Handler for PushHandler {
                 GiveUp::TimedOut => Code::DeadlineExceeded,
                 GiveUp::Exhausted(code) => Code::parse(&code).unwrap_or(Code::InternalError),
                 GiveUp::Abandoned => Code::Abandoned,
+                GiveUp::ContextEnded(_) => Code::Abandoned,
             };
             store::fail(tx, id, code, &Progress::default()).await?;
             Ok(())
@@ -378,7 +391,11 @@ impl Host {
 
     async fn recheck_now(&self) -> Result<(), Failed> {
         let checked = async {
-            let mut tx = self.git.db.begin_tenant(&self.tenant).await?;
+            let mut tx = self
+                .git
+                .db
+                .begin_tenant(&self.tenant, kn_db::NodeBinding::root("kn-core:config_git/push"))
+                .await?;
             let checked = recheck_in(&mut tx, &self.git, &self.loaded).await?;
             tx.commit().await?;
             Ok::<_, BoxError>(checked)
@@ -421,7 +438,11 @@ impl Host {
 
     async fn save_branch_row(&self, branch: &str) -> Result<SaveBranch, BoxError> {
         let copy = &self.loaded.copy;
-        let mut tx = self.git.db.begin_tenant(&self.tenant).await?;
+        let mut tx = self
+            .git
+            .db
+            .begin_tenant(&self.tenant, kn_db::NodeBinding::root("kn-core:config_git/push"))
+            .await?;
         let row = store::save_branch(&mut tx, &copy.api_base_url, &copy.repository, branch).await?;
         tx.commit().await?;
         Ok(row)
@@ -429,7 +450,11 @@ impl Host {
 
     async fn record(&self, branch: &str, sha: &str, pending: bool) -> Result<(), BoxError> {
         let copy = &self.loaded.copy;
-        let mut tx = self.git.db.begin_tenant(&self.tenant).await?;
+        let mut tx = self
+            .git
+            .db
+            .begin_tenant(&self.tenant, kn_db::NodeBinding::root("kn-core:config_git/push"))
+            .await?;
         if pending {
             store::record_pending(&mut tx, &copy.api_base_url, &copy.repository, branch, sha).await?;
         } else {
@@ -440,7 +465,11 @@ impl Host {
     }
 
     async fn content_sent_in(&self, progress: &Progress) -> Result<(), BoxError> {
-        let mut tx = self.git.db.begin_tenant(&self.tenant).await?;
+        let mut tx = self
+            .git
+            .db
+            .begin_tenant(&self.tenant, kn_db::NodeBinding::root("kn-core:config_git/push"))
+            .await?;
         store::progress(&mut tx, self.id, progress).await?;
         store::content_sent(&mut tx, self.id).await?;
         let counts = progress.counts.unwrap_or_default();

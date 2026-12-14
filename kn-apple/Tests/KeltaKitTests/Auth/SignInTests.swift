@@ -42,8 +42,22 @@ struct SignInTests {
         let stand = Stand()
         let context = try await stand.context()
         let browser = FixtureBrowser(issuer: stand.fixture)
-        _ = try await SignIn(context: context, transport: stand.transport, keys: softwareKeys).run(with: browser, switchUser: true)
+        _ = try await SignIn(context: context, transport: stand.transport, keys: softwareKeys).run(with: browser, prompt: .login)
         #expect(query(try #require(browser.authorizeURLs.first))["prompt"] == "login")
+    }
+
+    /// kn-dev spec p9/02 C16: `shell.switch-assignment` re-authorizes so kn-identity's picker
+    /// chooses the assignment (R11 (a)); the code flow is otherwise the same.
+    @Test func switchAssignmentSendsPromptSelectAccount() async throws {
+        let stand = Stand()
+        let context = try await stand.context()
+        let browser = FixtureBrowser(issuer: stand.fixture)
+        let signedIn = try await SignIn(context: context, transport: stand.transport, keys: softwareKeys).run(with: browser, prompt: .selectAccount)
+        let q = query(try #require(browser.authorizeURLs.first))
+        #expect(q["prompt"] == "select_account")
+        #expect(q["code_challenge_method"] == "S256")
+        #expect(q["dpop_jkt"] == PublicJWK(signedIn.key.publicKey).thumbprint)
+        #expect(!signedIn.accessToken.isEmpty)
     }
 
     @Test func aWrongStateOrIssIsRefused() async throws {

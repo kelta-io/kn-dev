@@ -1,0 +1,85 @@
+{
+  "name": "org-assignments",
+  "displayName": "Org assignments",
+  "description": "A user's assignments (kn-dev spec p9/02): a profile the user holds at a node of the tenant's org tree, one per user per node. The one at the root is the user's root assignment, which users.profileId reads. A credential acts as one assignment; suspending or removing it ends that assignment's credentials. Data, not config: in no tree, export, plan or bundle. Read like users (VIEW_ALL_DATA, MODIFY_ALL_DATA or MANAGE_USERS), written with MANAGE_USERS or MODIFY_ALL_DATA.",
+  "table": "org_assignment",
+  "kind": "data",
+  "fieldGrants": false,
+  "immutableFields": [
+    "user",
+    "orgNode"
+  ],
+  "naturalKey": [
+    "user",
+    "orgNode"
+  ],
+  "readPermission": [
+    "VIEW_ALL_DATA",
+    "MODIFY_ALL_DATA",
+    "MANAGE_USERS"
+  ],
+  "writePermission": [
+    "MANAGE_USERS",
+    "MODIFY_ALL_DATA"
+  ],
+  "treeScope": "node",
+  "treeReads": "down",
+  "agent": {
+    "read": true,
+    "write": "plan",
+    "detail": "An assignment gives a user a profile at a node, as users.profileId does at the root: written only through a plan a person approves, as users is."
+  },
+  "fields": [
+    {
+      "name": "user",
+      "type": "LOOKUP",
+      "column": "user_id",
+      "required": true,
+      "reference": {
+        "collection": "users",
+        "onDelete": "restrict"
+      },
+      "description": "The user. Never changes: moving someone is a delete and a create."
+    },
+    {
+      "name": "orgNode",
+      "type": "LOOKUP",
+      "column": "org_node_id",
+      "required": true,
+      "reference": {
+        "collection": "org-nodes",
+        "onDelete": "restrict"
+      },
+      "description": "The node. Never changes. A node an assignment names cannot be deleted."
+    },
+    {
+      "name": "profile",
+      "type": "LOOKUP",
+      "column": "profile_id",
+      "required": true,
+      "reference": {
+        "collection": "profiles",
+        "onDelete": "restrict"
+      },
+      "description": "The profile the user holds at the node. Not a delegation profile; a service profile only at the root of its own SERVICE user."
+    },
+    {
+      "name": "status",
+      "type": "STRING",
+      "required": true,
+      "default": "ACTIVE",
+      "enum": [
+        "ACTIVE",
+        "SUSPENDED"
+      ],
+      "description": "ACTIVE or SUSPENDED. Suspending ends the assignment's credentials: those bound before it stay dead after a resume."
+    },
+    {
+      "name": "lastUsedAt",
+      "type": "DATETIME",
+      "column": "last_used_at",
+      "systemMaintained": true,
+      "description": "When a sign-in or a switch last picked the assignment."
+    }
+  ]
+}

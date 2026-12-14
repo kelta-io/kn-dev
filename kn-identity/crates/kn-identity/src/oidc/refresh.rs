@@ -84,14 +84,21 @@ pub struct RefreshCookie {
     pub name: &'static str,
     /// `Secure`.
     pub secure: bool,
-    /// `<path of I>/oauth2/`.
+    /// `<path of I>/oauth2/`, or `/oauth2/` on a custom host (kn-dev spec p9/10 R28).
     pub path: String,
 }
 
 impl RefreshCookie {
-    /// The cookie of `ctx`'s issuer.
+    /// The cookie of `ctx`'s issuer. A request the edge forwarded from an `ACTIVE` custom host of
+    /// the issuer's tenant (`ctx.custom_host`, kn-dev spec p9/10 R28) gets the same cookie at
+    /// `Path=/oauth2/` on that host: the browser sent the call to `https://<host>/oauth2/…`, so
+    /// the cookie lives on that host only (no `Domain`, as everywhere).
     pub fn of(state: &Identity, ctx: &TenantCtx) -> Self {
-        Self::new(&state.issuer, &ctx.issuer_path)
+        if ctx.custom_host.is_some() {
+            Self::new(&state.issuer, "")
+        } else {
+            Self::new(&state.issuer, &ctx.issuer_path)
+        }
     }
 
     /// The cookie of the tenant issuer whose path is `issuer_path`, under `base`: its name and
@@ -136,13 +143,17 @@ impl RefreshCookie {
     }
 }
 
-/// The cookie client's `Origin` rule: the request carries an `Origin` that is `I`'s own or
-/// listed in `identity.cors.allowed-origins`; otherwise nothing is read, redeemed or spent.
-pub fn origin_allowed(state: &Identity, headers: &HeaderMap) -> bool {
+/// The cookie client's `Origin` rule: the request carries an `Origin` that is `I`'s own, listed
+/// in `identity.cors.allowed-origins`, or `https://<host>` of an `ACTIVE` custom host of `ctx`'s
+/// tenant (kn-dev spec p9/10 R28; never another tenant's); otherwise nothing is read, redeemed or
+/// spent.
+pub fn origin_allowed(state: &Identity, ctx: &TenantCtx, headers: &HeaderMap) -> bool {
     let Some(origin) = headers.get(header::ORIGIN).and_then(|o| o.to_str().ok()) else {
         return false;
     };
-    origin == state.issuer.origin() || state.settings.platform().cors_origins().iter().any(|o| o == origin)
+    origin == state.issuer.origin()
+        || state.settings.platform().cors_origins().iter().any(|o| o == origin)
+        || state.hosts.is_origin_of(ctx.id(), origin)
 }
 
 /// A response's `Set-Cookie`.
@@ -226,7 +237,12 @@ pub struct Asked<'a> {
     pub scope: Option<&'a str>,
     /// `resource`, normalized (kn-dev spec p8/07 C13).
     pub resource: Option<&'a str>,
+    /// `org_assignment`: the switch (kn-dev spec p9/02 R19).
+    pub org_assignment: Option<&'a str>,
 }
+
+/// R20's one description for every target that is not a live assignment of the grant's user.
+const NOT_A_TARGET: &str = "The assignment is not one of the user's.";
 
 /// The refresh grant, after client authentication named and authenticated `client` (steps
 /// 2–10). Every `invalid_grant` clears the refresh cookie of a cookie client.
@@ -275,6 +291,18 @@ async fn run(
             "The client may not use refresh tokens.",
         ));
     }
+    // 2a. Kn-dev spec p9/02 R19: only a first-party client switches; a target that is no id is
+    // no assignment of the user (R20). Nothing is spent.
+    let switch = match asked.org_assignment {
+        None => None,
+        Some(_) if !client.first_party => {
+            return Err(bad_request(
+                "invalid_request",
+                "This client may not switch assignments; re-authorize with prompt=select_account.",
+            ));
+        }
+        Some(text) => Some(Uuid::parse_str(text).map_err(|_| bad_request("invalid_target", NOT_A_TARGET))?),
+    };
     // 3. The token: the cookie for a cookie client (its Origin already checked), else the body.
     let presented = if client.refresh_token_cookie {
         if presented_param.is_some() {
@@ -298,7 +326,11 @@ async fn run(
     let now = state.clock.now();
 
     // 4. Find it, without a lock.
-    let mut tx = state.db.begin_tenant(&scope).await.map_err(|_| unavailable())?;
+    let mut tx = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:oidc/refresh"))
+        .await
+        .map_err(|_| unavailable())?;
     let found = sql::refresh_token(&mut tx, &hash).await.map_err(|_| unavailable())?;
     tx.commit().await.map_err(|_| unavailable())?;
     let Some(row) = found else {
@@ -402,7 +434,7 @@ async fn run(
             crate::consent::ResourceRead::Unavailable => return Err(unavailable()),
         }
     }
-    let subject = match current_subject(state, ctx, grant.user_id, grant.created_at).await {
+    let subject = match current_user(state, ctx, grant.user_id, grant.created_at).await {
         Ok(Ok(subject)) => subject,
         Ok(Err(reason)) => {
             revoke(state, ctx, grant.user_id, Selector::Grant(grant.id), reason).await?;
@@ -416,7 +448,11 @@ async fn run(
         .tenant(ctx.tenant_id().ok_or_else(unavailable)?)
         .await
         .map_err(|_| unavailable())?;
-    let mut tx = state.db.begin_tenant(&scope).await.map_err(|_| unavailable())?;
+    let mut tx = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:oidc/refresh"))
+        .await
+        .map_err(|_| unavailable())?;
     let lock = sql::lock_user(&mut tx, grant.user_id)
         .await
         .map_err(|_| unavailable())?;
@@ -456,6 +492,67 @@ async fn run(
     if expired(&locked, issued_at) {
         return Err(dead());
     }
+    // 9a. Kn-dev spec p9/02 R23: the grant's binding, re-read with the user under the lock; not
+    // live, or bound at or before its cutoff, ends the grant. R20: a switch's target too.
+    let held = locked.grant.binding;
+    let read = bound_principal(state, ctx, grant.user_id, held.assignment).await?;
+    let judged = read.as_ref().map_or(Err(Reason::AssignmentRemoved), |read| {
+        crate::assignments::judge_principal(read, held, locked.grant.bound_at)
+    });
+    let (Ok(()), Some(read)) = (judged, read) else {
+        let reason = judged.err().unwrap_or(Reason::AssignmentRemoved);
+        let mut revocations = Revocations::new();
+        revocations
+            .revoke(&state.outbox, &mut tx, &lock, Selector::Grant(grant.id), reason)
+            .await
+            .map_err(|_| unavailable())?;
+        revocations.commit(&state.outbox, tx).await.map_err(|_| unavailable())?;
+        return Err(dead());
+    };
+    let (read, binding) = match switch {
+        None => (read, held),
+        Some(target) => {
+            let Some(read) = bound_principal(state, ctx, grant.user_id, target).await? else {
+                return Err(bad_request("invalid_target", NOT_A_TARGET));
+            };
+            let target = match read.assignment.as_ref() {
+                Some(a) if a.id == target => crate::assignments::Bound {
+                    assignment: a.id,
+                    node: a.org_node_id,
+                },
+                _ => return Err(bad_request("invalid_target", NOT_A_TARGET)),
+            };
+            if crate::assignments::judge_principal(&read, target, issued_at).is_err() {
+                return Err(bad_request("invalid_target", NOT_A_TARGET));
+            }
+            // R20, R33: the grant's sign-in method allows the target's profile, and its MFA rule
+            // is met by the grant's `amr`.
+            let method = crate::assignments::picker::method_of(state, ctx, locked.grant.sign_in_method.as_deref())
+                .await
+                .map_err(|_| unavailable())?;
+            let profile = read.profile_name.clone().unwrap_or_default();
+            let satisfied = method.as_ref().is_some_and(|method| {
+                crate::assignments::method_allows(method, &read.user_type, [profile.as_str()])
+                    && !crate::assignments::needs_step_up(method, &profile, &grant.amr)
+            });
+            if !satisfied {
+                return Err(bad_request(
+                    "insufficient_user_authentication",
+                    "The sign-in does not satisfy this assignment; re-authorize with prompt=select_account.",
+                ));
+            }
+            (read, target)
+        }
+    };
+    let subject = subject.bound(
+        crate::assignments::Pick {
+            assignment: binding.assignment,
+            node: binding.node,
+            at: issued_at,
+        },
+        read.profile_id,
+        read.profile_name.clone(),
+    );
     // 9b. Consent (kn-dev spec p5/09 C9): an app that requires it holds the user's consent for
     // the grant's scopes, read under the lock. A family without it (a withdrawal, consent turned
     // on, a family older than the consent) ends here, reason `consent-missing`.
@@ -509,6 +606,27 @@ async fn run(
         revocations.commit(&state.outbox, tx).await.map_err(|_| unavailable())?;
         return Err(dead());
     }
+    // R21: a switch rebinds the grant and revokes its live access tokens by token (and the
+    // delegated grants sourced from them) before the rotation inserts the new one.
+    let switched = if switch.is_some() {
+        sql::rebind(&mut tx, &lock, grant.id, binding)
+            .await
+            .map_err(|_| unavailable())?;
+        let mut revocations = Revocations::new();
+        revocations
+            .revoke_tokens(
+                &state.outbox,
+                &mut tx,
+                &lock,
+                grant.id,
+                crate::store::revoke::TokenReason::AssignmentSwitch,
+            )
+            .await
+            .map_err(|_| unavailable())?;
+        Some(revocations)
+    } else {
+        None
+    };
     let request = Issue {
         issuer: &ctx.issuer,
         tenant_id: ctx.id(),
@@ -543,22 +661,51 @@ async fn run(
     )
     .await
     .map_err(|_| unavailable())?;
-    crate::connected_apps::audit::commit_user_issue(
-        &state.audit,
-        tx,
-        client,
-        &crate::connected_apps::audit::UserIssue {
-            grant_id: grant.id,
-            jti: tokens.access_jti,
-            grant_type: "refresh_token",
-            scope: &token_scope,
-            exp: tokens.access_expires_at,
-            subject: grant.user_id,
-        },
-        values.app_audit_window(),
-    )
-    .await
-    .map_err(|_| unavailable())?;
+    let issue = crate::connected_apps::audit::UserIssue {
+        grant_id: grant.id,
+        jti: tokens.access_jti,
+        grant_type: "refresh_token",
+        scope: &token_scope,
+        exp: tokens.access_expires_at,
+        subject: grant.user_id,
+    };
+    if let Some(revocations) = switched {
+        // R22's audit and the issue, one commit with the switch's revocations.
+        let mut staged = Staged::new();
+        let event = events::assignment_switched(
+            grant.user_id,
+            grant.id,
+            &client.client_id,
+            held.assignment,
+            binding.assignment,
+        )
+        .build()
+        .map_err(|_| unavailable())?;
+        staged
+            .enqueue(&state.audit, &mut tx, event)
+            .await
+            .map_err(|_| unavailable())?;
+        let staged = crate::connected_apps::audit::stage_user_issue(
+            &state.audit,
+            &mut tx,
+            client,
+            &issue,
+            values.app_audit_window(),
+            staged,
+        )
+        .await
+        .map_err(|_| unavailable())?;
+        revocations
+            .commit_audited(&state.outbox, tx, Vec::new(), staged, &state.audit)
+            .await
+            .map_err(|_| unavailable())?;
+        // R16.
+        crate::assignments::record_use(state, ctx.id(), binding.assignment).await;
+    } else {
+        crate::connected_apps::audit::commit_user_issue(&state.audit, tx, client, &issue, values.app_audit_window())
+            .await
+            .map_err(|_| unavailable())?;
+    }
     if client.app.is_some() {
         crate::metrics::connected_app_token("refresh_token", "issued");
     }
@@ -608,10 +755,30 @@ fn expired(row: &RefreshRow, now: Timestamp) -> bool {
     row.expires_at.is_none_or(|at| at <= now) || row.grant.refresh_expires_at.is_none_or(|at| at <= now)
 }
 
+/// The principal read with `assignment` (kn-dev spec p9/02 C14), under the caller's user lock:
+/// `None` for a user core no longer has (no assignment of it is live); core down is `503`.
+async fn bound_principal(
+    state: &Identity,
+    ctx: &TenantCtx,
+    user: Uuid,
+    assignment: Uuid,
+) -> Result<Option<crate::core_client::Principal>, Refused> {
+    match state
+        .core
+        .principal_at(ctx.id(), user, crate::core_client::At::Assignment(assignment))
+        .await
+    {
+        Ok(read) => Ok(Some(read)),
+        Err(CoreError::NotFound) => Ok(None),
+        Err(_) => Err(unavailable()),
+    }
+}
+
 /// Step 8: the principal (`ACTIVE`, no status change since the grant began), the tenant's
 /// status change, then the lookup by the principal's current email for the claims (C4). `Ok(Err)`
-/// names the revoke reason; `Err` is a core failure or timeout.
-pub(crate) async fn current_subject(
+/// names the revoke reason; `Err` is a core failure or timeout. The subject has no profile and
+/// no binding: the caller binds it (kn-dev spec p9/02 R18).
+pub(crate) async fn current_user(
     state: &Identity,
     ctx: &TenantCtx,
     user: Uuid,
@@ -647,11 +814,12 @@ pub(crate) async fn current_subject(
     Ok(Ok(Subject {
         user_id: found.user_id,
         email: Some(found.email),
-        profile_id: found.profile_id,
-        profile_name: found.profile_name,
+        profile_id: None,
+        profile_name: None,
         user_type: found.user_type,
         display_name: found.display_name,
         email_verified: found.email_verified,
+        binding: None,
     }))
 }
 
@@ -661,7 +829,11 @@ const TOKEN_REUSE: &str = "token.reuse-detected";
 
 async fn reuse(state: &Identity, ctx: &TenantCtx, row: &RefreshRow) -> Result<(), Refused> {
     let scope = ctx.scope().ok_or_else(unavailable)?;
-    let mut tx = state.db.begin_tenant(&scope).await.map_err(|_| unavailable())?;
+    let mut tx = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:oidc/refresh"))
+        .await
+        .map_err(|_| unavailable())?;
     let lock = sql::lock_user(&mut tx, row.grant.user_id)
         .await
         .map_err(|_| unavailable())?;
@@ -741,7 +913,11 @@ const DPOP_MISMATCH: &str = "token.dpop-mismatch";
 async fn mismatch(state: &Identity, ctx: &TenantCtx, row: &RefreshRow) -> Result<(), Refused> {
     let grant = &row.grant;
     let scope = ctx.scope().ok_or_else(unavailable)?;
-    let mut tx = state.db.begin_tenant(&scope).await.map_err(|_| unavailable())?;
+    let mut tx = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:oidc/refresh"))
+        .await
+        .map_err(|_| unavailable())?;
     let lock = sql::lock_user(&mut tx, grant.user_id)
         .await
         .map_err(|_| unavailable())?;
@@ -818,7 +994,10 @@ pub async fn revoke_in_own_tx(
     reason: Reason,
 ) -> Result<(), RevokeError> {
     let scope = ctx.scope().ok_or(RevokeError::NoTenant)?;
-    let mut tx = state.db.begin_tenant(&scope).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:oidc/refresh"))
+        .await?;
     let lock = sql::lock_user(&mut tx, user).await?;
     let mut revocations = Revocations::new();
     revocations

@@ -6,6 +6,7 @@ pub mod claims;
 pub mod device;
 pub mod dpop;
 pub mod logout;
+pub mod redirect;
 pub mod refresh;
 pub mod revocation;
 pub mod signin;
@@ -63,6 +64,15 @@ pub struct Grant {
     /// page and its re-checks use this snapshot and never refetch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url_client: Option<UrlSnapshot>,
+    /// The node of the custom host the redirect URI names (kn-dev spec p9/10 R29): it orders the
+    /// assignment pick (R31) and brands the pages (R30 (b′)). Kept apart from the request's
+    /// `kn_org_node` (p9/08's hint); it never reaches a token, a grant row or the audit log.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_node: Option<Uuid>,
+    /// The request's `kn_org_node` when it names `host_node` or a node below it (R30 (b)), read
+    /// once at authorize; `None` otherwise, and the host node brands the pages.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_hint: Option<Uuid>,
 }
 
 /// What the consent step keeps of a URL client's document and its resource (kn-dev spec p8/07
@@ -109,10 +119,21 @@ pub struct Pending {
     pub authorize_url: String,
     /// The end.
     pub expires_at: Timestamp,
-    /// `prompt=login` (or `select_account`) was asked: a federated start forwards it (kn-dev
-    /// spec p5/06 C8).
+    /// `prompt=login` was asked: a federated start forwards it (kn-dev spec p5/06 C8).
     #[serde(default)]
     pub prompt_login: bool,
+    /// `prompt=select_account` was asked: the picker after the sign-in (kn-dev spec p9/02 R11).
+    #[serde(default)]
+    pub select_account: bool,
+    /// The assignment the sign-in is for, picked before it (kn-dev spec p9/02 R33: a pick that
+    /// needs a second factor the session lacks signs in again for it). The MFA step is judged on
+    /// its profile, and the step binds it when it is still live.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org_assignment: Option<Uuid>,
+    /// The node of `org_assignment` (kn-dev spec p9/08 R15 (a)): it brands the pages of the
+    /// sign-in for the pick and nothing else. It never binds: the step reads the assignment live.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org_node: Option<Uuid>,
     /// `max_age`, forwarded the same way.
     #[serde(default)]
     pub max_age: Option<u64>,
@@ -129,6 +150,20 @@ pub struct Pending {
 impl Expires for Pending {
     fn expires_at(&self) -> Timestamp {
         self.expires_at
+    }
+}
+
+impl Pending {
+    /// What brands this request's pages (kn-dev spec p9/08 R15 (a), (b); p9/10 R30): the picked
+    /// node, else the request's `kn_org_node` judged against the host node, else the host node.
+    pub fn branding(&self) -> crate::pages::Branding<'_> {
+        crate::pages::Branding::request(&self.authorize_url, self.org_node).of_grant(&self.grant)
+    }
+
+    /// The node that brands this request's pages ([`crate::pages::branding_node`]); `None`: the
+    /// root.
+    pub fn branding_node(&self) -> Option<Uuid> {
+        crate::pages::branding_node(self.tenant_id, self.branding())
     }
 }
 
@@ -163,6 +198,10 @@ pub struct Code {
     pub amr: Vec<String>,
     /// The session key it was issued from (spec 09b X5).
     pub session_key: String,
+    /// The session's `auth-methods` row when not the password method (kn-dev spec p9/02 R20):
+    /// the grant keeps it for a switch's method check.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sign_in_method: Option<String>,
     /// Issued or redeemed.
     pub state: CodeState,
     /// The grant of the redemption.
@@ -214,7 +253,7 @@ pub fn discovery_document(issuer: &str) -> Value {
         "claims_supported": [
             "iss", "sub", "aud", "exp", "iat", "auth_time", "nonce", "acr", "amr", "azp", "at_hash", "sid",
             "email", "email_verified", "name", "given_name", "family_name", "preferred_username",
-            "updated_at", "tenant_id", "profile_id", "profile_name", "user_type"
+            "updated_at", "tenant_id", "profile_id", "profile_name", "user_type", "org_node", "org_assignment"
         ],
         "acr_values_supported": ["password"],
         // Claims (Craig 2026-11-01): the `claims` parameter is not supported.
@@ -272,7 +311,7 @@ pub async fn discovery(
     let mut response = public_json(StatusCode::OK, &document);
     cors(
         &headers,
-        &state.settings.platform().cors_origins(),
+        &crate::web::tenant_origins(&state, ctx.id()),
         false,
         &mut response,
     );
@@ -287,13 +326,14 @@ pub async fn jwks(
     uri: Uri,
     headers: HeaderMap,
 ) -> Response {
-    if let Err(refusal) = with_tenant(&state, &headers, &method, &uri, &slug).await {
-        return refusal.into_response();
-    }
+    let ctx = match with_tenant(&state, &headers, &method, &uri, &slug).await {
+        Ok(ctx) => ctx,
+        Err(refusal) => return refusal.into_response(),
+    };
     let mut response = public_json(StatusCode::OK, state.keys.jwks());
     cors(
         &headers,
-        &state.settings.platform().cors_origins(),
+        &crate::web::tenant_origins(&state, ctx.id()),
         false,
         &mut response,
     );
@@ -349,6 +389,7 @@ mod tests {
             method: crate::oidc::signin::PASSWORD,
             password_method: Some(&seeded),
             federation: None,
+            assignment: None,
         };
         let checked = crate::oidc::signin::check_password(
             &h.state,

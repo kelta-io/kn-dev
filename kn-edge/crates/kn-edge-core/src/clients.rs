@@ -19,9 +19,11 @@ use uuid::Uuid;
 use crate::audit::reporter::{AuditReport, ReportError};
 use crate::authz::PolicyDoc;
 use crate::bootstrap::UpstreamUrl;
+use crate::hosts::CustomHostPage;
 use crate::pat::{LastUsed, PatDoc};
 use crate::principal::Principal;
 use crate::tenant::{TenantDoc, TenantList};
+use crate::tls::{CertificateDoc, ChallengeDoc};
 use crate::usage::UsageReport;
 
 /// The largest rate admission reply (kn-protocol `rate-admission.yaml`).
@@ -51,6 +53,42 @@ pub trait CoreApi: Send + Sync {
             ))
         })
     }
+    /// `GET /internal/custom-hosts?page[after]=…&page[size]=…&filter[domain]=…` (kn-dev spec
+    /// p9/10 R18): one page of the custom-host registry, or the 0 or 1 host `domain` holds.
+    fn custom_hosts<'a>(
+        &'a self,
+        _after: Option<&'a str>,
+        _size: u32,
+        _domain: Option<Uuid>,
+    ) -> BoxFuture<'a, Result<CustomHostPage, CallError>> {
+        Box::pin(async {
+            Err(CallError::Unavailable(
+                "custom hosts not implemented by Core client".into(),
+            ))
+        })
+    }
+    /// `GET /internal/custom-hosts/{host}/certificate` with the edge call `Kn-System-Call`
+    /// (kn-dev spec p9/10 R18): the host's certificate and key. The answer is never logged.
+    fn custom_host_certificate<'a>(
+        &'a self,
+        _host: &'a str,
+        _edge_call: &'a str,
+    ) -> BoxFuture<'a, Result<CertificateDoc, CallError>> {
+        Box::pin(async {
+            Err(CallError::Unavailable(
+                "custom host certificate not implemented by Core client".into(),
+            ))
+        })
+    }
+    /// `GET /internal/custom-hosts/{host}/acme-challenge` (kn-dev spec p9/10 R17): the digest of
+    /// an open `tls-alpn-01` challenge.
+    fn custom_host_challenge<'a>(&'a self, _host: &'a str) -> BoxFuture<'a, Result<ChallengeDoc, CallError>> {
+        Box::pin(async {
+            Err(CallError::Unavailable(
+                "custom host challenge not implemented by Core client".into(),
+            ))
+        })
+    }
     /// `GET /internal/edge-routes`, as JSON: the registry parses it, so a table that fails the
     /// schema is refused with its route ids, not lost as a call error.
     fn edge_routes(&self) -> BoxFuture<'_, Result<serde_json::Value, CallError>>;
@@ -68,8 +106,16 @@ pub trait CoreApi: Send + Sync {
             ))
         })
     }
-    /// `GET /internal/principals/{tenantId}/{userId}`.
-    fn principal(&self, tenant: Uuid, user: Uuid) -> BoxFuture<'_, Result<Principal, CallError>>;
+    /// `GET /internal/principals/{tenantId}/{userId}`, with `?orgAssignment=<id>` when
+    /// `assignment` is set (kn-dev spec p9/02 C14): the answer's profile, permissions and
+    /// platform-admin flag are that assignment's, and `assignment` describes it. Without it core
+    /// answers the status fields only (a delegated token's acting principal).
+    fn principal(
+        &self,
+        tenant: Uuid,
+        user: Uuid,
+        assignment: Option<Uuid>,
+    ) -> BoxFuture<'_, Result<Principal, CallError>>;
     /// `GET /internal/pats/{tenantId}/{sha256}`: the live token of that hash in that tenant.
     fn pat<'a>(&'a self, tenant: Uuid, sha256: &'a str) -> BoxFuture<'a, Result<PatDoc, CallError>>;
     /// `POST /internal/pats/last-used`: one batch of admitted tokens.
@@ -182,6 +228,56 @@ impl InternalClient {
     /// `GET path` as JSON.
     pub async fn get_json<T: DeserializeOwned>(&self, path: &str) -> Result<T, CallError> {
         self.get_json_with_catch_up(path, None).await
+    }
+
+    /// `GET path` as JSON with one more header, whose value is a credential: it is marked
+    /// sensitive and never in an error (kn-dev spec p9/10 R18's edge call). `403` and `404` are
+    /// [`CallError::NotFound`] and [`CallError::Unavailable`] as for any call; the body is never
+    /// part of an error.
+    pub async fn get_json_with_header<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        name: &'static str,
+        value: &str,
+    ) -> Result<T, CallError> {
+        let url = self
+            .base
+            .join(path)
+            .map_err(|_| CallError::Unavailable(format!("{path}: not a valid path")))?;
+        let timeout = self.timeout.get();
+        let mut credential = reqwest::header::HeaderValue::from_str(value)
+            .map_err(|_| CallError::Unavailable(format!("{path}: the {name} header is not a header value")))?;
+        credential.set_sensitive(true);
+        let call = async {
+            let response = self
+                .http
+                .get(url)
+                .header("authorization", format!("Bearer {}", self.token.expose()))
+                .header(name, credential)
+                .send()
+                .await
+                .map_err(|e| CallError::Unavailable(format!("{path}: {}", without_url(&e))))?;
+            let status = response.status();
+            if status == reqwest::StatusCode::NOT_FOUND {
+                return Err(CallError::NotFound);
+            }
+            if !status.is_success() {
+                return Err(CallError::Unavailable(format!("{path} answered {status}")));
+            }
+            let body = response
+                .bytes()
+                .await
+                .map_err(|e| CallError::Unavailable(format!("{path}: {}", without_url(&e))))?;
+            // The body may hold a key: a parse error names the path only.
+            serde_json::from_slice(&body)
+                .map_err(|_| CallError::Unavailable(format!("{path}: the answer does not parse")))
+        };
+        tokio::time::timeout(timeout, call).await.unwrap_or_else(|_| {
+            Err(CallError::Unavailable(format!(
+                "{path}: no answer within {} ms",
+                timeout.as_millis()
+            )))
+        })
     }
 
     /// Only the policy lifecycle uses this. The timeout wraps the entire attempt sequence,
@@ -391,6 +487,51 @@ impl CoreApi for CoreClient {
         Box::pin(async move { self.0.get_json("/internal/edge-routes").await })
     }
 
+    fn custom_hosts<'a>(
+        &'a self,
+        after: Option<&'a str>,
+        size: u32,
+        domain: Option<Uuid>,
+    ) -> BoxFuture<'a, Result<CustomHostPage, CallError>> {
+        let mut query = url::form_urlencoded::Serializer::new(String::new());
+        query.append_pair("page[size]", &size.to_string());
+        if let Some(after) = after {
+            query.append_pair("page[after]", after);
+        }
+        if let Some(domain) = domain {
+            query.append_pair("filter[domain]", &domain.to_string());
+        }
+        let path = format!("/internal/custom-hosts?{}", query.finish());
+        Box::pin(async move { self.0.get_json(&path).await })
+    }
+
+    fn custom_host_certificate<'a>(
+        &'a self,
+        host: &'a str,
+        edge_call: &'a str,
+    ) -> BoxFuture<'a, Result<CertificateDoc, CallError>> {
+        Box::pin(async move {
+            self.0
+                .get_json_with_header(
+                    &crate::tls::certificate_path(host),
+                    crate::assertion::EDGE_CALL_HEADER,
+                    edge_call,
+                )
+                .await
+        })
+    }
+
+    fn custom_host_challenge<'a>(&'a self, host: &'a str) -> BoxFuture<'a, Result<ChallengeDoc, CallError>> {
+        Box::pin(async move {
+            self.0
+                .get_json(&format!(
+                    "/internal/custom-hosts/{}/acme-challenge",
+                    urlencoding_path(host)
+                ))
+                .await
+        })
+    }
+
     fn edge_route_policies(&self) -> BoxFuture<'_, Result<PolicyDoc, CallError>> {
         Box::pin(async move { self.0.get_json("/internal/edge-route-policies").await })
     }
@@ -410,8 +551,19 @@ impl CoreApi for CoreClient {
         })
     }
 
-    fn principal(&self, tenant: Uuid, user: Uuid) -> BoxFuture<'_, Result<Principal, CallError>> {
-        Box::pin(async move { self.0.get_json(&format!("/internal/principals/{tenant}/{user}")).await })
+    fn principal(
+        &self,
+        tenant: Uuid,
+        user: Uuid,
+        assignment: Option<Uuid>,
+    ) -> BoxFuture<'_, Result<Principal, CallError>> {
+        Box::pin(async move {
+            let path = match assignment {
+                Some(assignment) => format!("/internal/principals/{tenant}/{user}?orgAssignment={assignment}"),
+                None => format!("/internal/principals/{tenant}/{user}"),
+            };
+            self.0.get_json(&path).await
+        })
     }
 
     fn pat<'a>(&'a self, tenant: Uuid, sha256: &'a str) -> BoxFuture<'a, Result<PatDoc, CallError>> {

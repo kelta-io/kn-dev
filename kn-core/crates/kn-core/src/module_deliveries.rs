@@ -122,6 +122,8 @@ pub struct Source {
     pub occurred_at: Timestamp,
     /// `userId`.
     pub user_id: Option<Uuid>,
+    /// `orgNodeId` (kn-dev spec p9/06 R36); `None` from an envelope written before it.
+    pub org_node: Option<Uuid>,
     /// `payload`.
     pub payload: Value,
 }
@@ -134,6 +136,8 @@ struct Envelope {
     tenant_id: Option<Uuid>,
     timestamp: Timestamp,
     user_id: Option<String>,
+    #[serde(default)]
+    org_node_id: Option<Uuid>,
     #[serde(default)]
     payload: Value,
 }
@@ -162,6 +166,7 @@ pub fn delivery(message: &WorkMessage) -> Option<Delivery> {
             event_type: envelope.event_type,
             occurred_at: envelope.timestamp,
             user_id: envelope.user_id.as_deref().and_then(|id| Uuid::parse_str(id).ok()),
+            org_node: envelope.org_node_id,
             payload: envelope.payload,
         },
     })
@@ -320,7 +325,11 @@ impl DeliveryHandler {
             .platform()
             .millis_or(core_api::records::AUTHZ_REFRESH_WAIT, Duration::from_millis(5000));
         self.records.gate().settled(scope.id(), wait).await;
-        let mut tx = self.db.begin_tenant(scope).await.map_err(transient)?;
+        let mut tx = self
+            .db
+            .begin_tenant(scope, kn_db::NodeBinding::root("kn-core:module_deliveries"))
+            .await
+            .map_err(transient)?;
         let members = self.record(&mut tx, scope.id(), principal, &payload).await;
         tx.commit().await.map_err(transient)?;
         members
@@ -402,6 +411,8 @@ impl DeliveryHandler {
             event_type: delivery.event.event_type.clone(),
             occurred_at: delivery.event.occurred_at,
             user_id: delivery.event.user_id,
+            // Kn-dev spec p9/06 R40: the node the event is about, the root for none.
+            org_node_id: delivery.event.org_node.unwrap_or_else(|| scope.id().as_uuid()),
             rest,
         };
         let attempt = Attempt {
@@ -466,7 +477,11 @@ impl DeliveryHandler {
             .iter()
             .map(|(name, value)| (name.clone(), Value::String(value.clone())))
             .collect();
-        let mut tx = self.db.begin_tenant(&scope).await.map_err(|e| e.to_string())?;
+        let mut tx = self
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-core:module_deliveries"))
+            .await
+            .map_err(|e| e.to_string())?;
         sqlx::query(DEAD)
             .bind(Uuid::now_v7())
             .bind(scope.id().as_uuid())
@@ -621,7 +636,11 @@ impl Supervisor {
 
     /// One tenant's installs: `(every install, those that get a consumer)`.
     async fn installs(&self, scope: &TenantScope) -> Result<(BTreeSet<Uuid>, BTreeSet<Uuid>), BoxError> {
-        let mut tx = self.inner.db.begin_tenant(scope).await?;
+        let mut tx = self
+            .inner
+            .db
+            .begin_tenant(scope, kn_db::NodeBinding::root("kn-core:module_deliveries"))
+            .await?;
         let rows: Vec<(Uuid, Option<bool>)> = sqlx::query_as(INSTALLS)
             .bind(scope.id().as_uuid())
             .fetch_all(tx.conn())

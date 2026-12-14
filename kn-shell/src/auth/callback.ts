@@ -6,7 +6,7 @@ import type { ShellConfig } from '../boot/config.ts';
 import { shellPaths } from '../boot/tenant.ts';
 import { tenantIssuer } from './issuer.ts';
 import { CALLBACK_PROCESSED_KEY, justLoggedOutKey, readKey, removeKey, writeKey } from './keys.ts';
-import { type LoginErrorCode, sanitizeErrorCode } from './login.ts';
+import { callbackErrorCode, type LoginErrorCode } from './login.ts';
 import type { PageNavigation } from './navigation.ts';
 import { credentialEndpoints, discover, type OidcDeps, requestOptions, spaClient } from './oidc.ts';
 import { resolveReturnPath } from './returnPath.ts';
@@ -63,7 +63,7 @@ async function run(config: ShellConfig, slug: string, url: URL, deps: CallbackDe
     return fail('state_mismatch');
   }
   if (params.has('error')) {
-    return fail(sanitizeErrorCode(params.get('error')));
+    return fail(callbackErrorCode(params));
   }
   if (params.get('state') !== transaction.state) {
     return fail('state_mismatch');

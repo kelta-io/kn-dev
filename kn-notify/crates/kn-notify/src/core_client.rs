@@ -248,6 +248,10 @@ pub struct Brand {
     pub logo_url: Option<String>,
     /// The active theme's light primary color, or `None`.
     pub primary_color: Option<String>,
+    /// The effective `ui.brand.name` at the read's node (kn-dev spec p9/08 R18), or `None`;
+    /// absent from a core older than p9/08.
+    #[serde(default)]
+    pub name: Option<String>,
 }
 
 /// Core's answer to a template read: the requested variants and the tenant's brand.
@@ -260,6 +264,29 @@ pub struct Templates {
     /// Absent from a core older than kn-dev spec p5/02: both values `None`.
     #[serde(default)]
     pub brand: Brand,
+}
+
+/// The key the worker reads at a message's node (kn-dev spec p9/08 R20).
+const FROM_NAME: &str = "notify.from.name";
+const RELAY_FROM_ADDRESS: &str = "notify.relay.from-address";
+/// The largest effective-settings answer read (20 keys at most; kn-notify asks for one).
+const EFFECTIVE_RESPONSE_MAX: usize = 64 * 1024;
+
+/// Core's effective values at a node (kn-protocol `effective-settings.v1`, kn-dev spec p9/08 R21).
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Effective {
+    tenant_id: Uuid,
+    /// The node the answer used; `None` for the root (an unknown node is answered there).
+    org_node_id: Option<Uuid>,
+    settings: std::collections::HashMap<String, EffectiveValue>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EffectiveValue {
+    value: Value,
+    #[allow(dead_code)]
+    source: Value,
 }
 
 struct SchemaBytes(usize);
@@ -620,25 +647,27 @@ impl Client {
         }
         Ok(value)
     }
-    /// Reads current permissions after verifying the signed assertion.
+    /// Reads current permissions after verifying the signed assertion. `assignment` is the
+    /// assertion's `aid` (kn-dev spec p9/02 C14): core answers that assignment's permissions,
+    /// and without one the user's status only (no permissions), as for a push's recipient.
     pub async fn principal(
         &self,
         tenant: Uuid,
         user: Uuid,
+        assignment: Option<Uuid>,
         timeout: Duration,
     ) -> Result<Option<Principal>, Error> {
-        let value: Option<Principal> = self
-            .get(
-                self.url(&[
-                    "internal",
-                    "principals",
-                    &tenant.to_string(),
-                    &user.to_string(),
-                ])?,
-                timeout,
-                IDENTITY_RESPONSE_MAX,
-            )
-            .await?;
+        let mut url = self.url(&[
+            "internal",
+            "principals",
+            &tenant.to_string(),
+            &user.to_string(),
+        ])?;
+        if let Some(assignment) = assignment {
+            url.query_pairs_mut()
+                .append_pair("orgAssignment", &assignment.to_string());
+        }
+        let value: Option<Principal> = self.get(url, timeout, IDENTITY_RESPONSE_MAX).await?;
         if value
             .as_ref()
             .is_some_and(|value| value.tenant_id != tenant || value.user_id != user)
@@ -648,11 +677,13 @@ impl Client {
         Ok(value)
     }
     /// The via-keyed principal read of a delegated request (kn-dev spec p8/06 R5(a)): the meet of
-    /// `user` and the install whose service principal is `via`. An unknown `via` is `None`.
+    /// `user`, read at `assignment` (the assertion's `aid`, kn-dev spec p9/02 C14), and the
+    /// install whose service principal is `via`. An unknown `via` is `None`.
     pub async fn principal_via(
         &self,
         tenant: Uuid,
         user: Uuid,
+        assignment: Uuid,
         via: Uuid,
         timeout: Duration,
     ) -> Result<Option<ViaPrincipal>, Error> {
@@ -662,7 +693,9 @@ impl Client {
             &tenant.to_string(),
             &user.to_string(),
         ])?;
-        url.query_pairs_mut().append_pair("via", &via.to_string());
+        url.query_pairs_mut()
+            .append_pair("orgAssignment", &assignment.to_string())
+            .append_pair("via", &via.to_string());
         let value: Option<ViaPrincipal> = self.get(url, timeout, IDENTITY_RESPONSE_MAX).await?;
         if value.as_ref().is_some_and(|value| {
             value.principal.tenant_id != tenant
@@ -745,11 +778,13 @@ impl Client {
         }
     }
     /// Reads only the bounded locale candidates. No unfiltered template request exists.
+    /// `org_node` (kn-dev spec p9/08 R18) asks for the brand at that node; `None` is the root.
     pub async fn templates(
         &self,
         tenant: Uuid,
         key: &str,
         candidates: &[String],
+        org_node: Option<Uuid>,
         timeout: Duration,
     ) -> Result<Option<Templates>, Error> {
         if key.is_empty()
@@ -774,6 +809,10 @@ impl Client {
         let mut url = self.url(&["internal", "message-templates", &tenant.to_string(), key])?;
         url.query_pairs_mut()
             .append_pair("locales", &candidates.join(","));
+        if let Some(node) = org_node {
+            url.query_pairs_mut()
+                .append_pair("orgNode", &node.to_string());
+        }
         let value: Option<Templates> = self.get(url, timeout, TEMPLATE_RESPONSE_MAX).await?;
         let Some(value) = value else { return Ok(None) };
         if value.key != key
@@ -794,6 +833,71 @@ impl Client {
             return Err(Error::Response);
         }
         Ok(Some(value))
+    }
+    /// `notify.from.name` at `org_node` of `tenant` (kn-dev spec p9/08 R20, R21): core's
+    /// `GET /internal/settings/effective/{tenantId}?orgNode=…&key=notify.from.name`, internal
+    /// token, within `timeout`, read fresh for each attempt. `None` when the effective value is
+    /// `null`, which means "as today": the caller uses the root's name. A missing tenant, any
+    /// other status, a malformed answer or a value that is not a string or `null` is an error.
+    pub async fn from_name_at(
+        &self,
+        tenant: Uuid,
+        org_node: Uuid,
+        timeout: Duration,
+    ) -> Result<Option<String>, Error> {
+        self.string_at(tenant, org_node, FROM_NAME, 100, timeout)
+            .await
+    }
+    /// `notify.relay.from-address` at `org_node` of `tenant` (kn-dev spec p9/10 R34): the same
+    /// effective read as [`Self::from_name_at`], for an attempt through the tenant's own relay. The
+    /// effective value inherits down the tree, so a node without its own address answers its
+    /// nearest ancestor's, else the tenant's; `None` is a `null` there (no From address:
+    /// `RELAY_NOT_CONFIGURED`, as at the root). A value that is not an addr-spec of at most 254
+    /// characters is an error.
+    pub async fn relay_from_address_at(
+        &self,
+        tenant: Uuid,
+        org_node: Uuid,
+        timeout: Duration,
+    ) -> Result<Option<String>, Error> {
+        let address = self
+            .string_at(tenant, org_node, RELAY_FROM_ADDRESS, 254, timeout)
+            .await?;
+        match address {
+            Some(address) if !address.contains('@') || address.chars().any(char::is_control) => {
+                Err(Error::Response)
+            }
+            address => Ok(address),
+        }
+    }
+    /// One string setting's effective value at a node: `None` for `null`; another node, another
+    /// tenant, no value, another type or more than `max_chars` characters is an error.
+    async fn string_at(
+        &self,
+        tenant: Uuid,
+        org_node: Uuid,
+        key: &str,
+        max_chars: usize,
+        timeout: Duration,
+    ) -> Result<Option<String>, Error> {
+        let mut url = self.url(&["internal", "settings", "effective", &tenant.to_string()])?;
+        url.query_pairs_mut()
+            .append_pair("orgNode", &org_node.to_string())
+            .append_pair("key", key);
+        let value: Effective = self
+            .get(url, timeout, EFFECTIVE_RESPONSE_MAX)
+            .await?
+            .ok_or(Error::Status)?;
+        if value.tenant_id != tenant || value.org_node_id.is_some_and(|node| node != org_node) {
+            return Err(Error::Response);
+        }
+        match value.settings.get(key).map(|entry| &entry.value) {
+            Some(Value::Null) => Ok(None),
+            Some(Value::String(text)) if text.chars().count() <= max_chars => {
+                Ok(Some(text.clone()))
+            }
+            _ => Err(Error::Response),
+        }
     }
     async fn post<T: DeserializeOwned>(
         &self,
@@ -1044,6 +1148,7 @@ mod tests {
                 Uuid::nil(),
                 "user.invite",
                 &["en-us".to_owned(), "en".to_owned()],
+                None,
                 Duration::from_secs(2),
             )
             .await
@@ -1051,19 +1156,27 @@ mod tests {
             .unwrap();
         assert_eq!(templates.variants[0].locale, "en-US");
         // An answer without `brand` (a core older than kn-dev spec p5/02) has none.
-        assert!(templates.brand.logo_url.is_none() && templates.brand.primary_color.is_none());
+        assert!(
+            templates.brand.logo_url.is_none()
+                && templates.brand.primary_color.is_none()
+                && templates.brand.name.is_none()
+        );
         let request = task.await.unwrap();
         assert!(request.starts_with("GET /internal/message-templates/00000000-0000-0000-0000-000000000000/user.invite?locales=en-us%2Cen HTTP/1.1"));
     }
 
+    /// Kn-dev spec p5/02 C17; p9/08 R18: the read names the message's node, and the brand
+    /// carries the name at it.
     #[tokio::test]
     async fn template_answer_carries_the_brand() {
-        let (client, task) = server("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{\"key\":\"user.invite\",\"variants\":[{\"locale\":\"en\",\"subject\":\"Hi\",\"html\":\"Hi\",\"text\":null,\"variables\":{\"type\":\"object\"},\"version\":1}],\"brand\":{\"logoUrl\":\"https://cdn.example.com/logo.png\",\"primaryColor\":null}}",Duration::ZERO).await;
+        let (client, task) = server("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{\"key\":\"user.invite\",\"variants\":[{\"locale\":\"en\",\"subject\":\"Hi\",\"html\":\"Hi\",\"text\":null,\"variables\":{\"type\":\"object\"},\"version\":1}],\"brand\":{\"logoUrl\":\"https://cdn.example.com/logo.png\",\"primaryColor\":null,\"name\":\"North\"}}",Duration::ZERO).await;
+        let node = Uuid::from_u128(7);
         let templates = client
             .templates(
                 Uuid::nil(),
                 "user.invite",
                 &["en".to_owned()],
+                Some(node),
                 Duration::from_secs(2),
             )
             .await
@@ -1074,7 +1187,97 @@ mod tests {
             Some("https://cdn.example.com/logo.png")
         );
         assert!(templates.brand.primary_color.is_none());
+        assert_eq!(templates.brand.name.as_deref(), Some("North"));
+        let request = task.await.unwrap();
+        assert!(
+            request.starts_with(&format!(
+                "GET /internal/message-templates/00000000-0000-0000-0000-000000000000/user.invite?locales=en&orgNode={node} HTTP/1.1"
+            )),
+            "{request}"
+        );
+    }
+
+    /// Kn-dev spec p9/08 R20, R21: the From name at a node is core's effective read of the one
+    /// key at that node; `null` is "as today"; another tenant, node or shape is an error.
+    #[tokio::test]
+    async fn from_name_at_reads_the_effective_route() {
+        let node = Uuid::from_u128(7);
+        let (client, task) = server("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{\"tenantId\":\"00000000-0000-0000-0000-000000000000\",\"orgNodeId\":\"00000000-0000-0000-0000-000000000007\",\"settings\":{\"notify.from.name\":{\"value\":\"North Support\",\"source\":{\"scope\":\"org-node\",\"scopeId\":\"00000000-0000-0000-0000-000000000007\"}}}}", Duration::ZERO).await;
+        let name = client
+            .from_name_at(Uuid::nil(), node, Duration::from_secs(2))
+            .await
+            .unwrap();
+        assert_eq!(name.as_deref(), Some("North Support"));
+        let request = task.await.unwrap();
+        assert!(
+            request.starts_with(&format!(
+                "GET /internal/settings/effective/00000000-0000-0000-0000-000000000000?orgNode={node}&key=notify.from.name HTTP/1.1"
+            )),
+            "{request}"
+        );
+        assert!(request.contains("authorization: Bearer "));
+        // A deleted node reads as the root (`orgNodeId` null); a null value is "as today".
+        let (client, task) = server("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{\"tenantId\":\"00000000-0000-0000-0000-000000000000\",\"orgNodeId\":null,\"settings\":{\"notify.from.name\":{\"value\":null,\"source\":{\"scope\":\"default\"}}}}", Duration::ZERO).await;
+        assert_eq!(
+            client
+                .from_name_at(Uuid::nil(), node, Duration::from_secs(2))
+                .await,
+            Ok(None)
+        );
         task.await.unwrap();
+        for answer in [
+            // Another node, another tenant, no value, a number, another status.
+            "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{\"tenantId\":\"00000000-0000-0000-0000-000000000000\",\"orgNodeId\":\"00000000-0000-0000-0000-000000000008\",\"settings\":{\"notify.from.name\":{\"value\":\"x\",\"source\":{\"scope\":\"org-node\"}}}}",
+            "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{\"tenantId\":\"00000000-0000-0000-0000-000000000001\",\"orgNodeId\":null,\"settings\":{\"notify.from.name\":{\"value\":\"x\",\"source\":{\"scope\":\"tenant\"}}}}",
+            "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{\"tenantId\":\"00000000-0000-0000-0000-000000000000\",\"orgNodeId\":null,\"settings\":{}}",
+            "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{\"tenantId\":\"00000000-0000-0000-0000-000000000000\",\"orgNodeId\":null,\"settings\":{\"notify.from.name\":{\"value\":3,\"source\":{\"scope\":\"tenant\"}}}}",
+            "HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n",
+            "HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n",
+        ] {
+            let (client, task) = server(answer, Duration::ZERO).await;
+            assert!(
+                client
+                    .from_name_at(Uuid::nil(), node, Duration::from_secs(2))
+                    .await
+                    .is_err(),
+                "{answer}"
+            );
+            task.await.unwrap();
+        }
+    }
+
+    /// Kn-dev spec p9/10 R34: the relay's From address at a node is the same effective read of
+    /// its one key; `null` is no address; a value that is no address is an error.
+    #[tokio::test]
+    async fn relay_from_address_at_reads_the_effective_route() {
+        let node = Uuid::from_u128(7);
+        let (client, task) = server("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{\"tenantId\":\"00000000-0000-0000-0000-000000000000\",\"orgNodeId\":\"00000000-0000-0000-0000-000000000007\",\"settings\":{\"notify.relay.from-address\":{\"value\":\"support@north.example\",\"source\":{\"scope\":\"org-node\"}}}}", Duration::ZERO).await;
+        let address = client
+            .relay_from_address_at(Uuid::nil(), node, Duration::from_secs(2))
+            .await
+            .unwrap();
+        assert_eq!(address.as_deref(), Some("support@north.example"));
+        let request = task.await.unwrap();
+        assert!(
+            request.starts_with(&format!(
+                "GET /internal/settings/effective/00000000-0000-0000-0000-000000000000?orgNode={node}&key=notify.relay.from-address HTTP/1.1"
+            )),
+            "{request}"
+        );
+        for answer in [
+            "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{\"tenantId\":\"00000000-0000-0000-0000-000000000000\",\"orgNodeId\":null,\"settings\":{\"notify.relay.from-address\":{\"value\":\"not-an-address\",\"source\":{\"scope\":\"tenant\"}}}}",
+            "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{\"tenantId\":\"00000000-0000-0000-0000-000000000000\",\"orgNodeId\":null,\"settings\":{\"notify.from.name\":{\"value\":\"x@y.example\",\"source\":{\"scope\":\"tenant\"}}}}",
+        ] {
+            let (client, task) = server(answer, Duration::ZERO).await;
+            assert!(
+                client
+                    .relay_from_address_at(Uuid::nil(), node, Duration::from_secs(2))
+                    .await
+                    .is_err(),
+                "{answer}"
+            );
+            task.await.unwrap();
+        }
     }
 
     #[tokio::test]
@@ -1086,6 +1289,7 @@ mod tests {
                     Uuid::nil(),
                     "user.invite",
                     &["en".to_owned()],
+                    None,
                     Duration::from_secs(2)
                 )
                 .await,

@@ -42,6 +42,7 @@ paths:
       operationId: listApprovalRequests
       x-kn-agent: {expose: tool, tier: read, gate: none}
       x-kn-caller: member
+      x-kn-tree: {scope: reach}
       summary: The requests the caller may read.
       description: 'The caller''s scope (C13). With `filter[collection][eq]` and `filter[record][eq]` together, the record''s
         requests when the caller reads the record.'
@@ -106,6 +107,7 @@ paths:
       operationId: createApprovalRequest
       x-kn-agent: {expose: tool, tier: write, gate: none}
       x-kn-caller: member
+      x-kn-tree: {scope: reach}
       summary: Submits a record for approval.
       description: 'C3: the record''s gate as the caller (an unknown collection or unreadable record `404`, one the caller
         cannot update `403`), then `409 APPROVAL_PENDING`, then the process (`400 reference` at `/data/relationships/process`,
@@ -156,6 +158,7 @@ paths:
       operationId: getApprovalRequest
       x-kn-agent: {expose: tool, tier: read, gate: none, toolset: approvals}
       x-kn-caller: member
+      x-kn-tree: {scope: reach}
       summary: One request; `404` outside the caller's scope.
       parameters:
       - name: id
@@ -196,6 +199,7 @@ paths:
       operationId: updateApprovalRequest
       x-kn-agent: {expose: tool, tier: write, gate: none, toolset: approvals}
       x-kn-caller: member
+      x-kn-tree: {scope: reach}
       summary: Recalls or cancels a pending request.
       description: 'C8: `RECALLED` (the submitter when the pinned process allows recall, or an approvals admin) applies the
         `recall` field updates; `CANCELLED` (an approvals admin only) applies none. Anyone else who reads the request gets
@@ -249,6 +253,7 @@ paths:
       operationId: listApprovalAssignments
       x-kn-agent: {expose: tool, tier: read, gate: none}
       x-kn-caller: member
+      x-kn-tree: {scope: reach}
       summary: The assignments the caller may read.
       description: 'The caller''s scope (C13). `filter[approver]`, `filter[status]` and `filter[request]` serve the inbox
         (spec p3/12); `filter[collection][eq]` with `filter[record][eq]`, the record''s assignments when the caller reads
@@ -315,6 +320,7 @@ paths:
       operationId: getApprovalAssignment
       x-kn-agent: {expose: tool, tier: read, gate: none, toolset: approvals}
       x-kn-caller: member
+      x-kn-tree: {scope: reach}
       summary: One assignment; `404` outside the caller's scope.
       parameters:
       - name: id
@@ -355,6 +361,7 @@ paths:
       operationId: decideApprovalAssignment
       x-kn-agent: {expose: tool, tier: write, gate: none, toolset: approvals}
       x-kn-caller: member
+      x-kn-tree: {scope: reach}
       summary: Approves or rejects, as the assignment's approver.
       description: 'C6, C7: only the approver, while still available, decides; anyone else who reads it gets `403`. A
         decided or cancelled assignment, or a final request, is `409 APPROVAL_NOT_PENDING`; any other attribute is `400

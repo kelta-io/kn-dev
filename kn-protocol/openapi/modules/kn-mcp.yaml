@@ -72,6 +72,7 @@ paths:
       x-kn-agent: {expose: never, reason: transport}
       summary: One JSON-RPC message.
       x-kn-caller: user
+      x-kn-tree: {scope: reach}
       parameters:
         - name: MCP-Protocol-Version
           in: header
@@ -123,6 +124,7 @@ paths:
       x-kn-agent: {expose: never, reason: transport}
       summary: Not served; there is no server-initiated stream.
       x-kn-caller: user
+      x-kn-tree: {scope: reach}
       responses:
         '405':
           description: Method Not Allowed.

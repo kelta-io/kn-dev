@@ -68,7 +68,8 @@ fn not_found() -> ApiError {
     ApiError::not_found("Not found")
 }
 
-/// A signed-in eligible caller, or the uniform `404`.
+/// A signed-in eligible caller, or the uniform `404`. A credential bound below the root comes
+/// this far only where the tree gate admitted it (kn-dev spec p9/04 R14).
 async fn eligible_caller(state: &AuthzState, head: &RequestHead) -> Result<Caller, ApiError> {
     let caller = state.auth.signed_in(head).await?;
     if eligible(&caller) {
@@ -125,13 +126,15 @@ fn messages_version(messages: &Map<String, Value>) -> String {
 /// The packaged routes the caller may receive (`visible_routes` over the packaged catalog keys).
 fn routes_for(caller: &Caller, registry: &SystemCollectionRegistry, components: &[Record]) -> Vec<Record> {
     let names = setup_views(registry);
-    ui_manifest::visible_routes(
+    let routes = ui_manifest::visible_routes(
         rows(registry, UI_ROUTES),
         &caller.principal.user_type,
         &ui_manifest::setup_keys(components),
         &names.iter().map(String::as_str).collect(),
         |name| registry.is_setup_grade(name),
-    )
+    );
+    // Kn-dev spec p9/07 R35: below the root, the node-admin area's setup routes only.
+    ui_manifest::at_binding(routes, caller.binding.is_root(caller.principal.tenant_id.as_uuid()))
 }
 
 /// `GET /{slug}/api/ui/safe/manifest`.
@@ -144,7 +147,10 @@ pub(crate) async fn manifest(
     let registry = state.pipeline.registry();
     let (definitions, components) = (collection(registry, COLLECTIONS)?, collection(registry, COMPONENTS)?);
     // The tenant's collections and component catalog (not `ui-*` rows) and the caller's access.
-    let mut tx = state.db.begin_tenant(&caller.tenant.scope()).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(&caller.tenant.scope(), kn_db::NodeBinding::root("core-authz:safe_mode"))
+        .await?;
     let read = async {
         let collection_rows = store::list(&mut Tx::Tenant(&mut tx), definitions).await?;
         let component_rows = store::list(&mut Tx::Tenant(&mut tx), components).await?;
@@ -237,7 +243,10 @@ async fn render(state: &AuthzState, head: &RequestHead, slug: String, name: &str
         .find(|row| row.get("name").and_then(Value::as_str) == Some(name))
         .ok_or_else(refused)?;
     let held = |permission: &str| caller.principal.has(permission);
-    let mut tx = state.db.begin_tenant(&caller.tenant.scope()).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(&caller.tenant.scope(), kn_db::NodeBinding::root("core-authz:safe_mode"))
+        .await?;
     let components = store::list(&mut Tx::Tenant(&mut tx), collection(registry, COMPONENTS)?).await;
     tx.commit().await?;
     let setup_access = ui_manifest::opens_setup(&routes_for(&caller, registry, &components?), held);
@@ -317,7 +326,10 @@ pub(crate) async fn enter(
         .details(&json!({}))
         .build()
         .map_err(|e| ApiError::internal(&e))?;
-    let mut tx = state.db.begin_tenant(&caller.tenant.scope()).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(&caller.tenant.scope(), kn_db::NodeBinding::root("core-authz:safe_mode"))
+        .await?;
     let pending = match core_metadata::audit::record(queue, &mut Tx::Tenant(&mut tx), event).await {
         Ok(pending) => pending,
         Err(error) => {

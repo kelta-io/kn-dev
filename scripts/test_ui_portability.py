@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ui_portability as up  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
-ACTIONS = ['shell.api-tokens', 'shell.density', 'shell.sign-out', 'shell.switch-workspace', 'shell.theme-mode']
+ACTIONS = ['shell.api-tokens', 'shell.density', 'shell.sign-out', 'shell.switch-assignment', 'shell.switch-workspace', 'shell.theme-mode']
 MENU_SCHEMA = {'$defs': {'item': {'properties': {'action': {'enum': ACTIONS}}}}}
 
 

@@ -61,6 +61,9 @@ pub enum Purpose {
     /// A self-signup's confirmation link-code (kn-dev spec p5/11): redeemed only at the token
     /// endpoint, it activates the signup user.
     PortalSignup = 13,
+    /// Linkless notice of a node invitation to a user who can already sign in (kn-dev spec p9/07
+    /// R22): "You now have access to {node}", with the tenant's sign-in page.
+    AccessGranted = 14,
 }
 
 impl Purpose {
@@ -80,6 +83,7 @@ impl Purpose {
             Self::MfaReset => "user.mfa_reset",
             Self::MfaLocked => "user.mfa_locked",
             Self::PortalSignup => "user.portal_signup",
+            Self::AccessGranted => "user.access_granted",
         }
     }
 
@@ -99,6 +103,7 @@ impl Purpose {
             Self::MfaReset => "MFA_RESET",
             Self::MfaLocked => "MFA_LOCKED",
             Self::PortalSignup => "PORTAL_SIGNUP",
+            Self::AccessGranted => "ACCESS_GRANTED",
         }
     }
     /// Parses only the closed persisted purpose vocabulary.
@@ -117,6 +122,7 @@ impl Purpose {
             "MFA_RESET" => Ok(Self::MfaReset),
             "MFA_LOCKED" => Ok(Self::MfaLocked),
             "PORTAL_SIGNUP" => Ok(Self::PortalSignup),
+            "ACCESS_GRANTED" => Ok(Self::AccessGranted),
             _ => Err(Error),
         }
     }
@@ -150,7 +156,8 @@ impl Purpose {
             | Self::MfaEnrolled
             | Self::MfaReset
             | Self::MfaLocked
-            | Self::PortalSignup => false,
+            | Self::PortalSignup
+            | Self::AccessGranted => false,
         }
     }
 
@@ -178,6 +185,7 @@ impl TryFrom<u8> for Purpose {
             11 => Ok(Self::MfaReset),
             12 => Ok(Self::MfaLocked),
             13 => Ok(Self::PortalSignup),
+            14 => Ok(Self::AccessGranted),
             _ => Err(Error),
         }
     }
@@ -307,6 +315,9 @@ struct Input {
     locale: Option<String>,
     variables: Variables,
     record: Record,
+    /// The recipient's default node (kn-dev spec p9/08 R17), never the root.
+    #[serde(default)]
+    org_node: Option<Uuid>,
 }
 
 #[derive(Deserialize)]
@@ -327,6 +338,10 @@ struct Variables {
     #[serde(default, deserialize_with = "optional_string")]
     email: Option<String>,
     locked_until: Option<String>,
+    #[serde(default, deserialize_with = "optional_string")]
+    node_name: Option<String>,
+    #[serde(default, deserialize_with = "optional_string")]
+    sign_in_url: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -447,7 +462,20 @@ fn check_input(
                 && variables.unlock_at.is_none()
                 && variables.locked_until.is_none()
         }
-    } && (identity.purpose == Purpose::EmailVerification || variables.email.is_none());
+        // Kn-dev spec p9/07 R22: the node and the sign-in page, no link of its own.
+        Purpose::AccessGranted => {
+            present(&variables.node_name)
+                && present(&variables.sign_in_url)
+                && variables.action_url.is_none()
+                && variables.expires_at.is_none()
+                && variables.changed_at.is_none()
+                && variables.unlock_at.is_none()
+                && variables.unlocked_at.is_none()
+                && variables.locked_until.is_none()
+        }
+    } && (identity.purpose == Purpose::EmailVerification || variables.email.is_none())
+        && (identity.purpose == Purpose::AccessGranted
+            || (variables.node_name.is_none() && variables.sign_in_url.is_none()));
     // Parse optional fields as concrete strings; null is never an admitted optional variable.
     // The builder below omits absent firstName/locale instead of serializing null.
     if !valid || variables.first_name.as_ref().is_some_and(|v| v.is_empty()) {
@@ -464,6 +492,13 @@ fn validate(identity: Identity, bytes: &[u8], limit: usize) -> Result<(), Error>
         return Err(Error);
     }
     let input = &request.input;
+    // Kn-dev spec p9/08 R17: the root is never sent as a node.
+    if input
+        .org_node
+        .is_some_and(|node| node == identity.tenant || node.is_nil())
+    {
+        return Err(Error);
+    }
     check_input(
         identity,
         &input.to,
@@ -523,16 +558,22 @@ impl fmt::Debug for FrozenRequest {
 impl FrozenRequest {
     /// Serializes trusted recipient/template variables exactly once and validates the complete
     /// closed port-call shape. `variables` must contain only the fixed purpose's system fields.
+    /// `org_node` is the recipient's default node (kn-dev spec p9/08 R17, [`super::node`]): the
+    /// input `orgNode`, absent for the root (`None`).
     pub fn freeze(
         identity: Identity,
         recipient: &str,
         variables: BTreeMap<&str, &str>,
+        org_node: Option<Uuid>,
         limit: usize,
     ) -> Result<Self, Error> {
-        let input = serde_json::json!({
+        let mut input = serde_json::json!({
             "to": recipient, "templateKey": identity.purpose.template(), "variables": variables,
             "record": {"type":"users","id":identity.user}
         });
+        if let Some(node) = org_node {
+            input["orgNode"] = serde_json::json!(node);
+        }
         Self::checked(identity, body(identity, input)?, limit)
     }
 

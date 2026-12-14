@@ -36,13 +36,59 @@ the messages. This page is how kn-core builds it.
    message rate, `1009` over the size, `1003` on a binary frame; `1012` at shutdown; a socket
    silent for two ping intervals is dropped.
 
+## A binding below the root (kn-dev spec p9/05 R17–R22)
+
+- The handshake is tagged `reach`: a socket bound below the root opens as a root one does (the
+  hub no longer refuses it). A subscribe is the list path's decision at that binding, so a `root`
+  system collection gets the `FORBIDDEN` frame; a view watch is admitted as the render is at that
+  binding (a `setup` view is not found below the root).
+- A subscription stores its scope **without** the reach (`Subscription::of`, which refuses a
+  reach nested below the top level) and a `reach` flag. The reach is never held by the hub: it is
+  read from the tree per event.
+- Delivery groups the targets by `(user, assignment)` (`Gate::bound`): one user's root and node
+  sockets are decided apart.
+- **The probe** (R19): one statement per tenant of a delivery batch,
+  `core_org_tree::reach_pairs` over the union of the batch's event images' `orgNode`s (data and
+  previous) and the union of their reach-holding bindings' nodes, in a read `TenantTx` bound
+  `NodeBinding::root("realtime-reach")` (listed in `scans::root_bindings`) under the delivery
+  reads' permit, its timeouts the transaction's (acquire and `statement_timeout`), traced as the
+  root span `PROBE_SPAN` (`kn.realtime.events`: the events it answers). A failed or timed-out
+  probe delivers nothing below the root for the events it covers (`Filtered::Error`). No probe
+  runs for an event no target of which holds a reach (root, `tenant`, `root-write`).
+- **The batch** (R19 → Batching): `run_events` takes a record message, then the ones the
+  consumer already holds (`Broadcast::next_held`, never waiting), up to
+  `realtime.delivery.max-batch-events` (platform, default 100; `1` turns it off). `deliver`
+  plans each event (`plan`: its reach bindings' nodes and its image nodes), runs the batch's
+  probes (`probe_batch`), then decides and queues each event in order (`decide`, re-reads
+  included), so a socket's events stay in commit order. `decide` reads the event's targets
+  again, so their scope and its epoch are current (a recompute during the batch does not turn
+  the batch's events into `resync`s); a reach binding the batch's probe did not cover (one
+  subscribed since the plan) gets a probe of its own (`reach_answers`). A `Reloaded` met while draining ends the
+  batch; its `resync` follows the batch's deliveries.
+- **The check** (`check::check` with `InReach`): per image a three-valued AND of the reach
+  (`Some(true|false)`) and the rest of the scope (`eval::matches_in_reach`). Its table (R21):
+
+  | Change | before in reach | after in reach | delivered |
+  |---|---|---|---|
+  | `CREATED` | – | yes | `CREATED` |
+  | `UPDATED` | yes | yes | `UPDATED` |
+  | `UPDATED` | yes | no | `UPDATED` (the leave, as a scope change) |
+  | `UPDATED` | no | yes | `UPDATED` |
+  | `UPDATED` | no | no | nothing |
+  | `DELETED` | yes | – | `DELETED` |
+
+- An undecidable event (slim, an image with no `orgNode`, a field the images lack) is re-read by
+  id at the subscriber's own binding (`gate.binding`); a reach subscription reads with a scope the
+  access stage answers afresh in that transaction (R20), so the reach is the closure as it is then.
+- `record.changed` carries no node (R22).
+
 ## Delivery
 
 - One ordered broadcast consumer per replica on `KELTA_RECORDS` (`kelta.record.changed.>`) and
   one on `KN_INVAL` (`kn.inval.principal.>`), subscribed by the startup task `realtime
   consumers`, run by the background task `realtime events`.
 - An event nobody on the replica subscribes to is dropped before its payload is decoded.
-- The check runs once per (event, user). `Deliver` queues the five-member `record.changed`;
+- The check runs once per (event, user, binding). `Deliver` queues the five-member `record.changed`;
   `NoAccess` drops it; `Undecidable` (a slim event, a field the images lack, a `JSON` condition)
   re-reads the record by id as the subscriber with the subscription's scope (`Engine::readable`,
   at most `realtime.delivery.max-concurrent-reads` at once) — except a `DELETED`, which is not
@@ -60,7 +106,9 @@ names), so it runs once the replica applied the change. A tenant delivery recomp
 tenant's sockets, `reloaded` all of them; every delivery closes the sockets of tenants no longer
 routable. Deliveries queue their recompute and return (spec p2/31 R35): one runner serves what
 arrived meanwhile in one pass, so a burst does not recompute once per row. Reached sockets stay
-suspended until that pass. A `kn.inval.principal.<user>` recomputes that user's sockets.
+suspended until that pass. A `kn.inval.principal.<user>` recomputes that user's sockets; a
+`kn.inval.org-node.<node>` (kn-dev spec p9/02 R32) recomputes every socket of the node's tenant, and a
+socket whose bound assignment is no longer live closes `4001`.
 
 `kn.config.reload` (`kn config refresh`, spec p2/41 R13) arrives as a `reloaded` delivery on
 that one collection's handler, with `requested_reload()` set. `on_config` then takes a narrower
@@ -69,7 +117,7 @@ path than a full reload (`on_reload`): it suspends and recomputes only the named
 (`Watches::on_reload`: a `ui-*` type closes every app watch with `refresh`; a setup watch only on
 its own inputs, R28; a platform settings type is G, so every watch re-reads), and for a `ui-*`
 type or another manifest input sends one `manifest.changed` per tenant reached. The recompute is one
-`read_decisions` per user: `FORBIDDEN` / `NOT_FOUND` for a collection sends that `error` and
+`read_decisions` per user and access token (a token's `jti` fixes its assignment): `FORBIDDEN` / `NOT_FOUND` for a collection sends that `error` and
 ends the subscription.
 
 ## Adding to it

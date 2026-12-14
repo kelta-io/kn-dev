@@ -106,3 +106,15 @@ mod reservation {
         cases::unknown_after_reservation_seconds(pool, connect).await;
     }
 }
+
+/// Kn-dev spec p9/06 R33.
+#[sqlx::test(migrations = false)]
+async fn another_binding_is_plan_mismatch(pool: PgPoolOptions, connect: PgConnectOptions) {
+    cases::another_binding_is_plan_mismatch(pool, connect).await;
+}
+
+/// Kn-dev spec p9/06 R33.
+#[sqlx::test(migrations = false)]
+async fn node_binding_lists_only_own_plans(pool: PgPoolOptions, connect: PgConnectOptions) {
+    cases::node_binding_lists_only_own_plans(pool, connect).await;
+}

@@ -118,6 +118,11 @@ pub struct Token {
     pub created_at: jiff::Timestamp,
     /// Who minted it.
     pub created_by: Option<Uuid>,
+    /// The assignment it is bound to (kn-dev spec p9/02 R24); `None` only for a token
+    /// `create-root-assignments` has not bound yet.
+    pub org_assignment_id: Option<Uuid>,
+    /// That assignment's node.
+    pub org_node_id: Option<Uuid>,
 }
 
 /// What the edge needs of a token (`GET /internal/pats/{tenantId}/{sha256}`).
@@ -129,6 +134,21 @@ pub struct Lookup {
     pub user_id: Uuid,
     /// When it expires.
     pub expires_at: jiff::Timestamp,
+    /// When it was minted: the credential's bound time (kn-dev spec p9/02 R34).
+    pub created_at: jiff::Timestamp,
+    /// The assignment it is bound to (kn-dev spec p9/02 R24).
+    pub org_assignment_id: Option<Uuid>,
+    /// That assignment's node.
+    pub org_node_id: Option<Uuid>,
+}
+
+/// Which assignment a mint binds the token to (kn-dev spec p9/02 R24).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MintBinding {
+    /// The owner's root assignment.
+    Root,
+    /// This assignment, which must be the owner's and live.
+    Assignment(Uuid),
 }
 
 /// Why a token operation was refused.
@@ -152,6 +172,10 @@ pub enum PatError {
     /// The owner does not exist in the tenant.
     #[error("User '{0}' not found")]
     UserNotFound(Uuid),
+    /// The binding names no live assignment of the owner (kn-dev spec p9/02 R24): `400`
+    /// `reference` at `/data/relationships/orgAssignment`.
+    #[error("The assignment is not a live assignment of the token's owner")]
+    Assignment,
     /// The database.
     #[error(transparent)]
     Db(#[from] sqlx::Error),
@@ -175,6 +199,12 @@ pub enum RevokeReason {
     Admin,
     /// Its owner left `ACTIVE`.
     UserInactive,
+    /// Its assignment was removed (kn-dev spec p9/02 R29).
+    AssignmentRemoved,
+    /// Its assignment was suspended (R29).
+    AssignmentSuspended,
+    /// Its node or an ancestor was suspended (R30).
+    NodeSuspended,
 }
 
 impl RevokeReason {
@@ -184,6 +214,9 @@ impl RevokeReason {
             Self::SelfService => "self",
             Self::Admin => "admin",
             Self::UserInactive => "user-inactive",
+            Self::AssignmentRemoved => "assignment-removed",
+            Self::AssignmentSuspended => "assignment-suspended",
+            Self::NodeSuspended => "node-suspended",
         }
     }
 }
@@ -309,8 +342,18 @@ const NAME_TAKEN: &str = "SELECT EXISTS (SELECT 1 FROM personal_access_token \
      WHERE tenant_id = $1 AND user_id = $2 AND name = $3 AND revoked_at IS NULL)";
 
 const INSERT: &str = "INSERT INTO personal_access_token \
-     (id, tenant_id, user_id, name, token_prefix, token_hash, expires_at, created_at, created_by) \
-     VALUES ($1, $2, $3, $4, $5, $6, $7::timestamptz, now(), $8)";
+     (id, tenant_id, user_id, name, token_prefix, token_hash, expires_at, created_at, created_by, \
+      org_assignment_id, org_node_id) \
+     VALUES ($1, $2, $3, $4, $5, $6, $7::timestamptz, now(), $8, $9, $10)";
+
+/// The owner's live assignment a mint binds to: `$3` the id, or the root (`$3` null). The row is
+/// locked so a concurrent removal or suspension waits for the mint (R29 revokes it then).
+const MINT_BINDING: &str = "SELECT a.id, a.org_node_id FROM org_assignment a \
+     WHERE a.tenant_id = $1 AND a.user_id = $2 AND (($3::uuid IS NULL AND a.org_node_id = $1) OR a.id = $3) \
+       AND a.status = 'ACTIVE' AND NOT EXISTS (SELECT 1 FROM org_node_closure c \
+         JOIN org_node s ON s.tenant_id = c.tenant_id AND s.id = c.ancestor_id \
+         WHERE c.tenant_id = a.tenant_id AND c.descendant_id = a.org_node_id AND s.status = 'SUSPENDED') \
+     FOR SHARE OF a";
 
 /// The listed columns of a token row.
 macro_rules! columns {
@@ -318,7 +361,7 @@ macro_rules! columns {
         "id, user_id, name, token_prefix, \
          (extract(epoch FROM expires_at) * 1000000)::bigint, \
          (extract(epoch FROM last_used_at) * 1000000)::bigint, \
-         (extract(epoch FROM created_at) * 1000000)::bigint, created_by"
+         (extract(epoch FROM created_at) * 1000000)::bigint, created_by, org_assignment_id, org_node_id"
     };
 }
 
@@ -349,16 +392,61 @@ const REVOKE_ONE: &str = concat!(
     revoked_returning!()
 );
 
+const REVOKE_BOUND: &str = concat!(
+    "UPDATE personal_access_token SET revoked_at = now(), revoked_by = $4 \
+     WHERE tenant_id = $1 AND user_id = $2 AND org_assignment_id = $3 AND revoked_at IS NULL",
+    revoked_returning!()
+);
+
+/// The batch of kn-dev spec p9/02 C7's job: `$2` the suspended node, `$3` the batch size.
+const REVOKE_UNDER_NODE: &str = "UPDATE personal_access_token t SET revoked_at = now() \
+     WHERE t.tenant_id = $1 AND t.id IN ( \
+       SELECT p.id FROM personal_access_token p \
+       JOIN org_node_closure d ON d.tenant_id = p.tenant_id AND d.descendant_id = p.org_node_id AND d.ancestor_id = $2 \
+       WHERE p.tenant_id = $1 AND p.revoked_at IS NULL \
+         AND date_trunc('second', p.created_at) <= date_trunc('second', ( \
+           SELECT max(s.access_cutoff_at) FROM org_node_closure c \
+           JOIN org_node s ON s.tenant_id = c.tenant_id AND s.id = c.ancestor_id \
+           WHERE c.tenant_id = p.tenant_id AND c.descendant_id = p.org_node_id)) \
+       ORDER BY p.id LIMIT $3) \
+     RETURNING t.user_id, t.id, t.token_hash, \
+       (extract(epoch FROM t.expires_at) * 1000)::bigint, (extract(epoch FROM now()) * 1000)::bigint";
+
+/// Kn-dev spec p9/02 R4: binds every PAT of the tenant `$1` without a binding to its user's root
+/// assignment (the node whose id is the tenant's).
+const BIND_TO_ROOTS: &str = "UPDATE personal_access_token p SET org_assignment_id = a.id, org_node_id = a.org_node_id \
+     FROM org_assignment a \
+     WHERE p.tenant_id = $1 AND p.org_assignment_id IS NULL \
+       AND a.tenant_id = p.tenant_id AND a.user_id = p.user_id AND a.org_node_id = $1";
+
+/// Kn-dev spec p9/02 R4: the live PATs still without a binding: their users have no root
+/// assignment.
+const REVOKE_UNBOUND: &str = "UPDATE personal_access_token SET revoked_at = now(), revoked_by = $2 \
+     WHERE tenant_id = $1 AND org_assignment_id IS NULL AND revoked_at IS NULL \
+     RETURNING user_id, id, token_hash, \
+       (extract(epoch FROM expires_at) * 1000)::bigint, (extract(epoch FROM now()) * 1000)::bigint";
+
 const REVOKE_ALL: &str = concat!(
     "UPDATE personal_access_token SET revoked_at = now(), revoked_by = $3 \
      WHERE tenant_id = $1 AND user_id = $2 AND revoked_at IS NULL",
     revoked_returning!()
 );
 
-type TokenRow = (Uuid, Uuid, String, String, i64, Option<i64>, i64, Option<Uuid>);
+type TokenRow = (
+    Uuid,
+    Uuid,
+    String,
+    String,
+    i64,
+    Option<i64>,
+    i64,
+    Option<Uuid>,
+    Option<Uuid>,
+    Option<Uuid>,
+);
 
 fn token(row: TokenRow) -> Token {
-    let (id, user_id, name, token_prefix, expires, used, created, created_by) = row;
+    let (id, user_id, name, token_prefix, expires, used, created, created_by, assignment, node) = row;
     Token {
         id,
         user_id,
@@ -368,6 +456,8 @@ fn token(row: TokenRow) -> Token {
         last_used_at: used.map(micros),
         created_at: micros(created),
         created_by,
+        org_assignment_id: assignment,
+        org_node_id: node,
     }
 }
 
@@ -410,6 +500,7 @@ pub async fn mint(
     actor: &Actor,
     attributes: &Map<String, Value>,
     limits: Limits,
+    binding: MintBinding,
 ) -> Result<Minted, PatError> {
     let tenant = tx.tenant();
     let now = micros(sqlx::query_scalar::<_, i64>(NOW_MICROS).fetch_one(tx.conn()).await?);
@@ -428,6 +519,16 @@ pub async fn mint(
     if user_type == "SERVICE" {
         return Err(PatError::Service);
     }
+    let bound: Option<(Uuid, Uuid)> = sqlx::query_as(MINT_BINDING)
+        .bind(tenant.as_uuid())
+        .bind(owner)
+        .bind(match binding {
+            MintBinding::Root => None,
+            MintBinding::Assignment(id) => Some(id),
+        })
+        .fetch_optional(tx.conn())
+        .await?;
+    let (assignment, node) = bound.ok_or(PatError::Assignment)?;
     let live: i64 = sqlx::query_scalar(COUNT_LIVE)
         .bind(tenant.as_uuid())
         .bind(owner)
@@ -459,6 +560,8 @@ pub async fn mint(
         .bind(hashed.expose().as_slice())
         .bind(expires_at.to_string())
         .bind(created_by)
+        .bind(assignment)
+        .bind(node)
         .execute(tx.conn())
         .await;
     if let Err(error) = inserted {
@@ -474,11 +577,15 @@ pub async fn mint(
     let details = PatCreated {
         expires_at: row.expires_at.to_string(),
     };
-    let event = audit
+    let mut event = audit
         .event("pat.created", actor, owner, id, Some(row.name.clone()))
-        .details(&details)
-        .build()
-        .map_err(PatError::Audit)?;
+        .details(&details);
+    // Kn-dev spec p9/06 R56: the PAT routes bind the root, so an owner minting their own token is
+    // placed at the binding it was minted through (the token's own node and assignment).
+    if matches!(actor, Actor::User { user_id, .. } if *user_id == owner) {
+        event = event.actor(core_metadata::audit::audit_actor(actor).0.at(node, Some(assignment)));
+    }
+    let event = event.build().map_err(PatError::Audit)?;
     let pending = kn_audit::enqueue(audit.queue, tx, event)
         .await
         .map_err(PatError::Audit)?;
@@ -667,21 +774,146 @@ pub async fn revoke_all(
     Ok(pending)
 }
 
+/// Revokes every token of `owner` bound to `assignment` that is not revoked (kn-dev spec p9/02
+/// R29: the assignment was suspended or removed), a marker and a `pat.revoked` line each, in the
+/// assignment write's transaction.
+pub async fn revoke_bound(
+    tx: &mut MarkerTx<'_, '_>,
+    outbox: &Outbox,
+    audit: &Audit<'_>,
+    owner: Uuid,
+    assignment: Uuid,
+    actor: &Actor,
+    reason: RevokeReason,
+) -> Result<Vec<PendingReceipt>, PatError> {
+    let tenant = tx.tenant();
+    let query = sqlx::query_as(REVOKE_BOUND)
+        .bind(tenant.as_uuid())
+        .bind(owner)
+        .bind(assignment)
+        .bind(actor_user(actor));
+    let rows: Vec<RevokedRow> = match tx {
+        MarkerTx::Tenant(t) => query.fetch_all(t.conn()).await?,
+        MarkerTx::Platform(p, _) => query.fetch_all(p.conn()).await?,
+    };
+    revoked_lines(
+        tx,
+        outbox,
+        audit,
+        actor,
+        reason,
+        rows.into_iter().map(|row| (owner, row)).collect(),
+    )
+    .await
+}
+
+/// Up to `limit` tokens that are not revoked, bound at `node` or a descendant and minted at or
+/// before that node's effective cutoff (whole seconds, kn-dev spec p9/02 R30, R34), revoked in
+/// `tx` with their markers and `pat.revoked` lines (reason `node-suspended`). Fewer than `limit`
+/// revoked means none is left.
+pub async fn revoke_under_node(
+    tx: &mut TenantTx<'_>,
+    outbox: &Outbox,
+    audit: &Audit<'_>,
+    node: Uuid,
+    limit: i64,
+    actor: &Actor,
+) -> Result<(usize, Vec<PendingReceipt>), PatError> {
+    let rows: Vec<(Uuid, Uuid, Vec<u8>, i64, i64)> = sqlx::query_as(REVOKE_UNDER_NODE)
+        .bind(tx.tenant().as_uuid())
+        .bind(node)
+        .bind(limit)
+        .fetch_all(tx.conn())
+        .await?;
+    let count = rows.len();
+    let rows = rows
+        .into_iter()
+        .map(|(owner, id, hash, expires, now)| (owner, (id, hash, expires, now)))
+        .collect();
+    let mut marker = MarkerTx::Tenant(tx);
+    let pending = revoked_lines(&mut marker, outbox, audit, actor, RevokeReason::NodeSuspended, rows).await?;
+    Ok((count, pending))
+}
+
+/// Kn-dev spec p9/02 R4 (the step `create-root-assignments`): binds the tenant's PATs that have no
+/// binding to their users' root assignments, then revokes the live ones still unbound (their
+/// users have none; reason `assignment-removed`), a marker and a `pat.revoked` line each. Answers
+/// how many were bound, how many revoked and the revocations' receipts. A repeat binds and revokes nothing.
+pub async fn bind_to_roots(
+    tx: &mut TenantTx<'_>,
+    outbox: &Outbox,
+    audit: &Audit<'_>,
+    actor: &Actor,
+) -> Result<(u64, usize, Vec<PendingReceipt>), PatError> {
+    let tenant = tx.tenant().as_uuid();
+    let bound = sqlx::query(BIND_TO_ROOTS)
+        .bind(tenant)
+        .execute(tx.conn())
+        .await?
+        .rows_affected();
+    let rows: Vec<(Uuid, Uuid, Vec<u8>, i64, i64)> = sqlx::query_as(REVOKE_UNBOUND)
+        .bind(tenant)
+        .bind(actor_user(actor))
+        .fetch_all(tx.conn())
+        .await?;
+    let revoked = rows.len();
+    let rows = rows
+        .into_iter()
+        .map(|(owner, id, hash, expires, now)| (owner, (id, hash, expires, now)))
+        .collect();
+    let mut marker = MarkerTx::Tenant(tx);
+    let pending = revoked_lines(&mut marker, outbox, audit, actor, RevokeReason::AssignmentRemoved, rows).await?;
+    Ok((bound, revoked, pending))
+}
+
+async fn revoked_lines(
+    tx: &mut MarkerTx<'_, '_>,
+    outbox: &Outbox,
+    audit: &Audit<'_>,
+    actor: &Actor,
+    reason: RevokeReason,
+    rows: Vec<(Uuid, RevokedRow)>,
+) -> Result<Vec<PendingReceipt>, PatError> {
+    let tenant = tx.tenant();
+    let mut pending = Vec::new();
+    for (owner, row) in rows {
+        let Some(token) = revoked(vec![row])?.into_iter().next() else {
+            continue;
+        };
+        pending.extend(tx.enqueue(outbox, &token).await?);
+        let event = audit
+            .event("pat.revoked", actor, owner, token.id, None)
+            .details(&PatRevoked {
+                reason: reason.as_str().to_owned(),
+            })
+            .build()
+            .map_err(PatError::Audit)?;
+        pending.push(tx.audited(audit.queue, event).await.map_err(PatError::Audit)?);
+        security("pat.revoked", token.id, tenant, owner, actor, Some(reason));
+    }
+    Ok(pending)
+}
+
 /// The token whose hash is `hash` and that is not revoked, expired or not (the edge's lookup,
 /// in the URL's tenant only: C5).
 pub async fn lookup(tx: &mut TenantTx<'_>, hash: &[u8; 32]) -> Result<Option<Lookup>, sqlx::Error> {
-    let row: Option<(Uuid, Uuid, i64)> = sqlx::query_as(
-        "SELECT id, user_id, (extract(epoch FROM expires_at) * 1000000)::bigint FROM personal_access_token \
-         WHERE tenant_id = $1 AND token_hash = $2 AND revoked_at IS NULL",
+    type LookupRow = (Uuid, Uuid, i64, i64, Option<Uuid>, Option<Uuid>);
+    let row: Option<LookupRow> = sqlx::query_as(
+        "SELECT id, user_id, (extract(epoch FROM expires_at) * 1000000)::bigint, \
+         (extract(epoch FROM created_at) * 1000000)::bigint, org_assignment_id, org_node_id \
+         FROM personal_access_token WHERE tenant_id = $1 AND token_hash = $2 AND revoked_at IS NULL",
     )
     .bind(tx.tenant().as_uuid())
     .bind(hash.as_slice())
     .fetch_optional(tx.conn())
     .await?;
-    Ok(row.map(|(id, user_id, expires)| Lookup {
+    Ok(row.map(|(id, user_id, expires, created, assignment, node)| Lookup {
         id,
         user_id,
         expires_at: micros(expires),
+        created_at: micros(created),
+        org_assignment_id: assignment,
+        org_node_id: node,
     }))
 }
 

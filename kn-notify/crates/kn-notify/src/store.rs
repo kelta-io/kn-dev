@@ -114,6 +114,8 @@ pub struct New<'a> {
     /// The Message-ID fixed now (C13), `<{id}@{From domain}>`; `None` lets each attempt derive
     /// it from the From address then in effect.
     pub message_id: Option<&'a str>,
+    /// The message's org node (kn-dev spec p9/08 R19), stored as given; `None` is the root.
+    pub org_node: Option<Uuid>,
 }
 /// A rolling-hour send cap and the mail it counts (kn-dev spec p3/10 C13): each counts its own
 /// source only, so API sends and flow mail never use each other's budget; system mail is uncapped.
@@ -260,13 +262,14 @@ pub async fn enqueue(
     let auto_submitted = headers.map_or(crate::admission::AutoSubmitted::Generated, |headers| {
         headers.auto_submitted
     });
-    sqlx::query("INSERT INTO notify.email_message(id,tenant_id,recipient,template_key,locale,template_version,subject,body_html,body_text,source,idempotency_key,record_type,record_id,sent_by,flow_run_id,module,bulk,status,suppression_reason,reply_to,from_name,from_address,in_reply_to,reference_ids,auto_submitted,message_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,COALESCE($18,'QUEUED'),$19,$20,$21,$22,$23,$24,$25,$26)")
+    sqlx::query("INSERT INTO notify.email_message(id,tenant_id,recipient,template_key,locale,template_version,subject,body_html,body_text,source,idempotency_key,record_type,record_id,sent_by,flow_run_id,module,bulk,status,suppression_reason,reply_to,from_name,from_address,in_reply_to,reference_ids,auto_submitted,message_id,org_node_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,COALESCE($18,'QUEUED'),$19,$20,$21,$22,$23,$24,$25,$26,$27)")
         .bind(input.id).bind(tenant).bind(input.recipient.expose()).bind(input.template_key).bind(input.locale).bind(input.version)
         .bind(input.rendered.subject.expose()).bind(html).bind(text)
         .bind(input.source).bind(input.idempotency_key).bind(input.record.map(|record|record.0)).bind(input.record.map(|record|record.1)).bind(input.sent_by).bind(input.flow_run).bind(input.module)
         .bind(input.bulk).bind(suppressed.map(|_| "SUPPRESSED")).bind(suppressed)
         .bind(headers.and_then(|h| h.reply_to.as_deref())).bind(headers.and_then(|h| h.from_name.as_deref())).bind(headers.and_then(|h| h.from_address.as_deref()))
         .bind(headers.and_then(|h| h.in_reply_to.as_deref())).bind(headers.and_then(|h| h.references.as_deref())).bind(auto_submitted.as_str()).bind(input.message_id)
+        .bind(input.org_node)
         .execute(tx.conn()).await?;
     if suppressed.is_some() {
         return Ok((
@@ -296,7 +299,9 @@ pub async fn enqueue(
         payload,
         PartitionKey::new([tenant.as_bytes().as_slice(), input.id.as_bytes().as_slice()]),
     )
-    .with_id(event.event_id);
+    .with_id(event.event_id)
+    // Kn-dev spec p9/06 R37: the row names the envelope's node.
+    .with_org_node(event.org_node_id);
     let pending = outbox
         .enqueue(tx, message)
         .await
@@ -331,6 +336,9 @@ pub struct Attempt {
     pub headers: crate::admission::Headers,
     /// The Message-ID fixed when it was queued (C13), else `None`.
     pub message_id: Option<String>,
+    /// The message's org node (kn-dev spec p9/08 R19), `None` for the root: each attempt reads
+    /// `notify.from.name` there (R20).
+    pub org_node: Option<Uuid>,
 }
 /// Broker disposition after inspecting durable state.
 pub enum Claim {
@@ -354,7 +362,7 @@ pub async fn claim(
     max_attempts: u32,
 ) -> Result<Claim, Error> {
     let tenant = tx.tenant().as_uuid();
-    let row=sqlx::query("SELECT status,attempts,source,bulk,recipient,subject,body_html,body_text,reply_to,from_name,from_address,in_reply_to,reference_ids,auto_submitted,message_id,(extract(epoch FROM clock_timestamp())*1000)::bigint AS now_ms,(extract(epoch FROM next_attempt_at)*1000)::bigint AS due_ms,(extract(epoch FROM lease_until)*1000)::bigint AS lease_ms FROM notify.email_message WHERE tenant_id=$1 AND id=$2 FOR UPDATE")
+    let row=sqlx::query("SELECT status,attempts,source,bulk,recipient,subject,body_html,body_text,reply_to,from_name,from_address,in_reply_to,reference_ids,auto_submitted,message_id,org_node_id,(extract(epoch FROM clock_timestamp())*1000)::bigint AS now_ms,(extract(epoch FROM next_attempt_at)*1000)::bigint AS due_ms,(extract(epoch FROM lease_until)*1000)::bigint AS lease_ms FROM notify.email_message WHERE tenant_id=$1 AND id=$2 FOR UPDATE")
         .bind(tenant).bind(id).fetch_optional(tx.conn()).await?;
     let Some(row) = row else {
         return Ok(Claim::Ack);
@@ -425,6 +433,7 @@ pub async fn claim(
                     .ok_or(Error::Integrity)?,
                 },
                 message_id: row.try_get("message_id")?,
+                org_node: row.try_get("org_node_id")?,
             })))
         }
     }

@@ -150,18 +150,38 @@ pub(crate) async fn begin(
     let at = at.or_else(|| interpret::start(machine)).unwrap_or_default().to_owned();
     let token = Uuid::now_v7();
     store::place(tx, run, &at, run_state, token, deadline).await?;
+    // Kn-dev spec p9/06 R7, R17: the run's jobs carry the run's context, read from its row.
+    let stored = store::context_of(tx, run)
+        .await?
+        .ok_or_else(|| JobError::Invalid(format!("the run {run} is not in reach")))?;
+    let context = stored.narrowed(tx).await?;
     let timeout = step_timeout(interpret::state(machine, &at));
     let payload = json!({"runId": run, "token": token});
-    queue.enqueue(tx, step_job(payload, Duration::ZERO, timeout)).await?;
+    queue
+        .enqueue(tx, &context, step_job(payload, Duration::ZERO, timeout))
+        .await?;
     if let Some(seconds) = deadline {
         let payload = json!({"runId": run, "deadline": true});
         queue
             .enqueue(
                 tx,
+                &context,
                 step_job(payload, Duration::from_secs(seconds), Duration::from_secs(60)),
             )
             .await?;
     }
+    Ok(())
+}
+
+/// Enqueues `job` for `run` at the run's context (kn-dev spec p9/06 R7, R17).
+pub(crate) async fn enqueue_for(
+    queue: &JobQueue,
+    tx: &mut TenantTx<'_>,
+    run: &Run,
+    job: NewJob,
+) -> Result<(), JobError> {
+    let context = run.stored_context().narrowed(tx).await?;
+    queue.enqueue(tx, &context, job).await?;
     Ok(())
 }
 
@@ -376,6 +396,11 @@ impl Handler for Engine {
                 GiveUp::TimedOut => "the step's worker passed its timeout".to_owned(),
                 GiveUp::Exhausted(error) => format!("the step could not be recorded: {error}"),
                 GiveUp::Abandoned => "the step's worker stopped on its last attempt".to_owned(),
+                // Kn-dev spec p9/06 R4: the hop found the run's context ended. The run ends for
+                // good, before the interpreter runs, so no Retry or Catch sees it.
+                GiveUp::ContextEnded(reason) => {
+                    return self.0.fail(tx, &run, errors::org_context_ended(reason.as_str())).await;
+                }
             };
             self.0.fail(tx, &run, FlowError::new(errors::ABANDONED, cause)).await
         }
@@ -390,11 +415,22 @@ impl Inner {
             return Ok(Outcome::Done);
         };
         let limits = RunLimits::of(&self.settings, job.tenant.id()).await;
-        let mut tx = self.db.begin_tenant(&job.tenant).await?;
+        let mut tx = self.db.begin_tenant(&job.tenant, job.binding()).await?;
         let Some(run) = lock_tree(&mut tx, run_id).await? else {
             return self.done(job, tx).await;
         };
         if run.is_final() {
+            return self.done(job, tx).await;
+        }
+        // Kn-dev spec p9/06 R18: a step job carries its run's context; any other is a defect.
+        if !run.stored_context().matches(job.context()) {
+            tracing::error!(job = %job.id, run = %run.id, "a flow step job's node context differs from its run's");
+            self.fail(
+                &mut tx,
+                &run,
+                errors::org_context_ended(kn_jobs::EndReason::Mismatch.as_str()),
+            )
+            .await?;
             return self.done(job, tx).await;
         }
         match wake {
@@ -417,7 +453,7 @@ impl Inner {
             Wake::Resume(wait) if awaits(&run, wait) => match due(&run) {
                 Some(at) if at > Timestamp::now() => {
                     let payload = json!({"runId": run.id, "wait": wait, "resume": true});
-                    self.queue.enqueue(&mut tx, job_at(payload, at)).await?;
+                    self.queue.enqueue(&mut tx, job.context(), job_at(payload, at)).await?;
                 }
                 _ => self.resume(&mut tx, run, limits, None).await?,
             },
@@ -662,7 +698,7 @@ impl Inner {
                 Wait::Until(_) => json!({"runId": ctx.run.id, "wait": id, "resume": true}),
                 Wait::Signal { .. } => json!({"runId": ctx.run.id, "wait": id, "timeout": true}),
             };
-            self.queue.enqueue(tx, job_at(payload, at)).await?;
+            enqueue_for(&self.queue, tx, &ctx.run, job_at(payload, at)).await?;
         }
         Ok(())
     }
@@ -721,7 +757,7 @@ impl Inner {
                 let payload = json!({"runId": ctx.run.id, "token": token});
                 // C4: the backoff is the next job's due time; no worker sleeps.
                 let job = step_job(payload, delay, step_timeout(Some(&ctx.state)));
-                self.queue.enqueue(tx, job).await?;
+                enqueue_for(&self.queue, tx, &ctx.run, job).await?;
                 Ok(())
             }
             Route::Catch { next, result_path } => {
@@ -763,9 +799,7 @@ impl Inner {
         store::advance(tx, ctx.run.id, position).await?;
         let timeout = step_timeout(ctx.machine().and_then(|m| interpret::state(m, next)));
         let payload = json!({"runId": ctx.run.id, "token": token});
-        self.queue
-            .enqueue(tx, step_job(payload, Duration::ZERO, timeout))
-            .await?;
+        enqueue_for(&self.queue, tx, &ctx.run, step_job(payload, Duration::ZERO, timeout)).await?;
         Ok(())
     }
 
@@ -931,6 +965,16 @@ impl Inner {
                 .map(|names| names.iter().filter_map(Value::as_str).map(str::to_owned).collect())
                 .unwrap_or_default()
         };
+        // Kn-dev spec p9/06 R20: a module task is sent with the install's root-assigned token, so
+        // a run below the root never sends one; the run ends before the call, uncatchable.
+        if tool.kind == MODULE && ctx.run.org_node_id != tx.tenant().as_uuid() {
+            let error = FlowError::new(
+                errors::MODULE_TASK_AT_NODE,
+                format!("the module task {key} runs only in a run at the root"),
+            );
+            self.fail(tx, &ctx.run, error).await?;
+            return Ok(Stepped::Done);
+        }
         // Kn-dev spec p4/04 C3: a module entry is data; the module host calls the module's action.
         let engine = if tool.kind == MODULE {
             self.tools.module().map(|host| {
@@ -1084,13 +1128,14 @@ impl Inner {
             actor_via: call.actor_via,
             parameters: &call.parameters,
             written: call.written.as_ref(),
+            context: Some(*job.context()),
         };
         // C3: outside any transaction, so it may be dropped at the timeout.
         let prepared = tokio::time::timeout_at(until, call.tool.prepare(tool_call))
             .await
             .unwrap_or_else(|_| Err(timed_out()));
         let limits = RunLimits::of(&self.settings, job.tenant.id()).await;
-        let mut tx = self.db.begin_tenant(&job.tenant).await?;
+        let mut tx = self.db.begin_tenant(&job.tenant, job.binding()).await?;
         let prepared = match prepared {
             Ok(prepared) => prepared,
             Err(error) => return self.end_step(job, tx, run_id, &call, limits, error).await,
@@ -1181,7 +1226,7 @@ impl Inner {
     /// cancel discards the result, C12).
     async fn call(&self, job: &Job, run_id: Uuid, call: InlineCall) -> Result<Outcome, JobError> {
         let run = {
-            let mut tx = self.db.begin_tenant(&job.tenant).await?;
+            let mut tx = self.db.begin_tenant(&job.tenant, job.binding()).await?;
             let run = store::lock(&mut tx, run_id).await?;
             tx.commit().await?;
             run
@@ -1208,6 +1253,7 @@ impl Inner {
             actor_via: run.actor_via,
             parameters: &call.parameters,
             written: None,
+            context: Some(*job.context()),
         };
         let timed_out = || {
             FlowError::new(
@@ -1243,7 +1289,7 @@ impl Inner {
             },
         };
         let limits = RunLimits::of(&self.settings, job.tenant.id()).await;
-        let mut tx = self.db.begin_tenant(&job.tenant).await?;
+        let mut tx = self.db.begin_tenant(&job.tenant, job.binding()).await?;
         let Some(run) = lock_tree(&mut tx, run_id).await? else {
             return self.done(job, tx).await;
         };
@@ -1266,7 +1312,7 @@ impl Inner {
             store::defer(&mut tx, run_id).await?;
             let payload = json!({"runId": run_id, "token": call.token});
             self.queue
-                .enqueue(&mut tx, step_job(payload, after, job.policy.timeout))
+                .enqueue(&mut tx, job.context(), step_job(payload, after, job.policy.timeout))
                 .await?;
             return self.done(job, tx).await;
         }
@@ -1317,7 +1363,7 @@ impl Inner {
         store::park(tx, ctx.run.id, parked).await?;
         self.log(tx, ctx, Logged::open("WAITING")).await?;
         let payload = json!({"runId": ctx.run.id, "wait": id, "timeout": true});
-        self.queue.enqueue(tx, job_at(payload, until)).await?;
+        enqueue_for(&self.queue, tx, &ctx.run, job_at(payload, until)).await?;
         Ok(())
     }
 
@@ -1346,7 +1392,7 @@ impl Inner {
                 && let Some(wait) = run.awaiting.as_ref().and_then(|a| uuid_at(a, "id"))
             {
                 let payload = json!({"runId": run.id, "wait": wait, "timeout": true});
-                self.queue.enqueue(tx, job_at(payload, at)).await?;
+                enqueue_for(&self.queue, tx, &run, job_at(payload, at)).await?;
                 return Ok(());
             }
             module_tasks::expire(tx, id).await?;
@@ -1365,7 +1411,7 @@ impl Inner {
     }
 
     async fn complete(&self, job: &Job) -> Result<Outcome, JobError> {
-        let tx = self.db.begin_tenant(&job.tenant).await?;
+        let tx = self.db.begin_tenant(&job.tenant, job.binding()).await?;
         self.done(job, tx).await
     }
 
@@ -1428,6 +1474,8 @@ impl Inner {
                 chain_depth: None,
                 trigger_event: None,
                 record: None,
+                context: ctx.run.stored_context(),
+                fan_out_job_run_id: None,
             },
         )
         .await?;
@@ -1478,7 +1526,7 @@ impl Inner {
         ) {
             let payload = json!({"runId": ctx.run.id, "wait": wait, "timeout": true});
             let job = step_job(payload, Duration::from_secs(seconds), Duration::from_secs(60));
-            self.queue.enqueue(tx, job).await?;
+            enqueue_for(&self.queue, tx, &ctx.run, job).await?;
         }
         Ok(())
     }
@@ -1520,6 +1568,8 @@ impl Inner {
                 chain_depth: None,
                 trigger_event: None,
                 record: None,
+                context: ctx.run.stored_context(),
+                fan_out_job_run_id: None,
             },
         )
         .await?;
@@ -1810,9 +1860,14 @@ pub(crate) async fn ended(
 ) -> Result<(), JobError> {
     if let (Some(parent), Some(wait)) = (run.parent_run_id, run.parent_wait) {
         let payload = json!({"runId": parent, "wait": wait});
-        queue
-            .enqueue(tx, step_job(payload, Duration::ZERO, Duration::from_secs(60)))
-            .await?;
+        // A child carries its parent's context (R17).
+        enqueue_for(
+            queue,
+            tx,
+            run,
+            step_job(payload, Duration::ZERO, Duration::from_secs(60)),
+        )
+        .await?;
     }
     if let Some(job_run) = run.job_run_id {
         let detail = error.map(|e| match &e.cause {

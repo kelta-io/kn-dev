@@ -1,6 +1,6 @@
 // A signed-in workspace (boot step 7, Ready): the session upkeep, the workspace's API client and
 // QueryClient, what every page reads from the shell, the theme (kn-dev spec p2/23), and the router
-// built from its `ui-routes` under the basename `/{slug}`. The router is created once: a changed manifest swaps its routes in
+// built from its `ui-routes` under the basename `/{slug}` (`/` on a custom host, kn-dev spec p9/10 R26). The router is created once: a changed manifest swaps its routes in
 // place (spec p2/33 R29).
 import { createApiClient } from '@kn/sdk';
 import { ApiProvider } from '@kn/sdk/react';
@@ -13,6 +13,7 @@ import { reauthenticate } from '../auth/login.ts';
 import { signOut } from '../auth/logout.ts';
 import type { PageNavigation } from '../auth/navigation.ts';
 import { peekSession, sessionEmail } from '../auth/storage.ts';
+import { switchAssignment } from '../auth/switch.ts';
 import { createTokenChanges } from '../auth/tokenChanges.ts';
 import { type SignedInSessionDeps, useSignedInSession } from '../auth/useSignedInSession.ts';
 import { BUNDLE_MAP, SHARED_MODULES } from '../boot/bundleMap.ts';
@@ -20,6 +21,7 @@ import { createBundleLoader } from '../boot/bundles.ts';
 import { reloadManifest } from '../boot/loads.ts';
 import type { BootState } from '../boot/machine.ts';
 import { forgetSafeMode, withSafeModeParam } from '../boot/safeMode.ts';
+import { workspaceRoot } from '../boot/tenant.ts';
 import { AppChrome } from '../chrome/AppChrome.tsx';
 import { BareChrome } from '../chrome/parts.tsx';
 import { SafeModeBanner } from '../chrome/safeMode.tsx';
@@ -166,8 +168,10 @@ export function Workspace({
       now: deps.now,
       signOut: () => void signOut(config, slug, deps),
       reauthenticate: () => void reauthenticate(config, slug, `${deps.location.pathname}${deps.location.search}`, deps),
+      switchAssignment: (assignmentId) =>
+        switchAssignment(config, slug, assignmentId, { ...sessionDeps, tokenChanges: tokenFeed }),
     }),
-    [config, workspace, loads, slug, deps, session, catalog],
+    [config, workspace, loads, slug, deps, session, catalog, sessionDeps, tokenFeed],
   );
 
   // One loader per workspace: its manifests and modules are kept for the page's life (spec p2/09a).
@@ -187,7 +191,7 @@ export function Workspace({
     }),
     [deps.navigation, bundles],
   );
-  const basename = `/${encodeURIComponent(slug)}`;
+  const basename = workspaceRoot(slug) === '' ? '/' : workspaceRoot(slug);
   const built = useRef(shell.routes);
   const router = useMemo(
     () => createBrowserRouter(buildRoutes(built.current, routeOptions), { basename }),

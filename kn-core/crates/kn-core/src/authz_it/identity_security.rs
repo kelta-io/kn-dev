@@ -3,6 +3,18 @@ use super::*;
 use core_identity_data::security;
 use kn_db::SchemaName;
 
+/// `user`'s root assignment in `tenant`, the binding an admission's actor names (kn-dev spec p9/07
+/// R24), read as the platform.
+async fn root_assignment(h: &Harness, tenant: Uuid, user: Uuid) -> Uuid {
+    let mut admin = h.tdb.admin().await;
+    sqlx::query_scalar("SELECT id FROM org_assignment WHERE tenant_id = $1 AND user_id = $2 AND org_node_id = $1")
+        .bind(tenant)
+        .bind(user)
+        .fetch_one(&mut admin)
+        .await
+        .unwrap()
+}
+
 async fn initialized(pool: PgPoolOptions, connect: PgConnectOptions) -> (TestDatabase, Db, TenantScope, Uuid, Uuid) {
     let tdb = migrated(pool, connect).await;
     let mut database = tdb.database();
@@ -21,12 +33,19 @@ async fn initialized(pool: PgPoolOptions, connect: PgConnectOptions) -> (TestDat
         .execute(tx.conn())
         .await
         .unwrap();
-    sqlx::query("INSERT INTO platform_user(id,tenant_id,email,user_type,status,profile_id,updated_at) VALUES($1,$2,'first@example.test','INTERNAL','ACTIVE',$3,now())").bind(u).bind(t.as_uuid()).bind(p).execute(tx.conn()).await.unwrap();
+    sqlx::query("INSERT INTO platform_user(id,tenant_id,email,user_type,status,updated_at) VALUES($1,$2,'first@example.test','INTERNAL','ACTIVE',now())").bind(u).bind(t.as_uuid()).execute(tx.conn()).await.unwrap();
+    sqlx::query("SELECT kn_test.root_profile($2, $1, $3)")
+        .bind(u)
+        .bind(t.as_uuid())
+        .bind(p)
+        .execute(tx.conn())
+        .await
+        .unwrap();
     tx.commit().await.unwrap();
     (tdb, db, TenantScope::new(t, SchemaName::parse(&schema).unwrap()), p, u)
 }
 async fn stamp(db: &Db, scope: &TenantScope, user: Uuid) -> String {
-    let mut tx = db.begin_tenant(scope).await.unwrap();
+    let mut tx = db.begin_tenant(scope, kn_db::NodeBinding::root("test")).await.unwrap();
     tx.security_metadata_shared(scope.id()).await.unwrap();
     let p = security::target(&mut tx, user).await.unwrap().unwrap();
     tx.rollback().await.unwrap();
@@ -36,7 +55,7 @@ async fn stamp(db: &Db, scope: &TenantScope, user: Uuid) -> String {
 async fn subject_epochs_reject_aba_and_rollback_without_pool_nesting(pool: PgPoolOptions, connect: PgConnectOptions) {
     let (_tdb, db, scope, _p, u) = initialized(pool, connect).await;
     let before = stamp(&db, &scope, u).await;
-    let mut tx = db.begin_tenant(&scope).await.unwrap();
+    let mut tx = db.begin_tenant(&scope, kn_db::NodeBinding::root("test")).await.unwrap();
     tx.security_metadata_exclusive(scope.id()).await.unwrap();
     sqlx::query("UPDATE platform_user SET email='changed@example.test' WHERE tenant_id=$1 AND id=$2")
         .bind(scope.id().as_uuid())
@@ -47,7 +66,7 @@ async fn subject_epochs_reject_aba_and_rollback_without_pool_nesting(pool: PgPoo
     tx.rollback().await.unwrap();
     assert_eq!(before, stamp(&db, &scope, u).await);
     for email in ["changed@example.test", "first@example.test"] {
-        let mut tx = db.begin_tenant(&scope).await.unwrap();
+        let mut tx = db.begin_tenant(&scope, kn_db::NodeBinding::root("test")).await.unwrap();
         tx.security_metadata_exclusive(scope.id()).await.unwrap();
         sqlx::query("UPDATE platform_user SET email=$3 WHERE tenant_id=$1 AND id=$2")
             .bind(scope.id().as_uuid())
@@ -64,7 +83,7 @@ async fn subject_epochs_reject_aba_and_rollback_without_pool_nesting(pool: PgPoo
         "away-and-back is a newer semantic identity"
     );
     let committed = stamp(&db, &scope, u).await;
-    let mut tx = db.begin_tenant(&scope).await.unwrap();
+    let mut tx = db.begin_tenant(&scope, kn_db::NodeBinding::root("test")).await.unwrap();
     tx.security_metadata_exclusive(scope.id()).await.unwrap();
     sqlx::query("UPDATE identity_user_security SET user_epoch=9223372036854775807 WHERE tenant_id=$1 AND user_id=$2")
         .bind(scope.id().as_uuid())
@@ -113,12 +132,20 @@ async fn profile_and_grant_epochs_are_transactional_and_unrelated_user_edits_do_
 ) {
     let (_tdb, db, scope, p, u) = initialized(pool, connect).await;
     let before = stamp(&db, &scope, u).await;
-    let mut tx = db.begin_tenant(&scope).await.unwrap();
+    let mut tx = db.begin_tenant(&scope, kn_db::NodeBinding::root("test")).await.unwrap();
     tx.security_metadata_exclusive(scope.id()).await.unwrap();
-    sqlx::query("INSERT INTO platform_user(id,tenant_id,email,user_type,status,profile_id,updated_at) VALUES($1,$2,'other@example.test','INTERNAL','ACTIVE',$3,now())").bind(Uuid::now_v7()).bind(scope.id().as_uuid()).bind(p).execute(tx.conn()).await.unwrap();
+    let other = Uuid::now_v7();
+    sqlx::query("INSERT INTO platform_user(id,tenant_id,email,user_type,status,updated_at) VALUES($1,$2,'other@example.test','INTERNAL','ACTIVE',now())").bind(other).bind(scope.id().as_uuid()).execute(tx.conn()).await.unwrap();
+    sqlx::query("SELECT kn_test.root_profile($2, $1, $3)")
+        .bind(other)
+        .bind(scope.id().as_uuid())
+        .bind(p)
+        .execute(tx.conn())
+        .await
+        .unwrap();
     tx.commit().await.unwrap();
     assert_eq!(before, stamp(&db, &scope, u).await);
-    let mut tx = db.begin_tenant(&scope).await.unwrap();
+    let mut tx = db.begin_tenant(&scope, kn_db::NodeBinding::root("test")).await.unwrap();
     tx.security_metadata_exclusive(scope.id()).await.unwrap();
     sqlx::query("INSERT INTO profile_system_permission(id,tenant_id,profile_id,permission_name,updated_at) VALUES($1,$2,$3,'MANAGE_USERS',now())").bind(Uuid::now_v7()).bind(scope.id().as_uuid()).bind(p).execute(tx.conn()).await.unwrap();
     tx.commit().await.unwrap();
@@ -148,7 +175,7 @@ async fn unguarded_security_writer_rolls_back_and_projection_cannot_acquire_late
 ) {
     let (_tdb, db, scope, _p, u) = initialized(pool, connect).await;
     let before = stamp(&db, &scope, u).await;
-    let mut tx = db.begin_tenant(&scope).await.unwrap();
+    let mut tx = db.begin_tenant(&scope, kn_db::NodeBinding::root("test")).await.unwrap();
     assert!(security::target(&mut tx, u).await.is_err());
     assert!(
         sqlx::query("UPDATE platform_user SET email='unguarded@example.test' WHERE tenant_id=$1 AND id=$2")
@@ -191,7 +218,8 @@ async fn strict_admission_and_policy_rpcs_use_authoritative_current_sources(
         );
     }
     let request_id = Uuid::now_v7();
-    let request = json!({"schemaVersion":1,"requestId":request_id,"actor":{"tenantId":h.a.uuid(),"userId":h.a.admin,"credentialKind":"OIDC"},"action":"ADMIN_RESET","target":{"tenantId":h.b.uuid(),"resource":{"kind":"USER","userId":h.b.admin}}});
+    let bound = root_assignment(&h, h.a.uuid(), h.a.admin).await;
+    let request = json!({"schemaVersion":1,"requestId":request_id,"actor":{"tenantId":h.a.uuid(),"userId":h.a.admin,"orgAssignmentId":bound,"credentialKind":"OIDC"},"action":"ADMIN_RESET","target":{"tenantId":h.b.uuid(),"resource":{"kind":"USER","userId":h.b.admin}}});
     let (status, _) = h
         .internal(
             Method::POST,
@@ -253,14 +281,28 @@ async fn strict_admission_and_policy_rpcs_use_authoritative_current_sources(
         )
         .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
-    let mut pat = request;
+    // Kn-dev spec p9/07 R24: a PAT is judged by its binding, as a session is.
+    let mut pat = request.clone();
+    pat["requestId"] = json!(Uuid::now_v7());
     pat["actor"]["credentialKind"] = json!("PAT");
-    let (status, _) = h
+    let (status, body) = h
         .internal(
             Method::POST,
             "/internal/identity-security/admissions",
             Some(TOKEN),
             Some(pat),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    // An actor without its bound assignment is malformed.
+    let mut unbound = request;
+    unbound["actor"].as_object_mut().unwrap().remove("orgAssignmentId");
+    let (status, _) = h
+        .internal(
+            Method::POST,
+            "/internal/identity-security/admissions",
+            Some(TOKEN),
+            Some(unbound),
         )
         .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
@@ -276,7 +318,10 @@ async fn strict_admission_and_policy_rpcs_use_authoritative_current_sources(
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["value"], json!(true));
     assert_eq!(body["source"]["kind"], json!("PACKAGED_DEFAULT"));
-    let mut tx = h.db.begin_tenant(&h.scope(&h.b).await).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&h.scope(&h.b).await, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let setting = Uuid::now_v7();
     sqlx::query("INSERT INTO setting_value(id,tenant_id,scope,key,value,updated_at) VALUES($1,$2,'tenant','identity.auto-invite-on-create','false',clock_timestamp())").bind(setting).bind(h.b.uuid()).execute(tx.conn()).await.unwrap();
     tx.commit().await.unwrap();
@@ -319,7 +364,10 @@ async fn strict_admission_and_policy_rpcs_use_authoritative_current_sources(
 #[sqlx::test(migrations = false)]
 async fn password_policy_observation_answers_the_asked_version(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
-    let mut tx = h.db.begin_tenant(&h.scope(&h.b).await).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&h.scope(&h.b).await, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let setting = Uuid::now_v7();
     sqlx::query("INSERT INTO setting_value(id,tenant_id,scope,key,value,updated_at) VALUES($1,$2,'tenant','identity.password.required-character-classes','[\"digit\"]',clock_timestamp())").bind(setting).bind(h.b.uuid()).execute(tx.conn()).await.unwrap();
     tx.commit().await.unwrap();
@@ -443,8 +491,9 @@ async fn causal_receipt_rolls_back_with_source_and_outlives_relay_without_mutabl
     let context = kn_nats::EventContext {
         correlation_id: None,
         user_id: Some(user),
+        org_node: None,
     };
-    let mut tx = db.begin_tenant(&scope).await.unwrap();
+    let mut tx = db.begin_tenant(&scope, kn_db::NodeBinding::root("test")).await.unwrap();
     let _pending = core_events::invitations::emit(
         &emitter,
         &mut tx,
@@ -457,7 +506,7 @@ async fn causal_receipt_rolls_back_with_source_and_outlives_relay_without_mutabl
     .await
     .unwrap();
     tx.rollback().await.unwrap();
-    let mut tx = db.begin_tenant(&scope).await.unwrap();
+    let mut tx = db.begin_tenant(&scope, kn_db::NodeBinding::root("test")).await.unwrap();
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM identity_creation_receipt WHERE id=$1")
             .bind(work.id)
@@ -485,7 +534,7 @@ async fn causal_receipt_rolls_back_with_source_and_outlives_relay_without_mutabl
         .await
         .unwrap();
     drop(admin);
-    let mut tx = db.begin_tenant(&scope).await.unwrap();
+    let mut tx = db.begin_tenant(&scope, kn_db::NodeBinding::root("test")).await.unwrap();
     let source:String=sqlx::query_scalar("SELECT initiator->>'credentialKind' FROM identity_creation_receipt WHERE tenant_id=$1 AND user_id=$2 AND id=$3").bind(scope.id().as_uuid()).bind(user).bind(work.id).fetch_one(tx.conn()).await.unwrap();
     assert_eq!(source, "PAT");
     assert!(
@@ -702,14 +751,19 @@ async fn subjects_return_conservative_facts_for_ineligible_targets_and_missing_e
         .execute(tx.conn())
         .await
         .unwrap();
-    sqlx::query(
-        "UPDATE platform_user SET status='INACTIVE',user_type='PORTAL',profile_id=NULL WHERE tenant_id=$1 AND id=$2",
-    )
-    .bind(h.b.uuid())
-    .bind(h.b.admin)
-    .execute(tx.conn())
-    .await
-    .unwrap();
+    // No profile: the root assignment goes (kn-dev spec p9/02 C2, the column is its projection).
+    sqlx::query("DELETE FROM org_assignment WHERE tenant_id=$1 AND org_node_id=$1 AND user_id=$2")
+        .bind(h.b.uuid())
+        .bind(h.b.admin)
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    sqlx::query("UPDATE platform_user SET status='INACTIVE',user_type='PORTAL' WHERE tenant_id=$1 AND id=$2")
+        .bind(h.b.uuid())
+        .bind(h.b.admin)
+        .execute(tx.conn())
+        .await
+        .unwrap();
     sqlx::query("UPDATE tenant SET status='SUSPENDED' WHERE id=$1")
         .bind(h.b.uuid())
         .execute(tx.conn())
@@ -810,7 +864,10 @@ async fn subject_observation_waits_for_writer_then_reads_committed_rc_generation
     let h = Harness::new(pool, connect).await;
     let scope = h.scope(&h.b).await;
     let before = stamp(&h.db, &scope, h.b.admin).await;
-    let mut writer = h.db.begin_tenant(&scope).await.unwrap();
+    let mut writer =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     writer.security_metadata_exclusive(scope.id()).await.unwrap();
     sqlx::query("UPDATE platform_user SET email='waited-subject@example.test' WHERE tenant_id=$1 AND id=$2")
         .bind(h.b.uuid())
@@ -846,7 +903,8 @@ async fn warm_admission_denies_profile_reassignment_and_delayed_api_access_revoc
     connect: PgConnectOptions,
 ) {
     let h = Harness::new(pool, connect).await;
-    let request = json!({"schemaVersion":1,"requestId":Uuid::now_v7(),"actor":{"tenantId":h.b.uuid(),"userId":h.b.admin,"credentialKind":"OIDC"},"action":"ADMIN_RESET","target":{"tenantId":h.b.uuid(),"resource":{"kind":"USER","userId":Uuid::now_v7()}}});
+    let bound = root_assignment(&h, h.b.uuid(), h.b.admin).await;
+    let request = json!({"schemaVersion":1,"requestId":Uuid::now_v7(),"actor":{"tenantId":h.b.uuid(),"userId":h.b.admin,"orgAssignmentId":bound,"credentialKind":"OIDC"},"action":"ADMIN_RESET","target":{"tenantId":h.b.uuid(),"resource":{"kind":"USER","userId":Uuid::now_v7()}}});
     let path = "/internal/identity-security/admissions";
     assert_eq!(
         h.internal(Method::POST, path, Some(TOKEN), Some(request.clone()))
@@ -866,7 +924,7 @@ async fn warm_admission_denies_profile_reassignment_and_delayed_api_access_revoc
         .execute(tx.conn())
         .await
         .unwrap();
-    sqlx::query("UPDATE platform_user SET profile_id=$3 WHERE tenant_id=$1 AND id=$2")
+    sqlx::query("SELECT kn_test.root_profile($1, $2, $3)")
         .bind(h.b.uuid())
         .bind(h.b.admin)
         .bind(standard)
@@ -891,7 +949,7 @@ async fn warm_admission_denies_profile_reassignment_and_delayed_api_access_revoc
         .execute(tx.conn())
         .await
         .unwrap();
-    sqlx::query("UPDATE platform_user SET profile_id=$3 WHERE tenant_id=$1 AND id=$2")
+    sqlx::query("SELECT kn_test.root_profile($1, $2, $3)")
         .bind(h.b.uuid())
         .bind(h.b.admin)
         .bind(original)
@@ -1028,7 +1086,7 @@ async fn public_pat_and_oidc_creations_preserve_verified_origin_for_user_and_fir
                 )
             };
             let now = jiff::Timestamp::now().as_second();
-            let assertion=h.running.signer.sign_claims(&json!({"iss":kn_service::assertion::ISSUER,"aud":crate::AUDIENCE,"iat":now,"exp":now+30,"tid":tenant.uuid(),"sub":actor,"amr":amr,"htm":"POST","htu":path}));
+            let assertion=h.running.sign_bound(&json!({"iss":kn_service::assertion::ISSUER,"aud":crate::AUDIENCE,"iat":now,"exp":now+30,"tid":tenant.uuid(),"sub":actor,"amr":amr,"htm":"POST","htu":path}));
             let response = h
                 .http
                 .post(h.running.url(&path))
@@ -1357,11 +1415,17 @@ async fn creation_protection_proof_is_bound_to_generated_user_transaction_and_te
         "narrowed source cannot gain same-Tx platform protection"
     );
     tx.rollback().await.unwrap();
-    let mut wrong_tx = h.db.begin_tenant(&scope).await.unwrap();
+    let mut wrong_tx =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     wrong_tx.security_metadata_shared(scope.id()).await.unwrap();
     assert!(!gate.invitation_source_unprotected(&wrong_tx, evidence.as_deref(), created, user));
     wrong_tx.rollback().await.unwrap();
-    let mut wrong_tenant = h.db.begin_tenant(&foreign).await.unwrap();
+    let mut wrong_tenant =
+        h.db.begin_tenant(&foreign, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     wrong_tenant.security_metadata_shared(foreign.id()).await.unwrap();
     assert!(!gate.invitation_source_unprotected(&wrong_tenant, evidence.as_deref(), created, user));
     wrong_tenant.rollback().await.unwrap();
@@ -1381,10 +1445,10 @@ async fn guarded_target_projects_exact_current_lifecycle_timestamps_and_rejects_
         .await
         .unwrap();
     source.commit().await.unwrap();
-    let mut unguarded = db.begin_tenant(&scope).await.unwrap();
+    let mut unguarded = db.begin_tenant(&scope, kn_db::NodeBinding::root("test")).await.unwrap();
     assert!(security::target(&mut unguarded, user).await.is_err());
     unguarded.rollback().await.unwrap();
-    let mut observation = db.begin_tenant(&scope).await.unwrap();
+    let mut observation = db.begin_tenant(&scope, kn_db::NodeBinding::root("test")).await.unwrap();
     observation.security_metadata_shared(scope.id()).await.unwrap();
     let before = security::target(&mut observation, user).await.unwrap().unwrap();
     assert_eq!(
@@ -1417,7 +1481,7 @@ async fn guarded_target_projects_exact_current_lifecycle_timestamps_and_rejects_
             .unwrap();
         writer.commit().await.unwrap();
     }
-    let mut observation = db.begin_tenant(&scope).await.unwrap();
+    let mut observation = db.begin_tenant(&scope, kn_db::NodeBinding::root("test")).await.unwrap();
     observation.security_metadata_shared(scope.id()).await.unwrap();
     let current = security::target(&mut observation, user).await.unwrap().unwrap();
     assert_eq!(current.status, "ACTIVE");
@@ -1507,7 +1571,9 @@ async fn a_failed_provision_leaves_no_trigger_or_receipt(pool: PgPoolOptions, co
 #[sqlx::test(migrations = false)]
 async fn work_admission_binds_the_exact_id_and_refuses_foreign_tenants(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
-    let admission = |actor_tenant: Uuid, actor: Uuid, target: Uuid, resource: Value| json!({"schemaVersion":1,"requestId":Uuid::now_v7(),"actor":{"tenantId":actor_tenant,"userId":actor,"credentialKind":"OIDC"},"action":"VIEW_DELIVERY_WORK","target":{"tenantId":target,"resource":resource}});
+    let a_bound = root_assignment(&h, h.a.uuid(), h.a.admin).await;
+    let b_bound = root_assignment(&h, h.b.uuid(), h.b.admin).await;
+    let admission = |actor_tenant: Uuid, actor: Uuid, target: Uuid, resource: Value| json!({"schemaVersion":1,"requestId":Uuid::now_v7(),"actor":{"tenantId":actor_tenant,"userId":actor,"orgAssignmentId":if actor_tenant == h.a.uuid() { a_bound } else { b_bound },"credentialKind":"OIDC"},"action":"VIEW_DELIVERY_WORK","target":{"tenantId":target,"resource":resource}});
     let path = "/internal/identity-security/admissions";
     let work = Uuid::now_v7();
     let resource = json!({"kind":"DELIVERY_WORK","workId":work});

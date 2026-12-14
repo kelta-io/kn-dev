@@ -1545,9 +1545,9 @@
   area: core.authz
   decision: change
   decisionSource: reviewed
-  why: "Kelta Next only (Craig, 2026-12-11): one person, one sign-in, many customers: the token carries the active assignment's node and profile, and a switch is a token exchange"
+  why: "Kelta Next only (Craig, 2026-12-11): one person, one sign-in, many customers: the token carries the active assignment's node and profile, and a switch rebinds the session's refresh grant (spec p9/02 Q5)"
   target: { repo: kn-core, phase: 9 }
-  status: planned
+  status: complete
   owns: []
   docs:
     - "kn-dev:specs/p9/README.md"
@@ -1558,7 +1558,8 @@
     - "kn-dev:acceptance/org-tree/tests/sign-in.spec.ts"
     - "kn-dev:acceptance/org-tree/tests/switch.spec.ts"
   notes: |
-    planned: slice p9/02 (spec reviewed 2026-12-12, §5 Q1–Q5 decided as recommended, the reviewer bot's findings answered; the implementer starts once p9/01 merges; black-box cases in acceptance/org-tree/, tagged @p9-02)
+    planned: slice p9/02 (built 2026-12-12: the org-assignments collection, migration 0130 in kn-core and 0019 in kn-identity, the org_node and org_assignment claims, nid and aid in Kn-Assertion, the picker and the refresh-based switch; black-box cases in acceptance/org-tree/, tagged @p9-02; kn-core tests authz_it::org_assignments, org_tree_it::assignments)
+    deferred: a non-root binding reaches only kn-edge's NON_ROOT_ROUTES until slices p9/03–07 scope each surface (spec p9/02 R28); Apple's in-app switcher (slice p9/13)
 
 - id: core.authz.org-reach
   name: "Org reach: RLS and read scope limit every surface to the active node's subtree"
@@ -1571,12 +1572,42 @@
   owns: []
   docs:
     - "kn-dev:specs/p9/README.md"
-  tests: []
+    - "kn-dev:specs/p9/03-data-plane-enforcement.md"
+    - "kn-dev:specs/p9/04-surface-tagging.md"
+  tests:
+    - "kn-dev:acceptance/org-tree/tests/placement.spec.ts"
+    - "kn-dev:acceptance/org-tree/tests/reach.spec.ts"
+    - "kn-dev:acceptance/org-tree/tests/surface.spec.ts"
+    - "kn-dev:acceptance/org-tree/tests/read-surfaces.spec.ts"
+    - "kn-dev:acceptance/org-tree/tests/realtime.spec.ts"
+    - "kn-dev:acceptance/org-tree/tests/tagging.spec.ts"
+    - "kn-dev:acceptance/org-tree/tests/async-surfaces.spec.ts"
+    - "kn-dev:acceptance/org-tree/tests/audit.spec.ts"
+    - "kn-dev:acceptance/org-tree/tests/files-mcp.spec.ts"
+    - "kn-dev:acceptance/org-tree/tests/flows.spec.ts"
   notes: |
-    planned: slice p9/03
-    planned: slice p9/04 (x-kn-tree on every operation and its lint)
-    planned: slice p9/05 (read surfaces)
-    planned: slice p9/06 (async and module surfaces)
+    p9/03 built (2026-12-13): records (the node binding and kn_org_root, the reach policies of
+      user tables, orgNode, treeScope/treeReads, placement and references, per-node unique keys,
+      the reach in the read scope, a native module's record-access within its caller's reach;
+      every other surface refused below the root); cases tagged @p9-03 in reach, placement and
+      surface
+    p9/04 built (2026-12-13): x-kn-tree on every operation and the realtime channel, the lint's
+      rule tree and generated/tree-operations.json, the tree parity report; the edge's guard and
+      core's tree gate read that one table (a non-root binding reaches only reach, self and
+      subtree-admin operations); cases tagged @p9-04 in tagging and switch
+    p9/05 built (2026-12-13): read surfaces (search with the reach inside its statement and no
+      node column, _aggregate, metric results and drivers, a record's history, version and diff
+      in reach; realtime at a node binding, decided per event and binding from one closure
+      probe; collection definitions, metric definitions and view renders self; collection
+      history and _revert root-only; list-views treeScope root-write with its DB policies);
+      cases tagged @p9-05 in read-surfaces and realtime
+    p9/06 built (2026-12-13): work carries a node context (node, assignment, boundAt) checked at
+      every hop: flow runs (launch, record, event, webhook, schedule and fan-out runs; runAt: root;
+      runAs's covering assignment), queue jobs, bulk jobs, approvals, documents and operation
+      plans at their node; orgNodeId in the event envelope, the outbox and module deliveries;
+      module routes declare tree, kn-files and kn-mcp open as reach; module tasks and action calls
+      stay at the root; the audit log names the actor's node and audits ancestor reads; cases
+      tagged @p9-06 in flows, async-surfaces, files-mcp and audit
 
 - id: core.authz.delegated-node-admin
   name: "Delegated node administration bounded by an assignable-profiles ceiling"
@@ -1585,13 +1616,18 @@
   decisionSource: reviewed
   why: "Kelta Next only (Craig, 2026-12-11): a customer's admins manage their own sub-nodes, users and assignments inside their subtree, assigning only profiles their own profile allows; does the job of core.authz.delegated-admin"
   target: { repo: kn-core, phase: 9 }
-  status: planned
+  status: complete
   owns: []
   docs:
     - "kn-dev:specs/p9/README.md"
-  tests: []
+    - "kn-dev:specs/p9/07-delegated-node-admin.md"
+  tests:
+    - "kn-dev:acceptance/org-tree/tests/node-admin.spec.ts"
+    - "kn-dev:acceptance/org-tree/tests/node-invitations.spec.ts"
   notes: |
-    planned: slice p9/07
+    planned: slice p9/07 (built 2026-12-13: core_authz::node_admin (the literal subtree-admin operations, the reach of nodes, the directory and assignments, the assignableProfiles ceiling, owned users, suspensions undone only from above), org_assignment under the reach policy (migration 0133), invitations to a node, admin token list and revoke below the node, kn-identity's other-user branches judged by core's admission, ui-routes.nodeAdmin and the core.org.* pages; cases tagged @p9-07).
+    R22 and the retention built since: the NODE_INVITATION delivery (core's internal read GET /internal/tenants/{tenantId}/org-node-invitations/{id}, kn-identity's ACCESS_GRANTED notice and migration 0021, core migration 0136) and core.org-node-invitations.retention.
+    Follow-up (decided by Craig, 2026-12-13): R28–R30 (nodeAdminEditable and nodeAdminChoices on setting definitions, core migration 0170; node admins write marked keys' values at their node and below; GET /api/setting-choices; the choices ui.theme.choices, ui.messages.choices, ui.home.choices placed per node), R22's branding at the invited node, and invitee activation (redeeming the link of the invitation that created a PENDING_ACTIVATION user activates it; kn-identity migration 0050, claim_link.activates_user).
 
 - id: core.authz.system-maintained-fields
   name: "System-maintained fields (flow-writable, API read-only)"
@@ -2868,15 +2904,19 @@
     - "endpoint:worker:POST /api/admin/domains/{domainId}/verify"
     - "endpoint:worker:DELETE /api/admin/domains/{domainId}"
     - "table:tenant_custom_domain"
-  docs: []
+  docs:
+    - "kn-dev:specs/p9/10-custom-domains.md"
   tests:
     - "kn-acc:api/tests/endpoints/admin-domains.spec.ts › Endpoint index: custom domains › DELETE /api/admin/domains/{domainId}"
     - "kn-acc:api/tests/endpoints/admin-domains.spec.ts › Endpoint index: custom domains › GET /api/admin/domains"
     - "kn-acc:api/tests/endpoints/admin-domains.spec.ts › Endpoint index: custom domains › POST /api/admin/domains"
     - "kn-acc:api/tests/endpoints/admin-domains.spec.ts › Endpoint index: custom domains › POST /api/admin/domains/{domainId}/verify"
+    - "kn-dev:acceptance/org-tree/tests/custom-hosts.spec.ts"
+    - "kn-dev:acceptance/org-tree/tests/domains.spec.ts"
   notes: |
-    planned: slice p9/10
+    planned: slice p9/10 (built 2026-12-13, security; §5 Q1–Q4 decided as recommended: `org-node-domains` and `org-node-domain-checks` (kn-core 0135), the TXT proof through every resolver, the platform table `custom_host` as the one holder with a confirmed takeover, lapse and reconcile jobs, ACME `tls-alpn-01` certificates with keys sealed by the vault's platform envelope, the internal registry `/internal/custom-hosts`; black-box cases in acceptance/org-tree/, tagged @p9-10)
     Resolution happens at the edge (edge.custom-domain-routing).
+    not built: `kn-migrate-from-kelta`'s import of today's domains as PENDING rows (spec p9/10 R37): the tool does not exist yet.
 
 - id: core.tenancy.org-tree
   name: "Org tree: typed nodes inside a tenant, closure table, root node, node moves and status"
@@ -2908,13 +2948,17 @@
   decisionSource: reviewed
   why: "Kelta Next only (Craig, 2026-12-11): a provider's customers each see their own theme, copy, home and mail sender; the settings chain gains the node path between tenant and profile"
   target: { repo: kn-core, phase: 9 }
-  status: planned
+  status: complete
   owns: []
   docs:
     - "kn-dev:specs/p9/README.md"
-  tests: []
+    - "kn-dev:specs/p9/08-node-settings-and-branding.md"
+  tests:
+    - "kn-dev:acceptance/org-tree/tests/branding.spec.ts"
+    - "kn-dev:acceptance/org-tree/tests/node-settings.spec.ts"
   notes: |
-    planned: slice p9/08
+    planned: slice p9/08 (built 2026-12-13: the org-node settings scope between tenant and profile, kn-core migration 0134 and kn-notify 0011, the keys ui.theme.active, ui.messages.set, ui.home.route, ui.brand.name and notify.from.name per node, the internal effective-settings route, sign-in pages branded from the unsigned kn_org_node hint; black-box cases in acceptance/org-tree/, tagged @p9-08)
+    node admins write marked keys (nodeAdminEditable) at their node and below since slice p9/07's follow-up (R28–R30); a per-node From address waits for slice p9/10 (Q4)
 
 - id: core.tenancy.org-node-quotas
   name: "Quotas, rate-limit shares and usage metering per org node, rolled up the tree"
@@ -2923,13 +2967,18 @@
   decisionSource: reviewed
   why: "Kelta Next only (Craig, 2026-12-11): a provider caps and meters each customer (users, records, API calls) and keeps one noisy customer from exhausting the tenant's budgets"
   target: { repo: kn-core, phase: 9 }
-  status: planned
+  status: in-progress
   owns: []
   docs:
     - "kn-dev:specs/p9/README.md"
-  tests: []
+    - "kn-dev:specs/p9/11-node-quotas-and-metering.md"
+  tests:
+    - "kn-core:records_it::node_quotas"
+    - "kn-core:node_usage::api::tests"
+    - "kn-core:core_metadata::quota::node::tests"
+    - "kn-core:core_modules::contributors::permissions::tests::node_entitlements_share_the_one_writer"
   notes: |
-    planned: slice p9/11
+    slice p9/11: kn-dev side in review (node quotas, entitlements, meters, usage read, rate share); done when the PR merges
 
 - id: core.tenancy.org-node-lifecycle
   name: "Org node lifecycle: provision from a template, suspend a subtree, offboard with export and purge"
@@ -3751,10 +3800,12 @@
   status: complete
   owns:
     - "endpoint:worker:GET /internal/domains/resolve"
-  docs: []
-  tests: []
+  docs:
+    - "kn-dev:specs/p9/10-custom-domains.md"
+  tests:
+    - "kn-dev:acceptance/org-tree/tests/custom-hosts.spec.ts"
   notes: |
-    planned: slice p9/10
+    planned: slice p9/10 (built 2026-12-13, security: the edge's registry of custom hosts fed by core's /internal/custom-hosts and `kn.config.custom-hosts.changed`, the slug implied by the host and the `customHosts` route attribute (kn-routes), `hnid` in `Kn-Assertion`, `/ui/shell/host.json`, and a TLS listener for custom hosts behind `KN_EDGE_TLS_PORT` (SNI = Host, else 421); kn-identity's redirect URIs, origins and refresh cookie on the tenant's hosts; the reference's /internal/domains/resolve is not ported)
 
 - id: edge.jwt-auth
   name: "JWT authentication and public path lists"
@@ -4604,9 +4655,12 @@
   owns: []
   docs:
     - "kn-dev:specs/p9/README.md"
-  tests: []
+    - "kn-dev:specs/p9/09-customer-identity.md"
+  tests:
+    - "kn-dev:acceptance/org-tree/tests/email-domains.spec.ts"
+    - "kn-dev:acceptance/org-tree/tests/node-identity.spec.ts"
   notes: |
-    planned: slice p9/09
+    planned: slice p9/09 (spec reviewed 2026-12-13, security; §5 Q1–Q5 decided as recommended; black-box cases in acceptance/org-tree/, tagged @p9-09)
 
 - id: identity.bot-challenge
   name: "Proof-of-work bot challenge (ALTCHA)"
@@ -8066,13 +8120,30 @@
   decisionSource: reviewed
   why: "Kelta Next only (Craig, 2026-12-11): the provider and its customers' admins manage the tree, and users switch assignments, in the shell and the Apple app"
   target: { repo: kn-shell, phase: 9 }
-  status: planned
+  status: in-progress
   owns: []
   docs:
     - "kn-dev:specs/p9/README.md"
-  tests: []
+    - "kn-dev:specs/p9/13-provider-console.md"
+  tests:
+    - "kn-dev:acceptance/org-tree/tests/console.spec.ts"
+    - "kn-core:core_authz::views::tests::setup_view_at_a_node_needs_an_offered_route"
+    - "kn-core:core_authz::collections::tests::definitions_follow_the_tree_table"
+    - "kn-core:core_authz::node_admin::tests::org_node_aggregate_is_count_only"
+    - "kn-core:core_views::relative::tests::org_node_placements"
+    - "kn-core:core_metadata::menus::tests::org_node_token_refused"
+    - "kn-core:core_model::ui_routes::tests::console_routes_are_node_admin"
+    - "kn-ui-core:models::org_node_usage::tests::health_table"
+    - "kn-ui-core:models::record_form::tests::choices_from_a_named_list"
+    - "kn-ui-core:controller::tests::served_meta_label_names_a_relationship_without_include"
+    - "kn-shell:src/chrome/setupEntry.test.ts"
+    - "kn-shell:src/chrome/AssignmentDialog.test.tsx"
+    - "kn-shell:src/org/workHere.test.tsx"
+    - "kn-shell:mfe/setup/src/blocks/org/OrgNodeProvision.test.tsx"
+    - "kn-cli:src/auth/switch.test.ts"
+    - "kn-apple:WorkspaceAuthTests"
   notes: |
-    planned: slice p9/13
+    slice p9/13: built in review (the console's routes, views and tree, G1–G6, kn.org-node-usage, choicesFrom, the bounded switcher, Work here, Apple's in-place switch, `kelta auth switch`). Waits on p9/12: the "Add below" tab (the provision block is built, not placed) and the offboarding health level's black-box case. Complete when both land
 
 - id: cli.auth-profiles
   name: "CLI auth and profiles"

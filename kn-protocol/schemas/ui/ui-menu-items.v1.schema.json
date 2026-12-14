@@ -90,7 +90,7 @@
           "description": "Expanded per caller in the manifest. setup-categories is top level only."
         },
         "action": {
-          "enum": ["shell.switch-workspace", "shell.api-tokens", "shell.theme-mode", "shell.density", "shell.sign-out"],
+          "enum": ["shell.switch-workspace", "shell.switch-assignment", "shell.api-tokens", "shell.theme-mode", "shell.density", "shell.sign-out"],
           "description": "Shell mechanism with a stable name. The catalog is closed: a new action is a schema change."
         }
       },

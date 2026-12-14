@@ -17,6 +17,7 @@ import routeFixture from '../../test/fixtures/ui-routes.json';
 import categoryFixture from '../../test/fixtures/ui-setup-categories.json';
 import { createQueryClient } from '../app/queryClient.ts';
 import type { IssuerAnswer, IssuerClient } from '../auth/issuerClient.ts';
+import type { SwitchOutcome } from '../auth/switch.ts';
 import {
   toCategoryRow,
   toRouteRow,
@@ -388,6 +389,10 @@ export interface ShellOptions {
   readonly messages?: Readonly<Record<string, string>>;
   /** The principal's user id; null as for a principal without a user row. */
   readonly userId?: string | null;
+  /** `/api/me`'s `orgAssignment` (kn-dev spec p9/02 R27). */
+  readonly orgAssignmentId?: string | null;
+  /** `/api/me`'s `orgNode` as served, the root's included (kn-dev spec p9/13 R5). */
+  readonly bindingNodeId?: string | null;
   /** `/api/me` `timeZone` (kn-dev spec p2/43 Q1). */
   readonly timeZone?: string | null;
   /** `/api/me` `locale` (kn-dev spec p8/14 R29). */
@@ -414,6 +419,7 @@ export function testShell(options: ShellOptions = {}) {
   const navigation = recordingNavigation();
   const signOut = vi.fn();
   const reauthenticate = vi.fn();
+  const switchAssignment = vi.fn(async (): Promise<SwitchOutcome> => ({ kind: 'switched' }));
   const issuer: IssuerClient = {
     changePassword: vi.fn(async () => answer(204)),
     mintClaimLink: vi.fn(async () => answer(500)),
@@ -449,6 +455,9 @@ export function testShell(options: ShellOptions = {}) {
       email: 'admin@example.com',
       displayName: 'Ada Admin',
       profileId: null,
+      orgAssignmentId: options.orgAssignmentId ?? null,
+      orgNodeId: null,
+      bindingNodeId: options.bindingNodeId ?? null,
       timeZone: options.timeZone ?? null,
       locale: options.locale ?? null,
     },
@@ -499,6 +508,7 @@ export function testShell(options: ShellOptions = {}) {
     now: () => Date.now(),
     signOut,
     reauthenticate,
+    switchAssignment,
   };
   const queryClient = createQueryClient();
   return {
@@ -508,6 +518,7 @@ export function testShell(options: ShellOptions = {}) {
     navigation,
     signOut,
     reauthenticate,
+    switchAssignment,
     messages: catalog.messages,
     requests: api.requests,
     client: api.client,
@@ -610,6 +621,7 @@ export function renderWithShell(
             fallbacks={FALLBACKS}
             settings={harness.shell.settings}
             userId={harness.shell.principal.userId}
+            orgNodeId={harness.shell.principal.bindingNodeId}
             files={options.files ?? NO_FILES}
           >
             <CoreRuntimeProvider>{ui}</CoreRuntimeProvider>

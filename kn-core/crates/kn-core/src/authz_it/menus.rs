@@ -221,7 +221,16 @@ async fn each_region_serves_its_own_row(pool: PgPoolOptions, connect: PgConnectO
     assert_eq!(
         keys,
         [
-            "switch", "password", "tokens", "apps", "devices", "app", "mode", "density", "sign-out"
+            "switch",
+            "password",
+            "tokens",
+            "apps",
+            "devices",
+            "app",
+            "assignment",
+            "mode",
+            "density",
+            "sign-out"
         ]
     );
 
@@ -429,7 +438,10 @@ async fn personal_dependants_do_not_restrict(pool: PgPoolOptions, connect: PgCon
     h.personal_menu(&h.a, h.a.admin, item.clone()).await;
     let routes = h.pipeline.registry().get("ui-routes").unwrap();
     let delete = async |h: &Harness| {
-        let mut tx = h.db.begin_tenant(&h.scope(&h.a).await).await.unwrap();
+        let mut tx =
+            h.db.begin_tenant(&h.scope(&h.a).await, kn_db::NodeBinding::root("test"))
+                .await
+                .unwrap();
         let mut t = Tx::Tenant(&mut tx);
         let row = store::find_by(&mut t, routes, "name", &json!("core.unauthorized"))
             .await

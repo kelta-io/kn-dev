@@ -70,7 +70,7 @@ async fn run(state: &Identity, ctx: &TenantCtx, headers: &HeaderMap, body: Strin
     let token = token.map_err(|_| TokenError::BadRequest("invalid_request", "A parameter is repeated."))?;
     // 2. The token; for a cookie client, the Origin rule and the cookie.
     let presented = if client.refresh_token_cookie {
-        if !refresh::origin_allowed(state, headers) {
+        if !refresh::origin_allowed(state, ctx, headers) {
             return Err(TokenError::BadRequest(
                 "invalid_request",
                 "The request's Origin is not allowed for this client.",
@@ -154,7 +154,7 @@ async fn grant_of(state: &Identity, ctx: &TenantCtx, presented: Presented) -> Re
     let scope = ctx.scope().ok_or(TokenError::Unavailable)?;
     let mut tx = state
         .db
-        .begin_tenant(&scope)
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:oidc/revocation"))
         .await
         .map_err(|_| TokenError::Unavailable)?;
     let grant = match presented {

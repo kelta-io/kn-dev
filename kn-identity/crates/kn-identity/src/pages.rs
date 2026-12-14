@@ -6,9 +6,12 @@
 //! packaged copy. The sign-in page lists the tenant's methods. Error pages show no request value
 //! (finding 19).
 
+pub mod branding;
 pub mod copy;
 pub mod read;
 pub mod theme;
+
+pub use branding::{Branding, branding_node};
 
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -38,9 +41,10 @@ const MFA_CHALLENGE: &str = include_str!("../templates/mfa-challenge.html");
 const MFA_ENROL: &str = include_str!("../templates/mfa-enrol.html");
 const MFA_CODES: &str = include_str!("../templates/mfa-codes.html");
 const CONSENT: &str = include_str!("../templates/consent.html");
+const ASSIGNMENT_PICKER: &str = include_str!("../templates/assignment-picker.html");
 
 /// The templates, by name.
-const TEMPLATES: [(&str, &str); 14] = [
+const TEMPLATES: [(&str, &str); 15] = [
     ("forgot.html", FORGOT),
     ("verify-email.html", VERIFY_EMAIL),
     ("signin.html", SIGNIN),
@@ -55,6 +59,7 @@ const TEMPLATES: [(&str, &str); 14] = [
     ("mfa-enrol.html", MFA_ENROL),
     ("mfa-codes.html", MFA_CODES),
     ("consent.html", CONSENT),
+    ("assignment-picker.html", ASSIGNMENT_PICKER),
 ];
 
 /// The sign-in error page's title.
@@ -183,6 +188,8 @@ pub struct Pages {
     texts: Texts,
     look: Look,
     theme_hash: Option<String>,
+    /// The node the sign-in data was resolved at (kn-dev spec p9/08 R14), `None` for the root.
+    node: Option<uuid::Uuid>,
 }
 
 fn csp_hash(text: &str) -> String {
@@ -293,6 +300,36 @@ pub struct ChangeForm<'a> {
     /// The password expired (kn-dev spec p5/04 C8): the notice says so instead of "You must
     /// change your password before continuing.".
     pub expired: bool,
+}
+
+/// The picker's values (kn-dev spec p9/02 R12).
+#[derive(Debug)]
+pub struct PickerForm<'a> {
+    /// `<path of I>/assignment-picker`.
+    pub action: &'a str,
+    /// The picker request id (`assignment_request`).
+    pub request: &'a str,
+    /// The signed-in user's email.
+    pub email: &'a str,
+    /// One row per live assignment, in core's order.
+    pub rows: &'a [PickerRow],
+    /// The `form-action` source of the grant's redirect URI: the post's `303` may go there.
+    pub redirect_target: &'a str,
+}
+
+/// One row of the picker: `<input type="radio" name="org_assignment" value="…">`.
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct PickerRow {
+    /// The assignment id.
+    pub id: String,
+    /// The node's name.
+    pub node: String,
+    /// The node type's `displayName`.
+    pub node_type: String,
+    /// The profile's name.
+    pub profile: String,
+    /// The sign-in method allows it (R33); else it is shown disabled.
+    pub allowed: bool,
 }
 
 /// The consent page's values (kn-dev spec p5/09 C7).
@@ -417,6 +454,7 @@ impl Pages {
             texts: Texts::packaged(None),
             look: Look::built_in(),
             theme_hash: None,
+            node: None,
         }
         .with(None, Texts::packaged(None), Look::built_in())
     }
@@ -428,15 +466,28 @@ impl Pages {
         self.with(Some(name), Texts::packaged(Some(name)), Look::built_in())
     }
 
-    /// A tenant's pages drawn from its sign-in data: its theme and its copy.
+    /// A tenant's pages drawn from its sign-in data: its theme and its copy. The data's brand name
+    /// (kn-dev spec p9/08 R16: `ui.brand.name` at the branding node) stands in for the tenant's
+    /// `name` everywhere a page names it: the `<title>`, the logo's `alt`, the name shown without
+    /// a logo and every `{tenant}` of the copy.
     pub fn for_data(&self, name: &str, data: &SignInData) -> Self {
+        let name = data.brand_name().unwrap_or(name);
         let look = data.theme.as_ref().map(Look::of).unwrap_or_default();
         let texts = Texts::of(&data.locale, data.messages.clone(), Some(name));
-        self.with(Some(name), texts, look)
+        let mut pages = self.with(Some(name), texts, look);
+        pages.node = data.org_node_id;
+        pages
+    }
+
+    /// The node these pages are branded by, as core resolved it (`None`: the root): what a page
+    /// outside an authorization carries on to its form's action (kn-dev spec p9/08 R15 (c)).
+    pub fn node(&self) -> Option<uuid::Uuid> {
+        self.node
     }
 
     fn with(&self, name: Option<&str>, texts: Texts, look: Look) -> Self {
         let mut pages = self.clone();
+        pages.node = None;
         pages.env.add_global("lang", texts.lang().to_owned());
         pages.env.add_global("t", Value::from_serialize(texts.table()));
         pages.env.add_global("color_scheme", look.color_scheme);
@@ -771,6 +822,29 @@ impl Pages {
             html,
             false,
             &FormAction::SelfAnd(redirect_target.to_owned()),
+        )
+    }
+
+    /// The picker (`200`; kn-dev spec p9/02 R12): one row per live assignment, the node, its
+    /// type and the profile; a row the sign-in method does not allow is disabled. Its one form,
+    /// `form#assignment-picker`, posts `org_assignment` and `assignment_request`; its
+    /// `form-action` is `'self'` and the redirect URI's origin.
+    pub fn assignment_picker(&self, form: &PickerForm<'_>) -> Response {
+        let html = self.render(
+            "assignment-picker.html",
+            context! {
+                style => self.style,
+                action => form.action,
+                request => form.request,
+                email => form.email,
+                rows => form.rows,
+            },
+        );
+        self.page(
+            StatusCode::OK,
+            html,
+            false,
+            &FormAction::SelfAnd(form.redirect_target.to_owned()),
         )
     }
 
@@ -1667,7 +1741,105 @@ mod tests {
                 .iter()
                 .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
                 .collect(),
+            org_node_id: None,
+            brand_name: None,
         }
+    }
+
+    /// `data` at a node branded `brand` (sign-in data v1.5, kn-dev spec p9/08 R14).
+    fn branded(brand: &str, theme: Option<Theme>, messages: &[(&str, &str)]) -> SignInData {
+        SignInData {
+            org_node_id: Some(uuid::Uuid::from_u128(7)),
+            brand_name: Some(brand.to_owned()),
+            ..data(vec![], theme, messages)
+        }
+    }
+
+    /// Kn-dev spec p9/08 R14: the brand name is plain text wherever it goes: the title, the logo's
+    /// `alt`, the name shown without a logo. A name that fails the check is the tenant's.
+    #[tokio::test]
+    async fn brand_name_is_escaped() {
+        let attack = "<b>Sales</b> \" onmouseover=\"x";
+        let html = body(Pages::new().for_data("Acme", &branded(attack, None, &[])).signed_out()).await;
+        let escaped_name = "&lt;b&gt;Sales&lt;&#x2f;b&gt; &quot; onmouseover=&quot;x";
+        assert!(html.contains(&format!("<title>{escaped_name}</title>")), "{html}");
+        assert!(
+            html.contains(&format!(r#"<span id="brand-name">{escaped_name}</span>"#)),
+            "{html}"
+        );
+        assert!(!html.contains("<b>Sales") && !html.contains("Acme"), "{html}");
+        let with_logo = branded(
+            attack,
+            Some(theme(
+                "light",
+                "#112233",
+                "#445566",
+                logo(Some("https://cdn.test/l.png"), None),
+            )),
+            &[],
+        );
+        let html = body(Pages::new().for_data("Acme", &with_logo).signed_out()).await;
+        assert!(html.contains(&format!(r#"alt="{escaped_name}""#)), "{html}");
+        let long = "x".repeat(101);
+        for refused in ["", "   ", "a\u{202e}b", "tab\there", long.as_str()] {
+            let html = body(Pages::new().for_data("Acme", &branded(refused, None, &[])).signed_out()).await;
+            assert!(html.contains("<title>Acme</title>"), "{refused:?}: {html}");
+        }
+    }
+
+    /// Kn-dev spec p9/08 R14: every `{tenant}` of the copy takes the brand name, else the
+    /// tenant's name.
+    #[tokio::test]
+    async fn tenant_placeholder_takes_the_brand_name() {
+        let messages = [("module.kn-identity.sign-in.heading", "Sign in to {tenant}")];
+        let pages = Pages::new().for_data("Acme", &branded("Sales EMEA", None, &messages));
+        let html = body(pages.sign_in(&[SignInMethod::seeded_password()], &SignInForm::default(), ORIGIN)).await;
+        assert!(html.contains("<h1>Sign in to Sales EMEA</h1>"), "{html}");
+        assert!(!html.contains("Acme"), "{html}");
+        let root = Pages::new().for_data("Acme", &data(vec![], None, &messages));
+        let html = body(root.sign_in(&[SignInMethod::seeded_password()], &SignInForm::default(), ORIGIN)).await;
+        assert!(html.contains("<h1>Sign in to Acme</h1>"), "{html}");
+    }
+
+    /// Kn-dev spec p9/08 R14: a node's theme is handled as the tenant's: its style is written
+    /// once and hashed in the CSP, never `unsafe-inline`.
+    #[tokio::test]
+    async fn theme_style_is_hashed_in_the_csp() {
+        let at_node = branded("Sales", Some(theme("light", "#112233", "#445566", None)), &[]);
+        let pages = Pages::new().for_data("Acme", &at_node);
+        let text = Look::of(at_node.theme.as_ref().unwrap()).style.unwrap();
+        for response in [
+            pages.sign_in(&[SignInMethod::seeded_password()], &SignInForm::default(), ORIGIN),
+            pages.signed_out(),
+        ] {
+            let csp = csp_of(&response);
+            assert!(csp.contains(&csp_hash(&text)), "{csp}");
+            assert!(!csp.contains("unsafe-inline"), "{csp}");
+            let html = body(response).await;
+            assert!(
+                html.contains(&format!(r#"<style id="kn-theme">{text}</style>"#)),
+                "{html}"
+            );
+        }
+    }
+
+    /// Kn-dev spec p9/08 R14: a node's logo origin is the page's `img-src`, as the tenant's is.
+    #[test]
+    fn the_logo_origin_is_in_img_src() {
+        let at_node = branded(
+            "Sales",
+            Some(theme(
+                "light",
+                "#112233",
+                "#445566",
+                logo(Some("https://nodes.test/sales.png"), None),
+            )),
+            &[],
+        );
+        let csp = csp_of(&Pages::new().for_data("Acme", &at_node).signed_out());
+        assert!(csp.contains("img-src https://nodes.test;"), "{csp}");
+        let bare = csp_of(&Pages::new().for_data("Acme", &branded("Sales", None, &[])).signed_out());
+        assert!(bare.contains("img-src 'none';"), "{bare}");
     }
 
     fn method(name: &str, kind: &str, position: u32, user_types: &[&str]) -> SignInMethod {

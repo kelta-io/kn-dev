@@ -36,11 +36,13 @@ info:
     |---|---|---|
     | `Nats-Msg-Id` | the `eventId` | every message |
     | `X-Tenant-Id` | the outbox row's tenant | every tenant event; absent on a platform event |
+    | `X-Org-Node-Id` | the outbox row's org node (kn-dev spec p9/06 R37): the envelope's `orgNodeId`, the tenant's root (its id) for a message without an envelope | every tenant event; absent on a platform event |
     | `Kelta-Outbox-Seq` | the outbox row's `seq`, decimal | every message. Compare two values for the same record only: it increases with commit order per record |
     | `traceparent`, `tracestate` | W3C trace context of the writing request | when a trace is active |
 
     Tenant check: a consumer accepts an envelope message only when `X-Tenant-Id` equals the
-    envelope `tenantId`, or when both are absent on a channel that takes platform events.
+    envelope `tenantId`, or when both are absent on a channel that takes platform events, and
+    when `X-Org-Node-Id` equals the envelope `orgNodeId` (a platform event names neither).
     Anything else is acknowledged, discarded and counted.
 defaultContentType: application/json
 channels:
@@ -71,7 +73,7 @@ channels:
     description: One per committed change to a platform resource (a platform table spec p1/03 declares). Stream `KN_CONFIG`. Platform events only — envelope `tenantId` null, no `X-Tenant-Id`.
     parameters:
       resource:
-        description: The platform resource name. Spec p1/04 declares `setting-definitions` (`migrate` applied a definition), `setting-platform-values` (a platform or tier value changed), `tiers` (`migrate` changed a `tier` row) from spec p1/06, `platform-admins` (a platform-admin grant was made or revoked), and from spec p1/10 `edge-routes` (`migrate` replaced an owner's routes in `edge_route`; the edge reloads `GET /internal/edge-routes`) and `edge-route-policies` (`migrate` changed the platform Cedar set in `edge_route_policy`; the edge reloads `GET /internal/edge-route-policies`); later slices add theirs.
+        description: The platform resource name. Spec p1/04 declares `setting-definitions` (`migrate` applied a definition), `setting-platform-values` (a platform or tier value changed), `tiers` (`migrate` changed a `tier` row) from spec p1/06, `platform-admins` (a platform-admin grant was made or revoked), and from spec p1/10 `edge-routes` (`migrate` replaced an owner's routes in `edge_route`; the edge reloads `GET /internal/edge-routes`) and `edge-route-policies` (`migrate` changed the platform Cedar set in `edge_route_policy`; the edge reloads `GET /internal/edge-route-policies`); kn-dev spec p9/10 R18 adds `custom-hosts` (a host's holder in `custom_host` changed, or its certificate was stored; `recordId` the `org-node-domains` id whose holding changed, a takeover emitting one for each holder; kn-edge and kn-identity re-read `GET /internal/custom-hosts?filter[domain]=<recordId>`); later slices add theirs.
     messages:
       configChanged:
         $ref: '#/components/messages/configChanged'
@@ -320,6 +322,10 @@ components:
             type: string
             format: uuid
             description: The envelope `tenantId`; absent on a platform event.
+          X-Org-Node-Id:
+            type: string
+            format: uuid
+            description: The envelope `orgNodeId` (kn-dev spec p9/06 R37); absent on a platform event.
           Kelta-Outbox-Seq:
             type: string
             pattern: '^[0-9]+$'

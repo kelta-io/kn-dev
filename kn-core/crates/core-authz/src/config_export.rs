@@ -456,7 +456,7 @@ async fn build(
     let principal = match exporter {
         Exporter::User(user, via) => {
             // Kn-dev spec p5/01 C11: a delegated caller is read two-sided again, never raw.
-            let principal = principal::read_caller(tx, user, frozen.platform_admin, via)
+            let principal = principal::read_caller(tx, user, frozen.platform_admin, via, crate::records::Bound::Root)
                 .await?
                 .filter(|p| p.status == "ACTIVE")
                 .ok_or_else(ApiError::unauthorized)?;
@@ -620,7 +620,9 @@ async fn snapshot(
     };
     let frozen = platform_facts(&mut prepared, scope.id().as_uuid(), scope.data_schema().as_str(), user).await?;
     prepared.security_metadata_shared().await?;
-    let mut tx = prepared.narrow().await?;
+    let mut tx = prepared
+        .narrow(kn_db::NodeBinding::root("core-authz:config_export"))
+        .await?;
     let built = build(state, &mut tx, exporter, &frozen, &types, request, deadline).await;
     let tree = match built {
         Ok(tree) => tree,

@@ -1,0 +1,64 @@
+# kn-core's internal read of one org node invitation (kn-dev spec p9/07 R22). kn-identity reads
+# it as the receipt of an `identity.invitation-requested` event whose origin is
+# `NODE_INVITATION`, before it decides the invitation's mail. Never routed by the edge (it answers
+# 404 for `/internal/**`). Plain JSON, like every internal route.
+openapi: 3.1.0
+info:
+  title: Kelta Next internal org node invitations
+  version: 1.0.0
+  description: |
+    Authenticated with the shared internal secret `KN_INTERNAL_TOKEN` as
+    `Authorization: Bearer <token>`, compared in constant time; a missing or wrong token answers
+    401 with no body.
+
+    The invitation is read in the tenant's own transaction at its root. A tenant that is not
+    routable, an id that is not a UUID or not one of the tenant's invitations answer `404`. The
+    row is immutable: it is the invitation's id, the user it named, the user's subject generation
+    and the inviter's credential when it was written, and the invited node, whose current name the
+    answer carries. The answer is valid until `expiresAt`, 30 seconds after `observedAt` on the
+    database clock.
+paths:
+  /internal/tenants/{tenantId}/org-node-invitations/{id}:
+    get:
+      operationId: getInternalOrgNodeInvitation
+      summary: One org node invitation, the receipt of its delivery (kn-core).
+      security:
+        - internalToken: []
+      parameters:
+        - name: tenantId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: The invitation.
+          headers:
+            Cache-Control: { schema: { const: no-store } }
+          content:
+            application/json:
+              schema: { $ref: '../../schemas/internal/org-node-invitation.v1.schema.json' }
+        '401': { description: A missing or wrong internal token; no body. }
+        '404': { $ref: '#/components/responses/Error' }
+        '503':
+          description: The database; `Retry-After`.
+          headers:
+            Retry-After: { schema: { type: integer } }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/jsonapi/error-document.schema.json' }
+components:
+  securitySchemes:
+    internalToken:
+      type: http
+      scheme: bearer
+      description: KN_INTERNAL_TOKEN.
+  responses:
+    Error:
+      description: The JSON:API error envelope (codes in errors.yaml).
+      content:
+        application/vnd.api+json:
+          schema: { $ref: '../../schemas/jsonapi/error-document.schema.json' }

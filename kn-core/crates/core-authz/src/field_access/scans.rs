@@ -97,7 +97,9 @@ fn platform_writers_are_used_only_by_their_owners() {
         ),
         (
             concat!("PlatformWriter::", "GRANT_CLEANUP"),
-            &["core-authz/src/profiles.rs"],
+            // Kn-dev spec p9/02 R34: the node suspension's PAT revocations when no writer is
+            // known.
+            &["core-authz/src/profiles.rs", "core-org-tree/src/node_events.rs"],
         ),
         (concat!("PlatformWriter::", "BOOTSTRAP"), &["core-authz/src/grant.rs"]),
         (
@@ -183,6 +185,12 @@ fn platform_writers_are_used_only_by_their_owners() {
                 "core-metadata/src/pipeline.rs",
                 "kn-core/src/internal/portal_signups.rs",
             ],
+        ),
+        // Kn-dev spec p9/07 R20: a node invitation's new user and assignment, and the guard that
+        // closes its scope to `users` and `org-assignments`.
+        (
+            concat!("PlatformWriter::", "ORG_INVITATIONS"),
+            &["core-authz/src/org_invitations.rs", "core-metadata/src/pipeline.rs"],
         ),
         // Kn-dev spec p6/09 C9: a bulk record job's progress, and the guard closing its scope.
         (
@@ -310,6 +318,10 @@ fn direct_store_reads_are_the_checked_list() {
             // Spec p3/09 C3: the trigger type, the row it names and the writer's profile, read to
             // check a flow's trigger; nothing is served.
             "core-authz/src/trigger_permission.rs",
+            // Kn-dev spec p9/13 R2: the route and component rows the manifest's route filter
+            // reads, to decide which setup views a binding below the root renders; nothing is
+            // served.
+            "core-authz/src/views.rs",
             "core-config/src/run.rs",
             // Kn-dev spec p6/12 C6, C9: a template's save reads its assets' sizes and the fields
             // delete guard reads the templates; nothing is served.
@@ -396,6 +408,14 @@ fn raw_sql_reads_are_the_checked_list() {
     assert_eq!(
         users_of(&raw),
         set(&[
+            // Kn-dev spec p9/11: node quotas read their own rows, the closure, the counters and
+            // the user's type and status; the meters write `meter_table`; reconcile reads the
+            // catalog's triggers and the active quotas' tables; the usage route serves counts only.
+            "core-metadata/src/quota/node.rs",
+            "core-metadata/src/quota/node/meters.rs",
+            "core-metadata/src/quota/node/rules.rs",
+            "core-storage/src/reconcile.rs",
+            "kn-core/src/node_usage/api.rs",
             // Kn-dev spec p3/11: the pending request of a record, a request's assignments and a
             // process's pending count; `/api` serves the rows only through the three collections.
             "core-approvals/src/store.rs",
@@ -410,6 +430,9 @@ fn raw_sql_reads_are_the_checked_list() {
             // The approval projection exposes a name for each visible submitter relationship.
             // The lookup selects names by tenant and by the IDs in those projected relationships.
             "core-authz/src/approvals.rs",
+            // Kn-dev spec p9/06 R57: the closure rows strictly below the binding's node, by node
+            // id only; no field of a record is read.
+            "core-authz/src/audit.rs",
             "core-authz/src/audit_log.rs",
             "core-authz/src/author.rs",
             "core-authz/src/caller.rs",
@@ -429,6 +452,12 @@ fn raw_sql_reads_are_the_checked_list() {
             "core-authz/src/internal/template_variants.rs",
             "core-authz/src/list_views.rs",
             "core-authz/src/loader.rs",
+            // Kn-dev spec p9/07 R3, R6: a node admin's bound profile, the ceiling's facts and the
+            // tree's reach; nothing is served.
+            "core-authz/src/node_admin.rs",
+            // Kn-dev spec p9/07 R8, R20–R23: R8 serves a profile's `name` and `description` only;
+            // an invitation's rate count, user lookup and row; nothing else is served.
+            "core-authz/src/org_invitations.rs",
             // Kn-dev spec p4/03 C14: an install apply's tenant and installs guards and the record
             // counts of its delete steps; nothing is served.
             "core-authz/src/package_apply.rs",
@@ -456,6 +485,9 @@ fn raw_sql_reads_are_the_checked_list() {
             // through the `flow-runs` and `flow-run-steps` collections (`MANAGE_WORKFLOWS`, C15).
             // Spec p3/09 C6: an event's entry and flows, read to start its runs; nothing is served.
             "core-flow-runs/src/events.rs",
+            // Kn-dev spec p9/06 R23, R24: a fan-out pages the type's node ids and checks the tick's
+            // runs by node; nothing is served.
+            "core-flow-runs/src/job.rs",
             // Kn-dev spec p4/04 C10: the module task rows; `/api` serves a task as the `module-tasks`
             // resource, which holds the module's output and no record field.
             "core-flow-runs/src/module_tasks.rs",
@@ -463,6 +495,9 @@ fn raw_sql_reads_are_the_checked_list() {
             // served.
             "core-flow-runs/src/records.rs",
             "core-flow-runs/src/store.rs",
+            // Kn-dev spec p9/02: a user's live assignments (`/api/me/org-assignments` serves the
+            // caller's own, ids and names only) and the binding's liveness checks.
+            "core-identity-data/src/assignments.rs",
             // Kn-dev spec p5/11: whether a named profile may be a signup profile (its id only);
             // nothing is served.
             "core-identity-data/src/connected_apps.rs",
@@ -485,6 +520,9 @@ fn raw_sql_reads_are_the_checked_list() {
             "core-metadata/src/definitions.rs",
             "core-metadata/src/field_types.rs",
             "core-metadata/src/fields.rs",
+            // Kn-dev spec p9/06 R5, R15, R16: a `runAs` user's assignment profiles and root
+            // assignment, a run's stored assignment's profile; ids only, nothing served.
+            "core-metadata/src/flows.rs",
             "core-metadata/src/history.rs",
             "core-metadata/src/history/data.rs",
             "core-metadata/src/loader.rs",
@@ -494,6 +532,10 @@ fn raw_sql_reads_are_the_checked_list() {
             // provider's name by issuer; they serve no field.
             "core-metadata/src/oidc_providers.rs",
             "core-metadata/src/owner_rules.rs",
+            // Kn-dev spec p9/03 R24–R29: a write's placement reads the target node's row lock,
+            // the master's and a reference target's `org_node_id`, and both collections' tree
+            // settings; an id or a setting, never a field the caller is served.
+            "core-metadata/src/placement.rs",
             "core-metadata/src/provenance.rs",
             // Kn-dev spec p4/13 C5: the member-quota write checks read the collection's definition
             // row and its active quotas; they serve no field.
@@ -550,8 +592,25 @@ fn raw_sql_reads_are_the_checked_list() {
             // read for a cycle, the depth cap and `effectively_suspended`) and the root's insert;
             // `/api` serves nodes only as `org-nodes` records, and `org_node_closure` is no
             // collection.
+            // Kn-dev spec p9/02: the `org-assignments` hooks' own rows (the user's status, the
+            // node's liveness, the PATs a suspend or delete revokes, the root writer) and the node
+            // events' cutoff stamp and PAT batches; `/api` serves assignments only as
+            // `org-assignments` records.
+            "core-org-tree/src/assignments.rs",
             "core-org-tree/src/closure.rs",
+            // Kn-dev spec p9/06 R3, R14: the hop check's liveness reads (node, ancestors,
+            // assignment, user) and `runAs`'s covering assignment; ids and statuses only, nothing
+            // served.
+            "core-org-tree/src/hop.rs",
+            // Kn-dev spec p9/03 R20, R30: the binding's reach (closure ids, never a record) and
+            // the node guard's dependants (each node collection's ids at the node, served only as
+            // `meta.dependants` keys to a caller deleting the node).
+            "core-org-tree/src/lib.rs",
+            "core-org-tree/src/node_events.rs",
+            "core-org-tree/src/records.rs",
             "core-org-tree/src/root.rs",
+            // Kn-dev spec p9/06 R38: the emitter's reach probe of an event's node (closure ids).
+            "core-outbox/src/lib.rs",
             "core-query/src/engine.rs",
             "core-search/src/api.rs",
             "core-search/src/backend.rs",
@@ -561,6 +620,9 @@ fn raw_sql_reads_are_the_checked_list() {
             "core-search/src/jobs.rs",
             "core-settings/src/hooks.rs",
             "core-settings/src/layers.rs",
+            // Kn-dev spec p9/08: the node-value delete guards and the caller's node path.
+            "core-settings/src/node_guards.rs",
+            "core-settings/src/nodes.rs",
             "core-settings/src/quota.rs",
             "core-settings/src/service.rs",
             "core-settings/src/tiers.rs",
@@ -572,6 +634,9 @@ fn raw_sql_reads_are_the_checked_list() {
             "core-storage/src/engine.rs",
             "core-storage/src/registry.rs",
             "core-storage/src/search.rs",
+            // Kn-dev spec p9/10 R12, R18: the platform table `custom_host`, no tenant row; the
+            // internal registry serves its five ids.
+            "core-tenancy/src/domains/claim.rs",
             "core-tenancy/src/provision.rs",
             "core-tenancy/src/registry.rs",
             // Kn-dev spec p6/03: the sandbox rows of the parent (served only through
@@ -591,6 +656,9 @@ fn raw_sql_reads_are_the_checked_list() {
             "kn-core/src/bulk_jobs/batch.rs",
             "kn-core/src/bulk_jobs/hooks.rs",
             "kn-core/src/bulk_jobs/store.rs",
+            // Kn-dev spec p9/10 R15, R16: a host's certificate and its key's vault reference
+            // (platform tables); served only to kn-edge's system call.
+            "kn-core/src/certificates/store.rs",
             "kn-core/src/cli.rs",
             // Spec p3/15: the git connector's push rows, save-branch ownership, the PAT re-admission
             // and the commit texts; `config-git-pushes` is served by the generic record routes.
@@ -601,6 +669,10 @@ fn raw_sql_reads_are_the_checked_list() {
             // Kn-dev spec p6/12 C22–C24, C27, Generate steps 8 and 9: the document tables (no
             // collection maps them); every route checks C24 before it answers a row.
             "kn-core/src/documents/store.rs",
+            // Kn-dev spec p9/10: the server columns of `org_node_domain` (the proof, the check
+            // clock, the mirrored certificate) and its check log; `org-node-domains` serves only
+            // its computed `verification`, `routing` and `certificate`, and the token never.
+            "kn-core/src/domains/store.rs",
             "kn-core/src/edge.rs",
             "kn-core/src/edge/internal.rs",
             // Kn-dev spec p5/06 C4: the discovery cooldown (`oidc_provider_state`, no collection)
@@ -615,6 +687,9 @@ fn raw_sql_reads_are_the_checked_list() {
             // user by email and the user's last version; the routes answer ids and the subject
             // generation only.
             "kn-core/src/internal/portal_signups.rs",
+            // Kn-dev spec p9/02 C8: migrate reads each tenant's users without a root assignment
+            // and its unbound PATs; it serves no record field.
+            "kn-core/src/migrate/org_tree.rs",
             // Kn-dev spec p4/16 C7, C8: migrate's rewrite of retired module placements and its
             // delete of a module's `components` rows, per tenant; it serves no record field.
             "kn-core/src/migrate/retired_module_ui.rs",
@@ -687,7 +762,6 @@ fn apply_hooks_on_opened_types_read_the_pinned_principal() {
         users_of(&["= u.profile_id"]),
         set(&[
             "core-authz/src/author.rs",
-            "core-authz/src/principal.rs",
             "core-authz/src/records.rs",
             "core-authz/src/views.rs",
             "core-identity-data/src/signin.rs",

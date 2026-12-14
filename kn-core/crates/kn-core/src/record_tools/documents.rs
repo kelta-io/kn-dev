@@ -258,14 +258,28 @@ async fn prepare(state: &Documents, call: &ToolCall<'_>) -> Result<Ready, FlowEr
     let (actor_id, identity) = call
         .actor
         .and_then(|actor| {
-            let identity = super::run_identity_for_documents(records, call.tenant.id(), actor, call.actor_via)?;
+            // Kn-dev spec p9/06 R18, R32: at the run's node, as its assignment there.
+            let binding = call.context.and_then(|context| {
+                context.assignment().map(|assignment| kn_service::assertion::Binding {
+                    node: context.node(),
+                    assignment,
+                })
+            });
+            let identity =
+                super::run_identity_for_documents(records, call.tenant.id(), actor, call.actor_via, binding)?;
             Some((actor, identity))
         })
         .ok_or_else(|| FlowError::new(super::ACTOR_UNAVAILABLE, "the run has no user to act as"))?;
-    super::spend(records, call.tenant, actor_id).await.map_err(|mut busy| {
-        BUSY.clone_into(&mut busy.name);
-        busy
-    })?;
+    let node = call
+        .context
+        .filter(|context| !context.is_system())
+        .map(|context| context.node());
+    super::spend(records, call.tenant, actor_id, node)
+        .await
+        .map_err(|mut busy| {
+            BUSY.clone_into(&mut busy.name);
+            busy
+        })?;
     let (limits, view) = DocumentSettings::of(records.settings(), call.tenant.id()).await;
     let deadline = call.deadline.min(Instant::now() + limits.deadline);
     tokio::time::timeout_at(
@@ -298,7 +312,7 @@ async fn steps(
         .map_err(|e| refusal(&e))?;
     let mut tx = records
         .db()
-        .begin_tenant_read(call.tenant)
+        .begin_tenant_read(call.tenant, gate.binding(identity))
         .await
         .map_err(|_| FlowError::new(BUSY, "the database is busy"))?;
     // Step 2.
@@ -375,6 +389,7 @@ async fn steps(
         state,
         Generation {
             scope: call.tenant.clone(),
+            binding: gate.binding(identity),
             user,
             actor_via: via,
             via: Via::Flow,

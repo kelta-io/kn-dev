@@ -128,6 +128,15 @@ pub enum WriteError {
         /// The error's `meta` (empty for most).
         meta: Map<String, Value>,
     },
+    /// `409` with its own code at one member of the document (kn-dev spec p9/02 R1: a second
+    /// assignment of a user at a node, `UNIQUE_VIOLATION` at `/data/relationships/user`).
+    #[error("{}", .0.detail)]
+    ConflictAt(Box<ConflictAt>),
+    /// `403` with its own code at one member of the document (kn-dev spec p9/07 R3, R4, R6:
+    /// `ORG_NODE_NOT_BELOW`, `NODE_ADMIN_SELF`, `PROFILE_NOT_ASSIGNABLE`), the same payload as
+    /// [`WriteError::ConflictAt`].
+    #[error("{}", .0.detail)]
+    RefusedAt(Box<ConflictAt>),
     /// `503` with its own code and `Retry-After` (spec p1/07: `SCHEMA_BUSY`).
     #[error("{detail}")]
     Unavailable {
@@ -193,6 +202,19 @@ pub struct DerivedError {
     pub meta: Map<String, Value>,
 }
 
+/// A `409` at one member of the document: [`WriteError::ConflictAt`].
+#[derive(Debug)]
+pub struct ConflictAt {
+    /// The error code.
+    pub code: &'static str,
+    /// The detail.
+    pub detail: String,
+    /// The JSON pointer of the member, `source.pointer`.
+    pub pointer: String,
+    /// The error's `meta`.
+    pub meta: Map<String, Value>,
+}
+
 impl WriteError {
     /// The HTTP status.
     pub fn status(&self) -> u16 {
@@ -208,7 +230,8 @@ impl WriteError {
             WriteError::Derived(derived) => derived.status,
             WriteError::Rule(_) | WriteError::RollupOverflow(_) => 422,
             WriteError::NotFound => 404,
-            WriteError::ConfirmationRequired { .. } | WriteError::Conflict { .. } => 409,
+            WriteError::RefusedAt(_) => 403,
+            WriteError::ConfirmationRequired { .. } | WriteError::Conflict { .. } | WriteError::ConflictAt(_) => 409,
             WriteError::Limited { .. } | WriteError::Capped { .. } => 429,
             WriteError::Unavailable { .. } => 503,
             _ => 500,
@@ -249,6 +272,7 @@ impl WriteError {
             | WriteError::Unavailable { code, .. }
             | WriteError::Limited { code, .. }
             | WriteError::Capped { code, .. } => code,
+            WriteError::ConflictAt(conflict) | WriteError::RefusedAt(conflict) => conflict.code,
             _ => "INTERNAL_ERROR",
         }
     }

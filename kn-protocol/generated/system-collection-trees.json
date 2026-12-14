@@ -1,0 +1,350 @@
+{
+  "collections": [
+    {
+      "name": "activity-sources",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "apis",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "approval-assignments",
+      "treeReads": "down",
+      "treeScope": "node"
+    },
+    {
+      "name": "approval-processes",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "approval-requests",
+      "treeReads": "down",
+      "treeScope": "node"
+    },
+    {
+      "name": "audit-events",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "auth-methods",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "bulk-job-results",
+      "treeReads": "down",
+      "treeScope": "node"
+    },
+    {
+      "name": "bulk-jobs",
+      "treeReads": "down",
+      "treeScope": "node"
+    },
+    {
+      "name": "collections",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "components",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "config-applies",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "config-git-pushes",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "connected-apps",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "credential-tests",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "credential-types",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "credentials",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "document-assets",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "document-templates",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "egress-hosts",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "email-suppressions",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "event-types",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "field-types",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "fields",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "flow-run-steps",
+      "treeReads": "down",
+      "treeScope": "node"
+    },
+    {
+      "name": "flow-runs",
+      "treeReads": "down",
+      "treeScope": "node"
+    },
+    {
+      "name": "flow-signals",
+      "treeReads": "down",
+      "treeScope": "node"
+    },
+    {
+      "name": "flow-tools",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "flows",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "global-picklists",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "job-runs",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "job-types",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "list-views",
+      "treeReads": null,
+      "treeScope": "root-write"
+    },
+    {
+      "name": "member-quotas",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "message-templates",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "metrics",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "module-tasks",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "node-entitlements",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "node-quotas",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "oidc-providers",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "org-assignments",
+      "treeReads": "down",
+      "treeScope": "node"
+    },
+    {
+      "name": "org-node-domain-checks",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "org-node-domains",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "org-node-types",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "org-nodes",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "permissions",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "profile-field-permissions",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "profile-object-permissions",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "profile-system-permissions",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "profiles",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "sandboxes",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "scheduled-jobs",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "setting-values",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "tenant-module-applies",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "tenant-module-dead-letters",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "tenant-modules",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "tenants",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "trigger-types",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "ui-hierarchies",
+      "treeReads": null,
+      "treeScope": "root-write"
+    },
+    {
+      "name": "ui-menus",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "ui-messages",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "ui-routes",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "ui-setup-categories",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "ui-slot-assignments",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "ui-themes",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "ui-views",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "user-entitlements",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "users",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "validation-rules",
+      "treeReads": null,
+      "treeScope": "root"
+    }
+  ],
+  "description": "Every system collection of core's package and kernel with its org-tree scope (kn-dev spec p9/03 R13; p9/04 R8): `root` is reached only by a root binding, whatever the operation's x-kn-tree. Generated by core-model's test `package::tests::system_collection_agents_are_generated` (KN_UPDATE_DOCS=1 cargo nextest run -p core-model); do not edit."
+}

@@ -250,7 +250,7 @@ impl Stack {
             .h
             .state
             .db
-            .begin_tenant(&crate::store::scope(self.tenant_id()))
+            .begin_tenant(&crate::store::scope(self.tenant_id()), kn_db::NodeBinding::root("test"))
             .await
             .unwrap();
         assert!(sql::insert_credential(&mut tx, user, hash, false).await.unwrap());
@@ -262,7 +262,7 @@ impl Stack {
             .h
             .state
             .db
-            .begin_tenant(&crate::store::scope(self.tenant_id()))
+            .begin_tenant(&crate::store::scope(self.tenant_id()), kn_db::NodeBinding::root("test"))
             .await
             .unwrap();
         let credential = sql::credential(&mut tx, user).await.unwrap();
@@ -443,7 +443,7 @@ impl Stack {
         // The password row of the stub core's current sign-in data, as the form reads it.
         // A failed read (a test of core's outage) keeps the seeded row: the check's own lookup
         // then meets the outage.
-        let method = match crate::core_client::CoreApi::sign_in_data(&*self.h.core, self.tenant, &[]).await {
+        let method = match crate::core_client::CoreApi::sign_in_data(&*self.h.core, self.tenant, None, &[]).await {
             Ok(data) => data.password_method().cloned(),
             Err(_) => Some(crate::core_client::sign_in::SignInMethod::seeded_password()),
         };
@@ -452,6 +452,7 @@ impl Stack {
             method: crate::oidc::signin::PASSWORD,
             password_method: method.as_ref(),
             federation: None,
+            assignment: None,
         };
         let checked = check_password(
             &self.h.state,
@@ -515,6 +516,12 @@ impl Stack {
         .execute(&mut admin)
         .await
         .unwrap();
+        // Kn-core spec p9/01 C2: only the root assignment's projection writes `profile_id`; this
+        // fixture writes the projection itself.
+        sqlx::query("SET kn.profile_projection = 'on'")
+            .execute(&mut admin)
+            .await
+            .unwrap();
         sqlx::query("UPDATE platform_user SET profile_id=$2,updated_at=clock_timestamp() WHERE id=$1")
             .bind(caller.user_id)
             .bind(profile)
@@ -641,7 +648,7 @@ impl Stack {
             .h
             .state
             .db
-            .begin_tenant(&crate::store::scope(self.tenant_id()))
+            .begin_tenant(&crate::store::scope(self.tenant_id()), kn_db::NodeBinding::root("test"))
             .await
             .unwrap();
         let lock = sql::lock_user(&mut tx, user).await.unwrap();
@@ -759,7 +766,7 @@ impl Stack {
             .h
             .state
             .db
-            .begin_tenant(&crate::store::scope(self.tenant_id()))
+            .begin_tenant(&crate::store::scope(self.tenant_id()), kn_db::NodeBinding::root("test"))
             .await
             .unwrap();
         let lock = sql::lock_user(&mut tx, user.user_id).await.unwrap();
@@ -772,6 +779,7 @@ impl Stack {
             user_type: user.user_type.clone(),
             display_name: user.name().to_owned(),
             email_verified: false,
+            binding: Some(crate::testing::root_pick(self.tenant, user.user_id)),
         };
         let issuer = format!("{ISSUER_BASE}/{SLUG}");
         let tokens = crate::oidc::claims::issue(
@@ -815,6 +823,8 @@ impl Stack {
                     expires_at: *expires_at,
                     family_expires_at: *family,
                 }),
+                binding: crate::testing::root_bound(self.tenant, user.user_id),
+                sign_in_method: None,
             },
         )
         .await
@@ -946,27 +956,39 @@ fn marker_subject(jti: Uuid) -> String {
 }
 
 mod audit;
+mod bearer;
+mod bind;
+mod branding;
 mod connected_apps;
 mod consent;
 pub(crate) mod delivery;
 mod device;
+mod direct;
 mod dpop;
 mod federation;
 mod headless;
+pub(crate) mod hosts;
+mod id_token;
 mod logout;
+mod mfa;
 mod oauth_resources;
 mod outbox;
 pub(crate) mod password;
+pub(crate) mod picker;
 mod portal;
 mod provisioning;
 mod recovery;
 mod refresh;
 mod revoke;
+mod routes;
 pub(crate) mod secrets;
 mod sessions;
+mod sign_in;
 mod sign_in_methods;
 mod store;
 mod sweeps;
+pub(crate) mod switch;
+mod token;
 
 fn token_of(minted: &Answer) -> String {
     let url = minted.json()["data"]["attributes"]["url"].as_str().unwrap().to_owned();
@@ -1328,6 +1350,7 @@ async fn unknown_jti_is_401(pool: PgPoolOptions, connect: PgConnectOptions) {
         user_type: "INTERNAL".to_owned(),
         display_name: user.login().to_owned(),
         email_verified: false,
+        binding: Some(crate::testing::root_pick(s.tenant, user.user_id)),
     };
     let issuer = format!("{ISSUER_BASE}/{SLUG}");
     let tokens = crate::oidc::claims::issue(
@@ -1762,7 +1785,7 @@ async fn bcrypt_is_rehashed_and_rehash_does_not_overwrite_a_changed_hash(
     let mut tx =
         s.h.state
             .db
-            .begin_tenant(&crate::store::scope(s.tenant_id()))
+            .begin_tenant(&crate::store::scope(s.tenant_id()), kn_db::NodeBinding::root("test"))
             .await
             .unwrap();
     let wrote = sql::rehash(&mut tx, stored.id, &stored.password_hash, &Secret::new(bcrypt))
@@ -1962,7 +1985,7 @@ async fn grant_holders_at_redeem(pool: PgPoolOptions, connect: PgConnectOptions)
     let mut tx =
         s.h.state
             .db
-            .begin_tenant(&crate::store::scope(s.tenant_id()))
+            .begin_tenant(&crate::store::scope(s.tenant_id()), kn_db::NodeBinding::root("test"))
             .await
             .unwrap();
     let mut staged = crate::audit::Staged::new();
@@ -2336,8 +2359,22 @@ impl Stack {
     /// One request as `user` holding the access token `jti`: the edge's assertion carries
     /// `cexp` and `cjti`, as on a route tagged `credential-issuance`.
     pub(crate) async fn send_as(&self, method: &str, path: &str, user: Uuid, jti: Uuid, body: Option<Value>) -> Answer {
+        self.send_claims(method, path, user, jti, json!({}), body).await
+    }
+
+    /// [`Self::send_as`] with `extra` over the assertion's claims (a binding's `nid` and `aid`,
+    /// another `amr`).
+    pub(crate) async fn send_claims(
+        &self,
+        method: &str,
+        path: &str,
+        user: Uuid,
+        jti: Uuid,
+        extra: Value,
+        body: Option<Value>,
+    ) -> Answer {
         let now = Timestamp::now().as_second();
-        let assertion = self.h.signer.sign_claims(&json!({
+        let mut claims = json!({
             "iss": kn_service::assertion::ISSUER,
             "aud": crate::AUDIENCE,
             "iat": now,
@@ -2346,10 +2383,16 @@ impl Stack {
             "htm": method,
             "htu": path,
             "sub": user.to_string(),
+            "nid": self.tenant.to_string(),
+            "aid": crate::testing::root_assignment(self.tenant, user).to_string(),
             "amr": "oidc",
             "cexp": now + 600,
             "cjti": jti.to_string(),
-        }));
+        });
+        for (key, value) in extra.as_object().unwrap() {
+            claims[key] = value.clone();
+        }
+        let assertion = self.h.signer.sign_claims(&claims);
         let url = format!("http://{}{path}", self.served.addr);
         let mut request = self
             .http

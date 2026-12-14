@@ -73,6 +73,20 @@ gap sweep, which also keeps an active `PORTAL` user's links). They differ from a
   `identity.sign-in-link.retention-days`, with their mail intents; a link whose intent a
   `delivery_work` row references stays.
 
+## Links that activate an invitee (kn-dev spec p9/07 R22)
+
+A node invitation that created its user (core's read answers `existingUser: false`) mails that
+`PENDING_ACTIVATION` user a `FIRST_PASSWORD` link (`INTERNAL`) or a `PORTAL_INVITE` (`PORTAL`)
+with `activates_user` set (migration `0050`: only on those purposes, never a resume or link-code,
+never changed after the insert; `store::insert_link` refuses it elsewhere). Its redemption takes
+the exclusive metadata guard before the user lock (`fence::lock_activating`), sets the password or
+starts the session, and moves the user to `ACTIVE` in the same transaction
+(`core_identity_data::signin::activate_invitee`, audited `user.status-changed`). It activates
+nothing when the link is expired, revoked or spent, when the user is no longer pending (`INACTIVE`,
+`LOCKED`, `ANONYMIZED`, already `ACTIVE`), or for another user. The gap sweep keeps an activating
+link while its user is pending with the link's email (`sql::revoke_open_links_but`). A pending
+invitee whose link expired is activated by a root admin and invited again.
+
 ## Link-codes (kn-dev spec p5/11)
 
 A **link-code** is a `MAGIC_LINK` or `PORTAL_SIGNUP` claim link minted by a headless request

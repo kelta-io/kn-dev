@@ -494,7 +494,13 @@ async fn list_flows(
 ) -> Result<Response, ApiError> {
     let parsed = list_query(query)?;
     let (caller, reach) = open(state, head).await?;
-    let mut tx = state.db.begin_tenant(&caller.tenant.scope()).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(
+            &caller.tenant.scope(),
+            kn_db::NodeBinding::root("core-authz:flow_launch"),
+        )
+        .await?;
     let rows: Vec<FlowRow> = match reach {
         Reach::Nothing => Vec::new(),
         _ => sqlx::query_as(ACTIVE_FLOWS)
@@ -593,7 +599,13 @@ async fn one_flow(
     let Ok(id) = Uuid::parse_str(id) else {
         return Err(not_found());
     };
-    let mut tx = state.db.begin_tenant(&caller.tenant.scope()).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(
+            &caller.tenant.scope(),
+            kn_db::NodeBinding::root("core-authz:flow_launch"),
+        )
+        .await?;
     let flow: Option<FlowRow> = sqlx::query_as(FLOW_BY_ID)
         .bind(caller.tenant.id.as_uuid())
         .bind(id)

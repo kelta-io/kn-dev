@@ -410,3 +410,109 @@ async fn suppressed_sends_count_toward_the_module_cap(
     );
     stack.stop().await;
 }
+
+/// A send of `node.notice` (its subject the brand's name at the node) naming `org_node`.
+fn notice(org_node: Value) -> Value {
+    json!({"to": "ada@example.com", "templateKey": "node.notice", "orgNode": org_node})
+}
+
+/// Kn-dev spec p9/08 R18, R19: kn-identity's system call names the recipient's node as `orgNode`
+/// (port v1 and v2): the message stores it, and the template read names it for the brand. The
+/// tenant's own id is the root: stored `NULL`, no node named.
+#[sqlx::test(migrations = false)]
+async fn identity_port_call_takes_its_node(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let stack = Stack::new(pool, connect).await;
+    let node = Uuid::now_v7();
+    let answer = send(&stack, &identity(), Uuid::now_v7(), notice(json!(node))).await;
+    assert_eq!(answer["output"]["status"], "QUEUED", "{answer}");
+    let mut v2 = body(&identity(), Uuid::now_v7(), notice(json!(node)));
+    v2["version"] = 2.into();
+    let key = v2["callId"].as_str().unwrap().to_owned();
+    let response = stack
+        .native(&Native {
+            idempotency_key: Some(&key),
+            caller: Some(identity().claim),
+            ..Native::post(PATH, stack.core.a, &v2)
+        })
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let answer = json_response(response).await;
+    assert_eq!(answer["output"]["status"], "QUEUED", "{answer}");
+    let root = send(
+        &stack,
+        &identity(),
+        Uuid::now_v7(),
+        notice(json!(stack.core.a)),
+    )
+    .await;
+    assert_eq!(root["output"]["status"], "QUEUED", "{root}");
+    assert_eq!(
+        crate::api::tests::stored_nodes(&stack, stack.core.a).await,
+        [Some(node), Some(node), None]
+    );
+    let queries = stack.core.template_queries.lock().unwrap().clone();
+    assert_eq!(queries.len(), 3);
+    assert!(queries[0].contains(&format!("orgNode={node}")));
+    assert!(queries[1].contains(&format!("orgNode={node}")));
+    assert!(!queries[2].contains("orgNode"));
+    stack.stop().await;
+}
+
+/// Kn-dev spec p9/08 R19: the node is stored as given, with no existence check (core answers an
+/// unknown node as the root); a value that is not a UUID is the port's validation error.
+#[sqlx::test(migrations = false)]
+async fn stores_the_node_as_given(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let stack = Stack::new(pool, connect).await;
+    let unknown = Uuid::from_u128(0x0123_4567_89ab_7def_8123_4567_89ab_cdef);
+    let answer = send(&stack, &identity(), Uuid::now_v7(), notice(json!(unknown))).await;
+    assert_eq!(answer["output"]["status"], "QUEUED", "{answer}");
+    for bad in [json!("not-a-node"), json!(7), json!(null)] {
+        let refused = send(&stack, &identity(), Uuid::now_v7(), notice(bad.clone())).await;
+        assert_eq!(
+            refused,
+            json!({"error": {"name": "Notify.Invalid", "cause": "format at /orgNode"}}),
+            "{bad}"
+        );
+    }
+    assert_eq!(
+        crate::api::tests::stored_nodes(&stack, stack.core.a).await,
+        [Some(unknown)]
+    );
+    stack.stop().await;
+}
+
+/// Kn-dev spec p9/08 R19: only kn-identity's system call names a node until slice 06 gives
+/// module calls theirs. Any other caller, a module or another system module, naming `orgNode`
+/// is `Notify.Invalid` at `/orgNode`, and nothing is stored or rendered.
+#[sqlx::test(migrations = false)]
+async fn a_module_port_call_cannot_name_a_node(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let stack = Stack::new(pool, connect).await;
+    let node = Uuid::now_v7();
+    let principal = principal(&stack, stack.core.a).await;
+    let other = From {
+        claim: system_caller("kn-other"),
+        module: "kn-other",
+        tier: "system",
+        install: None,
+    };
+    for from in [shop(principal), other] {
+        let mut input = case("bob@example.com");
+        input["orgNode"] = json!(node);
+        let refused = send(&stack, &from, Uuid::now_v7(), input).await;
+        assert_eq!(
+            refused,
+            json!({"error": {"name": "Notify.Invalid", "cause": "unknown at /orgNode"}}),
+            "{}",
+            from.module
+        );
+    }
+    assert_eq!(stack.core.template_reads.load(Ordering::SeqCst), 0);
+    assert!(
+        crate::api::tests::stored_nodes(&stack, stack.core.a)
+            .await
+            .is_empty()
+    );
+    stack.stop().await;
+}

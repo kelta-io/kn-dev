@@ -12,8 +12,10 @@
 //! 4. **Expiry** against the cached `expiresAt` on every request: `401 Token has expired`.
 //! 5. A token of another tenant is not found in the URL's tenant (C5).
 //!
-//! The principal, the route check (context `amr` = `pat`) and the assertion follow in the
-//! pipeline. Each admitted `(tenantId, sha256)` is recorded; [`Pats::report`] sends them in
+//! The principal, read with the PAT's bound assignment (`orgAssignmentId`, kn-dev spec p9/02
+//! R24, R25: refused when it is no longer live or the PAT was created at or before its cutoff),
+//! the route check (context `amr` = `pat`) and the assertion (`nid`, `aid` the PAT's binding)
+//! follow in the pipeline. Each admitted `(tenantId, sha256)` is recorded; [`Pats::report`] sends them in
 //! batches of at most `edge.pat.last-used-max-tokens` to `POST /internal/pats/last-used` every
 //! `edge.pat.last-used-window-seconds` (startup's `pat last-used` task). A failed batch is
 //! logged, counted and dropped: `lastUsedAt` is informational.
@@ -51,6 +53,22 @@ pub struct PatDoc {
     pub user_id: Uuid,
     /// When the token stops working.
     pub expires_at: Timestamp,
+    /// The assignment the token is bound to (kn-dev spec p9/02 R24): the assertion's `aid`.
+    pub org_assignment_id: Uuid,
+    /// That assignment's node: the assertion's `nid`.
+    pub org_node_id: Uuid,
+    /// When the token was minted: refused at or before its assignment's cutoff (R34).
+    pub created_at: Timestamp,
+}
+
+impl PatDoc {
+    /// The binding the token acts as (kn-dev spec p9/02 R24).
+    pub fn binding(&self) -> kn_service::assertion::Binding {
+        kn_service::assertion::Binding {
+            node: self.org_node_id,
+            assignment: self.org_assignment_id,
+        }
+    }
 }
 
 /// One admitted token of a last-used report.
@@ -433,6 +451,67 @@ mod tests {
                 .unwrap(),
         )
         .unwrap()
+    }
+
+    /// Kn-dev spec p9/02 R24: the lookup's `orgAssignmentId`, `orgNodeId` and `createdAt` are
+    /// read; the principal is read with the PAT's assignment and the assertion signs its node and
+    /// assignment as `nid` and `aid`. A non-root PAT passes the interim list only (R28), and a PAT
+    /// whose assignment is no longer the owner's is revoked (R25).
+    #[tokio::test]
+    async fn lookup_carries_the_binding() {
+        let document = serde_json::json!({
+            "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0901",
+            "userId": "019a3d6e-1111-7c3a-9b1e-4d2f8a6c0001",
+            "expiresAt": "2027-02-01T00:00:00Z",
+            "orgAssignmentId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0a01",
+            "orgNodeId": "019a3d6e-0000-7c3a-9b1e-4d2f8a6c0001",
+            "createdAt": "2026-11-01T00:00:00Z"
+        });
+        let doc: PatDoc = serde_json::from_value(document.clone()).unwrap();
+        assert_eq!(doc.binding().assignment.to_string(), document["orgAssignmentId"]);
+        assert_eq!(doc.binding().node.to_string(), document["orgNodeId"]);
+        assert_eq!(doc.created_at.to_string(), "2026-11-01T00:00:00Z");
+        for member in ["orgAssignmentId", "orgNodeId", "createdAt"] {
+            let mut without = document.clone();
+            without.as_object_mut().unwrap().remove(member);
+            assert!(
+                serde_json::from_value::<PatDoc>(without).is_err(),
+                "{member} is required"
+            );
+        }
+
+        let builder = EdgeBuilder::new();
+        let (tenant, user) = (builder.tenant, builder.user);
+        let node = Uuid::now_v7();
+        let assignment = builder.core.add_assignment(user, node);
+        let (_, _, mut doc) = builder.core.add_pat(tenant, user, in_hours(1));
+        doc.org_assignment_id = assignment;
+        doc.org_node_id = node;
+        let (token, _, _) = builder.core.add_pat_doc(tenant, doc);
+        let edge = builder.build_loaded().await;
+        let decision = edge.decide(&with_pat("/acme/api/me", &token), Phase::Ready).await;
+        let claims = assertion_claims(&decision);
+        assert_eq!(claims["nid"], node.to_string());
+        assert_eq!(claims["aid"], assignment.to_string());
+        assert_eq!(builder.core.principal_assignments(), [Some(assignment)]);
+        // A `root-only` operation (a collection's `_history`, kn-dev spec p9/05 R13), the non-root
+        // PAT is refused before the route check.
+        let (status, body) = reply(
+            edge.decide(&with_pat("/acme/api/users/_history", &token), Phase::Ready)
+                .await,
+        );
+        assert_eq!(
+            (status, body["errors"][0]["code"].as_str()),
+            (403, Some("ORG_NODE_NOT_ENFORCED"))
+        );
+        // Its assignment removed: revoked.
+        builder.core.change_assignment(assignment, |a| a.id = Uuid::now_v7());
+        edge.principals().drop_user(user);
+        let (status, body) = reply(edge.decide(&with_pat("/acme/api/me", &token), Phase::Ready).await);
+        assert_eq!(
+            (status, body["errors"][0]["detail"].as_str()),
+            (401, Some("Token has been revoked"))
+        );
     }
 
     /// R13: a PAT reaches core as its owner, `amr` `pat`; its use is recorded.

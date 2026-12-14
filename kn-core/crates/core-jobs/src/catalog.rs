@@ -47,6 +47,8 @@ pub struct JobType {
     pub max_attempts: u32,
     /// The wait before the second attempt, doubled for each after.
     pub backoff: Duration,
+    /// Whether a schedule may fan it out over the nodes of a type (kn-dev spec p9/06 R22).
+    pub fan_out: bool,
 }
 
 impl JobType {
@@ -75,10 +77,10 @@ impl JobType {
     }
 }
 
-const SELECT: &str = "SELECT key, owner, scopes, runs_as, parameters_schema, timeout_seconds, retry \
+const SELECT: &str = "SELECT key, owner, scopes, runs_as, parameters_schema, timeout_seconds, retry, fan_out \
                       FROM job_type WHERE tenant_id = $1 AND key = $2";
 
-type Row = (String, String, Value, String, Value, i32, Value);
+type Row = (String, String, Value, String, Value, i32, Value, bool);
 
 /// The type `key` of `tenant`'s catalog.
 pub async fn find<'e, E>(conn: E, tenant: TenantId, key: &str) -> Result<Option<JobType>, sqlx::Error>
@@ -93,7 +95,7 @@ where
     Ok(row.map(from_row))
 }
 
-fn from_row((key, owner, scopes, runs_as, parameters_schema, timeout_seconds, retry): Row) -> JobType {
+fn from_row((key, owner, scopes, runs_as, parameters_schema, timeout_seconds, retry, fan_out): Row) -> JobType {
     let seconds = |value: Option<&Value>| value.and_then(Value::as_u64).unwrap_or(0);
     JobType {
         key,
@@ -111,6 +113,7 @@ fn from_row((key, owner, scopes, runs_as, parameters_schema, timeout_seconds, re
         timeout: Duration::from_secs(u64::try_from(timeout_seconds).unwrap_or(1)),
         max_attempts: u32::try_from(seconds(retry.get("maxAttempts")).max(1)).unwrap_or(1),
         backoff: Duration::from_secs(seconds(retry.get("backoffSeconds"))),
+        fan_out,
     }
 }
 
@@ -148,6 +151,7 @@ mod tests {
             json!({"type": "object", "additionalProperties": false}),
             600,
             json!({"maxAttempts": 3, "backoffSeconds": 60}),
+            false,
         ))
     }
 

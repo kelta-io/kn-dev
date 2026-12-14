@@ -123,6 +123,42 @@ fn plan_problem_settings_definition() {
     assert_eq!(definition.allowed_scopes, vec![kn_settings::Scope::Platform]);
 }
 
+/// Kn-dev spec p9/06 R59: `audit.ancestor-reads` is `on`/`off`, default `on`, a protected tenant
+/// setting an admin changes, with no org-node or profile value; its node cap and the fan-out batch
+/// are platform knobs.
+#[test]
+fn ancestor_reads_setting_is_tenant_scope_only() {
+    let definitions = core_settings::definitions::embedded();
+    let find = |key: &str| {
+        definitions
+            .iter()
+            .find(|d| d.key == key)
+            .unwrap_or_else(|| panic!("{key} is not defined"))
+    };
+    let switch = find(core_authz::audit::ANCESTOR_READS);
+    assert_eq!(switch.allowed_scopes, vec![kn_settings::Scope::Tenant]);
+    assert_eq!(switch.schema["enum"], serde_json::json!(["on", "off"]));
+    assert_eq!(switch.default, serde_json::json!("on"));
+    assert_eq!(switch.exposure, kn_settings::Exposure::Admin);
+    assert!(switch.protected, "only an admin changes it");
+    for (key, min, max, default) in [
+        (core_authz::audit::ANCESTOR_READS_MAX_NODES, 1, 100, 20),
+        ("jobs.fan-out.batch-size", 1, 1000, 200),
+    ] {
+        let definition = find(key);
+        assert_eq!(definition.schema["type"], serde_json::json!("integer"), "{key}");
+        assert_eq!(definition.schema["minimum"], serde_json::json!(min), "{key}");
+        assert_eq!(definition.schema["maximum"], serde_json::json!(max), "{key}");
+        assert_eq!(definition.default, serde_json::json!(default), "{key}");
+        assert_eq!(definition.allowed_scopes, vec![kn_settings::Scope::Platform], "{key}");
+    }
+    assert_eq!(core_authz::audit::ANCESTOR_READS, "audit.ancestor-reads");
+    assert_eq!(
+        core_authz::audit::ANCESTOR_READS_MAX_NODES,
+        "audit.ancestor-reads.max-nodes"
+    );
+}
+
 /// Kn-dev spec p5/04 C2, C3: kn-identity's tenant password policy is the category
 /// `password-policy` (the setup page's one filter), each key at scopes P T N, exposure `admin`,
 /// `MANAGE_USERS`, a guard; the platform-only hashing keys stay `identity`. Read in place from
@@ -240,6 +276,7 @@ fn config_types_opened_by_kn_mcps_grants() {
                     "member-quotas",
                     "message-templates",
                     "metrics",
+                    "node-quotas",
                     "ui-hierarchies",
                     "ui-menus",
                     "ui-messages",

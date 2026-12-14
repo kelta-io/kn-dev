@@ -236,13 +236,10 @@ pub async fn recognize(
     let actor = trigger.actor();
     sqlx::query("INSERT INTO identity.delivery_work (id,tenant_id,user_id,expected_generation,origin,credential_kind,actor_tenant_id,actor_user_id,producer,protected_at_creation,updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,clock_timestamp()) ON CONFLICT DO NOTHING")
         .bind(trigger.operation()).bind(trigger.tenant()).bind(trigger.user()).bind(trigger.generation().as_str())
-        .bind(match trigger.origin(){crate::core_client::security::Origin::RuntimeUser=>"RUNTIME_USER",crate::core_client::security::Origin::RuntimeFirstAdmin=>"RUNTIME_FIRST_ADMIN"})
+        .bind(trigger.origin().as_str())
         .bind(trigger.credential_kind()).bind(actor.map(|v|v.0)).bind(actor.map(|v|v.1)).bind(trigger.trusted_producer()).bind(protected).execute(tx.conn()).await?;
     let work = work(tx, trigger.operation()).await?.ok_or(Error::Integrity)?;
-    let origin = match trigger.origin() {
-        crate::core_client::security::Origin::RuntimeUser => "RUNTIME_USER",
-        crate::core_client::security::Origin::RuntimeFirstAdmin => "RUNTIME_FIRST_ADMIN",
-    };
+    let origin = trigger.origin().as_str();
     if work.user != trigger.user()
         || work.expected != *trigger.generation()
         || work.origin != origin
@@ -294,12 +291,17 @@ pub async fn decide(
     trigger
         .bind_deadline(tx, now, clock_started)
         .map_err(|_| Error::Invalid)?;
+    let node_invitation = trigger.origin() == crate::core_client::security::Origin::NodeInvitation;
     if decision == Decision::Pending
         || (decision == Decision::IntentCommitted) != intent.is_some()
         || (generation.is_none() && decision != Decision::Superseded)
         || (decision == Decision::SuppressedAutoDisabled && !policy.is_some_and(|policy| !policy.value()))
+        // Kn-dev spec p9/07 R22: a node invitation is the request to send and reads no P; an
+        // automatic creation commits an intent only under a true P.
+        || (node_invitation && policy.is_some())
         || (decision == Decision::IntentCommitted
-            && (!policy.is_some_and(AutomaticPolicy::value) || generation != Some(trigger.generation())))
+            && ((!node_invitation && !policy.is_some_and(AutomaticPolicy::value))
+                || generation != Some(trigger.generation())))
     {
         return Err(Error::Invalid);
     }
@@ -317,7 +319,7 @@ pub async fn decide(
     {
         return Err(Error::Invalid);
     }
-    let done=sqlx::query("UPDATE identity.delivery_work SET decision=$4,reason=$5,decided_generation=$6,policy_observation=$7,intent_id=$8,revision=revision+1,updated_at=clock_timestamp() WHERE tenant_id=$1 AND user_id=$2 AND id=$3 AND decision='PENDING' AND ($8::uuid IS NULL OR EXISTS (SELECT 1 FROM identity.delivery_intent i WHERE i.tenant_id=$1 AND i.user_id=$2 AND i.id=$8 AND i.work_id=$3 AND i.subject_generation=$6 AND i.purpose IN ('FIRST_PASSWORD','PORTAL_INVITE')))")
+    let done=sqlx::query("UPDATE identity.delivery_work SET decision=$4,reason=$5,decided_generation=$6,policy_observation=$7,intent_id=$8,revision=revision+1,updated_at=clock_timestamp() WHERE tenant_id=$1 AND user_id=$2 AND id=$3 AND decision='PENDING' AND ($8::uuid IS NULL OR EXISTS (SELECT 1 FROM identity.delivery_intent i WHERE i.tenant_id=$1 AND i.user_id=$2 AND i.id=$8 AND i.work_id=$3 AND i.subject_generation=$6 AND i.purpose IN ('FIRST_PASSWORD','PORTAL_INVITE','ACCESS_GRANTED')))")
         .bind(tx.tenant().as_uuid()).bind(lock.user()).bind(operation).bind(decision.as_str()).bind(reason.map(Reason::as_str)).bind(generation.map(Generation::as_str)).bind(policy).bind(intent).execute(tx.conn()).await?;
     if done.rows_affected() != 1 {
         return Err(Error::Integrity);
@@ -382,6 +384,9 @@ pub struct NewIntent<'a> {
     pub envelope: &'a Envelope,
     /// Captured link expiry for credential purposes; no automatic expiry for linkless notices.
     pub expires_at: Option<Timestamp>,
+    /// The recipient's default node at queueing, `None` for the root (kn-dev spec p9/08 R17):
+    /// the same node the sealed request's `orgNode` names, frozen with the row.
+    pub org_node: Option<Uuid>,
 }
 /// Inserts immutable bytes once; this function never sends a remote request or commits.
 pub async fn insert_intent(tx: &mut TenantTx<'_>, lock: &UserLock, new: NewIntent<'_>) -> Result<(), Error> {
@@ -391,11 +396,12 @@ pub async fn insert_intent(tx: &mut TenantTx<'_>, lock: &UserLock, new: NewInten
         || new.generation.target() != (identity.tenant(), identity.user())
         || new.credential_epoch <= 0
         || identity.purpose().has_link() != new.expires_at.is_some()
+        || new.org_node.is_some_and(|node| node == identity.tenant())
     {
         return Err(Error::Invalid);
     }
-    sqlx::query("INSERT INTO identity.delivery_intent (id,tenant_id,user_id,work_id,link_id,purpose,template_key,source,subject_generation,credential_epoch,protected_at_creation,sealed_request,next_attempt_at,expires_at,updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,'kn-identity',$8,$9,$10,$11,clock_timestamp(),$12::text::timestamptz,clock_timestamp())")
-        .bind(identity.intent()).bind(identity.tenant()).bind(identity.user()).bind(new.work).bind(identity.link()).bind(identity.purpose().as_str()).bind(identity.purpose().template()).bind(new.generation.as_str()).bind(new.credential_epoch).bind(new.protected).bind(new.envelope.bytes()).bind(new.expires_at.map(|value|value.to_string())).execute(tx.conn()).await?;
+    sqlx::query("INSERT INTO identity.delivery_intent (id,tenant_id,user_id,work_id,link_id,purpose,template_key,source,subject_generation,credential_epoch,protected_at_creation,sealed_request,next_attempt_at,expires_at,updated_at,org_node_id) VALUES ($1,$2,$3,$4,$5,$6,$7,'kn-identity',$8,$9,$10,$11,clock_timestamp(),$12::text::timestamptz,clock_timestamp(),$13)")
+        .bind(identity.intent()).bind(identity.tenant()).bind(identity.user()).bind(new.work).bind(identity.link()).bind(identity.purpose().as_str()).bind(identity.purpose().template()).bind(new.generation.as_str()).bind(new.credential_epoch).bind(new.protected).bind(new.envelope.bytes()).bind(new.expires_at.map(|value|value.to_string())).bind(new.org_node).execute(tx.conn()).await?;
     Ok(())
 }
 
@@ -575,6 +581,10 @@ pub struct NewLink<'a> {
     /// A link-code's headless request (kn-dev spec p5/11): only `MAGIC_LINK` and `PORTAL_SIGNUP`
     /// carry one, and `PORTAL_SIGNUP` always does.
     pub headless: Option<Headless<'a>>,
+    /// Redeeming the link activates its `PENDING_ACTIVATION` user (kn-dev spec p9/07 R22, decided
+    /// 2026-12-13): only a `FIRST_PASSWORD` or `PORTAL_INVITE` link a node invitation minted for
+    /// the user it created.
+    pub activates: bool,
 }
 
 /// The headless request a link-code is redeemed against (kn-dev spec p5/11 → Terms).
@@ -606,6 +616,10 @@ pub async fn insert_link(tx: &mut TenantTx<'_>, lock: &UserLock, link: NewLink<'
         || (link.headless.is_some() && !matches!(link.purpose, Purpose::MagicLink | Purpose::PortalSignup))
         || (link.purpose == Purpose::PortalSignup && link.headless.is_none())
         || (link.headless.is_some() && link.resume.is_some())
+        || (link.activates
+            && (!matches!(link.purpose, Purpose::FirstPassword | Purpose::PortalInvite)
+                || link.resume.is_some()
+                || link.headless.is_some()))
     {
         return Err(Error::Invalid);
     }
@@ -624,10 +638,11 @@ pub async fn insert_link(tx: &mut TenantTx<'_>, lock: &UserLock, link: NewLink<'
         .bind(tx.tenant().as_uuid()).bind(lock.user()).bind(verification).fetch_all(tx.conn()).await?;
     sqlx::query("UPDATE identity.delivery_intent SET state='CANCELED',sealed_request=NULL,updated_at=clock_timestamp() WHERE tenant_id=$1 AND user_id=$2 AND link_id=ANY($3) AND state IN ('PENDING','RETRYING')")
         .bind(tx.tenant().as_uuid()).bind(lock.user()).bind(&old).execute(tx.conn()).await?;
-    sqlx::query("INSERT INTO identity.claim_link (id,tenant_id,user_id,token_hash,login,expires_at,created_by_tenant_id,created_by_user_id,minted_by_platform_admin,purpose,subject_generation,credential_epoch,pending_key,binding_hash,client_id,redirect_uri,scope,state,nonce,code_challenge,updated_at) VALUES ($1,$2,$3,$4,$5,$6::text::timestamptz,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,clock_timestamp())")
+    sqlx::query("INSERT INTO identity.claim_link (id,tenant_id,user_id,token_hash,login,expires_at,created_by_tenant_id,created_by_user_id,minted_by_platform_admin,purpose,subject_generation,credential_epoch,pending_key,binding_hash,client_id,redirect_uri,scope,state,nonce,code_challenge,activates_user,updated_at) VALUES ($1,$2,$3,$4,$5,$6::text::timestamptz,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,clock_timestamp())")
         .bind(link.id).bind(tx.tenant().as_uuid()).bind(lock.user()).bind(&link.row.token_hash.expose()[..]).bind(link.row.login).bind(link.row.expires_at.to_string()).bind(link.row.created_by_tenant_id).bind(link.row.created_by_user_id).bind(link.row.minted_by_platform_admin).bind(link.purpose.as_str()).bind(link.generation.as_str()).bind(link.credential_epoch).bind(link.resume.map(|r| r.0)).bind(link.resume.map(|r| r.1))
         .bind(link.headless.map(|h| h.client_id)).bind(link.headless.map(|h| h.redirect_uri)).bind(link.headless.map(|h| h.scope.to_vec()))
         .bind(link.headless.and_then(|h| h.state)).bind(link.headless.and_then(|h| h.nonce)).bind(link.headless.map(|h| h.code_challenge))
+        .bind(link.activates)
         .execute(tx.conn()).await?;
     Ok(old)
 }

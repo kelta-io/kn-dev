@@ -415,6 +415,10 @@ pub const CORE_FILES: &[(&str, &str)] = &[
         include_str!("../../../metadata/system/collections/ui-hierarchies.json"),
     ),
     (
+        "records/ui-hierarchies.json",
+        include_str!("../../../metadata/system/records/ui-hierarchies.json"),
+    ),
+    (
         "collections/org-node-types.json",
         include_str!("../../../metadata/system/collections/org-node-types.json"),
     ),
@@ -425,6 +429,18 @@ pub const CORE_FILES: &[(&str, &str)] = &[
     (
         "collections/org-nodes.json",
         include_str!("../../../metadata/system/collections/org-nodes.json"),
+    ),
+    (
+        "collections/org-assignments.json",
+        include_str!("../../../metadata/system/collections/org-assignments.json"),
+    ),
+    (
+        "collections/org-node-domains.json",
+        include_str!("../../../metadata/system/collections/org-node-domains.json"),
+    ),
+    (
+        "collections/org-node-domain-checks.json",
+        include_str!("../../../metadata/system/collections/org-node-domain-checks.json"),
     ),
     (
         "collections/ui-messages.json",
@@ -545,6 +561,15 @@ pub const CORE_FILES: &[(&str, &str)] = &[
     (
         "collections/member-quotas.json",
         include_str!("../../../metadata/system/collections/member-quotas.json"),
+    ),
+    // Kn-dev spec p9/11 R1, R14.
+    (
+        "collections/node-quotas.json",
+        include_str!("../../../metadata/system/collections/node-quotas.json"),
+    ),
+    (
+        "collections/node-entitlements.json",
+        include_str!("../../../metadata/system/collections/node-entitlements.json"),
     ),
     (
         "collections/tenant-module-applies.json",

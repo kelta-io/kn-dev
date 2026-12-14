@@ -166,7 +166,11 @@ impl Fixture {
             user_id: user,
             via: None,
         };
-        let mut tx = self.db.begin_tenant(scope).await.unwrap();
+        let mut tx = self
+            .db
+            .begin_tenant(scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
         let request = Request::testing(&actor, None, None);
         let collection = self.registry.get(kind).unwrap();
         match self
@@ -191,7 +195,11 @@ impl Fixture {
 
     async fn update(&self, kind: &str, id: Uuid, body: Value) -> Result<Record, WriteError> {
         let actor = self.api();
-        let mut tx = self.db.begin_tenant(&self.scope).await.unwrap();
+        let mut tx = self
+            .db
+            .begin_tenant(&self.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
         let request = Request::testing(&actor, None, None);
         let collection = self.registry.get(kind).unwrap();
         match self
@@ -212,7 +220,11 @@ impl Fixture {
 
     async fn delete(&self, kind: &str, id: Uuid, confirmed: bool) -> Result<(), WriteError> {
         let actor = self.api();
-        let mut tx = self.db.begin_tenant(&self.scope).await.unwrap();
+        let mut tx = self
+            .db
+            .begin_tenant(&self.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
         let request = Request::testing(&actor, None, None);
         let collection = self.registry.get(kind).unwrap();
         match self
@@ -234,7 +246,11 @@ impl Fixture {
     /// `_define` of `body`, committed on success.
     async fn define(&self, body: Value) -> Result<Defined, WriteError> {
         let actor = self.api();
-        let mut tx = self.db.begin_tenant(&self.scope).await.unwrap();
+        let mut tx = self
+            .db
+            .begin_tenant(&self.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
         let request = Request::testing(&actor, None, None);
         match define::define(&self.pipeline, &mut Tx::Tenant(&mut tx), &request, &body).await {
             Ok(mut defined) => {
@@ -374,16 +390,23 @@ impl Fixture {
     /// text value).
     async fn insert(&self, table: &str, values: &[(&str, &str, &str)]) -> Uuid {
         let id = Uuid::now_v7();
-        let mut tx = self.db.begin_tenant(&self.scope).await.unwrap();
+        let mut tx = self
+            .db
+            .begin_tenant(&self.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
         let quoted = tx.user_table(table).unwrap().quoted();
         let mut qb = sqlx::QueryBuilder::<sqlx::Postgres>::new(format!(
-            "INSERT INTO {quoted} (id, tenant_id, created_at, updated_at"
+            "INSERT INTO {quoted} (id, tenant_id, org_node_id, created_at, updated_at"
         ));
         for (column, _, _) in values {
             qb.push(format!(", \"{column}\""));
         }
         qb.push(") VALUES (");
         qb.push_bind(id);
+        qb.push(", ");
+        qb.push_bind(self.scope.id().as_uuid());
+        // Kn-dev spec p9/03 R15: at the tenant's root, whose id is the tenant's.
         qb.push(", ");
         qb.push_bind(self.scope.id().as_uuid());
         qb.push(", now(), now()");
@@ -456,7 +479,8 @@ async fn create_collection_then_record(pool: PgPoolOptions, connect: PgConnectOp
             "created_at",
             "created_by",
             "updated_at",
-            "updated_by"
+            "updated_by",
+            "org_node_id"
         ]
     );
     let title = f.field(id, "projectTitle", "string").await.unwrap();
@@ -466,7 +490,10 @@ async fn create_collection_then_record(pool: PgPoolOptions, connect: PgConnectOp
     assert!(f.columns("projects").await.contains(&"project_title".to_owned()));
 
     f.insert("projects", &[("project_title", "text", "Apollo")]).await;
-    let mut tx = f.db.begin_tenant(&f.scope).await.unwrap();
+    let mut tx =
+        f.db.begin_tenant(&f.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let quoted = tx.user_table("projects").unwrap().quoted();
     let titles: Vec<String> = sqlx::QueryBuilder::<sqlx::Postgres>::new(format!("SELECT project_title FROM {quoted}"))
         .build_query_scalar()
@@ -525,7 +552,10 @@ async fn drop_table_in_delete_transaction(pool: PgPoolOptions, connect: PgConnec
     let actor = f.api();
     let request = Request::testing(&actor, None, None);
     let collections = f.registry.get(COLLECTIONS).unwrap();
-    let mut tx = f.db.begin_tenant(&f.scope).await.unwrap();
+    let mut tx =
+        f.db.begin_tenant(&f.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     f.pipeline
         .delete(&mut Tx::Tenant(&mut tx), &request, collections, id, false)
         .await
@@ -892,7 +922,10 @@ async fn unique_follows_the_flag(pool: PgPoolOptions, connect: PgConnectOptions)
     assert_eq!(fields(&error), [("uniqueConstraint".to_owned(), "unique".to_owned())]);
     assert!(!f.indexes("projects").await.contains(&"uq_projects_code".to_owned()));
 
-    let mut tx = f.db.begin_tenant(&f.scope).await.unwrap();
+    let mut tx =
+        f.db.begin_tenant(&f.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let quoted = tx.user_table("projects").unwrap().quoted();
     sqlx::QueryBuilder::<sqlx::Postgres>::new(format!(
         "DELETE FROM {quoted} WHERE id IN (SELECT id FROM {quoted} LIMIT 1)"
@@ -947,7 +980,10 @@ async fn concurrent_field_adds_serialize(pool: PgPoolOptions, connect: PgConnect
         let (f, actor) = (&f, &actor);
         async move {
             tokio::time::sleep(wait).await;
-            let mut tx = f.db.begin_tenant(&f.scope).await.unwrap();
+            let mut tx =
+                f.db.begin_tenant(&f.scope, kn_db::NodeBinding::root("test"))
+                    .await
+                    .unwrap();
             let request = Request::testing(actor, None, None);
             let body = record(json!({"collectionId": id.to_string(), "name": name, "fieldType": "STRING"}));
             let written = f
@@ -985,7 +1021,10 @@ async fn a_create_never_deadlocks_with_a_drop(pool: PgPoolOptions, connect: PgCo
     let fields = f.registry.get(FIELDS).unwrap();
     // Takes the DDL lock (a field add), then drops a table while it holds it.
     let drop = async {
-        let mut tx = f.db.begin_tenant(&f.scope).await.unwrap();
+        let mut tx =
+            f.db.begin_tenant(&f.scope, kn_db::NodeBinding::root("test"))
+                .await
+                .unwrap();
         let body = record(json!({"collectionId": other.to_string(), "name": "title", "fieldType": "STRING"}));
         let mut pending = f
             .pipeline
@@ -1005,7 +1044,10 @@ async fn a_create_never_deadlocks_with_a_drop(pool: PgPoolOptions, connect: PgCo
     // Starts while the drop's transaction holds the DDL lock.
     let create = async {
         tokio::time::sleep(Duration::from_millis(100)).await;
-        let mut tx = f.db.begin_tenant(&f.scope).await.unwrap();
+        let mut tx =
+            f.db.begin_tenant(&f.scope, kn_db::NodeBinding::root("test"))
+                .await
+                .unwrap();
         let body = record(json!({"name": "fresh", "displayName": "fresh"}));
         let written = f
             .pipeline
@@ -1034,7 +1076,10 @@ async fn a_delete_never_deadlocks_with_a_drop(pool: PgPoolOptions, connect: PgCo
     let fields = f.registry.get(FIELDS).unwrap();
     // Takes the DDL lock (a field add), then drops a table while it holds it.
     let drop = async {
-        let mut tx = f.db.begin_tenant(&f.scope).await.unwrap();
+        let mut tx =
+            f.db.begin_tenant(&f.scope, kn_db::NodeBinding::root("test"))
+                .await
+                .unwrap();
         let body = record(json!({"collectionId": other.to_string(), "name": "title", "fieldType": "STRING"}));
         let mut pending = f
             .pipeline
@@ -1054,7 +1099,10 @@ async fn a_delete_never_deadlocks_with_a_drop(pool: PgPoolOptions, connect: PgCo
     // Starts while the drop's transaction holds the DDL lock.
     let delete = async {
         tokio::time::sleep(Duration::from_millis(100)).await;
-        let mut tx = f.db.begin_tenant(&f.scope).await.unwrap();
+        let mut tx =
+            f.db.begin_tenant(&f.scope, kn_db::NodeBinding::root("test"))
+                .await
+                .unwrap();
         let deleted = f
             .pipeline
             .delete(&mut Tx::Tenant(&mut tx), &request, collections, gone, false)
@@ -1080,7 +1128,10 @@ async fn a_field_add_never_deadlocks_with_its_collection_delete(pool: PgPoolOpti
     let fields = f.registry.get(FIELDS).unwrap();
     // Locks the collection's row, as a delete's first stage does, then deletes it.
     let delete = async {
-        let mut tx = f.db.begin_tenant(&f.scope).await.unwrap();
+        let mut tx =
+            f.db.begin_tenant(&f.scope, kn_db::NodeBinding::root("test"))
+                .await
+                .unwrap();
         tx.export_write_guard(kn_db::ExportGuardMode::RowExclusive)
             .await
             .unwrap();
@@ -1100,7 +1151,10 @@ async fn a_field_add_never_deadlocks_with_its_collection_delete(pool: PgPoolOpti
     // Starts while the delete holds the row.
     let add = async {
         tokio::time::sleep(Duration::from_millis(100)).await;
-        let mut tx = f.db.begin_tenant(&f.scope).await.unwrap();
+        let mut tx =
+            f.db.begin_tenant(&f.scope, kn_db::NodeBinding::root("test"))
+                .await
+                .unwrap();
         let body = record(json!({"collectionId": doomed.to_string(), "name": "title", "fieldType": "STRING"}));
         let result = f
             .pipeline
@@ -1141,6 +1195,9 @@ async fn user_table_passes_check_catalog(pool: PgPoolOptions, connect: PgConnect
     exceptions.extend(crate::testing::module_store_exceptions());
     exceptions.extend(crate::testing::federation_exceptions());
     exceptions.extend(crate::testing::org_tree_exceptions());
+    exceptions.extend(crate::testing::tree_scope_exceptions());
+    exceptions.extend(crate::testing::certificate_exceptions());
+    exceptions.extend(crate::testing::custom_host_exceptions());
     exceptions.push(Exception::new(
         format!("{schema}.order-items"),
         Convention::Names,
@@ -1179,10 +1236,13 @@ async fn open_write<'c>(
         .await
         .unwrap();
     sqlx::QueryBuilder::<sqlx::Postgres>::new(format!(
-        "INSERT INTO \"{}\".\"{table}\" (id, tenant_id, updated_at) VALUES (",
+        "INSERT INTO \"{}\".\"{table}\" (id, tenant_id, org_node_id, updated_at) VALUES (",
         scope.data_schema().as_str()
     ))
     .push_bind(Uuid::now_v7())
+    .push(", ")
+    .push_bind(scope.id().as_uuid())
+    // Kn-dev spec p9/03 R15: the tenant's root node, whose id is the tenant's.
     .push(", ")
     .push_bind(scope.id().as_uuid())
     .push(", now())")
@@ -1216,10 +1276,12 @@ async fn a_row_of_another_tenant_is_refused_by_the_check(pool: PgPoolOptions, co
     let mut admin = f.tdb.admin().await;
     let insert = |tenant: Uuid| {
         let mut qb = sqlx::QueryBuilder::<sqlx::Postgres>::new(format!(
-            "INSERT INTO \"{}\".projects (id, tenant_id, updated_at) VALUES (",
+            "INSERT INTO \"{}\".projects (id, tenant_id, org_node_id, updated_at) VALUES (",
             f.schema()
         ));
         qb.push_bind(Uuid::now_v7())
+            .push(", ")
+            .push_bind(tenant)
             .push(", ")
             .push_bind(tenant)
             .push(", now())");
@@ -1723,7 +1785,10 @@ async fn schema_lists_active_fields_in_order(pool: PgPoolOptions, connect: PgCon
     let read = |name: &'static str| {
         let f = &f;
         async move {
-            let mut tx = f.db.begin_tenant(&f.scope).await.unwrap();
+            let mut tx =
+                f.db.begin_tenant(&f.scope, kn_db::NodeBinding::root("test"))
+                    .await
+                    .unwrap();
             let schema = collection_schema::schema(&mut Tx::Tenant(&mut tx), &f.registry, name)
                 .await
                 .unwrap();
@@ -1788,7 +1853,10 @@ async fn schema_carries_the_catalog_flags_and_checks(pool: PgPoolOptions, connec
     let read = |name: &'static str| {
         let f = &f;
         async move {
-            let mut tx = f.db.begin_tenant(&f.scope).await.unwrap();
+            let mut tx =
+                f.db.begin_tenant(&f.scope, kn_db::NodeBinding::root("test"))
+                    .await
+                    .unwrap();
             let schema = collection_schema::schema(&mut Tx::Tenant(&mut tx), &f.registry, name)
                 .await
                 .unwrap()
@@ -2092,4 +2160,86 @@ async fn reconcile_adds_a_missing_creation_order_index(pool: PgPoolOptions, conn
 
     let (lines, failed) = f.reconcile(std::slice::from_ref(&f.scope)).await;
     assert!(!failed && items(&lines).is_empty(), "{lines:#?}");
+}
+
+/// Kn-dev spec p9/03 R18: a table from before the slice (no `org_node_id`, no `no_<t>`, no tree
+/// policies) gets them, with every existing row at the tenant's root.
+#[sqlx::test(migrations = false)]
+async fn existing_tables_get_the_root_node(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    f.collection("projects").await;
+    let row = f.insert("projects", &[]).await;
+    let schema = f.schema();
+    // The column's policies and index depend on it and go with it.
+    f.by_hand(&format!(
+        "ALTER TABLE \"{schema}\".projects DROP COLUMN org_node_id CASCADE"
+    ))
+    .await;
+    assert!(index_definition(&f, "no_projects").await.is_none());
+
+    let (lines, failed) = f.reconcile(std::slice::from_ref(&f.scope)).await;
+    assert!(!failed, "{lines:#?}");
+    let made = items(&lines);
+    for object in ["column org_node_id", "index no_projects"] {
+        assert!(made.contains(&("CREATE".to_owned(), object.to_owned())), "{made:?}");
+    }
+    assert!(index_definition(&f, "no_projects").await.is_some());
+    let mut admin = f.tdb.admin().await;
+    let mut read =
+        sqlx::QueryBuilder::<sqlx::Postgres>::new(format!("SELECT org_node_id FROM \"{schema}\".projects WHERE id = "));
+    read.push_bind(row);
+    let node: Uuid = read.build_query_scalar().fetch_one(&mut admin).await.unwrap();
+    assert_eq!(node, f.scope.id().as_uuid());
+    let policies: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM pg_policies WHERE schemaname = $1 AND tablename = 'projects' \
+         AND policyname <> 'tenant_isolation'",
+    )
+    .bind(&schema)
+    .fetch_one(&mut admin)
+    .await
+    .unwrap();
+    assert!(policies > 0, "the node policy set is back");
+}
+
+/// Kn-dev spec p9/03 R18, C10: a second run finds nothing to do.
+#[sqlx::test(migrations = false)]
+async fn reconcile_is_rerunnable(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    f.collection("projects").await;
+    let schema = f.schema();
+    f.by_hand(&format!(
+        "ALTER TABLE \"{schema}\".projects DROP COLUMN org_node_id CASCADE"
+    ))
+    .await;
+    let (lines, failed) = f.reconcile(std::slice::from_ref(&f.scope)).await;
+    assert!(!failed && !items(&lines).is_empty(), "{lines:#?}");
+    let (lines, failed) = f.reconcile(std::slice::from_ref(&f.scope)).await;
+    assert!(!failed && items(&lines).is_empty(), "{lines:#?}");
+}
+
+/// Kn-dev spec p9/11 R10: reconcile reports a node meter trigger and the active quotas that
+/// disagree, as `ORPHANED` items, and changes neither.
+#[sqlx::test(migrations = false)]
+async fn reconcile_reports_a_missing_node_meter(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    f.collection("projects").await;
+    let team = json!({"name": "team", "displayName": "team", "allowedParents": ["root"]});
+    f.create(core_org_tree::TYPES, team).await.unwrap();
+    let quota = json!({"name": "projects", "label": "Projects", "meter": "records", "collection": "projects",
+        "nodeTypes": ["team"], "entitlement": "acc.projects", "default": 5});
+    f.create("node-quotas", quota).await.unwrap();
+    let (lines, failed) = f.reconcile(std::slice::from_ref(&f.scope)).await;
+    assert!(!failed && items(&lines).is_empty(), "a built meter agrees: {lines:#?}");
+    let schema = f.schema();
+    f.by_hand(&format!("DROP TRIGGER kn_node_meter_ins ON \"{schema}\".projects"))
+        .await;
+    let (lines, failed) = f.reconcile(std::slice::from_ref(&f.scope)).await;
+    assert!(!failed, "{lines:#?}");
+    assert_eq!(
+        items(&lines),
+        [("ORPHANED".to_owned(), "node meter projects".to_owned())],
+        "an active quota with no trigger"
+    );
+    let (lines, _) = f.reconcile(std::slice::from_ref(&f.scope)).await;
+    assert_eq!(items(&lines).len(), 1, "reported again: reconcile adds no meter");
 }

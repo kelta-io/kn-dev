@@ -110,20 +110,39 @@ pub async fn holds(
     writer: Uuid,
     target: &Record,
 ) -> Result<bool, WriteError> {
+    holds_profiles(authorization, context, tx, tenant, writer, &[profile_of(target)]).await
+}
+
+/// Whether the user `writer` holds every grant of each of `targets`' profiles (kn-dev spec p9/06
+/// R5, R15): a profile equal to the writer's always does; every other is compared with
+/// [`covers`] in the tenant's compiled bundle. A `None` target is the empty profile.
+pub async fn holds_profiles(
+    authorization: &TenantAuthorization,
+    context: HookContext<'_>,
+    tx: &mut Tx<'_, '_>,
+    tenant: TenantId,
+    writer: Uuid,
+    targets: &[Option<Uuid>],
+) -> Result<bool, WriteError> {
     let users = context
         .registry
         .get("users")
         .ok_or_else(|| WriteError::Internal("the registry has no users".into()))?;
     let writer = store::find(tx, users, writer, false).await?;
     let writer_profile = writer.as_ref().and_then(profile_of);
-    let target_profile = profile_of(target);
-    if writer_profile.is_some() && writer_profile == target_profile {
+    let others: Vec<Option<Uuid>> = targets
+        .iter()
+        .copied()
+        .filter(|target| writer_profile.is_none() || *target != writer_profile)
+        .collect();
+    if others.is_empty() {
         return Ok(true);
     }
     authorization
         .with_input(tenant, |input| {
             let profile = |id: Option<Uuid>| id.and_then(|id| input.profiles.get(&id)).cloned().unwrap_or_default();
-            covers(input, &profile(writer_profile), &profile(target_profile))
+            let writer = profile(writer_profile);
+            others.iter().all(|target| covers(input, &writer, &profile(*target)))
         })
         .ok_or_else(|| WriteError::Unavailable {
             code: "DATABASE_BUSY",
@@ -162,7 +181,24 @@ impl ValidatorHook for RunAsCovered {
             if target.get("id").and_then(Value::as_str) == Some(user_id.to_string().as_str()) {
                 return Ok(Vec::new());
             }
-            let covered = holds(&self.0, context, tx, *tenant_id, *user_id, &target).await?;
+            // Kn-dev spec p9/06 R15: `runAs` may act through any assignment its user holds, so the
+            // writer covers each one's profile, the root's included.
+            let mut profiles: Vec<Option<Uuid>> = vec![profile_of(&target)];
+            if let Some(id) = target
+                .get("id")
+                .and_then(Value::as_str)
+                .and_then(|id| Uuid::parse_str(id).ok())
+            {
+                profiles.extend(
+                    core_metadata::flows::assignment_profiles(tx, id)
+                        .await?
+                        .into_iter()
+                        .map(Some),
+                );
+            }
+            profiles.sort();
+            profiles.dedup();
+            let covered = holds_profiles(&self.0, context, tx, *tenant_id, *user_id, &profiles).await?;
             Ok(if covered {
                 Vec::new()
             } else {
@@ -231,7 +267,18 @@ impl ValidatorHook for RetryCovered {
             let Some(target) = store::find(tx, users, actor, false).await? else {
                 return Ok(Vec::new());
             };
-            if holds(&self.0, context, tx, *tenant_id, *user_id, &target).await? {
+            // Kn-dev spec p9/06 R5: the run acted through its stored assignment, so the retry is
+            // compared with that assignment's profile; without one, the actor's root profile.
+            let stored = after
+                .get("orgAssignment")
+                .and_then(Value::as_str)
+                .and_then(|id| Uuid::parse_str(id).ok());
+            let profile = match stored {
+                Some(id) => core_metadata::flows::assignment_profile(tx, id).await?,
+                None => None,
+            };
+            let profiles = [profile.or_else(|| profile_of(&target))];
+            if holds_profiles(&self.0, context, tx, *tenant_id, *user_id, &profiles).await? {
                 return Ok(Vec::new());
             }
             Err(WriteError::Refused {
@@ -244,7 +291,7 @@ impl ValidatorHook for RetryCovered {
 
     fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
         // The retried run's actor (copied by the launch hook) and both users' profiles.
-        let mut reads = StoredRead::each(&Trigger::AnyCreate, FLOW_RUNS, &["actor", "retryOf"]);
+        let mut reads = StoredRead::each(&Trigger::AnyCreate, FLOW_RUNS, &["actor", "retryOf", "orgAssignment"]);
         reads.extend(StoredRead::each(&Trigger::AnyCreate, "users", &["profileId"]));
         reads
     }

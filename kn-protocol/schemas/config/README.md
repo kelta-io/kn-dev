@@ -64,6 +64,7 @@ inside the embedded schemas. `validate.mjs` registers them with ajv.
 | `x-kn-natural-key-separator` | root | string | joins the parts (always written) |
 | `x-kn-display-field` | root | field name | the label field |
 | `x-kn-personal` | root | field name | an item with a non-null value here is one user's: never in a config tree |
+| `x-kn-node` | root | field name | an item with a non-null value here is one org node's (kn-dev spec p9/08 C14): never in a config tree |
 | `x-kn-order` | property | integer | the field's position in its definition (canonical serialization sorts keys) |
 | `x-kn-field-type` | property | field-type key | the field-types catalog entry |
 | `x-kn-ref` | string property or array items | `{type, by, scope, onDelete}`, optionally `within: "self"` | a reference: the natural key of an item of `type` (`scope: platform`: a platform row); `by: id` stored as its UUID, `by: key` stored as the key; `onDelete` `restrict` (a delete of the target answers `409 IN_USE`) or `cascade`. `within: "self"`: the value is only the last part of the target's key, the referencing item being the rest (a collection naming its own field, `<collection>.<value>`) |

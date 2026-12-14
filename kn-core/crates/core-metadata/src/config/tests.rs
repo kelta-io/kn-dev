@@ -42,6 +42,7 @@ fn phase1_types() {
             "member-quotas",
             "message-templates",
             "metrics",
+            "node-quotas",
             "oidc-providers",
             "org-node-types",
             "permissions",
@@ -111,4 +112,38 @@ fn required_cycles_by_type() {
     for name in ["fields", "collections", "setting-values", "profile-system-permissions"] {
         assert!(!types.may_close_required_cycle(name), "{name}");
     }
+}
+
+/// Kn-dev spec p9/08 C14: two nodes' values of one key are no tree item and no graph node; the
+/// tenant's value of the key is.
+#[test]
+fn node_rows_are_not_tree_items() {
+    let types = types();
+    let value = |id: &str, scope: &str, node: Option<&str>| {
+        json!({"id": id, "scope": scope, "key": "ui.theme.active", "value": "dark",
+               "profileId": null, "userId": null, "orgNodeId": node})
+        .as_object()
+        .unwrap()
+        .clone()
+    };
+    let rows = BTreeMap::from([(
+        "setting-values".to_owned(),
+        vec![
+            value("019a3d6e-0000-7000-8000-000000000001", "tenant", None),
+            value(
+                "019a3d6e-0000-7000-8000-000000000002",
+                "org-node",
+                Some("019a3d6e-0000-7000-8000-0000000000a1"),
+            ),
+            value(
+                "019a3d6e-0000-7000-8000-000000000003",
+                "org-node",
+                Some("019a3d6e-0000-7000-8000-0000000000a2"),
+            ),
+        ],
+    )]);
+    let snapshot = build(&types, &Hooks::default(), &NoPlatformRows, rows, &HashMap::new());
+    let values: Vec<&NodeId> = snapshot.items.keys().filter(|n| n.kind == "setting-values").collect();
+    assert_eq!(values.len(), 1, "{values:?}");
+    assert_eq!(values[0].key, "tenant:ui.theme.active");
 }

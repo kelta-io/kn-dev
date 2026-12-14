@@ -53,6 +53,17 @@ pub const MAX_LIFETIME_SECS: i64 = 60;
 /// The clock skew allowed on `exp` and `iat`, in seconds.
 pub const CLOCK_SKEW_SECS: i64 = 5;
 
+/// The request header of an edge call (kn-dev spec p9/10 R18): kn-edge's per-call proof on core's
+/// `GET /internal/custom-hosts/{host}/certificate`, beside `KN_INTERNAL_TOKEN`.
+pub const EDGE_CALL_HEADER: &str = "kn-system-call";
+
+/// The JOSE `typ` of an edge call: never accepted as an assertion's, and an assertion is never
+/// accepted as an edge call.
+pub const EDGE_CALL_TYP: &str = "kn-edge-call+jwt";
+
+/// The one `aud` of an edge call.
+pub const EDGE_CALL_AUDIENCE: &str = "kn-internal://kn-core/internal/custom-hosts/certificate";
+
 /// Longer header values are refused before any decoding.
 const MAX_TOKEN_BYTES: usize = 8 * 1024;
 
@@ -113,6 +124,10 @@ pub struct Assertion {
     pub subject: Option<Uuid>,
     /// `amr`: present exactly when `subject` is.
     pub amr: Option<Amr>,
+    /// `nid` and `aid` (kn-dev spec p9/02 R26, C13): the org node and the assignment the
+    /// credential is bound to, present exactly when `subject` is. A service that reads the tree
+    /// takes the caller's profile from this assignment, never from the token.
+    pub binding: Option<Binding>,
     /// `act`: the install's service principal a delegated token acts through (kn-dev spec p5/01
     /// C14); present exactly when `amr` is `delegated`, and never `subject`.
     pub actor: Option<Uuid>,
@@ -138,6 +153,34 @@ pub struct Assertion {
     /// none. The only address audit and admission may use: `X-Forwarded-For` is outside the
     /// signature.
     pub client_ip: Option<IpAddr>,
+    /// `hnid`: the host node, on a request the edge forwarded for a custom host (kn-dev spec
+    /// p9/10 R23). Core uses it only to bind a guest (R33), never a signed-in caller.
+    pub host_node: Option<Uuid>,
+}
+
+/// A verified edge call (kn-dev spec p9/10 R18).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EdgeCall {
+    /// The call's `jti`, for the audit event `domain-certificate.key-read`.
+    pub jti: String,
+}
+
+/// The org-tree binding of a signed-in request (kn-dev spec p9/02 R26, C13): the assertion's
+/// `nid` (the bound node) and `aid` (the bound assignment). A re-created assignment at the same
+/// node has another id, so `aid` never stands for a removed one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Binding {
+    /// `nid`: the org node of the credential's assignment. The tenant's root has the tenant's id.
+    pub node: Uuid,
+    /// `aid`: the assignment the credential is bound to.
+    pub assignment: Uuid,
+}
+
+impl Binding {
+    /// Whether the binding is at the tenant's root node (whose id is the tenant's, spec p9/01 C2).
+    pub fn is_root(&self, tenant: Uuid) -> bool {
+        self.node == tenant
+    }
 }
 
 /// The credential a request was authenticated with, as the edge saw it (spec p2/02 E10, kn-dev
@@ -273,8 +316,14 @@ impl AssertionKeys {
 
     /// Steps 1–4: the header once, a compact ES256 JWS with a listed `kid`, its signature.
     fn signed_claims(&self, headers: &HeaderMap) -> Result<Claims, AssertionError> {
+        self.signed_claims_in(headers, HEADER, None)
+    }
+
+    /// [`Self::signed_claims`] of the header `name`. With `typ`, the JOSE header's `typ` must be
+    /// exactly it; without, a `typ` of [`EDGE_CALL_TYP`] is refused, so the two never cross.
+    fn signed_claims_in(&self, headers: &HeaderMap, name: &str, typ: Option<&str>) -> Result<Claims, AssertionError> {
         // 1. Exactly one header value.
-        let mut values = headers.get_all(HEADER).iter();
+        let mut values = headers.get_all(name).iter();
         let (Some(value), None) = (values.next(), values.next()) else {
             return Err(AssertionError::Missing);
         };
@@ -300,6 +349,12 @@ impl AssertionKeys {
         }
         if header.crit.is_some() {
             return Err(AssertionError::Malformed("crit is not supported"));
+        }
+        match (typ, header.typ.as_deref()) {
+            (Some(wanted), Some(found)) if wanted == found => {}
+            (Some(_), _) => return Err(AssertionError::Malformed("typ is not an edge call")),
+            (None, Some(EDGE_CALL_TYP)) => return Err(AssertionError::Malformed("an edge call is not an assertion")),
+            (None, _) => {}
         }
         let kid = header
             .kid
@@ -337,6 +392,53 @@ impl AssertionKeys {
             && exp.saturating_sub(iat) <= MAX_LIFETIME_SECS
             && now_unix <= exp.saturating_add(CLOCK_SKEW_SECS)
             && iat <= now_unix.saturating_add(CLOCK_SKEW_SECS)
+    }
+}
+
+impl AssertionKeys {
+    /// Verifies the edge call on `headers` (kn-dev spec p9/10 R18) for the request path `path`,
+    /// at `now_unix`: the header [`EDGE_CALL_HEADER`] once, an ES256 JWS of `typ`
+    /// [`EDGE_CALL_TYP`] signed with a listed assertion key, `iss` and `sub` `kn-edge`, `aud`
+    /// [`EDGE_CALL_AUDIENCE`], `htm` `GET`, `htu` exactly `path`, a `jti`, no `tid`, and the
+    /// assertion's lifetime rules.
+    pub fn verify_edge_call(&self, headers: &HeaderMap, path: &str, now_unix: i64) -> Result<EdgeCall, AssertionError> {
+        let claims = self.signed_claims_in(headers, EDGE_CALL_HEADER, Some(EDGE_CALL_TYP))?;
+        if claims.iss.as_deref() != Some(ISSUER) || claims.sub.as_deref() != Some(ISSUER) {
+            return Err(AssertionError::WrongIssuer);
+        }
+        match &claims.aud {
+            Some(serde_json::Value::String(aud)) if aud == EDGE_CALL_AUDIENCE => {}
+            _ => return Err(AssertionError::WrongAudience),
+        }
+        let (Some(iat), Some(exp)) = (claims.iat, claims.exp) else {
+            return Err(AssertionError::Malformed("iat and exp are required"));
+        };
+        if exp < iat {
+            return Err(AssertionError::Malformed("exp is before iat"));
+        }
+        if exp.saturating_sub(iat) > MAX_LIFETIME_SECS {
+            return Err(AssertionError::LifetimeTooLong);
+        }
+        if now_unix > exp.saturating_add(CLOCK_SKEW_SECS) {
+            return Err(AssertionError::Expired);
+        }
+        if iat > now_unix.saturating_add(CLOCK_SKEW_SECS) {
+            return Err(AssertionError::NotYetValid);
+        }
+        if claims.htm.as_deref() != Some("GET") {
+            return Err(AssertionError::MethodMismatch);
+        }
+        if claims.htu.as_deref() != Some(path) {
+            return Err(AssertionError::TargetMismatch);
+        }
+        if claims.tid.is_some() || claims.amr.is_some() {
+            return Err(AssertionError::Malformed("an edge call names no tenant or caller"));
+        }
+        let jti = claims
+            .jti
+            .filter(|jti| !jti.is_empty() && jti.len() <= 128 && jti.bytes().all(|b| b.is_ascii_graphic()))
+            .ok_or(AssertionError::Malformed("jti is required"))?;
+        Ok(EdgeCall { jti })
     }
 }
 
@@ -459,6 +561,19 @@ impl Verifier {
             (Some(_), _) => return Err(AssertionError::Malformed("act needs amr delegated")),
         };
 
+        // And `nid` with `aid`, exactly with `sub` (kn-dev spec p9/02 C13): an assertion with a
+        // subject and no binding comes from an edge that predates the org tree and is refused.
+        let binding = match (claims.nid.as_deref(), claims.aid.as_deref(), subject) {
+            (None, None, None) => None,
+            (Some(nid), Some(aid), Some(_)) => {
+                let node = Uuid::try_parse(nid).map_err(|_| AssertionError::Malformed("nid is not a UUID"))?;
+                let assignment = Uuid::try_parse(aid).map_err(|_| AssertionError::Malformed("aid is not a UUID"))?;
+                Some(Binding { node, assignment })
+            }
+            (_, _, Some(_)) => return Err(AssertionError::Malformed("sub needs nid and aid")),
+            (_, _, None) => return Err(AssertionError::Malformed("nid and aid need sub")),
+        };
+
         // 12. Method. 13. Path and query, exactly.
         if claims.htm.as_deref() != Some(method.as_str()) {
             return Err(AssertionError::MethodMismatch);
@@ -532,9 +647,19 @@ impl Verifier {
             Some(Err(_)) => return Err(AssertionError::Malformed("cip is not an address")),
         };
 
-        // The verified tenant and user stamp the request's span (kn-dev spec p5/17 C3).
+        // And `hnid`, the host node of a custom host (kn-dev spec p9/10 R23).
+        let host_node = match claims.hnid.as_deref() {
+            None => None,
+            Some(hnid) => Some(Uuid::try_parse(hnid).map_err(|_| AssertionError::Malformed("hnid is not a UUID"))?),
+        };
+
+        // The verified tenant and user stamp the request's span (kn-dev spec p5/17 C3), with the
+        // binding's node when there is one (kn-dev spec p9/06 R62).
         let span = tracing::Span::current();
-        kn_telemetry::tenant::record(&span, tenant);
+        match binding {
+            Some(binding) => kn_telemetry::tenant::record_node(&span, tenant, binding.node),
+            None => kn_telemetry::tenant::record(&span, tenant),
+        }
         if let Some(subject) = subject {
             span.record("kn.user.id", tracing::field::display(subject));
         }
@@ -543,6 +668,7 @@ impl Verifier {
             tenant,
             subject,
             amr,
+            binding,
             actor,
             issued_at: iat,
             expires_at: exp,
@@ -550,6 +676,7 @@ impl Verifier {
             resource,
             app,
             client_ip,
+            host_node,
         })
     }
 }
@@ -566,6 +693,7 @@ impl fmt::Debug for Verifier {
 #[derive(Deserialize)]
 struct JoseHeader {
     alg: String,
+    typ: Option<String>,
     kid: Option<String>,
     crit: Option<serde_json::Value>,
 }
@@ -582,12 +710,16 @@ struct Claims {
     htm: Option<String>,
     htu: Option<String>,
     act: Option<String>,
+    nid: Option<String>,
+    aid: Option<String>,
     cexp: Option<i64>,
     cjti: Option<String>,
     cpid: Option<String>,
     rsrc: Option<String>,
     capp: Option<String>,
     cip: Option<String>,
+    hnid: Option<String>,
+    jti: Option<String>,
 }
 
 fn decode_part(part: &str) -> Result<Vec<u8>, AssertionError> {
@@ -612,12 +744,25 @@ pub mod testing {
     use serde_json::json;
     use uuid::Uuid;
 
-    use super::{Amr, AssertionKeys, ISSUER, thumbprint};
+    use super::{Amr, AssertionKeys, Binding, ISSUER, thumbprint};
+
+    /// The binding a [`TestSigner`] puts beside a subject unless it was [`TestSigner::bound`]
+    /// (kn-dev spec p9/02 C13): the tenant's root node (whose id is the tenant's) and a stand-in
+    /// assignment id derived from the subject, the same on every call. A service that reads the
+    /// tree (kn-core) binds the real assignment instead.
+    pub fn default_binding(tenant: Uuid, subject: Uuid) -> Binding {
+        Binding {
+            node: tenant,
+            assignment: Uuid::from_u128(subject.as_u128() ^ 0x0000_0000_0000_0000_0000_a55a_a55a_a55a),
+        }
+    }
 
     /// Signs assertions with a random P-256 key.
+    #[derive(Clone)]
     pub struct TestSigner {
         key: SigningKey,
         kid: String,
+        binding: Option<Binding>,
     }
 
     impl Default for TestSigner {
@@ -631,7 +776,41 @@ pub mod testing {
         pub fn new() -> Self {
             let key = SigningKey::generate();
             let kid = thumbprint(&p256::PublicKey::from(key.verifying_key()));
-            Self { key, kid }
+            Self {
+                key,
+                kid,
+                binding: None,
+            }
+        }
+
+        /// This signer (the same key), putting `binding` as `nid` and `aid` beside every subject
+        /// its `for_*` methods sign, in place of [`default_binding`].
+        pub fn bound(&self, binding: Binding) -> Self {
+            Self {
+                binding: Some(binding),
+                ..self.clone()
+            }
+        }
+
+        /// `claims` with `nid` and `aid` added when they carry `sub` and no `nid`, then signed:
+        /// every `for_*` method signs through it. [`TestSigner::sign_claims`] adds nothing.
+        fn sign_request(&self, mut claims: serde_json::Value) -> String {
+            if let Some(object) = claims.as_object_mut()
+                && !object.contains_key("nid")
+                && let Some(subject) = object
+                    .get("sub")
+                    .and_then(|v| v.as_str())
+                    .and_then(|v| Uuid::try_parse(v).ok())
+                && let Some(tenant) = object
+                    .get("tid")
+                    .and_then(|v| v.as_str())
+                    .and_then(|v| Uuid::try_parse(v).ok())
+            {
+                let binding = self.binding.unwrap_or_else(|| default_binding(tenant, subject));
+                object.insert("nid".to_owned(), json!(binding.node.to_string()));
+                object.insert("aid".to_owned(), json!(binding.assignment.to_string()));
+            }
+            self.sign_claims(&claims)
         }
 
         /// The public key as an SPKI `PUBLIC KEY` PEM block, for `KN_ASSERTION_PUBLIC_KEYS`.
@@ -671,6 +850,31 @@ pub mod testing {
             format!("{signing_input}.{}", URL_SAFE_NO_PAD.encode(signature.to_bytes()))
         }
 
+        /// An edge call (kn-dev spec p9/10 R18) for `path`, issued at `now`, signed with this key:
+        /// what kn-edge sends on `GET /internal/custom-hosts/{host}/certificate`.
+        pub fn edge_call(&self, path: &str, now: i64) -> String {
+            self.sign_typed(
+                super::EDGE_CALL_TYP,
+                &json!({
+                    "iss": "kn-edge", "sub": "kn-edge", "aud": super::EDGE_CALL_AUDIENCE,
+                    "htm": "GET", "htu": path, "jti": Uuid::now_v7().to_string(),
+                    "iat": now, "exp": now + 30,
+                }),
+            )
+        }
+
+        /// `claims` signed with a JOSE header of `typ`.
+        pub fn sign_typed(&self, typ: &str, claims: &serde_json::Value) -> String {
+            let header = json!({ "alg": "ES256", "typ": typ, "kid": self.kid() });
+            let signing_input = format!(
+                "{}.{}",
+                URL_SAFE_NO_PAD.encode(header.to_string()),
+                URL_SAFE_NO_PAD.encode(claims.to_string())
+            );
+            let signature: Signature = self.key.sign(signing_input.as_bytes());
+            format!("{signing_input}.{}", URL_SAFE_NO_PAD.encode(signature.to_bytes()))
+        }
+
         /// A valid assertion for one request: issued now, expiring in 30 s, `amr` `oidc` when
         /// there is a subject.
         pub fn for_request(
@@ -697,7 +901,7 @@ pub mod testing {
                 object.insert("sub".to_owned(), json!(subject.to_string()));
                 object.insert("amr".to_owned(), json!("oidc"));
             }
-            self.sign_claims(&claims)
+            self.sign_request(claims)
         }
 
         /// [`TestSigner::for_request`] for `subject` signed in by `amr` (`pat` or `service`
@@ -714,7 +918,7 @@ pub mod testing {
             let now = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
-            self.sign_claims(&json!({
+            self.sign_request(json!({
                 "iss": ISSUER,
                 "aud": aud,
                 "iat": now,
@@ -741,7 +945,7 @@ pub mod testing {
             let now = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
-            self.sign_claims(&json!({
+            self.sign_request(json!({
                 "iss": ISSUER,
                 "aud": aud,
                 "iat": now,
@@ -770,7 +974,7 @@ pub mod testing {
             let now = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
-            self.sign_claims(&json!({
+            self.sign_request(json!({
                 "iss": ISSUER,
                 "aud": aud,
                 "iat": now,
@@ -799,7 +1003,7 @@ pub mod testing {
             let now = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
-            self.sign_claims(&json!({
+            self.sign_request(json!({
                 "iss": ISSUER,
                 "aud": aud,
                 "iat": now,
@@ -830,7 +1034,7 @@ pub mod testing {
             let now = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
-            self.sign_claims(&json!({
+            self.sign_request(json!({
                 "iss": ISSUER,
                 "aud": aud,
                 "iat": now,
@@ -874,7 +1078,7 @@ pub mod testing {
                 object.insert("sub".to_owned(), json!(subject.to_string()));
                 object.insert("amr".to_owned(), json!("oidc"));
             }
-            self.sign_claims(&claims)
+            self.sign_request(claims)
         }
 
         /// A valid assertion for a `ws` handshake (spec p2/02 E10): [`TestSigner::for_request`]
@@ -891,7 +1095,7 @@ pub mod testing {
             let now = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
-            self.sign_claims(&json!({
+            self.sign_request(json!({
                 "iss": ISSUER,
                 "aud": aud,
                 "iat": now,
@@ -939,9 +1143,15 @@ mod tests {
             "tid": tenant().to_string(),
             "sub": user().to_string(),
             "amr": "pat",
+            "nid": tenant().to_string(),
+            "aid": assignment().to_string(),
             "htm": "GET",
             "htu": PATH,
         })
+    }
+
+    fn assignment() -> Uuid {
+        Uuid::parse_str("0190f0c4-0000-7000-8000-000000000003").unwrap()
     }
 
     fn with(mut claims: Value, key: &str, value: Value) -> Value {
@@ -949,8 +1159,15 @@ mod tests {
         claims
     }
 
+    /// `claims` without `key`; without `sub`, also without its binding (`nid`, `aid`), which
+    /// goes with it (kn-dev spec p9/02 C13).
     fn without(mut claims: Value, key: &str) -> Value {
-        claims.as_object_mut().unwrap().remove(key);
+        let object = claims.as_object_mut().unwrap();
+        object.remove(key);
+        if key == "sub" {
+            object.remove("nid");
+            object.remove("aid");
+        }
         claims
     }
 
@@ -1037,6 +1254,10 @@ mod tests {
                 tenant: tenant(),
                 subject: Some(user()),
                 amr: Some(Amr::Pat),
+                binding: Some(Binding {
+                    node: tenant(),
+                    assignment: assignment(),
+                }),
                 actor: None,
                 issued_at: NOW,
                 expires_at: NOW + 30,
@@ -1044,6 +1265,7 @@ mod tests {
                 client_ip: None,
                 resource: None,
                 app: None,
+                host_node: None,
             }
         );
     }
@@ -1445,6 +1667,86 @@ mod tests {
         }
     }
 
+    /// kn-dev spec p9/02 C13, R26: `sub` needs both `nid` and `aid`, and neither comes without
+    /// `sub`; each is a UUID.
+    #[test]
+    fn sub_without_nid_or_aid_is_refused() {
+        let (signer, verifier) = setup();
+        let mut no_nid = claims();
+        no_nid.as_object_mut().unwrap().remove("nid");
+        let mut no_aid = claims();
+        no_aid.as_object_mut().unwrap().remove("aid");
+        let mut neither = claims();
+        neither.as_object_mut().unwrap().remove("nid");
+        neither.as_object_mut().unwrap().remove("aid");
+        let mut anonymous_bound = without(without(claims(), "sub"), "amr");
+        anonymous_bound
+            .as_object_mut()
+            .unwrap()
+            .insert("nid".into(), json!(tenant().to_string()));
+        anonymous_bound
+            .as_object_mut()
+            .unwrap()
+            .insert("aid".into(), json!(assignment().to_string()));
+        for (refused, reason) in [
+            (no_nid, "sub needs nid and aid"),
+            (no_aid, "sub needs nid and aid"),
+            (neither, "sub needs nid and aid"),
+            (anonymous_bound, "nid and aid need sub"),
+            (with(claims(), "nid", json!("root")), "nid is not a UUID"),
+            (with(claims(), "aid", json!("x")), "aid is not a UUID"),
+        ] {
+            match verify_at(&verifier, &signer.sign_claims(&refused), NOW) {
+                Err(AssertionError::Malformed(said)) => assert_eq!(said, reason, "{refused}"),
+                other => panic!("{refused}: {other:?}"),
+            }
+        }
+        let bound = verify_at(&verifier, &signer.sign_claims(&claims()), NOW).unwrap();
+        assert_eq!(
+            bound.binding,
+            Some(Binding {
+                node: tenant(),
+                assignment: assignment()
+            })
+        );
+        assert!(bound.binding.unwrap().is_root(tenant()));
+    }
+
+    /// The test signer binds every subject: the default binding, or the one it was bound to.
+    #[test]
+    fn the_test_signer_binds_every_subject() {
+        let (signer, verifier) = setup();
+        let path = "/acme/api/x";
+        let read = |token: String| {
+            verifier
+                .verify_at(&headers(&token), &Method::GET, &path.parse().unwrap(), now())
+                .unwrap()
+        };
+        let default = read(signer.for_request(AUD, tenant(), Some(user()), "GET", path));
+        assert_eq!(default.binding, Some(testing::default_binding(tenant(), user())));
+        let anonymous = read(signer.for_request(AUD, tenant(), None, "GET", path));
+        assert_eq!(anonymous.binding, None);
+        let at = Binding {
+            node: user(),
+            assignment: assignment(),
+        };
+        let bound = read(
+            signer
+                .bound(at)
+                .for_request_as(AUD, tenant(), user(), Amr::Pat, "GET", path),
+        );
+        assert_eq!(bound.binding, Some(at));
+    }
+
+    fn now() -> i64 {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+            .try_into()
+            .unwrap()
+    }
+
     #[test]
     fn an_anonymous_assertion_has_no_subject() {
         let (signer, verifier) = setup();
@@ -1723,5 +2025,85 @@ mod tests {
         let pem = signer.public_key_pem();
         let keys = AssertionKeys::from_pems([pem.as_str(), pem.as_str()]).unwrap();
         assert_eq!(keys.kids(), vec![signer.kid()]);
+    }
+
+    /// kn-dev spec p9/10 R23: `hnid` is read when present, and must be a UUID.
+    #[test]
+    fn hnid_is_the_host_node() {
+        let (signer, verifier) = setup();
+        let node = Uuid::now_v7();
+        let read = |claims: serde_json::Value| verify_at(&verifier, &signer.sign_claims(&claims), NOW);
+        assert_eq!(
+            read(with(claims(), "hnid", json!(node.to_string()))).unwrap().host_node,
+            Some(node)
+        );
+        assert_eq!(read(claims()).unwrap().host_node, None);
+        assert!(matches!(
+            read(with(claims(), "hnid", json!("nope"))),
+            Err(AssertionError::Malformed("hnid is not a UUID"))
+        ));
+    }
+
+    fn edge_headers(token: &str) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        headers.insert(super::EDGE_CALL_HEADER, token.parse().unwrap());
+        headers
+    }
+
+    /// kn-dev spec p9/10 R18: the edge call is checked claim by claim, and never crosses with an
+    /// assertion.
+    #[test]
+    fn an_edge_call_is_verified() {
+        let signer = TestSigner::new();
+        let keys = signer.keys();
+        let path = "/internal/custom-hosts/portal.example/certificate";
+        let call = keys
+            .verify_edge_call(&edge_headers(&signer.edge_call(path, NOW)), path, NOW)
+            .unwrap();
+        assert!(!call.jti.is_empty());
+
+        let other = "/internal/custom-hosts/other.example/certificate";
+        assert!(matches!(
+            keys.verify_edge_call(&edge_headers(&signer.edge_call(path, NOW)), other, NOW),
+            Err(AssertionError::TargetMismatch)
+        ));
+        assert!(matches!(
+            keys.verify_edge_call(&edge_headers(&signer.edge_call(path, NOW)), path, NOW + 120),
+            Err(AssertionError::Expired)
+        ));
+        assert!(matches!(
+            keys.verify_edge_call(&HeaderMap::new(), path, NOW),
+            Err(AssertionError::Missing)
+        ));
+        // Another key.
+        let stranger = TestSigner::new();
+        assert!(matches!(
+            keys.verify_edge_call(&edge_headers(&stranger.edge_call(path, NOW)), path, NOW),
+            Err(AssertionError::UnknownKey)
+        ));
+        // An assertion is not an edge call, and an edge call is not an assertion.
+        let assertion = signer.sign_claims(&claims());
+        assert!(keys.verify_edge_call(&edge_headers(&assertion), path, NOW).is_err());
+        let mut headers = HeaderMap::new();
+        headers.insert(HEADER, signer.edge_call(path, NOW).parse().unwrap());
+        assert!(keys.signed_claims(&headers).is_err());
+        // Each claim.
+        let base = json!({
+            "iss": "kn-edge", "sub": "kn-edge", "aud": super::EDGE_CALL_AUDIENCE,
+            "htm": "GET", "htu": path, "jti": "j-1", "iat": NOW, "exp": NOW + 30,
+        });
+        let refused = |key: &str, value: serde_json::Value| {
+            let token = signer.sign_typed(super::EDGE_CALL_TYP, &with(base.clone(), key, value));
+            keys.verify_edge_call(&edge_headers(&token), path, NOW).is_err()
+        };
+        assert!(refused("sub", json!("kn-identity")));
+        assert!(refused("iss", json!("kn-identity")));
+        assert!(refused("aud", json!("kn-internal://kn-core/internal/port-calls")));
+        assert!(refused("htm", json!("POST")));
+        assert!(refused("tid", json!(tenant().to_string())));
+        assert!(refused("jti", json!("")));
+        assert!(refused("exp", json!(NOW + 61)));
+        let wrong_typ = signer.sign_typed("JWT", &base);
+        assert!(keys.verify_edge_call(&edge_headers(&wrong_typ), path, NOW).is_err());
     }
 }

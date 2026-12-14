@@ -8,10 +8,10 @@ today's Kelta only for the jobs it extends (delegated admin scopes, custom domai
 **Status (2026-12-11):** ⚪ Draft. Craig set the model and the phase on 2026-12-11 and decided
 Q1–Q3 as recommended the same day (→ Decisions). Slice 00 (the spike) confirmed design call 1 on
 2026-12-12 (Craig accepted its 9 residual misses); its round 4 (Q9, K = 2048, the binding) ran
-the same day, and the spike is done. Slices 01's and 02's specs are reviewed (🟡: each §5
-decided as recommended on 2026-12-12, and the reviewer bot's findings answered; 02's Q5 changed
-design call 8 to the refresh-based switch). No other slice spec is written yet. Legend of the Spec
-column:
+the same day, and the spike is done. Slices 01 and 02 are built (✅: each §5 decided as
+recommended on 2026-12-12, and the reviewer bot's findings answered; 02's Q5 changed design call
+8 to the refresh-based switch). Slice 03's spec is a draft (§5 Q1–Q3 open); slice 08's
+spec is reviewed (🟡: §5 Q1–Q4 decided as recommended on 2026-12-13). Legend of the Spec column:
 ⚪ not specced, 🟡 spec reviewed, 🔵 building, ✅ built (the merged PRs).
 
 ## Why
@@ -61,21 +61,21 @@ provider adds a second node.
 
 | # | Slice | Repos | Inventory rows | Depends on | Spec |
 |---|---|---|---|---|---|
-| 00 | **Spike (blocking)**. Closure-table RLS at 1M rows, 10k nodes, depth 8: list, count, `_aggregate` and search p99 with and without the root fast path; `WITH CHECK` correctness under concurrent node moves. Fallback: an `ltree` path on each record (moves rewrite records). Decides design call 1. | kn-sdk-rust (kn-db), kn-core | `core.tenancy.org-tree` | — | ✅ #1018–#1021: [`00-closure-rls-spike.md`](00-closure-rls-spike.md), [`RESULT.md`](../../spikes/p9-00-closure-rls/RESULT.md). The closure table stands: correctness green, 98 of 107 timing cells with C6–C10, moves 35–90 ms, K = 2048; the residual misses accepted (spec Q3, Q5); C10's root role allowed (spec Q4) |
+| 00 | **Spike (blocking)**. Closure-table RLS at 1M rows, 10k nodes, depth 8: list, count, `_aggregate` and search p99 with and without the root fast path; `WITH CHECK` correctness under concurrent node moves. Fallback: an `ltree` path on each record (moves rewrite records). Decides design call 1. | kn-sdk-rust (kn-db), kn-core | `core.tenancy.org-tree` | — | ✅ #1018–#1021: [`00-closure-rls-spike.md`](00-closure-rls-spike.md), [`RESULT.md`](https://github.com/kelta-io/kn-dev/blob/f59a0b2768d4be8c6c5d99651c9547eb2da51600/spikes/p9-00-closure-rls/RESULT.md). The closure table stands: correctness green, 98 of 107 timing cells with C6–C10, moves 35–90 ms, K = 2048; the residual misses accepted (spec Q3, Q5); C10's root role allowed (spec Q4) |
 | 01 | **Org tree model** (security). `org-node-types` config type, the `org-nodes` system collection, the closure table and its maintenance, the root node at provisioning, node moves, node status, quotas `quota.max-org-nodes` and `quota.max-tree-depth`; `tenant_isolation` as one init plan (C6), platform-wide. | kn-core, kn-sdk-rust (kn-db), kn-protocol; the C6 policy migration in kn-identity, kn-notify, kn-files, and its test in kn-dev `kn/` | `core.tenancy.org-tree` | 00 | ✅ #1026: [`01-org-tree-model.md`](01-org-tree-model.md) (spec #1022). The `core-org-tree` crate, the closure table under the tenant's tree lock, the root at provisioning and the step `create-org-tree-roots`, C6's init-plan `tenant_isolation` in every service with the step `rewrite-tenant-isolation`; `acceptance/org-tree` 24 of 24 |
-| 02 | **Assignments and tokens** (security). `org-assignments`; every existing user's root assignment, carrying today's profile; the token claims `org_node` and `org_assignment`; `profile_id` from the assignment; the assignment picker and the switch; `nid` in `Kn-Assertion`; `Authenticator::signed_in` checks the assignment; revocation when an assignment or node changes. | kn-identity, kn-edge, kn-core, kn-protocol, kn-shell | `core.authz.org-assignments` | 01 | 🟡 Spec reviewed: [`02-assignments-and-tokens.md`](02-assignments-and-tokens.md) (#1027; §5 Q1–Q5 decided as recommended, 2026-12-12, Q5 replacing design call 8's RFC 8693 exchange with the refresh-based switch; the reviewer bot's 33 findings answered in its §9); cases in `acceptance/org-tree/` |
-| 03 | **Data-plane enforcement** (security). The required node scope on `TenantTx`; the GUC `app.current_org_node`; the `org_node_reach` policy on every tree-scoped table; the `orgNode` system field; `treeScope` and `treeReads`; placement and reference rules; per-node unique scope; the catalog check; `read_scope` and Cedar composition. | kn-sdk-rust, kn-core, kn-protocol | `core.authz.org-reach` | 01; paired with 02 | ⚪ |
-| 04 | **Fail-closed surface tagging** (security). `x-kn-tree` on every kn-protocol operation, the lint that refuses an untagged one, core's refusal of a non-root caller on `root-only`, and `reports/tree-parity.md`. Pattern: spec p8/04. | kn-protocol, kn-core | `core.authz.org-reach` | 03 | ⚪ |
-| 05 | **Read surfaces** (security). Search (`search_document.org_node_id`), the realtime check, `_aggregate`, metrics (p8/09), record history, list views, record exports. | kn-core | `core.authz.org-reach` | 04 | ⚪ |
-| 06 | **Async and module surfaces** (security). Flows, jobs and approvals with a node context, per-node schedule fan-out and bounded `runAs`; `orgNodeId` in the event envelope and outbox; node context in the module SDK; kn-files; kn-mcp; the audit log's node. | kn-core, kn-sdk-rust, kn-files, kn-mcp, kn-protocol | `core.authz.org-reach` | 04 | ⚪ |
-| 07 | **Delegated node administration** (security). Subtree admin operations (child nodes, users, assignments); the `assignableProfiles` ceiling; invitations to a node (extends p2/17, p5/10); the user directory limited to reach; the node-admin area in the shell. | kn-core, kn-identity, kn-shell, kn-protocol | `core.authz.delegated-node-admin` | 04 | ⚪ |
-| 08 | **Node settings and branding**. An `org-node` settings scope that inherits down the tree; themes, `ui-messages`, the home route and the mail from-name per node; the sign-in page branded by node. | kn-core, kn-identity, kn-notify, kn-shell | `core.tenancy.org-node-settings` | 02 | ⚪ |
-| 09 | **Customer-brought identity** (security). `oidc-providers` bound to a node; verified email domains; home-realm discovery; JIT into a node with a ceiling-checked profile; password and MFA policy per node, with step-up on a switch. | kn-identity, kn-core | `identity.node-sso` | 07, 08 | ⚪ |
-| 10 | **Custom domains to a node** (security). Add, verify and remove a domain; a host resolves to (tenant, default node) for branding and home-realm discovery. | kn-core, kn-edge, kn-shell | `core.tenancy.custom-domains`, `edge.custom-domain-routing` | 08 | ⚪ |
-| 11 | **Node quotas, rate shares and metering**. Per-node counters rolled up the tree (p2/06); a node's share of the tenant's budgets (p2/18); usage per node; kn-billing plans sold to nodes (`node-entitlements`, extending p4/13; its module PR is in kn-billing's repo). | kn-core, kn-edge, kn-billing | `core.tenancy.org-node-quotas`, `billing.org-node-plans` | 05, 06 | ⚪ |
-| 12 | **Node lifecycle** (security). A provisioning API and flow tools: create a node from a template, with bundle seed records placed at the node (p2/36). Suspend a subtree. Offboard: export the subtree, then purge it with a tombstone. | kn-core, kn-protocol | `core.tenancy.org-node-lifecycle` | 05, 06, 07 | ⚪ |
-| 13 | **Provider console**. A tree browser; usage and health per node; assignment management; the org switcher in kn-shell and kn-apple. | kn-shell, kn-ui-core, kn-apple | `shell.org-console` | 07, 11 | ⚪ |
-| 14 | **The gate**. `acceptance/org-tree/`, `acceptance/gate/p9.yaml`, `reports/org-tree-isolation.md` (→ The gate). | kn-dev | — | all | ⚪ |
+| 02 | **Assignments and tokens** (security). `org-assignments`; every existing user's root assignment, carrying today's profile; the token claims `org_node` and `org_assignment`; `profile_id` from the assignment; the assignment picker and the switch; `nid` in `Kn-Assertion`; `Authenticator::signed_in` checks the assignment; revocation when an assignment or node changes. | kn-identity, kn-edge, kn-core, kn-protocol, kn-shell | `core.authz.org-assignments` | 01 | ✅ [`02-assignments-and-tokens.md`](02-assignments-and-tokens.md) (spec #1027). `org-assignments` and every user's root assignment (kn-core 0130, the step `create-root-assignments`), the claims `org_node` and `org_assignment`, `nid`/`aid` in `Kn-Assertion`, the picker and the refresh-based switch (kn-identity 0019), the edge's binding checks and `NON_ROOT_ROUTES`, the shell's switcher; cases in `acceptance/org-tree/` |
+| 03 | **Data-plane enforcement** (security). The required node scope on `TenantTx`; the GUC `app.current_org_node`; the `org_node_reach` policy on every tree-scoped table; the `orgNode` system field; `treeScope` and `treeReads`; placement and reference rules; per-node unique scope; the catalog check; `read_scope` and Cedar composition. | kn-sdk-rust, kn-core, kn-protocol | `core.authz.org-reach` | 01; paired with 02 | ✅ [`03-data-plane-enforcement.md`](03-data-plane-enforcement.md) (spec #1033). kn-db's `NodeBinding`, the GUC and `kn_org_root`, the reach policies of every user table, `orgNode`, `treeScope`/`treeReads`, placement and references, per-node unique keys, the reach in the read scope (an array to K = 2048, a closure subquery above), every other surface refused below the root, kn-edge's interim tree guard; `acceptance/org-tree` cases tagged `@p9-03` |
+| 04 | **Fail-closed surface tagging** (security). `x-kn-tree` on every kn-protocol operation, the lint that refuses an untagged one, core's refusal of a non-root caller on `root-only`, and `reports/tree-parity.md`. Pattern: spec p8/04. | kn-protocol, kn-core, kn-edge, kn-sdk-rust (`kn-routes`) | `core.authz.org-reach` | 03 | ✅ #1050 (stacked on #1048): [`04-surface-tagging.md`](04-surface-tagging.md) (spec #1037; §5 Q1–Q3 decided as recommended, 2026-12-13: the caller's own routes and PATs open as `self`, telemetry and mail logs stay `root-only`; the reviewer bot's 19 findings answered in its §9). Five scopes (`reach`, `self`, `subtree-admin`, `root-only`, `public`) with `until` naming the slice that opens an operation; one generated table read by the edge (replacing `NON_ROOT_ROUTES`) and core's gate; cases in `acceptance/org-tree/` |
+| 05 | **Read surfaces** (security). Search (`search_document.org_node_id`), the realtime check, `_aggregate`, metrics (p8/09), record history, list views, record exports. | kn-core | `core.authz.org-reach` | 04 | ✅ (stacked on #1050 and #1048): [`05-read-surfaces.md`](05-read-surfaces.md) (#1041; §5 Q1–Q2 decided as recommended, 2026-12-13: history follows the record when a record or a node moves, the provider's shared list views show read-only at every node). Search keeps reach on the live record (no node column, a move needs no reindex); `_aggregate`, metric results and drivers, a record's history, version and diff read only the reach; realtime admits a node binding and decides reach per event and binding from one closure probe; collection definitions, metric definitions and view renders are `self`; collection history and `_revert` stay `root-only`; `list-views` is `treeScope: root-write` (migration 0132, three `org_root_write_*` policies, convention 8); cases in `acceptance/org-tree/` tagged `@p9-05` |
+| 06 | **Async and module surfaces** (security). Flows, jobs and approvals with a node context, per-node schedule fan-out and bounded `runAs`; `orgNodeId` in the event envelope and outbox; node context in the module SDK; kn-files; kn-mcp; the audit log's node. | kn-core, kn-sdk-rust, kn-files, kn-mcp, kn-protocol | `core.authz.org-reach` | 04 | 🟢 Built, in review: [`06-async-and-module-surfaces.md`](06-async-and-module-surfaces.md) (spec #1042; §5 Q1–Q4 decided as recommended, 2026-12-13). Work carries a node context `(node, assignment, boundAt)`, never a reach; every hop rebinds and checks it, and new work only narrows. Runs bind their trigger's node, `runAt: root` opts out, schedules fan out per node type; the envelope and outbox carry `orgNodeId`; module routes declare `tree`; kn-files and kn-mcp open as `reach`; module tasks and action calls stay at the root; ancestor reads, the root's included, are audited. R46 is amended by spec p5/01 C22–C28 (2026-12-13): a `self` route may also declare `principal: true` and read the module's own rows with the install's principal token, filtered by `Caller::node()`. It also opens `GET /api/bulk-jobs` and core's documents, agent views and operation plans, tagged `until: p9/06` by slice 04. Cases in `acceptance/org-tree/` |
+| 07 | **Delegated node administration** (security). Subtree admin operations (child nodes, users, assignments); the `assignableProfiles` ceiling; invitations to a node (extends p2/17, p5/10); the user directory limited to reach; the node-admin area in the shell. | kn-core, kn-identity, kn-shell, kn-protocol | `core.authz.delegated-node-admin` | 04 | ✅ Built: [`07-delegated-node-admin.md`](07-delegated-node-admin.md). §5 Q1–Q6 decided as recommended, Q7–Q8 decided by Craig, 2026-12-13: redeeming an invitation's link activates the `PENDING_ACTIVATION` user it created, and invitation mail is branded at the invited node. R28–R30 (node admins brand their reach with marked keys, from choices the provider places per node) landed in the follow-up PR. The `assignableProfiles` ceiling, `org-assignments` under the reach policy, invitations to a node, owned users, and kn-identity's admission judged on the binding; it found a live gap in kn-identity's other-user branches (its C9) |
+| 08 | **Node settings and branding** (security). An `org-node` settings scope that inherits down the tree; themes, `ui-messages`, the home route and the mail from-name per node; the sign-in page branded by node. | kn-sdk-rust (kn-settings), kn-core, kn-identity, kn-notify, kn-shell | `core.tenancy.org-node-settings` | 02 | ✅ [`08-node-settings-and-branding.md`](08-node-settings-and-branding.md) (spec #1034). The `org-node` scope (kn-core 0134, kn-sdk-rust 0.46.0), the five per-node keys, message sets, the internal effective-settings route, the sign-in pages branded by `kn_org_node`, mail at the message's node (kn-notify 0011); writes from the root only until 07 (07 R29 opened marked keys to node admins); cases in `acceptance/org-tree/`. A security slice |
+| 09 | **Customer-brought identity** (security). `oidc-providers` bound to a node; verified email domains; home-realm discovery; JIT into a node with a ceiling-checked profile; password and MFA policy per node, with step-up on a switch. | kn-identity, kn-core | `identity.node-sso` | 07, 08 | 🟡 [`09-customer-identity.md`](09-customer-identity.md) (§5 Q1–Q5 decided as recommended, 2026-12-13). It binds providers and sign-in policy to nodes and adds home-realm discovery to kn-identity, so it is a security slice |
+| 10 | **Custom domains to a node** (security). Add, verify and remove a domain; a host resolves to (tenant, default node) for branding and home-realm discovery. | kn-core, kn-edge, kn-shell | `core.tenancy.custom-domains`, `edge.custom-domain-routing` | 08 | 🔵 Building: [`10-custom-domains.md`](10-custom-domains.md) (spec #1038; §5 Q1–Q4 decided as recommended, 2026-12-13). `org-node-domains` and its checks (kn-core 0135), the DNS proof through every resolver, the one-holder platform table `custom_host` with confirmed takeover, lapse and reconcile jobs, ACME `tls-alpn-01` certificates with keys in the vault's platform envelope, the internal host registry; kn-edge resolves custom hosts (slug implied, `customHosts` route data, `hnid`, `host.json`) and terminates their TLS behind `KN_EDGE_TLS_PORT`; kn-identity's custom-host redirect URIs, origins, refresh cookie, `host_node` branding and pick; kn-shell's custom-host mode; kn-notify's per-node From address; the `domains` compose overlay (Pebble, DNS stand-in); cases in `acceptance/org-tree/` |
+| 11 | **Node quotas, rate shares and metering**. Per-node counters rolled up the tree (p2/06); a node's share of the tenant's budgets (p2/18); usage per node; kn-billing plans sold to nodes (`node-entitlements`, extending p4/13; its module PR is in kn-billing's repo). | kn-core, kn-edge, kn-billing | `core.tenancy.org-node-quotas`, `billing.org-node-plans` | 05, 06, 07, 08 | 🔵 kn-dev side implemented, in review: [`11-node-quotas-and-metering.md`](11-node-quotas-and-metering.md) (spec #1046; §5 Q1–Q5 decided as recommended; R34 member quotas tenant-wide, Craig 2026-12-13). kn-billing's part (R40–R48) follows in its repo on kn-sdk-rust `v0.47.0`, after spec p5/01's amendment C22–C28 is built (its node routes read the module's own rows through `RouteCall::principal()`, Craig 2026-12-13) |
+| 12 | **Node lifecycle** (security). A provisioning API and flow tools: create a node from a template, with bundle seed records placed at the node (p2/36). Suspend a subtree. Offboard: export the subtree, then purge it with a tombstone. | kn-core, kn-protocol, kn-files, kn-identity | `core.tenancy.org-node-lifecycle` | 05, 06, 07 | 🟡 Spec reviewed: [`12-node-lifecycle.md`](12-node-lifecycle.md) (#1049; §5 Q1–Q6 decided as recommended, 2026-12-13: offboarding is root-only behind `OFFBOARD_ORG_NODES`, users only the subtree held are anonymized, a 24 h purge grace period, the export kept 30 days after the purge, no record history in the export, tombstones keep the `externalKey` and type but no names). Templates are config (`org-node-templates`); a provision is one transaction; a suspension ends the subtree's work at once; an offboarding freezes the subtree (a column and a trigger), builds an export only its requester fetches in a signed-in session, and purges after the export's digest is confirmed and a grace period passes, leaving tombstones. |
+| 13 | **Provider console** (security). A tree browser; usage and health per node; assignment management; the org switcher in kn-shell and kn-apple. | kn-shell, kn-ui-core, kn-apple; kn-core and kn-protocol (G1–G5), kn-sdk-web, kn-cli | `shell.org-console` | 05, 07, 11, 12 | 🔵 Built, in review: [`13-provider-console.md`](13-provider-console.md) (§5 Q1–Q5 decided as recommended, 2026-12-13). G1–G6 closed: setup views render at a node only through an offered `nodeAdmin` route, `ui-hierarchies` is `root-write` (kn-core 0190), the node-admin collections' definitions follow the tree table, `{"$user": "orgNode"}`, `GET /api/org-nodes/_aggregate` (count only below the root), `choicesFrom`; the seeded tree, node page and assignment forms; `kn.org-node-usage` with health computed in kn-ui-core; the bounded switcher, "Work here", Apple's in-place switch and `kelta auth switch`. Waits on p9/12 for the "Add below" tab and the offboarding level's case |
+| 14 | **The gate**. `acceptance/org-tree/`, `acceptance/gate/p9.yaml`, `reports/org-tree-isolation.md` (→ The gate). | kn-dev | — | all | 🟡 Spec reviewed: [`14-gate.md`](14-gate.md) (§5 Q1–Q5 decided as recommended, 2026-12-13: the Phase 5 pair re-passes on the Phase 9 platform, Phase 6's run budget, kn-billing's node plans in the exit, a fresh report with every release, a public repo report with a "Not claimed" section; the reviewer bot's 4 blockers, 18 should-fix and 13 nits answered in its §9). One ungrouped list that must select every `@p9-*` case of every suite (`wholePhase`); the README's tree built by the gate's own cases (an isolation matrix over seven vantages, module events and calls, one adversary's 15 escalation attempts, sessions across two subtrees), closing the gaps the 319 slice cases leave (documents, module deliveries and routes, delegated node administration, a forged `Kn-Assertion`, cousins and grandchildren); `reports/org-tree-isolation.md` generated by `inventory/gen/isolation.py` from a reviewed claims catalog and the run's evidence |
 
 ## Order and waves
 
@@ -135,13 +135,18 @@ reason.
      one function. This is the second closed exception to CLAUDE.md rule 4 beside the DDL
      session; the slice that builds it (03) amends rule 4 in its PR.
    - There is no "all nodes" bypass. Tenant-wide reach is a root assignment, held and audited like
-     any other assignment.
+     any other assignment. Departure (spec 03 R38): a transaction with no verified caller (jobs,
+     consumers, outbox and migrate steps, internal routes that act for no user, flow runs, the
+     guest routes) binds the root with a labelled `NodeBinding::root`, each label listed with its
+     reason in its service's scan test. A path with no caller has no node to bind; slice 06 gives
+     jobs, flows and consumers a node and shrinks the list.
    - `PlatformTx` and the per-tenant loops are unchanged (CLAUDE.md rule 4).
 3. **Defense in depth.**
    - `read_scope` (`kn-core/crates/core-authz/src/read_scope.rs`) adds the same reach condition
      to `ReadScope.rows`. It composes with owner scope and field security by intersection.
-   - The compiled Cedar bundle gains an `OrgNode` entity, so a profile's grant applies only within
-     reach.
+   - The reach stays a row condition, not a Cedar `OrgNode` entity (spec 03 C4): the profile is
+     already the assignment's, so Cedar decides per node, and the closure moves with every node
+     move. The intersection with the profile's grants holds by `read_scope` (spec 03 R20).
    - Repository tests run with RLS off (`predicate_only_tx`) as they do today, so the app-level
      predicate alone must also hold.
 4. **The profile comes from the assignment.**
@@ -157,22 +162,31 @@ reason.
      only at root. It never becomes visible to every node.
    - `treeReads: down` is the default. `down-and-up` lets descendants read an ancestor's records
      read-only, for example a reseller's price list for its customers.
-   - A composite unique constraint gets an optional `perNode` scope.
+   - A unique key has a scope (spec 03 R31): `node`, the default (§5 Q1, decided), or `tenant`,
+     opted in per key.
+   - `root-write` (spec 05 R26) is a system collection's: every node reads it under the profile's
+     grants, only root writes its shared rows (`list-views`: the provider's shared views).
 6. **Placement rules in the write pipeline.**
    - A create is stamped with the active node, unless the caller places it at a node within their
      reach.
    - Moving a record between nodes needs both nodes within reach.
-   - A record may reference only records visible from its own node. RLS already hides
-     out-of-reach targets, so such a lookup reads as "not found".
+   - A record may reference only records that every node able to read it can read (spec 03 R28,
+     C21). A target outside the writer's reach reads as "not found"; one the writer reads but the
+     record's readers may not is `referenceNotInReach`.
    - A node move needs the old and the new parent within reach. Records keep their node.
-7. **Fail closed across the API.** Every kn-protocol operation carries `x-kn-tree`, with one of
-   three values:
+7. **Fail closed across the API.** Every kn-protocol operation carries `x-kn-tree`
+   (`{scope, until?}`, spec p9/04 C1–C3), with one of five scopes:
    - `reach`: scoped by the active node;
+   - `self`: the caller's own rows (`/api/me/**`, its own tokens and push devices);
+   - `subtree-admin`: slice 07's operations;
    - `root-only`: config, modules, the vault, setup, and platform-facing admin;
-   - `subtree-admin`: slice 07's operations.
+   - `public`: no credential is verified (sign-in, JWKS, public pages).
+   `until` names the pending slice that opens a `root-only` operation. A `reach` tag is allowed
+   only for an owner in `enforcingOwners` (core today; kn-files at 06, kn-identity at 07).
 
    The JSON:API lint refuses an untagged operation, as spec p8/04's `x-kn-agent` guard does. Core
-   refuses a non-root caller on `root-only` before any handler runs.
+   refuses a non-root caller on `root-only` before any handler runs. The edge and core read one
+   generated table, `kn-protocol/generated/tree-operations.json`.
 8. **One authN boundary.**
    - One issuer per tenant. Sign-in authenticates the user once, then picks the assignment: the
      last one used, or the picker when there is more than one.
@@ -203,7 +217,8 @@ reason.
 11. **Everything carries the node.**
     - Event envelopes and outbox rows: `orgNodeId`.
     - Realtime checks each event against the socket's reach.
-    - Search documents and kn-files attachments inherit the record's node.
+    - Search reads the record's node from the live record (spec 05 C1: `search_document` has no
+      node column, so a move needs no reindex); kn-files attachments inherit the record's node.
     - Flows run at their trigger's node. A scheduled flow runs at root or, by its definition, "for
       each node of type X". `runAs` cannot leave the definer's reach.
     - The audit log, spans (`kn.org_node.id`) and usage counters carry the node.
@@ -270,8 +285,10 @@ Product calls only, each with a recommendation. All three were decided as recomm
 - **Q3. May a node admin add an email that already has a user elsewhere in the tenant?** ✅ Decided
   as recommended.
   *Recommendation:* yes. It creates only an assignment. The person keeps one sign-in (Craig's one
-  authN boundary). The admin learns nothing about the user's other assignments, and the invite
-  mail is the same either way.
+  authN boundary). The admin learns nothing about where or what the user's other assignments
+  are, and the invite answer is the same either way. It can learn one bit, that the person also
+  works outside its subtree, because it acts on a person's account only when it owns every one of
+  their assignments (slice 07 §5 Q6, Craig, 2026-12-13).
 
 ## Decisions
 
@@ -287,4 +304,5 @@ Product calls only, each with a recommendation. All three were decided as recomm
   - Q2: no customer lockbox in Phase 9. Ancestor reads are audited from slice 06. A lockbox is a
     later slice, built when a provider asks for it.
   - Q3: a node admin may add an email that already has a user in the tenant. That only creates an
-    assignment, and the admin learns nothing about the user's other assignments.
+    assignment, and the admin learns nothing about where or what the user's other assignments
+    are (amended by slice 07 §5 Q6, 2026-12-13: it can learn that they exist).

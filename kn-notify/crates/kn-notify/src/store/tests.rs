@@ -64,10 +64,25 @@ pub(crate) async fn add(
     source: &str,
     key: Option<&str>,
 ) -> Uuid {
+    add_with(stack, scope, source, key, None, None).await
+}
+/// [`add`] with the message's org node (kn-dev spec p9/08 R19) and the caller's headers.
+pub(crate) async fn add_with(
+    stack: &Stack,
+    scope: &TenantScope,
+    source: &str,
+    key: Option<&str>,
+    org_node: Option<Uuid>,
+    headers: Option<&crate::admission::Headers>,
+) -> Uuid {
     let id = Uuid::now_v7();
     let rendered = rendered();
     let recipient = Secret::new("ada@example.com".to_owned());
-    let mut tx = stack.db.begin_tenant(scope).await.unwrap();
+    let mut tx = stack
+        .db
+        .begin_tenant(scope, kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     lock(&mut tx).await.unwrap();
     let (_, pending) = enqueue(
         &mut tx,
@@ -87,8 +102,9 @@ pub(crate) async fn add(
             module: None,
             bulk: false,
             suppressed: None,
-            headers: None,
+            headers,
             message_id: None,
+            org_node,
         },
         &EventContext::default(),
     )
@@ -105,7 +121,11 @@ pub(crate) async fn add(
 async fn atomic_outbox_replay_and_tenant_isolation(pool: PgPoolOptions, connect: PgConnectOptions) {
     let stack = setup(pool, connect).await;
     let id = add(&stack, &stack.a, "kn-identity", Some("intent-1")).await;
-    let mut tx = stack.db.begin_tenant(&stack.a).await.unwrap();
+    let mut tx = stack
+        .db
+        .begin_tenant(&stack.a, kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     lock(&mut tx).await.unwrap();
     let summary = replay(&mut tx, "kn-identity", "intent-1")
         .await
@@ -126,7 +146,11 @@ async fn atomic_outbox_replay_and_tenant_isolation(pool: PgPoolOptions, connect:
     assert_eq!(event.payload.message_id, id);
     assert!(rate_delay(&mut tx, Cap::Api, 1).await.unwrap().is_none());
     tx.commit().await.unwrap();
-    let mut other = stack.db.begin_tenant(&stack.b).await.unwrap();
+    let mut other = stack
+        .db
+        .begin_tenant(&stack.b, kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     assert!(
         replay(&mut other, "kn-identity", "intent-1")
             .await
@@ -140,7 +164,9 @@ async fn atomic_outbox_replay_and_tenant_isolation(pool: PgPoolOptions, connect:
         Claim::Ack
     ));
     other.commit().await.unwrap();
-    let mut bypass = predicate_only_tx(&stack.db, &stack.b).await.unwrap();
+    let mut bypass = predicate_only_tx(&stack.db, &stack.b, kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     assert!(
         replay(&mut bypass, "kn-identity", "intent-1")
             .await
@@ -158,7 +184,11 @@ async fn atomic_outbox_replay_and_tenant_isolation(pool: PgPoolOptions, connect:
     let rolled_back = Uuid::now_v7();
     let rendered = rendered();
     let recipient = Secret::new("other@example.com".to_owned());
-    let mut tx = stack.db.begin_tenant(&stack.a).await.unwrap();
+    let mut tx = stack
+        .db
+        .begin_tenant(&stack.a, kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     let (_, rolled_back_receipt) = enqueue(
         &mut tx,
         &stack.outbox,
@@ -179,6 +209,7 @@ async fn atomic_outbox_replay_and_tenant_isolation(pool: PgPoolOptions, connect:
             suppressed: None,
             headers: None,
             message_id: None,
+            org_node: None,
         },
         &EventContext::default(),
     )
@@ -186,7 +217,11 @@ async fn atomic_outbox_replay_and_tenant_isolation(pool: PgPoolOptions, connect:
     .unwrap();
     tx.rollback().await.unwrap();
     drop(rolled_back_receipt);
-    let mut tx = stack.db.begin_tenant(&stack.a).await.unwrap();
+    let mut tx = stack
+        .db
+        .begin_tenant(&stack.a, kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     let count: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM notify.email_message WHERE tenant_id=$1 AND id=$2",
     )
@@ -204,7 +239,11 @@ async fn atomic_outbox_replay_and_tenant_isolation(pool: PgPoolOptions, connect:
     assert_eq!(count, 1);
     tx.commit().await.unwrap();
     add(&stack, &stack.a, "api", None).await;
-    let mut tx = stack.db.begin_tenant(&stack.a).await.unwrap();
+    let mut tx = stack
+        .db
+        .begin_tenant(&stack.a, kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     lock(&mut tx).await.unwrap();
     assert!(rate_delay(&mut tx, Cap::Api, 1).await.unwrap().is_some());
     assert_eq!(
@@ -222,7 +261,11 @@ async fn active_lease_crash_recovery_is_fenced_and_terminal_states_clear_parts(
     let stack = setup(pool, connect).await;
     let id = add(&stack, &stack.a, "api", None).await;
     let lease = Duration::from_secs(120);
-    let mut tx = stack.db.begin_tenant(&stack.a).await.unwrap();
+    let mut tx = stack
+        .db
+        .begin_tenant(&stack.a, kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     let Claim::Send(first) = claim(&mut tx, id, lease, 5).await.unwrap() else {
         panic!("claim")
     };
@@ -230,7 +273,11 @@ async fn active_lease_crash_recovery_is_fenced_and_terminal_states_clear_parts(
     tx.commit().await.unwrap();
     // A second delivery during the live lease must retain the broker work; the first process
     // may crash before it records the relay outcome.
-    let mut tx = stack.db.begin_tenant(&stack.a).await.unwrap();
+    let mut tx = stack
+        .db
+        .begin_tenant(&stack.a, kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     assert!(matches!(
         claim(&mut tx, id, lease, 5).await.unwrap(),
         Claim::Defer(_)
@@ -244,14 +291,22 @@ async fn active_lease_crash_recovery_is_fenced_and_terminal_states_clear_parts(
     .execute(&mut admin)
     .await
     .unwrap();
-    let mut tx = stack.db.begin_tenant(&stack.a).await.unwrap();
+    let mut tx = stack
+        .db
+        .begin_tenant(&stack.a, kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     let Claim::Send(second) = claim(&mut tx, id, lease, 5).await.unwrap() else {
         panic!("reclaim")
     };
     assert_eq!(second.fence, 2);
     assert!(second.rendered.html.expose().contains("SECRET-TOKEN"));
     tx.commit().await.unwrap();
-    let mut tx = stack.db.begin_tenant(&stack.a).await.unwrap();
+    let mut tx = stack
+        .db
+        .begin_tenant(&stack.a, kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     assert!(
         !sent(&mut tx, id, first.fence, "<stale@example.com>", "platform")
             .await
@@ -288,7 +343,11 @@ async fn active_lease_crash_recovery_is_fenced_and_terminal_states_clear_parts(
         Some(AfterFailure::Retry(_))
     ));
     tx.commit().await.unwrap();
-    let mut tx = stack.db.begin_tenant(&stack.a).await.unwrap();
+    let mut tx = stack
+        .db
+        .begin_tenant(&stack.a, kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     assert!(matches!(
         claim(&mut tx, id, lease, 5).await.unwrap(),
         Claim::Defer(_)
@@ -301,7 +360,11 @@ async fn active_lease_crash_recovery_is_fenced_and_terminal_states_clear_parts(
     .execute(&mut admin)
     .await
     .unwrap();
-    let mut tx = stack.db.begin_tenant(&stack.a).await.unwrap();
+    let mut tx = stack
+        .db
+        .begin_tenant(&stack.a, kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     let Claim::Send(third) = claim(&mut tx, id, lease, 5).await.unwrap() else {
         panic!("retry")
     };
@@ -335,7 +398,11 @@ async fn active_lease_crash_recovery_is_fenced_and_terminal_states_clear_parts(
     assert!(!error.contains("ada"));
     assert!(!error.contains("SECRET"));
     let accepted = add(&stack, &stack.a, "api", None).await;
-    let mut tx = stack.db.begin_tenant(&stack.a).await.unwrap();
+    let mut tx = stack
+        .db
+        .begin_tenant(&stack.a, kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     let Claim::Send(attempt) = claim(&mut tx, accepted, lease, 5).await.unwrap() else {
         panic!("send")
     };
@@ -353,7 +420,11 @@ async fn active_lease_crash_recovery_is_fenced_and_terminal_states_clear_parts(
     tx.commit().await.unwrap();
     let count:i64=sqlx::query_scalar("SELECT count(*) FROM notify.email_message WHERE id=$1 AND status='SENT' AND body_html IS NULL AND body_text IS NULL AND sent_at IS NOT NULL").bind(accepted).fetch_one(&mut admin).await.unwrap();
     assert_eq!(count, 1);
-    let mut tx = stack.db.begin_tenant(&stack.a).await.unwrap();
+    let mut tx = stack
+        .db
+        .begin_tenant(&stack.a, kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     assert!(matches!(
         claim(&mut tx, id, lease, 5).await.unwrap(),
         Claim::Ack
@@ -364,7 +435,11 @@ async fn active_lease_crash_recovery_is_fenced_and_terminal_states_clear_parts(
     ));
     tx.commit().await.unwrap();
     let exhausted = add(&stack, &stack.a, "api", None).await;
-    let mut tx = stack.db.begin_tenant(&stack.a).await.unwrap();
+    let mut tx = stack
+        .db
+        .begin_tenant(&stack.a, kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     assert!(matches!(
         claim(&mut tx, exhausted, lease, 1).await.unwrap(),
         Claim::Send(_)
@@ -377,7 +452,11 @@ async fn active_lease_crash_recovery_is_fenced_and_terminal_states_clear_parts(
     .execute(&mut admin)
     .await
     .unwrap();
-    let mut tx = stack.db.begin_tenant(&stack.a).await.unwrap();
+    let mut tx = stack
+        .db
+        .begin_tenant(&stack.a, kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     assert!(matches!(
         claim(&mut tx, exhausted, lease, 1).await.unwrap(),
         Claim::Exhausted { .. }
@@ -398,7 +477,11 @@ async fn concurrent_public_enqueues_cannot_exceed_rolling_cap(
 ) {
     let stack = setup(pool, connect).await;
     let sends = (0..8).map(|_| async {
-        let mut tx = stack.db.begin_tenant(&stack.a).await.unwrap();
+        let mut tx = stack
+            .db
+            .begin_tenant(&stack.a, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
         lock(&mut tx).await.unwrap();
         if rate_delay(&mut tx, Cap::Api, 1).await.unwrap().is_some() {
             tx.rollback().await.unwrap();
@@ -426,6 +509,7 @@ async fn concurrent_public_enqueues_cannot_exceed_rolling_cap(
                 suppressed: None,
                 headers: None,
                 message_id: None,
+                org_node: None,
             },
             &EventContext::default(),
         )
@@ -446,7 +530,11 @@ async fn concurrent_public_enqueues_cannot_exceed_rolling_cap(
             .count(),
         1
     );
-    let mut tx = stack.db.begin_tenant(&stack.a).await.unwrap();
+    let mut tx = stack
+        .db
+        .begin_tenant(&stack.a, kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM notify.outbox WHERE tenant_id=$1")
         .bind(stack.a.id().as_uuid())
         .fetch_one(tx.conn())
@@ -476,9 +564,90 @@ async fn notify_schema_follows_the_conventions(pool: PgPoolOptions, connect: PgC
             "created_at defaults to clock_timestamp() (migration 0009)",
         ));
     }
+    // Kn-dev spec p9/03 R12, R38: kn-notify's own tables, read and written root-bound.
+    for table in [
+        "notify.email_message",
+        "notify.push_device",
+        "notify.push_message",
+    ] {
+        exceptions.push(kn_db::testing::Exception::new(
+            table,
+            kn_db::testing::Convention::TreeScoped,
+            "kn-notify's own table, root-bound (kn-dev spec p9/03 R12, R38)",
+        ));
+    }
     if let Err(violations) = kn_db::testing::check_catalog(&mut tx, &["notify"], &exceptions).await
     {
         panic!("schema notify breaks the conventions:\n{violations}");
     }
     tx.rollback().await.unwrap();
+}
+
+/// Kn-dev spec p9/06 R36, R37: a message's event names the caller's bound node, in the envelope
+/// and on the outbox row (the relay's `X-Org-Node-Id`); a caller with no binding names the root.
+#[sqlx::test(migrations = false)]
+async fn events_name_the_actors_node(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let stack = setup(pool, connect).await;
+    let tenant = stack.a.id().as_uuid();
+    let node = Uuid::now_v7();
+    let rendered = rendered();
+    let recipient = Secret::new("ada@example.com".to_owned());
+    for (context, expected) in [
+        (
+            EventContext {
+                org_node: Some(node),
+                ..EventContext::default()
+            },
+            node,
+        ),
+        (EventContext::default(), tenant),
+    ] {
+        let mut tx = stack
+            .db
+            .begin_tenant(&stack.a, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
+        lock(&mut tx).await.unwrap();
+        let (_, pending) = enqueue(
+            &mut tx,
+            &stack.outbox,
+            New {
+                id: Uuid::now_v7(),
+                recipient: &recipient,
+                template_key: "user.invite",
+                locale: "en-US",
+                version: 1,
+                rendered: &rendered,
+                source: "api",
+                idempotency_key: None,
+                record: None,
+                sent_by: None,
+                flow_run: None,
+                module: None,
+                bulk: false,
+                suppressed: None,
+                headers: None,
+                message_id: None,
+                org_node: None,
+            },
+            &context,
+        )
+        .await
+        .unwrap();
+        let (row, raw): (Uuid, Vec<u8>) = sqlx::query_as(
+            "SELECT org_node_id, payload FROM notify.outbox WHERE tenant_id=$1 ORDER BY seq DESC LIMIT 1",
+        )
+        .bind(tenant)
+        .fetch_one(tx.conn())
+        .await
+        .unwrap();
+        let event: PlatformEvent<Queued> = serde_json::from_slice(&raw).unwrap();
+        assert_eq!(row, expected);
+        assert_eq!(event.org_node_id, Some(expected));
+        stack
+            .outbox
+            .commit(tx, pending.into_iter().collect())
+            .await
+            .unwrap();
+    }
 }

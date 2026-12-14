@@ -1301,7 +1301,7 @@ mod tests {
         policies.load_all().await.unwrap();
         let tenant = core.add_tenant("future", "ACTIVE");
         let user = core.add_principal(tenant, "ACTIVE", &["API_ACCESS"]);
-        let principal = core.principal(tenant, user).await.unwrap();
+        let principal = core.bound_principal(tenant, user).await.unwrap();
         let platform = Policies::new(core);
         platform.load().await.unwrap();
         let route = testing::route("core.api", "/api/**");
@@ -1371,7 +1371,7 @@ mod tests {
         let fixture = Fixture::new().await;
         let other = fixture.core.add_tenant("globex", "ACTIVE");
         let user = fixture.core.add_principal(other, "ACTIVE", &["API_ACCESS"]);
-        let other_principal = fixture.core.principal(other, user).await.unwrap();
+        let other_principal = fixture.core.bound_principal(other, user).await.unwrap();
         let api = testing::route("core.api", "/api/**");
         fixture
             .core
@@ -1501,7 +1501,7 @@ mod tests {
             let core = Arc::new(FakeCore::default());
             let tenant = core.add_tenant("acme", "ACTIVE");
             let user = core.add_principal(tenant, "ACTIVE", &["API_ACCESS", "SYNTHETIC_ROUTE"]);
-            let principal = core.principal(tenant, user).await.unwrap();
+            let principal = core.bound_principal(tenant, user).await.unwrap();
             let profile = principal.profile_id.unwrap();
             let platform = Policies::new(core.clone());
             platform.load().await.unwrap();
@@ -1589,7 +1589,7 @@ mod tests {
         let user = fixture
             .core
             .add_principal(other, "ACTIVE", &["API_ACCESS", "SYNTHETIC_ROUTE"]);
-        let principal = fixture.core.principal(other, user).await.unwrap();
+        let principal = fixture.core.bound_principal(other, user).await.unwrap();
         let check = || {
             fixture
                 .policies

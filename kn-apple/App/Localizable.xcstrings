@@ -12,6 +12,39 @@
         }
       }
     },
+    "shell.assignment.all": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All places…"
+          }
+        }
+      }
+    },
+    "shell.assignment.failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not switch where you work. Try again."
+          }
+        }
+      }
+    },
+    "shell.assignment.invalid": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You can no longer work there. Nothing changed."
+          }
+        }
+      }
+    },
     "shell.density.comfortable": {
       "extractionState": "manual",
       "localizations": {
@@ -56,6 +89,17 @@
         }
       }
     },
+    "shell.menu.assignment": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · %2$@"
+          }
+        }
+      }
+    },
     "shell.menu.density": {
       "extractionState": "manual",
       "localizations": {
@@ -89,6 +133,28 @@
         }
       }
     },
+    "shell.menu.whereYouWork": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Where you work"
+          }
+        }
+      }
+    },
+    "shell.native.assignment.search": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search places"
+          }
+        }
+      }
+    },
     "shell.native.back": {
       "extractionState": "manual",
       "localizations": {
@@ -96,6 +162,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Back"
+          }
+        }
+      }
+    },
+    "shell.native.cancel": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel"
           }
         }
       }

@@ -141,7 +141,7 @@ async fn a_failed_commit_leaves_neither_entry_nor_credential(pool: PgPoolOptions
     let mut tx =
         s.h.state
             .db
-            .begin_tenant(&crate::store::scope(s.tenant_id()))
+            .begin_tenant(&crate::store::scope(s.tenant_id()), kn_db::NodeBinding::root("test"))
             .await
             .unwrap();
     let lock = sql::lock_user(&mut tx, ada.user_id).await.unwrap();
@@ -213,7 +213,7 @@ async fn reset_admin_credential_keeps_the_history(pool: PgPoolOptions, connect: 
     let mut tx =
         s.h.state
             .db
-            .begin_tenant(&crate::store::scope(s.tenant_id()))
+            .begin_tenant(&crate::store::scope(s.tenant_id()), kn_db::NodeBinding::root("test"))
             .await
             .unwrap();
     assert!(sql::delete_credential(&mut tx, ada.user_id).await.unwrap());
@@ -266,7 +266,7 @@ async fn rls_hides_another_tenants_entries(pool: PgPoolOptions, connect: PgConne
     let mut tx =
         s.h.state
             .db
-            .begin_tenant(&crate::store::scope(s.tenant_id()))
+            .begin_tenant(&crate::store::scope(s.tenant_id()), kn_db::NodeBinding::root("test"))
             .await
             .unwrap();
     let seen: Vec<Uuid> = sqlx::query_scalar("SELECT user_id FROM identity.password_history")
@@ -468,7 +468,13 @@ impl Stack {
         assert_eq!(answer.status, 202, "{}", answer.body);
         let id: Uuid = answer.json()["data"]["id"].as_str().unwrap().parse().unwrap();
         let scope = crate::store::scope(self.tenant_id());
-        let mut tx = self.h.state.db.begin_tenant(&scope).await.unwrap();
+        let mut tx = self
+            .h
+            .state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
         let lock = sql::lock_user(&mut tx, user).await.unwrap();
         let intent = crate::delivery::store::intent(&mut tx, &lock, id, 65_536)
             .await

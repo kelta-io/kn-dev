@@ -3,7 +3,7 @@
 //!
 //! | Change | DDL |
 //! |---|---|
-//! | collection created | schema if missing; the table with the system columns; RLS; policy |
+//! | collection created | schema if missing; the table with the system columns; RLS; policy; `org_node_id`, its `no_<t>` index and the tree policies of its `treeScope` (kn-dev spec p9/03 C9) |
 //! | field created | its column and its companions' columns (spec p2/05); for a reference, its foreign key and index; for `uniqueConstraint` or an entry's `unique`, its unique index |
 //! | `uniqueConstraint` on / off | the unique index created / dropped |
 //! | field deleted | its column and its companions' columns dropped (its key and indexes go with them) |
@@ -14,8 +14,8 @@
 //! must know it (`vector` and `bytes` have no column here).
 
 use core_catalogs::{FieldTypeCatalog, FieldTypeEntry, Relationship};
-use core_model::{Origin, SystemCollectionRegistry, Tenancy};
-use kn_db::{ColumnType, DdlOp, OnDelete, ReferenceTarget};
+use core_model::{Origin, SystemCollectionRegistry, Tenancy, Tree, TreeScope};
+use kn_db::{ColumnType, DdlOp, OnDelete, ReferenceTarget, UniqueScope};
 
 use crate::definition::UserField;
 
@@ -142,9 +142,28 @@ pub fn columns_of(entry: &FieldTypeEntry, column: &str) -> Vec<String> {
         .collect()
 }
 
-/// A new collection: the schema if missing, the table, RLS and the policy.
-pub fn create_table(table: &str) -> Vec<DdlOp> {
-    vec![
+/// The table policy set of a user collection's tree settings (kn-dev spec p9/03 R7–R10). A user
+/// collection is never `root` or `root-write` (R13, p9/05 R25); one that reads so is treated as
+/// `tenant`, the narrower write. A system `root-write` table's policies are its migration's.
+pub fn tree_policies(tree: Tree) -> kn_db::TreeScope {
+    match tree.scope {
+        TreeScope::Node => kn_db::TreeScope::Node { up: tree.up() },
+        TreeScope::Tenant | TreeScope::Root | TreeScope::RootWrite => kn_db::TreeScope::Tenant,
+    }
+}
+
+/// A unique key's kn-db scope.
+pub fn unique_scope(scope: core_model::UniqueScope) -> UniqueScope {
+    match scope {
+        core_model::UniqueScope::Node => UniqueScope::Node,
+        core_model::UniqueScope::Tenant => UniqueScope::Tenant,
+    }
+}
+
+/// A new collection: the schema if missing, the table, RLS and the policy, then its tree column,
+/// index and policies (kn-dev spec p9/03 C9).
+pub fn create_table(table: &str, tree: Tree) -> Vec<DdlOp> {
+    let mut ops = vec![
         DdlOp::CreateSchema,
         DdlOp::CreateTable {
             table: table.to_owned(),
@@ -154,6 +173,24 @@ pub fn create_table(table: &str) -> Vec<DdlOp> {
         },
         DdlOp::CreatePolicy {
             table: table.to_owned(),
+        },
+    ];
+    ops.extend(tree_ops(table, tree));
+    ops
+}
+
+/// A table's tree column, its node-order index and its tree policies (kn-dev spec p9/03 R15, C9).
+pub fn tree_ops(table: &str, tree: Tree) -> Vec<DdlOp> {
+    vec![
+        DdlOp::AddOrgNodeColumn {
+            table: table.to_owned(),
+        },
+        DdlOp::CreateNodeOrderIndex {
+            table: table.to_owned(),
+        },
+        DdlOp::ReplaceTreePolicies {
+            table: table.to_owned(),
+            scope: tree_policies(tree),
         },
     ]
 }
@@ -184,6 +221,7 @@ pub fn field_objects(table: &str, plan: &ColumnPlan) -> Vec<DdlOp> {
             table: table.to_owned(),
             column: plan.column.clone(),
             unique: false,
+            scope: UniqueScope::Tenant,
         });
     }
     if plan.unique {
@@ -191,10 +229,15 @@ pub fn field_objects(table: &str, plan: &ColumnPlan) -> Vec<DdlOp> {
             table: table.to_owned(),
             column: plan.column.clone(),
             unique: true,
+            scope: FIELD_UNIQUE_SCOPE,
         });
     }
     ops
 }
+
+/// A unique field's index holds per node (kn-dev spec p9/03 R31, §5 Q1): on a `tenant`
+/// collection every row sits at the root, so per node is the whole tenant.
+pub const FIELD_UNIQUE_SCOPE: UniqueScope = UniqueScope::Node;
 
 /// `uniqueConstraint` turned on (the unique index is built) or off (dropped).
 pub fn set_unique(table: &str, column: &str, unique: bool) -> DdlOp {
@@ -203,6 +246,7 @@ pub fn set_unique(table: &str, column: &str, unique: bool) -> DdlOp {
             table: table.to_owned(),
             column: column.to_owned(),
             unique: true,
+            scope: FIELD_UNIQUE_SCOPE,
         }
     } else {
         DdlOp::DropIndex {

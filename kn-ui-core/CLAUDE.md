@@ -153,10 +153,13 @@ waits on (spec p2/46 R14). Keep a page to one read per resource.
   only the picker and the form holds, checks and sends the JSON text it writes. Test:
   `record_form::tests::a_file_input_is_its_forms_control`.
 - **Relative values** (kn-dev spec p8/18 R13–R16, `relative.rs`): the one binder of
-  `{"$user": "id"}`, `{"$today": …}` and `{"$now": …}`. `bind` takes the token, the field's kind
-  (`relative::kind_of` of a served definition field), `Env.now`, `Env.time_zone` and the
-  principal's id; `bind_filters` binds a filter list and answers `Nothing` (no user: the read
-  returns nothing) or `Invalid` (the field or operator does not take it). Callers: a tree level's
+  `{"$user": "id"}`, `{"$user": "orgNode"}` (kn-dev spec p9/13 R5), `{"$today": …}` and
+  `{"$now": …}`. `bind` takes the token, the field's kind (`relative::kind_named`: the field `id`
+  is `FieldKind::id_of(collection)`, any other `kind_of` of a served definition field), `Env.now`,
+  `Env.time_zone` and the principal (`Who::of(manifest)`: its `id` and its `orgNode`, the binding
+  node the host copies from `GET /api/me`); `orgNode` binds only on `id` of `org-nodes` or a
+  `LOOKUP` to `org-nodes`. `bind_filters` binds a filter list and answers `Nothing` (no user, or
+  no `orgNode` for that token: the read returns nothing) or `Invalid` (the field or operator does not take it). Callers: a tree level's
   filter (`models/tree_block`: a `$today` level waits on its collection's definition through the
   shared catalog, then `ready`), a record list's fixed filters (`record_list::bound_fixed`, once
   the definition is read) and a list view's conditions (`record_list_views::effective`, at the
@@ -165,6 +168,37 @@ waits on (spec p2/46 R14). Keep a page to one read per resource.
   prop schema judges (`json::is_token`). The core filter builder's relative mode is
   `filterRelative {key, value}` (Q1). Tests: `relative::tests` (kn-protocol
   `ui/conformance/relative-value/binding.json`), `tests/relative_values.rs`.
+- **The org console's blocks** (kn-dev spec p9/13):
+  - `models/org_node_usage.rs` is `kn.org-node-usage` (render model `kn.org-node-usage.v1`, web
+    renderer only). Node mode reads `GET /api/org-nodes/{node}` (`fields[org-nodes]=name,nodeType,status`)
+    and `GET /api/org-node-usage?filter[orgNode][eq]={node}`; children mode reads both with
+    `filter[parent][eq]={node}` on the block's page (`sort=name,id`), joined by id. `meters` picks and
+    orders the cells (`quota:*` is every served quota meter); a usage `403` is `unavailable`, any other
+    failure the retryable error. `health` is the one implementation of R11 (first match wins:
+    offboarding, `SUSPENDED`, full, near at the client setting `ui.org-console.usage-warn-ratio`
+    (0.5–0.99, else 0.8), ok) and the model carries `health` and `healthMeter`: renderers compute
+    nothing. Events `page {number}` and `open {id}`. Tests `org_node_usage::tests::health_table`,
+    fixtures `render/models/kn.org-node-usage.{node,children,refused,meters,health}.json`.
+  - `kn.record-form`'s `fieldControls.<field>.choicesFrom` (R14, `record_form::choices_of`): a
+    `LOOKUP` field's choices from one `/api/<name>` list (`egress::choices_path` checks it again),
+    read once per form with `page[size]=200` (step `choices:<field>`), labelled by `choicesLabel`
+    (default `name`) and filtered locally as the user types; past 200 the control's `placeholder` is
+    `blocks.recordForm.choicesTruncated`, so the render model is unchanged. Such a field is never
+    included nor label-read from its target: a stored value keeps its served `meta.label`. Tests
+    `record_form::tests::choices_*`, `stored_value_outside_choices_keeps_label`,
+    `egress::tests::choices_from_stays_in_the_workspace`.
+  - Served labels (R13): a relationship's served `meta.label` stays when no included resource names
+    it, so a list shows a profile's name with no `include` (test
+    `controller::tests::served_meta_label_names_a_relationship_without_include`, fixture
+    `render/models/kn.record-list.served-label.json`).
+  - A refusal whose every error points at a field (`403`, `409` or `422`) shows at those fields
+    (`record_write::save_error`), so `PROFILE_NOT_ASSIGNABLE` sits on the profile control; one with no
+    pointer, such as an ancestor's `QUOTA_EXCEEDED`, stays the form's failure with its `detail`
+    (fixture `render/models/kn.record-form.assignment-refused.json`).
+  - Tree search across two levels of one collection (R8, `tree_block::merged_into_top`): when a
+    later level reads the first level's collection, a hit or path entry whose id is a loaded first
+    level row is that row, and the path above it is dropped; a hit whose path reaches no such row is
+    not shown. Fixtures `render/models/kn.tree.{org-top,search-merges-top,search-no-top}.json`.
 - **Derived values and the saved event** (kn-dev spec p8/16 R19–R26, `models/record_form.rs`).
   `derivations` compiles each served `derive` with `core_formula`, a lookup typed as its target's
   field. The form reads each lookup target's definition before it is ready. A derivation is

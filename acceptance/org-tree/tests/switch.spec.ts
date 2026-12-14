@@ -54,7 +54,7 @@ import {
   type Tokens,
   userinfoStatus,
 } from '../support/sign-in';
-import { forSlice } from '../support/slices';
+import { forSlice, sliceBuilt } from '../support/slices';
 
 /** A built-in profile that holds API_ACCESS and is not Standard User (spec §6). */
 const OTHER_PROFILE = 'Marketing User';
@@ -247,10 +247,17 @@ test.describe('P9.02 switch', forSlice('p9/02'), () => {
       expect(messages.status, 'the message catalog is not guarded').not.toBe(403);
       const userinfo = String((await discovery(request)).userinfo_endpoint);
       expect(await userinfoStatus(request, userinfo, token)).toBe(200);
-      for (const path of ['/device-sessions', '/mfa-factors']) {
+      // `I/mfa-factors` lists one user's factors: `filter[user]` is required, here the caller's own
+      for (const path of ['/device-sessions', `/mfa-factors?filter%5Buser%5D=${setup.person.id}`]) {
         expect((await issuerCall(request, 'GET', path, token)).status, `${path} is the caller's own`).toBe(200);
       }
-      for (const path of ['/api/org-node-types', '/api/users', '/api/me/permissions']) {
+      // slice p9/04 opens the caller's own permissions (its §5 Q1, `self`)
+      // slice p9/07 opens nodes, types and users to a node admin (`subtree-admin`): the profiles stay closed
+      const closed = [
+        ...(sliceBuilt('p9/07') ? ['/api/profiles'] : ['/api/org-node-types', '/api/users']),
+        ...(sliceBuilt('p9/04') ? [] : ['/api/me/permissions']),
+      ];
+      for (const path of closed) {
         expectError(await call(request, bearer, 'GET', path), 403, 'ORG_NODE_NOT_ENFORCED');
       }
       const claimLink = await issuerCall(request, 'POST', '/claim-links', token, {

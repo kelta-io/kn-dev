@@ -38,6 +38,7 @@ only when the value changed. It makes no record version, and `updatedAt` stays.
 |---|---|---|
 | `Nats-Msg-Id` | the `eventId` | every message |
 | `X-Tenant-Id` | the outbox row's tenant | tenant events; absent on platform events |
+| `X-Org-Node-Id` | the outbox row's `org_node_id`: the envelope's `orgNodeId` (kn-dev spec p9/06 R36, R37), the tenant's root (its id) for an event about no node | tenant events; absent on platform events |
 | `Kelta-Outbox-Seq` | the outbox row's `seq` | every message; consumers drop a stale event per record with `kn_nats::StaleFilter` |
 | `traceparent`, `tracestate` | the writing request's trace context | when a trace is active |
 
@@ -73,6 +74,26 @@ max age, when shorter) is refused.
   the outbox; the process stays ready, `/actuator/health` reports the outage.
 - **Tenant check.** Consumers discard (ack, count) a message whose `X-Tenant-Id` and envelope
   `tenantId` differ, or whose tenancy does not match its pattern above.
+- **Node check** (kn-dev spec p9/06 R37). Consumers discard a message whose `X-Org-Node-Id` and
+  envelope `orgNodeId` differ, and a platform event that names a node. An emitter that names a
+  node sets both: `kn_nats::EventContext.org_node` and `OutboxMessage::with_org_node`.
+
+## Event nodes (kn-dev spec p9/06 R36–R40)
+
+- **Every tenant event names a node**, `orgNodeId`: a record event the record's node after the
+  write (a delete the node it had; a move adds `previousOrgNodeId` to the payload), an org-node
+  event its node, kn-identity's and kn-notify's events the caller's bound node (`nid`), and the
+  tenant's root (its id) for an event about no node or a record of an unplaced collection.
+- **The emitter checks reach** (R38): `core_outbox::Emitter` refuses (`EmitError::OutOfReach`) an
+  event naming a node outside the write's transaction's reach, by the closure's point probe; a
+  root-bound transaction reaches every node. A platform event is not probed.
+- **The writer's binding** (R11): a record event's payload carries `actorOrgAssignment` (the
+  writer's nearest live assignment covering the transaction's node, `core_org_tree::hop::Writers`)
+  and `actorBoundAt` (when the write saw it alive); both are null for a system writer. A record
+  trigger acts as the writer only through that assignment; null runs as `runAs`.
+- **A deleted node** (R39): the record and event trigger consumers ack an event whose node no
+  longer exists without a run, counted `node-deleted`.
+- **Module deliveries** (R40) carry `event.orgNodeId`.
 
 A record event carries no value of an encrypted field (spec p2/21 R7): `data` and `previousData`
 leave it out, and on `UPDATED` `changedFields` names every supplied encrypted field without

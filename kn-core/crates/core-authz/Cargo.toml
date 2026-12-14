@@ -27,6 +27,7 @@ core-config-tree.workspace = true
 core-events.workspace = true
 core-formula.workspace = true
 core-identity-data.workspace = true
+core-org-tree.workspace = true
 core-metadata.workspace = true
 core-model.workspace = true
 core-outbox.workspace = true
@@ -49,6 +50,7 @@ kn-service.workspace = true
 kn-settings.workspace = true
 kn-telemetry.workspace = true
 opentelemetry.workspace = true
+percent-encoding.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
@@ -68,4 +70,8 @@ core-query = { workspace = true, features = ["testing"] }
 kn-nats = { workspace = true, features = ["testing"] }
 jsonschema.workspace = true
 kn-db = { workspace = true, features = ["testing"] }
+kn-service = { workspace = true, features = ["testing"] }
+kn-settings = { workspace = true, features = ["testing"] }
+insta.workspace = true
+tower.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "sync", "macros", "rt", "time"] }

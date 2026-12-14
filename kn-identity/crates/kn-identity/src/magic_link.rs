@@ -43,8 +43,9 @@ use crate::delivery::crypto::{FrozenRequest, Identity as IntentIdentity, Purpose
 use crate::delivery::fence;
 use crate::oidc::signin::{NO_REQUEST, OTHER_BROWSER, cookie_spec, form_data, origin_of, restart_sign_in};
 use crate::oidc::{Pending, pending_key};
-use crate::pages::read::tenant_pages;
-use crate::pages::{MagicLinkNotice, Pages, SignInForm, restart_location};
+use crate::pages::branding::with_node;
+use crate::pages::read::{tenant_pages, tenant_pages_at};
+use crate::pages::{Branding, MagicLinkNotice, Pages, SignInForm, branding_node, restart_location};
 use crate::session::{self, CookieSpec, CookieValue, Session};
 use crate::settings::Values;
 use crate::store::kv::Bucket;
@@ -234,11 +235,11 @@ async fn request_attempt(
         return tenant_pages(&state, &ctx, &headers).await.sign_in_error(OTHER_BROWSER);
     }
     // Step 2: the sign-in data (fail closed) and the method.
-    let Some(data) = form_data(&state, &ctx, &headers, &pending.authorize_url).await else {
+    let Some(data) = form_data(&state, &ctx, &headers, pending.branding()).await else {
         return unavailable();
     };
     let pages = state.pages.for_data(&ctx.tenant.name, &data);
-    let forgot = crate::recovery::forgot_url(&ctx, &tenant_values, &auth_request);
+    let forgot = crate::recovery::forgot_url(&ctx, &tenant_values, &auth_request, data.org_node_id);
     let render =
         |notice: MagicLinkNotice| render_sign_in(&pages, &ctx, &data, &auth_request, &pending, &forgot, notice);
     let login = normalize_email(&typed).unwrap_or_default();
@@ -365,7 +366,11 @@ impl Request<'_> {
     async fn run(&self, deadline: Instant) -> Result<Requested, Unavailable> {
         let scope = crate::store::scope(self.tenant);
         let found = {
-            let mut tx = self.state.db.begin_tenant(&scope).await?;
+            let mut tx = self
+                .state
+                .db
+                .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:magic_link"))
+                .await?;
             let found = core_identity_data::signin::by_email(&mut tx, self.email).await?;
             tx.commit().await?;
             found
@@ -377,7 +382,11 @@ impl Request<'_> {
         if status != "ACTIVE" {
             return Ok(Requested::Refused(Some(user), Reason::InactiveUser));
         }
-        if !self.method.offers(&found.user_type, found.profile_name.as_deref()) {
+        // Kn-dev spec p9/02 R33: the method allows at least one of the user's live assignments.
+        let live = crate::assignments::live_of(self.state, self.tenant.as_uuid(), user, Some(self.email))
+            .await
+            .map_err(|_| Unavailable)?;
+        if !crate::assignments::allows_any(self.method, &found.user_type, &live) {
             return Ok(Requested::Refused(Some(user), Reason::MethodNotOffered));
         }
         loop {
@@ -395,7 +404,11 @@ impl Request<'_> {
             if observation.platform_admin() {
                 return Ok(Requested::Refused(Some(user), Reason::MethodNotOffered));
             }
-            let mut tx = self.state.db.begin_tenant(&scope).await?;
+            let mut tx = self
+                .state
+                .db
+                .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:magic_link"))
+                .await?;
             let lock = fence::lock(&mut tx, user, deadline).await?;
             let current = match fence::target(&mut tx, &lock, &observation, deadline).await {
                 Ok(Some(current)) => current,
@@ -418,11 +431,12 @@ impl Request<'_> {
                 tx.rollback().await?;
                 return Ok(Requested::Refused(Some(user), Reason::MethodNotOffered));
             }
-            // The offer again, on the locked row: the type or profile may have changed.
+            // The offer again, on the locked row: the type may have changed (the assignments are
+            // the ones read above; a later change reaches the grant through the sweeps, R29, R30).
             let fresh = core_identity_data::signin::by_id(&mut tx, user).await?;
             let offered = fresh
                 .as_ref()
-                .is_some_and(|(row, _)| self.method.offers(&row.user_type, row.profile_name.as_deref()));
+                .is_some_and(|(row, _)| crate::assignments::allows_any(self.method, &row.user_type, &live));
             if !offered {
                 tx.rollback().await?;
                 return Ok(Requested::Refused(Some(user), Reason::MethodNotOffered));
@@ -457,14 +471,16 @@ impl Request<'_> {
         let expires_at = current.now + self.values.magic_link_ttl();
         let identity =
             IntentIdentity::new(tenant, intent, user, Some(link), Purpose::MagicLink).map_err(|_| Unavailable)?;
-        let action = url(&self.ctx.issuer, &token.token);
+        // Kn-dev spec p9/08 R17, C8: the recipient's node, never the sign-in page's.
+        let node = crate::delivery::node::of_recipient(&mut tx, &lock).await?;
+        let action = crate::delivery::node::link(url(&self.ctx.issuer, &token.token), node);
         let expires = expires_at.to_string();
         let mut variables = BTreeMap::from([("actionUrl", action.expose().as_str()), ("expiresAt", expires.as_str())]);
         if let Some(name) = current.row.first_name.as_deref().filter(|name| !name.trim().is_empty()) {
             variables.insert("firstName", name);
         }
         let limit = self.state.settings.platform().delivery().max_request_bytes;
-        let request = FrozenRequest::freeze(identity, recipient, variables, limit).map_err(|_| Unavailable)?;
+        let request = FrozenRequest::freeze(identity, recipient, variables, node, limit).map_err(|_| Unavailable)?;
         let envelope = self
             .state
             .delivery_key
@@ -490,6 +506,7 @@ impl Request<'_> {
                 credential_epoch: epoch,
                 resume: Some((pending_hex, &self.binding_hash)),
                 headless: None,
+                activates: false,
             },
         )
         .await?;
@@ -504,6 +521,7 @@ impl Request<'_> {
                 protected: current.protected,
                 envelope: &envelope,
                 expires_at: Some(expires_at),
+                org_node: node,
             },
         )
         .await?;
@@ -557,7 +575,9 @@ pub async fn landing(
         Ok(ctx) => ctx,
         Err(refusal) => return refusal.into_response(),
     };
-    let pages = tenant_pages(&state, &ctx, &headers).await;
+    // Kn-dev spec p9/08 R15 (c): the mailed link's `kn_org_node` brands the landing and its post.
+    let node = branding_node(ctx.id(), Branding::page(uri.query()));
+    let pages = tenant_pages_at(&state, &ctx, &headers, node).await;
     let values = state.settings.platform();
     let spec = cookie_spec(&state, &ctx, &values);
     let tenant_values = match ctx.tenant_id() {
@@ -569,7 +589,8 @@ pub async fn landing(
     };
     let value = random_token();
     let csrf = sha256_hex(value.as_bytes());
-    let mut response = pages.magic_link_continue(&ctx.path(REDEEM), &csrf, &redirect_origins(&tenant_values, &ctx));
+    let action = with_node(&ctx.path(REDEEM), pages.node());
+    let mut response = pages.magic_link_continue(&action, &csrf, &redirect_origins(&tenant_values, &ctx));
     set_cookie(&mut response, &set_landing_cookie(&spec, &value, LANDING_MAX_AGE));
     response
 }
@@ -612,12 +633,14 @@ pub async fn redeem(
     };
     let tenant_name = ctx.tenant.name.clone();
     let task = state.clone();
+    // R15 (c): the landing's action carries its node.
+    let query = uri.query().map(str::to_owned);
     detach(
         &state,
         started,
         &request_id,
         || state.pages.for_tenant(&tenant_name).unavailable(),
-        move |attempt| redeem_attempt(task, attempt, ctx, headers, body),
+        move |attempt| redeem_attempt(task, attempt, ctx, headers, body, query),
     )
     .await
 }
@@ -648,8 +671,10 @@ async fn redeem_attempt(
     ctx: TenantCtx,
     headers: HeaderMap,
     body: String,
+    query: Option<String>,
 ) -> Response {
-    let pages = tenant_pages(&state, &ctx, &headers).await;
+    let branding = Branding::page(query.as_deref());
+    let pages = tenant_pages_at(&state, &ctx, &headers, branding_node(ctx.id(), branding)).await;
     if !attempt.admit(&ctx, &headers).await {
         return pages.unavailable();
     }
@@ -711,7 +736,11 @@ async fn redeem_attempt(
     };
     let deadline = Instant::now() + values.delivery().decision_deadline;
     let found = timeout_at(deadline, async {
-        let mut tx = state.db.begin_tenant(&scope).await.ok()?;
+        let mut tx = state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:magic_link"))
+            .await
+            .ok()?;
         tx.bound_security_deadline(deadline).ok()?;
         let link = sql::open_link(&mut tx, &hash, false).await.ok()?;
         let columns = match &link {
@@ -741,7 +770,7 @@ async fn redeem_attempt(
         };
     };
     // Step 3: the sign-in data (fail closed).
-    let Some(data) = form_data(&state, &ctx, &headers, "").await else {
+    let Some(data) = form_data(&state, &ctx, &headers, branding).await else {
         attempt.pad().await;
         return state.pages.for_tenant(&ctx.tenant.name).unavailable();
     };
@@ -841,7 +870,7 @@ async fn redeem_attempt(
         Ok(Redeemed::Confirm(value)) => {
             attempt.pad().await;
             pages.magic_link_confirm(
-                &ctx.path(REDEEM),
+                &with_node(&ctx.path(REDEEM), pages.node()),
                 &token,
                 &csrf,
                 &value,
@@ -896,7 +925,14 @@ impl Redemption<'_> {
         let user = self.link.user_id;
         let scope = crate::store::scope(self.tenant);
         let generation = self.link.subject_generation.as_deref().ok_or(Unavailable)?;
+        // Kn-dev spec p9/02 R33: the user's live assignments, read before the lock (no core call
+        // under it); the method must allow one, and MFA is judged on the one the grant will bind.
+        let looked_up =
+            crate::assignments::live_of(self.state, self.tenant.as_uuid(), user, Some(self.link.login.as_str()))
+                .await
+                .map_err(|_| Unavailable)?;
         loop {
+            let mut live = looked_up.clone();
             let observation = match self
                 .state
                 .core
@@ -907,8 +943,12 @@ impl Redemption<'_> {
                 Err(security::Error::NotFound) => None,
                 Err(_) => return Err(Unavailable),
             };
-            let mut tx = self.state.db.begin_tenant(&scope).await?;
-            let lock = fence::lock(&mut tx, user, deadline).await?;
+            let mut tx = self
+                .state
+                .db
+                .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:magic_link"))
+                .await?;
+            let lock = fence::lock_activating(&mut tx, user, deadline, self.link.activates_user).await?;
             let current = match &observation {
                 Some(observation) => match fence::target(&mut tx, &lock, observation, deadline).await {
                     Ok(value) => value,
@@ -929,25 +969,40 @@ impl Redemption<'_> {
                 tx.rollback().await?;
                 return Ok(Redeemed::Expired);
             };
-            if open.id != self.link.id || open.user_id != user || open.purpose != self.link.purpose {
+            if open.id != self.link.id
+                || open.user_id != user
+                || open.purpose != self.link.purpose
+                || open.activates_user != self.link.activates_user
+            {
                 tx.rollback().await?;
                 return Ok(Redeemed::Expired);
             }
-            // Eligibility: ACTIVE, unchanged since the mint, offered, not a grant holder.
+            // Kn-dev spec p9/07 R22 (decided 2026-12-13): an invitation's portal invite activates
+            // the `PORTAL` user it created, which is `PENDING_ACTIVATION` until then; its
+            // assignments are read here, under the lock (core's lookup answers only an `ACTIVE`
+            // user's).
+            let activating = self.link.activates_user
+                && self.link.purpose == "PORTAL_INVITE"
+                && current
+                    .as_ref()
+                    .is_some_and(|current| current.invitee_pending() && current.row.user_type == "PORTAL");
+            if activating {
+                live = crate::delivery::node::invitee_live(&mut tx, &lock)
+                    .await
+                    .map_err(|_| Unavailable)?;
+            }
+            let profiles = || live.iter().map(|a| a.profile_name.as_str());
+            // Eligibility: ACTIVE (or the invitee this link activates), unchanged since the mint,
+            // offered, not a grant holder.
             let fresh = core_identity_data::signin::by_id(&mut tx, user).await?;
             let refusal = match (&current, &fresh) {
                 (Some(current), Some((row, _))) => {
-                    if !(current.row.tenant_active && current.row.status == "ACTIVE")
+                    if !(current.row.tenant_active && (current.row.status == "ACTIVE" || activating))
                         || current.generation.as_str() != generation
                         || current.recipient() != Some(self.link.login.as_str())
                     {
                         Some(Reason::InactiveUser)
-                    } else if current.protected
-                        || self
-                            .data
-                            .magic_link_offered(&row.user_type, row.profile_name.as_deref())
-                            .is_none()
-                    {
+                    } else if current.protected || self.data.magic_link_allowing(&row.user_type, profiles()).is_none() {
                         Some(Reason::MethodNotOffered)
                     } else {
                         None
@@ -975,16 +1030,21 @@ impl Redemption<'_> {
             let (Some(current), Some((row, _))) = (current, fresh) else {
                 return Err(Unavailable);
             };
-            let Some(method) = self
-                .data
-                .magic_link_offered(&row.user_type, row.profile_name.as_deref())
-            else {
+            let Some(method) = self.data.magic_link_allowing(&row.user_type, profiles()) else {
                 return Err(Unavailable);
             };
+            let profile = crate::assignments::mfa_profile(
+                method,
+                &row.user_type,
+                &live,
+                self.resumed.and_then(|pending| pending.org_assignment),
+                true,
+                row.profile_name.as_deref(),
+            );
             // kn-dev spec p5/05 C1: the second factor follows a magic link too. A `magic-link` row
             // serves only the rule `never`, so only an enrolled user has a step; this landing has no
             // page for it yet, so it fails closed: nothing is redeemed or started (spec §10).
-            let done = match crate::mfa::decide(&mut tx, &lock, method, row.profile_name.as_deref(), None).await? {
+            let done = match crate::mfa::decide(&mut tx, &lock, method, profile, None).await? {
                 crate::mfa::Decision::Done(done) => done,
                 crate::mfa::Decision::Step(_) => {
                     tx.rollback().await?;
@@ -1004,6 +1064,12 @@ impl Redemption<'_> {
             }
             // Step 5: redeem, revoke the other open links, replace the session.
             if !sql::redeem_link(&mut tx, self.link.id).await? {
+                tx.rollback().await?;
+                return Ok(Redeemed::Expired);
+            }
+            // The invitee becomes `ACTIVE` with the session the link starts, in this transaction:
+            // a refused activation (the row changed under the lock's reads) starts nothing.
+            if activating && !core_identity_data::signin::activate_invitee(&mut tx, user).await? {
                 tx.rollback().await?;
                 return Ok(Redeemed::Expired);
             }
@@ -1043,10 +1109,14 @@ impl Redemption<'_> {
             .map_err(|_| Unavailable)?;
             let client_id = self.resumed.map(|pending| pending.grant.client_id.clone());
             let mut audit = Staged::new();
+            let activated = activating.then(|| events::invitee_activated(user));
             for builder in [
                 events::sign_in_link_succeeded(user, client_id.as_deref(), &method.name, &self.link.purpose),
                 events::claim_link_redeemed(user, self.link.id, &self.link.purpose),
-            ] {
+            ]
+            .into_iter()
+            .chain(activated)
+            {
                 let event = self.attempt.stamp(builder).build().map_err(|_| Unavailable)?;
                 audit
                     .enqueue(&self.state.audit, &mut tx, event)
@@ -1090,7 +1160,12 @@ impl Redemption<'_> {
     async fn purge_other(&self, holder: Uuid, key: &str, deadline: Instant) {
         let scope = crate::store::scope(self.tenant);
         let purged = async {
-            let mut tx = self.state.db.begin_tenant(&scope).await.ok()?;
+            let mut tx = self
+                .state
+                .db
+                .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:magic_link"))
+                .await
+                .ok()?;
             let lock = fence::lock(&mut tx, holder, deadline).await.ok()?;
             session::purge(&self.state.kv, &tx, &lock, key).await.ok()?;
             tx.commit().await.ok()

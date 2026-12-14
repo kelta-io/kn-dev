@@ -123,6 +123,9 @@ pub enum Requester {
         principal: Uuid,
         /// Its module id.
         module_id: String,
+        /// The binding the principal's request was bound to (kn-dev spec p9/06 R43): its root
+        /// assignment, signed as `caller.nid` and `caller.aid`.
+        binding: Option<(Uuid, Uuid)>,
     },
     /// A `system`-tier distribution module (C9).
     System {
@@ -158,17 +161,22 @@ impl Requester {
     /// The assertion's `caller` claim (C7).
     pub fn claim(&self) -> Caller {
         match self {
-            Self::Install { principal, .. } => Caller {
+            Self::Install { principal, binding, .. } => Caller {
                 sub: principal.to_string(),
                 user_type: "SERVICE".to_owned(),
                 source: Some(kn_jose::call::SOURCE_PORT.to_owned()),
                 via: None,
-            },
+                nid: None,
+                aid: None,
+            }
+            .bound(*binding),
             Self::System { module_id } => Caller {
                 sub: module_id.clone(),
                 user_type: kn_jose::call::USER_TYPE_SYSTEM.to_owned(),
                 source: Some(kn_jose::call::SOURCE_PORT.to_owned()),
                 via: None,
+                nid: None,
+                aid: None,
             },
         }
     }
@@ -723,7 +731,7 @@ pub async fn find(
         Source::Install => {
             let mut tx = state
                 .db()
-                .begin_tenant_read(&tenant.scope())
+                .begin_tenant_read(&tenant.scope(), kn_db::NodeBinding::root("core-modules:ports"))
                 .await
                 .map_err(ApiError::from)?;
             let loaded = admission::load(state, &mut tx, module_id)
@@ -1201,7 +1209,10 @@ async fn port_call_route(
     if caller.amr != Some(Amr::Service) || caller.principal.user_type != core_identity_data::users::SERVICE {
         return Err(refused(INSTALL, None, None, "forbidden", forbidden()));
     }
-    let mut tx = state.db().begin_tenant(&caller.tenant.scope()).await?;
+    let mut tx = state
+        .db()
+        .begin_tenant(&caller.tenant.scope(), kn_db::NodeBinding::root("core-modules:ports"))
+        .await?;
     let Some(install) = store::by_principal(&mut tx, caller.principal.user_id).await? else {
         return Err(refused(INSTALL, None, None, "forbidden", forbidden()));
     };
@@ -1250,6 +1261,7 @@ async fn port_call_route(
         id: install.id,
         principal: install.principal_id,
         module_id: install.module_id.clone(),
+        binding: Some((caller.binding.node, caller.binding.assignment)),
     };
     let outcome = call(
         &state,

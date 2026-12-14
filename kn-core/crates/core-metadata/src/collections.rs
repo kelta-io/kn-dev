@@ -39,6 +39,7 @@ use crate::hooks::{
 use crate::messages::render;
 use crate::pipeline::Request;
 use crate::store::{Record, Tx};
+use crate::tree_scope;
 use crate::unique_constraints;
 
 /// The longest collection name: a Postgres identifier (C8).
@@ -141,6 +142,12 @@ impl NormalizeHook for CollectionRules {
         let api = context.actor.is_api_caller();
         let mut errors = Vec::new();
         unique_constraints::normalize(is_user_collection(before.unwrap_or(body)), api, before.is_none(), body)?;
+        // Kn-dev spec p9/03 R13, R14. A system collection's settings are checked for an API
+        // caller only: the package loader writes them.
+        let user = is_user_collection(before.unwrap_or(body));
+        if user || api {
+            tree_scope::normalize(user, before, body, &mut errors);
+        }
         match before {
             None => {
                 if !is_user_collection(body) {
@@ -198,6 +205,13 @@ impl NormalizeHook for CollectionRules {
                 &Trigger::Field(field.into()),
                 COLLECTIONS,
                 &["systemCollection", field],
+            ));
+        }
+        for field in [tree_scope::SCOPE, tree_scope::READS] {
+            reads.extend(StoredRead::each(
+                &Trigger::Field(field.into()),
+                COLLECTIONS,
+                &["systemCollection", tree_scope::SCOPE, tree_scope::READS],
             ));
         }
         reads
@@ -342,7 +356,8 @@ impl EffectHook for CollectionRules {
                 None => {
                     {
                         let tenant = tenant_tx(tx)?;
-                        engine::apply(tenant, self.config.lock_timeout.get(), &plan::create_table(&name))
+                        let tree = tree_scope::tree_of(stored);
+                        engine::apply(tenant, self.config.lock_timeout.get(), &plan::create_table(&name, tree))
                             .await
                             .map_err(|e| storage_error(e, &name, None))?;
                         definition::mark_created(tenant, id).await?;
@@ -366,6 +381,7 @@ impl EffectHook for CollectionRules {
                 }
                 Some(previous) => {
                     let lock_timeout = self.config.lock_timeout.get();
+                    tree_scope::apply(tx, lock_timeout, &name, previous, stored).await?;
                     unique_constraints::apply(tx, context.registry, lock_timeout, id, &name, Some(previous), stored)
                         .await?;
                     if !history::changed_fields(context.collection, previous, stored).is_empty() {

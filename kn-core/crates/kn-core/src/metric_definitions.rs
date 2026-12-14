@@ -195,7 +195,9 @@ async fn open<'s, G: Gate>(state: &'s RecordsState<G>, head: &RequestHead) -> Op
         Ok(view) => view,
         Err(error) => return Opened::Refused(ApiError::busy(&error.to_string())),
     };
-    let mut tx = match state.db().begin_tenant_read(&scope).await {
+    // Kn-dev spec p9/05 R1, R10, R11: the caller's binding; each collection's decision carries
+    // its reach, and a target the binding does not read keeps no label.
+    let mut tx = match state.db().begin_tenant_read(&scope, gate.binding(&identity)).await {
         Ok(tx) => tx,
         Err(error) => return Opened::Refused(db_error(error)),
     };
@@ -270,12 +272,17 @@ impl<G: Gate> Session<'_, G> {
         let mut rows = Vec::new();
         for key in keys {
             for record in store::find_by(&mut Tx::Tenant(&mut self.tx), &collection, "key", &json!(key)).await? {
+                // Kn-dev spec p9/08 R11: a metric's labels are the base catalog's (messageSet null).
+                if record.get("messageSet").is_some_and(|set| !set.is_null()) {
+                    continue;
+                }
                 let text = |name: &str| record.get(name).and_then(Value::as_str).unwrap_or_default().to_owned();
                 rows.push(Row {
                     key: text("key"),
                     locale: text("locale"),
                     area: text("area"),
                     text: record.get("text").cloned().unwrap_or(Value::Null),
+                    set: false,
                 });
             }
         }

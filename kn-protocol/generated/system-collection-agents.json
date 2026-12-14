@@ -521,6 +521,33 @@
     },
     {
       "agent": {
+        "detail": "writableBy: modules; only a module install's principal writes it.",
+        "read": true,
+        "reason": "module-principal",
+        "write": "never"
+      },
+      "kind": "data",
+      "name": "node-entitlements",
+      "readOnly": false,
+      "readPermission": null,
+      "source": "collections/node-entitlements.json"
+    },
+    {
+      "agent": {
+        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "read": true,
+        "write": "direct"
+      },
+      "kind": "config",
+      "name": "node-quotas",
+      "readOnly": false,
+      "readPermission": [
+        "VIEW_SETUP"
+      ],
+      "source": "collections/node-quotas.json"
+    },
+    {
+      "agent": {
         "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A).",
         "read": true,
         "write": "plan"
@@ -534,6 +561,53 @@
         "MANAGE_CREDENTIALS"
       ],
       "source": "collections/oidc-providers.json"
+    },
+    {
+      "agent": {
+        "detail": "An assignment gives a user a profile at a node, as users.profileId does at the root: written only through a plan a person approves, as users is.",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "data",
+      "name": "org-assignments",
+      "readOnly": false,
+      "readPermission": [
+        "VIEW_ALL_DATA",
+        "MODIFY_ALL_DATA",
+        "MANAGE_USERS"
+      ],
+      "source": "collections/org-assignments.json"
+    },
+    {
+      "agent": {
+        "detail": "The check route records it; the check itself is a tool write.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "kind": "log",
+      "name": "org-node-domain-checks",
+      "readOnly": true,
+      "readPermission": [
+        "MANAGE_DOMAINS",
+        "VIEW_SETUP"
+      ],
+      "source": "collections/org-node-domain-checks.json"
+    },
+    {
+      "agent": {
+        "detail": "A proven domain routes a host to the tenant (spec p9/10 R4), and MANAGE_DOMAINS is not delegation-grantable: a domain is written only through a plan a person approves.",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "data",
+      "name": "org-node-domains",
+      "readOnly": false,
+      "readPermission": [
+        "MANAGE_DOMAINS",
+        "VIEW_SETUP"
+      ],
+      "source": "collections/org-node-domains.json"
     },
     {
       "agent": {

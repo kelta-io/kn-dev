@@ -46,7 +46,12 @@ async fn mailed(s: &Stack, user: Uuid, purpose: &str) -> (Uuid, String) {
     .unwrap();
     drop(admin);
     let scope = crate::store::scope(s.tenant_id());
-    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let lock = sql::lock_user(&mut tx, user).await.unwrap();
     let intent = delivery::intent(&mut tx, &lock, id, 65536).await.unwrap().unwrap();
     let request =
@@ -133,6 +138,12 @@ async fn self_caller(s: &Stack, email: &str) -> Principal {
         .execute(&mut admin)
         .await
         .unwrap();
+    // Kn-core spec p9/01 C2: only the root assignment's projection writes `profile_id`; this
+    // fixture writes the projection itself.
+    sqlx::query("SET kn.profile_projection = 'on'")
+        .execute(&mut admin)
+        .await
+        .unwrap();
     sqlx::query("UPDATE platform_user SET profile_id=$2,updated_at=clock_timestamp() WHERE id=$1")
         .bind(user.user_id)
         .bind(profile)
@@ -186,7 +197,12 @@ async fn request_answers_after_the_floor_whatever_the_outcome(pool: PgPoolOption
     let mut bodies = Vec::new();
     // A held user lock: the post's bounded try gives up within the floor (review finding 3).
     let scope = crate::store::scope(s.tenant_id());
-    let mut held = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let mut held =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     sql::lock_user(&mut held, known.user_id).await.unwrap();
     for email in ["known@example.test", "unknown@example.test", "inactive@example.test"] {
         let started = Instant::now();
@@ -695,4 +711,29 @@ async fn a_changed_email_answer_revokes_the_verification_link(pool: PgPoolOption
             .iter()
             .any(|r| r == "user-changed")
     );
+}
+
+/// Kn-dev spec p9/02 R33: recovery judges the `password` method on the user's live assignments,
+/// not the root profile. With the method limited to "Engineers", a user holding it only at a node
+/// (no root assignment) gets a link and resets; a user with only a root assignment of another
+/// profile gets none.
+#[sqlx::test(migrations = false)]
+async fn a_non_root_assignment_recovers(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = stack(pool, connect).await;
+    let mut data = crate::testing::seeded_sign_in();
+    data["methods"][0]["profiles"] = json!(["Engineers"]);
+    s.h.core.set_sign_in(SignInStub::Data(data));
+    let root_only = s.user_with_password("root-only@example.test", PASSWORD).await;
+    forgot(&s, &Jar::default(), root_only.login()).await;
+    assert_eq!(links(&s, root_only.user_id, RESET).await, 0);
+
+    let user = s.user_with_password("engineer@example.test", PASSWORD).await;
+    s.h.core
+        .remove_assignment(crate::testing::root_assignment(s.tenant, user.user_id));
+    let node = s.h.core.add_node("Engineering", None);
+    s.h.core.add_assignment(s.tenant, user.user_id, node, "Engineers", &[]);
+    forgot(&s, &Jar::default(), user.login()).await;
+    let (_, token) = mailed(&s, user.user_id, RESET).await;
+    assert_eq!(s.claim(&token, NEW_PASSWORD).await.status, 200);
+    assert!(matches!(s.check(user.login(), NEW_PASSWORD).await, Check::Ok));
 }

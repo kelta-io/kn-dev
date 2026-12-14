@@ -97,6 +97,7 @@ enum Purpose {
     SandboxLifecycle,
     ApiTools,
     BulkJobs,
+    OrgInvitations,
     #[cfg(any(test, feature = "testing"))]
     Testing,
 }
@@ -292,6 +293,12 @@ impl PlatformWriter {
     /// timestamps, once per batch, in the batch's `TenantTx`. Only kn-core's `bulk_jobs` holds it;
     /// it writes `bulk-jobs` rows only, never a row the job's file names (those are the owner's).
     pub const BULK_JOBS: Self = Self(Purpose::BulkJobs);
+    /// A node invitation's user and assignment (kn-dev spec p9/07 R20; core-authz's
+    /// `org_invitations`): an invited email's new `users` row (`email`, the given names, locale,
+    /// timezone, `userType`, status `PENDING_ACTIVATION`) and the invitation's `org-assignments`
+    /// row, after the route judged the inviter's binding (R3, R4, R6) itself. Only those two
+    /// collections; the quota stage runs, so a new user takes a seat (R21).
+    pub const ORG_INVITATIONS: Self = Self(Purpose::OrgInvitations);
     /// A test's platform writes.
     #[cfg(any(test, feature = "testing"))]
     pub const TESTING: Self = Self(Purpose::Testing);
@@ -319,6 +326,7 @@ impl PlatformWriter {
             Purpose::SandboxLifecycle => "sandbox-lifecycle",
             Purpose::ApiTools => "api-tools",
             Purpose::BulkJobs => "bulk-jobs",
+            Purpose::OrgInvitations => "org-invitations",
             #[cfg(any(test, feature = "testing"))]
             Purpose::Testing => "testing",
         }
@@ -347,6 +355,7 @@ impl PlatformWriter {
             Purpose::SandboxLifecycle => &Actor::Platform(Self::SANDBOX_LIFECYCLE),
             Purpose::ApiTools => &Actor::Platform(Self::API_TOOLS),
             Purpose::BulkJobs => &Actor::Platform(Self::BULK_JOBS),
+            Purpose::OrgInvitations => &Actor::Platform(Self::ORG_INVITATIONS),
             #[cfg(any(test, feature = "testing"))]
             Purpose::Testing => &Actor::Platform(Self::TESTING),
         }
@@ -375,6 +384,7 @@ impl PlatformWriter {
             Self::SANDBOX_LIFECYCLE,
             Self::API_TOOLS,
             Self::BULK_JOBS,
+            Self::ORG_INVITATIONS,
             #[cfg(any(test, feature = "testing"))]
             Self::TESTING,
         ]
@@ -404,7 +414,8 @@ impl PlatformWriter {
             | Purpose::SandboxLimits
             | Purpose::SandboxLifecycle
             | Purpose::ApiTools
-            | Purpose::BulkJobs => false,
+            | Purpose::BulkJobs
+            | Purpose::OrgInvitations => false,
             #[cfg(any(test, feature = "testing"))]
             Purpose::Testing => false,
         }
@@ -417,7 +428,7 @@ impl PlatformWriter {
     /// [`Self::runs_bindings`].
     pub fn runs_quota(self) -> bool {
         match self.0 {
-            Purpose::PortalSignup | Purpose::Sandboxes | Purpose::Federation => true,
+            Purpose::PortalSignup | Purpose::Sandboxes | Purpose::Federation | Purpose::OrgInvitations => true,
             Purpose::Definitions
             | Purpose::GrantCleanup
             | Purpose::Bootstrap
@@ -463,6 +474,8 @@ impl PlatformWriter {
             // A derived row has no system-maintained field: every field is the item's.
             Purpose::ApiTools => &[],
             Purpose::BulkJobs => BULK_JOB_FIELDS,
+            // Every field it writes an admin writes too.
+            Purpose::OrgInvitations => &[],
             // The converter's own validated set lands with it (Phase 7).
             Purpose::Converter => &[],
             #[cfg(any(test, feature = "testing"))]

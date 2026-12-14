@@ -159,3 +159,50 @@ fn flow_launch_rereads_sources_after_201() {
         "{effects:?}"
     );
 }
+
+/// Kn-dev spec p9/13 R13: a relationship the server labels (`meta.label`) keeps that label when
+/// no included resource names it, so a list read with one include (`include=customer`) still
+/// shows the other reference's name; an included resource's label still wins.
+#[test]
+fn served_meta_label_names_a_relationship_without_include() {
+    let path = format!(
+        "{}/../../../kn-protocol/ui/conformance/render/models/kn.data-table.include.json",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let fixture: Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).expect("fixture")).expect("json");
+    // Open, the ack and the render answer: the two sources read.
+    let (mut core, _) = replay(&fixture, 3);
+    answer(
+        &mut core,
+        "e4",
+        200,
+        json!({
+            "data": [
+                {"type": "orders", "id": "o1", "attributes": {"name": "First"}, "relationships": {
+                    "customer": {"data": {"type": "customers", "id": "c1"}, "meta": {"label": "Served name"}}
+                }},
+                {"type": "orders", "id": "o2", "attributes": {"name": "Second"}, "relationships": {
+                    "customer": {"data": {"type": "customers", "id": "c9"}, "meta": {"label": "Beta Co"}}
+                }}
+            ],
+            "included": [
+                {"type": "customers", "id": "c1", "attributes": {"name": "Acme Ltd"}, "meta": {"displayLabel": "Acme Ltd"}}
+            ],
+            "meta": {"page": {"number": 1, "size": 3, "total": 2, "totalPages": 1}}
+        }),
+    );
+    let tree = core.tree("s1").expect("the session");
+    let orders = tree["root"]["slots"]["children"]
+        .as_array()
+        .and_then(|children| children.iter().find(|node| node["id"] == "orders"))
+        .expect("the table");
+    let customer = |row: usize| orders["model"]["rows"][row]["cells"][1]["text"].clone();
+    assert_eq!(customer(0), "Acme Ltd", "the included resource names c1");
+    assert_eq!(customer(1), "Beta Co", "the served label names c9");
+    assert!(
+        orders["model"]["rows"][1]["cells"][1]
+            .get("unavailable")
+            .is_none()
+    );
+}

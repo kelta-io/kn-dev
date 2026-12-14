@@ -58,6 +58,17 @@ const VERIFY_EMAIL: &str = "UPDATE platform_user \
 const VERIFY_EMAIL_ACTIVE: &str = "SELECT EXISTS (SELECT 1 FROM platform_user \
      WHERE tenant_id = $1 AND id = $2 AND status = 'ACTIVE' AND user_type <> 'SERVICE')";
 
+/// Kn-dev spec p9/07 R22 (decided 2026-12-13): a `PENDING_ACTIVATION` `INTERNAL` or `PORTAL`
+/// user that is not a self-signup user becomes `ACTIVE` when it redeems the link its node
+/// invitation minted. A narrow write in the redeeming transaction, under kn-identity's user lock,
+/// so the user is active exactly when the credential or session the link gives is: no record
+/// history and no record event (kn-identity audits it as `user.status-changed`); `updated_at`
+/// moves, so an edit made on the pending row is refused (`412`), and the status trigger stamps
+/// `status_changed_at`.
+const ACTIVATE_INVITEE: &str = "UPDATE platform_user SET status = 'ACTIVE', updated_at = now() \
+     WHERE tenant_id = $1 AND id = $2 AND status = 'PENDING_ACTIVATION' \
+       AND user_type IN ('INTERNAL', 'PORTAL') AND signup_pending_until IS NULL";
+
 type LookupRow = (
     Uuid,
     String,
@@ -96,6 +107,8 @@ pub struct LoginMatch {
     pub status_changed_at: jiff::Timestamp,
     /// Whether the stored email is verified (`emailVerifiedAt` set; kn-dev spec p5/03).
     pub email_verified: bool,
+    /// The user's live assignments (kn-dev spec p9/02 R11, R12).
+    pub assignments: Vec<crate::assignments::Listed>,
 }
 
 impl LoginMatch {
@@ -113,6 +126,7 @@ impl LoginMatch {
             "updatedAt": self.updated_at.to_string(),
             "statusChangedAt": self.status_changed_at.to_string(),
             "emailVerified": self.email_verified,
+            "assignments": self.assignments.iter().map(crate::assignments::Listed::lookup_doc).collect::<Vec<_>>(),
         })
     }
 }
@@ -134,7 +148,7 @@ pub async fn lookup(tx: &mut TenantTx<'_>, login: &str) -> Result<Option<LoginMa
         .bind(&login)
         .fetch_optional(tx.conn())
         .await?;
-    Ok(row.map(
+    let row = row.map(
         |(user_id, email, profile_id, profile_name, user_type, first, last, changed, updated, verified)| LoginMatch {
             display_name: display_name(first.as_deref(), last.as_deref(), &email),
             first_name: held(first),
@@ -147,8 +161,19 @@ pub async fn lookup(tx: &mut TenantTx<'_>, login: &str) -> Result<Option<LoginMa
             updated_at: micros(updated),
             status_changed_at: micros(changed),
             email_verified: verified,
+            assignments: Vec::new(),
         },
-    ))
+    );
+    with_assignments(tx, row).await
+}
+
+/// `found` with its user's live assignments.
+async fn with_assignments(tx: &mut TenantTx<'_>, found: Option<LoginMatch>) -> Result<Option<LoginMatch>, sqlx::Error> {
+    let Some(mut found) = found else {
+        return Ok(None);
+    };
+    found.assignments = crate::assignments::live_of(tx, found.user_id).await?;
+    Ok(Some(found))
 }
 
 /// A `BY_ID` row: id, email, profile id and name, user type, first and last name, the status
@@ -176,7 +201,7 @@ pub async fn by_id(tx: &mut TenantTx<'_>, id: Uuid) -> Result<Option<(LoginMatch
         .bind(id)
         .fetch_optional(tx.conn())
         .await?;
-    Ok(row.map(with_status))
+    with_status_and_assignments(tx, row).await
 }
 
 /// The user whose email is `login` normalized ([`normalize_login`]) in `tx`'s tenant, in any status,
@@ -193,7 +218,17 @@ pub async fn by_email(tx: &mut TenantTx<'_>, login: &str) -> Result<Option<(Logi
         .bind(&email)
         .fetch_optional(tx.conn())
         .await?;
-    Ok(row.map(with_status))
+    with_status_and_assignments(tx, row).await
+}
+
+async fn with_status_and_assignments(
+    tx: &mut TenantTx<'_>,
+    row: Option<ByIdRow>,
+) -> Result<Option<(LoginMatch, String)>, sqlx::Error> {
+    let Some((found, status)) = row.map(with_status) else {
+        return Ok(None);
+    };
+    Ok(with_assignments(tx, Some(found)).await?.map(|found| (found, status)))
 }
 
 fn with_status(
@@ -211,6 +246,7 @@ fn with_status(
         updated_at: micros(updated),
         status_changed_at: micros(changed),
         email_verified: verified,
+        assignments: Vec::new(),
     };
     (found, status)
 }
@@ -229,6 +265,19 @@ fn micros(value: i64) -> jiff::Timestamp {
 pub async fn record_login(tx: &mut TenantTx<'_>, user: Uuid) -> Result<bool, sqlx::Error> {
     let tenant = tx.tenant();
     let done = sqlx::query(RECORD_LOGIN)
+        .bind(tenant.as_uuid())
+        .bind(user)
+        .execute(tx.conn())
+        .await?;
+    Ok(done.rows_affected() == 1)
+}
+
+/// Activates the invited user `user` in `tx`'s tenant ([`ACTIVATE_INVITEE`]): `false` when it is
+/// missing, not `PENDING_ACTIVATION`, a `SERVICE` row or a self-signup user, and then nothing is
+/// written. Only kn-identity's redemption of an activating link calls it, under the user lock.
+pub async fn activate_invitee(tx: &mut TenantTx<'_>, user: Uuid) -> Result<bool, sqlx::Error> {
+    let tenant = tx.tenant();
+    let done = sqlx::query(ACTIVATE_INVITEE)
         .bind(tenant.as_uuid())
         .bind(user)
         .execute(tx.conn())

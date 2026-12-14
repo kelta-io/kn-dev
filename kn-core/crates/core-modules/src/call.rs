@@ -216,6 +216,9 @@ pub struct Delegation {
     /// The resource URI of a resource-token source (kn-dev spec p8/07 C6): the assertion's
     /// `rsrc`, which the grant request carries as `claims.resource`.
     pub resource: Option<String>,
+    /// The source's org assignment (kn-dev spec p9/02 R18): a PAT's row, else the assertion's
+    /// `aid`.
+    pub assignment: Uuid,
 }
 
 /// The headers only the call client sets: a forwarded header of one of these names is dropped.
@@ -536,6 +539,7 @@ impl CallClient {
                             source: &delegation.source,
                             timeout: delegation.timeout,
                             resource: delegation.resource.as_deref(),
+                            assignment: delegation.assignment,
                         })
                         .await?,
                 ),
@@ -1050,6 +1054,8 @@ mod tests {
             user_type: "INTERNAL".to_owned(),
             source: None,
             via: None,
+            nid: None,
+            aid: None,
         });
         let with = serde_json::to_value(bind("i", &base, &call, None, 0, 30, String::new())).unwrap();
         assert_eq!(with["caller"]["user_type"], "INTERNAL");

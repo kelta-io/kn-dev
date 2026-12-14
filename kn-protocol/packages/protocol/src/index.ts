@@ -240,7 +240,8 @@ export type IdentityInvitationRequested = {
   userId: string;
   /** Canonical unpadded base64url of the exact97-byte v1 subject tuple. Decoder additionally requires version1, nonnil UUIDs and positive signed-bigint epochs; never a value hash. */
   subjectGeneration: string;
-  origin: "RUNTIME_USER" | "RUNTIME_FIRST_ADMIN";
+  /** NODE_INVITATION (kn-dev spec p9/07 R22): an invitation to an org node; operationId is the invitation, whose receipt kn-identity reads at GET /internal/tenants/{tenantId}/org-node-invitations/{id}. Every other origin's receipt is the creation receipt. */
+  origin: "RUNTIME_USER" | "RUNTIME_FIRST_ADMIN" | "NODE_INVITATION";
   initiator: ({
     credentialKind: "OIDC" | "PAT";
     tenantId: string;
@@ -319,7 +320,7 @@ export type ListViewFilters = ({
 /**
  * Relative value v1 (a stored filter's value bound for each reader)
  *
- * One closed grammar for the stored filters that have no binding language: a list view's filters (`list-view-filters.v1`), a tree level's filter (`ui-hierarchy-levels.v1`) and `kn.record-list`'s `fixedFilters` (kn-dev spec p8/18 R10–R16). Each value is an object with one member, bound by the client when the list or level is read: `{"$user": "id"}` the signed-in user's id; `{"$today": "<duration>"}` today in the user's time zone moved by a signed ISO 8601 duration of years, months, weeks and days; `{"$now": "<duration>"}` the current instant moved by a signed ISO 8601 duration that may also have hours, minutes and seconds. A duration is at most 100 years and has no fractions. Where each may stand (R11): `$user` on a LOOKUP to `users` with `eq` or `neq`; `$today` on a DATE or DATETIME field and `$now` on a DATETIME field, with `eq`, `neq`, `gt`, `gte`, `lt` or `lte`; never an item of an `in` array. Anything else is `invalidToken` at the value's pointer. Binding (R15): `$today` on a DATE field is the date `YYYY-MM-DD`; on a DATETIME field the instant that date starts in the user's zone, in RFC 3339 UTC; `$now` an RFC 3339 UTC instant; calendar steps in the user's zone (`P1M` from 31 January is the last day of February). A token that needs a user, with no one signed in, makes the read return nothing. A list binds its tokens once per load (R16).
+ * One closed grammar for the stored filters that have no binding language: a list view's filters (`list-view-filters.v1`), a tree level's filter (`ui-hierarchy-levels.v1`) and `kn.record-list`'s `fixedFilters` (kn-dev spec p8/18 R10–R16). Each value is an object with one member, bound by the client when the list or level is read: `{"$user": "id"}` the signed-in user's id; `{"$user": "orgNode"}` the caller's binding node (kn-dev spec p9/13 R5); `{"$today": "<duration>"}` today in the user's time zone moved by a signed ISO 8601 duration of years, months, weeks and days; `{"$now": "<duration>"}` the current instant moved by a signed ISO 8601 duration that may also have hours, minutes and seconds. A duration is at most 100 years and has no fractions. Where each may stand (R11): `$user: id` on a LOOKUP to `users` with `eq` or `neq`; `$user: orgNode` on the field `id` of `org-nodes` or a LOOKUP to `org-nodes`, with `eq` or `neq`; `$today` on a DATE or DATETIME field and `$now` on a DATETIME field, with `eq`, `neq`, `gt`, `gte`, `lt` or `lte`; never an item of an `in` array. Anything else is `invalidToken` at the value's pointer. Binding (R15): `$today` on a DATE field is the date `YYYY-MM-DD`; on a DATETIME field the instant that date starts in the user's zone, in RFC 3339 UTC; `$now` an RFC 3339 UTC instant; calendar steps in the user's zone (`P1M` from 31 January is the last day of February). A token that needs a user, with no one signed in, makes the read return nothing. A list binds its tokens once per load (R16).
  *
  * Source: `schemas/ui/relative-value.v1.schema.json`.
  */
@@ -949,6 +950,10 @@ export type CollectionSchema = {
   kind: "config" | "data" | "log";
   /** How the collection's rows belong to tenants (kn-dev spec p2/08 C12): `tenant`, or `self` for the kernel `tenants` (a tenant reads its own row). */
   tenancy: "tenant" | "self";
+  /** Where the collection's records sit in the org tree (kn-dev spec p9/03 R13): `node` (each record at an org node, its `orgNode` relationship), `tenant` (shared reference data at the root, read by every binding, written by a root binding only) `root` (a system collection: only a root binding reaches it through the API) or `root-write` (a system collection every binding reads and only a root binding writes, but for its personal rows; kn-dev spec p9/05 R26). */
+  treeScope?: "node" | "tenant" | "root" | "root-write";
+  /** What a node reads of a `treeScope: node` collection (kn-dev spec p9/03 R14): `down` (its reach) or `down-and-up` (also its ancestors' records, read-only); `null` on a `tenant`, `root` or `root-write` collection. */
+  treeReads?: "down" | "down-and-up" | null;
   fields: CollectionSchemaField[];
   /** Spec p2/10: the collection's JSON Schema (collection-type-schema.v1), written by the generator of spec p2/08 for every collection; a config type's is its config type schema. `@kn/sdk` generates record types from it. */
   schema?: unknown;
@@ -1300,6 +1305,8 @@ export type Profile = {
   /** The natural key: unique in the tenant. */
   name: string;
   description?: string | null;
+  /** The profiles a binding below the root holding this profile may grant (kn-dev spec p9/07 R5): names, sorted on write; default empty. */
+  assignableProfiles?: unknown;
   /** A built-in profile. System-maintained: only a package sets it. */
   isSystem?: boolean;
 };
@@ -1355,7 +1362,7 @@ export type ProfileFieldPermission = {
 /**
  * Effective setting v1
  *
- * One item of the settings read API (spec p1/04 → Read and write API contract): a JSON:API resource of type `effective-settings` whose `id` is the setting key. `/api/me/settings` items carry `key`, `value` and `source` only. `/api/admin/settings` items add `definition`; `/api/admin/settings/{key}` adds `chain`: the allowed scopes in resolution order (user, profile, tenant, tier, platform), each with its stored value or none, then the default. A scope the request has no id for is left out of the chain. On `/api/admin/settings` reads each resource has the relationship `values` (to-many `setting-values`: the stored values of its chain the caller may see, spec p2/40 → Settings); writes go through `/api/admin/setting-values`. `links.self` is the setting's read URL (`/{slug}/api/me/settings/<key>` or `/{slug}/api/admin/settings/<key>`). Precedence: the lowest scope with a value wins and replaces the whole value below it (objects and arrays never merge); a stored JSON `null` is a value. A quota's resource on an admin read carries `meta.usage` (kn-dev spec p2/06 → Reads with usage); no other resource has `meta`.
+ * One item of the settings read API (spec p1/04 → Read and write API contract): a JSON:API resource of type `effective-settings` whose `id` is the setting key. `/api/me/settings` items carry `key`, `value` and `source` only. `/api/admin/settings` items add `definition`; `/api/admin/settings/{key}` adds `chain`: the allowed scopes in resolution order (user, profile, org-node, tenant, tier, platform; kn-dev spec p9/08: one `org-node` entry per node of the path, nearest first, without the root), each with its stored value or none, then the default. A scope the request has no id for is left out of the chain. On `/api/admin/settings` reads each resource has the relationship `values` (to-many `setting-values`: the stored values of its chain the caller may see, spec p2/40 → Settings); writes go through `/api/admin/setting-values`. `links.self` is the setting's read URL (`/{slug}/api/me/settings/<key>` or `/{slug}/api/admin/settings/<key>`). Precedence: the lowest scope with a value wins and replaces the whole value below it (objects and arrays never merge); a stored JSON `null` is a value. A quota's resource on an admin read carries `meta.usage` (kn-dev spec p2/06 → Reads with usage); no other resource has `meta`. On `/api/me/**` an `org-node` source has no `scopeId` (kn-dev spec p9/08 R10).
  *
  * Source: `schemas/settings/effective-setting.v1.schema.json`.
  */
@@ -1431,13 +1438,13 @@ export type EffectiveSettingList = JsonApiDocumentCollectionDocument & {
 /**
  * Admin setting value v1
  *
- * The attributes of a `setting-values` resource (spec p1/04 → Value contract; spec p2/40 → Settings): one stored value of one setting at one scope. `/api/admin/setting-values` serves and writes every scope the caller may see (`tenant`, `profile` with its `profileId` relationship, `tier` with its `tier` code, `platform`); tenant and profile values live in the tenant table `setting_value`, tier and platform values in platform tables. A `user` value is never here: it is owner only, on `/api/me/setting-values` (`own-setting-value.v1`; spec p2/23 C2). The `setting-values` collection's generic record routes (spec p1/03) keep serving the tenant and profile values alone, with `createdBy` and `updatedBy` as relationships (spec p2/40 D6). Writes check, in order: the key exists, the scope is in the definition's `allowedScopes`, the caller's permission (platform admin for `tier` and `platform`), the tier exists, the size (`settings.value-max-bytes`), then the schema. `$defs`: `resource`, `create` (the `POST` body), `update` (the `PATCH` body), `document`, `list`.
+ * The attributes of a `setting-values` resource (spec p1/04 → Value contract; spec p2/40 → Settings): one stored value of one setting at one scope. `/api/admin/setting-values` serves and writes every scope the caller may see (`tenant`, `org-node` with its `orgNodeId` relationship (kn-dev spec p9/08), `profile` with its `profileId` relationship, `tier` with its `tier` code, `platform`); tenant, org-node and profile values live in the tenant table `setting_value`, tier and platform values in platform tables. A `user` value is never here: it is owner only, on `/api/me/setting-values` (`own-setting-value.v1`; spec p2/23 C2). The `setting-values` collection's generic record routes (spec p1/03) keep serving the tenant and profile values alone, with `createdBy` and `updatedBy` as relationships (spec p2/40 D6). Writes check, in order: the key exists, the scope is in the definition's `allowedScopes`, the caller's permission (platform admin for `tier` and `platform`), the tier exists, the size (`settings.value-max-bytes`), then the schema. `$defs`: `resource`, `create` (the `POST` body), `update` (the `PATCH` body), `document`, `list`.
  *
  * Source: `schemas/settings/admin-setting-value.v1.schema.json`.
  */
 export type AdminSettingValue = {
   /** Immutable. A `user` value answers `400` at `/data/attributes/scope` (spec p2/23). */
-  scope: "tenant" | "profile" | "tier" | "platform";
+  scope: "tenant" | "org-node" | "profile" | "tier" | "platform";
   /** Immutable. A defined key whose `allowedScopes` holds `scope`. */
   key: string;
   /** Immutable. The tier code; present exactly when `scope` is `tier`. Trimmed and upper-cased on write; an unknown code answers `400` `enum` at `/data/attributes/tier`. */
@@ -1470,7 +1477,8 @@ export type OwnSettingValue = {
  * `createdAt` and `updatedAt` included. `relationships` holds every reference field and
  * `createdBy`, `updatedBy` (to `users`, D6): a reference is never also an attribute; and
  * (spec p2/03) each to-many relationship of the collection, named by the `inverseName` of a
- * child's reference field. Nothing
+ * child's reference field; and (kn-dev spec p9/03 R16) on a user collection's record the
+ * to-one `orgNode`, the org node the record sits at. Nothing
  * else: no server-only or inactive field, no `tenantId`, `recordTypeId` or geo attribute.
  * Values: `STRING`, `TEXT` a string; `INTEGER`, `LONG`, `DOUBLE` a number; `BOOLEAN` a
  * boolean; `DATE` `YYYY-MM-DD`; `DATETIME` and the audit times RFC 3339 in UTC with `Z` (the
@@ -1505,7 +1513,7 @@ export type RecordResource = {
     updatedAt?: string;
     [key: string]: unknown;
   };
-  /** Every reference field, plus `createdBy` and `updatedBy` and the to-many relationships, unless a sparse fieldset or an access hook leaves them out. */
+  /** Every reference field, plus `createdBy` and `updatedBy`, the to-many relationships and, on a user collection, `orgNode` (`#/components/schemas/org-node-relationship`), unless a sparse fieldset or an access hook leaves them out. */
   relationships?: { [key: string]: RecordRelationship };
   links: {
     self: string;
@@ -2181,6 +2189,53 @@ export type RenderModelModuleRouteButton = ({
   busy: boolean;
   error: string | null;
   confirm: RenderModelModuleRouteButtonConfirm;
+});
+
+/**
+ * kn.org-node-usage render model v1
+ *
+ * The `model` of a `kn.org-node-usage` node (kn-dev spec p9/13 R10–R12): one org node's usage against its caps, or each of its children's, and one health level per node computed by the core (`org_node_usage::health`). A renderer draws what is served and computes nothing. Events: `page {number}` (children mode), `open {id}` (a row's link), `$retry` on an error.
+ *
+ * Source: `schemas/ui/render-models/kn.org-node-usage.v1.schema.json`.
+ */
+export type RenderModelOrgNodeUsage = ({
+  status: "loading";
+  mode: "node" | "children";
+  compact: boolean;
+  label: string;
+} | {
+  status: "error";
+  mode: "node" | "children";
+  compact: boolean;
+  label: string;
+  errorText: string;
+  retryLabel: string;
+} | {
+  status: "ready";
+  mode: "node";
+  compact: boolean;
+  label: string;
+  /** A refused usage read (`403`): `blocks.orgUsage.unavailable`, shown in place of the meters; else null. */
+  unavailable: string | null;
+  columns: RenderModelOrgNodeUsageColumns;
+  /** The node; null when the read served none. */
+  node: (RenderModelOrgNodeUsageEntry | null);
+} | {
+  status: "ready";
+  mode: "children";
+  compact: boolean;
+  label: string;
+  unavailable: string | null;
+  columns: RenderModelOrgNodeUsageColumns;
+  rows: RenderModelOrgNodeUsageEntry[];
+  /** `blocks.orgUsage.empty` when the node has no children on this page; else null. */
+  emptyText: string | null;
+  page: {
+    number: number;
+    totalPages: number;
+    previous: boolean;
+    next: boolean;
+  };
 });
 
 /**
@@ -3672,9 +3727,12 @@ export type IdentitySecurityAdmissionRequest = {
   actor: {
     tenantId: string;
     userId: string;
-    credentialKind: "OIDC";
+    /** The assignment the caller's credential is bound to (kn-dev spec p9/02 C1, p9/07 R24): core judges its profile and node, never the root projection. */
+    orgAssignmentId: string;
+    /** An OIDC session or a personal access token (kn-dev spec p9/07 R24): each is judged by its binding. */
+    credentialKind: "OIDC" | "PAT";
   };
-  action: "INVITE_FIRST_PASSWORD" | "ADMIN_RESET" | "CLAIM_FIRST_PASSWORD" | "VIEW_DELIVERY_WORK" | "ACCOUNT_UNLOCK" | "EMAIL_VERIFICATION" | "MFA_RESET" | "DEVICE_SESSIONS";
+  action: "INVITE_FIRST_PASSWORD" | "ADMIN_RESET" | "CLAIM_FIRST_PASSWORD" | "VIEW_DELIVERY_WORK" | "ACCOUNT_UNLOCK" | "EMAIL_VERIFICATION" | "MFA_RESET" | "DEVICE_SESSIONS" | "FEDERATED_IDENTITY";
   target: {
     tenantId: string;
     resource: ({
@@ -3683,6 +3741,8 @@ export type IdentitySecurityAdmissionRequest = {
     } | {
       kind: "DELIVERY_WORK";
       workId: string;
+      /** The work's user (kn-dev spec p9/07 R24): core judges a non-root binding by this user. kn-identity reads it from the work it holds. */
+      userId?: string;
     } | IdentitySecurityDeliveryWorkCollection);
   };
 };
@@ -3698,9 +3758,12 @@ export type IdentitySecurityAdmission = {
   actor: {
     tenantId: string;
     userId: string;
-    credentialKind: "OIDC";
+    /** The assignment the caller's credential is bound to (kn-dev spec p9/02 C1, p9/07 R24): core judges its profile and node, never the root projection. */
+    orgAssignmentId: string;
+    /** An OIDC session or a personal access token (kn-dev spec p9/07 R24): each is judged by its binding. */
+    credentialKind: "OIDC" | "PAT";
   };
-  action: "INVITE_FIRST_PASSWORD" | "ADMIN_RESET" | "CLAIM_FIRST_PASSWORD" | "VIEW_DELIVERY_WORK" | "ACCOUNT_UNLOCK" | "EMAIL_VERIFICATION" | "MFA_RESET" | "DEVICE_SESSIONS";
+  action: "INVITE_FIRST_PASSWORD" | "ADMIN_RESET" | "CLAIM_FIRST_PASSWORD" | "VIEW_DELIVERY_WORK" | "ACCOUNT_UNLOCK" | "EMAIL_VERIFICATION" | "MFA_RESET" | "DEVICE_SESSIONS" | "FEDERATED_IDENTITY";
   target: {
     tenantId: string;
     resource: ({
@@ -3709,6 +3772,8 @@ export type IdentitySecurityAdmission = {
     } | {
       kind: "DELIVERY_WORK";
       workId: string;
+      /** The work's user (kn-dev spec p9/07 R24): core judges a non-root binding by this user. kn-identity reads it from the work it holds. */
+      userId?: string;
     } | IdentitySecurityDeliveryWorkCollection);
   };
   admissionId: string;
@@ -3994,16 +4059,16 @@ export type UiMenuItemsItem = {
   /** Expanded per caller in the manifest. setup-categories is top level only. */
   source?: "collections" | "setup-categories";
   /** Shell mechanism with a stable name. The catalog is closed: a new action is a schema change. */
-  action?: "shell.switch-workspace" | "shell.api-tokens" | "shell.theme-mode" | "shell.density" | "shell.sign-out";
+  action?: "shell.switch-workspace" | "shell.switch-assignment" | "shell.api-tokens" | "shell.theme-mode" | "shell.density" | "shell.sign-out";
 } & (unknown | unknown | unknown | unknown);
 
 /**
- * The signed-in user's id (kn-dev spec p3/12 D4).
+ * `id`: the signed-in user's id (kn-dev spec p3/12 D4). `orgNode`: the caller's binding node, the principal's `orgNode` (kn-dev spec p9/13 R5).
  *
  * Source: `schemas/ui/relative-value.v1.schema.json#/$defs/user`.
  */
 export type RelativeValueUser = {
-  $user: "id";
+  $user: "id" | "orgNode";
 };
 
 /**
@@ -5090,6 +5155,7 @@ export type UiManifestRoute = {
     icon?: (string | null);
     /** The natural key that pages and redirects refer to. The first segment names the package (core., <module id>.), or tenant. for a tenant's own row. */
     name: string;
+    nodeAdmin?: (boolean | null);
     /** Relative to /{slug}: / or segments, each a literal or a :parameter. The first segment is not api, auth, hooks, login, notify, ui, ws, internal or actuator. */
     path: string;
     permissions?: (unknown | null);
@@ -6446,6 +6512,8 @@ export type ModuleRoutesFileRoute = {
   oauthResource?: true;
   /** kn-dev spec p8/05 C9, p8/06 R7 (Craig, 2026-12-08): the route admits a delegated token (`amr` `delegated`: an agent module such as kn-mcp acting for its signed-in caller) on its `GET`. Every other method of the route stays `403` to a delegated token, at the edge and in core. Core admits the call only for an acting install that consented to the route (its manifest's `permissions.delegated.moduleRoutes` names this module and key, and its `delegated.system` holds the route's `permission`), decides the route's permission two-sided (the caller's side and the install's delegation side), and **never forwards the delegated token**: the call carries the module's usual credentials, and the signed `caller.via` names the acting install, so a platform check the module makes for the caller (`POST /internal/modules/record-access`) is two-sided too. Only on a `required` route of `kind` `http` without `actsFor` whose `methods` hold `GET`: anywhere else the member is `notAllowed`. The derived edge route carries it. The plan shows it, and an upgrade that adds it widens consent. */
   delegatedCallers?: true;
+  /** kn-dev spec p9/06 R44–R46: the route's org-tree scope, read by the edge's tree guard and core's tree gate when kn-protocol's `generated/tree-operations.json` has no entry for this module (an out-of-tree module); absent means `root-only`, refused to a credential bound below the tenant's root (`403 ORG_NODE_NOT_ENFORCED`). `self`: the module serves its own data only for the caller, scoped by `caller.nid`/`caller.aid`, and every platform call it makes for the route uses the caller's delegated token; a fetched or registered version needs `actsFor: caller` with it (`ROUTES` `treeNeedsActsFor`). `reach` needs the module's owner among the tree's enforcing owners, which only a reviewed in-tree module joins: in a fetched version it is `ROUTES` `treeReachNotEnforced`. `public` only on a `public` route, and a `public` route takes no other value (`enum`). The derived edge route carries it; the install consent lists a route opened below the root, and an upgrade that opens one, or moves it from `self` to `reach`, widens consent. */
+  tree?: "reach" | "self" | "root-only" | "public";
   /** kn-dev spec p5/14 C4: request headers core forwards to the module beside kn-dev spec p4/06 C14's allowlist, each when the request carries it exactly once with a value of at most 256 bytes of visible ASCII and spaces (else that header is dropped). Names compare case-insensitively and must be distinct. Only on a `required` route: on a `public` route the member is `notAllowed`. Beyond this schema, `kn_routes::module::check` (and `scripts/module-routes.mjs`) refuses, `notAllowed` at `/routes/<n>/requestHeaders/<i>`, a name C14 strips from a `public` route, a name of the `required` allowlist, a name matching `Sec-*`, `*-Token`, `*-Key`, `*-Auth*`, `*Session*` or `*Cookie*`, and `Origin`, `Referer`, `Priority`, `Range`, `If-*`, `Accept-Encoding`, `TE`, `Expect` and `Content-Length`. The derived edge route does not carry it: the edge passes end-to-end headers already. The plan lists it in the route's consent capability, and an upgrade that lists a new name widens consent. */
   requestHeaders?: string[];
   /** The call's deadline (C17): the whole answer of an `http` call, the status line or handshake of a stream. */
@@ -6824,6 +6892,8 @@ export type TenantModulePlanRouteCapability = {
   oauthResource?: true;
   /** (kn-dev spec p5/14 C4) Present when the route lists `requestHeaders`: the caller's request headers the module receives beside the fixed allowlist, as declared. An upgrade whose route lists a name it did not list before (compared case-insensitively) widens (`kind: capability`, `pointer` `/routes/<n>`, `before.requestHeaders` and `after.requestHeaders` the lists, `[]` when absent). */
   requestHeaders?: string[];
+  /** (kn-dev spec p9/06 R46) Present when the route is opened below the tenant's root (its `module-routes.json` `tree` is `self` or `reach`). The capability's `disclosure` then adds, or is alone: "This module serves its own data on this route to people bound below the root, scoped by the module." An upgrade that opens a route below the root, or moves it from `self` to `reach`, widens (`kind: capability`, `pointer` `/routes/<n>`, `before.tree` the old value or null, `after.tree` the new one); an added route's `after` names its `tree`. */
+  tree?: "self" | "reach";
 };
 
 /**
@@ -7753,6 +7823,20 @@ export type PrincipalResource = {
         id: string;
       };
     };
+    /** (kn-dev spec p9/02 R27) The org assignment the caller's credential is bound to; `profile` is its profile. */
+    orgAssignment: {
+      data: {
+        type: "org-assignments";
+        id: string;
+      };
+    };
+    /** (kn-dev spec p9/02 R27) That assignment's org node. */
+    orgNode: {
+      data: {
+        type: "org-nodes";
+        id: string;
+      };
+    };
     permissions: {
       data: {
         type: "principal-permissions";
@@ -7804,14 +7888,14 @@ export type PrincipalPermissionsDocument = JsonApiDocumentResourceDocument & {
  * Source: `schemas/settings/effective-setting.v1.schema.json#/$defs/source`.
  */
 export type EffectiveSettingSource = {
-  scope: "user" | "profile" | "tenant" | "tier" | "platform" | "default";
-  /** A user, profile or tenant id, a tier code, or `platform`. Absent for `default`. */
+  scope: "user" | "profile" | "org-node" | "tenant" | "tier" | "platform" | "default";
+  /** A user, profile, org node or tenant id, a tier code, or `platform`. Absent for `default`, and for `org-node` on `/api/me/**`. */
   scopeId?: string;
 };
 
 /** Source: `schemas/settings/effective-setting.v1.schema.json#/$defs/chainEntry`. */
 export type EffectiveSettingChainEntry = {
-  scope: "user" | "profile" | "tenant" | "tier" | "platform" | "default";
+  scope: "user" | "profile" | "org-node" | "tenant" | "tier" | "platform" | "default";
   scopeId?: string;
   /** Whether this scope holds a value; absent on the default entry. */
   set?: boolean;
@@ -7830,7 +7914,7 @@ export type EffectiveSettingDefinition = {
   category: string;
   schema: unknown;
   default: unknown;
-  allowedScopes: ("platform" | "tier" | "tenant" | "profile" | "user")[];
+  allowedScopes: ("platform" | "tier" | "tenant" | "org-node" | "profile" | "user")[];
   exposure: "client" | "admin" | "platform";
   writePermission: string;
   userEditable: boolean;
@@ -7915,9 +7999,10 @@ export type AdminSettingValueResource = {
   type: "setting-values";
   id: string;
   attributes: AdminSettingValue;
-  /** `profileId`, exactly on a `profile` value (spec p2/40 D6). */
+  /** `profileId`, exactly on a `profile` value (spec p2/40 D6); `orgNodeId`, exactly on an `org-node` value (kn-dev spec p9/08 R3). */
   relationships?: {
     profileId?: AdminSettingValueProfileRelationship;
+    orgNodeId?: AdminSettingValueOrgNodeRelationship;
   };
   links: {
     self: string;
@@ -7939,7 +8024,20 @@ export type AdminSettingValueProfileRelationship = {
 };
 
 /**
- * `POST /api/admin/setting-values`. `data.type` must be `setting-values` (`409` `TYPE_CONFLICT`); a `data.id` is `403` `CLIENT_ID_UNSUPPORTED`; a value already stored for the key and scope (and tier or profile) is `409` `CONFLICT` with `meta.id`. A `profile` value names its profile with the relationship `profileId`; any other scope sends none.
+ * The org node of an `org-node` value (kn-dev spec p9/08 R3): a node of the tenant other than its root. Immutable. Missing on an `org-node` value, or sent with another scope: `400 INVALID_PAYLOAD` at `/data/relationships/orgNodeId`; the root: `400` `orgNodeIsRoot`; no node of the tenant: `400` `enum`, both at the same pointer.
+ *
+ * Source: `schemas/settings/admin-setting-value.v1.schema.json#/$defs/orgNodeRelationship`.
+ */
+export type AdminSettingValueOrgNodeRelationship = {
+  data: {
+    type: "org-nodes";
+    id: string;
+  };
+  [key: string]: unknown;
+};
+
+/**
+ * `POST /api/admin/setting-values`. `data.type` must be `setting-values` (`409` `TYPE_CONFLICT`); a `data.id` is `403` `CLIENT_ID_UNSUPPORTED`; a value already stored for the key and scope (and tier, profile or org node) is `409` `CONFLICT` with `meta.id`. A `profile` value names its profile with the relationship `profileId`, an `org-node` value its node with `orgNodeId`; any other scope sends neither.
  *
  * Source: `schemas/settings/admin-setting-value.v1.schema.json#/$defs/create`.
  */
@@ -7948,12 +8046,13 @@ export type AdminSettingValueCreate = {
     type: "setting-values";
     attributes: {
       key: string;
-      scope: "tenant" | "profile" | "tier" | "platform";
+      scope: "tenant" | "org-node" | "profile" | "tier" | "platform";
       tier?: string;
       value: unknown;
     };
     relationships?: {
       profileId?: AdminSettingValueProfileRelationship;
+      orgNodeId?: AdminSettingValueOrgNodeRelationship;
     };
     [key: string]: unknown;
   };
@@ -7984,7 +8083,7 @@ export type AdminSettingValueDocument = JsonApiDocumentResourceDocument & {
 };
 
 /**
- * Not paged: one value per key and scope at most.
+ * Not paged: one value per key and scope (and tier, profile or org node) at most. `filter[orgNodeId]` keeps the values of one node (kn-dev spec p9/08 R5).
  *
  * Source: `schemas/settings/admin-setting-value.v1.schema.json#/$defs/list`.
  */
@@ -8230,7 +8329,7 @@ export type RealtimeServerMessageManifestChanged = {
 };
 
 /**
- * The mint request (`POST /api/me/tokens`, `POST /api/admin/users/{userId}/tokens`). Other attributes are ignored; a missing `expiresAt` answers `400` `nullable`. `expiresAt` must be after now and at most `pat.max-lifetime-days` days from now. `data.type` must be `personal-access-tokens` (`409` `TYPE_CONFLICT`); a `data.id` is `403` `CLIENT_ID_UNSUPPORTED`.
+ * The mint request (`POST /api/me/tokens`, `POST /api/admin/users/{userId}/tokens`). A token acts as one org assignment of its owner (kn-dev spec p9/02 R24): the self-service mint takes the caller's binding, the admin mint the `orgAssignment` relationship. Other attributes are ignored; a missing `expiresAt` answers `400` `nullable`. `expiresAt` must be after now and at most `pat.max-lifetime-days` days from now. `data.type` must be `personal-access-tokens` (`409` `TYPE_CONFLICT`); a `data.id` is `403` `CLIENT_ID_UNSUPPORTED`.
  *
  * Source: `schemas/core/personal-access-token.v1.schema.json#/$defs/create`.
  */
@@ -8240,6 +8339,19 @@ export type PersonalAccessTokenCreate = {
     attributes: {
       name: string;
       expiresAt: string;
+      [key: string]: unknown;
+    };
+    /** (kn-dev spec p9/02 R24) Only the admin route reads it; the self-service mint takes the caller's own binding and ignores it. */
+    relationships?: {
+      /** The live org assignment of the owner the token acts as; default the owner's root assignment. Anything else answers `400` `reference` at `/data/relationships/orgAssignment`. */
+      orgAssignment?: {
+        data: {
+          type: "org-assignments";
+          id: string;
+          [key: string]: unknown;
+        };
+        [key: string]: unknown;
+      };
       [key: string]: unknown;
     };
     [key: string]: unknown;
@@ -8400,6 +8512,62 @@ export type RenderModelModuleRouteButtonConfirm = (null | {
   description: string;
   confirmLabel: string;
 });
+
+/**
+ * The meters shown (`meters`, `quota:*` expanded, else every served meter), each with its served label.
+ *
+ * Source: `schemas/ui/render-models/kn.org-node-usage.v1.schema.json#/$defs/columns`.
+ */
+export type RenderModelOrgNodeUsageColumns = {
+  meter: string;
+  label: string;
+}[];
+
+/** Source: `schemas/ui/render-models/kn.org-node-usage.v1.schema.json#/$defs/entry`. */
+export type RenderModelOrgNodeUsageEntry = {
+  id: string;
+  /** The node's served name. */
+  name: string | null;
+  nodeType: string | null;
+  /** The node's own served status (`ACTIVE`, `SUSPENDED`). */
+  status: string | null;
+  /** R11's level, first match wins; the renderer maps it to a tone and `blocks.orgUsage.health.<level>`. */
+  health: "ok" | "near" | "full" | "suspended" | "offboarding";
+  /** The meter that decided `near` or `full`; else null. */
+  healthMeter: string | null;
+  /** The link to the block's `open` route with `id` (the renderer sends `open {id}`); null when none is set or the manifest does not list the route. */
+  open: (RenderModelOrgNodeUsageLink | null);
+  /** One cell per shown meter, in `columns` order; null where the node was served no such meter. */
+  meters: ((RenderModelOrgNodeUsageCell | null))[];
+};
+
+/** Source: `schemas/ui/render-models/kn.org-node-usage.v1.schema.json#/$defs/cell`. */
+export type RenderModelOrgNodeUsageCell = {
+  /** The served meter: `seats`, `portal-seats`, `nodes`, `api-calls`, `flow-runs` or `quota:<name>`. */
+  meter: string;
+  /** The served label. */
+  label: string;
+  /** The subtree's use. */
+  used: number;
+  /** The node's own use. */
+  direct: number;
+  /** The served limit; null when none is served. */
+  limit: number | null;
+  /** Where the limit comes from; null with no limit. */
+  limitSource: "override" | "entitlement" | "default" | null;
+  /** The meter counts a period (today, UTC). */
+  period: boolean;
+  usedText: string;
+  directText: string;
+  limitText: string | null;
+  periodText: string | null;
+};
+
+/** Source: `schemas/ui/render-models/kn.org-node-usage.v1.schema.json#/$defs/link`. */
+export type RenderModelOrgNodeUsageLink = {
+  route: string;
+  params: { [key: string]: string };
+};
 
 /**
  * One field of the detail's record (spec p2/34 R6, R7): its display text and, when the caller may change it, `editable` with `editLabel`. `editing` while its inline edit is open: the renderer sends `fieldChange {value}`, `commitField`, `cancelField`; `editField` opens it; `search {field, text}` searches a reference's target.

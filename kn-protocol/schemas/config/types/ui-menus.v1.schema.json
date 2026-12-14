@@ -242,6 +242,7 @@
               "description": "Shell mechanism with a stable name. The catalog is closed: a new action is a schema change.",
               "enum": [
                 "shell.switch-workspace",
+                "shell.switch-assignment",
                 "shell.api-tokens",
                 "shell.theme-mode",
                 "shell.density",

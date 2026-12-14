@@ -779,7 +779,11 @@ async fn a_hidden_required_field_is_400_with_no_pointer(pool: PgPoolOptions, con
 async fn a_guest_refusal_opens_no_transaction(pool: PgPoolOptions, connect: PgConnectOptions) {
     let w = World::new(pool, connect, all()).await;
     let scope = w.h.scope(&w.h.b).await;
-    let mut held = w.h.db.begin_tenant(&scope).await.unwrap();
+    let mut held =
+        w.h.db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     held.security_metadata_exclusive(w.h.b.id).await.unwrap();
     let started = Instant::now();
     for target in ["profiles", "profile-object-permissions", "collections", "fields"] {
@@ -1063,7 +1067,10 @@ async fn identify_opens_no_transaction_for_no_subject(pool: PgPoolOptions, conne
     let path = api_path(&h.b, "users");
     let (status, body) = h.call(Method::GET, &path, &h.b, None, None).await;
     refused(status, &body);
-    let held = h.db.begin_tenant(&scope).await.unwrap();
+    let held =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let started = Instant::now();
     let (status, body) = h.call(Method::GET, &path, &h.b, None, None).await;
     refused(status, &body);
@@ -1580,4 +1587,158 @@ async fn a_guest_gets_401_on_every_history_route(pool: PgPoolOptions, connect: P
     let (status, body) = w.anonymous(Method::POST, &rest, Some(json!({}))).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
     refused(status, &body);
+}
+
+// ---- Kn-dev spec p9/10 R23, R32, R33: a custom host's node (`hnid`) -----------------------------
+
+/// A request through a custom host of `node` (the edge's `hnid`): as `user`, or a guest.
+async fn on_host(
+    w: &World,
+    method: Method,
+    rest: &str,
+    user: Option<Uuid>,
+    node: Uuid,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
+    let path = api_path(&w.h.b, rest);
+    let now = jiff::Timestamp::now().as_second();
+    let mut claims = json!({
+        "iss": kn_service::assertion::ISSUER, "aud": crate::AUDIENCE, "iat": now, "exp": now + 30,
+        "tid": w.h.b.uuid().to_string(), "htm": method.as_str(), "htu": path, "hnid": node.to_string(),
+    });
+    if let Some(user) = user {
+        claims["sub"] = json!(user.to_string());
+        claims["amr"] = json!("oidc");
+    }
+    let assertion = w.h.running.sign_bound(&claims);
+    let mut request =
+        w.h.http
+            .request(method, w.h.running.url(&path))
+            .header(kn_service::assertion::HEADER, assertion);
+    if let Some(body) = body {
+        request = request
+            .header("content-type", "application/vnd.api+json")
+            .body(body.to_string());
+    }
+    read(request.send().await.unwrap()).await
+}
+
+/// The node a note sits at, read by the admin.
+async fn node_of(w: &World, id: &str) -> String {
+    let path = api_path(&w.h.b, &format!("{COLLECTION}/{id}"));
+    let (status, body) = w.h.get(&path, &w.h.b, w.h.b.admin).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    body["data"]["relationships"]["orgNode"]["data"]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("no orgNode: {body}"))
+        .to_owned()
+}
+
+/// The titles a list answered, sorted.
+fn titles(body: &Value) -> Vec<String> {
+    let mut titles: Vec<String> = body["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["attributes"]["title"].as_str().unwrap_or_default().to_owned())
+        .collect();
+    titles.sort();
+    titles
+}
+
+/// R33: a guest on a custom host binds at the host's node: its create sits there, and its list
+/// reads that node's reach only.
+#[sqlx::test(migrations = false)]
+async fn a_guest_on_a_custom_host_binds_at_the_host_node(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let w = World::new(pool, connect, all()).await;
+    let north = w.h.region_node(&w.h.b, "North").await;
+    w.note(w.first, "at the root").await;
+    w.open(w.collection, COLLECTION, json!({"canRead": true, "canCreate": true}))
+        .await;
+    let body = create_body(COLLECTION, json!({"title": "from the host"}));
+    let (status, created) = on_host(&w, Method::POST, COLLECTION, None, north, Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let id = created["data"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(node_of(&w, &id).await, north.to_string());
+    let (status, body) = on_host(&w, Method::GET, COLLECTION, None, north, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(titles(&body), ["from the host"], "{body}");
+}
+
+/// R33: a host whose node is suspended, gone or another tenant's answers the guest as a tenant
+/// without guest access does: `401`.
+#[sqlx::test(migrations = false)]
+async fn a_suspended_host_node_answers_401(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let w = World::new(pool, connect, all()).await;
+    let north = w.h.region_node(&w.h.b, "North").await;
+    let theirs = w.h.region_node(&w.h.a, "Theirs").await;
+    w.open(w.collection, COLLECTION, json!({"canRead": true})).await;
+    let (status, body) = on_host(&w, Method::GET, COLLECTION, None, north, None).await;
+    assert_eq!(status, StatusCode::OK, "a live node: {body}");
+    for node in [Uuid::now_v7(), theirs] {
+        let (status, body) = on_host(&w, Method::GET, COLLECTION, None, node, None).await;
+        refused(status, &body);
+    }
+    let (status, body) =
+        w.h.patch(
+            &w.h.b,
+            w.h.b.admin,
+            "org-nodes",
+            &north.to_string(),
+            json!({"status": "SUSPENDED"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, body) = on_host(&w, Method::GET, COLLECTION, None, north, None).await;
+    refused(status, &body);
+}
+
+/// R33, §5 Q2: a guest on a platform host (no `hnid`) stays at the root: its create sits at the
+/// root and it reads every node's rows.
+#[sqlx::test(migrations = false)]
+async fn a_platform_guest_stays_at_the_root(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let w = World::new(pool, connect, all()).await;
+    let north = w.h.region_node(&w.h.b, "North").await;
+    w.open(w.collection, COLLECTION, json!({"canRead": true, "canCreate": true}))
+        .await;
+    let body = create_body(COLLECTION, json!({"title": "on the host"}));
+    let (status, _) = on_host(&w, Method::POST, COLLECTION, None, north, Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let body = create_body(COLLECTION, json!({"title": "on the platform"}));
+    let (status, created) = w.anonymous(Method::POST, COLLECTION, Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let id = created["data"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(node_of(&w, &id).await, w.h.b.uuid().to_string());
+    let (status, body) = w.anonymous(Method::GET, COLLECTION, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(titles(&body), ["on the host", "on the platform"], "{body}");
+}
+
+/// R23: `hnid` never rebinds a signed-in caller: on a custom host a user reads at its own
+/// binding, every node's rows from the root.
+#[sqlx::test(migrations = false)]
+async fn hnid_never_rebinds_a_signed_in_caller(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let w = World::new(pool, connect, all()).await;
+    let north = w.h.region_node(&w.h.b, "North").await;
+    w.note(w.first, "at the root").await;
+    w.open(w.collection, COLLECTION, json!({"canCreate": true})).await;
+    let body = create_body(COLLECTION, json!({"title": "at north"}));
+    let (status, _) = on_host(&w, Method::POST, COLLECTION, None, north, Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (status, body) = on_host(&w, Method::GET, COLLECTION, Some(w.h.b.admin), north, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(titles(&body), ["at north", "at the root"], "{body}");
+}
+
+/// R32: a signed-in caller's create on a custom host sits at the caller's own node, never the
+/// host's.
+#[sqlx::test(migrations = false)]
+async fn hnid_never_places_a_signed_in_create(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let w = World::new(pool, connect, all()).await;
+    let north = w.h.region_node(&w.h.b, "North").await;
+    let body = create_body(COLLECTION, json!({"title": "signed in"}));
+    let (status, created) = on_host(&w, Method::POST, COLLECTION, Some(w.first), north, Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let id = created["data"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(node_of(&w, &id).await, w.h.b.uuid().to_string());
 }

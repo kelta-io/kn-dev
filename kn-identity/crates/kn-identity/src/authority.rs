@@ -8,11 +8,16 @@
 //! `HEAD` passes on `systemPermissions` or `readOnlySystemPermissions`; any other method on
 //! `systemPermissions` only. The source scan `scans::delegated_reads_use_via` keeps every
 //! delegated decision here.
+//!
+//! [`other_user`] is the per-user routes' other-user branch (kn-dev spec p9/07 R25): core's
+//! identity-security admission judges the credential's bound assignment, root or not, and the
+//! target's ownership (R24). There is no local `MANAGE_USERS` check beside it.
 
 use axum::http::Method;
 use kn_service::assertion::{Amr, Assertion};
 use uuid::Uuid;
 
+use crate::core_client::security::{self, Action};
 use crate::core_client::{CoreApi, CoreError, Principal};
 
 /// R4's intent of a permission check, from the method alone (never from a tag).
@@ -64,20 +69,63 @@ impl Authority {
     }
 }
 
+/// Kn-dev spec p9/07 R25: core's admission of `action` on another user `target` of the
+/// request's tenant, for the credential the assertion binds (a session or a PAT, at the root or
+/// below it). Every caller of the other-user branch asks it; the caller's own branch never does.
+///
+/// # Errors
+///
+/// Core's refusal as it answered it: `NotFound` (a target a non-root binding does not own, or
+/// none), `Forbidden` (no `MANAGE_USERS` on the bound profile), `Unauthorized`, or `Unavailable`
+/// (an outage, or an admission that is not current). The route maps it: a list answers an empty
+/// page for a refusal, a get or a command `404` (R25).
+pub async fn other_user(
+    state: &crate::web::Identity,
+    ctx: &crate::web::TenantCtx,
+    action: Action,
+    target: Uuid,
+) -> Result<(), security::Error> {
+    let deadline = tokio::time::Instant::now() + state.settings.platform().delivery().decision_deadline;
+    let resource = security::Resource::User { user_id: target };
+    let request = security::AdmissionRequest::for_context(ctx, action, ctx.id(), resource)?;
+    let admission = state.core.security_admit(request, deadline).await?;
+    if admission.current(action, ctx.id(), resource, state.clock.now()) {
+        Ok(())
+    } else {
+        Err(security::Error::Unavailable)
+    }
+}
+
 /// Whether `assertion` is a delegated request: `amr` `delegated` with its `act`.
 pub fn is_delegated(assertion: &Assertion) -> bool {
     assertion.amr == Some(Amr::Delegated)
 }
 
-/// The authority of `user` in `tenant` for the request `assertion` verified. A delegated request
-/// is read through its `act.sub` and nothing else; one without `act` is no caller (`NotFound`,
-/// which every route answers `403`).
+/// The authority of `user` in `tenant` for the request `assertion` verified, read with the
+/// assertion's assignment (`aid`, kn-dev spec p9/02 C14): its profile and permissions. A
+/// delegated request is read through its `act.sub` and nothing else; one without `act`, or any
+/// request without a binding, or whose assignment is not live at its `nid`, is no caller
+/// (`NotFound`, which every route answers `403`).
 pub async fn read(core: &dyn CoreApi, assertion: &Assertion, tenant: Uuid, user: Uuid) -> Result<Authority, CoreError> {
+    let Some(binding) = assertion.binding else {
+        return Err(CoreError::NotFound);
+    };
+    let bound = crate::assignments::Bound {
+        assignment: binding.assignment,
+        node: binding.node,
+    };
+    // The edge applied the credential's cutoff (R34); here the assignment is live now.
+    let live = |read: Option<&crate::core_client::AssignmentState>| {
+        crate::assignments::judge(read, bound, jiff::Timestamp::MAX).is_ok()
+    };
     if is_delegated(assertion) {
         let Some(via) = assertion.actor else {
             return Err(CoreError::NotFound);
         };
-        let read = core.principal_via(tenant, user, via).await?;
+        let read = core.principal_via(tenant, user, via, binding.assignment).await?;
+        if !live(read.principal.assignment.as_ref()) {
+            return Err(CoreError::NotFound);
+        }
         let mut principal = read.principal;
         principal.platform_admin = false;
         return Ok(Authority {
@@ -86,12 +134,41 @@ pub async fn read(core: &dyn CoreApi, assertion: &Assertion, tenant: Uuid, user:
             via: Some(via),
         });
     }
-    let principal = core.principal(tenant, user).await?;
+    let principal = self::bound(core, assertion, tenant, user).await?;
     Ok(Authority {
         principal,
         read_only: Vec::new(),
         via: None,
     })
+}
+
+/// The principal of `user` read with the assertion's assignment (`aid`, kn-dev spec p9/02 C14):
+/// its profile, permissions and platform-admin flag. An assertion without a binding, or whose
+/// assignment is not live at its `nid`, is no caller (`NotFound`).
+///
+/// # Errors
+///
+/// [`CoreError`].
+pub async fn bound(
+    core: &dyn CoreApi,
+    assertion: &Assertion,
+    tenant: Uuid,
+    user: Uuid,
+) -> Result<Principal, CoreError> {
+    let Some(binding) = assertion.binding else {
+        return Err(CoreError::NotFound);
+    };
+    let principal = core
+        .principal_at(tenant, user, crate::core_client::At::Assignment(binding.assignment))
+        .await?;
+    let bound = crate::assignments::Bound {
+        assignment: binding.assignment,
+        node: binding.node,
+    };
+    if crate::assignments::judge_principal(&principal, bound, jiff::Timestamp::MAX).is_err() {
+        return Err(CoreError::NotFound);
+    }
+    Ok(principal)
 }
 
 #[cfg(test)]
@@ -111,8 +188,10 @@ mod tests {
             expires_at: 0,
             credential: None,
             client_ip: None,
+            host_node: None,
             resource: None,
             app: None,
+            binding: Some(kn_service::assertion::testing::default_binding(tenant, user)),
         }
     }
 

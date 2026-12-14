@@ -420,7 +420,7 @@ mod tests {
             tenant(id: Uuid) -> crate::tenant::TenantDoc;
             edge_routes() -> Value;
             edge_route_policies() -> crate::authz::PolicyDoc;
-            principal(tenant: Uuid, user: Uuid) -> crate::principal::Principal;
+            principal(tenant: Uuid, user: Uuid, assignment: Option<Uuid>) -> crate::principal::Principal;
         }
 
         fn pat<'a>(

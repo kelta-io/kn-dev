@@ -103,6 +103,33 @@ async fn an_items_apply_creates_then_plans_nothing(pool: PgPoolOptions, connect:
     assert_eq!(first["planDigest"], plan["data"]["attributes"]["digest"], "{log}");
 }
 
+/// Kn-dev spec p9/03 R14 through an apply: `treeReads` is filled, so an apply that leaves it out
+/// converges, and one that makes the collection `tenant` clears it and then plans nothing.
+#[sqlx::test(migrations = false)]
+async fn tree_settings_apply_and_converge(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    h.items_applied(&h.a, json!({"items": orders()})).await;
+    let tenant = || {
+        let mut items = orders();
+        items[0]["content"]["treeScope"] = json!("tenant");
+        json!({"items": items})
+    };
+    h.items_applied(&h.a, tenant()).await;
+    let (status, again) = h.plan_items(&h.a, tenant()).await;
+    assert_eq!(status, StatusCode::OK, "{again}");
+    assert!(steps(&again).is_empty(), "{again}");
+    let (status, read) = h
+        .get(
+            &format!("/{}/api/collection-definitions/orders", h.a.slug),
+            &h.a,
+            h.a.admin,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{read}");
+    assert_eq!(read["data"]["attributes"]["treeScope"], "tenant", "{read}");
+    assert_eq!(read["data"]["attributes"]["treeReads"], Value::Null, "{read}");
+}
+
 /// C3: a merge delete lists its cascade, is destructive and needs `allowDestructive`.
 #[sqlx::test(migrations = false)]
 async fn merge_delete_lists_cascade(pool: PgPoolOptions, connect: PgConnectOptions) {

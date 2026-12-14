@@ -146,7 +146,7 @@ impl Fixture {
         sqlx::query(
             "INSERT INTO setting_value (id, tenant_id, scope, key, value, updated_at) \
              VALUES ($1, $2, 'tenant', $3, $4, now()) \
-             ON CONFLICT (tenant_id, scope, profile_id, user_id, key) DO UPDATE SET value = EXCLUDED.value",
+             ON CONFLICT (tenant_id, scope, profile_id, user_id, org_node_id, key) DO UPDATE SET value = EXCLUDED.value",
         )
         .bind(Uuid::now_v7())
         .bind(tenant)
@@ -170,6 +170,90 @@ impl Fixture {
         .execute(&mut admin)
         .await
         .unwrap();
+    }
+
+    /// `tenant`'s tree (kn-dev spec p9/11's fixtures): root → A → A1, and B; returns
+    /// `(a, a1, b)`.
+    async fn tree(&self, tenant: Uuid) -> (Uuid, Uuid, Uuid) {
+        let mut admin = self.tdb.admin().await;
+        for name in ["root", "branch"] {
+            sqlx::query(
+                "INSERT INTO org_node_type (id, tenant_id, name, display_name, allowed_parents) \
+                 VALUES ($1, $2, $3, $3, '[]') ON CONFLICT DO NOTHING",
+            )
+            .bind(Uuid::now_v7())
+            .bind(tenant)
+            .bind(name)
+            .execute(&mut admin)
+            .await
+            .unwrap();
+        }
+        let (a, a1, b) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        for (node, parent, kind) in [
+            (tenant, None, "root"),
+            (a, Some(tenant), "branch"),
+            (a1, Some(a), "branch"),
+            (b, Some(tenant), "branch"),
+        ] {
+            sqlx::query(
+                "INSERT INTO org_node (id, tenant_id, parent_id, name, node_type) VALUES ($1, $2, $3, 'n', $4)",
+            )
+            .bind(node)
+            .bind(tenant)
+            .bind(parent)
+            .bind(kind)
+            .execute(&mut admin)
+            .await
+            .unwrap();
+        }
+        for (ancestor, descendant, depth) in [
+            (tenant, tenant, 0),
+            (tenant, a, 1),
+            (tenant, a1, 2),
+            (tenant, b, 1),
+            (a, a, 0),
+            (a, a1, 1),
+            (a1, a1, 0),
+            (b, b, 0),
+        ] {
+            sqlx::query(
+                "INSERT INTO org_node_closure (tenant_id, ancestor_id, descendant_id, depth) VALUES ($1, $2, $3, $4)",
+            )
+            .bind(tenant)
+            .bind(ancestor)
+            .bind(descendant)
+            .bind(depth)
+            .execute(&mut admin)
+            .await
+            .unwrap();
+        }
+        (a, a1, b)
+    }
+
+    /// An `org-node` value of `rate.node-share` at `node`.
+    async fn node_share(&self, tenant: Uuid, node: Uuid, value: &Value) {
+        let mut admin = self.tdb.admin().await;
+        sqlx::query(
+            "INSERT INTO setting_value (id, tenant_id, scope, org_node_id, key, value, updated_at) \
+             VALUES ($1, $2, 'org-node', $3, $4, $5, now())",
+        )
+        .bind(Uuid::now_v7())
+        .bind(tenant)
+        .bind(node)
+        .bind(kn_rate::policy::NODE_SHARE)
+        .bind(value)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    }
+
+    /// The heads' kinds, sorted.
+    async fn head_kinds(&self) -> Vec<String> {
+        let mut admin = self.tdb.admin().await;
+        sqlx::query_scalar("SELECT key_kind FROM rate_tenant_head ORDER BY key_kind")
+            .fetch_all(&mut admin)
+            .await
+            .unwrap()
     }
 
     async fn context(&self) -> Context {
@@ -205,7 +289,19 @@ fn postauth(context: &Context, sequence: u64, tenant: Uuid, user: Uuid, revision
         path: "/api/orders".to_owned(),
         tenant_id: tenant,
         user_id: user,
+        org_node_id: None,
     })
+}
+
+/// [`postauth`] bound at `node` (kn-dev spec p9/11 R21).
+fn postauth_at(context: &Context, sequence: u64, tenant: Uuid, user: Uuid, node: Uuid, revision: &str) -> Admission {
+    match postauth(context, sequence, tenant, user, revision) {
+        Admission::Postauth(mut body) => {
+            body.org_node_id = Some(node);
+            Admission::Postauth(body)
+        }
+        other => other,
+    }
 }
 
 fn guest(context: &Context, sequence: u64, tenant: Uuid, method: &str, revision: &str) -> Admission {
@@ -1572,7 +1668,136 @@ async fn spend(f: &Fixture, user: Uuid) -> Result<ledger::Spend, Refusal> {
     use core_settings::layers::TenantScopes as _;
     let tenant = TenantId::from_uuid(f.tenant).unwrap();
     let scope = f.tenants.scope(tenant).await.unwrap().unwrap();
-    ledger::spend(&f.db, &scope, user).await
+    ledger::spend(&f.db, &scope, user, None).await
+}
+
+async fn spend_at(f: &Fixture, user: Uuid, node: Uuid) -> Result<ledger::Spend, Refusal> {
+    use core_settings::layers::TenantScopes as _;
+    let tenant = TenantId::from_uuid(f.tenant).unwrap();
+    let scope = f.tenants.scope(tenant).await.unwrap().unwrap();
+    ledger::spend(&f.db, &scope, user, Some(node)).await
+}
+
+/// Kn-dev spec p9/11 R19: a node share with no daily budget forms no key and spends nothing: an
+/// unlimited tenant's run at a node is unlimited.
+#[sqlx::test(migrations = false)]
+async fn node_share_is_inert_without_a_daily_limit(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let (a, a1, _) = f.tree(f.tenant).await;
+    f.node_share(f.tenant, a, &json!(0.001)).await;
+    for _ in 0..3 {
+        assert_eq!(
+            spend_at(&f, Uuid::now_v7(), a1).await.unwrap(),
+            ledger::Spend::Unlimited
+        );
+    }
+    assert_eq!(f.head_kinds().await, Vec::<String>::new());
+}
+
+/// Kn-dev spec p9/11 R20, R21: the nearest share on the request's path makes `node:<share node>`,
+/// debited beside the tenant and member keys. A's share of 0.3 of a burst of 10 is 3, shared by
+/// every caller in A's subtree; B, a sibling with no share, is not capped; A1's own `null` would
+/// stop the walk.
+#[sqlx::test(migrations = false)]
+async fn node_key_debits_with_tenant_and_user(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let (a, a1, b) = f.tree(f.tenant).await;
+    f.tenant_value(f.tenant, "quota.api-calls-per-day", &json!(86_400))
+        .await;
+    f.tenant_value(f.tenant, "edge.rate-limit.user-share", &json!(0.5))
+        .await;
+    f.node_share(f.tenant, a, &json!(0.3)).await;
+    let revision = tenant_revision(f.tenant, json!(86_400), json!(0.5));
+    let context = f.context().await;
+    let mut sequence = 0;
+    let mut admit = |user: Uuid, node: Uuid| {
+        sequence += 1;
+        postauth_at(&context, sequence, f.tenant, user, node, &revision)
+    };
+    // Two callers below A share A's three.
+    let (one, two) = (Uuid::now_v7(), Uuid::now_v7());
+    for (user, node) in [(one, a1), (two, a), (one, a1)] {
+        let decision = f.admit(&admit(user, node)).await.unwrap();
+        assert_eq!(decision.decision, Verdict::Allow);
+    }
+    let denied = f.admit(&admit(two, a1)).await.unwrap();
+    assert_eq!(
+        (denied.decision, denied.limiting_key),
+        (Verdict::Deny, LimitingKey::Node)
+    );
+    // B is not in A's subtree.
+    let calm = f.admit(&admit(Uuid::now_v7(), b)).await.unwrap();
+    assert_eq!(calm.decision, Verdict::Allow);
+    assert_eq!(
+        f.scalar_i64("SELECT count(*) FROM rate_tenant_head WHERE key_kind = 'node'")
+            .await,
+        1,
+        "one key for A's subtree"
+    );
+    // A null at A1 stops the walk: A1's callers are A's no more.
+    f.node_share(f.tenant, a1, &Value::Null).await;
+    let free = f.admit(&admit(Uuid::now_v7(), a1)).await.unwrap();
+    assert_eq!(free.decision, Verdict::Allow);
+}
+
+/// Kn-dev spec p9/11 R21: the tenant, member and node keys are one bundle: one call writes all
+/// three heads, and a denial on the node key debits neither of the others.
+#[sqlx::test(migrations = false)]
+async fn three_keys_one_call(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let (a, _, _) = f.tree(f.tenant).await;
+    f.tenant_value(f.tenant, "quota.api-calls-per-day", &json!(86_400))
+        .await;
+    f.tenant_value(f.tenant, "edge.rate-limit.user-share", &json!(0.5))
+        .await;
+    f.node_share(f.tenant, a, &json!(0.1)).await;
+    let revision = tenant_revision(f.tenant, json!(86_400), json!(0.5));
+    let context = f.context().await;
+    let user = Uuid::now_v7();
+    let first = f
+        .admit(&postauth_at(&context, 1, f.tenant, user, a, &revision))
+        .await
+        .unwrap();
+    assert_eq!(first.decision, Verdict::Allow);
+    assert_eq!(f.head_kinds().await, ["node", "tenant", "user"]);
+    let tats = "SELECT string_agg(key_kind || '=' || tat_ns, ',' ORDER BY key_kind) FROM rate_tenant_head \
+                WHERE key_kind IN ('tenant', 'user')";
+    let before: String = {
+        let mut admin = f.tdb.admin().await;
+        sqlx::query_scalar(tats).fetch_one(&mut admin).await.unwrap()
+    };
+    let denied = f
+        .admit(&postauth_at(&context, 2, f.tenant, user, a, &revision))
+        .await
+        .unwrap();
+    assert_eq!(
+        (denied.decision, denied.limiting_key),
+        (Verdict::Deny, LimitingKey::Node),
+        "a share of 0.1 of a burst of 10 is 1"
+    );
+    let after: String = {
+        let mut admin = f.tdb.admin().await;
+        sqlx::query_scalar(tats).fetch_one(&mut admin).await.unwrap()
+    };
+    assert_eq!(before, after, "a denied node spends no tenant or member credit");
+}
+
+/// Kn-dev spec p9/11 R21: a guest bundle names no node, so a node share never reaches it.
+#[sqlx::test(migrations = false)]
+async fn guest_has_no_node_key(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let (a, _, _) = f.tree(f.tenant).await;
+    f.node_share(f.tenant, a, &json!(0.001)).await;
+    let revision = open_guests(&f, 100, 100).await;
+    let context = f.context().await;
+    for sequence in 1..=3 {
+        let decision = f
+            .admit(&guest(&context, sequence, f.tenant, "GET", &revision))
+            .await
+            .unwrap();
+        assert_eq!(decision.decision, Verdict::Allow);
+    }
+    assert_eq!(f.head_kinds().await, ["guest-calls"]);
 }
 
 /// Kn-dev spec p3/06 D5: a flow's tool call spends its actor's bundle with no edge context: one

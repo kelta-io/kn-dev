@@ -500,6 +500,28 @@ impl Catalog {
         Ok(catalog)
     }
 
+    /// The catalog of a caller whose definitions read is refused below the root (kn-dev spec p9/06
+    /// R54): `/api/me/permissions` only, no collection, no config types.
+    ///
+    /// # Errors
+    /// The platform's [`ApiError`] of the permissions read.
+    pub async fn read_permissions(
+        api: &dyn Api,
+        limits: Limits,
+        metrics: &Metrics,
+    ) -> Result<Self, ApiError> {
+        let permissions = api
+            .send(ApiCall::get(&["me", "permissions"], Vec::new()))
+            .await;
+        metrics.catalog_read(CatalogPart::Permissions, permissions.is_ok());
+        let attributes = permissions?
+            .pointer("/data/attributes")
+            .cloned()
+            .unwrap_or(Value::Null);
+        Ok(Self::of(&[], &attributes, limits.max_collections)
+            .with_max_seed_records(limits.max_seed_records))
+    }
+
     /// The narrow read of the view app's relay (kn-dev spec p8/08 R16a): the definitions and
     /// `/api/me/permissions` only, never the config types (nor, in the caller, `/api/me`, the
     /// flows or the module actions).

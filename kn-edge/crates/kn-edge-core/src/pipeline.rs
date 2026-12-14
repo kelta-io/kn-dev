@@ -29,6 +29,7 @@ use kn_config::Secret;
 use kn_db::TenantId;
 use kn_nats::config::ConfigDispatcher;
 use kn_routes::{Auth, Base, Cors, Handler, Kind, Method, Route, Service, Target};
+use kn_service::assertion::Binding;
 use kn_service::{REQUEST_ID_HEADER, RequestId};
 use kn_settings::{CONFIG_NAMES, HttpLayers, Settings};
 use tracing::Instrument as _;
@@ -47,6 +48,7 @@ use crate::credential::Offered;
 use crate::errors::{self, EdgeError, answers_json_api, is_api_target, render};
 use crate::guest::{self, Budget, GuestDebit, GuestLedger, GuestSlot, GuestSlots, LedgerAnswer};
 use crate::headers::{self, DEFAULT_PROFILE};
+use crate::hosts::{CUSTOM_HOSTS, CustomHost, HostRegistry};
 use crate::jwks::Jwks;
 use crate::jwt::{self, AuthMethod, Expected, Refusal};
 pub use crate::limits::UpstreamTimeouts;
@@ -54,7 +56,7 @@ use crate::metrics::{
     DELEGATED_ACTOR_INACTIVE, DELEGATED_SUBJECT_INACTIVE, MODULE_ROUTE_LABEL, PRM_NOT_FOUND, PRM_OK, metrics,
 };
 use crate::pat::{self, Pats};
-use crate::principal::{PLATFORM_ADMINS, PROFILE_SYSTEM_PERMISSIONS, Principals};
+use crate::principal::{BindingRefusal, PLATFORM_ADMINS, PROFILE_SYSTEM_PERMISSIONS, Principal, Principals};
 use crate::registry::{self, CompiledRoute, CompiledTable, EDGE_ROUTES, Found, RouteRegistry};
 use crate::resource;
 use crate::revocation::Revocations;
@@ -66,6 +68,7 @@ use crate::settings::{
 };
 use crate::tenant::{Learned, TENANTS, TenantDoc, Tenants};
 use crate::tenant_policies::{GuestGate, ModuleRoutes};
+use crate::tls::{Certificates, TlsSettings};
 use crate::trace::ClientTrace;
 use crate::upgrade::{self, UpgradeRefusal};
 use crate::usage::ApiCalls;
@@ -98,6 +101,9 @@ pub struct RequestHead {
     pub chunked: bool,
     /// `Content-Length`, when the adapter read one.
     pub content_length: Option<u64>,
+    /// The connection's normalized SNI on the TLS listener (kn-dev spec p9/10 R22); `None` on
+    /// the public listener.
+    pub tls_sni: Option<String>,
 }
 
 impl fmt::Debug for RequestHead {
@@ -112,6 +118,7 @@ impl fmt::Debug for RequestHead {
             .field("proxy_source", &self.proxy_source)
             .field("chunked", &self.chunked)
             .field("content_length", &self.content_length)
+            .field("tls_sni", &self.tls_sni)
             .finish()
     }
 }
@@ -459,6 +466,9 @@ pub struct EdgeOptions {
     /// The guest budgets' ledger: `None` debits through [`Edge::admission`], and a test passes a
     /// fake.
     pub guest_ledger: Option<Arc<dyn GuestLedger>>,
+    /// `KN_EDGE_TLS_PORT` is set (kn-dev spec p9/10 R22): the TLS listener serves the custom
+    /// hosts, and the public listener answers them `421`.
+    pub tls_listener: bool,
 }
 
 struct Inner {
@@ -483,6 +493,9 @@ struct Inner {
     /// Tenants whose settings view an anonymous guest request is loading in the background.
     cold_loads: Arc<Mutex<HashSet<Uuid>>>,
     admission: Arc<RateAdmission>,
+    hosts: HostRegistry,
+    certificates: Certificates,
+    tls_listener: bool,
 }
 
 /// Whether `client` is in `edge.rate-limit.exempt-cidrs`. A value that cannot be read answers `503`,
@@ -522,9 +535,14 @@ fn relative_path(rest: &[&str]) -> String {
     format!("/{}", rest.join("/"))
 }
 
-/// What a denial records of the request, beyond the route check's answer.
+/// What a denial records of the request, beyond the route check's answer, and what the org-tree
+/// guard reads of it (kn-dev spec p9/02 R28).
 struct Caller<'a> {
     method: &'a str,
+    /// The parsed method.
+    verb: Method,
+    /// The segments after the base and the slug.
+    rest: &'a [&'a str],
     client: IpAddr,
     user_agent: Option<&'a [u8]>,
     request_id: &'a str,
@@ -569,6 +587,9 @@ fn header(value: &str) -> HeaderValue {
 /// token, and what the assertion may name of it (`cexp` with `cjti` or `cpid`).
 struct Verified {
     user: Uuid,
+    /// The assignment the credential is bound to (kn-dev spec p9/02 R25): the assertion's `nid`
+    /// and `aid`.
+    binding: Binding,
     /// `oidc` (a sign-in's access token), `service` (a service principal's), `delegated` (a
     /// module's install acting for `user`, kn-dev spec p5/01) or `pat`.
     amr: &'static str,
@@ -657,12 +678,32 @@ fn bearer(value: &HeaderValue) -> Option<&str> {
 impl Edge {
     /// An edge over `options`, before any startup task ran.
     pub fn new(options: EdgeOptions) -> Result<Self, String> {
+        // The tree table is embedded: an edge that cannot read it never starts (kn-dev spec p9/04 R9).
+        crate::tree_guard::table()?;
         let signer = Signer::from_pem(&options.signing_key)?;
         let settings = EdgeSettings::new(options.settings, &options.issuer);
         let admission = RateAdmission::new(options.core.clone(), settings.clone());
         let guest_ledger = options
             .guest_ledger
             .unwrap_or_else(|| Arc::new(admission::LedgerGuests(admission.clone())));
+        let read_timeout = settings
+            .live_platform()
+            .map(|values| values.millis(settings::CUSTOM_HOSTS_READ_TIMEOUT));
+        let hosts = HostRegistry::new(options.core.clone(), read_timeout.clone());
+        let certificates = Certificates::new(
+            options.core.clone(),
+            hosts.clone(),
+            signer.clone(),
+            TlsSettings {
+                cache_entries: settings.live_platform().map(|values| {
+                    usize::try_from(values.u64(settings::TLS_CERTIFICATE_CACHE_ENTRIES)).unwrap_or(usize::MAX)
+                }),
+                key_read_interval: settings
+                    .live_platform()
+                    .map(|values| values.seconds(settings::TLS_KEY_READ_INTERVAL)),
+                read_timeout,
+            },
+        );
         Ok(Self {
             inner: Arc::new(Inner {
                 tenants: Tenants::new(options.core.clone()),
@@ -685,6 +726,9 @@ impl Edge {
                 upstreams: options.upstreams,
                 signer,
                 settings,
+                hosts,
+                certificates,
+                tls_listener: options.tls_listener,
             }),
         })
     }
@@ -743,7 +787,23 @@ impl Edge {
                 timeout,
             )),
             guest_ledger: None,
+            tls_listener: config.tls_port.is_some(),
         })
+    }
+
+    /// The custom-host registry (kn-dev spec p9/10 R19).
+    pub fn hosts(&self) -> &HostRegistry {
+        &self.inner.hosts
+    }
+
+    /// The TLS listener's certificates and handshake (kn-dev spec p9/10 R22).
+    pub fn certificates(&self) -> &Certificates {
+        &self.inner.certificates
+    }
+
+    /// Whether `KN_EDGE_TLS_PORT` is set.
+    pub fn has_tls_listener(&self) -> bool {
+        self.inner.tls_listener
     }
 
     /// The issuer base.
@@ -872,6 +932,19 @@ impl Edge {
                     edge.inner.policies.invalidate();
                 }
                 async { Ok(()) }
+            }
+        });
+        // Kn-dev spec p9/10 R19, R22: the registry changes here only, and every host a delivery
+        // touched loses its cached certificate.
+        dispatcher = dispatcher.on(CUSTOM_HOSTS, {
+            let edge = edge.clone();
+            move |delivery| {
+                let edge = edge.clone();
+                async move {
+                    let touched = edge.inner.hosts.apply(&delivery).await?;
+                    edge.inner.certificates.drop_touched(&touched);
+                    Ok(())
+                }
             }
         });
         dispatcher = dispatcher
@@ -1108,6 +1181,29 @@ impl Edge {
         ))
     }
 
+    /// The custom host this request names (kn-dev spec p9/10 R20, R22), or `None` for any other
+    /// host. On the TLS listener the `Host` must be the connection's SNI and still a host of the
+    /// registry; on the public listener a custom host is misdirected while the TLS listener
+    /// serves custom hosts. Both are `421`.
+    fn custom_host(&self, head: &RequestHead, raw_host: Option<&str>) -> Result<Option<CustomHost>, EdgeError> {
+        let name = raw_host
+            .and_then(|value| routing::normalize_host(value, PublicScheme::Https))
+            .map(|host| host_name(&host).to_owned());
+        if let Some(sni) = &head.tls_sni {
+            if name.as_deref() != Some(sni.as_str()) {
+                return Err(EdgeError::MisdirectedRequest);
+            }
+            return self.inner.hosts.get(sni).map(Some).ok_or(EdgeError::MisdirectedRequest);
+        }
+        let Some(found) = name.and_then(|name| self.inner.hosts.get(&name)) else {
+            return Ok(None);
+        };
+        if self.inner.tls_listener {
+            return Err(EdgeError::MisdirectedRequest);
+        }
+        Ok(Some(found))
+    }
+
     /// Steps 1–14 for one request head.
     ///
     /// Each step that can wait is a child span of the current span (`edge.rate.preauth`,
@@ -1140,7 +1236,7 @@ impl Edge {
         if health::is_health_request(&head.method, &head.target) {
             return Decision::Health;
         }
-        if phase == Phase::Starting || !self.inner.tenants.is_loaded() {
+        if phase == Phase::Starting || !self.inner.tenants.is_loaded() || !self.inner.hosts.is_loaded() {
             return self.refuse(&answer, &EdgeError::UNAVAILABLE);
         }
         let Some(table) = self.inner.routes.current() else {
@@ -1196,12 +1292,31 @@ impl Edge {
             return self.refuse(&answer, &EdgeError::HeadersTooLarge(max_header_bytes));
         }
 
-        // 6. Base and tenant.
-        let host = headers
-            .get(HOST)
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| routing::normalize_host(v, scheme));
-        let location = routing::locate(&table, &self.inner.issuer, host.as_deref(), method, &path);
+        // 6. Base and tenant. A custom host names its tenant (kn-dev spec p9/10 R20–R22): its
+        // public scheme is `https`, and its `Host` must be the connection's SNI on the TLS
+        // listener.
+        let raw_host = headers.get(HOST).and_then(|v| v.to_str().ok());
+        let custom = match self.custom_host(head, raw_host) {
+            Ok(custom) => custom,
+            Err(error) => return self.refuse(&answer, &error),
+        };
+        let scheme = if custom.is_some() || head.tls_sni.is_some() {
+            PublicScheme::Https
+        } else {
+            scheme
+        };
+        let location = match &custom {
+            Some(custom) => {
+                let Some(holder) = self.inner.tenants.routable_by_id(custom.tenant_id) else {
+                    return self.refuse(&answer, &EdgeError::TenantNotFound(custom.host.clone()));
+                };
+                routing::locate_custom(&table, &self.inner.issuer, &holder.slug, &path)
+            }
+            None => {
+                let host = raw_host.and_then(|v| routing::normalize_host(v, scheme));
+                routing::locate(&table, &self.inner.issuer, host.as_deref(), method, &path)
+            }
+        };
         answer.meta_path.clone_from(&location.meta_path);
         // The preauth bundle (spec p2/18, Admission item 1): after `locate` and an in-memory route
         // find, before `learn` and any tenant work. An unlimited policy makes no call.
@@ -1261,26 +1376,29 @@ impl Edge {
 
         // 7. Route.
         let rest: Vec<&str> = location.rest.iter().map(String::as_str).collect();
-        let compiled = match table.find(base, tenant.is_some(), with_root, &rest, method) {
+        let kind = location.custom;
+        let compiled = match table.find_kind(base, tenant.is_some(), with_root, &rest, method, kind) {
             Found::Route(route) => route,
-            Found::MethodNotAllowed(allow) => match table.find(base, tenant.is_some(), with_root, &rest, Method::Get) {
-                // A preflight of a `cors: public` route, whose one method is `GET` (kn-dev spec
-                // p8/07 C3): step 8 answers it.
-                Found::Route(route)
-                    if route.route.cors == Cors::Public && cors::is_preflight(&head.method, &headers) =>
-                {
-                    route
+            Found::MethodNotAllowed(allow) => {
+                match table.find_kind(base, tenant.is_some(), with_root, &rest, Method::Get, kind) {
+                    // A preflight of a `cors: public` route, whose one method is `GET` (kn-dev spec
+                    // p8/07 C3): step 8 answers it.
+                    Found::Route(route)
+                        if route.route.cors == Cors::Public && cors::is_preflight(&head.method, &headers) =>
+                    {
+                        route
+                    }
+                    _ => {
+                        return self.refuse(
+                            &answer,
+                            &EdgeError::MethodNotAllowed {
+                                method: head.method.clone(),
+                                allow,
+                            },
+                        );
+                    }
                 }
-                _ => {
-                    return self.refuse(
-                        &answer,
-                        &EdgeError::MethodNotAllowed {
-                            method: head.method.clone(),
-                            allow,
-                        },
-                    );
-                }
-            },
+            }
             Found::NotFound => return self.refuse(&answer, &not_found),
         };
         // 7 (module routes, kn-dev spec p4/06 C9): a request that matches the `module-routes`
@@ -1299,6 +1417,8 @@ impl Edge {
             answer.challenge = self.module_challenge(tenant, &rest, method, &platform);
             let caller = Caller {
                 method: &head.method,
+                verb: method,
+                rest: &rest,
                 client,
                 user_agent: headers.get(USER_AGENT).map(HeaderValue::as_bytes),
                 request_id: &answer.request_id,
@@ -1421,6 +1541,8 @@ impl Edge {
         } else {
             let caller = Caller {
                 method: &head.method,
+                verb: method,
+                rest: &rest,
                 client,
                 user_agent: headers.get(USER_AGENT).map(HeaderValue::as_bytes),
                 request_id: &answer.request_id,
@@ -1446,7 +1568,16 @@ impl Edge {
             && is_api_target(&head.target)
         {
             match self
-                .postauth(doc.id, verified.user, &values, &platform, client, &head.method, &rest)
+                .postauth(
+                    doc.id,
+                    verified.user,
+                    verified.binding.node,
+                    &values,
+                    &platform,
+                    client,
+                    &head.method,
+                    &rest,
+                )
                 .instrument(tracing::info_span!("edge.rate.postauth"))
                 .await
             {
@@ -1476,6 +1607,20 @@ impl Edge {
                     &answer,
                     robots(method, self.settings().platform().get::<String>(settings::ROBOTS_TXT)),
                 );
+            }
+            Target::Handler(Handler::CustomHost) => {
+                // Kn-dev spec p9/10 C19: the shell asks which tenant a custom host holds.
+                let Some(custom) = &custom else {
+                    return self.refuse(&answer, &not_found);
+                };
+                let Some(holder) = self.inner.tenants.routable_by_id(custom.tenant_id) else {
+                    return self.refuse(&answer, &EdgeError::TenantNotFound(custom.host.clone()));
+                };
+                let mut reply = self.finish_reply(&answer, custom_host_document(method, &holder.slug));
+                reply
+                    .headers
+                    .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+                return Decision::Reply(reply);
             }
             Target::Handler(Handler::AppleAppSiteAssociation) => {
                 let ids = self.settings().platform().get::<Vec<String>>(settings::APPLE_APP_IDS);
@@ -1525,6 +1670,7 @@ impl Edge {
                 audience: service.as_str(),
                 tenant: doc.id,
                 subject: verified.as_ref().map(|v| v.user),
+                binding: verified.as_ref().map(|v| v.binding),
                 amr: verified.as_ref().map_or(AMR_OIDC, |v| v.amr),
                 actor: verified.as_ref().and_then(|v| v.actor),
                 method: &head.method,
@@ -1539,6 +1685,8 @@ impl Edge {
                 resource: verified.as_ref().and_then(|v| v.resource.as_deref()),
                 // Kn-dev spec p6/09 C2: an `app` caller's client id on a `credential-source` route.
                 app: verified.as_ref().and_then(|v| v.app(route)),
+                // Kn-dev spec p9/10 R23: the custom host's org node, on custom-host requests only.
+                host_node: custom.as_ref().map(|c| c.org_node_id),
             };
             let Some(assertion) = self
                 .inner
@@ -1589,7 +1737,9 @@ impl Edge {
             && guest_slot.is_none()
             && !(module_route && route.auth == Auth::Public)
         {
-            self.inner.api_calls.record(doc.id, Timestamp::now());
+            // Kn-dev spec p9/11 R26: at the credential's node; a call with no binding at the root.
+            let node = verified.as_ref().map_or(doc.id, |verified| verified.binding.node);
+            self.inner.api_calls.record(doc.id, node, Timestamp::now());
         }
         Decision::Forward(Box::new(ForwardPlan {
             route_id: if module_route {
@@ -1818,6 +1968,7 @@ impl Edge {
         &self,
         tenant: Uuid,
         user: Uuid,
+        node: Uuid,
         values: &Values,
         platform: &Values,
         client: IpAddr,
@@ -1845,7 +1996,7 @@ impl Edge {
         match self
             .inner
             .admission
-            .postauth(&keys, &policy.revision(), &request, user)
+            .postauth(&keys, &policy.revision(), &request, user, node)
             .await
         {
             RateAnswer::Allow(allowance) => Ok(Some(allowance)),
@@ -2060,7 +2211,9 @@ impl Edge {
             metrics().delegated_refused(reason);
             error
         };
-        self.authorize_confirmed_as(doc.id, token.user, actor, platform, |principal, acting| {
+        let binding = token.binding;
+        let assignment = Some(binding.assignment);
+        self.authorize_confirmed_as(doc.id, token.user, assignment, actor, platform, |principal, acting| {
             // Status freshness and route admission use the same authenticated binding epoch.
             if token.issued_at < principal.status_changed_at.as_second() {
                 let error = refused(Refusal::Revoked.reason(), EdgeError::InvalidJwt);
@@ -2075,6 +2228,20 @@ impl Edge {
             if !auth_method.admits(&principal.user_type) {
                 let error = refused(Refusal::AuthMethod.reason(), EdgeError::InvalidJwt);
                 return Err(if actor.is_some() {
+                    delegated(DELEGATED_SUBJECT_INACTIVE, error)
+                } else {
+                    error
+                });
+            }
+            // Kn-dev spec p9/02 R25, R34: the token's assignment is live, at its `org_node`, and
+            // the token was issued after its cutoff; a delegated token's caller side the same way.
+            // Then the interim guard (R28), before the route check.
+            if let Err(refusal) = bound(principal, binding, token.issued_at, doc.id, route, caller) {
+                let error = match refusal {
+                    Bound::Revoked => refused(Refusal::Revoked.reason(), EdgeError::InvalidJwt),
+                    Bound::NotEnforced => refused(TREE_GUARD_REASON, EdgeError::OrgNodeNotEnforced),
+                };
+                return Err(if actor.is_some() && matches!(refusal, Bound::Revoked) {
                     delegated(DELEGATED_SUBJECT_INACTIVE, error)
                 } else {
                     error
@@ -2128,6 +2295,7 @@ impl Edge {
         })?;
         Ok(Some(Verified {
             user: token.user,
+            binding,
             amr,
             actor,
             // A resource token is named by its `exp` and `jti` beside `rsrc` (kn-dev spec p8/07
@@ -2344,19 +2512,24 @@ impl Edge {
         &self,
         tenant: Uuid,
         user: Uuid,
+        assignment: Option<Uuid>,
         platform: &Values,
         mut check: impl FnMut(&crate::principal::Principal) -> Result<(), EdgeError>,
     ) -> Result<(), EdgeError> {
-        self.authorize_confirmed_as(tenant, user, None, platform, |principal, _| check(principal))
-            .await
+        self.authorize_confirmed_as(tenant, user, assignment, None, platform, |principal, _| {
+            check(principal)
+        })
+        .await
     }
 
-    /// The principals' decision: `user` alone, or with a delegated token's `actor`, each through
-    /// the principal cache under its own invalidation epoch ([`Principals::authorize_pair`]).
+    /// The principals' decision: `user` (read with its credential's `assignment`) alone, or with a
+    /// delegated token's `actor`, each through the principal cache under its own invalidation
+    /// epoch ([`Principals::authorize_pair`]).
     async fn principal_decision(
         &self,
         tenant: Uuid,
         user: Uuid,
+        assignment: Option<Uuid>,
         actor: Option<Uuid>,
         platform: &Values,
         check: &mut impl FnMut(
@@ -2366,10 +2539,16 @@ impl Edge {
     ) -> Result<(), EdgeError> {
         let principals = &self.inner.principals;
         match actor {
-            None => principals.authorize(tenant, user, platform, |p| check(p, None)).await,
+            None => {
+                principals
+                    .authorize(tenant, user, assignment, platform, |p| check(p, None))
+                    .await
+            }
             Some(actor) => {
                 principals
-                    .authorize_pair(tenant, user, actor, platform, |p, acting| check(p, Some(acting)))
+                    .authorize_pair(tenant, user, assignment, actor, platform, |p, acting| {
+                        check(p, Some(acting))
+                    })
                     .await
             }
         }
@@ -2381,6 +2560,7 @@ impl Edge {
         &self,
         tenant: Uuid,
         user: Uuid,
+        assignment: Option<Uuid>,
         actor: Option<Uuid>,
         platform: &Values,
         mut check: impl FnMut(
@@ -2396,7 +2576,9 @@ impl Edge {
             )
         };
         let policies = &self.inner.tenant_policies;
-        let mut first = self.principal_decision(tenant, user, actor, platform, &mut check).await;
+        let mut first = self
+            .principal_decision(tenant, user, assignment, actor, platform, &mut check)
+            .await;
         // A config event can close the snapshot again between the wait and the check: an answer
         // taken while a refresh is pending is not a decision, so wait and decide anew. An
         // undecided answer with nothing pending may be a snapshot that published during the
@@ -2418,11 +2600,15 @@ impl Edge {
             } else {
                 rechecked = true;
             }
-            first = self.principal_decision(tenant, user, actor, platform, &mut check).await;
+            first = self
+                .principal_decision(tenant, user, assignment, actor, platform, &mut check)
+                .await;
         }
         if denied(&first) && policies.confirm_behind(tenant).await {
             policies.settled(tenant, wait).await?;
-            return self.principal_decision(tenant, user, actor, platform, &mut check).await;
+            return self
+                .principal_decision(tenant, user, assignment, actor, platform, &mut check)
+                .await;
         }
         first
     }
@@ -2468,11 +2654,30 @@ impl Edge {
             .tenant_policies
             .settled(tenant.id, platform.millis(settings::TENANT_POLICY_REFRESH_WAIT))
             .await?;
-        self.authorize_confirmed(tenant.id, doc.user_id, platform, |principal| {
-            self.inner
-                .tenant_policies
-                .check(&self.inner.policies, route, principal, AMR_PAT)
-        })
+        // Kn-dev spec p9/02 R24, R25, R34: the PAT acts as its bound assignment, which must be
+        // live and at its node, and the PAT created after its cutoff; then the guard (R28).
+        let binding = doc.binding();
+        let created = doc.created_at.as_second();
+        self.authorize_confirmed(
+            tenant.id,
+            doc.user_id,
+            Some(binding.assignment),
+            platform,
+            |principal| {
+                match bound(principal, binding, created, tenant.id, route, caller) {
+                    Ok(()) => {}
+                    Err(Bound::Revoked) => return Err(refused(pat::Refusal::Revoked, EdgeError::TokenRevoked)),
+                    Err(Bound::NotEnforced) => {
+                        metrics().auth_refused(TREE_GUARD_REASON);
+                        audit::auth_refused(TREE_GUARD_REASON, &route.id, Some(tenant.id));
+                        return Err(EdgeError::OrgNodeNotEnforced);
+                    }
+                }
+                self.inner
+                    .tenant_policies
+                    .check(&self.inner.policies, route, principal, AMR_PAT)
+            },
+        )
         .await
         .map_err(|error| match error {
             EdgeError::UserNotActive => {
@@ -2488,6 +2693,7 @@ impl Edge {
         self.inner.pats.record_use(tenant.id, &sha256);
         Ok(Verified {
             user: doc.user_id,
+            binding,
             amr: AMR_PAT,
             actor: None,
             held: Held::Pat {
@@ -2538,7 +2744,52 @@ impl Edge {
     }
 }
 
-/// Why step 7 found no derived module route.
+/// The reason an org-tree guard refusal is logged and counted with (kn-dev spec p9/02 R28).
+const TREE_GUARD_REASON: &str = "org-node-not-enforced";
+
+/// Why [`bound`] refused a credential.
+#[derive(Clone, Copy, Debug)]
+enum Bound {
+    /// `401` (`revoked`): the binding is no longer live (kn-dev spec p9/02 R25, R34).
+    Revoked,
+    /// `403 ORG_NODE_NOT_ENFORCED`: a non-root binding on an operation its tag keeps at the root
+    /// (kn-dev spec p9/04 R11).
+    NotEnforced,
+}
+
+/// The binding checks of a verified credential, inside the principal's decision epoch and before
+/// the route check: the principal (read with the credential's assignment) holds a live
+/// assignment at `binding`'s node and the credential was issued after its cutoff, then the
+/// org-tree guard admits the request by the operation's `x-kn-tree` tag (kn-dev spec p9/04 R11).
+fn bound(
+    principal: &Principal,
+    binding: Binding,
+    issued_at: i64,
+    tenant: Uuid,
+    route: &Route,
+    caller: &Caller<'_>,
+) -> Result<(), Bound> {
+    principal
+        .check_binding(binding, issued_at)
+        .map_err(|why: BindingRefusal| {
+            tracing::debug!(?why, "the credential's binding is not live");
+            Bound::Revoked
+        })?;
+    if crate::tree_guard::admits(
+        binding,
+        tenant,
+        &route.owner,
+        route.base,
+        caller.verb,
+        caller.rest,
+        route.tree,
+    ) {
+        Ok(())
+    } else {
+        Err(Bound::NotEnforced)
+    }
+}
+
 enum ModuleMiss {
     /// `404 NOT_FOUND`.
     NotFound,
@@ -2553,9 +2804,37 @@ fn is_module_route(route: &Route) -> bool {
 }
 
 /// `/robots.txt`: `200 text/plain`; `HEAD` gets the headers only.
+/// A normalized host without its port (a custom host never carries one).
+fn host_name(host: &str) -> &str {
+    if host.starts_with('[') {
+        return host;
+    }
+    host.rsplit_once(':').map_or(host, |(name, _)| name)
+}
+
 fn robots(method: Method, body: String) -> Reply {
     let mut headers = HeaderMap::new();
     headers.insert(CONTENT_TYPE, HeaderValue::from_static("text/plain; charset=utf-8"));
+    headers.insert(CONTENT_LENGTH, HeaderValue::from(body.len()));
+    Reply {
+        status: StatusCode::OK,
+        headers,
+        body: if method == Method::Head {
+            Bytes::new()
+        } else {
+            Bytes::from(body)
+        },
+        close: false,
+        stamp: Box::default(),
+    }
+}
+
+/// `GET /ui/shell/host.json` on a custom host (kn-dev spec p9/10 C19): `{"slug"}` of the
+/// holder, `200 application/json`; `HEAD` gets the headers only.
+fn custom_host_document(method: Method, slug: &str) -> Reply {
+    let body = serde_json::json!({ "slug": slug }).to_string();
+    let mut headers = HeaderMap::new();
+    headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
     headers.insert(CONTENT_LENGTH, HeaderValue::from(body.len()));
     Reply {
         status: StatusCode::OK,
@@ -3778,7 +4057,7 @@ mod tests {
         let builder = EdgeBuilder::new();
         let mut feed = testing::route_feed(1);
         feed["routes"].as_array_mut().unwrap().push(json!({
-            "id": "core.api.admin.session", "owner": "kn-core", "base": "root", "tenant": true,
+            "id": "core.api.admin.session", "owner": "core", "base": "root", "tenant": true,
             "path": "/api/admin/session/**", "target": {"service": "kn-core"}, "auth": "required",
             "permission": "API_ACCESS", "tags": ["admin", "session-only"]
         }));
@@ -3845,7 +4124,7 @@ mod tests {
         let builder = EdgeBuilder::new();
         let mut feed = testing::route_feed(1);
         feed["routes"].as_array_mut().unwrap().push(json!({
-            "id": "core.api.admin.session", "owner": "kn-core", "base": "root", "tenant": true,
+            "id": "core.api.admin.session", "owner": "core", "base": "root", "tenant": true,
             "path": "/api/admin/session/**", "target": {"service": "kn-core"}, "auth": "required",
             "permission": "API_ACCESS", "tags": ["admin", "session-only"]
         }));
@@ -4444,7 +4723,11 @@ mod tests {
         let builder = EdgeBuilder::new();
         synthetic_route(&builder);
         let edge = builder.build_loaded().await;
-        let principal = builder.core.principal(builder.tenant, builder.user).await.unwrap();
+        let principal = builder
+            .core
+            .bound_principal(builder.tenant, builder.user)
+            .await
+            .unwrap();
         let profile = principal.profile_id.unwrap();
         let head = testing::authorized(&builder, "GET", "/acme/api/users", &[]);
         assert!(matches!(edge.decide(&head, Phase::Ready).await, Decision::Forward(_)));
@@ -4680,13 +4963,19 @@ mod tests {
         let platform = edge.inner.settings.platform();
         let mut calls = 0;
         let answer = edge
-            .authorize_confirmed(builder.tenant, builder.user, &platform, |principal| {
-                calls += 1;
-                script(calls).unwrap_or_else(|| {
-                    edge.tenant_policies()
-                        .check(edge.policies(), &route, principal, AMR_OIDC)
-                })
-            })
+            .authorize_confirmed(
+                builder.tenant,
+                builder.user,
+                Some(builder.core.root_assignment(builder.user)),
+                &platform,
+                |principal| {
+                    calls += 1;
+                    script(calls).unwrap_or_else(|| {
+                        edge.tenant_policies()
+                            .check(edge.policies(), &route, principal, AMR_OIDC)
+                    })
+                },
+            )
             .await;
         (answer, calls)
     }
@@ -4752,7 +5041,7 @@ mod tests {
         let (tenant, user) = (builder.tenant, builder.user);
         let publish = tokio::spawn(async move {
             tokio::time::sleep(Duration::from_millis(50)).await;
-            let principal = core.principal(tenant, user).await.unwrap();
+            let principal = core.bound_principal(tenant, user).await.unwrap();
             core.set_tenant_policy_document(
                 tenant,
                 crate::tenant_policies::test_document(
@@ -4802,7 +5091,7 @@ mod tests {
                 std::collections::BTreeMap::from([(
                     builder
                         .core
-                        .principal(builder.tenant, builder.user)
+                        .bound_principal(builder.tenant, builder.user)
                         .await
                         .unwrap()
                         .profile_id
@@ -4887,7 +5176,11 @@ mod tests {
             let builder = EdgeBuilder::new();
             synthetic_route(&builder);
             let edge = builder.build_loaded().await;
-            let principal = builder.core.principal(builder.tenant, builder.user).await.unwrap();
+            let principal = builder
+                .core
+                .bound_principal(builder.tenant, builder.user)
+                .await
+                .unwrap();
             let old_profile = principal.profile_id.unwrap();
             let new_profile = Uuid::now_v7();
             builder.core.set_tenant_policy_document(
@@ -4928,5 +5221,445 @@ mod tests {
                 "one bounded fresh binding read after the obsolete RPC"
             );
         }
+    }
+
+    // Kn-dev spec p9/02 R25, R34: the credential's binding.
+
+    fn inval(subject: &str, tenant: Option<Uuid>) -> kn_nats::Delivery {
+        kn_nats::Delivery::Message(kn_nats::Received {
+            subject: subject.to_owned(),
+            payload: Bytes::new(),
+            owner: tenant.map_or(kn_nats::Owner::Platform, |t| {
+                kn_nats::Owner::Tenant(TenantId::from_uuid(t).unwrap())
+            }),
+            message_id: None,
+            outbox_seq: None,
+            stream_seq: 1,
+        })
+    }
+
+    fn bearer_head(method: &str, target: &str, token: &str) -> RequestHead {
+        testing::head(method, target, &[("authorization", &format!("Bearer {token}"))])
+    }
+
+    /// The `401` of a refused credential, with the reason the audit and the metric name.
+    async fn refused_401(edge: &Edge, head: &RequestHead) {
+        let answer = reply(edge.decide(head, Phase::Ready).await);
+        assert_eq!(
+            (answer.status.as_u16(), code(&answer).as_str()),
+            (401, "UNAUTHORIZED"),
+            "{head:?}"
+        );
+    }
+
+    /// R25: an access token without both `org_node` and `org_assignment` is `401` on every route
+    /// the edge verifies (`required`, `optional`, module routes), before any principal read.
+    #[tokio::test]
+    async fn a_token_without_binding_is_refused() {
+        let builder = EdgeBuilder::new();
+        builder
+            .core
+            .set_module_routes(builder.tenant, Some(testing::module_routes()));
+        let edge = builder.build_loaded().await;
+        for claim in ["org_node", "org_assignment"] {
+            let token = builder.token_with(|claims| {
+                claims.as_object_mut().unwrap().remove(claim);
+            });
+            for (method, target) in [
+                ("GET", "/acme/api/users"),
+                ("GET", "/acme/api/tenants"),
+                ("GET", "/acme/api/me"),
+                ("GET", "/acme/modules/acc-x/plans"),
+            ] {
+                refused_401(&edge, &bearer_head(method, target, &token)).await;
+            }
+        }
+        assert_eq!(builder.core.principal_calls(), 0, "refused before the principal");
+        // Bound, the same token passes, and the assertion carries the binding.
+        let forwarded = plan(
+            edge.decide(&bearer_head("GET", "/acme/api/users", &builder.token()), Phase::Ready)
+                .await,
+        );
+        let claims = assertion_claims(&forwarded);
+        assert_eq!(claims["nid"], builder.tenant.to_string());
+        assert_eq!(claims["aid"], builder.core.root_assignment(builder.user).to_string());
+    }
+
+    /// R25, R29, R30: an assignment that is not `ACTIVE`, or whose node is effectively suspended,
+    /// refuses its tokens once the user's (or the node's) invalidation lands.
+    #[tokio::test]
+    async fn a_suspended_assignment_is_revoked() {
+        let builder = EdgeBuilder::new();
+        let edge = builder.build_loaded().await;
+        let root = builder.core.root_assignment(builder.user);
+        let head = bearer_head("GET", "/acme/api/users", &builder.token());
+        plan(edge.decide(&head, Phase::Ready).await);
+        builder
+            .core
+            .change_assignment(root, |a| "SUSPENDED".clone_into(&mut a.status));
+        edge.principals().on_inval(&inval(
+            &format!("kn.inval.principal.{}", builder.user),
+            Some(builder.tenant),
+        ));
+        refused_401(&edge, &head).await;
+        // A node suspended above it: the node event drops the tenant's principals.
+        builder.core.change_assignment(root, |a| {
+            "ACTIVE".clone_into(&mut a.status);
+            a.effectively_suspended = true;
+        });
+        edge.principals().on_inval(&inval(
+            &format!("kn.inval.org-node.{}", Uuid::now_v7()),
+            Some(builder.tenant),
+        ));
+        refused_401(&edge, &head).await;
+        builder
+            .core
+            .change_assignment(root, |a| a.effectively_suspended = false);
+        edge.principals().on_inval(&inval(
+            &format!("kn.inval.org-node.{}", Uuid::now_v7()),
+            Some(builder.tenant),
+        ));
+        plan(edge.decide(&head, Phase::Ready).await);
+    }
+
+    /// R25: a token naming another user's assignment, or one core does not know, is `401`.
+    #[tokio::test]
+    async fn another_users_assignment_is_revoked() {
+        let builder = EdgeBuilder::new();
+        let other = builder.core.add_principal(builder.tenant, "ACTIVE", &["API_ACCESS"]);
+        let edge = builder.build_loaded().await;
+        for assignment in [builder.core.root_assignment(other), Uuid::now_v7()] {
+            let token = builder.token_at(Binding {
+                node: builder.tenant,
+                assignment,
+            });
+            refused_401(&edge, &bearer_head("GET", "/acme/api/users", &token)).await;
+        }
+        // The principal was read with the token's assignment, never without one.
+        assert!(builder.core.principal_assignments().iter().all(Option::is_some));
+    }
+
+    /// R25: a token whose `org_node` is not its assignment's node is `401`, the root included.
+    #[tokio::test]
+    async fn a_token_on_another_node_is_revoked() {
+        let builder = EdgeBuilder::new();
+        let node = Uuid::now_v7();
+        let assignment = builder.core.add_assignment(builder.user, node);
+        let edge = builder.build_loaded().await;
+        let at_root = builder.token_at(Binding {
+            node: builder.tenant,
+            assignment,
+        });
+        refused_401(&edge, &bearer_head("GET", "/acme/api/me", &at_root)).await;
+        let elsewhere = builder.token_at(Binding {
+            node: Uuid::now_v7(),
+            assignment,
+        });
+        refused_401(&edge, &bearer_head("GET", "/acme/api/me", &elsewhere)).await;
+        let right = builder.token_at(Binding { node, assignment });
+        plan(
+            edge.decide(&bearer_head("GET", "/acme/api/me", &right), Phase::Ready)
+                .await,
+        );
+    }
+
+    /// R25: the principal cache is keyed by `(tenant, user, assignment)`: each assignment reads
+    /// its own principal once; the user's invalidation drops every one, a node event the tenant's.
+    #[tokio::test]
+    async fn cache_is_keyed_by_assignment() {
+        let builder = EdgeBuilder::new();
+        let root = builder.core.root_assignment(builder.user);
+        let node = Uuid::now_v7();
+        let below = builder.core.add_assignment(builder.user, node);
+        let edge = builder.build_loaded().await;
+        let at_root = bearer_head("GET", "/acme/api/me", &builder.token());
+        let at_node = bearer_head(
+            "GET",
+            "/acme/api/me",
+            &builder.token_at(Binding {
+                node,
+                assignment: below,
+            }),
+        );
+        for _ in 0..3 {
+            plan(edge.decide(&at_root, Phase::Ready).await);
+            plan(edge.decide(&at_node, Phase::Ready).await);
+        }
+        assert_eq!(
+            builder.core.principal_assignments(),
+            [Some(root), Some(below)],
+            "one read per assignment"
+        );
+        assert_eq!(edge.principals().len(), 2);
+        edge.principals().on_inval(&inval(
+            &format!("kn.inval.principal.{}", builder.user),
+            Some(builder.tenant),
+        ));
+        assert!(edge.principals().is_empty(), "the user's every assignment");
+        plan(edge.decide(&at_root, Phase::Ready).await);
+        plan(edge.decide(&at_node, Phase::Ready).await);
+        assert_eq!(edge.principals().len(), 2);
+        // A node event of another tenant drops nothing; the tenant's drops every entry of it.
+        edge.principals()
+            .on_inval(&inval(&format!("kn.inval.org-node.{node}"), Some(Uuid::now_v7())));
+        assert_eq!(edge.principals().len(), 2);
+        edge.principals()
+            .on_inval(&inval(&format!("kn.inval.org-node.{node}"), Some(builder.tenant)));
+        assert!(edge.principals().is_empty());
+        // A node event without a tenant drops everything (fail safe).
+        plan(edge.decide(&at_root, Phase::Ready).await);
+        edge.principals()
+            .on_inval(&inval(&format!("kn.inval.org-node.{node}"), None));
+        assert!(edge.principals().is_empty());
+    }
+
+    /// R34: a credential issued at or before its assignment's cutoff is refused (whole seconds,
+    /// equal refused); one issued a second later passes. An access token by `iat`, a PAT by
+    /// `createdAt`.
+    #[tokio::test]
+    async fn a_credential_at_the_cutoff_is_refused() {
+        let builder = EdgeBuilder::new();
+        let root = builder.core.root_assignment(builder.user);
+        let iat = Timestamp::now().as_second() - 10;
+        builder.core.change_assignment(root, |a| {
+            a.access_cutoff_at = Some(Timestamp::from_second(iat).unwrap());
+        });
+        let expires = Timestamp::now() + jiff::SignedDuration::from_hours(1);
+        let (pat, _, mut doc) = builder.core.add_pat(builder.tenant, builder.user, expires);
+        let edge = builder.build_loaded().await;
+        let at = |seconds: i64| builder.token_with(|claims| claims["iat"] = json!(seconds));
+        refused_401(&edge, &bearer_head("GET", "/acme/api/users", &at(iat))).await;
+        refused_401(&edge, &bearer_head("GET", "/acme/api/users", &at(iat - 1))).await;
+        plan(
+            edge.decide(&bearer_head("GET", "/acme/api/users", &at(iat + 1)), Phase::Ready)
+                .await,
+        );
+        // The PAT was created a minute ago, before the cutoff: revoked.
+        let answer = reply(
+            edge.decide(&bearer_head("GET", "/acme/api/users", &pat), Phase::Ready)
+                .await,
+        );
+        assert_eq!(answer.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(detail(&answer), "Token has been revoked");
+        // A PAT created in the cutoff's second is refused too; one created after it passes.
+        for (created, admitted) in [(iat, false), (iat + 1, true)] {
+            doc.created_at = Timestamp::from_second(created).unwrap();
+            let (pat, _, _) = builder.core.add_pat_doc(builder.tenant, doc.clone());
+            let decision = edge
+                .decide(&bearer_head("GET", "/acme/api/users", &pat), Phase::Ready)
+                .await;
+            assert_eq!(
+                matches!(decision, Decision::Forward(_)),
+                admitted,
+                "createdAt {created}"
+            );
+        }
+    }
+
+    /// Kn-dev spec p9/10 R20: on a custom host the tenant comes from the registry, never from a
+    /// slug: `/api/users` reaches `acme`. A holder that is not routable is `404
+    /// TENANT_NOT_FOUND`, and a token of another tenant is `401`.
+    #[tokio::test]
+    async fn a_custom_host_takes_its_tenant_from_the_registry() {
+        let builder = EdgeBuilder::new();
+        let (edge, _) = testing::custom_host_edge(&builder).await;
+        let host = ("host", testing::CUSTOM_HOST);
+        let forwarded = plan(
+            edge.decide(
+                &testing::authorized(&builder, "GET", "/api/users", &[host]),
+                Phase::Ready,
+            )
+            .await,
+        );
+        assert_eq!(forwarded.tenant, Some(builder.tenant));
+        assert_eq!(forwarded.target, b"/acme/api/users");
+        assert_eq!(forwarded.set.get(X_FORWARDED_HOST).unwrap(), testing::CUSTOM_HOST);
+        assert_eq!(forwarded.set.get(X_FORWARDED_PROTO).unwrap(), "https");
+
+        // Another tenant's token: 401, though its own slug would route.
+        let other = builder.core.add_tenant("globex", "ACTIVE");
+        let user = builder.core.add_principal(other, "ACTIVE", &["API_ACCESS"]);
+        let token = builder.token_with(|claims| {
+            claims["iss"] = json!(format!("{}/globex", builder.issuer_base()));
+            claims["aud"] = json!(format!("{}/globex/api", builder.issuer_base()));
+            claims["tenant_id"] = json!(other.to_string());
+            claims["sub"] = json!(user.to_string());
+        });
+        let bearer = format!("Bearer {token}");
+        let refused = reply(
+            edge.decide(
+                &testing::head("GET", "/api/users", &[host, ("authorization", &bearer)]),
+                Phase::Ready,
+            )
+            .await,
+        );
+        assert_eq!(refused.status, StatusCode::UNAUTHORIZED);
+
+        // A holder that stops being routable: 404 TENANT_NOT_FOUND, never another tenant.
+        let suspended = builder.core.add_tenant("initech", "SUSPENDED");
+        let shop = builder.core.add_custom_host("shop.example.test", suspended);
+        edge.hosts()
+            .apply(&kn_nats::testing::config_delivery(
+                crate::hosts::CUSTOM_HOSTS,
+                None,
+                shop.domain_id,
+                kn_nats::config::ConfigChange::Created,
+            ))
+            .await
+            .unwrap();
+        let refused = reply(
+            edge.decide(
+                &testing::head("GET", "/api/users", &[("host", "shop.example.test")]),
+                Phase::Ready,
+            )
+            .await,
+        );
+        assert_eq!(refused.status, StatusCode::NOT_FOUND);
+        assert_eq!(code(&refused), "TENANT_NOT_FOUND");
+    }
+
+    /// Kn-dev spec p9/10 C14: a host that is neither the platform's nor a custom host resolves
+    /// as before the slice (the slug from the path), and the platform host is unchanged.
+    #[tokio::test]
+    async fn an_unknown_host_resolves_as_today() {
+        let builder = EdgeBuilder::new();
+        let (edge, _) = testing::custom_host_edge(&builder).await;
+        for host in [testing::APP_HOST, "other.example.test"] {
+            let decision = edge
+                .decide(
+                    &testing::authorized(&builder, "GET", "/acme/api/users", &[("host", host)]),
+                    Phase::Ready,
+                )
+                .await;
+            let claims = testing::assertion_claims(&decision).unwrap();
+            assert!(claims.get("hnid").is_none(), "{host}");
+            let forwarded = plan(decision);
+            assert_eq!(forwarded.target, b"/acme/api/users", "{host}");
+            // `/api/users` without a slug is not a tenant path there.
+            let unscoped = edge
+                .decide(
+                    &testing::authorized(&builder, "GET", "/api/users", &[("host", host)]),
+                    Phase::Ready,
+                )
+                .await;
+            assert_eq!(reply(unscoped).status, StatusCode::NOT_FOUND, "{host}");
+        }
+        // `host.json` is the custom host's only.
+        let platform = reply(
+            edge.decide(&testing::head("GET", "/ui/shell/host.json", &[]), Phase::Ready)
+                .await,
+        );
+        assert_eq!(platform.status, StatusCode::NOT_FOUND);
+    }
+
+    /// Kn-dev spec p9/10 R22: the public listener serves a custom host only while no TLS
+    /// listener is configured; with one it answers `421`. On the TLS listener the `Host` must be
+    /// the connection's SNI and a host the registry still holds.
+    #[tokio::test]
+    async fn misdirected_requests_are_421() {
+        let builder = EdgeBuilder::new().tls_listener();
+        let (edge, row) = testing::custom_host_edge(&builder).await;
+        let host = ("host", testing::CUSTOM_HOST);
+        let misdirected = reply(
+            edge.decide(&testing::head("GET", "/api/users", &[host]), Phase::Ready)
+                .await,
+        );
+        assert_eq!(misdirected.status, StatusCode::MISDIRECTED_REQUEST);
+        assert_eq!(code(&misdirected), "MISDIRECTED_REQUEST");
+        // The platform host is unaffected.
+        assert!(matches!(
+            edge.decide(
+                &testing::authorized(&builder, "GET", "/acme/api/users", &[]),
+                Phase::Ready
+            )
+            .await,
+            Decision::Forward(_)
+        ));
+
+        let mut over_tls = testing::authorized(&builder, "GET", "/api/users", &[host]);
+        over_tls.tls_sni = Some(testing::CUSTOM_HOST.to_owned());
+        assert!(matches!(
+            edge.decide(&over_tls, Phase::Ready).await,
+            Decision::Forward(_)
+        ));
+        // Another Host on that connection.
+        let mut crossed = testing::head("GET", "/acme/api/users", &[]);
+        crossed.tls_sni = Some(testing::CUSTOM_HOST.to_owned());
+        assert_eq!(
+            reply(edge.decide(&crossed, Phase::Ready).await).status,
+            StatusCode::MISDIRECTED_REQUEST
+        );
+        // The host leaves the registry while the connection stays open.
+        builder.core.remove_custom_host(testing::CUSTOM_HOST);
+        edge.hosts()
+            .apply(&kn_nats::testing::config_delivery(
+                crate::hosts::CUSTOM_HOSTS,
+                None,
+                row.domain_id,
+                kn_nats::config::ConfigChange::Deleted,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(
+            reply(edge.decide(&over_tls, Phase::Ready).await).status,
+            StatusCode::MISDIRECTED_REQUEST
+        );
+    }
+
+    /// Kn-dev spec p9/10 C19: `GET /ui/shell/host.json` on a custom host names its holder's
+    /// slug and is never cached.
+    #[tokio::test]
+    async fn host_json_names_the_slug() {
+        let builder = EdgeBuilder::new();
+        let (edge, _) = testing::custom_host_edge(&builder).await;
+        let answer = reply(
+            edge.decide(
+                &testing::head("GET", "/ui/shell/host.json", &[("host", testing::CUSTOM_HOST)]),
+                Phase::Ready,
+            )
+            .await,
+        );
+        assert_eq!(answer.status, StatusCode::OK);
+        assert_eq!(answer.headers.get(CACHE_CONTROL).unwrap(), "no-store");
+        assert_eq!(answer.headers.get(CONTENT_TYPE).unwrap(), "application/json");
+        let body: Value = serde_json::from_slice(&answer.body).unwrap();
+        assert_eq!(body, json!({"slug": "acme"}));
+    }
+
+    /// Kn-dev spec p9/10 R21: on a custom host, `https://<host>` is the request's own origin, so
+    /// a same-host `Origin` is not cross-origin even when no CORS origin is configured.
+    #[tokio::test]
+    async fn the_custom_host_is_its_own_origin() {
+        let builder = EdgeBuilder::new();
+        let (edge, _) = testing::custom_host_edge(&builder).await;
+        let origin = format!("https://{}", testing::CUSTOM_HOST);
+        let same = edge
+            .decide(
+                &testing::authorized(
+                    &builder,
+                    "GET",
+                    "/api/users",
+                    &[("host", testing::CUSTOM_HOST), ("origin", &origin)],
+                ),
+                Phase::Ready,
+            )
+            .await;
+        assert!(matches!(same, Decision::Forward(_)), "{same:?}");
+        let other = reply(
+            edge.decide(
+                &testing::authorized(
+                    &builder,
+                    "GET",
+                    "/api/users",
+                    &[
+                        ("host", testing::CUSTOM_HOST),
+                        ("origin", "https://elsewhere.example.test"),
+                    ],
+                ),
+                Phase::Ready,
+            )
+            .await,
+        );
+        assert_eq!(other.status, StatusCode::FORBIDDEN);
     }
 }

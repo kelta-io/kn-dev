@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use core_metadata::{DerivedError, FieldError, WriteError};
+use core_metadata::{ConflictAt, DerivedError, FieldError, WriteError};
 use core_query::{EngineError, QueryError};
 use kn_jsonapi::{ErrorMeta, ErrorObject, LinkBuilder, Source};
 use kn_service::RequestId;
@@ -97,6 +97,11 @@ pub const WORDING: &[(&str, &str)] = &[
         "This tenant has too many requests in progress; retry shortly",
     ),
 ];
+
+/// `ORG_NODE_READ_ONLY`, as the write pipeline's placement answers it (kn-dev spec p9/03 C16).
+pub const ORG_NODE_READ_ONLY: &str = core_metadata::placement::ORG_NODE_READ_ONLY;
+/// Its detail for a `root-write` collection's shared rows (kn-dev spec p9/05 R25).
+pub const ORG_NODE_READ_ONLY_DETAIL: &str = "This collection is read-only at the org node your sign-in is bound to";
 
 /// The codes kn-jsonapi's negotiation words itself (`406`, `415`, a refused parameter).
 pub const NEGOTIATION_CODES: &[&str] = &["INVALID_QUERY", "UNSUPPORTED_MEDIA_TYPE", "NOT_ACCEPTABLE"];
@@ -299,7 +304,12 @@ impl ApiError {
     /// Whether the access stage said no to this caller, as opposed to failing: `403`, or `401` for
     /// a caller with no user (spec p2/25 → Guest answers).
     pub fn is_denial(&self) -> bool {
-        matches!(self.code(), "FORBIDDEN" | "UNAUTHORIZED")
+        // Kn-dev spec p9/05 A1: a `root` collection refused below the root is unreadable there,
+        // as a collection the profile cannot read.
+        matches!(
+            self.code(),
+            "FORBIDDEN" | "UNAUTHORIZED" | core_settings::api::ORG_NODE_NOT_ENFORCED | ORG_NODE_READ_ONLY
+        )
     }
 
     /// `403 FORBIDDEN` with the permission hook's text.
@@ -309,6 +319,22 @@ impl ApiError {
             "FORBIDDEN",
             &[("action", action), ("collection", collection)],
         )
+    }
+
+    /// `403 ORG_NODE_NOT_ENFORCED` (kn-dev spec p9/03 R35, R36): a route or collection that does
+    /// not scope its reads to a node's reach, for a caller bound below the root.
+    pub fn org_node_not_enforced() -> Self {
+        Self::new(
+            StatusCode::FORBIDDEN,
+            core_settings::api::ORG_NODE_NOT_ENFORCED,
+            core_settings::api::ORG_NODE_NOT_ENFORCED_DETAIL,
+        )
+    }
+
+    /// `403 ORG_NODE_READ_ONLY` (kn-dev spec p9/03 C16, p9/05 R25, R26): a write that a binding
+    /// below the root may not make, of a `root-write` collection's shared rows.
+    pub fn org_node_read_only() -> Self {
+        Self::new(StatusCode::FORBIDDEN, ORG_NODE_READ_ONLY, ORG_NODE_READ_ONLY_DETAIL)
     }
 
     /// `404 TENANT_NOT_FOUND`.
@@ -491,6 +517,17 @@ impl From<WriteError> for ApiError {
             }
             WriteError::Conflict { code, detail, meta } | WriteError::Capped { code, detail, meta } => {
                 Self::new(status, code, detail).with_meta(meta)
+            }
+            WriteError::ConflictAt(conflict) | WriteError::RefusedAt(conflict) => {
+                let ConflictAt {
+                    code,
+                    detail,
+                    pointer,
+                    meta,
+                } = *conflict;
+                Self::new(status, code, detail)
+                    .with_source(Source::Pointer(pointer))
+                    .with_meta(meta)
             }
             WriteError::Denied { detail, meta } => Self::new(status, "FORBIDDEN", detail).with_meta(meta),
             // Kn-dev spec p8/16 R13–R15: at the derived field's pointer, when it may be named.

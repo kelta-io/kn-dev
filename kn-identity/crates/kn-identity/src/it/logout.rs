@@ -543,7 +543,7 @@ async fn redemption_racing_sign_out_leaves_no_live_grant(pool: PgPoolOptions, co
     let mut barrier =
         s.h.state
             .db
-            .begin_tenant(&crate::store::scope(s.tenant_id()))
+            .begin_tenant(&crate::store::scope(s.tenant_id()), kn_db::NodeBinding::root("test"))
             .await
             .unwrap();
     sql::lock_user(&mut barrier, ada.user_id).await.unwrap();

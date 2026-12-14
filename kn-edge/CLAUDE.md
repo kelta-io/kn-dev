@@ -16,7 +16,7 @@ auto-merges.
 |---|---|---|
 | `crates/kn-edge-core` | the whole request pipeline, the registries, their config handlers and the startup tasks. **No Pingora type, no Pingora dependency** (M10, checked in CI) | p1/10 |
 | `pipeline` | **the seam** (below): `RequestHead`, `Edge::decide` → `Decision`, `ForwardPlan`, `Reply`, `ResponseEdits`, `Edge::on_upstream_response`, `Edge::failure_reply`, `ListenerSettings`, `Edge::dispatcher` | Request pipeline |
-| `startup` | `register(service, &edge, &nats)`: startup tasks 1–8, the background tasks, the `nats` health check, the NATS drain | Startup, readiness and shutdown |
+| `startup` | `register(service, &edge, &nats)`: startup tasks 1–9 (9: the custom-host registry, kn-dev p9/10), the background tasks, the `nats` health check, the NATS drain | Startup, readiness and shutdown |
 | `bootstrap` | `EdgeConfig` (`NAMES`, `VARS`, `Topology`): exit `78`, one line per variable, never a value; `IssuerBase`, `UpstreamUrl`, `Upstreams` | Bootstrap config |
 | `framing`, `health` | step 1's HTTP/1.1 framing check; which requests go to kn-service's health router | Limits → Framing; Listeners and trust |
 | `strip`, `client_ip`, `trace` | steps 3–4: the stripped headers (every `Kn-*` but `END_TO_END`'s `Kn-Operation-Plan`, kn-dev p8/06 R12), the client address and public scheme, a client `traceparent` as a link only | Forwarding → Stripped headers; Listeners and trust |
@@ -24,13 +24,14 @@ auto-merges.
 | `cors`, `limits` | steps 8–9 (`cors: public` for the protected-resource metadata, kn-dev spec p8/07 C3); the upstream timeouts and the retry rule | CORS; Limits |
 | `resource` | OAuth protected resources (kn-dev spec p8/07 C2–C5): a resource route's URI, its RFC 9728 metadata URL, what a metadata path names (below) | kn-dev p8/07 |
 | `jwks`, `jwt`, `revocation` | step 10: kn-identity's JWKS (`/internal/jwks`), access-token checks (`auth_method` `internal`, `service`, `delegated` or `app`, `jwt::AuthMethod`: the token's `amr` is taken from it, never assumed; `service` needs a `SERVICE` principal and `internal`, `delegated` or `app` an `INTERNAL` or `PORTAL` one, else `401`; a `ws` route refuses `service` with `403`, kn-dev spec p4/02 C18, C23; `app`, a connected app's user token, is refused `403` on a `ws` or `sse` route and on an acting module route, kn-dev spec p5/08 C17, except a resource token on its own resource route, kn-dev spec p8/07 C5; check 12, a delegated token's `act` and `source` and the source's `j.`/`pid.` marker, kn-dev spec p5/01 C14, below), the `KN_REVOCATIONS` view (`kn_revocation::RevocationView`; `Revocations::is_revoked(key)`) | Credentials |
+| `tree_guard` | the org-tree guard (kn-dev spec p9/04 R11–R13): kn-protocol's `generated/tree-operations.json`, embedded through the crate's link `tree-operations.json` (`kn_routes::tree::TreeTable`); a non-root binding passes only an operation tagged `reach`, `self` or `subtree-admin` of the matched route's owner; `403 ORG_NODE_NOT_ENFORCED` elsewhere (below) | kn-dev p9/02, p9/04 |
 | `upgrade`, `credential`, `forward` | `ws` routes: step 7a's WebSocket upgrade check (`400` before the credential); the credential from `Authorization` or one `kn.bearer.` entry of `Sec-WebSocket-Protocol` (`Offered`, never in `Debug`); the forwarded handshake (`Upgrade`/`Connection` set again, the protocols without the bearer entry, no `Sec-WebSocket-Extensions`) | kn-dev p2/02 E2–E10; [`docs/routes.md`](docs/routes.md) → `ws` routes |
-| `usage` | API-call usage (kn-dev spec p2/06): each forwarded `/{slug}/api/**` request counts for its tenant and UTC day; the `quota usage` task reports the counts in batches to `POST /internal/quota-usage`; [`docs/operations.md`](docs/operations.md) → Quota usage | kn-dev p2/06 → Usage |
+| `usage` | API-call usage (kn-dev spec p2/06): each forwarded `/{slug}/api/**` request counts for its tenant, org node (the credential's `nid`, the root with no binding; entries carry `orgNodeId`, kn-dev spec p9/11 R26) and UTC day; the `quota usage` task reports the counts in batches to `POST /internal/quota-usage`; [`docs/operations.md`](docs/operations.md) → Quota usage | kn-dev p2/06 → Usage |
 | `pat` | step 10 for a personal access token (kn-dev spec p2/01): shape, the `pat.<sha256>` marker first, the `(tenantId, sha256)` cache over `GET /internal/pats/{tenantId}/{sha256}` (`404` cached briefly, a failed call `503` and never cached), expiry, the batched last-used reports (`POST /internal/pats/last-used`); [`docs/operations.md`](docs/operations.md) → Personal access tokens | kn-dev p2/01 → Edge |
 | `admission` | rate admission (kn-dev spec p2/18): the context supervisor, sequences, the deny memo, the five-echo reply check and the rate headers; [`docs/operations.md`](docs/operations.md) → Rate admission | kn-dev p2/18 |
 | `guest` | guest admission's budgets (kn-dev spec p2/25): the strict `quota.guest-*` reads, the per-tenant in-flight slots, and `GuestLedger`, implemented by `admission::LedgerGuests`; [`docs/operations.md`](docs/operations.md) → Guest admission | kn-dev p2/25 → Budget |
-| `principal`, `authz` | steps 11–12: the principal cache and its invalidations; the Cedar route check (`kn_routes::policies`) in the context `{amr}` (`oidc`, `pat`, `service` for a module's service principal, `delegated` for a delegated token, `app` for a connected app's user token (kn-dev spec p5/08 C17), or `none` for a guest; `Policies::check_as`; a delegated token's two-sided check is `TenantPolicies::check_delegated`, below); a route tagged `session-only` (kn-dev spec p3/05 C11: the platform credentials) answers only `oidc`, by the seeded policy `pat-no-session-only`, and a route tagged `credential-issuance` only `oidc` too, by `pat-no-credential-issuance` (`amr != "oidc"`, kn-dev spec p4/02 C18) | Principal; Route check |
-| `assertion`, `headers`, `errors` | step 13's `Kn-Assertion` (ES256, kid = RFC 7638 thumbprint; `amr` `oidc`, `pat`, `service`, `delegated` or `app`, from the credential, and `act` with `delegated`; `cip` the resolved client address, canonical, on every assertion, kn-dev p2/11 C16; on a `ws` or `sse` route also `cexp`/`cjti`, the token's `exp`/`jti`, kn-dev p2/02 E10, p4/06 C10; on an acting module route the source credential, `cexp` with `cjti` or, for a PAT, `cpid`, kn-dev p5/01 C13; on a route tagged `credential-source` a PAT's `cexp`/`cpid` or an app token's `capp` (its client id), kn-dev p6/09 C2, `pipeline::names_credential`); step 14's response-header profiles, their placeholders `{issuerOrigin}`, `{imageOrigins}`, `{connectOrigins}` (kn-dev p6/04 C16, `edge.connect-origins`) and `{scriptHashes}` (p4/16 C13 retired `{isolatedUiOrigin}`; the shell profile has `frame-src 'none'`), the response's `Kn-*` strip and, off `cors: upstream` routes, the upstream's `Access-Control-Allow-Origin`; the error document (kn-sdk-rust `kn-jsonapi`) and its media type | Forwarding; Responses; kn-dev p2/09a |
+| `principal`, `authz` | steps 11–12: the principal cache, keyed `(tenant, user, assignment)` and read with the credential's assignment (kn-dev spec p9/02, below), and its invalidations; the Cedar route check (`kn_routes::policies`) in the context `{amr}` (`oidc`, `pat`, `service` for a module's service principal, `delegated` for a delegated token, `app` for a connected app's user token (kn-dev spec p5/08 C17), or `none` for a guest; `Policies::check_as`; a delegated token's two-sided check is `TenantPolicies::check_delegated`, below); a route tagged `session-only` (kn-dev spec p3/05 C11: the platform credentials) answers only `oidc`, by the seeded policy `pat-no-session-only`, and a route tagged `credential-issuance` only `oidc` too, by `pat-no-credential-issuance` (`amr != "oidc"`, kn-dev spec p4/02 C18) | Principal; Route check |
+| `assertion`, `headers`, `errors` | step 13's `Kn-Assertion` (ES256, kid = RFC 7638 thumbprint; `amr` `oidc`, `pat`, `service`, `delegated` or `app`, from the credential, and `act` with `delegated`; `nid` and `aid` exactly with `sub`, kn-dev p9/02 R26; `cip` the resolved client address, canonical, on every assertion, kn-dev p2/11 C16; on a `ws` or `sse` route also `cexp`/`cjti`, the token's `exp`/`jti`, kn-dev p2/02 E10, p4/06 C10; on an acting module route the source credential, `cexp` with `cjti` or, for a PAT, `cpid`, kn-dev p5/01 C13; on a route tagged `credential-source` a PAT's `cexp`/`cpid` or an app token's `capp` (its client id), kn-dev p6/09 C2, `pipeline::names_credential`); step 14's response-header profiles, their placeholders `{issuerOrigin}`, `{imageOrigins}`, `{connectOrigins}` (kn-dev p6/04 C16, `edge.connect-origins`) and `{scriptHashes}` (p4/16 C13 retired `{isolatedUiOrigin}`; the shell profile has `frame-src 'none'`), the response's `Kn-*` strip and, off `cors: upstream` routes, the upstream's `Access-Control-Allow-Origin`; the error document (kn-sdk-rust `kn-jsonapi`) and its media type | Forwarding; Responses; kn-dev p2/09a |
 | `settings`, `clients`, `cache`, `audit`, `metrics` | the `edge.*` definitions and typed readers; core's and kn-identity's internal clients; the TTL cache; security events; meters (`kn_edge_request_duration_seconds`, kn-dev spec p5/17 C2: `Edge::record_duration`, called by the adapter for every answer) | Settings; Internal calls; Observability |
 | `audit::coalesce`, `audit::reporter` | `access.denied` (kn-dev spec p2/11): the volatile windows (first and closed events, a window opens only with a buffer slot; `authMethod` `jwt`, `pat`, `service`, `delegated` or `app`, a delegated denial keyed by its actor too); the buffer, the `audit reports` task and the shutdown flush to `POST /internal/audit-events` (retry once, drop new); [`docs/operations.md`](docs/operations.md) → Audit reports | kn-dev p2/11 → Edge reports, Coalescing |
 | `crates/kn-edge-core/package/` | the kn-edge system package: `routes.json`, `route-policies.cedar`, `platform/setting-definitions.json` (compiled in as the settings fallback). A link to kn-protocol `modules/kn-edge/package/` (kn-dev spec ops/monorepo D6): one file each | Route registry contract; Settings |
@@ -50,8 +51,9 @@ The adapter turns each request head into a `RequestHead` and acts on what `Edge:
 It decides nothing itself.
 
 - `RequestHead { method: String, target: Vec<u8>, version, headers: HeaderMap, peer, proxy_source,
-  chunked, content_length }`: the method token and the raw target as received; `proxy_source` is
-  the PROXY header's source when there is one.
+  chunked, content_length, tls_sni }`: the method token and the raw target as received; `proxy_source` is
+  the PROXY header's source when there is one; `tls_sni` the normalized SNI of a connection on the
+  custom hosts' TLS listener (kn-dev spec p9/10 R22), else `None`.
 - `Edge::client_trace(&head) -> Option<ClientTrace>`: step 4's trace decision before `decide`, so the
   adapter's entry span covers the decision (`None` for a health or info request, not traced).
 - `Edge::decide(&head, Phase) -> Decision` (async). `Phase` is `Starting`, `Ready` or
@@ -387,6 +389,10 @@ cannot read: core must ship its definitions before an edge that reads them. Ther
 a reply that misses any of the five echoes is `503`. The context supervisor is a background task,
 so readiness does not wait for a context and a finite path answers `503` until it holds one.
 `testing::FakeCore::rate_reply` scripts the ledger; `admission/it.rs` is the pipeline's test map.
+Kn-dev spec p9/11 R21: the postauth body carries the verified `nid` (`orgNodeId`), and core adds
+the node key of the nearest `rate.node-share` (`LimitingKey::Node`); the edge never
+computes it, so `hold` keeps no memo for it. Tests `admission::it::{postauth_body_carries_the_node,
+node_share_denial_headers, exempt_drops_node_key}`, `usage::tests::calls_are_reported_per_node`.
 
 ## P5/19 the CLI's files
 
@@ -468,3 +474,100 @@ resources; [`docs/operations.md`](docs/operations.md) → Rate admission.
   `resource::tests::resource_uri_vectors` (kn-protocol `schemas/module/resource-uri-vectors.json`, read in
   place), `admission::it::authorize_url_client_budget_keys_by_address`; fixtures
   `testing::{resource_module_routes, resource_edge, resource_token_with, PUBLIC_BASE, MCP_RESOURCE}`.
+
+## P9/02 assignments and tokens
+
+kn-dev spec p9/02 R24–R26, R28, R34, C12–C14. Every user credential is bound to one org
+assignment; the edge checks the binding on every route it verifies and signs it.
+
+- **The binding.** `jwt::verify` check 9a: an access token (every `auth_method`) without both
+  `org_node` and `org_assignment` (UUIDs) is `401` (`Refusal::Binding`, reason `binding`), before
+  any principal read; `AccessToken.binding`. A delegated token's are its source's. A PAT's is the
+  lookup's `orgAssignmentId`/`orgNodeId` (`PatDoc::binding`, with `createdAt`; all required).
+- **The principal.** `GET /internal/principals/{t}/{u}?orgAssignment=<aid>`: profile,
+  permissions and platform-admin flag are the assignment's, and `Principal.assignment` describes
+  it. A delegated token's acting principal is read without `orgAssignment` (status fields and
+  `delegationProfileId` only). The cache key is `(tenant, user, Option<assignment>)`;
+  `kn.inval.principal.<userId>` drops every entry of the user, `kn.inval.org-node.<nodeId>` every
+  entry of the event's tenant (a platform-owned one drops everything); one broadcast consumer
+  (`principal::subscribe`) takes both subjects (`KN_INVAL` already holds `kn.inval.>`).
+- **The checks** (`pipeline::bound`, inside the principal's decision epoch, after the status and
+  `auth_method` checks, before the route check): `Principal::check_binding` refuses an assignment
+  that is null or another id, at another node than `nid`, not `ACTIVE`, effectively suspended,
+  or a credential issued at or before `accessCutoffAt` (whole seconds, equal refused: a token's
+  `iat`, a PAT's `createdAt`). A token answers `401 Invalid or expired JWT token` (reason
+  `revoked`), a PAT `401 Token has been revoked`.
+- **The guard** (kn-dev spec p9/04 R11–R13; it replaced p9/02 R28's and p9/03 R34's list). Then
+  `tree_guard::admits(binding, tenant, &route.owner, route.base, verb, rest)`: a binding whose
+  `nid` is the tenant's id passes; any other passes only where `TreeTable::scope_of` answers
+  `reach`, `self` or `subtree-admin` (`Scope::admits_non_root`). The table is kn-protocol's
+  `generated/tree-operations.json` (every operation's `x-kn-tree` tag), embedded through
+  `crates/kn-edge-core/tree-operations.json`, a link (monorepo/symlinks.txt), so the edge and
+  core read one file at one commit. The entry must be of the matched route's owner (the
+  registry's `owner` field: `core`, `kn-identity`, `kn-notify`, `module:<id>`), so kn-notify's
+  `/api/notify/x` never takes core's `/api/{collection}/{id}`. The most specific entry wins (a
+  literal beats a parameter at the first differing segment); `HEAD` takes its `GET`'s entry
+  unless the table has its own; `OPTIONS` has none; a `{name}` segment never matches one that
+  starts with `_`, so a sub-resource is admitted only by its own entry (`_aggregate` and `_search`
+  are `reach` since kn-dev spec p9/05; a collection's `_history` stays `root-only`). A module
+  with no operations in kn-protocol has no entry, so its routes are refused below the root (R12).
+  Anything else is `403 ORG_NODE_NOT_ENFORCED` (`EdgeError::OrgNodeNotEnforced`, reason
+  `org-node-not-enforced`; not a route-check decision, so no `access.denied` and no
+  confirm-before-deny). `Edge::new` asks `tree_guard::table()`, so an edge whose table does not
+  load refuses to start. A slice opens a surface by changing its operations' tags in kn-protocol.
+- **The assertion.** `Claims.binding` signs `nid`/`aid` beside `sub`; `Signer::sign` refuses a
+  subject without a binding (and the reverse), which the pipeline answers `503`.
+- Tests: `pipeline::tests::{a_token_without_binding_is_refused, a_suspended_assignment_is_revoked,
+  another_users_assignment_is_revoked, a_token_on_another_node_is_revoked,
+  cache_is_keyed_by_assignment, a_credential_at_the_cutoff_is_refused}`,
+  `pat::tests::lookup_carries_the_binding`, `tree_guard::tests::{admits_by_the_contract_tag,
+  unmatched_is_refused, owner_limits_a_match, realtime_and_module_routes_follow_their_entries,
+  core_routes_use_the_owner_core, a_module_without_entries_is_refused,
+  every_former_entry_is_admitted, every_root_only_entry_is_refused,
+  the_pipeline_refuses_a_non_root_binding_by_tag}`,
+  `jwt::tests::a_token_without_both_binding_claims_is_refused`. Fixtures: every
+  `FakeCore::add_principal` user holds a root assignment (`root_assignment`); `add_assignment`,
+  `change_assignment`, `principal_assignments`, `add_pat_doc`; `EdgeBuilder::token_at(binding)`;
+  `EdgeBuilder::token_with` rebinds a token whose `sub` or `tenant_id` it changed to that user's
+  root assignment.
+
+## P9/10 custom hosts
+
+kn-dev spec p9/10 R19–R25, C7, C9, C14, C15, C19; [`docs/operations.md`](docs/operations.md) →
+Custom hosts; [`docs/routes.md`](docs/routes.md) → Custom hosts.
+
+- `hosts` (new): `HostRegistry` over `GET /internal/custom-hosts` (paged, `PAGE_SIZE` 500). The
+  startup task `custom hosts` loads it once (the edge answers `503` until then); afterwards only
+  the dispatcher's `custom-hosts` handler changes it (`apply` → `Touched`), and the same handler
+  drops the touched hosts' cached certificates (`Certificates::drop_touched`). Reads are bounded by
+  `edge.custom-hosts.read-timeout-ms`.
+- `Edge::decide` step 6: `Edge::custom_host` finds the host (port stripped) in the registry; on
+  the TLS listener `Host` must be the SNI and still registered, and with `KN_EDGE_TLS_PORT` set the
+  public listener refuses a custom host: all `421 MISDIRECTED_REQUEST` (`EdgeError::MisdirectedRequest`).
+  The tenant is `Tenants::routable_by_id` (else `404 TENANT_NOT_FOUND`); `routing::locate_custom`
+  applies R21 and `Location.custom` limits `CompiledTable::find_kind` to one `customHosts` group.
+  The scheme is `https` (`X-Forwarded-Proto`, CORS's same origin); `Claims.host_node` signs `hnid`.
+  `Handler::CustomHost` answers `{"slug"}` with `no-store`, `404` off a custom host.
+- `tls` (new; rustls and tokio-rustls on aws-lc-rs, rcgen for RFC 8737): `Certificates::accept`
+  reads the ClientHello (rustls `Acceptor`), picks the host's certificate or the `acme-tls/1`
+  challenge certificate, else writes the alert `unrecognized_name` (`UNRECOGNIZED_NAME_ALERT`).
+  Certificate reads: single flight per host, spaced by `edge.tls.key-read-min-interval-seconds`,
+  cached (LRU, `edge.tls.certificate-cache-entries`) only at the registry's generation, never past
+  `notAfter`; the challenge is never cached and served through a fixed resolver (rustls's own check
+  refuses its critical extension). `Signer::sign_edge_call` signs the read's `Kn-System-Call`.
+- The adapter: `kn_edge::tls_intake` and `service(…, tls: Option<TcpListener>, …)`; the listener
+  loop takes `Option<Certificates>` and wraps the stream in `tls::TlsIo` (Pingora's IO traits;
+  `Peek` reads ahead into a buffer the next read serves). `Connection.tls_sni` reaches
+  `RequestHead.tls_sni`. `kn-edge serve` and `kn serve` bind `KN_EDGE_TLS_PORT` when set.
+- Tests: `hosts::tests::{changes_only_in_the_handler, not_ready_before_the_first_load, reads_are_bounded}`,
+  `pipeline::tests::{a_custom_host_takes_its_tenant_from_the_registry, an_unknown_host_resolves_as_today,
+  misdirected_requests_are_421, host_json_names_the_slug, the_custom_host_is_its_own_origin}`,
+  `routing::tests::{custom_host_matching_steps, the_slug_is_inserted_into_the_target}`,
+  `assertion::tests::hnid_on_custom_host_routes_only`, `tls::tests::{alpn_challenge_certificate_matches_rfc_8737,
+  challenge_digest_is_never_cached, sni_is_normalized, the_certificate_read_carries_an_edge_call}`,
+  `tree_guard::tests::domains_are_not_on_the_allow_list`, `jwt::tests::a_custom_host_issuer_is_refused`,
+  `proxy_it::tls::*`. Fixtures: `testing::CUSTOM_HOST`, `custom_host_edge`, `FakeCore::{add_custom_host,
+  add_custom_host_at, remove_custom_host, move_custom_host, bump_custom_host, set_certificate,
+  set_challenge, delay_custom_hosts, delay_certificates}`, `EdgeBuilder::{tls_listener,
+  build_loaded_without_hosts}`, `testing::{tls_client, server_name, is_unrecognized_name}`, and the
+  harness's `Running::start_tls`/`TlsClient`.

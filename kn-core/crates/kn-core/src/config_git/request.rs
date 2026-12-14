@@ -132,7 +132,13 @@ pub(super) async fn create(
         _ => "pat",
     };
     let limits = state.limits();
-    let mut tx = state.db.begin_tenant(&caller.tenant.scope()).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(
+            &caller.tenant.scope(),
+            kn_db::NodeBinding::root("kn-core:config_git/request"),
+        )
+        .await?;
     let Some(copy) = connection::current(&mut tx, &state.settings).await.map_err(database)? else {
         return Err(ApiError::new(
             StatusCode::CONFLICT,
@@ -157,9 +163,12 @@ pub(super) async fn create(
         return Err(live.map_or_else(|| ApiError::busy(&"a concurrent save to git"), in_progress));
     }
     let queue = core_jobs::engine::queue();
+    // Kn-dev spec p9/06 R6: a push is root-only work, the platform's own.
+    let system = kn_jobs::NodeContext::system(tx.tenant(), "core.config-git.push");
     queue
         .enqueue(
             &mut tx,
+            &system,
             NewJob::new(PUSH_KIND, json!({ "pushId": id.to_string() })).with_policy(limits.policy()),
         )
         .await

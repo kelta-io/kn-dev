@@ -95,7 +95,7 @@ impl BulkRetention {
         let mut tx = self
             .records
             .db()
-            .begin_tenant(tenant)
+            .begin_tenant(tenant, kn_db::NodeBinding::root("kn-core:bulk_jobs/retention"))
             .await
             .map_err(|e| transient(&e))?;
         let orphans = store::orphans(&mut tx, older_than, BATCH_KIND)

@@ -348,7 +348,9 @@ async fn tenants(db: &Db, slug: Option<&str>) -> Result<Vec<Tenant>, BoxError> {
 }
 
 async fn tenant_columns(db: &Db, tenant: &Tenant, base: &FieldTypeCatalog) -> Result<Vec<Column>, BoxError> {
-    let mut tx = db.begin_tenant(&tenant.scope()).await?;
+    let mut tx = db
+        .begin_tenant(&tenant.scope(), kn_db::NodeBinding::root("kn-core:protection"))
+        .await?;
     let users = definition::load_all(&mut tx).await?;
     tx.commit().await?;
     let mut columns = Vec::new();
@@ -398,7 +400,9 @@ async fn status_lines(
     let mut lines = Vec::new();
     for tenant in tenants(db, slug).await? {
         let columns = tenant_columns(db, &tenant, base).await?;
-        let mut tx = db.begin_tenant(&tenant.scope()).await?;
+        let mut tx = db
+            .begin_tenant(&tenant.scope(), kn_db::NodeBinding::root("kn-core:protection"))
+            .await?;
         for column in &columns {
             let c = column.quoted();
             let mut query = from_table(
@@ -566,7 +570,9 @@ pub async fn rewrap(
         for column in &columns {
             let mut after = Uuid::nil();
             loop {
-                let mut tx = db.begin_tenant(&tenant.scope()).await?;
+                let mut tx = db
+                    .begin_tenant(&tenant.scope(), kn_db::NodeBinding::root("kn-core:protection"))
+                    .await?;
                 let next = rewrap_batch(&mut tx, keys, column, after, limit, out).await?;
                 tx.commit().await?;
                 match next {
@@ -574,7 +580,9 @@ pub async fn rewrap(
                     None => break,
                 }
             }
-            let mut tx = db.begin_tenant(&tenant.scope()).await?;
+            let mut tx = db
+                .begin_tenant(&tenant.scope(), kn_db::NodeBinding::root("kn-core:protection"))
+                .await?;
             let c = column.quoted();
             let mut query = from_table(&tx, "SELECT count(*)".to_owned(), column)?;
             off_current(&c, &mut query, &keys.current().0);
@@ -629,7 +637,9 @@ pub async fn clear(
         eprintln!("that field is not encrypted");
         return Ok(Outcome::Refused);
     };
-    let mut tx = db.begin_tenant(&tenant.scope()).await?;
+    let mut tx = db
+        .begin_tenant(&tenant.scope(), kn_db::NodeBinding::root("kn-core:protection"))
+        .await?;
     let id = tenant.id.as_uuid();
     let c = column.quoted();
     let mut query = from_table(&tx, format!("SELECT t.{c}"), column)?;
@@ -678,6 +688,7 @@ pub async fn clear(
     Ok(Outcome::Done)
 }
 
+pub mod certificate_keys;
 pub mod module_keys;
 pub mod vault;
 

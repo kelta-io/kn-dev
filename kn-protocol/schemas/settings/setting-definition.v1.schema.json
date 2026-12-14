@@ -50,7 +50,7 @@
       },
       "minItems": 1,
       "uniqueItems": true,
-      "description": "Where values may be stored. Order is ignored: resolution is always user → profile → tenant → tier → platform → default."
+      "description": "Where values may be stored. Order is ignored: resolution is always user → profile → org-node → tenant → tier → platform → default. `org-node` (kn-dev spec p9/08): a value per org node, inherited down the tree, nearest node first; the root node's values are the tenant values. A reader that does not know a scope name drops it."
     },
     "exposure": {
       "enum": [
@@ -91,6 +91,17 @@
       "type": "boolean",
       "default": false,
       "description": "When true, a sandbox's tenant-scope value follows its parent's (kn-dev spec p6/03 C4): copied by the platform writer `sandbox-limits` at the sandbox's create and at every refresh. Only on a `protected` definition whose `allowedScopes` holds `tenant`. Every other value in a sandbox is its tier's default."
+    },
+    "nodeAdminEditable": {
+      "type": "boolean",
+      "default": false,
+      "description": "Kn-dev spec p9/07 R28: a caller bound below the root (a node admin) may write this setting's `org-node` values at its own node and below, with the definition's write permission. Only on a definition whose `allowedScopes` include `org-node`, that is not `protected` and is not a quota (category `quota` or a `quota` member)."
+    },
+    "nodeAdminChoices": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*){1,7}$",
+      "description": "Kn-dev spec p9/07 R28, R30: the key of the setting (an array of names, same package, allowing `org-node`) whose effective value at a node lists what a node admin may pick for this setting there. Only with `nodeAdminEditable`."
     },
     "quota": {
       "$ref": "#/$defs/quota"
@@ -136,6 +147,7 @@
         "platform",
         "tier",
         "tenant",
+        "org-node",
         "profile",
         "user"
       ]
@@ -361,6 +373,62 @@
               "const": "tenant"
             }
           }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "nodeAdminChoices": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "nodeAdminChoices"
+        ]
+      },
+      "then": {
+        "required": [
+          "nodeAdminEditable"
+        ],
+        "properties": {
+          "nodeAdminEditable": {
+            "const": true
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "nodeAdminEditable": {
+            "const": true
+          }
+        },
+        "required": [
+          "nodeAdminEditable"
+        ]
+      },
+      "then": {
+        "properties": {
+          "allowedScopes": {
+            "contains": {
+              "const": "org-node"
+            }
+          },
+          "protected": {
+            "const": false
+          },
+          "category": {
+            "not": {
+              "const": "quota"
+            }
+          }
+        },
+        "not": {
+          "required": [
+            "quota"
+          ]
         }
       }
     }

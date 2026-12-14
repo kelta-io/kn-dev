@@ -855,23 +855,60 @@ fn the_home_follows_the_caller_type() {
     let portal = route(2, PORTAL_HOME, &[], json!({"area": "portal"}));
     let rows = vec![app.clone(), portal.clone()];
     let none = |_: &str| false;
-    assert_eq!(home(&rows, "INTERNAL", none), json!(APP_HOME));
-    assert_eq!(home(&rows, "PORTAL", none), json!(PORTAL_HOME));
-    assert_eq!(home(&rows, "SERVICE", none), Value::Null);
-    assert_eq!(home(std::slice::from_ref(&app), "PORTAL", none), Value::Null, "missing");
+    assert_eq!(home(&rows, None, "INTERNAL", none), json!(APP_HOME));
+    assert_eq!(home(&rows, None, "PORTAL", none), json!(PORTAL_HOME));
+    assert_eq!(home(&rows, None, "SERVICE", none), Value::Null);
+    assert_eq!(
+        home(std::slice::from_ref(&app), None, "PORTAL", none),
+        Value::Null,
+        "missing"
+    );
     let mut off = portal.clone();
     off.insert("enabled".into(), json!(false));
-    assert_eq!(home(&[off], "PORTAL", none), Value::Null, "disabled");
+    assert_eq!(home(&[off], None, "PORTAL", none), Value::Null, "disabled");
     let closed = route(2, PORTAL_HOME, &["VIEW_SETUP"], json!({"area": "portal"}));
     assert_eq!(
-        home(std::slice::from_ref(&closed), "PORTAL", none),
+        home(std::slice::from_ref(&closed), None, "PORTAL", none),
         Value::Null,
         "closed"
     );
     assert_eq!(
-        home(&[closed], "PORTAL", |name| name == "VIEW_SETUP"),
+        home(&[closed], None, "PORTAL", |name| name == "VIEW_SETUP"),
         json!(PORTAL_HOME)
     );
+}
+
+/// Kn-dev spec p9/08 R12: a home route the caller cannot open falls back to the type's home.
+#[test]
+fn a_home_the_caller_cannot_open_falls_back() {
+    let app = route(1, APP_HOME, &[], json!({}));
+    let mut chosen = route(3, "acme.start", &["VIEW_SETUP"], json!({}));
+    chosen.insert("path".into(), json!("/start"));
+    let rows = vec![app, chosen];
+    let none = |_: &str| false;
+    assert_eq!(home(&rows, Some("acme.start"), "INTERNAL", none), json!(APP_HOME));
+    assert_eq!(
+        home(&rows, Some("acme.start"), "INTERNAL", |n| n == "VIEW_SETUP"),
+        json!("acme.start")
+    );
+    assert_eq!(home(&rows, Some("acme.missing"), "INTERNAL", none), json!(APP_HOME));
+    // The node's route serves every user type that may open it.
+    let mut open = route(4, "acme.portal-start", &[], json!({"area": "portal"}));
+    open.insert("path".into(), json!("/portal/start"));
+    assert_eq!(
+        home(&[open], Some("acme.portal-start"), "PORTAL", none),
+        json!("acme.portal-start")
+    );
+}
+
+/// Kn-dev spec p9/08 R12: a home route with path parameters falls back to the type's home.
+#[test]
+fn a_home_with_path_parameters_falls_back() {
+    let app = route(1, APP_HOME, &[], json!({}));
+    let mut record = route(3, "acme.record", &[], json!({}));
+    record.insert("path".into(), json!("/app/o/:collection"));
+    let rows = vec![app, record];
+    assert_eq!(home(&rows, Some("acme.record"), "INTERNAL", |_| false), json!(APP_HOME));
 }
 
 /// Kn-dev spec p8/02 W3: the watch's home lists published, active watch views of area `app`, by
@@ -980,4 +1017,30 @@ fn principal_locale_falls_back_to_tenant_default() {
     assert_eq!(super::principal_locale(None, Some("en_US")).as_deref(), Some("en-US"));
     assert_eq!(super::principal_locale(Some(" "), Some("fr")).as_deref(), Some("fr"));
     assert_eq!(super::principal_locale(None, None), None);
+}
+
+/// Kn-dev spec p9/07 R35: below the root a `setup` route is listed only when it sets `nodeAdmin`;
+/// `app` routes are unchanged, and the root sees every row.
+#[test]
+fn non_root_sees_only_node_admin_setup_routes() {
+    let setup = json!({"area": "setup", "chrome": "setup"});
+    let rows = vec![
+        route(1, "core.users", &["MANAGE_USERS"], setup.clone()),
+        route(
+            2,
+            "core.org.people",
+            &["MANAGE_USERS"],
+            json!({"area": "setup", "chrome": "setup", "nodeAdmin": true}),
+        ),
+        route(
+            3,
+            "core.org.off",
+            &["MANAGE_USERS"],
+            json!({"area": "setup", "chrome": "setup", "nodeAdmin": false}),
+        ),
+        route(4, "app.home", &[], json!({})),
+    ];
+    let names = |rows: &[Row]| rows.iter().map(|r| text(r, "name").to_owned()).collect::<Vec<_>>();
+    assert_eq!(names(&at_binding(rows.clone(), false)), ["core.org.people", "app.home"]);
+    assert_eq!(names(&at_binding(rows.clone(), true)), names(&rows));
 }

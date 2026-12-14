@@ -463,7 +463,10 @@ impl Fed {
             .h
             .state
             .db
-            .begin_tenant(&crate::store::scope(self.s.tenant_id()))
+            .begin_tenant(
+                &crate::store::scope(self.s.tenant_id()),
+                kn_db::NodeBinding::root("test"),
+            )
             .await
             .unwrap();
         let found = links::of_user(&mut tx, user).await.unwrap();
@@ -1143,8 +1146,9 @@ async fn api(f: &Fed, method: &str, path: &str, caller: Uuid) -> Answer {
     .await
 }
 
-/// C14: a user lists their own links; another user's need `MANAGE_USERS` (`404` without); an
-/// unlink ends the sessions the identity opened, with their markers, audited.
+/// C14: a user lists their own links; another user's need core's admission (kn-dev spec p9/07
+/// R25: without `MANAGE_USERS` an empty list, an unlink `404`); an unlink ends the sessions the
+/// identity opened, with their markers, audited.
 #[sqlx::test(migrations = false)]
 async fn unlinking_ends_the_sessions_the_identity_opened(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = fed(pool, connect).await;
@@ -1161,7 +1165,9 @@ async fn unlinking_ends_the_sessions_the_identity_opened(pool: PgPoolOptions, co
     assert_eq!(data[0]["attributes"]["provider"], PROVIDER);
     assert!(data[0]["attributes"].get("subject").is_none());
     assert!(!own.body.contains(SUBJECT));
-    assert_eq!(api(&f, "GET", &listing, member.user_id).await.status, 404);
+    let refused = api(&f, "GET", &listing, member.user_id).await;
+    assert_eq!(refused.status, 200, "{}", refused.body);
+    assert!(refused.json()["data"].as_array().unwrap().is_empty());
     let id: Uuid = data[0]["id"].as_str().unwrap().parse().unwrap();
     assert_eq!(api(&f, "DELETE", &path_of(id), member.user_id).await.status, 404);
     let mut admin = f.s.user("admin@example.test").await;
@@ -1256,7 +1262,7 @@ async fn an_unlink_racing_a_callback_wins(pool: PgPoolOptions, connect: PgConnec
         f.s.h
             .state
             .db
-            .begin_tenant(&crate::store::scope(f.s.tenant_id()))
+            .begin_tenant(&crate::store::scope(f.s.tenant_id()), kn_db::NodeBinding::root("test"))
             .await
             .unwrap();
     let lock = crate::store::sql::lock_user(&mut tx, ada.user_id).await.unwrap();
@@ -1302,6 +1308,57 @@ async fn a_new_provider_of_the_same_issuer_finds_the_links(pool: PgPoolOptions, 
     assert_eq!(after[0].id, before[0].id);
     assert_eq!(after[0].provider, "corp-idp-2");
     assert!(after[0].last_sign_in_at.is_some());
+}
+
+/// Kn-dev spec p9/02 R33: the oidc method is judged on the user's live assignments, not the root
+/// profile. A method limited to "Engineers": a user holding it only at a node (no root
+/// assignment) signs in and the code binds that assignment; a user whose one live assignment is
+/// the root of another profile is `method-not-offered`.
+#[sqlx::test(migrations = false)]
+async fn a_non_root_assignment_signs_in_by_federation(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = fed(pool, connect).await;
+    f.set_method(|m| m["profiles"] = json!(["Engineers"]));
+    let ada = f.s.user("ada@example.test").await;
+    let mut jar = Jar::default();
+    let refused = f.sign_in(&mut jar, |c| c).await;
+    assert_eq!(refused_with(&f, &refused).await["reason"], "method-not-offered");
+
+    f.s.h
+        .core
+        .remove_assignment(crate::testing::root_assignment(f.s.tenant, ada.user_id));
+    let node = f.s.h.core.add_node("Engineering", None);
+    let team =
+        f.s.h
+            .core
+            .add_assignment(f.s.tenant, ada.user_id, node, "Engineers", &[]);
+    let mut jar = Jar::default();
+    let answer = f.sign_in(&mut jar, |c| c).await;
+    signed_in(&answer);
+    let issued = f.s.redeem(&answer.location_query()["code"]).await;
+    assert_eq!(issued.status, 200, "{}", issued.body);
+    let claims = super::oauth_resources::claims_of(issued.json()["access_token"].as_str().unwrap());
+    assert_eq!(claims["org_assignment"], json!(team));
+}
+
+/// Kn-dev spec p9/02 R33: a federated sign-in's MFA rule is the profile of the assignment the
+/// grant will bind, not the root's: a rule that asks a factor of "Engineers" only enrols a user
+/// whose one live assignment holds it, though the root profile would not.
+#[sqlx::test(migrations = false)]
+async fn the_step_is_judged_on_the_bound_assignment(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = fed(pool, connect).await;
+    f.set_method(|m| m["mfa"] = json!({"required": "profiles", "profiles": ["Engineers"]}));
+    let ada = f.s.user("ada@example.test").await;
+    signed_in(&f.sign_in(&mut Jar::default(), |c| c).await);
+
+    f.s.h
+        .core
+        .remove_assignment(crate::testing::root_assignment(f.s.tenant, ada.user_id));
+    let node = f.s.h.core.add_node("Engineering", None);
+    f.s.h
+        .core
+        .add_assignment(f.s.tenant, ada.user_id, node, "Engineers", &[]);
+    let page = f.sign_in(&mut Jar::default(), |c| c).await;
+    assert!(crate::mfa::it::is_enrol_page(&page), "{}", page.body);
 }
 
 // -----------------------------------------------------------------------------------------------

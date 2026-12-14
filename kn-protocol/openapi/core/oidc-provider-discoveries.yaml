@@ -26,6 +26,7 @@ paths:
       operationId: createOidcProviderDiscovery
       x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_USERS}, toolset: admin}
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only, until: p9/09}
       x-kn-no-location: An accepted request to discover again; the result is the provider row's discovery attributes, not a resource of its own.
       summary: Discovers a provider's endpoints again (`MANAGE_USERS`).
       description: 'Checks, in order: the caller may read `oidc-providers` and the provider named by the relationship `provider` (`404` otherwise, another tenant''s included); the caller may update it (`403`); a request for the same provider within `federation.discovery.min-interval-seconds` of the last one is `429 OIDC_DISCOVERY_TOO_SOON` with `Retry-After`. Then, in one transaction, it records the request and enqueues the discovery, and answers `202` with `meta.discoveryStatus` `pending`. Nothing is fetched before the answer.'

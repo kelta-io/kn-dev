@@ -67,6 +67,8 @@ pub(crate) struct Connection {
     pub(crate) upstream_idle: Duration,
     /// `edge.downstream.linger-ms`, read when the connection was accepted.
     pub(crate) linger: Duration,
+    /// The normalized SNI of a connection on the TLS listener (kn-dev spec p9/10 R22).
+    pub(crate) tls_sni: Option<String>,
 }
 
 /// The per-request state.
@@ -77,6 +79,7 @@ pub(crate) struct RequestCtx {
     upstream_idle: Option<Duration>,
     /// `edge.downstream.linger-ms`: zero until the connection's context is read.
     linger: Duration,
+    tls_sni: Option<String>,
     head_request: bool,
     plan: Option<Box<ForwardPlan>>,
     span: Option<Span>,
@@ -206,6 +209,7 @@ fn request_head(header: &RequestHeader, peer: SocketAddr, proxy_source: Option<S
         proxy_source,
         chunked: is_chunked(&header.headers),
         content_length: content_length(&header.headers),
+        tls_sni: None,
     }
 }
 
@@ -355,6 +359,7 @@ impl ProxyHttp for EdgeProxy {
             ctx.proxy_source = connection.proxy_source;
             ctx.upstream_idle = Some(connection.upstream_idle);
             ctx.linger = connection.linger;
+            ctx.tls_sni.clone_from(&connection.tls_sni);
         }
     }
 
@@ -366,7 +371,8 @@ impl ProxyHttp for EdgeProxy {
         if phase == Phase::Draining {
             session.set_keepalive(None);
         }
-        let head = request_head(session.req_header(), peer, ctx.proxy_source);
+        let mut head = request_head(session.req_header(), peer, ctx.proxy_source);
+        head.tls_sni.clone_from(&ctx.tls_sni);
         ctx.head_request = session.req_header().method == Method::HEAD;
         ctx.started = Some(Instant::now());
         ctx.method = Some(head.method.clone());

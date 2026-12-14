@@ -14,6 +14,7 @@ pub mod api_calls;
 pub mod audit;
 pub mod audit_writer;
 pub mod bulk_jobs;
+pub mod certificates;
 pub mod cli;
 pub mod collections;
 mod concurrency;
@@ -21,6 +22,7 @@ pub mod config;
 pub mod config_git;
 pub mod connected_apps;
 pub mod documents;
+pub mod domains;
 pub mod edge;
 pub mod extensions;
 pub mod federation;
@@ -36,6 +38,7 @@ pub mod module_fanout;
 pub mod module_routes;
 pub mod module_seed;
 pub mod module_signing;
+pub mod node_usage;
 pub mod oauth_resources;
 pub mod operation_plans;
 pub mod protection;
@@ -54,7 +57,11 @@ pub mod webhooks;
 pub mod wiring;
 
 #[cfg(test)]
+mod audit_it;
+#[cfg(test)]
 mod authz_it;
+#[cfg(test)]
+mod domains_it;
 #[cfg(test)]
 mod internal_it;
 #[cfg(test)]
@@ -65,6 +72,8 @@ mod org_tree_it;
 mod plans_it;
 #[cfg(test)]
 mod records_it;
+#[cfg(test)]
+mod scans;
 #[cfg(test)]
 mod telemetry_it;
 #[cfg(test)]
@@ -246,6 +255,8 @@ pub(crate) struct Observed {
 
 /// [`service_on`], and what a test observes of the running service.
 pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) -> Result<(Service, Observed), BoxError> {
+    // Kn-dev spec p9/04 R9: the embedded tree table; a binary that cannot read it never serves.
+    core_authz::tree_gate::table()?;
     let Wiring {
         preparation,
         export,
@@ -299,19 +310,45 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         )),
         settings.clone(),
     );
+    // Spec p2/06: the quota catalog feeds the write pipeline's quota stage (8b).
+    let quotas = Quotas::new(db.clone(), settings.clone()).with_owned(OwnedCounts::default().with(
+        core_modules::api::OwnVersions::RESOURCE,
+        Arc::new(core_modules::api::OwnVersions),
+    ));
+    // Kn-dev spec p9/10: the domains' hooks, routes and jobs share one state.
+    let domains = domains::Domains::new(
+        db.clone(),
+        settings.clone(),
+        QuotaMeter::new(quotas.clone()),
+        issuer_base.clone(),
+        tenants.clone(),
+    );
+    let domains_emitter = documents_emitter.clone();
+    // Kn-dev spec p9/10 R6, R15–R18: the custom hosts' certificates (ACME) and kn-edge's reads.
+    let certificates = certificates::Certificates::new(
+        certificates::Parts {
+            db: db.clone(),
+            tenants: tenants.clone(),
+            keys: field_keys.clone(),
+            emitter: domains_emitter.clone(),
+            transport: Arc::new(
+                certificates::transport::EgressTransport::new(&outbound.acme_roots, settings.clone())
+                    .map_err(BoxError::from)?,
+            ),
+            edge: Some(verifier.keys()),
+            token: internal_token.clone(),
+        },
+        settings.clone(),
+    );
     let hooks = wiring::hooks_with_authorization(
         &registry,
         &settings,
         &grants,
         &authorization,
         Some(module_bindings.clone()),
+        Some(&domains),
     )
     .map_err(|problems| problems.join("; "))?;
-    // Spec p2/06: the quota catalog feeds the write pipeline's quota stage (8b).
-    let quotas = Quotas::new(db.clone(), settings.clone()).with_owned(OwnedCounts::default().with(
-        core_modules::api::OwnVersions::RESOURCE,
-        Arc::new(core_modules::api::OwnVersions),
-    ));
     let hooks = Arc::new(hooks);
     authorization.bind_hooks(hooks.clone());
     let pipeline = Pipeline::new(registry.clone(), hooks, emitter.clone())
@@ -487,6 +524,11 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
     // Kn-dev spec p6/09 C22: a bulk job's `fileName` and `columns`, a result's `recordId` and
     // `errors`, each as its reader may see them.
     .with_extension(bulk_jobs::BULK_JOBS, Arc::new(bulk_jobs::extension::JobsExtension))
+    // Kn-dev spec p9/10 R3, R9, R15: a domain's `verification`, `routing` and `certificate`.
+    .with_extension(
+        domains::DOMAINS,
+        Arc::new(domains::extension::DomainAttributes::new(domains.clone())),
+    )
     .with_extension(
         bulk_jobs::BULK_JOB_RESULTS,
         Arc::new(bulk_jobs::extension::ResultsExtension),
@@ -720,6 +762,11 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         job_queue,
         core_jobs::engine::Engines {
             audit_queue: audit_queue.clone(),
+            // Kn-dev spec p9/06 R4: an ended step names its run, an ended batch its bulk job.
+            work: vec![
+                (core_flow_runs::STEP_KIND, "flow-run", "runId"),
+                (bulk_jobs::BATCH_KIND, "bulk-job", "jobId"),
+            ],
             monthly_quotas: core_settings::quota::monthly_keys(),
             module_jobs: Some(Arc::new(core_modules::jobs::JobCalls::new(modules_state.clone()))),
             types: vec![
@@ -744,6 +791,20 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
                     operation_plans::SWEEP_TYPE,
                     operation_plans::sweep::Sweep::new(operation_plans.clone()),
                 ),
+                // Kn-dev spec p9/10 R12–R14: due checks, expiry and reconcile, per tenant.
+                (
+                    domains::jobs::CHECKS_TYPE,
+                    domains::jobs::DomainChecks::new(domains.clone(), domains_emitter.clone()),
+                ),
+                // Kn-dev spec p9/10 R15, R16: issue and renew, per tenant; R6: revocations.
+                (
+                    certificates::CERTIFICATES_TYPE,
+                    Arc::new(certificates::jobs::Issue(certificates.clone())),
+                ),
+                (
+                    certificates::REVOCATION_TYPE,
+                    Arc::new(certificates::jobs::Revoke(certificates.clone())),
+                ),
             ],
             handlers: vec![
                 (core_flow_runs::STEP_KIND, Arc::new(flow_engine)),
@@ -751,6 +812,14 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
                 (core_modules::installs::NOTICE_KIND, Arc::new(module_notices)),
                 (core_modules::health::PROBE_KIND, Arc::new(module_probes)),
                 (federation::DISCOVERY_KIND, federation.handler()),
+                // Kn-dev spec p9/02 C7: a suspended subtree's PATs, in batches.
+                (
+                    core_org_tree::node_events::PAT_REVOKE_KIND,
+                    Arc::new(core_org_tree::node_events::PatRevoke::new(
+                        records.db().clone(),
+                        documents_emitter.clone(),
+                    )),
+                ),
                 // Kn-dev spec p6/09 C9–C11: one batch of a bulk job per queue job.
                 (
                     bulk_jobs::BATCH_KIND,
@@ -764,6 +833,11 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
                 (
                     core_authz::sandboxes::ARCHIVE_KIND,
                     Arc::new(core_authz::sandboxes::SandboxRuns::new(authz_state.clone())),
+                ),
+                // Kn-dev spec p9/10 R12: a takeover's loser lapses in its own tenant.
+                (
+                    domains::jobs::RELEASED_KIND,
+                    domains::jobs::Released::new(domains.clone(), domains_emitter.clone()),
                 ),
             ],
         },
@@ -812,6 +886,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
     let observed_routes = module_route_proxy.clone();
     let module_streams_task = module_streams.task(nats.clone(), settings::broadcast(&settings));
     let bulk_jobs_state = bulk_jobs::BulkJobs::new(records.clone());
+    let domains_records = records.clone();
     let state = routes::CoreState::new(
         LayersState::new(
             settings::layers(&db, &tenants),
@@ -870,6 +945,14 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         bulk_jobs_state,
         documents_state,
         operation_plans,
+        domains::api::DomainsState {
+            domains: domains.clone(),
+            records: domains_records,
+            emitter: domains_emitter.clone(),
+            settings: settings.clone(),
+            token: internal_token.clone(),
+        },
+        certificates,
     );
     let package_hash = registry.package().hash.clone();
     let body_limit = settings::body_limit(&settings, &tenants);
@@ -889,10 +972,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
     let (realtime_startup, realtime_background) = realtime.tasks(nats.clone(), settings::broadcast(&settings));
     let fallback_settings = settings.clone();
     let too_large_settings = settings.clone();
-    let routes = routes::routes(state, settings.clone()).route_layer(axum::middleware::from_fn_with_state(
-        concurrency::Concurrency::new(auth, settings.clone()),
-        concurrency::limit,
-    ));
+    let routes = routes::routes(state, settings.clone(), auth);
     let mut service = Service::new(SERVICE_NAME, routes)
         .trust_trace_context(trace_keys)
         .fallback(

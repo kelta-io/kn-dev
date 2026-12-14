@@ -163,6 +163,19 @@ impl Fixture {
         let loader = Loader::new(self.registry.clone(), self.emitter.clone());
         let mut tx = self.db.begin_platform("package-install").await.unwrap();
         let pending = loader.install(&mut tx, id, &mut Vec::new()).await.unwrap();
+        // Its root (kn-dev spec p9/01), as provisioning makes it: a user's profile is its root
+        // assignment's (p9/02 R3).
+        for statement in [
+            "INSERT INTO org_node (id, tenant_id, parent_id, name, node_type, status) \
+             VALUES ($1, $1, NULL, 'Root', 'root', 'ACTIVE')",
+            "INSERT INTO org_node_closure (tenant_id, ancestor_id, descendant_id, depth) VALUES ($1, $1, $1, 0)",
+        ] {
+            sqlx::query(statement)
+                .bind(id.as_uuid())
+                .execute(tx.conn())
+                .await
+                .unwrap();
+        }
         self.emitter.outbox().commit_platform(tx, pending).await.unwrap();
         TenantScope::new(id, SchemaName::parse(&schema).unwrap())
     }
@@ -176,7 +189,11 @@ impl Fixture {
         let request = Request::testing(&actor, None, None);
         let collection = self.registry.get(USERS).unwrap();
         let body = json!({"email": format!("user{n}@example.test"), "userType": "INTERNAL", "status": "ACTIVE"});
-        let mut tx = self.db.begin_tenant(tenant).await.unwrap();
+        let mut tx = self
+            .db
+            .begin_tenant(tenant, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
         let written = pipeline
             .create(
                 &mut Tx::Tenant(&mut tx),
@@ -218,6 +235,46 @@ impl Fixture {
         .fetch_all(&mut admin)
         .await
         .unwrap()
+    }
+
+    /// A child of `tenant`'s root (kn-dev spec p9/11 R26's fixtures), written as the tree
+    /// would: the node and its two closure rows.
+    async fn child_node(&self, tenant: TenantId) -> Uuid {
+        let mut admin = self.tdb.admin().await;
+        let node = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO org_node_type (id, tenant_id, name, display_name, allowed_parents) \
+             VALUES ($1, $2, 'usage-branch', 'Usage branch', '[\"root\"]') ON CONFLICT DO NOTHING",
+        )
+        .bind(Uuid::now_v7())
+        .bind(tenant.as_uuid())
+        .execute(&mut admin)
+        .await
+        .unwrap();
+        for statement in [
+            "INSERT INTO org_node (id, tenant_id, parent_id, name, node_type, status) \
+             VALUES ($2, $1, $1, 'Branch', 'usage-branch', 'ACTIVE')",
+            "INSERT INTO org_node_closure (tenant_id, ancestor_id, descendant_id, depth) VALUES \
+             ($1, $1, $2, 1), ($1, $2, $2, 0)",
+        ] {
+            sqlx::query(statement)
+                .bind(tenant.as_uuid())
+                .bind(node)
+                .execute(&mut admin)
+                .await
+                .unwrap();
+        }
+        node
+    }
+
+    /// `org_node_period_usage`'s rows of `tenant`: `(node, used)`, by node.
+    async fn node_usage_rows(&self, tenant: TenantId) -> Vec<(Uuid, i64)> {
+        let mut admin = self.tdb.admin().await;
+        sqlx::query_as("SELECT org_node_id, used FROM org_node_period_usage WHERE tenant_id = $1 ORDER BY org_node_id")
+            .bind(tenant.as_uuid())
+            .fetch_all(&mut admin)
+            .await
+            .unwrap()
     }
 
     fn report_state(&self) -> QuotaUsageState {
@@ -306,7 +363,10 @@ async fn record_adds_per_utc_day(pool: PgPoolOptions, connect: PgConnectOptions)
     let f = Fixture::new(pool, connect).await;
     let tenant = f.tenant("meter", "FREE", "ACTIVE").await;
     let meter = QuotaMeter::new(f.quotas.clone());
-    let mut tx = f.db.begin_tenant(&tenant).await.unwrap();
+    let mut tx =
+        f.db.begin_tenant(&tenant, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     meter.record(&mut tx, API_CALLS, 7).await.unwrap();
     let usage = meter.record(&mut tx, API_CALLS, 20_000).await.unwrap();
     assert_eq!(usage.used, 20_007, "record never refuses");
@@ -329,7 +389,10 @@ async fn record_adds_per_utc_day(pool: PgPoolOptions, connect: PgConnectOptions)
 async fn consume_refuses_past_the_limit(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = Fixture::new(pool, connect).await;
     let tenant = f.tenant("consume", "FREE", "ACTIVE").await;
-    let mut tx = f.db.begin_tenant(&tenant).await.unwrap();
+    let mut tx =
+        f.db.begin_tenant(&tenant, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     sqlx::query(
         "INSERT INTO setting_value (id, tenant_id, scope, key, value, updated_at) \
          VALUES ($1, $2, 'tenant', $3, '10000', now())",
@@ -342,7 +405,10 @@ async fn consume_refuses_past_the_limit(pool: PgPoolOptions, connect: PgConnectO
     .unwrap();
     tx.commit().await.unwrap();
     let meter = QuotaMeter::new(f.quotas.clone());
-    let mut tx = f.db.begin_tenant(&tenant).await.unwrap();
+    let mut tx =
+        f.db.begin_tenant(&tenant, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     assert_eq!(meter.consume(&mut tx, API_CALLS, 9_999).await.unwrap().used, 9_999);
     match meter.consume(&mut tx, API_CALLS, 2).await {
         Err(MeterError::Exceeded { limit, used, .. }) => assert_eq!((limit, used), (10_000, 9_999)),
@@ -370,6 +436,50 @@ async fn internal_report_records_per_tenant(pool: PgPoolOptions, connect: PgConn
     assert_eq!(body, json!({"recorded": 3, "skipped": 0}));
     assert_eq!(f.usage_rows(a.id()).await[0].1, 6);
     assert_eq!(f.usage_rows(b.id()).await[0].1, 2, "a suspended tenant still counts");
+}
+
+/// Kn-dev spec p9/11 R26: an entry's node gets its own row beside the tenant's total, the root
+/// included; reports add up per node.
+#[sqlx::test(migrations = false)]
+async fn usage_report_records_the_node(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let a = f.tenant("node-report", "FREE", "ACTIVE").await;
+    let root = a.id().as_uuid();
+    let branch = f.child_node(a.id()).await;
+    let day = today();
+    let entry = |node: Uuid, amount: i64| json!({"tenantId": root, "key": API_CALLS, "periodStart": day, "amount": amount, "orgNodeId": node});
+    let (status, body) = f
+        .report(
+            Some(INTERNAL_TOKEN),
+            json!({"entries": [entry(branch, 4), entry(root, 2), entry(branch, 1)]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body, json!({"recorded": 3, "skipped": 0}));
+    assert_eq!(
+        f.usage_rows(a.id()).await[0].1,
+        7,
+        "the tenant's total counts every node"
+    );
+    let mut expected = vec![(root, 2), (branch, 5)];
+    expected.sort();
+    assert_eq!(f.node_usage_rows(a.id()).await, expected);
+}
+
+/// Kn-dev spec p9/11 R26: a node the tenant no longer has records only the tenant's total.
+#[sqlx::test(migrations = false)]
+async fn unknown_node_records_only_the_tenant(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let a = f.tenant("node-gone", "FREE", "ACTIVE").await;
+    let day = today();
+    let entries = json!({"entries": [
+        {"tenantId": a.id().as_uuid(), "key": API_CALLS, "periodStart": day, "amount": 3, "orgNodeId": Uuid::now_v7()}
+    ]});
+    let (status, body) = f.report(Some(INTERNAL_TOKEN), entries).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body, json!({"recorded": 1, "skipped": 0}));
+    assert_eq!(f.usage_rows(a.id()).await[0].1, 3);
+    assert_eq!(f.node_usage_rows(a.id()).await, Vec::new());
 }
 
 /// Any invalid entry fails the whole report; nothing is recorded.
@@ -488,7 +598,10 @@ async fn service_users_count_toward_no_user_quota(pool: PgPoolOptions, connect: 
             module_id: "sample-sync",
             correlation_id: None,
         };
-        let mut tx = f.db.begin_tenant(&tenant).await.unwrap();
+        let mut tx =
+            f.db.begin_tenant(&tenant, kn_db::NodeBinding::root("test"))
+                .await
+                .unwrap();
         let done = principals
             .create(&mut tx, &install, "Sample sync", &Grants::default())
             .await

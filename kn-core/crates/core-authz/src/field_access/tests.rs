@@ -296,6 +296,7 @@ fn field_access_agrees_with_cedar() {
         delegation: None,
         read_only_system: std::collections::BTreeSet::new(),
         read_intent: false,
+        assignment: None,
     };
     for (name, id) in &world.ids {
         let visibility = access.visibility(name);

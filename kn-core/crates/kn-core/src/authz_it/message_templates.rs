@@ -69,7 +69,9 @@ async fn templates_are_fresh_versioned_tenant_scoped_and_validated(pool: PgPoolO
         .await;
     assert_eq!(other["variants"][0]["subject"], original);
     let scope = h.scope(&h.a).await;
-    let mut tx = kn_db::testing::predicate_only_tx(&h.db, &scope).await.unwrap();
+    let mut tx = kn_db::testing::predicate_only_tx(&h.db, &scope, kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     assert_eq!(
         core_metadata::message_templates::read(&mut tx, "user.invite", &["en".into()], &h.registry)
             .await
@@ -271,7 +273,9 @@ async fn locale_uniqueness_preserves_authored_case_through_storage_checks_and_re
     assert_eq!(filtered["variants"].as_array().unwrap().len(), 1);
     assert_eq!(filtered["variants"][0]["locale"], "en-US");
     let scope = h.scope(&h.b).await;
-    let mut predicate_only = kn_db::testing::predicate_only_tx(&h.db, &scope).await.unwrap();
+    let mut predicate_only = kn_db::testing::predicate_only_tx(&h.db, &scope, kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     let doc =
         core_metadata::message_templates::read(&mut predicate_only, "invoice.case", &["en-us".into()], &h.registry)
             .await

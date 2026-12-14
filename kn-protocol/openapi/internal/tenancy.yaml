@@ -125,6 +125,24 @@ paths:
             active principal in that tenant is `404`. kn-identity and kn-notify call it with `via` on
             every delegated request and decide on that answer only.
           schema: { type: string, format: uuid }
+        - name: orgAssignment
+          in: query
+          required: false
+          description: |
+            Kn-dev spec p9/02 C14: the assignment the caller's credential is bound to (the
+            assertion's `aid`, a PAT's `orgAssignmentId`), or `root` for the user's root
+            assignment (kn-identity's service and machine tokens). With it the answer's profile,
+            `systemPermissions` and `platformAdmin` (root binding only) are that assignment's,
+            and `assignment` describes it, `null` when it is not an assignment of this user.
+            Without it the answer carries the user's status fields only: no profile, empty
+            `systemPermissions`, `platformAdmin` false. kn-edge, kn-identity's `authority::read`
+            and kn-notify's permission checks always pass it. A caller that caches keys the entry
+            by `(tenant, user, assignment)`, drops a user's entries on
+            `kn.inval.principal.<userId>` and a tenant's on `kn.inval.org-node.<nodeId>`.
+          schema:
+            oneOf:
+              - { type: string, format: uuid }
+              - { const: root }
       security:
         - internalToken: []
       responses:
@@ -176,6 +194,69 @@ paths:
           description: A missing or wrong internal token.
         '404':
           description: No matching user.
+  /internal/org-assignments/{tenantId}/{id}/uses:
+    post:
+      operationId: recordAssignmentUse
+      summary: Records that a grant was bound to an assignment.
+      description: |
+        Kn-dev spec p9/02 R16, C6. Caller: kn-identity, after the commit of every binding (a
+        code's redemption, the default rule, a device redemption, a switch), with its internal
+        client's timeout. Core sets the assignment's `lastUsedAt` to now in the tenant's
+        `TenantTx`: a narrow update of a system-maintained field, no history, no record-change
+        event, `updatedAt` unchanged. `lastUsedAt` only orders the picker and the default rule;
+        a failure decides nothing, and kn-identity only logs it.
+      parameters:
+        - name: tenantId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      security:
+        - internalToken: []
+      responses:
+        '204':
+          description: Recorded.
+        '400':
+          description: A malformed id.
+        '401':
+          description: A missing or wrong internal token.
+        '404':
+          description: No such assignment in that tenant, or the tenant is not routable.
+  /internal/org-nodes/{tenantId}/{id}/subtree:
+    get:
+      operationId: getOrgNodeSubtree
+      summary: A node, every node below it, and their access cutoffs.
+      description: |
+        Kn-dev spec p9/02 C7, R30, R34. Caller: kn-identity's node rule, on
+        `kn.inval.org-node.<nodeId>` and in its gap sweep. Read in the tenant's `TenantTx`
+        through the closure table (kn-dev spec p9/01): the node first, then its descendants in id
+        order, at most `quota.max-org-nodes` of them, each with its effective cutoff.
+      parameters:
+        - name: tenantId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      security:
+        - internalToken: []
+      responses:
+        '200':
+          description: The subtree.
+          content:
+            application/json:
+              schema: { $ref: '../../schemas/internal/org-node-subtree.v1.schema.json' }
+        '400':
+          description: A malformed id.
+        '401':
+          description: A missing or wrong internal token.
+        '404':
+          description: No such node in that tenant, or the tenant is not routable.
   /internal/users/{userId}/logins:
     post:
       operationId: recordLogin

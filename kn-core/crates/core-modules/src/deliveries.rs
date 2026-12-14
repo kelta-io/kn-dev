@@ -142,7 +142,9 @@ pub struct Event {
     pub occurred_at: Timestamp,
     /// Its `userId`.
     pub user_id: Option<Uuid>,
-    /// The members after the common four: a record event's `record`, `change`, `changedFields`,
+    /// Its `orgNodeId` (kn-dev spec p9/06 R40): the tenant's root for an event about no node.
+    pub org_node_id: Uuid,
+    /// The members after the common five: a record event's `record`, `change`, `changedFields`,
     /// `previous` and `payloadOmitted`, or a catalog event's `payload`.
     pub rest: serde_json::Map<String, Value>,
 }
@@ -171,6 +173,7 @@ pub fn body(attempt: &Attempt<'_>, settings: &Value) -> Value {
         "type": attempt.event.event_type,
         "occurredAt": attempt.event.occurred_at.to_string(),
         "userId": attempt.event.user_id,
+        "orgNodeId": attempt.event.org_node_id,
     });
     if let Some(object) = event.as_object_mut() {
         object.extend(attempt.event.rest.clone());
@@ -273,7 +276,12 @@ impl Deliveries {
     /// # Errors
     /// The read's, as text.
     pub async fn admit(&self, scope: &TenantScope, install: Uuid, delay: Duration) -> Result<Admitted, String> {
-        let mut tx = self.state.db().begin_tenant(scope).await.map_err(|e| e.to_string())?;
+        let mut tx = self
+            .state
+            .db()
+            .begin_tenant(scope, kn_db::NodeBinding::root("core-modules:deliveries"))
+            .await
+            .map_err(|e| e.to_string())?;
         let loaded = admission::load_id(&self.state, &mut tx, install)
             .await
             .map_err(|e| e.to_string())?;
@@ -615,6 +623,7 @@ mod tests {
                 event_type: event_type.to_owned(),
                 occurred_at: Timestamp::now(),
                 user_id: None,
+                org_node_id: tenant.id().as_uuid(),
                 rest: rest.as_object().unwrap().clone(),
             };
             let attempt = Attempt {

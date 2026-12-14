@@ -161,6 +161,8 @@ fn field(name: &str, type_key: &str) -> FieldSpec {
 
 fn collection(name: &str, display_name: &str, table: &str, kind: Kind, fields: Vec<FieldSpec>) -> CollectionSpec {
     CollectionSpec {
+        tree_scope: None,
+        tree_reads: None,
         name: name.to_owned(),
         display_name: display_name.to_owned(),
         description: None,
@@ -181,6 +183,7 @@ fn collection(name: &str, display_name: &str, table: &str, kind: Kind, fields: V
         read_permission: None,
         write_permission: None,
         personal_field: None,
+        node_field: None,
         grants: false,
         read_through: None,
         flow_access: FlowAccess::None,
@@ -435,6 +438,13 @@ fn profiles() -> CollectionSpec {
                 field("delegatedReadOnlySystem", "JSON").system_maintained().describe(
                     "On a delegation profile: the system permissions its module may use for a caller on reads only, never on a write (permissions.delegated.readOnlySystem). Each decision keeps only those the permission catalog still marks delegationReadable. Null otherwise; only its module changes it.",
                 ),
+                // Kn-dev spec p9/07 R5: the ceiling of a node admin bound with this profile.
+                field("assignableProfiles", "JSON")
+                    .schema(crate::protocol::ASSIGNABLE_PROFILES_SCHEMA_ID)
+                    .default_value(json!([]))
+                    .describe(
+                        "The profiles a binding below the tenant's root holding this profile may grant: names, sorted on write. A grant passes only when the granted profile is listed, its system permissions are within this profile's and its own list within this one.",
+                    ),
             ],
         )
     }
@@ -466,6 +476,22 @@ fn collections_collection() -> CollectionSpec {
                 field("icon", "STRING").max(50).icon().describe(
                     "The collection's icon, a name of the icon set: drawn beside its records' header, reference \
                      chips, related lists and menu links without an icon of their own.",
+                ),
+                // Kn-dev spec p9/03 R13, R14: where the collection's rows sit in the org tree.
+                field("treeScope", "STRING")
+                    .max(10)
+                    .default_value(json!("node"))
+                    .one_of(&["node", "tenant", "root"])
+                    .describe(
+                        "Where the collection's records sit in the org tree: node (each record belongs to a node and \
+                         a binding reads its reach), tenant (shared data every node reads and only the root writes) \
+                         or root (system collections: only a root binding reaches them).",
+                    ),
+                // Filled by `core_metadata::tree_scope::normalize`: a tree that omits it keeps the
+                // stored value (spec p2/31 R12), so an apply converges.
+                field("treeReads", "STRING").max(20).one_of(&["down", "down-and-up"]).filled().describe(
+                    "On a node collection: down (a node reads its own and its descendants' records) or \
+                     down-and-up (also its ancestors' records, read-only). Null on a tenant or root collection.",
                 ),
                 // Platform-set (spec p1/07 C19): the API may send only the stored value, and a
                 // revert leaves it out (spec p1/03 → History contract).

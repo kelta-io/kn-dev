@@ -74,6 +74,10 @@ const RECORD_STEP: &str = "record";
 const SAVE_STEP: &str = "save";
 const SEARCH_STEP: &str = "search:";
 const LOOKUP_STEP: &str = "lookup:";
+/// Kn-dev spec p9/13 R14: a field's named choices list, read once per form.
+const CHOICES_STEP: &str = "choices:";
+/// R14: the one page of choices read; a longer list says so.
+pub(crate) const CHOICES_MAX: usize = 200;
 /// The event the form raises once it saved (kn-dev spec p8/16 R21).
 pub(crate) const SAVED: &str = "saved";
 const MAX_INCLUDE: usize = 10;
@@ -251,6 +255,9 @@ fn read(
             str_of(&field["reference"], "target")
                 .is_some_and(|target| crate::fields::object_permission(env, target).read)
         })
+        // Kn-dev spec p9/13 R14: a field with named choices reads nothing of its target; its
+        // label is the served `meta.label`.
+        .filter(|field| choices_of(controller, props, name_of(field)).is_none())
         .map(|field| name_of(field).to_owned())
         .take(MAX_INCLUDE)
         .collect();
@@ -444,14 +451,20 @@ pub(crate) fn answered(
             controller.set_local(io, node, "recordStatus", Value::from("ready"));
             reset_values(controller, io, env, node, &props);
             if let Some((schema, _)) = schema_types(controller, &props) {
-                let fields: Vec<Value> =
-                    visible_fields(&schema, env).into_iter().cloned().collect();
+                // R14: a field with named choices takes its stored label from the served
+                // `meta.label`, so its target is never read.
+                let fields: Vec<Value> = visible_fields(&schema, env)
+                    .into_iter()
+                    .filter(|field| choices_of(controller, &props, name_of(field)).is_none())
+                    .cloned()
+                    .collect();
                 read_reference_targets(controller, io, node, &fields, &page);
             }
             crate::models::signature::context_ready(controller, io, env, node);
         }
         SAVE_STEP => save_answered(controller, io, env, node, &props, reply),
         _ if step.starts_with(SEARCH_STEP) => search_answered(controller, io, node, step, reply),
+        _ if step.starts_with(CHOICES_STEP) => choices_answered(controller, io, node, step, reply),
         _ if step.starts_with(LOOKUP_STEP) => {
             lookup_answered(controller, io, env, node, &props, step, reply);
         }
@@ -492,6 +505,168 @@ pub(crate) fn search_answered(
         None => search["status"] = Value::from("error"),
     }
     controller.set_local(io, node, step, search);
+}
+
+/// A field's named choices (kn-dev spec p9/13 R14): `fieldControls.<field>.choicesFrom`, a list
+/// path egress admits, on a LOOKUP field; and `choicesLabel`, the attribute that names a choice
+/// (default `name`).
+pub(crate) struct Choices {
+    path: String,
+    label: String,
+}
+
+fn choices_of(controller: &Controller, props: &Map<String, Value>, field: &str) -> Option<Choices> {
+    let control = props.get("fieldControls")?.get(field)?;
+    let path = crate::egress::choices_path(control.get("choicesFrom")?.as_str()?)?;
+    let (schema, _) = schema_types(controller, props)?;
+    field_named(&schema, field)?.get("reference")?;
+    let label = control
+        .get("choicesLabel")
+        .and_then(Value::as_str)
+        .filter(|label| !label.is_empty())
+        .unwrap_or("name");
+    Some(Choices {
+        path: path.to_owned(),
+        label: label.to_owned(),
+    })
+}
+
+/// R14: a search of a field with named choices. The list is read once per form
+/// (`GET {choicesFrom}?page[size]=200`); every search, that one's included, filters it here.
+fn choices_search(
+    controller: &mut Controller,
+    io: &mut Io,
+    node: &str,
+    field: &str,
+    text: &str,
+    choices: &Choices,
+) {
+    let step = format!("{CHOICES_STEP}{field}");
+    let search_step = format!("{SEARCH_STEP}{field}");
+    let mut search = controller
+        .local(node, &search_step)
+        .cloned()
+        .unwrap_or_else(|| object([]));
+    search["text"] = Value::from(text);
+    search["choices"] = Value::Bool(true);
+    match controller.local(node, &step).cloned() {
+        Some(list) if str_of(&list, "status") == Some("ready") => {
+            controller.set_local(io, node, &search_step, filtered(&search, &list));
+        }
+        Some(list) if str_of(&list, "status") == Some("loading") => {
+            search["status"] = Value::from("loading");
+            controller.set_local(io, node, &search_step, search);
+        }
+        _ => {
+            controller.set_local(
+                io,
+                node,
+                &step,
+                object([
+                    ("status", Value::from("loading")),
+                    ("label", Value::from(choices.label.as_str())),
+                ]),
+            );
+            search["status"] = Value::from("loading");
+            controller.set_local(io, node, &search_step, search);
+            let query = vec![("page[size]".to_owned(), CHOICES_MAX.to_string())];
+            if !controller.block_http(
+                io,
+                node,
+                &step,
+                Request::get(choices.path.clone(), query, REQUEST_TIMEOUT_MS),
+            ) {
+                controller.set_local(io, node, &step, Value::Null);
+                controller.set_local(
+                    io,
+                    node,
+                    &search_step,
+                    object([("status", Value::from("error"))]),
+                );
+            }
+        }
+    }
+}
+
+/// The choices whose label holds the search's text (any case), as the search's options.
+fn filtered(search: &Value, list: &Value) -> Value {
+    let text = str_of(search, "text")
+        .unwrap_or_default()
+        .trim()
+        .to_lowercase();
+    let options: Vec<Value> = list["options"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|option| {
+            text.is_empty()
+                || str_of(option, "label").is_some_and(|label| label.to_lowercase().contains(&text))
+        })
+        .cloned()
+        .collect();
+    let mut search = search.clone();
+    search["options"] = Value::Array(options);
+    search["status"] = Value::from("ready");
+    search["truncated"] = Value::Bool(list["truncated"] == Value::Bool(true));
+    search
+}
+
+/// R14: the choices list's answer: each row's `choicesLabel` attribute (else its id), and whether
+/// the list held more than one page.
+fn choices_answered(
+    controller: &mut Controller,
+    io: &mut Io,
+    node: &str,
+    step: &str,
+    reply: &Reply,
+) {
+    let field = &step[CHOICES_STEP.len()..];
+    let search_step = format!("{SEARCH_STEP}{field}");
+    let mut list = controller
+        .local(node, step)
+        .cloned()
+        .unwrap_or_else(|| object([]));
+    let Some(document) = reply.ok_body() else {
+        // Not kept: the next search reads the list again.
+        controller.set_local(io, node, step, Value::Null);
+        let mut search = controller
+            .local(node, &search_step)
+            .cloned()
+            .unwrap_or_else(|| object([]));
+        search["status"] = Value::from("error");
+        controller.set_local(io, node, &search_step, search);
+        return;
+    };
+    let label = str_of(&list, "label").unwrap_or("name").to_owned();
+    let rows = document["data"].as_array().map_or(&[][..], Vec::as_slice);
+    let options: Vec<Value> = rows
+        .iter()
+        .filter_map(|row| {
+            let id = str_of(row, "id")?;
+            let text = match &row["attributes"][label.as_str()] {
+                Value::String(text) if !text.is_empty() => text.clone(),
+                _ => id.to_owned(),
+            };
+            Some(object([
+                ("value", Value::from(id)),
+                ("label", Value::from(text)),
+            ]))
+        })
+        .collect();
+    let total = document["meta"]["page"]["total"].as_u64();
+    let truncated = total.map_or_else(
+        || rows.len() >= CHOICES_MAX && !document["links"]["next"].is_null(),
+        |total| total > CHOICES_MAX as u64,
+    );
+    list["status"] = Value::from("ready");
+    list["options"] = Value::Array(options);
+    list["truncated"] = Value::Bool(truncated);
+    controller.set_local(io, node, step, list.clone());
+    let search = controller
+        .local(node, &search_step)
+        .cloned()
+        .unwrap_or_else(|| object([]));
+    controller.set_local(io, node, &search_step, filtered(&search, &list));
 }
 
 /// Whether `step` is a reference search's.
@@ -1960,6 +2135,10 @@ fn search(
     field: &str,
     text: &str,
 ) {
+    if let Some(choices) = choices_of(controller, props, field) {
+        choices_search(controller, io, node, field, text, &choices);
+        return;
+    }
     let Some(target) = props_target(controller, props, field) else {
         return;
     };
@@ -2393,7 +2572,8 @@ pub(crate) fn reference_control(
     let placeholder = controller
         .schema_of(target)
         .map_or_else(|| target.to_owned(), collection_label);
-    object([
+    let truncated = search.is_some_and(|search| search["truncated"] == Value::Bool(true));
+    let mut model = object([
         ("collection", Value::from(target)),
         ("selectedLabel", selected.unwrap_or(Value::Null)),
         (
@@ -2418,7 +2598,17 @@ pub(crate) fn reference_control(
                 .cloned()
                 .unwrap_or_else(|| Value::Array(Vec::new())),
         ),
-    ])
+    ]);
+    // Kn-dev spec p9/13 R14: a choices list longer than one page says so, in the search field's
+    // placeholder, so the render model keeps its shape.
+    if truncated {
+        model["placeholder"] = Value::from(message(
+            env,
+            "blocks.recordForm.choicesTruncated",
+            &[("count", Value::from(CHOICES_MAX))],
+        ));
+    }
+    model
 }
 
 pub(crate) fn model(
@@ -3529,5 +3719,257 @@ mod tests {
         let price = control(&core, "price");
         assert_eq!(price["affix"], json!({"end": "kr"}), "{price}");
         assert_eq!(price["value"]["$amount"], json!("1234.50"));
+    }
+
+    // ---- kn-dev spec p9/13 R14: choices from a named list ----
+
+    /// The fixture `kn.record-form<suffix>.json` with `fieldControls.owner` set to `control` and
+    /// the catalog's prop schema widened to take it, as `kn.record-form` 1.5.0's does.
+    fn choices_fixture(suffix: &str, control: &Value) -> (Value, String) {
+        let path = format!(
+            "{}/../../../kn-protocol/ui/conformance/render/models/kn.record-form{suffix}.json",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let mut fixture: Value =
+            serde_json::from_str(&std::fs::read_to_string(path).expect("fixture")).expect("json");
+        for entry in fixture["catalog"].as_array_mut().into_iter().flatten() {
+            if entry["key"] == "kn.record-form" {
+                let properties = &mut entry["props"]["properties"]["fieldControls"]["additionalProperties"]
+                    ["properties"];
+                properties["choicesFrom"] =
+                    json!({"type": "string", "pattern": "^/api/[a-z][a-z0-9-]*$"});
+                properties["choicesLabel"] = json!({"type": "string"});
+            }
+        }
+        definition_of(&mut fixture)["nodes"][0]["props"]["fieldControls"]["owner"] =
+            control.clone();
+        let now = fixture["context"]["now"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
+        (fixture, now)
+    }
+
+    /// The create fixture with choices, replayed through its definition's answer.
+    fn create_with_choices(control: &Value) -> crate::UiCore {
+        let (fixture, now) = choices_fixture("", control);
+        let mut core = core_of(&fixture);
+        replay(&mut core, &fixture, &now, 0..=4);
+        core
+    }
+
+    fn search(core: &mut crate::UiCore, text: &str) -> Vec<Value> {
+        core.handle(
+            &event_input("form", "search", json!({"field": "owner", "text": text})),
+            Some("2026-01-01T00:00:00Z"),
+        )
+        .effects
+    }
+
+    fn reads(effects: &[Value]) -> Vec<(String, Value)> {
+        effects
+            .iter()
+            .filter(|effect| effect["kind"] == "http")
+            .map(|effect| {
+                (
+                    effect["path"].as_str().unwrap_or_default().to_owned(),
+                    effect["query"].clone(),
+                )
+            })
+            .collect()
+    }
+
+    fn answer(core: &mut crate::UiCore, effects: &[Value], body: Value) -> Vec<Value> {
+        let id = effects
+            .iter()
+            .find(|effect| effect["kind"] == "http")
+            .and_then(|effect| effect["id"].as_str())
+            .expect("a read")
+            .to_owned();
+        let input = json!({"kind": "answer", "id": id, "result": {"status": 200,
+            "headers": {"Content-Type": "application/vnd.api+json"}, "body": body}});
+        core.handle(&input, Some("2026-01-01T00:00:00Z")).effects
+    }
+
+    fn reference(core: &crate::UiCore) -> Value {
+        control_of(core, "form", "owner")["reference"].clone()
+    }
+
+    fn profiles() -> Value {
+        json!({"data": [
+            {"type": "assignable-users", "id": "u1", "attributes": {"name": "Uma", "displayName": "Uma (ops)"}},
+            {"type": "assignable-users", "id": "u2", "attributes": {"name": "Ola", "displayName": "Ola (sales)"}},
+            {"type": "assignable-users", "id": "u3", "attributes": {"name": "Bruno"}}
+        ], "meta": {"page": {"number": 1, "size": 200, "total": 3, "totalPages": 1}}})
+    }
+
+    #[test]
+    fn choices_from_a_named_list() {
+        let mut core = create_with_choices(&json!({"choicesFrom": "/api/assignable-users"}));
+        let effects = search(&mut core, "");
+        // One read of the named list, never the target collection or its definition.
+        assert_eq!(
+            reads(&effects),
+            vec![(
+                "/api/assignable-users".to_owned(),
+                json!([["page[size]", "200"]])
+            )]
+        );
+        assert_eq!(reference(&core)["status"], "loading");
+        let effects = answer(&mut core, &effects, profiles());
+        assert!(reads(&effects).is_empty(), "{effects:?}");
+        let control = reference(&core);
+        assert_eq!(control["status"], "ready");
+        assert_eq!(
+            control["options"],
+            json!([{"value": "u1", "label": "Uma"}, {"value": "u2", "label": "Ola"},
+                {"value": "u3", "label": "Bruno"}])
+        );
+        // A path past the prop schema's pattern refuses the node: no form, no read.
+        let mut core = create_with_choices(&json!({"choicesFrom": "/api/a/b"}));
+        assert!(reads(&search(&mut core, "um")).is_empty());
+        let tree = core.tree("s1").expect("the session").to_string();
+        assert!(tree.contains("VIEW_PROPS_INVALID"), "{tree}");
+    }
+
+    #[test]
+    fn choices_filter_locally() {
+        let mut core = create_with_choices(&json!({"choicesFrom": "/api/assignable-users"}));
+        let effects = search(&mut core, "UM");
+        answer(&mut core, &effects, profiles());
+        // The search typed before the answer is applied to it.
+        assert_eq!(
+            reference(&core)["options"],
+            json!([{"value": "u1", "label": "Uma"}])
+        );
+        // Later searches read nothing.
+        let effects = search(&mut core, "a");
+        assert!(reads(&effects).is_empty(), "{effects:?}");
+        assert_eq!(
+            reference(&core)["options"],
+            json!([{"value": "u1", "label": "Uma"}, {"value": "u2", "label": "Ola"}])
+        );
+        search(&mut core, "zz");
+        assert_eq!(reference(&core)["options"], json!([]));
+        assert_eq!(reference(&core)["status"], "ready");
+        // Picking one shows its label.
+        core.handle(
+            &event_input("form", "change", json!({"field": "owner", "value": "u2"})),
+            Some("2026-01-01T00:00:00Z"),
+        );
+        search(&mut core, "");
+        assert_eq!(reference(&core)["selectedLabel"], "Ola");
+    }
+
+    #[test]
+    fn choices_label_names_the_attribute() {
+        let mut core = create_with_choices(
+            &json!({"choicesFrom": "/api/assignable-users", "choicesLabel": "displayName"}),
+        );
+        let effects = search(&mut core, "");
+        answer(&mut core, &effects, profiles());
+        // A row without the attribute is labelled by its id.
+        assert_eq!(
+            reference(&core)["options"],
+            json!([{"value": "u1", "label": "Uma (ops)"}, {"value": "u2", "label": "Ola (sales)"},
+                {"value": "u3", "label": "u3"}])
+        );
+    }
+
+    #[test]
+    fn choices_past_200_say_so() {
+        let mut core = create_with_choices(&json!({"choicesFrom": "/api/assignable-users"}));
+        let plain = reference(&core)["placeholder"].clone();
+        let effects = search(&mut core, "");
+        let rows: Vec<Value> = (0..200)
+            .map(|n| json!({"type": "assignable-users", "id": format!("u{n}"), "attributes": {"name": format!("User {n}")}}))
+            .collect();
+        answer(
+            &mut core,
+            &effects,
+            json!({"data": rows, "meta": {"page": {"number": 1, "size": 200, "total": 250, "totalPages": 2}}}),
+        );
+        let control = reference(&core);
+        assert_eq!(control["options"].as_array().map(Vec::len), Some(200));
+        assert_eq!(control["options"][0]["value"], "u0", "served order");
+        assert_ne!(control["placeholder"], plain, "{control}");
+        assert!(
+            control["placeholder"]
+                .as_str()
+                .is_some_and(|text| text.contains("choicesTruncated")),
+            "{control}"
+        );
+        // A list that fits says nothing.
+        let mut core = create_with_choices(&json!({"choicesFrom": "/api/assignable-users"}));
+        let effects = search(&mut core, "");
+        answer(&mut core, &effects, profiles());
+        assert_eq!(reference(&core)["placeholder"], plain);
+    }
+
+    /// The edit fixture with an owner control in its section, choices on, through the record's
+    /// answer; the effects of that answer.
+    fn edit_with_choices(record: Value) -> (crate::UiCore, Vec<Value>) {
+        let (mut fixture, now) =
+            choices_fixture(".edit", &json!({"choicesFrom": "/api/assignable-users"}));
+        let children = &mut definition_of(&mut fixture)["nodes"][0]["slots"]["sections"][0]["slots"]
+            ["children"];
+        children.as_array_mut().expect("children").push(json!({
+            "componentVersion": "1.0.0", "events": {}, "id": "c-owner", "kind": "component",
+            "props": {"field": "owner"}, "slots": {}, "type": "kn.record-control"}));
+        fixture["steps"][5]["input"]["result"]["body"] = record;
+        let mut core = core_of(&fixture);
+        replay(&mut core, &fixture, &now, 0..=3);
+        let effects = replay(&mut core, &fixture, &now, 4..=4);
+        let record_read = effects
+            .iter()
+            .find(|effect| effect["kind"] == "http")
+            .cloned()
+            .expect("the record read");
+        assert_eq!(record_read["path"], "/api/items/r1");
+        assert!(
+            !record_read["query"].to_string().contains("owner"),
+            "no include of a choices field: {record_read}"
+        );
+        let effects = replay(&mut core, &fixture, &now, 5..=5);
+        (core, effects)
+    }
+
+    fn stored_record() -> Value {
+        json!({"data": {"type": "items", "id": "r1", "attributes": {"name": "Alpha"},
+            "relationships": {"owner": {"data": {"type": "users", "id": "u9"},
+                "meta": {"label": "Vera"}}}}})
+    }
+
+    #[test]
+    fn stored_value_outside_choices_keeps_label() {
+        let (mut core, _) = edit_with_choices(stored_record());
+        assert_eq!(
+            model(&core, "c-owner")["reference"]["selectedLabel"],
+            "Vera"
+        );
+        let effects = core
+            .handle(
+                &event_input("form", "search", json!({"field": "owner", "text": ""})),
+                Some("2026-01-01T00:00:00Z"),
+            )
+            .effects;
+        answer(&mut core, &effects, profiles());
+        let control = model(&core, "c-owner")["reference"].clone();
+        // u9 is not among the choices: it stays selected, with its served label.
+        assert_eq!(control["selectedLabel"], "Vera", "{control}");
+        assert_eq!(model(&core, "c-owner")["value"], "u9");
+        assert_eq!(control["options"].as_array().map(Vec::len), Some(3));
+    }
+
+    #[test]
+    fn choices_from_skips_the_target_read() {
+        let (_, effects) = edit_with_choices(stored_record());
+        // No `GET /api/users…` and no users definition for the label.
+        assert!(reads(&effects).is_empty(), "{effects:?}");
+        // Without choices the same record reads its target's definition for the label.
+        let (fixture, now) = load("edit", |_| {});
+        let mut core = core_of(&fixture);
+        let effects = replay(&mut core, &fixture, &now, 0..=5);
+        assert!(!reads(&effects).is_empty());
     }
 }

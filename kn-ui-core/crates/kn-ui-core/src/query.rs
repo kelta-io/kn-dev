@@ -374,17 +374,24 @@ pub(crate) fn route_filters(filters: &[Value], params: Option<&Value>) -> Vec<Va
         .collect()
 }
 
-/// `{"$user": "id"}` filled with `user_id`; `None` when one needs a user and nobody is signed in.
-/// A date token stays for `relative::bind_filters`, which needs the field's kind.
-pub(crate) fn user_filters(filters: Vec<Value>, user_id: Option<&str>) -> Option<Vec<Value>> {
-    let user = user_id.filter(|id| !id.is_empty());
+/// `{"$user": "id"}` filled with the user's id and `{"$user": "orgNode"}` with the binding node
+/// (kn-dev spec p9/13 R5); `None` when one needs a user or a node and there is none. A date token
+/// stays for `relative::bind_filters`, which needs the field's kind.
+pub(crate) fn user_filters(
+    filters: Vec<Value>,
+    who: crate::relative::Who<'_>,
+) -> Option<Vec<Value>> {
+    use core_views::relative::Token;
     filters
         .into_iter()
         .map(|mut filter| {
-            if filter.get("value").is_some_and(|value| {
-                core_views::relative::parse(value) == Ok(core_views::relative::Token::User)
-            }) {
-                let id = user?;
+            let principal = match filter.get("value").map(core_views::relative::parse) {
+                Some(Ok(Token::User)) => Some(who.user),
+                Some(Ok(Token::OrgNode)) => Some(who.org_node),
+                _ => None,
+            };
+            if let Some(principal) = principal {
+                let id = principal.filter(|id| !id.is_empty())?;
                 if let Some(map) = filter.as_object_mut() {
                     map.insert("value".into(), Value::from(id));
                 }
@@ -829,7 +836,11 @@ mod tests {
         let fields = fields(&file);
         for case in file["fixed"].as_array().unwrap() {
             let routed = route_filters(case["filters"].as_array().unwrap(), case.get("params"));
-            let filled = user_filters(routed, case.get("userId").and_then(Value::as_str));
+            let who = crate::relative::Who {
+                user: case.get("userId").and_then(Value::as_str),
+                org_node: None,
+            };
+            let filled = user_filters(routed, who);
             let got = with_pairs(filled.and_then(|filters| fixed_criteria(&filters, &fields)));
             check("fixed", case, &got);
         }

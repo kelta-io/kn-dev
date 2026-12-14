@@ -18,18 +18,24 @@ Provisioned outside migrations, by the compose init script or CNPG, never by a m
 | `kn_platform` | `NOLOGIN NOSUPERUSER BYPASSRLS NOCREATEROLE NOCREATEDB` | Owns the database, `public` and every kn object. `PlatformTx` and `migrate` switch to it. |
 | app role (any name; the one `DATABASE_URL` names) | `LOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB`, member of `kn_platform` | Every service session. RLS applies to it; `NOINHERIT` keeps `kn_platform`'s ownership out of reach until a `PlatformTx` runs `SET LOCAL ROLE`. |
 | database | new, `OWNER kn_platform` | `public` then belongs to `kn_platform` (`pg_database_owner`). |
+| `kn_org_root` | `NOLOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT NOCREATEROLE NOCREATEDB`, the app role its member; never a member of the app role or `kn_platform` | A root binding (kn-dev spec p9/03 R3) takes it with `SET LOCAL ROLE` in its `BEGIN`: the reach policies are `TO` the app role, so the root falls under `tenant_isolation` and its own write checks only. Its privileges mirror the app role's, both ways (R6). |
 
 ```sql
 CREATE ROLE kn_platform NOLOGIN NOSUPERUSER BYPASSRLS NOCREATEROLE NOCREATEDB;
 CREATE ROLE kn_app LOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB
        PASSWORD '<secret>';
 GRANT kn_platform TO kn_app;
+CREATE ROLE kn_org_root NOLOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT NOCREATEROLE NOCREATEDB;
+GRANT kn_org_root TO kn_app;
 CREATE DATABASE kelta_next OWNER kn_platform;
 ```
 
 `kn-core migrate` checks this shape before it touches the schema and refuses, one line per
 problem, an app role that is a superuser, has `BYPASSRLS`, inherits `kn_platform` or is not its
-member, and a database or `public` not owned by `kn_platform`.
+member, and a database or `public` not owned by `kn_platform`. It refuses as well a missing
+`kn_org_root`, one that can log in, is a superuser, bypasses RLS, is a member of another role or
+holds grants unequal to the app role's, and any policy on a data table `TO` another role (kn-dev
+spec p9/03 R5, R6, R12a); `serve`'s schema check reads the same contract.
 
 ### CNPG
 
@@ -138,7 +144,7 @@ cannot alter a table, drop a policy or turn RLS off (`app_role_has_dml_only`).
 |---|---|---|---|
 | `tenant` | self-scoped | `0001`, `0003` | `id`, `slug` (1–63 chars, unique), `data_schema` (the tenant's schema for user collections, unique), `created_at`, `updated_at`. `0003` adds the kept kernel fields of `tenants`: `name`, `edition` (no value list: slice p1/04 checks it against the tiers), `status` (`PROVISIONING`, `ACTIVE`, `SUSPENDED`, `DECOMMISSIONED`; `CHECK`), `parent_tenant_id` (→ `tenant`, `SET NULL`), `created_by`, `updated_by`. `0005` (spec p1/06): `CHECK` `tenant_slug_format` (the kernel slug rule, `^[a-z][a-z0-9-]{1,61}[a-z0-9]$`), `status_changed_at` (moved by the `tenant_status_changed_at` trigger on every status change, spec p1/09b X17), and the `tenant_data_schema` `BEFORE INSERT` trigger that fills a missing `data_schema` with `t_` and the id's 32 hex digits (C7). |
 | `tenant_db_role` | platform | `0001` | Per-tenant database logins (pinned roles): `id`, `role_name` (unique) → `pinned_tenant_id` (`ON DELETE RESTRICT`), `created_at`. No privilege for the app role; readable only by `kn_platform` and `kn_pinned_tenant()`. |
-| `outbox` | tenant | `0002` | Tenant events waiting for the relay (spec p1/05): `partition`, `seq` (identity), `id` (the message id, `Nats-Msg-Id`), `tenant_id` (`ON DELETE RESTRICT`), `kind` (the subject), `headers`, `payload`, `created_at`. Key `(partition, seq)`, no other index; per-table autovacuum. Rows are inserted and deleted, never updated. |
+| `outbox` | tenant | `0002` | Tenant events waiting for the relay (spec p1/05): `partition`, `seq` (identity), `id` (the message id, `Nats-Msg-Id`), `tenant_id` (`ON DELETE RESTRICT`), `kind` (the subject), `headers`, `payload`, `created_at`, `org_node_id` (the event's node, kn-dev spec p9/06 R37, migration `0139`: no reference, an event may outlive its node; the relay publishes it as `X-Org-Node-Id`). Key `(partition, seq)`, no other index; per-table autovacuum. Rows are inserted and deleted, never updated. |
 | `outbox_dead` | tenant | `0002` | Tenant events the relay could not publish (larger than the server takes): the `outbox` columns plus `dead_at`, `reason`; key `seq`. `kn-core outbox dead` (or `kn outbox dead`) lists, replays and discards them. |
 | `platform_outbox` | platform | `0002` | Platform events (no tenant, C27): the `outbox` columns without `tenant_id`. Only a `PlatformTx` reads or writes it. |
 | `platform_outbox_dead` | platform | `0002` | The `outbox_dead` columns without `tenant_id`. |
@@ -173,7 +179,7 @@ cannot alter a table, drop a policy or turn RLS off (`app_role_has_dml_only`).
 | `tier` | platform | `0004` | The tier list (spec p1/04 Q28): `code` (unique, `^[A-Z][A-Z0-9_]{0,63}$`), `label`. Platform content of core's package (`platform/tiers.json`): `FREE`, `PROFESSIONAL`, `ENTERPRISE`, `UNLIMITED`. A tenant's `edition` names one; `tenancy.default-tier` names the fallback. From `0014` (spec p2/06) the file is seed content (`SEEDED`): platform admins create, rename and delete tiers through `/{slug}/api/admin/tiers`, and `migrate` never writes them again. |
 | `setting_definition` | platform | `0004` | Setting definitions (spec p1/04 → Definition contract): `key` (unique, ≤ 128), `label`, `description`, `category`, `schema` and `default_value` (`jsonb`, `NULL` for a definition without a default since `0009`, spec p2/05), `allowed_scopes` (non-empty `jsonb` array), `exposure` (`client`/`admin`/`platform`), `write_permission`, `user_editable`, `protected`, `secret` and `restart_required` (`CHECK (NOT …)`: secrets are credentials, every setting is live), `owner` (`core` or `module:<id>`). `0014` (spec p2/06): `quota` (`jsonb` object or `NULL`), the counter of a quota setting. Platform content of each package (`platform/setting-definitions.json`); no API writes it. |
 | `setting_platform_value` | platform | `0004` | Platform and tier values: `scope` (`platform`/`tier`), `tier_id` (→ `tier`; set exactly when `scope = 'tier'`), `key`, `value` (`jsonb`), audit columns; unique `(scope, tier_id, key)` with `NULLS NOT DISTINCT`. Written only by the settings write path in one `PlatformTx` with its platform `ConfigChanged` (Q24, Q25). No `key` foreign key: a value whose definition is gone is ignored by the resolver. |
-| `setting_value` | tenant | `0004`, `0034` | Tenant, profile and user values (`setting-values`, kind `config`): `scope` (`tenant`, `profile`, `user`), `profile_id` and `user_id` (each set exactly for its scope; composite foreign keys, cascading), `key`, `value` (`jsonb`), audit columns; unique `(tenant_id, scope, profile_id, user_id, key)` with nulls not distinct. Tenant and profile values are written only through the write pipeline (a version and a `ConfigChanged` per write). A user value is a personal row (spec p2/22 P1–P8, p2/23): written only through `/api/me/setting-values`, with no version and no event; the layers and every admin read leave it out. |
+| `setting_value` | tenant | `0004`, `0034`, `0134` | Tenant, org-node, profile and user values (`setting-values`, kind `config`): `scope` (`tenant`, `org-node`, `profile`, `user`), `org_node_id`, `profile_id` and `user_id` (each set exactly for its scope; composite foreign keys, `profile_id` and `user_id` cascading, `org_node_id` restricting: a node with values is not deleted, kn-dev spec p9/08 R4; `org_node_id` is never the root, `CHECK`), `key`, `value` (`jsonb`), audit columns; unique `(tenant_id, scope, profile_id, org_node_id, user_id, key)` with nulls not distinct. An org-node value is the node's data (`nodeField`): written through the pipeline, never in a config tree, export or plan (kn-dev spec p9/08 C14). Tenant and profile values are written only through the write pipeline (a version and a `ConfigChanged` per write). A user value is a personal row (spec p2/22 P1–P8, p2/23): written only through `/api/me/setting-values`, with no version and no event; the layers and every admin read leave it out. |
 | `platform_admin` | platform | `0005` | The platform-admin grant (spec p1/06 C10; platform resource `platform-admins`): `grantee_tenant_id`, `grantee_user_id` → `platform_user (tenant_id, id)` `RESTRICT`, `created_at`, `created_by`, `updated_at`, `revoked_at`, `revoked_by` (`CHECK`: no `revoked_by` without `revoked_at`). A revoke keeps the row (C26); the partial unique index `platform_admin_in_effect` keeps one grant in effect per user. Its columns are not named `tenant_id` (a platform table has none). |
 | `edge_route` | platform | `0007`, `0096` | The edge's route table (spec p1/10 → Route registry contract; platform resource `edge-routes`): `route_id` (unique, `^[a-z0-9][a-z0-9.-]{0,127}$`), `owner` (the declaring package: `core`, `kn-edge`, `kn-identity`; or, migration `0096`, kn-dev spec p5/17 C20, `module:<module id>` for a platform module's derived routes; indexed), `route` (`jsonb`: the whole kn-protocol `edge-route.v1` entry, its `id` and `owner` included; `CHECK`s that they equal the columns), `created_at`, `updated_at`. Written only by `migrate`: the `edge-routes` step and a module seeder's `register` (kn-dev spec p5/17 C20); read by `GET /internal/edge-routes`. |
 | `edge_route_version` | platform | `0007` | At most one row (unique index on `(true)`): `version` (`> 0`), the route table's version, bumped in the transaction of every change to `edge_route`. No row: version 0, never written. |
@@ -191,7 +197,7 @@ cannot alter a table, drop a policy or turn RLS off (`app_role_has_dml_only`).
 | `list_view` | tenant | `0044`, `0126` | `list-views` (spec p2/28; kind `config`): `collection_id` (FK to `collection`, `ON DELETE CASCADE`), `name`, `display_name`, `is_default`, `columns`, `filters`, `sort` (`jsonb`), `page_size`, `group_by`, `mode` (default `table`), `mode_config` (`jsonb`), `owner_id` (FK to `platform_user`, `ON DELETE CASCADE`; null on a shared view), audit columns. `UNIQUE NULLS NOT DISTINCT (tenant_id, collection_id, owner_id, name)`; `list_view_one_default` (one `is_default` per collection and owner). `0126` (kn-dev spec p8/14 R24): `column_display` (`jsonb`, null: `column-display.v1`). The hook `list-view-rules` checks the JSON values. |
 | `ui_theme` | tenant | `0038` | `ui-themes` (spec p2/23; kind `config`): `name` (unique per tenant), `display_name`, `description`, `tokens` (`jsonb`, complete light and dark maps, `ui-theme-tokens.v1`), `logo` (`jsonb`, `ui-theme-logo.v1`, nullable), `density` (default `compact`), `default_mode` (default `system`), audit columns. No CHECK on the tokens: the hook `ui-theme-rules` checks shape and contrast. |
 | `ui_hierarchy` | tenant | `0115` | `ui-hierarchies` (kn-dev spec p2/42; kind `config`): `name` (unique per tenant), `display_name`, `description`, `levels` (`jsonb`, `ui-hierarchy-levels.v1`), audit columns. No CHECK on the levels: the hook `ui-hierarchy-rules` checks them. |
-| `ui_message` | tenant | `0045` | `ui-messages` (spec p2/41; kind `config`): `key`, `locale` (unique ignoring case per key: index `ui_message_tenant_id_key_locale_key` on `(tenant_id, key, lower(locale))`), `area` (`setup`/`app`; `CHECK`), `text` (`jsonb` string or plural map; `CHECK` on the JSON type only), audit columns. The hook `ui-message-rules` checks the text, the reserved keys and the packaged placeholders. |
+| `ui_message` | tenant | `0045`, `0134` | `ui-messages` (spec p2/41; kind `config`): `key`, `locale`, `message_set` (null: the base catalog; else a set name, `CHECK`, kn-dev spec p9/08 R11; unique ignoring locale case per key and set: index `ui_message_tenant_id_key_locale_message_set_key` on `(tenant_id, key, lower(locale), message_set)` with nulls not distinct), `area` (`setup`/`app`; `CHECK`), `text` (`jsonb` string or plural map; `CHECK` on the JSON type only), audit columns. The hook `ui-message-rules` checks the text, the reserved keys and the packaged placeholders. |
 | `ui_slot_assignment` | tenant | `0025` | `ui-slot-assignments` (spec p2/34; kind `config`): `name` (unique per tenant), `slot`, `area`, `collection` and `profile` (natural keys), `target` (JSON), `title`, `sort_order`, `active`. A partial unique index keeps one active row per single slot, collection and profile. |
 | `flow` | tenant | `0049` | `flows` (spec p3/02; kind `config`): `name` (unique per tenant), `display_name`, `description`, `active` (default `false`), `trigger`, `input_schema`, `output_schema`, `definition`, `layout` (`jsonb`), `run_as` (a user's email, checked by `flow-rules`; no FK), `step_logging` (default `full`), `timeout_seconds`, `retention_days` (1 to 3650), audit columns. No CHECK on the JSON beyond its type: the hook `flow-rules` checks the trigger, the schemas and the definition. |
 | `flow_tool` | tenant | `0049` | `flow-tools` (spec p3/02; kind `config`): `key` (unique per tenant), `display_name`, `description`, `category`, `kind`, `input_schema`, `output_schema`, `errors`, `trigger_types`, `retry` (`jsonb`), `timeout_seconds`, `max_timeout_seconds`, `idempotent`, `config_editor`, `flow` (natural keys), `since`, audit columns. Package rows and a tenant's subflow tools; the hook `flow-tool-rules` keeps tenants to kind `flow`. |
@@ -406,7 +412,7 @@ written only by the module host (`core_modules::principals`):
 | Table | Holds |
 |---|---|
 | `event_type` | the `event-types` catalog, read-only |
-| `audit_event`, `platform_audit_event` | the log; nothing updates or deletes a row in Phase 2 |
+| `audit_event`, `platform_audit_event` | the log; nothing updates or deletes a row in Phase 2. `0138` adds `audit_event.actor_org_node_id` (not null; the root, the tenant id, for rows from before) and `actor_org_assignment_id`, the actor's org node and assignment (kn-dev spec p9/06 R56; index `audit_event_tenant_actor_node`) |
 | `audit_receipt`, `platform_audit_receipt` | the writer's dedup ledger: event id, digest, source |
 | `audit_intake_key` | intake's retry key per edge item: digest, window, phase |
 | `audit_storage_usage` | per tenant, the stored bytes and rows the watermark reads, changed in the insert's transaction |
@@ -436,6 +442,132 @@ other node write goes through the pipeline and its `org-nodes` hooks, which take
 lock (`TenantTx::lock_org_tree`, advisory class `0x6B6E_6F74`) before any row lock and keep the
 closure exact: a create inserts the node's rows, a move deletes the subtree's rows to its old
 ancestors and inserts them to its new ones, a delete (of a leaf) removes the leaf's rows.
+
+### Org assignments (migration 0130, kn-dev spec p9/02)
+
+| Table | Holds |
+|---|---|
+| `org_assignment` | the `org-assignments` data rows: a profile a user holds at a node. `user_id` (→ `platform_user`), `org_node_id` (→ `org_node`), `profile_id` (→ `profile`), each `(tenant_id, …)` and restrict; `status` (`ACTIVE`/`SUSPENDED`), `last_used_at`; `UNIQUE (tenant_id, user_id, org_node_id)`; `ix_org_assignment_node`. The row at the root (`org_node_id = tenant_id`) is the user's **root assignment**. |
+| `org_node_invitation` | kn-dev spec p9/07 R20–R23: one row per invitation to a node: `org_node_id` (the invited node, tree-scoped: its `org_node_reach` set and `no_org_node_invitation`), `inviter_id`, `binding_node_id`, `profile_id`, `org_assignment_id`, `user_id`, `existing_user`, `user_type` (`INTERNAL`/`PORTAL`), `subject_generation` and `initiator` (migration 0136, R22: the user's generation and the inviter's credential when written, what kn-identity's delivery matches the event against through `GET /internal/tenants/{tenantId}/org-node-invitations/{id}`), `created_at`; `ix_org_node_invitation_inviter (tenant_id, inviter_id, created_at)` counts an inviter's hour, `org_node_invitation_created (tenant_id, created_at, id)` the retention job `core.org-node-invitations.retention` (`org-tree.invitations.retention.max-age-days`, default 30). |
+
+Columns added: `org_node.access_cutoff_at` (R34: the trigger `org_node_cutoff` stamps it at the
+write's clock when a node becomes `SUSPENDED`, and core's `org-nodes` effect when a node moves under a
+suspended ancestor; never cleared) and `personal_access_token.org_assignment_id`, `org_node_id`
+(R24: the token's binding; partial indexes on the live rows).
+
+Kn-dev spec p9/07 (migration `0133_delegated_node_admin.sql`): `org_assignment` is tree-scoped
+(`treeScope: node`, `treeReads: down`) with kn-db's `bound_user_tree_policies`: a binding reads the
+rows of its subtree, through `app.current_user_id` its own user's rows at every node, through
+`app.current_org_assignment` the assignment it is bound through (kn-dev spec p9/06 R3, migration
+`0137`: a hop of work at a node acting through an assignment above it reads that row; kn-db sets it
+for `NodeBinding::assigned` below the root, and kn-jobs binds every hop with its context's
+assignment), and every service principal's root assignment (`service_principal`, set from the profile by the trigger
+`org_assignment_service_flag`: a capability's principal is read in a node-bound write); writes
+keep the reach (`schema::tests::org_assignment_policies_are_rendered`). `platform_user.assignment_count`
+is kept by the trigger `org_assignment_count` on every insert and delete (R18: ownership compares it
+with the assignments below a node). `org_node.suspended_by_node`, `org_assignment.suspended_by_node`
+and `platform_user.deactivated_by_node` name the binding node of the node admin that suspended or
+deactivated the row (R11, R15, R19). `profile.assignable_profiles` (R5) and `ui_route.node_admin`
+(R35) are new columns.
+
+**`platform_user.profile_id` is a projection** (C2). Its one writer is the trigger
+`org_assignment_project()` on `org_assignment`: on a root row it sets the column to the row's profile
+while the row is `ACTIVE`, and to null when the row is suspended or deleted, under the
+transaction-local flag `kn.profile_projection`; `platform_user_profile_projection` refuses any other
+write of a non-null value (`schema::tests::profile_id_has_one_writer`,
+`another_trigger_cannot_write_profile_id`). So every reader that means tenant-wide authority (the
+last-platform-admin counts, the lockout triggers of migrations 0091 and 0097) counts only a live root
+assignment. The same trigger bumps the user's `identity_user_security.user_epoch` on every
+assignment write, and a root row's status change or delete needs the users write's early admin
+guard. `org_assignment_before` refuses a change of `user_id` or `org_node_id`; the
+`org_assignment_delegation_profile` and `org_assignment_service_profile` triggers keep a delegation
+profile on no assignment and a service profile on its own `SERVICE` principal's root only.
+`kn_core::scans::profile_id_readers_are_classified` lists every Rust reader of the column.
+
+The post-migrate step `create-root-assignments` (after `create-org-tree-roots`) gives each tenant's
+users that have a profile and no root assignment theirs, then binds the tenant's unbound PATs to
+their owners' roots and revokes the rest (reason `assignment-removed`), one `TenantTx` per tenant; a
+tenant without a root fails the step.
+
+Test databases only: `migrate()` in `testing.rs` also runs `src/testing/assignments.sql` as the
+superuser, into the schema `kn_test`: a user's first root assignment written by
+`core_org_tree::assignments::write_root` takes the id kn-service's `TestSigner` signs by default,
+and `kn_test.root_profile`, `pre_slice` and `raw_profile` are the fixtures' profile writes.
+
+### Reach (migration 0131, kn-dev spec p9/03)
+
+Every `TenantTx` binds a node: its `BEGIN` sets `app.current_org_node` beside
+`app.current_tenant_id`, and a root binding (the node is the tenant) adds `SET LOCAL ROLE
+kn_org_root` (`kn_db::NodeBinding`; a path with no caller binds the root with a labelled
+`NodeBinding::root`, listed in its service's `scans::root_bindings`). Columns added:
+`collection.tree_scope` (`node`, `tenant`, `root`, and since 0132 `root-write`; every system collection `root` but `list-views`) and
+`collection.tree_reads` (`down`, `down-and-up` on a `node` collection, else null).
+
+A **tree-scoped table** (every user collection's, in its tenant's data schema) has `org_node_id uuid
+NOT NULL` (→ `org_node`, the record's node; reconcile adds it at the tenant's root to a table from
+before, C10) with its index, and, beside `tenant_isolation`, one restrictive policy set
+(`kn_db::policy::tree_policies`): `node`/`down` reads and writes the bound node's subtree
+(`org_node_id IN (SELECT descendant_id FROM org_node_closure …)`, writes checked by one closure
+probe), `down-and-up` also reads the node's ancestors, `tenant` is read by every node and written
+at the root only (`ck_<t>_root`). Every set is `TO` the app role; the root's own set checks that the
+node it writes is one of its tenant's. A `treeScope` change swaps the set under the collection's
+lock (`TenantTx::ddl`'s `ReplaceTreePolicies`); `node` → `tenant` with records off the root is `409
+TREE_SCOPE_IN_USE`. A unique key is per node by default (`(tenant_id, org_node_id, …)`), tenant-wide
+when the key says `scope: tenant`. `check_catalog`'s convention 8 refuses a data table without the
+column, its index or exactly one set (`kn_core::testing::tree_scope_exceptions` lists the system
+tables that are not tree-scoped, each with its reason). The search tables (`search_document` and
+its jobs) stay exceptions with no node column (kn-dev spec p9/05 R7, C1): search reads reach from
+the live record inside its statement, so a move needs no reindex.
+
+**`root-write`** (migration 0132, kn-dev spec p9/05 R26): a fourth `tree_scope`, for a system
+collection only (`list-views`, `list_view`). Every binding reads it under the profile's grants;
+the record routes refuse a non-root write `403 ORG_NODE_READ_ONLY`, and the personal routes
+(`/api/me/list-views`) write the caller's own rows at every binding. The table has no
+`org_node_id` and no reach policy; instead three restrictive policies `org_root_write_insert`,
+`_update`, `_delete` `TO` the app role (a root binding runs as `kn_org_root`, so they never bind
+it) admit only rows whose personal column is set (`owner_id IS NOT NULL`; `false` for a
+collection with no personal field; `kn_db::policy::root_write_policies`). Convention 8 accepts a
+table as `root-write` only with exactly those three, restrictive, on the app role, and no tree
+policy or `org_node_id`.
+
+### Custom domains (migration 0135, kn-dev spec p9/10)
+
+| Table | Holds |
+|---|---|
+| `org_node_domain` | the `org-node-domains` data rows: `host` (unique per tenant, `org_node_domain_tenant_id_host_key`; another tenant's row never conflicts, C2), `org_node_id` (`(tenant_id, org_node_id)` → `org_node`, restrict: R7), `status` (`PENDING`/`ACTIVE`/`LAPSED`), the proof (`token`, `record_name`, server-only), the check clock (`last_checked_at`, `last_check_result`, `proof_missing_since`, `last_api_check_at` for R11's throttle), `lapsed_reason`, `status_changed_at`, and the mirrored certificate state (`certificate_*`, written by the certificate jobs). Forced `tenant_isolation`; a root collection (no `org_node_id` reach column: only a root binding reaches it). |
+| `org_node_domain_check` | the `org-node-domain-checks` log rows: `domain_id` (→ `org_node_domain`, cascade), `result`, `checked_at`, `record_name`, `checked_by`. Only the newest `domains.check.history-size` per domain are kept. Forced `tenant_isolation`. |
+| `custom_host` | **platform**: each host's one holder (R12): `host` (primary key), `tenant_id`, `domain_id`, `org_node_id`, `generation` (sequence `custom_host_generation`, new whenever the holder changes), the holder's `record_name` and `record_value`, and the takeover contender. The only source of routing (`GET /internal/custom-hosts`). Written only in the labelled `PlatformTx`s `domain claim`, `custom-host release`, `custom-host move`; read in `custom-host registry`. |
+| `custom_host_certificate`, `custom_host_revocation` | **platform**: a holder's certificate and its key's vault reference (the ACME slice's), and the revocations a release queues. |
+
+The platform tables have row-level security forced and no policy: only `kn_platform` (BYPASSRLS)
+reads them. A tenant row is written only in its tenant's `TenantTx` (rule 4): a claim that
+replaces another tenant's holder enqueues `core.custom-host-released` in that tenant's own
+transaction, and the job `core.domain-checks` reconciles any row whose `status` differs from
+`custom_host`.
+
+**Surfaces at a node** (migration 0140, kn-dev spec p9/06 R26–R33). `approval_request` sits at its
+record's node and each `approval_assignment` at its request's; `bulk_job` at its creator's bound
+node, with `org_assignment_id` and `bound_at` (the R1 check: no assignment only at the root) and its
+rows and results at the job's node; `document` at its source record's node. Each carries the
+`node`/`down` policy set and the `no_<t>` index; `approval-requests`, `approval-assignments`,
+`bulk-jobs` and `bulk-job-results` are `treeScope: node` in core's package. A document's own rows
+(pages, content, fields, records, views) are reached only through it. `operation_plan` gains
+`org_assignment_id`: the drafting assignment, the only binding that lists, reads or carries out the
+plan below the root (`PLAN_MISMATCH` reason `binding`).
+
+### Node quotas and usage (migration 0150, kn-dev spec p9/11)
+
+| Table | Holds |
+|---|---|
+| `node_quota` | the `node-quotas` config rows: `name`, `meter` (`records`, `seats`, `portal-seats`, `nodes`), `collection` and `where` for `records`, `node_types`, `entitlement`, `default_limit`, `active`. A root table (no `org_node_id`). |
+| `node_entitlement` | one `node-entitlements` row per org node: `org_node_id` (unique, restrict), `values`, `provider`. A root collection. |
+| `org_node.entitlement_overrides` | a node's per-key overrides of its caps (R13). |
+| `org_node_usage` | direct usage per `(org_node_id, meter)`: `meter` is `seats`, `portal-seats`, `nodes` or `quota:<id>`. Never a root row. Written only by triggers: `kn_node_meter()` (statement triggers `kn_node_meter_ins`, `_upd`, `_del` on a capped table, `SECURITY INVOKER`) and the `SECURITY DEFINER` seat triggers on `org_assignment` and `platform_user`; no Rust writes it (`scans::org_node_usage_has_no_rust_writer`). |
+| `member_quota_usage` | tenant-wide rows per member quota and owner (R34), kept by `kn_node_meter()`. |
+| `org_node_period_usage` | API calls per node and UTC period (R26), recorded beside `quota_usage`. |
+
+Repairs: `DdlOp::RebuildNodeMeter` and `RebuildSeatMeters` (the migrate step
+`build-quota-meters`, `kn-core org-tree recount-usage`).
 
 ## Export guards (spec p2/20)
 

@@ -29,6 +29,7 @@ paths:
       operationId: listLaunchableFlows
       x-kn-agent: {expose: tool, tier: read, gate: none}
       x-kn-caller: member
+      x-kn-tree: {scope: self}
       summary: The flows you may launch now.
       description: |
         R14, R15: the flows the caller may launch, sorted by `sort` (`name`, `-name`,
@@ -85,6 +86,7 @@ paths:
       operationId: getLaunchableFlow
       x-kn-agent: {expose: tool, tier: read, gate: none}
       x-kn-caller: member
+      x-kn-tree: {scope: self}
       summary: One flow you may launch now.
       description: |
         R14, R15: one `launchable-flows` resource. An unknown id and a flow the caller may not

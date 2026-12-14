@@ -15,10 +15,13 @@
 //! - [`audit`]: `core.audit.retention`, the tenant's audit log (C10).
 //! - [`pats`]: `core.pats.retention`, ended personal access tokens (C12).
 //! - [`quota`]: `core.quota-usage.retention`, ended quota periods (C13).
+//! - [`invitations`]: `core.org-node-invitations.retention`, old org node invitations (kn-dev spec
+//!   p9/07 R23).
 
 pub mod audit;
 pub mod flow_runs;
 pub mod history;
+pub mod invitations;
 pub mod job_runs;
 pub mod pats;
 pub mod quota;
@@ -226,7 +229,10 @@ impl<L: Log> Retention<L> {
     /// One sweep of `tenant`'s log under `bounds`, then the type's own step.
     pub async fn sweep(&self, tenant: &TenantScope, bounds: Bounds, extra: &Extra) -> Result<Summary, SweepError> {
         let cutoff_us: i64 = {
-            let mut tx = self.db.begin_tenant(tenant).await?;
+            let mut tx = self
+                .db
+                .begin_tenant(tenant, kn_db::NodeBinding::root("core-jobs:retention"))
+                .await?;
             let cutoff = sqlx::query_scalar(CUTOFF)
                 .bind(i32::try_from(bounds.max_age_days).unwrap_or(i32::MAX))
                 .fetch_one(tx.conn())
@@ -290,7 +296,10 @@ impl<L: Log> Retention<L> {
             return Ok(used);
         }
         for batch in used..bounds.max_batches {
-            let mut tx = self.db.begin_tenant(tenant).await?;
+            let mut tx = self
+                .db
+                .begin_tenant(tenant, kn_db::NodeBinding::root("core-jobs:retention"))
+                .await?;
             let select = if bounds.dry_run {
                 table.select
             } else {
@@ -372,5 +381,6 @@ pub fn handlers(
         of(db, settings, audit::Audit::new(audit_queue)),
         of(db, settings, pats::Pats),
         of(db, settings, quota::QuotaUsage::new(monthly_quotas)),
+        of(db, settings, invitations::Invitations),
     ]
 }

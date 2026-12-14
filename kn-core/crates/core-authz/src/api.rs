@@ -343,6 +343,7 @@ where
     routes
         .get_api("/{slug}/api/me", &ME, enveloped(me))
         .get_api("/{slug}/api/me/permissions", &NONE, enveloped(me_permissions))
+        .get_api("/{slug}/api/me/org-assignments", &ME, enveloped(me_org_assignments))
         .get_api("/{slug}/api/ui/manifest", &NONE, enveloped(manifest))
         .get_api(
             "/{slug}/api/ui/messages",
@@ -373,6 +374,17 @@ where
             "/{slug}/api/ui-views/{name}/render",
             &crate::views::NONE,
             enveloped(crate::views::render),
+        )
+        // Kn-dev spec p9/07 R8, R20: the caller's assignable profiles and node invitations.
+        .get_api(
+            "/{slug}/api/assignable-profiles",
+            &crate::org_invitations::LIST,
+            enveloped(crate::org_invitations::list),
+        )
+        .post_api(
+            "/{slug}/api/org-node-invitations",
+            &crate::org_invitations::NONE,
+            enveloped(crate::org_invitations::create),
         )
         .get_api(
             "/{slug}/api/launchable-flows",
@@ -656,7 +668,7 @@ async fn permissions_resource(state: &AuthzState, caller: &Caller, links: &LinkB
         let registry = state.pipeline.registry();
         let mut tx = state
             .db
-            .begin_tenant(&caller.tenant.scope())
+            .begin_tenant(&caller.tenant.scope(), kn_db::NodeBinding::root("core-authz:api"))
             .await
             .map_err(|e| ApiError::busy(&e.to_string()))?;
         let inputs = crate::access::load(&mut tx, registry, &caller.principal)
@@ -693,7 +705,7 @@ async fn zone_and_locale(state: &AuthzState, caller: &Caller) -> Result<(Option<
     let locale_default: Option<String> = settings.get::<String>(core_settings::hooks::LOCALE_DEFAULT_KEY).ok();
     let mut tx = state
         .db
-        .begin_tenant(&caller.tenant.scope())
+        .begin_tenant(&caller.tenant.scope(), kn_db::NodeBinding::root("core-authz:api"))
         .await
         .map_err(|e| ApiError::busy(&e.to_string()))?;
     let own: Option<(Option<String>, Option<String>)> =
@@ -753,6 +765,18 @@ async fn me(
             Relationship::to_one(Some(Identifier::new("users", user_id.clone()))),
         )
         .relationship("profile", Relationship::to_one(profile))
+        // Kn-dev spec p9/02 R27: the bound assignment and its node.
+        .relationship(
+            "orgAssignment",
+            Relationship::to_one(Some(Identifier::new(
+                "org-assignments",
+                caller.binding.assignment.to_string(),
+            ))),
+        )
+        .relationship(
+            "orgNode",
+            Relationship::to_one(Some(Identifier::new("org-nodes", caller.binding.node.to_string()))),
+        )
         .relationship(
             "tenant",
             Relationship::to_one(Some(Identifier::new(TENANTS, caller.tenant.id.as_uuid().to_string()))),
@@ -768,6 +792,94 @@ async fn me(
     let mut document_ = Document::resource(data);
     if !include.is_empty() {
         document_ = document_.include([permissions_resource(&state, &caller, &links).await?]);
+    }
+    Ok(document(StatusCode::OK, document_.to_value()))
+}
+
+/// `GET /{slug}/api/me/org-assignments` (kn-dev spec p9/02 R27): the caller's live assignments
+/// as `org-assignments` resources; `include` takes `orgNode` (node `name` and `nodeType` only)
+/// and `profile` (`name` only). `API_ACCESS` only, no paging.
+async fn me_org_assignments(
+    State(state): State<AuthzState>,
+    head: RequestHead,
+    Path(slug): Path<String>,
+    params: QueryParams,
+) -> Result<Response, ApiError> {
+    let include = params.include().unwrap_or_default();
+    if let Some(path) = include.iter().find(|p| **p != "orgNode" && **p != "profile") {
+        return Err(ApiError::from(
+            kn_jsonapi::ErrorObject::new(
+                StatusCode::BAD_REQUEST,
+                kn_jsonapi::INVALID_QUERY,
+                format!("Relationship '{path}' cannot be included"),
+            )
+            .with_source(kn_jsonapi::Source::Parameter("include".into())),
+        ));
+    }
+    let caller = state.auth.signed_in(&head).await?;
+    if !caller.principal.has(API_ACCESS) {
+        return Err(ApiError::forbidden("API access required"));
+    }
+    // Kn-dev spec p9/07 R14: the caller's own binding, whose own rows it reads at every node.
+    let mut tx = state
+        .db
+        .begin_tenant(&caller.tenant.scope(), caller.node_binding())
+        .await?;
+    let live = core_identity_data::assignments::live_of(&mut tx, caller.principal.user_id)
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    tx.commit().await.map_err(|e| ApiError::busy(&e.to_string()))?;
+    let links = LinkBuilder::new(&slug);
+    let user = caller.principal.user_id.to_string();
+    let mut data = Vec::with_capacity(live.len());
+    let mut included = Vec::new();
+    let mut seen = BTreeSet::new();
+    for assignment in &live {
+        let node = assignment.org_node_id.to_string();
+        let profile = assignment.profile_id.to_string();
+        data.push(
+            Resource::new("org-assignments", assignment.id.to_string())
+                .attribute("status", "ACTIVE")
+                .attribute("lastUsedAt", assignment.last_used_at.map(|at| at.to_string()))
+                .attribute("createdAt", assignment.created_at.to_string())
+                .relationship(
+                    "user",
+                    Relationship::to_one(Some(Identifier::new("users", user.clone()))),
+                )
+                .relationship(
+                    "orgNode",
+                    Relationship::to_one(Some(Identifier::new("org-nodes", node.clone()))),
+                )
+                .relationship(
+                    "profile",
+                    Relationship::to_one(Some(Identifier::new("profiles", profile.clone()))),
+                )
+                .self_link(links.path(&["org-assignments", &assignment.id.to_string()]))
+                .build()
+                .map_err(|e| ApiError::internal(&e))?,
+        );
+        if include.contains(&"orgNode") && seen.insert(("org-nodes", node.clone())) {
+            included.push(
+                // `nodeType` as `org-nodes` serves it: the type's name, an attribute.
+                Resource::new("org-nodes", node.clone())
+                    .attribute("name", assignment.org_node_name.clone())
+                    .attribute("nodeType", assignment.org_node_type.clone())
+                    .build()
+                    .map_err(|e| ApiError::internal(&e))?,
+            );
+        }
+        if include.contains(&"profile") && seen.insert(("profiles", profile.clone())) {
+            included.push(
+                Resource::new("profiles", profile.clone())
+                    .attribute("name", assignment.profile_name.clone())
+                    .build()
+                    .map_err(|e| ApiError::internal(&e))?,
+            );
+        }
+    }
+    let mut document_ = Document::collection(data);
+    if !include.is_empty() {
+        document_ = document_.include(included);
     }
     Ok(document(StatusCode::OK, document_.to_value()))
 }
@@ -838,12 +950,21 @@ async fn manifest(
         .map_err(|e| ApiError::internal(&e))?;
     // Spec p2/37 R18: the pages show the mode; the hook, not the UI, is the control.
     let managed_by_git: String = tenant_view.get_or(crate::hooks::MANAGED_BY_GIT, "off".to_owned());
-    let theme_name: Option<String> = tenant_view
-        .with_profile(caller.principal.profile_id)
-        .get_or(ui_manifest::THEME_SETTING, None);
-    let mut tx = state.db.begin_tenant(&caller.tenant.scope()).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(&caller.tenant.scope(), kn_db::NodeBinding::root("core-authz:api"))
+        .await?;
     let read = async {
         let row_reads_start = Instant::now();
+        // Kn-dev spec p9/08 R10–R12: the theme, the home and the copy at the caller's profile and
+        // its bound node's path, read in this transaction.
+        let path = crate::caller::node_path(&mut tx, &caller)
+            .await
+            .map_err(core_metadata::WriteError::Database)?;
+        let view = tenant_view.with_profile(caller.principal.profile_id).with_nodes(path);
+        let theme_name: Option<String> = view.get_or(ui_manifest::THEME_SETTING, None);
+        let home_route: Option<String> = view.get_or(ui_manifest::HOME_SETTING, None);
+        let message_set: Option<String> = view.get_or(core_metadata::ui_messages::MESSAGE_SET_KEY, None);
         let route_rows = store::list(&mut Tx::Tenant(&mut tx), routes).await?;
         let category_rows = store::list(&mut Tx::Tenant(&mut tx), categories).await?;
         let menu_rows = store::list_shared(&mut Tx::Tenant(&mut tx), menus).await?;
@@ -873,7 +994,7 @@ async fn manifest(
         .await?;
         let row_reads = row_reads_start.elapsed();
         // Spec p2/41: the caller's catalog, for `messagesVersion` and the label overlay.
-        let messages = crate::ui_messages::read(&mut tx, &caller, registry)
+        let messages = crate::ui_messages::read(&mut tx, &caller, registry, message_set.as_deref())
             .await
             .map_err(core_metadata::WriteError::Database)?;
         let inputs = crate::access::load(&mut tx, registry, &caller.principal)
@@ -900,6 +1021,7 @@ async fn manifest(
             inputs,
             module_routes,
             row_reads,
+            home_route,
         ))
     }
     .await;
@@ -918,6 +1040,7 @@ async fn manifest(
         inputs,
         module_routes,
         row_reads,
+        home_route,
     ) = match read {
         Ok(rows) => rows,
         Err(error) => {
@@ -934,12 +1057,15 @@ async fn manifest(
     let menu_rows = ui_manifest::conforming(UI_MENUS, menu_rows, &schemas.menus);
     let own_rows = ui_manifest::conforming(UI_MENUS, own_rows, &schemas.menus);
     let validated = Instant::now();
-    let route_rows = ui_manifest::visible_routes(
+    // Kn-dev spec p9/07 R35: below the root, the node-admin area's setup routes only. The view
+    // admission below the root reads the same function (kn-dev spec p9/13 R2).
+    let route_rows = ui_manifest::listed_routes(
         route_rows,
         &caller.principal.user_type,
         &ui_manifest::setup_keys(&component_rows),
         &setup_views.iter().map(String::as_str).collect(),
         |name| registry.is_setup_grade(name),
+        caller.binding.is_root(caller.principal.tenant_id.as_uuid()),
     );
     let held = |name: &str| caller.principal.has(name);
     let profile = caller.principal.profile_name.as_deref();
@@ -1053,7 +1179,7 @@ async fn manifest(
     // Kn-dev spec p5/10 C15: the route the caller lands on after sign-in, by its type.
     extra.insert(
         "home".into(),
-        ui_manifest::home(&route_rows, &caller.principal.user_type, held),
+        ui_manifest::home(&route_rows, home_route.as_deref(), &caller.principal.user_type, held),
     );
     let body = ui_manifest::with_attributes(body, extra);
     let response = crate::error::metadata_document(&head, body);
@@ -1440,6 +1566,7 @@ async fn create_tenant(
     let context = kn_nats::EventContext {
         correlation_id: None,
         user_id: None,
+        org_node: None,
     };
     require_unprotected_creation_source(&mut tx, target_tenant, done.admin_user_id).await?;
     done.pending.push(
@@ -1612,7 +1739,7 @@ async fn update_tenant(
         // everywhere, through one derived `ConfigChanged` per sandbox; nothing of theirs is written.
         audit_pending.extend(sandboxes_changed(&state, prepared.platform(), uuid, caller.principal.user_id).await?);
     }
-    let mut tx = prepared.narrow().await?;
+    let mut tx = prepared.narrow(kn_db::NodeBinding::root("core-authz:api")).await?;
     let request = Request::platform_admin(&actor, None, caller.client.as_ref());
     let mut written = match state
         .pipeline
@@ -1658,6 +1785,7 @@ pub(crate) async fn sandboxes_changed(
     let context = kn_nats::EventContext {
         correlation_id: None,
         user_id: Some(user),
+        org_node: None,
     };
     let mut pending = Vec::with_capacity(sandboxes.len());
     for sandbox in sandboxes {

@@ -405,3 +405,72 @@ fn no_seeded_route_path_starts_m() {
         .collect();
     assert!(seeded.is_empty(), "{seeded:?}");
 }
+
+/// Kn-dev spec p9/07 R34, R35: the node-admin area is the `core.org.*` setup rows, each
+/// `nodeAdmin`, listing `MANAGE_USERS` or `MANAGE_ORG_TREE`; no other seeded row sets it, and a
+/// row without the member reads `false`.
+#[test]
+fn org_routes_are_node_admin() {
+    let routes = core_routes();
+    let org: Vec<&RouteRow> = routes.iter().filter(|r| r.name.starts_with("core.org.")).collect();
+    let names: BTreeSet<&str> = org.iter().map(|r| r.name.as_str()).collect();
+    for name in [
+        "core.org.people",
+        "core.org.people.detail",
+        "core.org.nodes",
+        "core.org.nodes.detail",
+        "core.org.nodes.edit",
+        "core.org.assignments.new",
+        "core.org.assignments.edit",
+    ] {
+        assert!(names.contains(name), "{name} is seeded");
+    }
+    for row in &org {
+        assert!(row.node_admin, "{} is node-admin", row.name);
+        assert_eq!(row.area, Area::Setup);
+        assert!(
+            row.permissions()
+                .iter()
+                .all(|p| p == "MANAGE_USERS" || p == "MANAGE_ORG_TREE"),
+            "{}",
+            row.name
+        );
+    }
+    assert!(
+        routes
+            .iter()
+            .filter(|r| r.node_admin)
+            .all(|r| r.name.starts_with("core.org.")),
+        "only the node-admin area"
+    );
+    assert!(!row(setup_row("x.y", "/x")).node_admin);
+}
+
+/// Kn-dev spec p9/13 R1, R9, R15: the console's routes are setup routes a node admin is offered
+/// (`nodeAdmin`), each behind the one permission its page needs, its parameter in its path and its
+/// target the view of its own name; the hub `core.setup` is never offered below the root.
+#[test]
+fn console_routes_are_node_admin() {
+    let routes = core_routes();
+    for (name, permission, parameters) in [
+        ("core.org.nodes", "MANAGE_ORG_TREE", vec![]),
+        ("core.org.nodes.detail", "MANAGE_ORG_TREE", vec!["id"]),
+        ("core.org.nodes.edit", "MANAGE_ORG_TREE", vec!["id"]),
+        ("core.org.assignments.new", "MANAGE_USERS", vec!["orgNode"]),
+        ("core.org.assignments.edit", "MANAGE_USERS", vec!["id"]),
+    ] {
+        let route = routes
+            .iter()
+            .find(|r| r.name == name)
+            .unwrap_or_else(|| panic!("{name} is seeded"));
+        assert!(route.node_admin, "{name} is node-admin");
+        assert_eq!(route.area, Area::Setup, "{name}");
+        assert_eq!(route.permissions(), [permission.to_owned()], "{name}");
+        assert_eq!(route.parameters(), parameters, "{name}");
+        assert_eq!(route.target.kind, TargetKind::View, "{name}");
+        assert_eq!(route.target.reference, name, "{name}");
+        assert!(route.enabled, "{name}");
+    }
+    let hub = routes.iter().find(|r| r.name == "core.setup").unwrap();
+    assert!(!hub.node_admin, "the hub reads root collections");
+}

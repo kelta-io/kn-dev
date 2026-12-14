@@ -135,7 +135,13 @@ async fn get_route(
         .await;
     }
     let read = async {
-        let mut tx = state.db().begin_tenant_read(&caller.tenant.scope()).await?;
+        let mut tx = state
+            .db()
+            .begin_tenant_read(
+                &caller.tenant.scope(),
+                kn_db::NodeBinding::root("core-modules:tasks_api"),
+            )
+            .await?;
         let install = own_install(&mut tx, &caller).await?;
         let task = own_task(&mut tx, &install, &id).await?;
         tx.commit().await?;
@@ -327,7 +333,13 @@ async fn complete_route(
         .as_deref()
         .map(|parts| parts.queue.clone())
         .ok_or_else(|| versions::internal(&"the task routes need the install parts"))?;
-    let mut tx = state.db().begin_tenant(&caller.tenant.scope()).await?;
+    let mut tx = state
+        .db()
+        .begin_tenant(
+            &caller.tenant.scope(),
+            kn_db::NodeBinding::root("core-modules:tasks_api"),
+        )
+        .await?;
     let install = own_install(&mut tx, &caller).await?;
     let task = own_task(&mut tx, &install, &id).await?;
     let outcome = parse_completion(&bytes, &id, max_response_bytes(&state.settings().platform()))?;
@@ -368,7 +380,13 @@ async fn heartbeat_route(
     bytes: Bytes,
 ) -> Result<Response, ApiError> {
     let caller = package_apply::signed_in(&state.authz, &head).await?;
-    let mut tx = state.db().begin_tenant(&caller.tenant.scope()).await?;
+    let mut tx = state
+        .db()
+        .begin_tenant(
+            &caller.tenant.scope(),
+            kn_db::NodeBinding::root("core-modules:tasks_api"),
+        )
+        .await?;
     let install = own_install(&mut tx, &caller).await?;
     let raw = related(&bytes, HEARTBEATS, "task", TASKS)?;
     let task = own_task(&mut tx, &install, &raw).await?;

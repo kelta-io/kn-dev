@@ -256,6 +256,8 @@ pub const CREDENTIALS: &[(&str, &str, Credential)] = &[
     ("OPTIONS", "/{slug}/mfa-factors/{id}", Credential::NoBearer),
     ("GET", "/{slug}/consent", Credential::NoBearer),
     ("POST", "/{slug}/consent", Credential::NoBearer),
+    ("GET", "/{slug}/assignment-picker", Credential::NoBearer),
+    ("POST", "/{slug}/assignment-picker", Credential::NoBearer),
     ("GET", "/{slug}/app-consents", Credential::OidcAssertion),
     ("OPTIONS", "/{slug}/app-consents", Credential::NoBearer),
     ("GET", "/{slug}/app-consents/{id}", Credential::OidcAssertion),
@@ -418,6 +420,8 @@ fn table(routes: Routes<AppState>) -> Routes<AppState> {
         .options("/{slug}/mfa-factors/{id}", preflight::federated_identity_item)
         .get("/{slug}/consent", crate::consent::page)
         .post("/{slug}/consent", crate::consent::decide_post)
+        .get("/{slug}/assignment-picker", crate::assignments::picker::page)
+        .post("/{slug}/assignment-picker", crate::assignments::picker::choose)
         .get_api("/{slug}/app-consents", &CONSENTS_QUERY, crate::consent::api::list)
         .options("/{slug}/app-consents", preflight::app_consents)
         .get_api("/{slug}/app-consents/{id}", &CONSENT_QUERY, crate::consent::api::get)
@@ -661,6 +665,7 @@ mod tests {
             user_type: "INTERNAL".to_owned(),
             display_name: "Ada".to_owned(),
             email_verified: false,
+            binding: None,
         };
         let now = jiff::Timestamp::now();
         let delegated = issue_delegated(
@@ -699,7 +704,11 @@ mod tests {
                 tenant_id: tenant,
                 client: &client,
                 scope: &scope,
-                subject: &subject,
+                // Kn-dev spec p9/02 R25: a user token carries its binding.
+                subject: &Subject {
+                    binding: Some(crate::testing::root_pick(tenant, caller)),
+                    ..subject.clone()
+                },
                 auth_time: now,
                 nonce: None,
                 sid: None,

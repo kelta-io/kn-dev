@@ -231,6 +231,42 @@ pub fn module_routes(files: &[TreeFile]) -> Result<Option<ModuleRoutesFile>, Pro
     })
 }
 
+/// Kn-dev spec p9/06 R44: a fetched or registered version's module is out of the tree table
+/// (only a reviewed in-tree module joins its enforcing owners), so its route may not say `reach`.
+pub const TREE_REACH_NOT_ENFORCED: &str = "treeReachNotEnforced";
+
+/// Kn-dev spec p9/06 R46: a fetched or registered version's `self` route must act for its caller.
+pub const TREE_NEEDS_ACTS_FOR: &str = "treeNeedsActsFor";
+
+/// Kn-dev spec p9/06 R44, R46: the tree rules of a fetched or registered version's routes, in the
+/// file's order: `reach` is [`TREE_REACH_NOT_ENFORCED`], a `self` route without `actsFor: caller`
+/// [`TREE_NEEDS_ACTS_FOR`], each `ROUTES` at the entry's `tree`. A seeded version's routes are
+/// in-tree: the tree table decides for them.
+fn tree_problem(file: &ModuleRoutesFile) -> Result<(), Problem> {
+    use kn_routes::tree::Scope;
+    for (n, route) in file.routes.iter().enumerate() {
+        let refused = match route.tree {
+            Some(Scope::Reach) => Some((
+                TREE_REACH_NOT_ENFORCED,
+                "a module out of the tree table cannot declare reach: only self, root-only or public",
+            )),
+            Some(Scope::Own) if !route.acts_for => Some((
+                TREE_NEEDS_ACTS_FOR,
+                "a self route acts for its caller (actsFor: caller), so the platform decides the caller's reach",
+            )),
+            _ => None,
+        };
+        if let Some((constraint, detail)) = refused {
+            return Err(Problem::Routes {
+                pointer: Some(format!("/routes/{n}/tree")),
+                constraint: Some(constraint),
+                detail: format!("module-routes.json fails its checks: {detail}"),
+            });
+        }
+    }
+    Ok(())
+}
+
 /// The one platform file a seeded `tenant`-tier version may hold (kn-dev spec p8/21 C3).
 pub const SEEDED_PLATFORM_SETTINGS: &str = "platform/setting-definitions.json";
 
@@ -264,6 +300,11 @@ pub fn check(
     // its version may hold them (a native platform version, every route `required` `http`) is the
     // seed's check, which reads the manifest ([`crate::seed::check`]).
     let routes = module_routes(&files)?;
+    if source != Source::Seed
+        && let Some(routes) = &routes
+    {
+        tree_problem(routes)?;
+    }
     // Kn-dev spec p4/04 C19: the module's setting definitions are no metadata document either;
     // the settings size limit is the plan's (a platform setting may change after the fetch).
     if let Some(file) = files.iter().find(|file| file.path == module_settings::FILE) {
@@ -299,6 +340,17 @@ pub fn check(
             entry: Some(format!("collections/{}.json", spec.name)),
             detail: format!(
                 "collections/{}.json: nativeWrite is declared by core's own package only",
+                spec.name
+            ),
+        });
+    }
+    // Kn-dev spec p9/05 R26: a system collection's `treeScope` is core's own package's; a
+    // module's collections take theirs from the `collections` row, as every user collection.
+    if let Some(spec) = package.collections.iter().find(|spec| spec.tree_scope.is_some()) {
+        return Err(Problem::Structure {
+            entry: Some(format!("collections/{}.json", spec.name)),
+            detail: format!(
+                "collections/{}.json: treeScope is declared by core's own package only",
                 spec.name
             ),
         });

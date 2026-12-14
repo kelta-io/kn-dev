@@ -239,7 +239,9 @@ pub async fn insert(
     if store::insert_notice(tx, &row).await? {
         return Ok(false);
     }
-    queue.enqueue(tx, job_of(id, policy)).await?;
+    // Kn-dev spec p9/06 R6: a notice is the platform's own work, at the root.
+    let system = kn_jobs::NodeContext::system(tx.tenant(), "core.modules.notice");
+    queue.enqueue(tx, &system, job_of(id, policy)).await?;
     Ok(true)
 }
 
@@ -356,7 +358,11 @@ impl NoticeHandler {
     }
 
     async fn attempt(&self, job: &Job, id: Uuid) -> Result<Outcome, NoticeError> {
-        let mut tx = self.state.db().begin_tenant(&job.tenant).await?;
+        let mut tx = self
+            .state
+            .db()
+            .begin_tenant(&job.tenant, kn_db::NodeBinding::root("core-modules:installs/notices"))
+            .await?;
         let notice = store::notice_of(&mut tx, id).await?;
         let install = match &notice {
             Some(notice) => store::get(&mut tx, notice.tenant_module_id, false).await?,
@@ -377,7 +383,11 @@ impl NoticeHandler {
                 }
             },
         };
-        let mut tx = self.state.db().begin_tenant(&job.tenant).await?;
+        let mut tx = self
+            .state
+            .db()
+            .begin_tenant(&job.tenant, kn_db::NodeBinding::root("core-modules:installs/notices"))
+            .await?;
         let (pending, enqueued) = self.settle(&mut tx, &notice, &verdict).await?;
         job.complete(&mut tx).await?;
         self.state
@@ -515,7 +525,8 @@ impl NoticeHandler {
         let mut enqueued = false;
         if let Some(next) = store::next_notice(tx, notice.tenant_module_id).await? {
             let policy = policy(&self.state.settings().platform());
-            self.queue()?.enqueue(tx, job_of(next.id, policy)).await?;
+            let system = kn_jobs::NodeContext::system(tx.tenant(), "core.modules.notice");
+            self.queue()?.enqueue(tx, &system, job_of(next.id, policy)).await?;
             enqueued = true;
         }
         // Spec p4/06 C8: a settle that changes `status` (the first acknowledgement, a failed
@@ -528,6 +539,7 @@ impl NoticeHandler {
                 let context = EventContext {
                     correlation_id: None,
                     user_id: None,
+                    org_node: None,
                 };
                 pending.extend(
                     core_events::authz::advance(&self.state.emitter, tx, &context)
@@ -645,6 +657,7 @@ impl NoticeHandler {
         let context = EventContext {
             correlation_id: None,
             user_id: None,
+            org_node: None,
         };
         core_events::emit_config_changed(&self.state.emitter, tx, &context, event)
             .await
@@ -685,6 +698,7 @@ impl Handler for NoticeHandler {
                 GiveUp::TimedOut => "MODULE_CALL_TIMEOUT".to_owned(),
                 GiveUp::Exhausted(reason) => reason,
                 GiveUp::Abandoned => "ABANDONED".to_owned(),
+                GiveUp::ContextEnded(reason) => format!("ORG_CONTEXT_ENDED: {reason}"),
             };
             let Some(notice) = store::notice_of(tx, id).await? else {
                 return Ok(());

@@ -25,6 +25,8 @@ pub(crate) struct Core {
     pub(crate) permissions: Mutex<Vec<String>>,
     pub(crate) templates: AtomicBool,
     pub(crate) template_reads: AtomicUsize,
+    /// The query of every template read, in order (kn-dev spec p9/08 R18: `orgNode`).
+    pub(crate) template_queries: Mutex<Vec<String>>,
     pub(crate) principal_reads: AtomicUsize,
     /// How long a template read waits before it answers.
     pub(crate) template_delay_ms: AtomicU64,
@@ -45,6 +47,8 @@ pub(crate) struct Core {
     pub(crate) via: Mutex<std::collections::BTreeMap<Uuid, ViaGrants>>,
     /// Every via-keyed read's `via`.
     pub(crate) via_reads: Mutex<Vec<Uuid>>,
+    /// The `orgAssignment` of every principal read, in order (kn-dev spec p9/02 C14).
+    pub(crate) assignment_reads: Mutex<Vec<Option<String>>>,
     /// The reservations core received: `(plan, body)`.
     pub(crate) reservations: Mutex<Vec<(Uuid, Value)>>,
     /// The `PLAN_MISMATCH` reason core answers, or `None` for `204`.
@@ -194,6 +198,17 @@ async fn principal(
     if !((tenant == core.a && user == core.user_a) || (tenant == core.b && user == core.user_b)) {
         return StatusCode::NOT_FOUND.into_response();
     }
+    // As core answers (kn-dev spec p9/02 C14): permissions only at the caller's bound assignment
+    // (the test signer's default binding), and none without `orgAssignment`.
+    let asked = query.get("orgAssignment").cloned();
+    core.assignment_reads.lock().unwrap().push(asked.clone());
+    let bound = kn_service::assertion::testing::default_binding(tenant, user);
+    let assignment = asked.as_ref().map(|asked| {
+        (*asked == bound.assignment.to_string()).then(|| {
+            json!({"id":bound.assignment,"orgNodeId":bound.node,"status":"ACTIVE","effectivelySuspended":false,"accessCutoffAt":null})
+        })
+    });
+    let held = matches!(assignment, Some(Some(_)));
     if let Some(via) = query.get("via") {
         let Ok(via) = via.parse::<Uuid>() else {
             return StatusCode::NOT_FOUND.into_response();
@@ -202,9 +217,24 @@ async fn principal(
         let Some((system, read_only)) = core.via.lock().unwrap().get(&via).cloned() else {
             return StatusCode::NOT_FOUND.into_response();
         };
-        return Json(json!({"tenantId":tenant,"userId":user,"status":"ACTIVE","systemPermissions":system,"readOnlySystemPermissions":read_only,"via":via})).into_response();
+        let (system, read_only) = if held {
+            (system, read_only)
+        } else {
+            (Vec::new(), Vec::new())
+        };
+        return Json(json!({"tenantId":tenant,"userId":user,"status":"ACTIVE","systemPermissions":system,"readOnlySystemPermissions":read_only,"via":via,"assignment":assignment.flatten()})).into_response();
     }
-    Json(json!({"tenantId":tenant,"userId":user,"status":"ACTIVE","systemPermissions":core.permissions.lock().unwrap().clone()})).into_response()
+    let system = if held {
+        core.permissions.lock().unwrap().clone()
+    } else {
+        Vec::new()
+    };
+    let mut body =
+        json!({"tenantId":tenant,"userId":user,"status":"ACTIVE","systemPermissions":system});
+    if let Some(assignment) = assignment {
+        body["assignment"] = assignment.unwrap_or(Value::Null);
+    }
+    Json(body).into_response()
 }
 async fn templates(
     State(core): State<Arc<Core>>,
@@ -216,6 +246,10 @@ async fn templates(
         return StatusCode::UNAUTHORIZED.into_response();
     }
     core.template_reads.fetch_add(1, Ordering::SeqCst);
+    core.template_queries
+        .lock()
+        .unwrap()
+        .push(query.clone().unwrap_or_default());
     assert!(
         query
             .as_ref()
@@ -232,6 +266,15 @@ async fn templates(
     // A tenant template without a secret variable, for the email step (kn-dev spec p3/10).
     if key == "case.opened" {
         return Json(json!({"key":key,"variants":[{"locale":"en","subject":"Case {{ number }}","html":"<p>Case {{ number }} for {{ recipient.email }}</p>","text":null,"variables":{"type":"object","properties":{"number":{"type":"string"}},"required":["number"],"additionalProperties":false},"version":3}]})).into_response();
+    }
+    // A template whose subject is the brand's name at the read's node (kn-dev spec p9/08 R18):
+    // core answers `brand.name` at a named node, `null` at the root.
+    if key == "node.notice" {
+        let name = query
+            .as_deref()
+            .is_some_and(|query| query.contains("orgNode="))
+            .then_some("North Branch");
+        return Json(json!({"key":key,"variants":[{"locale":"en","subject":"{{ tenant.brand.name or tenant.name }}","html":"<p>{{ tenant.brand.name or tenant.name }}</p>","text":null,"variables":{"type":"object","properties":{},"additionalProperties":false},"version":1}],"brand":{"logoUrl":null,"primaryColor":null,"name":name}})).into_response();
     }
     // A bulk tenant template (kn-dev spec p5/13 C2).
     if key == "news.weekly" {
@@ -342,6 +385,8 @@ pub(crate) fn system_caller(module: &str) -> kn_jose::call::Caller {
         user_type: kn_jose::call::USER_TYPE_SYSTEM.to_owned(),
         source: Some(kn_jose::call::SOURCE_PORT.to_owned()),
         via: None,
+        nid: None,
+        aid: None,
     }
 }
 /// An install principal's `caller` claim on a port call.
@@ -351,6 +396,8 @@ pub(crate) fn service_caller(principal: Uuid) -> kn_jose::call::Caller {
         user_type: "SERVICE".to_owned(),
         source: Some(kn_jose::call::SOURCE_PORT.to_owned()),
         via: None,
+        nid: None,
+        aid: None,
     }
 }
 /// One native call core would send: the path (under the native address), the scope, the body,
@@ -439,6 +486,7 @@ impl Stack {
             permissions: Mutex::new(vec!["SEND_EMAIL".to_owned(), "VIEW_EMAIL_LOG".to_owned()]),
             templates: AtomicBool::new(true),
             template_reads: AtomicUsize::new(0),
+            template_queries: Mutex::new(Vec::new()),
             principal_reads: AtomicUsize::new(0),
             template_delay_ms: AtomicU64::new(0),
             module_keys: Mutex::new(Vec::new()),
@@ -449,6 +497,7 @@ impl Stack {
             records_down: AtomicBool::new(false),
             via: Mutex::new(std::collections::BTreeMap::new()),
             via_reads: Mutex::new(Vec::new()),
+            assignment_reads: Mutex::new(Vec::new()),
             reservations: Mutex::new(Vec::new()),
             mismatch: Mutex::new(None),
             outcomes: Mutex::new(Vec::new()),
@@ -618,6 +667,35 @@ impl Stack {
                 "kn-assertion",
                 self.signer
                     .for_request(aud, tenant, Some(user), method.as_str(), path),
+            )
+    }
+    /// [`Stack::request`] with the credential bound at `node` (kn-dev spec p9/08 R19): the
+    /// default binding's assignment, so the stand-in core grants its permissions.
+    pub(crate) fn request_at(
+        &self,
+        method: Method,
+        path: &str,
+        tenant: Uuid,
+        user: Uuid,
+        node: Uuid,
+    ) -> reqwest::RequestBuilder {
+        let binding = kn_service::assertion::Binding {
+            node,
+            ..kn_service::assertion::testing::default_binding(tenant, user)
+        };
+        self.http
+            .request(method.clone(), format!("{}{path}", self.served.url))
+            .header("accept", "application/vnd.api+json")
+            .header("content-type", "application/vnd.api+json")
+            .header(
+                "kn-assertion",
+                self.signer.bound(binding).for_request(
+                    AUDIENCE,
+                    tenant,
+                    Some(user),
+                    method.as_str(),
+                    path,
+                ),
             )
     }
     /// A delegated token's request (kn-dev spec p5/01 C14): `amr` `delegated`, `act` `via`.
@@ -815,6 +893,18 @@ async fn public_send_log_fresh_permissions_and_rate_limit(
         .unwrap();
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
     assert!(stack.core.principal_reads.load(Ordering::SeqCst) >= 4);
+    // Kn-dev spec p9/02 C14: every caller read names the assertion's bound assignment.
+    let bound = kn_service::assertion::testing::default_binding(tenant, user)
+        .assignment
+        .to_string();
+    let reads = stack.core.assignment_reads.lock().unwrap().clone();
+    assert!(reads.iter().all(Option::is_some), "{reads:?}");
+    assert!(
+        reads
+            .iter()
+            .any(|read| read.as_deref() == Some(bound.as_str())),
+        "{reads:?}"
+    );
     stack.stop().await;
 }
 fn smtp_test(password: &str) -> Value {
@@ -1384,6 +1474,7 @@ async fn tenant_setting_off_sends_nothing(pool: PgPoolOptions, connect: PgConnec
             values: vec![kn_settings::TenantValue {
                 scope: Scope::Tenant,
                 profile_id: None,
+                org_node_id: None,
                 key: crate::push::ENABLED.to_owned(),
                 value: false.into(),
             }],
@@ -1651,5 +1742,67 @@ async fn a_plan_header_reserves_the_send(pool: PgPoolOptions, connect: PgConnect
         .await
         .unwrap();
     assert_eq!(stack.core.reservations.lock().unwrap().len(), before);
+    stack.stop().await;
+}
+
+/// The node each message of `tenant` was stored with, oldest first (kn-dev spec p9/08 R19).
+pub(crate) async fn stored_nodes(stack: &Stack, tenant: Uuid) -> Vec<Option<Uuid>> {
+    let mut admin = stack.store.tdb.admin().await;
+    sqlx::query_scalar(
+        "SELECT org_node_id FROM notify.email_message WHERE tenant_id=$1 ORDER BY created_at,id",
+    )
+    .bind(tenant)
+    .fetch_all(&mut admin)
+    .await
+    .unwrap()
+}
+
+/// Kn-dev spec p9/08 R18, R19: a public send is the caller's node's mail. It stores the binding's
+/// `nid`, and the template read names it, so the brand (here its name, the subject) is the
+/// node's. A caller bound at the root (`nid` the tenant's id) stores `NULL` and names no node,
+/// as before.
+#[sqlx::test(migrations = false)]
+async fn public_send_takes_the_callers_node(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let stack = Stack::new(pool, connect).await;
+    let body = json!({"data":{"type":"email-messages","attributes":{"to":"ada@example.com","templateKey":"node.notice"}}});
+    let node = Uuid::now_v7();
+    let response = stack
+        .request_at(
+            Method::POST,
+            "/alpha/api/notify/email-messages",
+            stack.core.a,
+            stack.core.user_a,
+            node,
+        )
+        .body(body.to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let doc = json_response(response).await;
+    assert_eq!(doc["data"]["attributes"]["subject"], "North Branch");
+    assert_eq!(stored_nodes(&stack, stack.core.a).await, [Some(node)]);
+    assert!(
+        stack.core.template_queries.lock().unwrap()[0].contains(&format!("orgNode={node}")),
+        "the template read names the node"
+    );
+    // The root: the default binding's `nid` is the tenant's id.
+    let response = stack
+        .request(
+            Method::POST,
+            "/beta/api/notify/email-messages",
+            stack.core.b,
+            stack.core.user_b,
+            AUDIENCE,
+        )
+        .body(body.to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let doc = json_response(response).await;
+    assert_eq!(doc["data"]["attributes"]["subject"], "beta Company");
+    assert_eq!(stored_nodes(&stack, stack.core.b).await, [None]);
+    assert!(!stack.core.template_queries.lock().unwrap()[1].contains("orgNode"));
     stack.stop().await;
 }

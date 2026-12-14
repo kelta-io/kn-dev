@@ -445,6 +445,8 @@ mod tests {
             "platform",
             false,
         ),
+        // Kn-dev spec p9/05 R19 → Batching.
+        ("realtime.delivery.max-batch-events", r#"100"#, "P", "platform", false),
         // Spec p2/01 → Settings.
         ("pat.max-live-per-user", r#"10"#, "P N", "client", false),
         ("pat.max-lifetime-days", r#"365"#, "P N", "client", false),
@@ -459,6 +461,40 @@ mod tests {
         ("quota.max-sandboxes", r#"3"#, "P T N", "admin", true),
         ("quota.max-org-nodes", r#"1000"#, "P T N", "admin", true),
         ("quota.max-tree-depth", r#"8"#, "P T N", "admin", true),
+        // Kn-dev spec p9/10 → Settings.
+        ("quota.max-custom-domains", r#"25"#, "P T N", "admin", true),
+        ("quota.custom-domain-adds-per-day", r#"20"#, "P T N", "admin", true),
+        ("domains.challenge.label", r#""_kn-challenge""#, "P", "platform", true),
+        ("domains.dns.resolvers", r#"[]"#, "P", "platform", true),
+        ("domains.dns.timeout-ms", r#"2000"#, "P", "platform", true),
+        ("domains.dns.attempts", r#"2"#, "P", "platform", true),
+        ("domains.check.min-interval-seconds", r#"10"#, "P", "platform", true),
+        ("domains.check.deadline-ms", r#"10000"#, "P", "platform", true),
+        ("domains.check.history-size", r#"20"#, "P", "platform", true),
+        ("domains.takeover.confirm-seconds", r#"300"#, "P", "platform", true),
+        ("domains.check.pending-interval-minutes", r#"5"#, "P", "platform", true),
+        ("domains.pending-ttl-hours", r#"168"#, "P", "platform", true),
+        ("domains.recheck-interval-hours", r#"24"#, "P", "platform", true),
+        ("domains.lapse-after-hours", r#"72"#, "P", "platform", true),
+        ("domains.lapsed-retention-days", r#"30"#, "P", "platform", true),
+        ("domains.reserved-suffixes", r#"[]"#, "P", "platform", true),
+        ("domains.routing-target", r#"null"#, "P", "platform", true),
+        ("domains.acme.directory-url", r#"null"#, "P", "platform", true),
+        (
+            "domains.acme.terms-of-service-agreed",
+            r#"false"#,
+            "P",
+            "platform",
+            true,
+        ),
+        ("domains.acme.contact", r#"[]"#, "P", "platform", true),
+        ("domains.acme.http-timeout-ms", r#"10000"#, "P", "platform", true),
+        ("domains.acme.order-timeout-seconds", r#"300"#, "P", "platform", true),
+        ("domains.acme.renew-before-days", r#"30"#, "P", "platform", true),
+        ("domains.acme.max-orders-per-hour", r#"50"#, "P", "platform", true),
+        ("domains.acme.backoff-initial-minutes", r#"60"#, "P", "platform", true),
+        ("domains.acme.backoff-max-hours", r#"24"#, "P", "platform", true),
+        ("domains.acme.revocation-attempts", r#"5"#, "P", "platform", true),
         ("sandboxes.excluded-types", r#"["auth-methods"]"#, "P N", "admin", false),
         (
             "sandboxes.excluded-settings",
@@ -502,6 +538,22 @@ mod tests {
         ("bulk.batch-retry.backoff-seconds", r#"5"#, "P", "platform", false),
         ("bulk.cancel-lock-timeout-ms", r#"15000"#, "P", "platform", false),
         ("org-tree.lock-timeout-ms", r#"2000"#, "P", "platform", false),
+        ("org-tree.reach-array-max", r#"2048"#, "P", "platform", false),
+        ("org-tree.invitations.max-per-hour", r#"100"#, "P T N", "admin", false),
+        (
+            "org-tree.invitations.retention.max-age-days",
+            r#"30"#,
+            "P N",
+            "admin",
+            false,
+        ),
+        (
+            "org-tree.invitations.retention.dry-run",
+            r#"false"#,
+            "P N",
+            "admin",
+            false,
+        ),
         ("bulk.max-concurrent-creates", r#"2"#, "P", "platform", false),
         (
             "bulk.xlsx.max-uncompressed-bytes",
@@ -525,6 +577,9 @@ mod tests {
         // Kn-dev spec p2/18 → Ledger capacity.
         ("rate.ledger.max-heads", r#"33554432"#, "P", "platform", false),
         ("rate.ledger.max-receipt-slots", r#"67108864"#, "P", "platform", false),
+        // Kn-dev spec p9/11 R1, R17.
+        ("rate.node-share", r#"null"#, "O", "admin", false),
+        ("quotas.node.max-active", r#"50"#, "P", "platform", false),
         // Kn-dev spec p4/13 C20.
         ("quotas.member.max-per-collection", r#"20"#, "P", "platform", false),
         ("tenancy.request-concurrency", r#"10"#, "P T N", "admin", true),
@@ -548,6 +603,9 @@ mod tests {
         ("audit.capacity.refresh-ms", r#"1000"#, "P", "platform", false),
         ("audit.pending.republish-seconds", r#"600"#, "P", "platform", false),
         ("audit.event.charge-bytes", r#"1024"#, "P", "platform", false),
+        // Kn-dev spec p9/06 R59: the ancestor-read audit, tenant scope only.
+        ("audit.ancestor-reads", r#""on""#, "N", "admin", true),
+        ("audit.ancestor-reads.max-nodes", r#"20"#, "P", "platform", false),
         ("events.consumer.handler-timeout-ms", r#"25000"#, "P", "platform", false),
         ("events.consumer.ack-wait-ms", r#"30000"#, "P", "platform", false),
         ("events.consumer.max-deliver", r#"5"#, "P", "platform", false),
@@ -579,11 +637,23 @@ mod tests {
         ("ui.favorites.max", r#"25"#, "P N", "client", false),
         ("ui.nav.menu", r#"null"#, "N R U", "client", false),
         // Spec p2/23 → User settings.
-        ("ui.theme.active", r#"null"#, "N R", "client", false),
+        ("ui.theme.active", r#"null"#, "N O R", "client", false),
+        // Kn-dev spec p9/08 R9.
+        ("ui.messages.set", r#"null"#, "N O", "client", false),
+        ("ui.home.route", r#"null"#, "N O R", "client", false),
+        ("ui.brand.name", r#"null"#, "N O", "client", false),
+        // Kn-dev spec p9/07 R30: the choices a node admin picks from, placed by the provider.
+        ("ui.theme.choices", r#"[]"#, "N O", "admin", false),
+        ("ui.messages.choices", r#"[]"#, "N O", "admin", false),
+        ("ui.home.choices", r#"[]"#, "N O", "admin", false),
         ("ui.theme.mode", r#"null"#, "R U", "client", false),
         ("ui.density", r#"null"#, "R U", "client", false),
         // Spec p2/28 → Settings.
         ("ui.list.page-sizes", r#"[10,25,50,100]"#, "P N", "client", false),
+        // Kn-dev spec p9/13 R11, R18: the provider console's near-cap ratio and the switch menu's
+        // length, one value per tenant.
+        ("ui.org-console.usage-warn-ratio", r#"0.8"#, "P N", "client", false),
+        ("ui.org-switcher.menu-items", r#"7"#, "P N", "client", false),
         (
             "ui.list-views.max-personal-per-collection",
             r#"50"#,
@@ -607,6 +677,8 @@ mod tests {
         ("jobs.workers", r#"4"#, "P", "platform", false),
         ("jobs.lease-seconds", r#"60"#, "P", "platform", false),
         ("jobs.queue.poll-ms", r#"1000"#, "P", "platform", false),
+        // Kn-dev spec p9/06 R23, R59.
+        ("jobs.fan-out.batch-size", r#"200"#, "P", "platform", false),
         ("jobs.max-concurrent-per-tenant", r#"2"#, "P T", "admin", false),
         ("jobs.max-timeout-seconds", r#"3600"#, "P T", "admin", false),
         ("jobs.run.max-output-bytes", r#"4096"#, "P", "platform", false),
@@ -975,6 +1047,7 @@ mod tests {
                 "P" => Scope::Platform,
                 "T" => Scope::Tier,
                 "N" => Scope::Tenant,
+                "O" => Scope::OrgNode,
                 "R" => Scope::Profile,
                 "U" => Scope::User,
                 other => panic!("scope letter {other}"),
@@ -992,6 +1065,32 @@ mod tests {
         let mut s = d.allowed_scopes.clone();
         s.sort();
         s
+    }
+
+    /// Kn-dev spec p9/08 R9: the four branding keys take the `org-node` scope, and, with p9/07
+    /// R30's three choice lists, no other key of core's does.
+    #[test]
+    fn branding_keys_take_the_org_node_scope() {
+        let mut keys: Vec<String> = crate::definitions::embedded()
+            .into_iter()
+            .filter(|d| d.allows(Scope::OrgNode))
+            .map(|d| d.key)
+            .collect();
+        keys.sort();
+        // Kn-dev spec p9/11 R17: core's rate share is a node value too.
+        assert_eq!(
+            keys,
+            [
+                "rate.node-share",
+                "ui.brand.name",
+                "ui.home.choices",
+                "ui.home.route",
+                "ui.messages.choices",
+                "ui.messages.set",
+                "ui.theme.active",
+                "ui.theme.choices"
+            ]
+        );
     }
 
     /// R10: every seeded definition has the spec's default, scopes, exposure and protection,
@@ -1110,6 +1209,45 @@ mod tests {
     #[test]
     fn theme_appearance_is_retired() {
         assert!(find(&embedded(), "ui.theme.appearance").is_none());
+    }
+
+    /// Kn-dev spec p9/13 R11, R18: the console's warning ratio (0.5–0.99, default 0.8) and the
+    /// switch menu's length (1–20, default 7) are client settings of the platform and the tenant:
+    /// no `org-node` scope, so never a node admin's, and one value per tenant.
+    #[test]
+    fn console_settings_definitions() {
+        let defs = embedded();
+        for (key, low, high, default, below, above) in [
+            (
+                "ui.org-console.usage-warn-ratio",
+                json!(0.5),
+                json!(0.99),
+                json!(0.8),
+                json!(0.49),
+                json!(1.0),
+            ),
+            (
+                "ui.org-switcher.menu-items",
+                json!(1),
+                json!(20),
+                json!(7),
+                json!(0),
+                json!(21),
+            ),
+        ] {
+            let d = find(&defs, key).unwrap_or_else(|| panic!("{key} is not seeded"));
+            assert_eq!((&d.schema["minimum"], &d.schema["maximum"]), (&low, &high), "{key}");
+            assert_eq!(d.default, default, "{key}");
+            assert!(violations(d, default.clone()).is_empty(), "{key} default");
+            assert!(!violations(d, below).is_empty(), "{key} below");
+            assert!(!violations(d, above).is_empty(), "{key} above");
+            assert_eq!(sorted(d), scopes("P N"), "{key} scopes");
+            assert_eq!(d.exposure, Exposure::Client, "{key}");
+        }
+        assert!(
+            !violations(find(&defs, "ui.org-switcher.menu-items").unwrap(), json!(2.5)).is_empty(),
+            "an integer"
+        );
     }
 
     /// Kn-dev spec p8/09 R20: the metric limits are seeded with their ranges and defaults, at

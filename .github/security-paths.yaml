@@ -96,6 +96,96 @@ paths:
   - path: /kn-sdk-rust/crates/kn-audit/sql/pending.sql
     spec: p9/01
     reason: "the audit pending table's tenant_isolation policy text (C6)"
+  - path: /kn-core/metadata/system/collections/org-assignments.json
+    spec: p9/02
+    reason: "who may grant a profile at a node, and the collection's agent tier (R7)"
+  - path: /kn-core/crates/kn-core/migrations/0130_org_assignments.sql
+    spec: p9/02
+    reason: "the org_assignment table and its policy, the projection's one-writer triggers on platform_user.profile_id, the moved profile triggers and the node cutoff (C1–C3)"
+  - path: /kn-core/crates/core-identity-data/src/me.rs
+    spec: p9/02
+    reason: "what a caller learns about its own binding and assignments (R27)"
+  - path: /kn-core/crates/core-identity-data/src/assignments.rs
+    spec: p9/02
+    reason: "which assignments are live, the one read every binding check uses (R2)"
+  - path: /kn-core/crates/core-realtime/
+    spec: p9/02
+    reason: "which realtime socket stays open for which binding (R32)"
+  - path: /kn-sdk-rust/crates/kn-db/src/tx.rs
+    spec: p9/03
+    reason: "the node binding: SET LOCAL of app.current_org_node with the tenant in one message, and the root binding's kn_org_root role (R1–R3)"
+  - path: /kn-sdk-rust/crates/kn-db/src/predicate.rs
+    spec: p9/03
+    reason: "node_predicate: the reach a statement carries when RLS is off (R21)"
+  - path: /kn-sdk-rust/crates/kn-db/src/ddl.rs
+    spec: p9/03
+    reason: "the reach policies, org_node_id and the per-node unique indexes a user table gets (R5–R11, R31)"
+  - path: /kn-sdk-rust/crates/kn-db/src/security.rs
+    spec: p9/03
+    reason: "which role a binding runs as and what it may read (R3)"
+  - path: /kn-sdk-rust/crates/kn-db/src/export_snapshot.rs
+    spec: p9/03
+    reason: "an export's binding: it reads at the root only (R36)"
+  - path: /kn-sdk-rust/crates/kn-db/src/migrate.rs
+    spec: p9/03
+    reason: "the role contract: kn_org_root, mirror-app-grants and protect_history (R3)"
+  - path: /kn-core/crates/core-query/src/scope.rs
+    spec: p9/03
+    reason: "Condition::Reach in every read scope (R20)"
+  - path: /kn-core/crates/core-query/src/grammar.rs
+    spec: p9/03
+    reason: "the reach condition and orgNode's filters, sort and include refusals (R16, R20)"
+  - path: /kn-core/crates/core-query/src/sql.rs
+    spec: p9/03
+    reason: "how a reach renders: the array or the closure subquery (R20)"
+  - path: /kn-core/crates/core-query/src/sql/
+    spec: p9/03
+    reason: "how a reach renders (R20)"
+  - path: /kn-core/crates/core-query/src/eval.rs
+    spec: p9/03
+    reason: "the reach decided in memory for an event image (R20)"
+  - path: /kn-core/crates/core-query/src/engine.rs
+    spec: p9/03
+    reason: "the record engine's statements, unnamed for node collections, and its delete's read-only check (R22, R27)"
+  - path: /kn-core/crates/core-query/src/include.rs
+    spec: p9/03
+    reason: "what an include may reach below the root (R16, R23)"
+  - path: /kn-core/crates/core-query/src/get.rs
+    spec: p9/03
+    reason: "the by-id read a reach scopes (R21)"
+  - path: /kn-core/crates/core-query/src/cascade.rs
+    spec: p9/03
+    reason: "the cascade's reads under a reach (R21)"
+  - path: /kn-core/crates/core-metadata/src/store.rs
+    spec: p9/03
+    reason: "push_where's point probe: the predicate that isolates a node's records with RLS off (R21), and the per-node unique probe (R31)"
+  - path: /kn-core/crates/core-metadata/src/tree_scope.rs
+    spec: p9/03
+    reason: "treeScope and treeReads: the policy swap and its refusals (R13, R14, R17)"
+  - path: /kn-core/crates/core-metadata/src/placement.rs
+    spec: p9/03
+    reason: "where a record is placed and moved, its references' reach and its children's moves (R24–R29)"
+  - path: /kn-core/crates/kn-core/src/schema.rs
+    spec: p9/03
+    reason: "the catalog exception lists: each entry waives the reach policy for a table"
+  - path: /kn-core/crates/kn-core/src/testing.rs
+    spec: p9/03
+    reason: "the catalog exception lists: each entry waives the reach policy for a table"
+  - path: /kn-core/crates/kn-core/src/internal/record_access.rs
+    spec: p9/03
+    reason: "a module's record access answers within the user's reach (R39)"
+  - path: /kn-core/crates/kn-core/src/scans.rs
+    spec: p9/03
+    reason: "ROOT_BINDINGS and the node-binding and signed_in_at_node scans (R35, R38, R39)"
+  - path: /compose/postgres/10-kelta-next.sh
+    spec: p9/03
+    reason: "creates the role kn_org_root (R3)"
+  - path: /.github/actions/test-services/action.yml
+    spec: p9/03
+    reason: "creates the role kn_org_root for CI (R3)"
+  - path: /kn-identity/conformance/run.sh
+    spec: p9/03
+    reason: "creates the role kn_org_root for the conformance stack (R3)"
   - path: /kn-core/crates/core-modules/
     spec: rule 10
     reason: "kn-core security path (rule 10)"
@@ -153,6 +243,12 @@ paths:
   - path: /kn-core/crates/core-settings/src/api.rs
     spec: rule 10
     reason: "kn-core security path (rule 10)"
+  - path: /kn-core/crates/core-settings/src/definitions.rs
+    spec: p9/07
+    reason: "the definition check decides which settings a node admin may write (nodeAdminEditable, nodeAdminChoices; R28)"
+  - path: /kn-core/crates/core-settings/src/node_admin.rs
+    spec: p9/07
+    reason: "a node admin's setting writes, reads and choices: the marks, the reach and the placed choices (R29, R30)"
   - path: /kn-core/crates/core-vault/
     spec: rule 10
     reason: "kn-core security path (rule 10)"
@@ -339,6 +435,15 @@ paths:
   - path: /kn-protocol/generated/agent-tools.json
     spec: p8/05
     reason: "the operations kn-mcp embeds and calls as the caller: method, path, parameters and body schemas (kn-dev spec p8/05 C1, C3)."
+  - path: /kn-protocol/generated/tree-operations.json
+    spec: p9/04
+    reason: "every operation's x-kn-tree tag, generated: the edge's guard and core's tree gate embed it, so each tag change is a change of what a binding below the root reaches (kn-dev spec p9/04 R6, R10)."
+  - path: /kn-protocol/schemas/tree/
+    spec: p9/04
+    reason: "the x-kn-tree schema and tree-state.json: enforcingOwners, selfVerifying and pendingSlices decide which tags the lint admits (kn-dev spec p9/04 R1, R3, R3a, R5)."
+  - path: /kn-core/crates/kn-core/src/routes.rs
+    spec: p9/04
+    reason: "core's router applies the tree gate as the outermost layer of every tenant route (kn-dev spec p9/04 R14)."
   - path: /kn-protocol/generated/agent-surface.json
     spec: p8/06
     reason: "each system collection's agent tags and read permission, generated: kn-mcp's delegated grant is generated from it (kn-dev spec p8/06 R2)."
@@ -585,3 +690,216 @@ paths:
   - path: /kn-sdk-web/packages/ui-core/src/host/
     spec: p2/46
     reason: "the web driver's effect execution: which effects reach the host's HTTP client and openExternal (R60)"
+  - path: /kn-sdk-rust/crates/kn-jobs/src/
+    spec: p9/06
+    reason: "the NodeContext constructors and the worker's node binding and hop check: at which node queued work acts (R2, R7)"
+  - path: /kn-sdk-rust/crates/kn-outbox/src/
+    spec: p9/06
+    reason: "the relay's X-Org-Node-Id header and the stored node of every tenant event (R37)"
+  - path: /kn-sdk-rust/crates/kn-audit/src/
+    spec: p9/06
+    reason: "the audit actor's node and assignment, placed at enqueue (R56)"
+  - path: /kn-sdk-rust/crates/kn-nats/src/envelope.rs
+    spec: p9/06
+    reason: "the envelope's orgNodeId (R36)"
+  - path: /kn-sdk-rust/crates/kn-nats/src/consumer.rs
+    spec: p9/06
+    reason: "the consumer verdict that refuses a node header differing from the envelope (R37)"
+  - path: /kn-core/crates/core-flow-runs/
+    spec: p9/06
+    reason: "a run's node context, runAs's covering assignment, each step's binding and hop check (R9–R20)"
+  - path: /kn-core/crates/core-jobs/
+    spec: p9/06
+    reason: "schedules at the root, fan-out over a node type, runAs at the root (R21–R25)"
+  - path: /kn-core/crates/core-approvals/
+    spec: p9/06
+    reason: "approvals at the record's node, the move lock and approver filtering by node (R26–R29)"
+  - path: /kn-core/crates/core-outbox/
+    spec: p9/06
+    reason: "the Emitter's reach check of an event's node (R38)"
+  - path: /kn-core/crates/kn-core/src/flow_records.rs
+    spec: p9/06
+    reason: "record runs narrow to the record's node as the writer's assignment (R11, R39)"
+  - path: /kn-core/crates/kn-core/src/flow_events.rs
+    spec: p9/06
+    reason: "event runs narrow to the event's node (R12, R39)"
+  - path: /kn-core/crates/kn-core/src/flow_runs.rs
+    spec: p9/06
+    reason: "the launch binding and the signal's run lookup (R10, R19)"
+  - path: /kn-core/crates/kn-core/src/audit_writer.rs
+    spec: p9/06
+    reason: "the audit node the writer stores (R56)"
+  - path: /kn-core/crates/kn-core/src/audit_writer/
+    spec: p9/06
+    reason: "the audit node the writer stores (R56)"
+  - path: /kn-core/crates/kn-core/src/module_fanout.rs
+    spec: p9/06
+    reason: "module deliveries name the event's node (R40)"
+  - path: /kn-core/crates/kn-core/src/module_deliveries.rs
+    spec: p9/06
+    reason: "module deliveries name the event's node (R40)"
+  - path: /kn-protocol/schemas/module/module-routes.v1.schema.json
+    spec: p9/06
+    reason: "a module route's tree scope (R44)"
+  - path: /kn-protocol/schemas/modules/module-call-assertion.v1.schema.json
+    spec: p9/06
+    reason: "the caller's nid and aid on a module call (R43)"
+  - path: /kn-protocol/schemas/modules/module-event.v1.schema.json
+    spec: p9/06
+    reason: "the node a module's published event names (R48)"
+  - path: /kn-core/crates/core-search/src/api.rs
+    spec: p9/05
+    reason: "search binds the caller's node and runs each branch with the reach in its scope (kn-dev spec p9/05 R5, R6)."
+  - path: /kn-core/crates/core-search/src/backend.rs
+    spec: p9/05
+    reason: "the branch statement holds the reach inside it, before ranking and the limit (kn-dev spec p9/05 R6)."
+  - path: /kn-core/crates/kn-core/src/metric_definitions.rs
+    spec: p9/05
+    reason: "the metric routes bind the caller's node: their decision and every number are the binding's (kn-dev spec p9/05 R10, R11)."
+  - path: /kn-core/crates/core-query/src/metrics.rs
+    spec: p9/05
+    reason: "a metric's results, drivers and dimension labels read through the caller's scope (kn-dev spec p9/05 R10)."
+  - path: /kn-core/crates/core-query/src/aggregate.rs
+    spec: p9/05
+    reason: "the _aggregate statement and its time buckets read through the scope that holds the reach (kn-dev spec p9/05 R9)."
+  - path: /kn-core/crates/core-query/src/hierarchy.rs
+    spec: p9/05
+    reason: "the hierarchy walk an aggregate or list runs is bound to the caller's scope (kn-dev spec p9/05 R9)."
+  - path: /kn-core/crates/core-metadata/src/history.rs
+    spec: p9/05
+    reason: "the system collections' history path a node binding is refused, and the version reads (kn-dev spec p9/05 R15, R16)."
+  - path: /kn-core/crates/core-metadata/src/history/
+    spec: p9/05
+    reason: "a user record's version reads, after the check in the same transaction (kn-dev spec p9/05 R15)."
+  - path: /kn-core/metadata/system/collections/list-views.json
+    spec: p9/05
+    reason: "its treeScope root-write decides who reads and writes shared list views (kn-dev spec p9/05 R25, R26)."
+  - path: /kn-protocol/openapi/core/org-admin.yaml
+    spec: p9/07
+    reason: "the literal operations that open user, node and assignment administration below the root to a node admin (kn-dev spec p9/07 R31)."
+  - path: /kn-core/crates/core-model/src/ui_routes.rs
+    spec: p9/07
+    reason: "nodeAdmin decides which setup routes a binding below the root sees (kn-dev spec p9/07 R35)."
+  - path: /kn-core/crates/core-model/src/kernel.rs
+    spec: p9/07
+    reason: "profiles is a kernel collection, and its assignableProfiles bounds what a node admin grants (kn-dev spec p9/07 R5)."
+  - path: /kn-protocol/openapi/internal/org-node-invitations.yaml
+    spec: p9/07
+    reason: "the receipt kn-identity trusts before it mails an invitation to a node, a first-password or portal link included (kn-dev spec p9/07 R22)."
+  - path: /kn-protocol/schemas/internal/org-node-invitation.v1.schema.json
+    spec: p9/07
+    reason: "the receipt kn-identity trusts before it mails an invitation to a node, a first-password or portal link included (kn-dev spec p9/07 R22)."
+  - path: /kn-protocol/schemas/internal/identity-security.v1.schema.json
+    spec: p9/07
+    reason: "the admission contract carries the binding that decides kn-identity's authority over other users (kn-dev spec p9/07 R24)."
+  - path: /kn-core/crates/kn-core/migrations/0133_delegated_node_admin.sql
+    spec: p9/07
+    reason: "org_assignment's reach policies and the assignment_count trigger: node-admin ownership and the directory rest on them (kn-dev spec p9/07 R14, R18)."
+  - path: /kn-sdk-rust/crates/kn-settings/src/resolve.rs
+    spec: p9/08
+    reason: "the resolver decides which org node's value applies, and slice 09 puts sign-in policy on it"
+  - path: /kn-sdk-rust/crates/kn-settings/src/model.rs
+    spec: p9/08
+    reason: "the scope list and a node value's source, which a caller reads to learn its node"
+  - path: /kn-core/crates/core-settings/src/internal.rs
+    spec: p9/08
+    reason: "the effective-settings route serves any key's value at any org node to an internal caller"
+  - path: /kn-core/metadata/system/collections/setting-values.json
+    spec: p9/08
+    reason: "who writes values at which scope, and the node field that keeps node values out of config"
+  - path: /kn-core/metadata/system/collections/ui-messages.json
+    spec: p9/08
+    reason: "the message set in the natural key, and identity copy per set"
+  - path: /kn-core/crates/core-tenancy/src/domains/
+    spec: p9/10
+    reason: "the DNS proof, the one-holder claim across tenants, the ACME client and the certificate keys"
+  - path: /kn-core/crates/kn-core/src/domains.rs
+    spec: p9/10
+    reason: "the org-node-domains API, the claim and release transactions, and the jobs that lapse and reconcile hosts"
+  - path: /kn-core/crates/kn-core/src/domains/
+    spec: p9/10
+    reason: "the org-node-domains API, the claim and release transactions, and the jobs that lapse and reconcile hosts"
+  - path: /kn-core/crates/kn-core/src/certificates.rs
+    spec: p9/10
+    reason: "certificate issuance, the private keys in the vault's platform envelope, and the certificate route only kn-edge may read"
+  - path: /kn-core/crates/kn-core/src/certificates/
+    spec: p9/10
+    reason: "certificate issuance, the private keys in the vault's platform envelope, and the certificate route only kn-edge may read"
+  - path: /kn-core/crates/kn-core/src/protection/certificate_keys.rs
+    spec: p9/10
+    reason: "kn-core protection opens and reseals the custom hosts' ACME account and certificate private keys"
+  - path: /kn-core/crates/kn-core/migrations/0135_custom_domains.sql
+    spec: p9/10
+    reason: "custom_host decides which tenant a host routes to; the key tables hold sealed private keys"
+  - path: /kn-core/metadata/system/collections/org-node-domains.json
+    spec: p9/10
+    reason: "who adds a host that changes the tenant's redirect URIs and origins"
+  - path: /kn-core/metadata/system/collections/org-node-domain-checks.json
+    spec: p9/10
+    reason: "who runs the check that makes a host route to the tenant"
+  - path: /kn-protocol/openapi/core/org-node-domains.yaml
+    spec: p9/10
+    reason: "the contract of the API that adds custom hosts"
+  - path: /kn-protocol/openapi/internal/custom-hosts.yaml
+    spec: p9/10
+    reason: "the host registry routes and the certificate route that serves private keys to kn-edge"
+  - path: /kn-protocol/schemas/internal/custom-host.v1.schema.json
+    spec: p9/10
+    reason: "the routing facts kn-edge and kn-identity trust"
+  - path: /kn-protocol/schemas/internal/custom-host-certificate.v1.schema.json
+    spec: p9/10
+    reason: "carries a host's private key"
+  - path: /kn-protocol/schemas/internal/acme-challenge.v1.schema.json
+    spec: p9/10
+    reason: "the challenge digest the edge presents to the CA"
+  - path: /kn-protocol/schemas/internal/edge-route.v1.schema.json
+    spec: p9/10
+    reason: "customHosts decides what a custom host exposes"
+  - path: /kn-protocol/schemas/internal/kn-assertion.v1.schema.json
+    spec: p9/10
+    reason: "hnid binds a guest at a node"
+  - path: /kn-protocol/modules/kn-edge/package/routes.json
+    spec: p9/10
+    reason: "its customHosts values decide what a custom host exposes"
+  - path: /kn-protocol/modules/kn-shell/package/routes.json
+    spec: p9/10
+    reason: "its customHosts values decide what a custom host exposes"
+  - path: /kn-protocol/modules/kn-identity/package/routes.json
+    spec: p9/10
+    reason: "its customHosts values decide what a custom host exposes (the refresh routes)"
+  - path: /compose/overlays/domains.yaml
+    spec: p9/10
+    reason: "the test stacks' ACME CA and DNS stand-in decide which certificates core trusts and which hosts it activates"
+  - path: /compose/pebble/
+    spec: p9/10
+    reason: "Pebble's test CA root and config: what the test stacks' ACME client trusts"
+  - path: /kn-core/crates/core-metadata/src/quota/node.rs
+    spec: p9/11
+    reason: "write stage 8c: which caps above the caller's reach refuse a write, and that such a refusal names no node or numbers"
+  - path: /kn-core/crates/core-metadata/src/quota/node/
+    spec: p9/11
+    reason: "the node quota save rules and the counter triggers' build and rebuild in the write's DDL session"
+  - path: /kn-core/crates/core-metadata/src/quota/member.rs
+    spec: p9/11
+    reason: "member quotas count tenant-wide whatever the caller's node (R34)"
+  - path: /kn-core/crates/kn-core/migrations/0150_node_quotas.sql
+    spec: p9/11
+    reason: "the SECURITY DEFINER seat triggers, the meter function and the counter tables' policies"
+  - path: /kn-core/crates/kn-core/src/node_usage.rs
+    spec: p9/11
+    reason: "the recount runs with a root binding across a tenant's tree"
+  - path: /kn-core/crates/kn-core/src/node_usage/
+    spec: p9/11
+    reason: "the usage read answers counts at any node in the caller's reach, and hides what is out of it"
+  - path: /kn-core/metadata/system/collections/node-entitlements.json
+    spec: p9/11
+    reason: "what each org node bought: written only by the one entitlements module"
+  - path: /kn-core/metadata/system/collections/node-quotas.json
+    spec: p9/11
+    reason: "the caps a tenant sets on its org nodes"
+  - path: /kn-core/metadata/system/collections/ui-hierarchies.json
+    spec: p9/13
+    reason: "its treeScope decides which bindings read and write tree definitions (kn-dev spec p9/13 R3)."
+  - path: /kn-core/metadata/system/records/ui-routes.json
+    spec: p9/13
+    reason: "its nodeAdmin marks decide which setup routes, and through R2 which setup views, a binding below the root is offered (kn-dev spec p9/13 R2)."

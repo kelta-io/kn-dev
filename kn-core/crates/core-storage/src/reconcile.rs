@@ -15,7 +15,7 @@ use kn_db::ddl::{CatalogOnDelete, CatalogTable, ConstraintKind, names, tenant_ch
 use kn_db::migrate::Failures;
 use kn_db::{
     ColumnType, DataCatalog, Db, DdlOp, ExportGuardMode, OnDelete, ReferenceTarget, SchemaName, SystemColumn, TableKey,
-    TenantId, TenantScope, TenantTx,
+    TenantId, TenantScope, TenantTx, UniqueScope,
 };
 use serde::Serialize;
 use serde::ser::SerializeMap as _;
@@ -40,6 +40,9 @@ const OWNER: &str = "kn_platform";
 pub enum Action {
     /// Created.
     Create,
+    /// Rebuilt to its definition (kn-dev spec p9/03 C10): a tree policy set or a unique index of
+    /// another scope.
+    Update,
     /// No definition names it; kept.
     Orphaned,
     /// Differs from its definition; the tenant rolled back.
@@ -48,12 +51,13 @@ pub enum Action {
 
 impl Action {
     /// Every action, in report order.
-    pub const ALL: [Action; 3] = [Action::Create, Action::Orphaned, Action::Failed];
+    pub const ALL: [Action; 4] = [Action::Create, Action::Update, Action::Orphaned, Action::Failed];
 
     /// The report spelling.
     pub fn as_str(self) -> &'static str {
         match self {
             Action::Create => "CREATE",
+            Action::Update => "UPDATE",
             Action::Orphaned => "ORPHANED",
             Action::Failed => "FAILED",
         }
@@ -71,7 +75,7 @@ pub struct Item {
     pub object: String,
     /// What happened.
     pub action: Action,
-    /// Why, on `FAILED` only.
+    /// Why, on `FAILED`, and on an `ORPHANED` node meter (kn-dev spec p9/11 R10).
     pub detail: Option<String>,
 }
 
@@ -179,7 +183,13 @@ impl Diff {
 fn object_of(op: &DdlOp, schema: &SchemaName) -> String {
     match op {
         DdlOp::CreateSchema => format!("schema {}", schema.as_str()),
-        DdlOp::CreateTable { table } | DdlOp::DropTable { table } | DdlOp::LockTableShare { table } => {
+        DdlOp::RebuildSeatMeters => "seat meters".to_owned(),
+        DdlOp::CreateTable { table }
+        | DdlOp::DropTable { table }
+        | DdlOp::LockTableShare { table }
+        | DdlOp::AddNodeMeter { table }
+        | DdlOp::DropNodeMeter { table }
+        | DdlOp::RebuildNodeMeter { table, .. } => {
             format!("table {table}")
         }
         DdlOp::AddSystemColumn { column, .. } => format!("column {}", column.name()),
@@ -188,7 +198,10 @@ fn object_of(op: &DdlOp, schema: &SchemaName) -> String {
             format!("column {column}")
         }
         DdlOp::AddReference { table, column, .. } => format!("constraint {}", names::reference(table, column)),
-        DdlOp::CreateIndex { table, column, unique } | DdlOp::DropIndex { table, column, unique } => {
+        DdlOp::CreateIndex {
+            table, column, unique, ..
+        }
+        | DdlOp::DropIndex { table, column, unique } => {
             let name = if *unique {
                 names::unique(table, column)
             } else {
@@ -196,9 +209,12 @@ fn object_of(op: &DdlOp, schema: &SchemaName) -> String {
             };
             format!("index {name}")
         }
-        DdlOp::CreateUniqueKey { table, columns } | DdlOp::DropUniqueKey { table, columns } => {
-            format!("index {}", names::unique_key(table, columns))
+        DdlOp::CreateUniqueKey { table, columns, scope } | DdlOp::DropUniqueKey { table, columns, scope } => {
+            format!("index {}", names::unique_key_scoped(table, columns, *scope))
         }
+        DdlOp::AddOrgNodeColumn { .. } => format!("column {}", kn_db::ORG_NODE_COLUMN),
+        DdlOp::CreateNodeOrderIndex { table } => format!("index {}", names::node_order(table)),
+        DdlOp::ReplaceTreePolicies { table, .. } => format!("tree policies {table}"),
         DdlOp::CreateCreationOrderIndex { table } => format!("index {}", names::creation_order(table)),
         DdlOp::EnableRls { table } => format!("rls {table}"),
         DdlOp::CreatePolicy { .. } => format!("policy {}", names::POLICY),
@@ -219,6 +235,17 @@ impl Builder<'_> {
             collection: collection.map(str::to_owned),
             object: object_of(&op, self.schema),
             action: Action::Create,
+            detail: None,
+        };
+        self.phases[phase].push((item, op));
+    }
+
+    fn update(&mut self, phase: usize, collection: Option<&str>, op: DdlOp) {
+        let item = Item {
+            tenant: self.tenant,
+            collection: collection.map(str::to_owned),
+            object: object_of(&op, self.schema),
+            action: Action::Update,
             detail: None,
         };
         self.phases[phase].push((item, op));
@@ -271,7 +298,7 @@ pub fn diff(
         let table = actual.tables.get(name);
         match table {
             None => {
-                for op in plan::create_table(name).into_iter().skip(1) {
+                for op in plan::create_table(name, collection.tree).into_iter().skip(1) {
                     b.create(1, Some(name), op);
                 }
             }
@@ -369,6 +396,7 @@ pub fn diff(
                         }
                     }
                 }
+                tree_diff(&mut b, collection, table);
                 if !(table.rls_enabled && table.rls_forced) {
                     b.create(1, Some(name), DdlOp::EnableRls { table: name.to_owned() });
                 }
@@ -391,7 +419,10 @@ pub fn diff(
                     })
                     .collect();
                 for column in &table.columns {
-                    if SystemColumn::named(&column.name).is_none() && !wanted.contains(column.name.as_str()) {
+                    if SystemColumn::named(&column.name).is_none()
+                        && column.name != kn_db::ORG_NODE_COLUMN
+                        && !wanted.contains(column.name.as_str())
+                    {
                         b.other(Some(name), format!("column {}", column.name), Action::Orphaned, None);
                     }
                 }
@@ -435,6 +466,7 @@ fn unique_keys_diff(b: &mut Builder<'_>, collection: &UserCollection, table: Opt
     let mut wanted = BTreeSet::new();
     for item in &collection.unique_constraints {
         let columns: Option<Vec<String>> = item
+            .fields
             .iter()
             .map(|f| {
                 collection
@@ -447,21 +479,37 @@ fn unique_keys_diff(b: &mut Builder<'_>, collection: &UserCollection, table: Opt
         let Some(columns) = columns else {
             b.failed(
                 name,
-                format!("unique constraint ({})", item.join(", ")),
+                format!("unique constraint ({})", item.fields.join(", ")),
                 "names a field the collection does not have".into(),
             );
             continue;
         };
-        let index = names::unique_key(name, &columns);
+        let scope = plan::unique_scope(item.scope);
+        let index = names::unique_key_scoped(name, &columns, scope);
         if table.and_then(|t| t.index(&index)).is_none() {
-            b.create(
-                3,
-                Some(name),
-                DdlOp::CreateUniqueKey {
-                    table: name.to_owned(),
-                    columns,
-                },
-            );
+            let other = other_scope(scope);
+            let stale = names::unique_key_scoped(name, &columns, other);
+            let create = DdlOp::CreateUniqueKey {
+                table: name.to_owned(),
+                columns: columns.clone(),
+                scope,
+            };
+            if table.and_then(|t| t.index(&stale)).is_some() {
+                // Kn-dev spec p9/03 C10: a key of the other scope is rebuilt.
+                b.update(
+                    3,
+                    Some(name),
+                    DdlOp::DropUniqueKey {
+                        table: name.to_owned(),
+                        columns,
+                        scope: other,
+                    },
+                );
+                b.update(3, Some(name), create);
+                wanted.insert(stale);
+            } else {
+                b.create(3, Some(name), create);
+            }
         }
         wanted.insert(index);
     }
@@ -528,22 +576,85 @@ fn field_diff(b: &mut Builder<'_>, schema: &SchemaName, name: &str, table: Optio
                     }
                 }
             }
-            DdlOp::CreateIndex { unique, .. } => {
+            DdlOp::CreateIndex { unique, scope, .. } => {
                 let index = if *unique {
                     names::unique(name, column)
                 } else {
                     names::index(name, column)
                 };
+                let columns_of = |scope: UniqueScope| -> Vec<String> {
+                    let mut columns: Vec<String> = if *unique {
+                        scope.leading_columns().iter().map(|c| (*c).to_owned()).collect()
+                    } else {
+                        vec!["tenant_id".to_owned()]
+                    };
+                    columns.push(column.to_owned());
+                    columns
+                };
                 match table.index(&index) {
                     None => b.create(3, Some(name), op.clone()),
-                    Some(found) => {
-                        if found.unique != *unique || found.columns != ["tenant_id", column] {
-                            b.failed(name, format!("index {index}"), "differs from the field's index".into());
-                        }
+                    Some(found) if found.unique == *unique && found.columns == columns_of(*scope) => {}
+                    Some(found) if *unique && found.unique && found.columns == columns_of(other_scope(*scope)) => {
+                        // Kn-dev spec p9/03 C10: a unique field's index of the other scope.
+                        b.update(
+                            3,
+                            Some(name),
+                            DdlOp::DropIndex {
+                                table: name.to_owned(),
+                                column: column.to_owned(),
+                                unique: true,
+                            },
+                        );
+                        b.update(3, Some(name), op.clone());
                     }
+                    Some(_) => b.failed(name, format!("index {index}"), "differs from the field's index".into()),
                 }
             }
             _ => {}
+        }
+    }
+}
+
+/// The other unique scope.
+fn other_scope(scope: UniqueScope) -> UniqueScope {
+    match scope {
+        UniqueScope::Node => UniqueScope::Tenant,
+        UniqueScope::Tenant => UniqueScope::Node,
+    }
+}
+
+/// Kn-dev spec p9/03 R15, R18, C10: a table without its tree column, node-order index or the
+/// policy set of its collection's tree settings gets them. The column is added with every row at
+/// the root (R18); a policy set of other settings is replaced (`UPDATE`).
+fn tree_diff(b: &mut Builder<'_>, collection: &UserCollection, table: &CatalogTable) {
+    let name = collection.name.as_str();
+    match table.column(kn_db::ORG_NODE_COLUMN) {
+        None => b.create(2, Some(name), DdlOp::AddOrgNodeColumn { table: name.to_owned() }),
+        Some(_) if !table.has_org_node_column() => b.failed(
+            name,
+            format!("column {}", kn_db::ORG_NODE_COLUMN),
+            "is not uuid NOT NULL".into(),
+        ),
+        Some(_) => {}
+    }
+    let order = names::node_order(name);
+    match table.index(&order) {
+        None => b.create(2, Some(name), DdlOp::CreateNodeOrderIndex { table: name.to_owned() }),
+        Some(_) if !table.has_node_order_index(name) => {
+            b.failed(name, format!("index {order}"), "differs from the template".into());
+        }
+        Some(_) => {}
+    }
+    let wanted = plan::tree_policies(collection.tree);
+    if table.tree_scope != Some(wanted) {
+        let op = DdlOp::ReplaceTreePolicies {
+            table: name.to_owned(),
+            scope: wanted,
+        };
+        if table.has_tree_policies {
+            b.update(2, Some(name), op);
+        } else {
+            b.create(2, Some(name), op);
         }
     }
 }
@@ -558,6 +669,7 @@ pub async fn reconcile_tenant(
     let desired = definition::load_all(tx).await?;
     let tenant = tx.tenant().as_uuid();
     let schema = tx.data_schema().clone();
+    let meters = meter_mismatches(tx).await?;
     let mut session = tx.ddl(lock_timeout).await.map_err(|e| match e {
         kn_db::DbError::LockTimeout => StorageError::Busy,
         other => StorageError::Db(other),
@@ -583,7 +695,61 @@ pub async fn reconcile_tenant(
         items.push(item);
     }
     items.extend(diff.others);
+    items.extend(meters);
     session.finish().await?;
+    Ok(items)
+}
+
+/// The trigger every node meter has ([`kn_db::NODE_METER_TRIGGERS`]' first): its presence marks a
+/// metered table.
+const METER_TRIGGER: &str = kn_db::NODE_METER_TRIGGERS[0].0;
+
+/// Kn-dev spec p9/11 R10: a user table whose node meter trigger and active quotas disagree, as an
+/// `ORPHANED` item with a detail (reconcile never adds or drops a meter: the quota's own write and
+/// the `build-quota-meters` step do, and `org-tree recount-usage` rebuilds the counts). A trigger
+/// with no active quota counts for nothing; an active quota with no trigger stops counting.
+pub async fn meter_mismatches(tx: &mut TenantTx<'_>) -> Result<Vec<Item>, StorageError> {
+    let tenant = tx.tenant().as_uuid();
+    let schema = tx.data_schema().as_str().to_owned();
+    let triggered: Vec<String> = sqlx::query_scalar(
+        "SELECT c.relname::text FROM pg_catalog.pg_trigger t \
+         JOIN pg_catalog.pg_class c ON c.oid = t.tgrelid \
+         JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace \
+         WHERE n.nspname = $1 AND t.tgname = $2 ORDER BY 1",
+    )
+    .bind(&schema)
+    .bind(METER_TRIGGER)
+    .fetch_all(tx.conn())
+    .await
+    .map_err(|e| StorageError::Db(e.into()))?;
+    let counted: Vec<String> = sqlx::query_scalar(
+        "SELECT meter_table FROM node_quota \
+         WHERE tenant_id = $1 AND active AND meter = 'records' AND meter_table IS NOT NULL \
+         UNION SELECT meter_table FROM member_quota \
+         WHERE tenant_id = $1 AND active AND meter_table IS NOT NULL ORDER BY 1",
+    )
+    .bind(tenant)
+    .fetch_all(tx.conn())
+    .await
+    .map_err(|e| StorageError::Db(e.into()))?;
+    let item = |table: &String, detail: &str| Item {
+        tenant,
+        collection: None,
+        object: format!("node meter {table}"),
+        action: Action::Orphaned,
+        detail: Some(detail.to_owned()),
+    };
+    let mut items: Vec<Item> = triggered
+        .iter()
+        .filter(|t| !counted.contains(t))
+        .map(|t| item(t, "a node meter trigger with no active quota"))
+        .collect();
+    items.extend(
+        counted
+            .iter()
+            .filter(|t| !triggered.contains(t))
+            .map(|t| item(t, "an active quota with no node meter trigger: run build-quota-meters")),
+    );
     Ok(items)
 }
 
@@ -599,7 +765,9 @@ pub async fn run(
     let mut report = Report::default();
     for scope in scopes {
         let tenant = scope.id().as_uuid();
-        let mut tx = db.begin_tenant(scope).await?;
+        let mut tx = db
+            .begin_tenant(scope, kn_db::NodeBinding::root("core-storage:reconcile"))
+            .await?;
         tx.export_write_guard(ExportGuardMode::RowExclusive).await?;
         let items = match reconcile_tenant(&mut tx, registry, lock_timeout).await {
             Ok(items) => items,

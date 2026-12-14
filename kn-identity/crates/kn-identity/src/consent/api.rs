@@ -217,7 +217,11 @@ pub async fn list(
         let fields = fields_of(&params);
         let tenant = ctx.id();
         let scope = ctx.scope().ok_or_else(unavailable)?;
-        let mut tx = state.db.begin_tenant(&scope).await.map_err(storage)?;
+        let mut tx = state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:consent/api"))
+            .await
+            .map_err(storage)?;
         // One row more than the page tells whether there is a next page.
         let mut rows = sql::consent::page_of(&mut tx, user, after, i64::try_from(size + 1).unwrap_or(i64::MAX))
             .await
@@ -263,7 +267,11 @@ pub async fn get(
         let user = caller(&ctx)?;
         let id = Uuid::parse_str(&id).map_err(|_| not_found())?;
         let scope = ctx.scope().ok_or_else(unavailable)?;
-        let mut tx = state.db.begin_tenant(&scope).await.map_err(storage)?;
+        let mut tx = state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:consent/api"))
+            .await
+            .map_err(storage)?;
         let row = sql::consent::by_id(&mut tx, id).await.map_err(storage)?;
         tx.commit().await.map_err(storage)?;
         let row = row.filter(|r| r.user_id == user).ok_or_else(not_found)?;
@@ -302,7 +310,11 @@ async fn withdraw(state: &Identity, ctx: &TenantCtx, id: &str) -> Result<(), Err
     let id = Uuid::parse_str(id).map_err(|_| not_found())?;
     let tenant = ctx.id();
     let scope = ctx.scope().ok_or_else(unavailable)?;
-    let mut tx = state.db.begin_tenant(&scope).await.map_err(storage)?;
+    let mut tx = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:consent/api"))
+        .await
+        .map_err(storage)?;
     let lock = sql::lock_user(&mut tx, user).await.map_err(storage)?;
     // The row is read under the lock: a row the registry does not know is not the user's to
     // withdraw (the reconcile deletes it).

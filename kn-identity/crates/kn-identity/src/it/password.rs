@@ -184,6 +184,7 @@ async fn bearer_checks_match_userinfo(pool: PgPoolOptions, connect: PgConnectOpt
             user_type: "INTERNAL".to_owned(),
             display_name: principal.name().to_owned(),
             email_verified: false,
+            binding: Some(crate::testing::root_pick(s.tenant, ada.user_id)),
         };
         let scope = vec!["openid".to_owned(), "email".to_owned()];
         crate::oidc::claims::issue(
@@ -285,7 +286,7 @@ async fn locked_and_missing_look_like_wrong(pool: PgPoolOptions, connect: PgConn
     let mut tx =
         s.h.state
             .db
-            .begin_tenant(&crate::store::scope(s.tenant_id()))
+            .begin_tenant(&crate::store::scope(s.tenant_id()), kn_db::NodeBinding::root("test"))
             .await
             .unwrap();
     assert!(sql::delete_credential(&mut tx, ada.user_id).await.unwrap());
@@ -561,7 +562,7 @@ async fn concurrent_changes_one_wins(pool: PgPoolOptions, connect: PgConnectOpti
     let mut barrier =
         s.h.state
             .db
-            .begin_tenant(&crate::store::scope(s.tenant_id()))
+            .begin_tenant(&crate::store::scope(s.tenant_id()), kn_db::NodeBinding::root("test"))
             .await
             .unwrap();
     sql::lock_user(&mut barrier, ada.user_id).await.unwrap();
@@ -603,7 +604,7 @@ async fn conflict_past_the_floor_answers_409(pool: PgPoolOptions, connect: PgCon
     let mut barrier =
         s.h.state
             .db
-            .begin_tenant(&crate::store::scope(s.tenant_id()))
+            .begin_tenant(&crate::store::scope(s.tenant_id()), kn_db::NodeBinding::root("test"))
             .await
             .unwrap();
     sql::lock_user(&mut barrier, ada.user_id).await.unwrap();
@@ -829,7 +830,7 @@ async fn guard_miss_rerenders_and_counts_nothing(pool: PgPoolOptions, connect: P
     let mut barrier =
         s.h.state
             .db
-            .begin_tenant(&crate::store::scope(s.tenant_id()))
+            .begin_tenant(&crate::store::scope(s.tenant_id()), kn_db::NodeBinding::root("test"))
             .await
             .unwrap();
     sql::lock_user(&mut barrier, root.user_id).await.unwrap();
@@ -946,7 +947,12 @@ async fn later_admin_reset_invalidates_earlier_forced_change_ticket(pool: PgPool
     let mut jar = Jar::default();
     let ticket = s.ticket(&mut jar, "reset-epoch@example.test").await;
     let scope = crate::store::scope(s.tenant_id());
-    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let lock = sql::lock_user(&mut tx, root.user_id).await.unwrap();
     assert!(sql::force_password_change(&mut tx, &lock).await.unwrap());
     tx.commit().await.unwrap();
@@ -1018,7 +1024,12 @@ async fn stale_self_change_after_committed_lifecycle_aba(
         answer.status
     );
     let scope = crate::store::scope(s.tenant_id());
-    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let count: i64 =
         sqlx::query_scalar("SELECT count(*) FROM identity.delivery_intent WHERE tenant_id=$1 AND user_id=$2")
             .bind(s.tenant)
@@ -1103,7 +1114,12 @@ async fn stale_forced_ticket_after_committed_metadata_aba(pool: PgPoolOptions, c
         "stale ticket creates no authenticated session"
     );
     let scope = crate::store::scope(s.tenant_id());
-    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let count: i64 =
         sqlx::query_scalar("SELECT count(*) FROM identity.delivery_intent WHERE tenant_id=$1 AND user_id=$2")
             .bind(s.tenant)
@@ -1155,7 +1171,12 @@ async fn portal_existing_password_user_keeps_own_self_and_forced_change_flows(
     let changed = s.change(Some(&access), PASSWORD, NEW_PASSWORD).await;
     assert_eq!(changed.status, 201, "existing PORTAL self-service password mutation");
     let scope = crate::store::scope(s.tenant_id());
-    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let lock = sql::lock_user(&mut tx, user.user_id).await.unwrap();
     assert!(sql::force_password_change(&mut tx, &lock).await.unwrap());
     tx.commit().await.unwrap();

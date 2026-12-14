@@ -52,7 +52,10 @@ async fn two_core_replicas_close_on_observed_loss_and_recover_to_committed_revok
 
     let scope = h.scope(&h.b).await;
     let profile = h.profile(&h.b, "System Administrator").await;
-    let mut tx = h.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     tx.security_metadata_exclusive(h.b.id).await.unwrap();
     sqlx::query("DELETE FROM profile_system_permission WHERE tenant_id = $1 AND profile_id = $2 AND permission_name <> 'API_ACCESS'")
         .bind(h.b.uuid()).bind(profile).execute(tx.conn()).await.unwrap();
@@ -62,6 +65,7 @@ async fn two_core_replicas_close_on_observed_loss_and_recover_to_committed_revok
         &EventContext {
             correlation_id: None,
             user_id: Some(h.b.admin),
+            org_node: None,
         },
         "profile-system-permissions",
     )
@@ -132,6 +136,7 @@ async fn a_bundle_being_rebuilt_is_no_refusal_of_a_definition_write(pool: PgPool
         delegation: None,
         read_only_system: std::collections::BTreeSet::new(),
         read_intent: false,
+        assignment: None,
     };
     // Never loaded: no usable bundle.
     assert_eq!(authorization.definition_refused(&admin, "things", None, None), None);

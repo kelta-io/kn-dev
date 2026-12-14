@@ -43,6 +43,7 @@ paths:
   /{slug}/.well-known/openid-configuration:
     get:
       operationId: getOpenIdConfiguration
+      x-kn-tree: {scope: public}
       parameters: [{ $ref: '#/components/parameters/slug' }]
       responses:
         '200':
@@ -54,6 +55,7 @@ paths:
   /{slug}/.well-known/oauth-authorization-server:
     get:
       operationId: getOAuthAuthorizationServerMetadata
+      x-kn-tree: {scope: public}
       description: The same document, at the RFC 8414 metadata path (the edge also maps the path-inserted form `/.well-known/oauth-authorization-server/{base path}/{slug}` here).
       parameters: [{ $ref: '#/components/parameters/slug' }]
       responses:
@@ -66,6 +68,7 @@ paths:
   /{slug}/oauth2/jwks:
     get:
       operationId: getJwks
+      x-kn-tree: {scope: public}
       parameters: [{ $ref: '#/components/parameters/slug' }]
       responses:
         '200':
@@ -76,6 +79,7 @@ paths:
   /{slug}/oauth2/authorize:
     get:
       operationId: authorize
+      x-kn-tree: {scope: public}
       description: |
         Checks in this order: the request size; the client and its redirect URI (until both
         hold, a 400 HTML page and never a redirect); then `response_type=code`, PKCE `S256`,
@@ -85,6 +89,16 @@ paths:
         app with a non-https redirect URI, every time) without the user's consent for the scope,
         or a request with `prompt=consent`, answers a 303 to `{I}/consent`; with `prompt=none`
         instead, a redirect with `error=consent_required`.
+
+        (kn-dev spec p9/02 R11–R14, R33) **Assignments.** Every code binds one of the user's live
+        org assignments, picked after authentication and before consent, on every path (silent
+        sign-in from a session included): with `prompt=select_account`, the picker; else the
+        one used last, when it is live and the sign-in method allows it; else the one live
+        assignment the method allows; else the picker (`{I}/login`'s page with
+        `form#assignment-picker`). Picking an assignment whose profile requires MFA the
+        session lacks runs the MFA step first. A user with no live assignment gets
+        `error=access_denied` with `error_description` `No active assignment`; `prompt=none`
+        that would need the picker gets `error=account_selection_required`.
 
         (kn-dev spec p8/07 C7–C12) **URL clients.** A `client_id` that starts with `https://` is a
         client ID metadata document URL: never looked up among registered clients or connected
@@ -106,15 +120,16 @@ paths:
         - { $ref: '#/components/parameters/slug' }
         - { name: response_type, in: query, required: true, schema: { const: code } }
         - { name: client_id, in: query, required: true, description: "A registered client's id, a connected app's (`kca_…`), or (kn-dev spec p8/07 C7) an `https` URL of the client's metadata document: at most 512 characters, a DNS host of two or more lower-case labels, no userinfo, port, query or fragment, a non-empty path with no dot segment and no encoded `/` or `\\`.", schema: { type: string, maxLength: 512 } }
-        - { name: redirect_uri, in: query, required: true, description: "For a URL client (kn-dev spec p8/07 C10): one of the document's `redirect_uris`, exactly; an `https` one on the `client_id`'s host or a subdomain of it, or a loopback `http` one on `127.0.0.1`, `[::1]` or `localhost`, whose port may differ.", schema: { type: string, format: uri } }
+        - { name: redirect_uri, in: query, required: true, description: "For a URL client (kn-dev spec p8/07 C10): one of the document's `redirect_uris`, exactly; an `https` one on the `client_id`'s host or a subdomain of it, or a loopback `http` one on `127.0.0.1`, `[::1]` or `localhost`, whose port may differ. For a first-party `origin-tenant-callback` client (kn-dev spec p9/10 R27, the shell) also exactly `https://<host>/auth/callback` (no port, no query) where `<host>` is an `ACTIVE` custom host of this tenant; another tenant's host is the error page. The host's org node then orders the assignment pick and brands the pages (R29–R31); `iss` is unchanged.", schema: { type: string, format: uri } }
         - { name: scope, in: query, required: false, description: "Must include `openid`; required unless `resource` is sent, with which it must be absent or empty (kn-dev spec p8/07 C11).", schema: { type: string } }
         - { name: resource, in: query, required: false, description: "(kn-dev spec p8/07 C11, RFC 8707) The resource URI of a resource route of this tenant (`{public base}/{slug}/modules/{moduleId}{route path}`); one trailing `/` is ignored. Required for a URL client; `invalid_target` from any other client.", schema: { type: string, maxLength: 2048 } }
         - { name: state, in: query, schema: { type: string } }
         - { name: nonce, in: query, schema: { type: string } }
         - { name: code_challenge, in: query, description: "Required unless a confidential client sets `requirePkce` false.", schema: { type: string } }
         - { name: code_challenge_method, in: query, schema: { const: S256 } }
-        - { name: prompt, in: query, schema: { enum: [none, login, consent] } }
+        - { name: prompt, in: query, description: "(kn-dev spec p9/02 C10) `select_account` shows the assignment picker even with one live assignment.", schema: { enum: [none, login, consent, select_account] } }
         - { name: max_age, in: query, schema: { type: integer, minimum: 0 } }
+        - { name: kn_org_node, in: query, required: false, description: "(kn-dev spec p9/08 R15, R16) An org node id: the sign-in form, the picker and every page of this authorization wear that node's brand (theme, copy, `ui.brand.name`). Unsigned and for looks only: it never picks or preselects an assignment, never changes the methods offered or how a credential is checked, and never appears in a token, a grant, a code or the audit log. A value that is not a UUID is ignored; a node that is not the tenant's shows the tenant's page.", schema: { type: string, format: uuid } }
         - { name: claims, in: query, description: "Not supported (`claims_parameter_supported: false`): a JSON object is ignored, anything else is `invalid_request`.", schema: { type: string } }
         - { name: acr_values, in: query, description: "`password` puts `acr: password` in the ID token, the only way to ask for `acr`; other values are ignored.", schema: { type: string } }
         - { name: dpop_jkt, in: query, description: "(kn-dev spec p8/03 R4, RFC 9449 §10) The RFC 7638 thumbprint of the DPoP key that will redeem the code: required for a client with `requireDpop` (else `invalid_request`), ignored for any other.", schema: { type: string, pattern: '^[A-Za-z0-9_-]{43}$' } }
@@ -124,6 +139,7 @@ paths:
         '503': { description: "The KV store or core is unavailable (HTML page)." }
     post:
       operationId: authorizePost
+      x-kn-tree: {scope: public}
       description: The same request as a form body (`application/x-www-form-urlencoded`).
       parameters: [{ $ref: '#/components/parameters/slug' }]
       requestBody:
@@ -137,6 +153,7 @@ paths:
   /{slug}/login:
     get:
       operationId: signInForm
+      x-kn-tree: {scope: public}
       description: The sign-in page for a pending request (`auth_request`), from the seeded template.
       parameters:
         - { $ref: '#/components/parameters/slug' }
@@ -145,6 +162,7 @@ paths:
         '200': { description: "The form (HTML, `no-store`, CSP)." }
     post:
       operationId: signIn
+      x-kn-tree: {scope: public}
       description: |
         Checks the password. Every failure (unknown login, no credential, locked, wrong password)
         answers the same page after the same work and the failure floor.
@@ -168,6 +186,7 @@ paths:
   /{slug}/oauth2/token:
     post:
       operationId: token
+      x-kn-tree: {scope: public}
       description: |
         `grant_type=authorization_code`, (slice p1/09b) `grant_type=refresh_token`, or (kn-dev
         spec p5/08) `grant_type=client_credentials` for a connected app. Client
@@ -212,7 +231,22 @@ paths:
         narrows only the new access token. A user or tenant that is not `ACTIVE`, or whose status
         changed after the sign-in → `400` `invalid_grant`, and the grant is revoked. Core
         unreachable or too slow → `503` `temporarily_unavailable` with `Retry-After: 1`, and
-        nothing is spent. A refresh token works exactly once (no grace window): each success
+        nothing is spent. (kn-dev spec p9/02 C12–C14) The bound org assignment is checked
+        again: an assignment that is no longer live, or whose effective cutoff is at or after
+        the grant's bound time, → `400` `invalid_grant`, and the grant is revoked.
+
+        **Context switch** (kn-dev spec p9/02 R19–R22). A refresh with `org_assignment` runs
+        every refresh check above and keeps the grant's scope, `aud` and `resource`; then it
+        rebinds the same grant to that assignment: the new tokens carry its `org_node` and
+        `org_assignment`, the bound time is now, every live access token of the grant is
+        revoked, and `sid` stays. Only a `firstParty` client's grant may switch: from any other
+        client `400` `invalid_request` (it re-authorizes with `prompt=select_account`). A target
+        that is not a live assignment of the grant's user → `400` `invalid_target`, the same
+        description for every case. A target whose profile the sign-in method or `amr` does not
+        satisfy → `400` `insufficient_user_authentication` (RFC 9470). A refused switch spends
+        and revokes nothing. Audited `session.assignment-switched`.
+
+        A refresh token works exactly once (no grace window): each success
         rotates it. The new one expires at the earlier of now +
         `identity.refresh.idle-timeout-seconds` and the family's absolute end
         (`identity.refresh.max-age-seconds` after the sign-in). The access token's claims are
@@ -230,9 +264,14 @@ paths:
         tenant and browser: a new one replaces the old. The refresh grant reads the token from
         the cookie only: a `refresh_token` parameter, or no cookie, is `400` `invalid_request`.
         Once client authentication names such a client, a request whose `Origin` is neither `I`'s
-        own origin nor listed in `identity.cors.allowed-origins` is `400` `invalid_request`, and
-        nothing is read, redeemed or spent. A refresh answering `400` `invalid_grant` (reuse
-        included) clears the cookie (same name and path, `Max-Age=0`).
+        own origin, nor listed in `identity.cors.allowed-origins`, nor `https://<host>` of an
+        `ACTIVE` custom host of this tenant (kn-dev spec p9/10 R28; never another tenant's) is
+        `400` `invalid_request`, and nothing is read, redeemed or spent. A refresh answering `400`
+        `invalid_grant` (reuse included) clears the cookie (same name and path, `Max-Age=0`).
+        Reached through a custom host (the edge forwards `https://<host>/oauth2/token` and
+        `/oauth2/revoke` here with `X-Forwarded-Host` naming an `ACTIVE` custom host of this
+        tenant), the cookie is set and cleared at `Path=/oauth2/` on that host, still without a
+        `Domain`; the tokens and their `iss` are the same (C7).
 
         **Client credentials** (RFC 6749 §4.4; kn-dev spec p5/08 C11). A confidential connected
         app (its client id `kca_…`, read from core's `connected-apps`) authenticates with one of
@@ -274,9 +313,12 @@ paths:
         `invalid_grant` and revokes that grant (`device-code-reuse`). Another client is `400`
         `unauthorized_client`.
 
-        **CORS.** A listed origin (`identity.cors.allowed-origins`) gets
+        **CORS.** A listed origin (`identity.cors.allowed-origins`), and `https://<host>` of an
+        `ACTIVE` custom host of this tenant (kn-dev spec p9/10 R28), gets
         `Access-Control-Allow-Origin` (that origin), `Access-Control-Allow-Credentials: true` and
-        `Vary: Origin`, preflights included.
+        `Vary: Origin`, preflights included. The revocation and userinfo endpoints, discovery and
+        the JWKS take the tenant's custom-host origins the same way (discovery and the JWKS
+        without credentials).
       parameters:
         - { $ref: '#/components/parameters/slug' }
         - { name: DPoP, in: header, description: "(kn-dev spec p8/03 R7) An RFC 9449 proof JWT, required for a client with `requireDpop`. Never logged.", schema: { type: string, maxLength: 4096 } }
@@ -304,7 +346,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/TokenResponse' }
         '400':
-          description: '`invalid_request`, `invalid_grant`, `unauthorized_client`, `unsupported_grant_type`, `invalid_scope`, (kn-dev spec p8/07) `invalid_target`; (kn-dev spec p8/03) `invalid_dpop_proof`, and for the device grant `authorization_pending`, `slow_down`, `access_denied`, `expired_token`.'
+          description: '`invalid_request`, `invalid_grant`, `unauthorized_client`, `unsupported_grant_type`, `invalid_scope`, (kn-dev spec p8/07, p9/02) `invalid_target`, (kn-dev spec p9/02) `insufficient_user_authentication`; (kn-dev spec p8/03) `invalid_dpop_proof`, and for the device grant `authorization_pending`, `slow_down`, `access_denied`, `expired_token`.'
           headers:
             Set-Cookie:
               description: 'A refresh of a client with `refreshTokenCookie` answering `invalid_grant`: the refresh cookie cleared (`Max-Age=0`).'
@@ -327,6 +369,7 @@ paths:
   /{slug}/oauth2/device_authorization:
     post:
       operationId: deviceAuthorization
+      x-kn-tree: {scope: public}
       description: |
         RFC 8628 §3.1–3.2 (kn-dev spec p8/03 R16), not JSON:API (rule 2). A client with
         `deviceGrant` (else `401` `invalid_client`) asks for a code pair with `client_id`,
@@ -371,6 +414,7 @@ paths:
   /{slug}/oauth2/revoke:
     post:
       operationId: revoke
+      x-kn-tree: {scope: public}
       description: |
         RFC 7009 token revocation (slice p1/09b). `Cache-Control: no-store` on every answer.
         Client authentication as at the token endpoint: a public client sends `client_id`
@@ -441,6 +485,7 @@ paths:
   /{slug}/connect/logout:
     get:
       operationId: endSession
+      x-kn-tree: {scope: public}
       description: |
         OpenID Connect RP-Initiated Logout 1.0 (slice p1/09b). Every check runs before any
         effect, and each failure answers the error page: a repeated parameter; a hint that does
@@ -449,7 +494,11 @@ paths:
         and a hint whose grant is already revoked, are accepted); a `client_id` that is not in
         the hint's `aud`; a `post_logout_redirect_uri` that the client's post-logout rule
         (`postLogoutRedirectRule` of `identity.clients`) refuses. The client is `client_id`, else
-        the hint's `azp`; a client with no rule refuses every URI.
+        the hint's `azp`; a client with no rule refuses every URI. A first-party
+        `origin-tenant-callback` client whose rule is `redirect-origin` (kn-dev spec p9/10 R27,
+        the shell) may also return to any path and query on `https://<host>` of an `ACTIVE`
+        custom host of this tenant; the sign-out pages are then branded by that host's org node
+        (R29).
 
         Without `id_token_hint` (spec p1/09b P4, C20; RP-Initiated Logout 1.0 §2) nothing ends
         until the user confirms in this browser. Checks: a repeated parameter; a
@@ -511,6 +560,7 @@ paths:
             text/html: { schema: { type: string } }
     post:
       operationId: endSessionPost
+      x-kn-tree: {scope: public}
       description: The same request as a form body (`application/x-www-form-urlencoded`). A cross-site `POST`, which a `SameSite=Lax` session cookie does not join, still ends the hint's session.
       parameters: [{ $ref: '#/components/parameters/slug' }]
       requestBody:
@@ -535,6 +585,7 @@ paths:
   /{slug}/connect/logout/confirm:
     post:
       operationId: confirmEndSession
+      x-kn-tree: {scope: public}
       description: |
         Not external contract. The post of the sign-out confirmation (spec p1/09b P4, C20) that
         end-session answers without `id_token_hint`. `logout_request` is a secret: the body is
@@ -580,6 +631,7 @@ paths:
   /{slug}/change-password:
     post:
       operationId: forcedChangePassword
+      x-kn-tree: {scope: public}
       description: |
         Not external contract. The post of the forced-change form (slice p1/09b). `POST {I}/login`
         with the right password of a credential flagged `force_change` (every password
@@ -625,6 +677,7 @@ paths:
   /{slug}/mfa/challenge:
     post:
       operationId: mfaChallenge
+      x-kn-tree: {scope: public}
       description: |
         Not external contract (kn-dev spec p5/05 C6, C7). The challenge page's form: the sign-in post
         (`I/login`, or a federated callback) answers it, bound to a single-use MFA ticket
@@ -654,6 +707,7 @@ paths:
   /{slug}/mfa/recovery:
     post:
       operationId: mfaRecovery
+      x-kn-tree: {scope: public}
       description: |
         Not external contract (kn-dev spec p5/05 C7). As `I/mfa/challenge` with a recovery code in
         place of the TOTP code: normalized (Crockford), 10 characters, used once. The body is never
@@ -678,6 +732,7 @@ paths:
   /{slug}/mfa/enrol:
     post:
       operationId: mfaEnrol
+      x-kn-tree: {scope: public}
       description: |
         Not external contract (kn-dev spec p5/05 C8). The enrolment page's form, for a user the rule
         requires and who has no factor: the code checked against the ticket's seed. A wrong code
@@ -704,6 +759,7 @@ paths:
   /{slug}/mfa/continue:
     post:
       operationId: mfaContinue
+      x-kn-tree: {scope: public}
       description: |
         Not external contract (kn-dev spec p5/05 C8). The recovery codes page's form: completes the
         sign-in after an enrolment (C6), `secondFactor: enrolled`. Its ticket holds no secret.
@@ -726,6 +782,7 @@ paths:
   /{slug}/mfa/cancel:
     post:
       operationId: mfaCancel
+      x-kn-tree: {scope: public}
       description: |
         Not external contract (kn-dev spec p5/05 C6). Every MFA page's Cancel button: takes the
         ticket (after the binding check) and answers `303` to the ticket's authorization request,
@@ -748,6 +805,7 @@ paths:
   /{slug}/consent:
     get:
       operationId: consentPage
+      x-kn-tree: {scope: public}
       description: |
         Not external contract (kn-dev spec p5/09 C5–C7). The consent page of a pending request
         (`request`): the app's name and description, the signed-in user, the scopes (new ones
@@ -764,6 +822,7 @@ paths:
         '503': { description: "Unavailable (KV, core or the database down)." }
     post:
       operationId: consentDecision
+      x-kn-tree: {scope: public}
       description: |
         Not external contract (kn-dev spec p5/09 C8). The page's form, same-origin only
         (`Sec-Fetch-Site: same-origin`, else an `Origin` of the issuer; `null` or neither is
@@ -789,6 +848,7 @@ paths:
   /{slug}/userinfo:
     get:
       operationId: userinfo
+      x-kn-tree: {scope: self}
       parameters: [{ $ref: '#/components/parameters/slug' }]
       security: [{ bearer: [] }]
       responses:
@@ -801,6 +861,7 @@ paths:
         '503': { description: "Unavailable." }
     post:
       operationId: userinfoPost
+      x-kn-tree: {scope: self}
       parameters: [{ $ref: '#/components/parameters/slug' }]
       security: [{ bearer: [] }]
       responses:
@@ -813,6 +874,7 @@ paths:
   /{slug}/auth/direct-login:
     post:
       operationId: directLogin
+      x-kn-tree: {scope: public}
       description: |
         Test only: exists (else 404) only when the process sets `KN_IDENTITY_DIRECT_LOGIN_ALLOWED=true`
         and the setting `identity.direct-login.enabled` is true. Same password check, lockout and
@@ -854,12 +916,14 @@ paths:
   /{slug}/claim:
     get:
       operationId: claimPage
+      x-kn-tree: {scope: public}
       description: The "Set your password" page. The token travels in the URL fragment (`{I}/claim#<token>`); the page's script moves it into the form.
       parameters: [{ $ref: '#/components/parameters/slug' }]
       responses:
         '200': { description: 'The form (HTML, `no-store`, `Referrer-Policy: no-referrer`, CSP).' }
     post:
       operationId: claim
+      x-kn-tree: {scope: public}
       description: Redeems the link once and stores the password. A token in the query never redeems.
       parameters: [{ $ref: '#/components/parameters/slug' }]
       requestBody:
@@ -949,7 +1013,7 @@ components:
           revocation_endpoint_auth_methods_supported: [client_secret_basic, client_secret_post, none]
           code_challenge_methods_supported: [S256]
           scopes_supported: [openid, profile, email, api]
-          claims_supported: [iss, sub, aud, exp, iat, auth_time, nonce, acr, amr, azp, at_hash, sid, email, email_verified, name, given_name, family_name, preferred_username, updated_at, tenant_id, profile_id, profile_name, user_type]
+          claims_supported: [iss, sub, aud, exp, iat, auth_time, nonce, acr, amr, azp, at_hash, sid, email, email_verified, name, given_name, family_name, preferred_username, updated_at, tenant_id, profile_id, profile_name, user_type, org_node, org_assignment]
           acr_values_supported: [password]
           claims_parameter_supported: false
           request_parameter_supported: false
@@ -997,6 +1061,7 @@ components:
         refresh_token: { type: string, description: "As issued: opaque, 43 base64url characters. A secret: never logged." }
         scope: { type: string, description: "Space-separated. A subset of the grant's scope narrows only the new access token; anything else is `invalid_scope`." }
         resource: { type: string, description: "(kn-dev spec p8/07 C13) Optional; another resource than the grant's is `invalid_target`." }
+        org_assignment: { type: string, format: uuid, description: "(kn-dev spec p9/02 C15) Optional: switch the grant to this live org assignment of its user. `firstParty` clients only (`invalid_request` from any other); `invalid_target` for anything but a live assignment of the grant's user; `insufficient_user_authentication` when the sign-in method or `amr` does not satisfy the target's profile." }
         client_id: { type: string }
         client_secret: { type: string }
     ClientCredentialsGrant:
@@ -1064,7 +1129,7 @@ components:
         The payload of an ID token (spec p1/09a → Tokens, Claims). Only the claims below: the
         scope's claims (`email`, `profile`) are not in it (userinfo serves them); a client's
         `idTokenClaims` adds claims from `email`, `name`, `preferred_username`, `tenant_id`,
-        `profile_id`, `profile_name` and `user_type` (the SPA client lists all 7).
+        `profile_id`, `profile_name`, `user_type`, `org_node` and `org_assignment` (the SPA client lists all 9).
       required: [iss, sub, aud, azp, auth_time, at_hash, iat, exp, jti]
       properties:
         iss: { type: string, format: uri }
@@ -1097,6 +1162,8 @@ components:
         profile_id: { type: string, format: uuid, description: "As `email`, when the user has a profile." }
         profile_name: { type: string, description: "As `profile_id`." }
         user_type: { enum: [INTERNAL, PORTAL], description: "As `email`." }
+        org_node: { type: string, format: uuid, description: "(kn-dev spec p9/02) As `email`: the grant's org node." }
+        org_assignment: { type: string, format: uuid, description: "(kn-dev spec p9/02) As `email`: the grant's org assignment." }
     UserInfo:
       type: object
       description: |

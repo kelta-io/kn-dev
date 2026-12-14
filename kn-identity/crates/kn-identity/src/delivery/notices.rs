@@ -62,10 +62,13 @@ pub async fn enqueue(
     if let Some(name) = current.row.first_name.as_deref().filter(|name| !name.trim().is_empty()) {
         variables.insert("firstName", name);
     }
+    // Kn-dev spec p9/08 R17: the recipient's node.
+    let node = super::node::of_recipient(tx, lock).await?;
     let request = FrozenRequest::freeze(
         identity,
         recipient,
         variables,
+        node,
         state.settings.platform().delivery().max_request_bytes,
     )
     .map_err(|_| store::Error::Invalid)?;
@@ -85,6 +88,7 @@ pub async fn enqueue(
             protected: current.protected,
             envelope: &envelope,
             expires_at: None,
+            org_node: node,
         },
     )
     .await?;

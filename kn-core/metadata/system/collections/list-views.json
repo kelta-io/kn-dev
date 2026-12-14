@@ -15,6 +15,7 @@
   ],
   "personalField": "ownerId",
   "readThrough": "collectionId",
+  "treeScope": "root-write",
   "writePermission": [
     "MANAGE_LISTVIEWS",
     "CUSTOMIZE_APPLICATION"

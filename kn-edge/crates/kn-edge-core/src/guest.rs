@@ -195,7 +195,6 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
-    use crate::clients::CoreApi as _;
     use crate::pipeline::{Decision, Edge, ForwardPlan, Phase, Reply};
     use crate::tenant_policies::{GuestDoc, GuestGate, TenantPolicyDoc, test_document};
     use crate::testing::{self, EdgeBuilder, RateReply};
@@ -245,7 +244,7 @@ mod tests {
         async fn with(builder: EdgeBuilder, enabled: bool) -> Self {
             let member_profile = builder
                 .core
-                .principal(builder.tenant, builder.user)
+                .bound_principal(builder.tenant, builder.user)
                 .await
                 .unwrap()
                 .profile_id

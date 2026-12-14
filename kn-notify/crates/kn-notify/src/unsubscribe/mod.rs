@@ -310,7 +310,8 @@ async fn tenant_page(
     .ok()?;
     let templates = api
         .core()
-        .templates(tenant, page.key(), &candidates, values.core_timeout())
+        // The pages wear the tenant's root brand (kn-dev spec p9/08 R18 brands mail only).
+        .templates(tenant, page.key(), &candidates, None, values.core_timeout())
         .await
         .ok()
         .flatten()?;
@@ -342,7 +343,8 @@ async fn tenant_page(
             tenant_brand: &template::Brand::checked(
                 templates.brand.logo_url.as_deref(),
                 templates.brand.primary_color.as_deref(),
-            ),
+            )
+            .named(templates.brand.name.as_deref()),
             recipient: &Secret::new(String::new()),
             variables: &json!({}),
         },

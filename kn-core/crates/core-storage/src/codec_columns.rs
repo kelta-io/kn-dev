@@ -198,7 +198,9 @@ pub async fn run(
     let (mut tenants_converted, mut current, mut failed) = (0_u64, 0_u64, 0_u64);
     for scope in scopes {
         let tenant = scope.id().as_uuid();
-        let mut tx = db.begin_tenant(scope).await?;
+        let mut tx = db
+            .begin_tenant(scope, kn_db::NodeBinding::root("core-storage:codec_columns"))
+            .await?;
         tx.export_write_guard(ExportGuardMode::RowExclusive).await?;
         match convert_tenant(&mut tx, registry, lock_timeout).await {
             Ok(done) => {

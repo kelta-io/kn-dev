@@ -205,7 +205,10 @@ fn is_device_locale(locale: &str) -> bool {
 
 async fn tenant_tx<'a>(api: &'a Api, caller: &Caller) -> Result<kn_db::TenantTx<'a>, ApiError> {
     api.db
-        .begin_tenant(&crate::store::scope(caller.tenant_id))
+        .begin_tenant(
+            &crate::store::scope(caller.tenant_id),
+            kn_db::NodeBinding::root("kn-notify:push/api"),
+        )
         .await
         .map_err(|_| unavailable())
 }
@@ -464,6 +467,7 @@ pub async fn send(
             .principal(
                 caller.tenant.id,
                 input.recipient,
+                None,
                 caller.values.core_timeout(),
             )
             .await
@@ -496,6 +500,8 @@ pub async fn send(
                     locale,
                     variables: Secret::new(input.variables.expose().clone()),
                     record: None,
+                    // Push renders at the root (kn-dev spec p9/08 brands mail only).
+                    org_node: None,
                 },
                 &caller.tenant,
                 &caller.values,
@@ -524,6 +530,7 @@ pub async fn send(
             &EventContext {
                 correlation_id: Some(context.request_id.as_str().to_owned()),
                 user_id: Some(caller.user),
+                org_node: Some(caller.node),
             },
         )
         .await

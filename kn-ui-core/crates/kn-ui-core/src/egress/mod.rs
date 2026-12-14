@@ -93,6 +93,19 @@ pub(crate) fn request_path_allowed(path: &str) -> bool {
         && !path.to_ascii_lowercase().contains("%5c")
 }
 
+/// Kn-dev spec p9/13 R14: a form field's `choicesFrom`, one named list of the workspace's own API:
+/// `/api/` and one lowercase segment (`^/api/[a-z][a-z0-9-]*$`), so no module path, query, second
+/// segment or encoding reaches a choices read, whatever the prop schema let through.
+pub(crate) fn choices_path(path: &str) -> Option<&str> {
+    let name = path.strip_prefix("/api/")?;
+    let mut bytes = name.bytes();
+    let first = bytes.next()?;
+    (first.is_ascii_lowercase()
+        && bytes.all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        && request_path_allowed(path))
+    .then_some(path)
+}
+
 impl Io {
     /// One `http` effect and its guard `timer` (R13); `None` (and nothing emitted) for a request
     /// the policy refuses, which the caller answers as a failed read.

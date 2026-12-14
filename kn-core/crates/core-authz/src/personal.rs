@@ -180,7 +180,14 @@ async fn list(own: &Own<'_>) -> Result<Response, ApiError> {
 
 /// The caller's rows, those whose `field` holds `value` when one is given.
 async fn list_where(own: &Own<'_>, wanted: Option<(&str, &str)>) -> Result<Response, ApiError> {
-    let mut tx = own.state.db.begin_tenant(&own.caller.tenant.scope()).await?;
+    let mut tx = own
+        .state
+        .db
+        .begin_tenant(
+            &own.caller.tenant.scope(),
+            kn_db::NodeBinding::root("core-authz:personal"),
+        )
+        .await?;
     let rows = store::list_owned(&mut Tx::Tenant(&mut tx), own.collection, own.owner()).await;
     let rows = match rows {
         Ok(rows) => rows,
@@ -200,7 +207,14 @@ async fn list_where(own: &Own<'_>, wanted: Option<(&str, &str)>) -> Result<Respo
 
 async fn get(own: &Own<'_>, id: &str) -> Result<Response, ApiError> {
     let id = own.id(id)?;
-    let mut tx = own.state.db.begin_tenant(&own.caller.tenant.scope()).await?;
+    let mut tx = own
+        .state
+        .db
+        .begin_tenant(
+            &own.caller.tenant.scope(),
+            kn_db::NodeBinding::root("core-authz:personal"),
+        )
+        .await?;
     let rows = store::list_owned(&mut Tx::Tenant(&mut tx), own.collection, own.owner()).await;
     let rows = match rows {
         Ok(rows) => rows,
@@ -220,7 +234,14 @@ async fn get(own: &Own<'_>, id: &str) -> Result<Response, ApiError> {
 
 async fn create(own: &Own<'_>, body: &Bytes) -> Result<Response, ApiError> {
     let sent = sent(body, Target::Create(own.collection.name()), own.collection)?;
-    let mut tx = own.state.db.begin_tenant(&own.caller.tenant.scope()).await?;
+    let mut tx = own
+        .state
+        .db
+        .begin_tenant(
+            &own.caller.tenant.scope(),
+            kn_db::NodeBinding::root("core-authz:personal"),
+        )
+        .await?;
     let actor = own.actor();
     let admissions = Admissions::closed_route(own.collection)?;
     let request = Request::caller(&actor, &admissions, None, None);
@@ -248,7 +269,14 @@ async fn update(own: &Own<'_>, id: &str, head: &RequestHead, body: &Bytes) -> Re
     let sent = sent(body, Target::Update(own.collection.name(), id), own.collection)?;
     let id = own.id(id)?;
     let if_match = etag::if_match(&head.headers);
-    let mut tx = own.state.db.begin_tenant(&own.caller.tenant.scope()).await?;
+    let mut tx = own
+        .state
+        .db
+        .begin_tenant(
+            &own.caller.tenant.scope(),
+            kn_db::NodeBinding::root("core-authz:personal"),
+        )
+        .await?;
     let actor = own.actor();
     let admissions = Admissions::closed_route(own.collection)?;
     let request = Request::caller(&actor, &admissions, None, None);
@@ -278,7 +306,14 @@ async fn update(own: &Own<'_>, id: &str, head: &RequestHead, body: &Bytes) -> Re
 async fn delete(own: &Own<'_>, id: &str, head: &RequestHead) -> Result<Response, ApiError> {
     let id = own.id(id)?;
     let if_match = etag::if_match(&head.headers);
-    let mut tx = own.state.db.begin_tenant(&own.caller.tenant.scope()).await?;
+    let mut tx = own
+        .state
+        .db
+        .begin_tenant(
+            &own.caller.tenant.scope(),
+            kn_db::NodeBinding::root("core-authz:personal"),
+        )
+        .await?;
     let actor = own.actor();
     let admissions = Admissions::closed_route(own.collection)?;
     let request = Request::caller(&actor, &admissions, None, None);

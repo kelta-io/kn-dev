@@ -292,6 +292,9 @@ pub struct Collection {
     pub origin: Origin,
     /// A user collection's `uniqueConstraints` (spec p2/05): each a composite unique index.
     pub unique_keys: Vec<UniqueKey>,
+    /// Its tree settings (kn-dev spec p9/03 R13, R14): a system collection's are
+    /// [`crate::Tree::ROOT`], a user collection's its `treeScope` and `treeReads`.
+    pub tree: crate::Tree,
     /// Its to-many relationships (spec p2/03 → Inverse name contract, item 7): one per reference
     /// field of another collection (or of this one) that names this collection with an
     /// `inverseName`, in name order. The system-collection registry derives a system
@@ -461,6 +464,8 @@ pub struct UniqueKey {
     pub fields: Vec<String>,
     /// Their columns, in the same order.
     pub columns: Vec<String>,
+    /// Where it holds (kn-dev spec p9/03 R31).
+    pub scope: crate::UniqueScope,
 }
 
 impl Collection {
@@ -727,6 +732,8 @@ impl SystemCollectionRegistry {
                 problems.push(format!("platform resource {} is declared twice", resource.name));
             }
             let spec = CollectionSpec {
+                tree_scope: None,
+                tree_reads: None,
                 name: resource.name.clone(),
                 display_name: resource.name.clone(),
                 description: None,
@@ -760,6 +767,7 @@ impl SystemCollectionRegistry {
                 read_permission: None,
                 write_permission: None,
                 personal_field: None,
+                node_field: None,
                 grants: false,
                 read_through: None,
                 flow_access: crate::FlowAccess::None,
@@ -1145,11 +1153,19 @@ fn resolve(
     } else {
         audit_fields()
     };
+    // Kn-dev spec p9/03 R16: every record of a user collection serves `orgNode`. A packaged
+    // `node` collection declares its own (kn-dev spec p9/06 R9, p9/07 R14; check below).
+    let org_node: Vec<FieldSpec> = if origin == Origin::User {
+        vec![crate::tree::org_node_field()]
+    } else {
+        Vec::new()
+    };
     let mut names = BTreeSet::new();
-    let mut fields = Vec::with_capacity(declared.len() + spec.fields.len());
+    let mut fields = Vec::with_capacity(declared.len() + org_node.len() + spec.fields.len());
     for (field, audit) in declared
         .iter()
         .map(|f| (f, true))
+        .chain(org_node.iter().map(|f| (f, false)))
         .chain(spec.fields.iter().map(|f| (f, false)))
     {
         let fname = &field.name;
@@ -1391,6 +1407,18 @@ fn resolve(
         fields,
         origin,
         unique_keys: Vec::new(),
+        // A user collection's settings replace it when it is resolved from its row.
+        tree: if origin == Origin::User {
+            crate::Tree::default()
+        } else {
+            // Kn-dev spec p9/05 R26, p9/07 R14: the package's `treeScope`, `root` when absent;
+            // `node` with its `treeReads`.
+            match spec.tree_scope {
+                Some(crate::SystemTreeScope::Node) => crate::Tree::stored(Some("node"), spec.tree_reads.as_deref()),
+                Some(scope) => scope.tree(),
+                None => crate::Tree::ROOT,
+            }
+        },
         to_many: Vec::new(),
         rollups: Vec::new(),
         rules: Vec::new(),
@@ -1421,6 +1449,23 @@ fn resolve(
     }
     for f in spec.list_omit.iter().filter(|f| !has(f)) {
         report(format!("listOmit names {f}, which is not a field"));
+    }
+    // Kn-dev spec p9/07 R14: a package collection placed in the tree carries the `orgNode`
+    // LOOKUP on `org_node_id`, which its table's tree policies read; `treeReads` needs it.
+    if spec.tree_scope == Some(crate::SystemTreeScope::Node) || spec.tree_reads.is_some() {
+        let placed = spec.tree_scope == Some(crate::SystemTreeScope::Node)
+            && origin != Origin::User
+            && spec.fields.iter().any(|f| {
+                f.name == crate::tree::ORG_NODE_FIELD
+                    && f.column.as_deref() == Some(crate::tree::ORG_NODE_COLUMN)
+                    && f.reference
+                        .as_ref()
+                        .is_some_and(|r| r.collection.as_deref() == Some(crate::tree::ORG_NODES))
+            })
+            && matches!(spec.tree_reads.as_deref(), None | Some("down" | "down-and-up"));
+        if !placed {
+            report("treeScope node needs an orgNode LOOKUP to org-nodes on org_node_id".to_owned());
+        }
     }
     if let Some(owner) = &spec.owner {
         if spec.kind == Kind::Config {
@@ -1796,7 +1841,9 @@ fn check_record_file(
 }
 
 /// The natural key of a package record. Its reference parts are already natural keys (the
-/// record file's form); a stored row's key resolves them first (core-metadata's loader).
+/// record file's form); a stored row's key resolves them first (core-metadata's loader). An
+/// optional part with no value adds no part, as core-metadata's `natural_key::parts` (kn-dev spec
+/// p9/08 R11: `ui-messages`' `messageSet`).
 pub fn record_key(collection: &Collection, record: &Map<String, Value>) -> Option<String> {
     let key = collection.natural_key();
     if key.is_empty() {
@@ -1804,14 +1851,22 @@ pub fn record_key(collection: &Collection, record: &Map<String, Value>) -> Optio
     }
     let mut parts = Vec::with_capacity(key.len());
     for field in &key {
-        parts.push(match record.get(field)? {
+        let value = record.get(field).filter(|v| !v.is_null());
+        let Some(value) = value else {
+            if collection.field(field).is_some_and(|f| f.spec.required != Some(true)) {
+                continue;
+            }
+            return None;
+        };
+        parts.push(match value {
             Value::String(s) => s.clone(),
             Value::Number(n) => n.to_string(),
             Value::Bool(b) => b.to_string(),
             _ => return None,
         });
     }
-    Some(parts.join(collection.spec.natural_key_separator()))
+    // A key with no part at all names nothing.
+    (!parts.is_empty()).then(|| parts.join(collection.spec.natural_key_separator()))
 }
 
 #[cfg(test)]

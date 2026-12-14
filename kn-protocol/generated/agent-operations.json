@@ -1256,6 +1256,32 @@
     },
     {
       "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/assignable-profiles",
+      "operationId": "listAssignableProfiles",
+      "caller": "admin",
+      "file": "openapi/core/org-admin.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/bulk-jobs",
+      "operationId": "listBulkJobs",
+      "caller": "member",
+      "file": "openapi/core/bulk-jobs.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p6/09: a bulk job's caller is a user, never a delegation; BULK_RECORD_JOBS is not delegation-grantable."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
       "method": "POST",
       "path": "/api/bulk-jobs",
       "operationId": "createBulkJob",
@@ -1937,6 +1963,20 @@
     {
       "server": "/{tenantSlug}",
       "method": "GET",
+      "path": "/api/me/org-assignments",
+      "operationId": "listMyOrgAssignments",
+      "caller": "member",
+      "file": "openapi/core/me.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": "none",
+        "toolset": "me"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
       "path": "/api/me/permissions",
       "operationId": "getMyPermissions",
       "caller": "member",
@@ -2587,6 +2627,375 @@
     },
     {
       "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/org-assignments",
+      "operationId": "listOrgAssignmentsAsNodeAdmin",
+      "caller": "admin",
+      "file": "openapi/core/org-admin.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/org-assignments",
+      "operationId": "createOrgAssignmentAsNodeAdmin",
+      "caller": "admin",
+      "file": "openapi/core/org-admin.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/org-assignments/{id}",
+      "operationId": "getOrgAssignmentAsNodeAdmin",
+      "caller": "admin",
+      "file": "openapi/core/org-admin.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/org-assignments/{id}",
+      "operationId": "updateOrgAssignmentAsNodeAdmin",
+      "caller": "admin",
+      "file": "openapi/core/org-admin.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/org-assignments/{id}",
+      "operationId": "deleteOrgAssignmentAsNodeAdmin",
+      "caller": "admin",
+      "file": "openapi/core/org-admin.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/org-node-domain-checks",
+      "operationId": "listOrgNodeDomainChecks",
+      "caller": "admin",
+      "file": "openapi/core/org-node-domains.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_SETUP"
+        },
+        "toolset": "admin"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/org-node-domain-checks",
+      "operationId": "createOrgNodeDomainCheck",
+      "caller": "admin",
+      "file": "openapi/core/org-node-domains.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "plan",
+        "detail": "A verified check routes the host to the tenant; a person approves.",
+        "gate": {
+          "system": "MANAGE_DOMAINS"
+        },
+        "toolset": "admin"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/org-node-domain-checks/{id}",
+      "operationId": "getOrgNodeDomainCheck",
+      "caller": "admin",
+      "file": "openapi/core/org-node-domains.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_SETUP"
+        },
+        "toolset": "admin"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/org-node-domains",
+      "operationId": "listOrgNodeDomains",
+      "caller": "admin",
+      "file": "openapi/core/org-node-domains.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_SETUP"
+        },
+        "toolset": "admin"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/org-node-domains",
+      "operationId": "createOrgNodeDomain",
+      "caller": "admin",
+      "file": "openapi/core/org-node-domains.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "plan",
+        "detail": "A host routes the tenant's traffic once proven; a person approves (kn-dev spec p9/10 R4).",
+        "gate": {
+          "system": "MANAGE_DOMAINS"
+        },
+        "toolset": "admin"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/org-node-domains/{id}",
+      "operationId": "getOrgNodeDomain",
+      "caller": "admin",
+      "file": "openapi/core/org-node-domains.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_SETUP"
+        },
+        "toolset": "admin"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/org-node-domains/{id}",
+      "operationId": "updateOrgNodeDomain",
+      "caller": "admin",
+      "file": "openapi/core/org-node-domains.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "plan",
+        "detail": "Moves a host's traffic to another node; a person approves.",
+        "gate": {
+          "system": "MANAGE_DOMAINS"
+        },
+        "toolset": "admin"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/org-node-domains/{id}",
+      "operationId": "deleteOrgNodeDomain",
+      "caller": "admin",
+      "file": "openapi/core/org-node-domains.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "plan",
+        "detail": "Stops a host routing and revokes its certificate; a person approves.",
+        "gate": {
+          "system": "MANAGE_DOMAINS"
+        },
+        "toolset": "admin"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/org-node-invitations",
+      "operationId": "createOrgNodeInvitation",
+      "caller": "admin",
+      "file": "openapi/core/org-admin.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/org-node-types",
+      "operationId": "listOrgNodeTypesAsNodeAdmin",
+      "caller": "admin",
+      "file": "openapi/core/org-admin.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/org-node-types",
+      "operationId": "createOrgNodeTypeAtRoot",
+      "caller": "admin",
+      "file": "openapi/core/org-admin.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/org-node-types/{id}",
+      "operationId": "getOrgNodeTypeAsNodeAdmin",
+      "caller": "admin",
+      "file": "openapi/core/org-admin.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/org-node-types/{id}",
+      "operationId": "updateOrgNodeTypeAtRoot",
+      "caller": "admin",
+      "file": "openapi/core/org-admin.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/org-node-types/{id}",
+      "operationId": "deleteOrgNodeTypeAtRoot",
+      "caller": "admin",
+      "file": "openapi/core/org-admin.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/org-node-usage",
+      "operationId": "listOrgNodeUsage",
+      "caller": "admin",
+      "file": "openapi/core/org-node-usage.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_NODE_USAGE"
+        },
+        "toolset": "admin"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/org-nodes",
+      "operationId": "listOrgNodesAsNodeAdmin",
+      "caller": "admin",
+      "file": "openapi/core/org-admin.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/org-nodes",
+      "operationId": "createOrgNodeAsNodeAdmin",
+      "caller": "admin",
+      "file": "openapi/core/org-admin.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/org-nodes/_aggregate",
+      "operationId": "aggregateOrgNodesAsNodeAdmin",
+      "caller": "admin",
+      "file": "openapi/core/org-admin.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/org-nodes/{id}",
+      "operationId": "getOrgNodeAsNodeAdmin",
+      "caller": "admin",
+      "file": "openapi/core/org-admin.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/org-nodes/{id}",
+      "operationId": "updateOrgNodeAsNodeAdmin",
+      "caller": "admin",
+      "file": "openapi/core/org-admin.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/org-nodes/{id}",
+      "operationId": "deleteOrgNodeAsNodeAdmin",
+      "caller": "admin",
+      "file": "openapi/core/org-admin.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
       "method": "POST",
       "path": "/api/port-calls",
       "operationId": "createPortCall",
@@ -2595,6 +3004,19 @@
       "agent": {
         "expose": "never",
         "reason": "module-principal"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/setting-choices",
+      "operationId": "listSettingChoices",
+      "caller": "admin",
+      "file": "openapi/core/org-admin.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reads choices at the root through the settings tools."
       }
     },
     {
@@ -2792,6 +3214,84 @@
     },
     {
       "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/tenant-modules/{id}",
+      "operationId": "deleteTenantModule",
+      "caller": "admin",
+      "file": "openapi/core/tenant-modules.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "tenant-modules is read-only to the records API: an install is removed by an uninstall apply."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/tenants",
+      "operationId": "listTenantView",
+      "caller": "member",
+      "file": "openapi/core/tenants.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "transport",
+        "detail": "The client's read of its tenant's name and slug, before sign-in."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/tenants",
+      "operationId": "createTenantView",
+      "caller": "member",
+      "file": "openapi/core/tenants.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "The tenant view is read-only: every write is 403 READ_ONLY_COLLECTION."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/tenants/{id}",
+      "operationId": "getTenantView",
+      "caller": "member",
+      "file": "openapi/core/tenants.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "transport",
+        "detail": "The client's read of its tenant's name and slug, before sign-in."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/tenants/{id}",
+      "operationId": "updateTenantView",
+      "caller": "member",
+      "file": "openapi/core/tenants.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "The tenant view is read-only: every write is 403 READ_ONLY_COLLECTION."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/tenants/{id}",
+      "operationId": "deleteTenantView",
+      "caller": "member",
+      "file": "openapi/core/tenants.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "The tenant view is read-only: every write is 403 READ_ONLY_COLLECTION."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
       "method": "POST",
       "path": "/api/ui-view-validations",
       "operationId": "createUiViewValidation",
@@ -2892,6 +3392,58 @@
         "expose": "never",
         "reason": "transport",
         "detail": "The shell's boot and safe-mode reads, which no agent needs."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/users",
+      "operationId": "listUsersAsNodeAdmin",
+      "caller": "admin",
+      "file": "openapi/core/org-admin.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/users",
+      "operationId": "createUserAtRoot",
+      "caller": "admin",
+      "file": "openapi/core/org-admin.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/users/{id}",
+      "operationId": "getUserAsNodeAdmin",
+      "caller": "admin",
+      "file": "openapi/core/org-admin.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/users/{id}",
+      "operationId": "updateUserAsNodeAdmin",
+      "caller": "admin",
+      "file": "openapi/core/org-admin.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root."
       }
     },
     {

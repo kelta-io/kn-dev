@@ -7,6 +7,7 @@ GET /actuator/health/liveness
 GET /actuator/health/readiness
 GET /actuator/info
 GET /internal/settings/layers
+GET /internal/settings/effective/{tenantId}
 POST /internal/quota-usage
 POST /internal/rate-admission/contexts
 POST /internal/rate-admission/contexts/renew
@@ -27,6 +28,9 @@ GET /internal/principals/{tenantId}/{userId}
 POST /internal/users/lookup
 POST /internal/users/{userId}/logins
 GET /internal/pats/{tenantId}/{sha256}
+POST /internal/org-assignments/{tenantId}/{id}/uses
+GET /internal/org-nodes/{tenantId}/{id}/subtree
+GET /internal/tenants/{tenantId}/org-node-invitations/{id}
 POST /internal/pats/last-used
 GET /internal/edge-routes
 GET /internal/edge-route-policies
@@ -35,6 +39,7 @@ POST /internal/audit-events
 POST /internal/audit-receipts/lookup
 GET /{slug}/api/me
 GET /{slug}/api/me/permissions
+GET /{slug}/api/me/org-assignments
 GET /{slug}/api/ui/manifest
 GET /{slug}/api/ui/messages
 GET /{slug}/api/ui/safe/manifest
@@ -42,6 +47,8 @@ GET /{slug}/api/ui/safe/views/{name}
 GET /{slug}/api/ui/safe/messages
 POST /{slug}/api/ui/safe/entries
 GET /{slug}/api/ui-views/{name}/render
+GET /{slug}/api/assignable-profiles
+POST /{slug}/api/org-node-invitations
 GET /{slug}/api/launchable-flows
 GET /{slug}/api/launchable-flows/{id}
 GET /{slug}/api/agent-views
@@ -129,6 +136,7 @@ POST /{slug}/api/me/setting-values
 GET /{slug}/api/me/setting-values/{id}
 PATCH /{slug}/api/me/setting-values/{id}
 DELETE /{slug}/api/me/setting-values/{id}
+GET /{slug}/api/setting-choices
 GET /{slug}/api/admin/tenants/{id}/settings
 GET /{slug}/api/admin/tenants/{id}/settings/{key}
 GET /{slug}/api/admin/tenants/{id}/setting-values
@@ -183,6 +191,7 @@ GET /{slug}/api/metric-definitions
 GET /{slug}/api/metric-definitions/{name}
 GET /{slug}/api/metric-definitions/{name}/results
 GET /{slug}/api/metric-definitions/{name}/drivers
+GET /{slug}/api/org-node-usage
 POST /{slug}/hooks/{*flow}
 GET /{slug}/api/module-versions
 POST /{slug}/api/module-versions
@@ -220,6 +229,12 @@ POST /internal/modules/record-access
 GET /internal/connected-apps
 GET /internal/connected-apps/{tenantId}/{appId}
 GET /internal/oauth-resources/{tenantId}
+GET /{slug}/api/org-node-domain-checks
+POST /{slug}/api/org-node-domain-checks
+GET /internal/custom-hosts
+GET /internal/custom-hosts/{host}
+GET /internal/custom-hosts/{host}/acme-challenge
+GET /internal/custom-hosts/{host}/certificate
 GET /{slug}/api/module-tasks/{id}
 PATCH /{slug}/api/module-tasks/{id}
 POST /{slug}/api/module-task-heartbeats

@@ -784,20 +784,28 @@ impl ModuleRoutes {
         if !source.outlives(jiff::Timestamp::now().as_second(), timeout_of(route)) {
             return Err(Refusal::source_expiring());
         }
+        // Kn-dev spec p9/02 R18: the grant request names the source's assignment, a PAT's from
+        // its row, an access token's from the assertion's `aid`.
+        let mut assignment = identity.assertion_binding().map(|binding| binding.assignment);
         if let Source::Pat { id, .. } = &source {
-            let live = core_identity_data::pats::get(tx, user, *id)
+            let token = core_identity_data::pats::get(tx, user, *id)
                 .await
                 .map_err(|e| ApiError::busy(&e.to_string()))?
-                .is_some_and(|token| token.expires_at > jiff::Timestamp::now());
-            if !live {
+                .filter(|token| token.expires_at > jiff::Timestamp::now());
+            let Some(token) = token else {
                 return Err(ApiError::unauthorized().into());
-            }
+            };
+            assignment = token.org_assignment_id;
         }
+        let Some(assignment) = assignment else {
+            return Err(ApiError::unauthorized().into());
+        };
         Ok(Delegation {
             caller: user,
             source,
             timeout: timeout_of(route),
             resource,
+            assignment,
         })
     }
 
@@ -834,7 +842,12 @@ impl ModuleRoutes {
                             kind: kn_jose::call::VIA_MODULE.to_owned(),
                             user_id: install.to_string(),
                         }),
-                    },
+                        nid: None,
+                        aid: None,
+                    }
+                    // Kn-dev spec p9/06 R43: the request's binding, signed to every module (a
+                    // native one forwards it to core's record-access check, R50).
+                    .bound(identity.assertion_binding().map(|b| (b.node, b.assignment))),
                 )),
                 _ => return Err(ApiError::unauthorized().into()),
             }
@@ -893,7 +906,7 @@ impl ModuleRoutes {
         let scope = gate.scope(&identity);
         let mut tx = inner
             .db
-            .begin_tenant_read(&scope)
+            .begin_tenant_read(&scope, kn_db::NodeBinding::root("kn-core:module_routes"))
             .await
             .map_err(|e| ApiError::busy(&e.to_string()))?;
         // (1), continued (kn-dev spec p6/02 C6): a module's own principal never reaches a module
@@ -936,6 +949,14 @@ impl ModuleRoutes {
                 .ok_or_else(missing)?;
             (entry.key.clone(), entry.route.clone(), entry.redirect_hosts.clone())
         };
+        // Kn-dev spec p9/06 R45: below the root, the matched route's tag decides: kn-protocol's
+        // entry for an in-tree module (the tree gate already asked it), else the route's own
+        // `tree`, where only `self` passes and a route without one stays refused.
+        if !core_api::records::Gate::at_root(gate, &identity)
+            && !core_authz::tree_gate::module_route_admits(&head.method, head.uri.path(), route.tree)
+        {
+            return Err(core_api::ApiError::org_node_not_enforced().into());
+        }
         // (4), continued (kn-dev spec p8/05 C9, p8/06 R7): a delegated request reaches only a
         // `delegatedCallers` route that its acting install's stored delegated grants name.
         if delegated {

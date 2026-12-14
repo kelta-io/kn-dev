@@ -83,3 +83,76 @@ fn delegated_reads_use_via() {
         "a new path matches a delegated request"
     );
 }
+
+/// Why a kn-notify transaction binds the tenant's root (kn-dev spec p9/03 R38). Every table it
+/// reads or writes is kn-notify's own (a `TreeScoped` exception, R12): no reach narrows it.
+const ROUTE: &str = "a public route or a signed module call on kn-notify's own tables (R12): the \
+    caller is the token's subject or core, never a node-bound record read (R38)";
+const BACKGROUND: &str = "no verified caller: a delivery worker or the retention job (R38)";
+
+/// Every `NodeBinding::root` label in kn-notify's non-test sources, with why (R38). Test code's
+/// label is `test`.
+const ROOT_BINDINGS: &[(&str, &str)] = &[
+    ("kn-notify:api", ROUTE),
+    ("kn-notify:ports", ROUTE),
+    ("kn-notify:push/api", ROUTE),
+    ("kn-notify:push/worker", BACKGROUND),
+    ("kn-notify:retention", BACKGROUND),
+    ("kn-notify:worker", BACKGROUND),
+];
+
+/// Kn-dev spec p9/03 R38: every root binding's label in kn-notify is listed with its reason,
+/// none is stale, and no source binds a node (kn-notify has no node-bound read).
+#[test]
+fn root_bindings() {
+    let needle = ["NodeBinding::", "root(\""].concat();
+    let mut found = std::collections::BTreeSet::new();
+    let files = sources();
+    for (_, code) in &files {
+        for (at, _) in code.match_indices(needle.as_str()) {
+            let rest = &code[at + needle.len()..];
+            if let Some(end) = rest.find('"') {
+                found.insert(rest[..end].to_owned());
+            }
+        }
+    }
+    found.remove("test");
+    let listed: std::collections::BTreeMap<&str, &str> = ROOT_BINDINGS.iter().copied().collect();
+    assert_eq!(listed.len(), ROOT_BINDINGS.len(), "a label is listed twice");
+    let unlisted: Vec<&String> = found
+        .iter()
+        .filter(|l| !listed.contains_key(l.as_str()))
+        .collect();
+    assert!(
+        unlisted.is_empty(),
+        "list these root bindings with a reason (kn-dev spec p9/03 R38): {unlisted:?}"
+    );
+    let stale: Vec<&&str> = listed.keys().filter(|l| !found.contains(**l)).collect();
+    assert!(
+        stale.is_empty(),
+        "these listed root bindings no longer exist: {stale:?}"
+    );
+    // A root binding is only ever a literal label, so the scan sees every one.
+    let opaque = ["NodeBinding::", "root("].concat();
+    let unlabelled: Vec<&String> = files
+        .iter()
+        .filter(|(_, code)| {
+            code.matches(opaque.as_str()).count() != code.matches(needle.as_str()).count()
+        })
+        .map(|(path, _)| path)
+        .collect();
+    assert!(
+        unlabelled.is_empty(),
+        "a root binding without a literal label: {unlabelled:?}"
+    );
+    let node = ["NodeBinding::", "node("].concat();
+    let binding_nodes: Vec<&String> = files
+        .iter()
+        .filter(|(_, code)| code.contains(node.as_str()))
+        .map(|(path, _)| path)
+        .collect();
+    assert!(
+        binding_nodes.is_empty(),
+        "kn-notify binds a node (R38 lists none): {binding_nodes:?}"
+    );
+}

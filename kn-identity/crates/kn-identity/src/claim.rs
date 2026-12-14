@@ -24,8 +24,10 @@ use crate::audit::attempt::{Attempt, detach};
 use crate::audit::links::{self, Acting};
 use crate::audit::outcome::{Refused, settle_redeem};
 use crate::core_client::{CoreError, Principal};
-use crate::pages::read::tenant_pages;
+use crate::pages::branding::with_node;
+use crate::pages::read::tenant_pages_at;
 use crate::pages::security_headers;
+use crate::pages::{Branding, branding_node};
 use crate::store::sql;
 use crate::util::{b64url, b64url_decode, random_bytes, sha256};
 use crate::web::{
@@ -203,6 +205,7 @@ pub async fn mint(
             credential_epoch: epoch,
             resume: None,
             headless: None,
+            activates: false,
         },
     )
     .await
@@ -412,9 +415,10 @@ pub async fn page(
         Ok(ctx) => ctx,
         Err(refusal) => return refusal.into_response(),
     };
-    tenant_pages(&state, &ctx, &headers)
-        .await
-        .claim(StatusCode::OK, &ctx.path("/claim"), "", &[])
+    // Kn-dev spec p9/08 R15 (c): the mailed link's `kn_org_node` brands the page and its post.
+    let node = branding_node(ctx.id(), Branding::page(uri.query()));
+    let pages = tenant_pages_at(&state, &ctx, &headers, node).await;
+    pages.claim(StatusCode::OK, &with_node(&ctx.path("/claim"), pages.node()), "", &[])
 }
 
 /// `POST I/claim`: steps 1 to 5 of the claim page, as one attempt detached from the request.
@@ -434,12 +438,13 @@ pub async fn redeem(
     };
     let tenant_name = ctx.tenant.name.clone();
     let task = state.clone();
+    let node = branding_node(ctx.id(), Branding::page(uri.query()));
     detach(
         &state,
         started,
         &request_id,
         || state.pages.for_tenant(&tenant_name).unavailable(),
-        move |attempt| redeem_attempt(task, attempt, ctx, headers, body),
+        move |attempt| redeem_attempt(task, attempt, ctx, headers, body, node),
     )
     .await
 }
@@ -452,9 +457,10 @@ async fn redeem_attempt(
     ctx: crate::web::TenantCtx,
     headers: HeaderMap,
     body: String,
+    node: Option<Uuid>,
 ) -> Response {
     // A tenant page: themed when the sign-in data reads, the built-in look otherwise (fail open).
-    let pages = tenant_pages(&state, &ctx, &headers).await;
+    let pages = tenant_pages_at(&state, &ctx, &headers, node).await;
     if !attempt.admit(&ctx, &headers).await {
         return pages.unavailable();
     }
@@ -466,7 +472,7 @@ async fn redeem_attempt(
     let field = |name: &str| single(&form, name).ok().flatten().unwrap_or_default().to_owned();
     let token = field("token");
     let (new_password, confirm) = (field("newPassword"), field("confirmPassword"));
-    let action = ctx.path("/claim");
+    let action = with_node(&ctx.path("/claim"), pages.node());
     let (Some(scope), Some(tenant_id)) = (ctx.scope(), ctx.tenant_id()) else {
         attempt.pad().await;
         return pages.unavailable();
@@ -485,7 +491,11 @@ async fn redeem_attempt(
         };
     };
     let link = tokio::time::timeout_at(deadline, async {
-        let mut tx = state.db.begin_tenant(&scope).await.ok()?;
+        let mut tx = state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:claim"))
+            .await
+            .ok()?;
         tx.bound_security_deadline(deadline).ok()?;
         let link = sql::open_link(&mut tx, &hash, false).await.ok()?;
         tx.commit().await.ok()?;
@@ -624,7 +634,10 @@ pub async fn revoke_for_event(
     let tenant_id = kn_db::TenantId::from_uuid(tenant).map_err(|e| e.to_string())?;
     let mut tx = state
         .db
-        .begin_tenant(&crate::store::scope(tenant_id))
+        .begin_tenant(
+            &crate::store::scope(tenant_id),
+            kn_db::NodeBinding::root("kn-identity:claim"),
+        )
         .await
         .map_err(|e| e.to_string())?;
     let revoked = sql::revoke_open_links(&mut tx, user, "user-changed", Some(before))
@@ -642,7 +655,8 @@ pub async fn revoke_for_event(
 }
 
 /// The sweep (start, reconnect, gap): revokes every open link whose user's principal no longer
-/// matches (missing, not `ACTIVE` `INTERNAL` or `PORTAL`, or another email). A portal user only
+/// matches (missing, not `ACTIVE` `INTERNAL` or `PORTAL`, or another email); a pending invitee's
+/// activating link stays while the email matches (kn-dev spec p9/07 R22). A portal user only
 /// ever holds sign-in links (kn-dev spec p5/10 → Sign-in links); the redeem re-checks the rest
 /// (the offer, the grant holder) under the user lock.
 pub async fn sweep(state: &Identity) -> Result<usize, String> {
@@ -651,22 +665,38 @@ pub async fn sweep(state: &Identity) -> Result<usize, String> {
         let tenant_id = kn_db::TenantId::from_uuid(tenant.id).map_err(|e| e.to_string())?;
         let scope = crate::store::scope(tenant_id);
         let open = {
-            let mut tx = state.db.begin_tenant(&scope).await.map_err(|e| e.to_string())?;
+            let mut tx = state
+                .db
+                .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:claim"))
+                .await
+                .map_err(|e| e.to_string())?;
             let open = sql::users_with_open_links(&mut tx).await.map_err(|e| e.to_string())?;
             tx.commit().await.map_err(|e| e.to_string())?;
             open
         };
         for (user, login) in open {
-            let stale = match state.core.principal(tenant.id, user).await {
+            // Kn-dev spec p9/07 R22: a pending invitee keeps the link that activates it, while
+            // its email is the link's; the redeem checks the rest under the user lock.
+            let (stale, keep_activating) = match state.core.principal(tenant.id, user).await {
                 Ok(p) => {
-                    !(p.is_active_internal() || p.is_active_portal()) || p.email.as_deref() != Some(login.as_str())
+                    let same_email = p.email.as_deref() == Some(login.as_str());
+                    let invitee = p.status == "PENDING_ACTIVATION"
+                        && matches!(p.user_type.as_str(), "INTERNAL" | crate::core_client::sign_in::PORTAL);
+                    (
+                        !(p.is_active_internal() || p.is_active_portal()) || !same_email,
+                        invitee && same_email,
+                    )
                 }
-                Err(CoreError::NotFound) => true,
+                Err(CoreError::NotFound) => (true, false),
                 Err(CoreError::Unavailable(e)) => return Err(e),
             };
             if stale {
-                let mut tx = state.db.begin_tenant(&scope).await.map_err(|e| e.to_string())?;
-                let swept = sql::revoke_open_links(&mut tx, user, "user-changed", None)
+                let mut tx = state
+                    .db
+                    .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:claim"))
+                    .await
+                    .map_err(|e| e.to_string())?;
+                let swept = sql::revoke_open_links_but(&mut tx, user, "user-changed", None, keep_activating)
                     .await
                     .map_err(|e| e.to_string())?;
                 let mut staged = Staged::new();
@@ -715,6 +745,22 @@ pub async fn run_revocations(
         .await
         .map_err(|e| e.to_string())?;
     let mut messages = consumer.messages().await.map_err(|e| e.to_string())?;
+    // Kn-dev spec p9/02 R30: the node rule, its own durable consumer on the same stream.
+    let nodes = stream
+        .get_or_create_consumer(
+            crate::sweeps::NODE_CONSUMER,
+            pull::Config {
+                durable_name: Some(crate::sweeps::NODE_CONSUMER.to_owned()),
+                filter_subject: crate::sweeps::NODE_SUBJECTS.to_owned(),
+                ack_policy: AckPolicy::Explicit,
+                deliver_policy: DeliverPolicy::New,
+                ack_wait: Duration::from_secs(30),
+                ..Default::default()
+            },
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    let mut node_messages = nodes.messages().await.map_err(|e| e.to_string())?;
     let sweep = crate::sweeps::gap_sweep(state);
     tokio::pin!(sweep);
     let mut sweeping = true;
@@ -726,18 +772,37 @@ pub async fn run_revocations(
                 continue;
             }
             next = messages.next() => next,
+            node = node_messages.next() => {
+                let Some(message) = node else {
+                    return Err("the org-node consumer ended".to_owned());
+                };
+                let message = message.map_err(|e| e.to_string())?;
+                let (header, node) = crate::sweeps::relay_headers(&message);
+                let handled = crate::sweeps::on_node_event(
+                    state,
+                    &message.subject,
+                    header.as_deref(),
+                    node.as_deref(),
+                    &message.payload,
+                )
+                .await;
+                crate::sweeps::settle(&message, handled, state.settings.platform().sweep_retry()).await?;
+                continue;
+            }
         };
         let Some(message) = next else {
             return Err("the invalidation consumer ended".to_owned());
         };
         let message = message.map_err(|e| e.to_string())?;
-        let header = message
-            .headers
-            .as_ref()
-            .and_then(|h| h.get(kn_nats::headers::TENANT_ID))
-            .map(|v| v.as_str().to_owned());
-        let handled =
-            crate::sweeps::on_principal_event(state, &message.subject, header.as_deref(), &message.payload).await;
+        let (header, node) = crate::sweeps::relay_headers(&message);
+        let handled = crate::sweeps::on_principal_event(
+            state,
+            &message.subject,
+            header.as_deref(),
+            node.as_deref(),
+            &message.payload,
+        )
+        .await;
         crate::sweeps::settle(&message, handled, state.settings.platform().sweep_retry()).await?;
     }
 }
@@ -790,6 +855,7 @@ mod tests {
             retired_at: None,
             tenant_module_id: None,
             delegation_profile_id: None,
+            assignment: None,
         }
     }
 

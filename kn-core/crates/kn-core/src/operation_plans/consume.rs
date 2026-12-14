@@ -9,7 +9,8 @@
 //! - **With the header.** The caller's `amr` is `oidc` (else `409 PLAN_MISMATCH` reason
 //!   `session`). The body is buffered and the request digest computed as R9 computes it. In its own
 //!   `TenantTx`, under the plan's row lock, the plan is `pending` and unexpired (`state`), the
-//!   caller is its `requestedBy` (`actor`), the route's operation is its `operation`
+//!   caller is its `requestedBy` (`actor`), the caller's credential is bound to the plan's
+//!   assignment (`binding`, kn-dev spec p9/06 R33), the route's operation is its `operation`
 //!   (`operation`) and the digest is its `requestDigest` (`digest`); then it becomes `reserved`,
 //!   audited `operation-plan.reserved`. The handler runs, and the answer's status records the
 //!   outcome: below `400` `applied`, else `failed` with at most 20 error codes.
@@ -53,6 +54,7 @@ pub(crate) enum Mismatch {
     Actor,
     Operation,
     Digest,
+    Binding,
 }
 
 impl Mismatch {
@@ -63,6 +65,7 @@ impl Mismatch {
             Mismatch::Actor => "actor",
             Mismatch::Operation => "operation",
             Mismatch::Digest => "digest",
+            Mismatch::Binding => "binding",
         }
     }
 
@@ -73,6 +76,7 @@ impl Mismatch {
             Mismatch::Actor => "A plan is carried out only by the person it was drafted for",
             Mismatch::Operation => "This request is another operation than the plan's",
             Mismatch::Digest => "This request differs from the plan",
+            Mismatch::Binding => "A plan is carried out only at the assignment that drafted it",
         }
     }
 
@@ -190,6 +194,9 @@ pub(crate) fn received_digest(
 #[derive(Clone, Debug)]
 pub(crate) struct Claim<'a> {
     pub(crate) actor: Uuid,
+    /// The assignment the caller's credential is bound to (kn-dev spec p9/06 R33); `None` when the
+    /// claim names none (kn-identity's and kn-notify's reservations).
+    pub(crate) assignment: Option<Uuid>,
     pub(crate) session: bool,
     pub(crate) operation: &'a str,
     pub(crate) request_digest: &'a str,
@@ -208,7 +215,10 @@ pub(crate) async fn reserve(
         return Err(Refused::Mismatch(Mismatch::Session));
     }
     let audit = state.audit()?;
-    let mut tx = state.db.begin_tenant(scope).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(scope, kn_db::NodeBinding::root("kn-core:operation_plans/consume"))
+        .await?;
     let Some(plan) = store::get(&mut tx, id, true).await? else {
         return Err(Refused::Mismatch(Mismatch::State));
     };
@@ -216,6 +226,12 @@ pub(crate) async fn reserve(
         Some(Mismatch::State)
     } else if plan.requested_by != claim.actor {
         Some(Mismatch::Actor)
+    } else if claim
+        .assignment
+        .zip(plan.org_assignment)
+        .is_some_and(|(caller, drafted)| caller != drafted)
+    {
+        Some(Mismatch::Binding)
     } else if plan.operation != claim.operation {
         Some(Mismatch::Operation)
     } else if plan.request_digest != claim.request_digest {
@@ -287,7 +303,10 @@ pub(crate) async fn record_outcome(
     codes: &[String],
 ) -> Result<Option<Plan>, core_authz::error::ApiError> {
     let audit = state.audit()?;
-    let mut tx = state.db.begin_tenant(scope).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(scope, kn_db::NodeBinding::root("kn-core:operation_plans/consume"))
+        .await?;
     let outcome = if status < 400 { "applied" } else { "failed" };
     let codes = json!(clamp_codes(codes.iter().cloned()));
     let Some(plan) = store::decide(&mut tx, id, outcome, i32::from(status), &codes).await? else {
@@ -376,6 +395,7 @@ pub(crate) async fn layer(State(state): State<OperationPlans>, request: Request,
     let digest = received_digest(tenant.id.as_uuid(), operation, &path, parts.uri.query(), &bytes).unwrap_or_default();
     let claim = Claim {
         actor,
+        assignment: assertion.binding.map(|binding| binding.assignment),
         session,
         operation,
         request_digest: &digest,

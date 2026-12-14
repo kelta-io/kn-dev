@@ -65,6 +65,16 @@ fn read_through(collection: &Collection, readable: &[uuid::Uuid]) -> Option<Cond
     })
 }
 
+/// `readThrough`'s collection set at a binding (kn-dev spec p9/05 R25): the bundle's readable
+/// collections, less every `root` one below the root, since the binding reads none of their rows.
+fn readable_through(readable: &[uuid::Uuid], root: &[uuid::Uuid], at_root: bool) -> Vec<uuid::Uuid> {
+    readable
+        .iter()
+        .copied()
+        .filter(|id| at_root || !root.contains(id))
+        .collect()
+}
+
 /// The access stage's answer to `operation` on `collection` (spec p1/08 step 7): a read's
 /// [`read_scope`], or for a write the permission rule, whose scope the write ignores. Denied is
 /// `401` for an anonymous caller, else `403 FORBIDDEN` `Insufficient permissions for <action>
@@ -85,13 +95,50 @@ pub fn access(caller: &RecordCaller, collection: &Collection, operation: Operati
     }
 }
 
+/// Kn-dev spec p9/05 A1, R2, R26: what a binding admits of `collection` before any scope is
+/// made. Below the root a `root` collection is `403 ORG_NODE_NOT_ENFORCED` on every surface that
+/// asks the access stage (lists, gets, includes, `_aggregate`, search, metrics, realtime), and a
+/// write of a `root-write` collection is `403 ORG_NODE_READ_ONLY`. The root admits all, as
+/// before (R28).
+///
+/// # Errors
+/// The two refusals above.
+pub fn tree_admission(at_root: bool, collection: &Collection, operation: Operation) -> Result<(), ApiError> {
+    if at_root {
+        return Ok(());
+    }
+    match system_tree_scope(collection) {
+        core_model::TreeScope::Root => Err(ApiError::org_node_not_enforced()),
+        core_model::TreeScope::RootWrite if operation != Operation::Read => Err(ApiError::org_node_read_only()),
+        core_model::TreeScope::Node | core_model::TreeScope::Tenant | core_model::TreeScope::RootWrite => Ok(()),
+    }
+}
+
+/// A collection's tree scope as the admission below the root reads it (kn-dev spec p9/07 R33): a
+/// node admin's collection placed in the tree (`org-assignments`, `core_model::tree::NODE_ADMIN_PLACED`) is
+/// reached below the root only through a node admin's literal operations, which admit their
+/// caller as at the root, so it is refused as a `root` one everywhere else. Every other
+/// collection's is its own: kn-dev spec p9/06's placed system collections (`flow-runs`,
+/// `bulk-jobs`, `approval-requests`, …) are read and written at a node within its reach.
+pub fn system_tree_scope(collection: &Collection) -> core_model::TreeScope {
+    match collection.tree.scope {
+        scope if collection.origin != core_model::Origin::User => {
+            core_model::tree::below_root_scope(collection.name(), scope)
+        }
+        scope => scope,
+    }
+}
+
 /// Cedar access stage for the explicitly wired production authorization bundle. The same
 /// partial constant read decision covers list/get/includes/aggregates/history/realtime.
+/// `at_root` is the binding's (kn-dev spec p9/05 R25): below the root a `readThrough` row of a
+/// `root` collection is not read.
 pub fn cedar_access(
     authorization: &crate::runtime::TenantAuthorization,
     caller: &RecordCaller,
     collection: &Collection,
     operation: Operation,
+    at_root: bool,
 ) -> Result<ReadScope, ApiError> {
     let (tenant, subject) = subject(caller)?;
     let denied = || match subject {
@@ -158,9 +205,13 @@ pub fn cedar_access(
         rows.get_or_insert_with(Vec::new).push(condition);
     }
     if matches!(operation, Operation::Read) && collection.spec.read_through.is_some() {
-        let readable = decided.readable_collections.as_deref().unwrap_or_default();
+        let readable = readable_through(
+            decided.readable_collections.as_deref().unwrap_or_default(),
+            &decided.root_collections,
+            at_root,
+        );
         rows.get_or_insert_with(Vec::new)
-            .push(read_through(collection, readable).ok_or_else(denied)?);
+            .push(read_through(collection, &readable).ok_or_else(denied)?);
     }
     Ok(
         ReadScope::from_access_stage(rows, Some(decided.access.readable(collection)), Some(stamp))
@@ -314,6 +365,90 @@ pub fn cedar_admissions(
         .ok_or_else(|| ApiError::busy("authorization snapshot unavailable"))
 }
 
+/// `scope` narrowed to the reach of `tx`'s binding (kn-dev spec p9/03 R20): on a `node` user
+/// collection below the root, the array of at most `max` node ids or the closure subquery; at
+/// the root, on a `tenant` collection and on a system collection, `scope` as it is.
+pub async fn with_reach(
+    tx: &mut kn_db::TenantTx<'_>,
+    collection: &Collection,
+    scope: ReadScope,
+    max: u64,
+) -> Result<ReadScope, ApiError> {
+    if !reaches(tx.is_root(), collection) {
+        return Ok(scope);
+    }
+    let tenant = tx.tenant().as_uuid();
+    let reach = core_org_tree::reach(tx, collection.tree.up(), max)
+        .await
+        .map_err(|e| ApiError::busy(&e.to_string()))?;
+    Ok(narrowed(scope, reach, tenant))
+}
+
+/// Whether a read of `collection` is narrowed to a reach (kn-dev spec p9/03 R20): below the root,
+/// on a user collection with `treeScope: node`. A `tenant` collection is read by every binding,
+/// and a system collection is refused below the root before it is read (R36).
+fn reaches(at_root: bool, collection: &Collection) -> bool {
+    !at_root && collection.origin == core_model::Origin::User && collection.tree.scope == core_model::TreeScope::Node
+}
+
+/// `scope` narrowed for a node admin (kn-dev spec p9/07): below the root, on the org tree's system
+/// collections the tree gate opened ([`crate::node_admin::admits`]), the bound profile needs the
+/// slice's permission (R1: `MANAGE_USERS` for users and assignments, `MANAGE_ORG_TREE` for nodes
+/// and their types, or `VIEW_SETUP` to read nodes), and the rows are the reach: the bound node
+/// and below for nodes (R10), the assignments below plus the caller's own (R14), the users with
+/// an assignment in reach and only the directory's members (R16, R17). At the root, and on every
+/// other collection, `scope` as it is.
+pub fn node_admin(
+    at: Option<(uuid::Uuid, uuid::Uuid)>,
+    caller: &RecordCaller,
+    collection: &Collection,
+    operation: Operation,
+    scope: ReadScope,
+) -> Result<ReadScope, ApiError> {
+    use crate::node_admin::{DIRECTORY_FIELDS, ORG_ASSIGNMENTS, ORG_NODES, USERS};
+    let Some((tenant, node)) = at else {
+        return Ok(scope);
+    };
+    let name = collection.name();
+    if crate::node_admin::needed(name, operation.is_write()).is_none() {
+        return Ok(scope);
+    }
+    let RecordCaller::User(principal) = caller else {
+        return Err(ApiError::forbidden(operation.action(), name));
+    };
+    if !crate::node_admin::holds(name, operation.is_write(), |p| principal.has(p)) {
+        return Err(ApiError::forbidden(operation.action(), name));
+    }
+    Ok(match name {
+        ORG_NODES => scope.with_condition(Condition::Subtree { tenant, node }),
+        USERS => scope
+            .with_condition(Condition::Directory { tenant, node })
+            .restrict_fields(crate::node_admin::member_fields(USERS).unwrap_or(&DIRECTORY_FIELDS)),
+        ORG_ASSIGNMENTS => scope.with_condition(Condition::Any(vec![
+            Condition::Reach(core_query::Reach::Subtree {
+                tenant,
+                node,
+                up: false,
+            }),
+            Condition::Column {
+                column: "user_id".to_owned(),
+                id: principal.user_id,
+            },
+        ])),
+        _ => scope,
+    })
+}
+
+/// `scope` with `reach`'s row condition `AND`ed to its own (R20): the array of ids, or the
+/// closure subquery of the bound node in `tenant`; the root's `All` adds none.
+fn narrowed(scope: ReadScope, reach: core_org_tree::Reach, tenant: uuid::Uuid) -> ReadScope {
+    match reach {
+        core_org_tree::Reach::All => scope,
+        core_org_tree::Reach::Nodes(ids) => scope.with_reach(core_query::Reach::Nodes(ids.into())),
+        core_org_tree::Reach::Subtree { node, up } => scope.with_reach(core_query::Reach::Subtree { tenant, node, up }),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -349,6 +484,7 @@ mod tests {
             delegation: None,
             read_only_system: std::collections::BTreeSet::new(),
             read_intent: false,
+            assignment: None,
         }))
     }
 
@@ -432,5 +568,267 @@ mod tests {
             callers.is_empty(),
             "a ReadScope made outside the access stage: {callers:?}"
         );
+    }
+
+    /// `users` as a user collection with tree settings `tree` (kn-dev spec p9/03 R13).
+    fn user_collection(tree: core_model::Tree) -> Collection {
+        let mut collection = collection(None);
+        collection.origin = core_model::Origin::User;
+        collection.tree = tree;
+        collection
+    }
+
+    fn reach_conditions(scope: &ReadScope) -> Vec<&core_query::Reach> {
+        scope
+            .conditions()
+            .iter()
+            .filter_map(|c| match c {
+                Condition::Reach(reach) => Some(reach),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Kn-dev spec p9/03 R20: a reach is one more row condition beside the owner scope's, so the
+    /// read is their intersection (`AND`), never a union, and the owner condition is kept as it
+    /// was.
+    #[test]
+    fn reach_is_intersected_with_owner_scope() {
+        let collection = user_collection(core_model::Tree::default());
+        let owner = Uuid::now_v7();
+        let rule = crate::compiler::OwnerCondition {
+            field: "createdBy".into(),
+            owner,
+            ownerless: false,
+        };
+        let mine = owner_condition(&collection, &rule).expect("users serves createdBy");
+        let scope = ReadScope::from_access_stage(Some(vec![mine.clone()]), None, None);
+        let (a, b) = (Uuid::now_v7(), Uuid::now_v7());
+        let read = narrowed(scope.clone(), core_org_tree::Reach::Nodes(vec![a, b]), Uuid::now_v7());
+        assert!(!read.is_all());
+        assert_eq!(read.conditions().len(), 2, "both conditions hold: {read:?}");
+        assert_eq!(read.conditions()[0], mine, "the owner condition is unchanged");
+        assert_eq!(reach_conditions(&read), [&core_query::Reach::Nodes(vec![a, b].into())]);
+        // Everything else the access stage answered is unchanged.
+        assert_eq!(read.fields(), scope.fields());
+        assert_eq!(read.stamp(), scope.stamp());
+        // An admitted scope with no condition gets the reach alone.
+        let open = narrowed_open(core_org_tree::Reach::Nodes(vec![a]));
+        assert_eq!(open.conditions().len(), 1);
+    }
+
+    /// Kn-dev spec p9/05 R19: the access stage puts a reach only as a top-level conjunct, so a
+    /// subscription can take it out and keep the other conditions' meaning; one nested in an
+    /// `Any` is not top level.
+    #[test]
+    fn reach_is_a_top_level_conjunct() {
+        let collection = user_collection(core_model::Tree::default());
+        let rule = crate::compiler::OwnerCondition {
+            field: "createdBy".into(),
+            owner: Uuid::now_v7(),
+            ownerless: false,
+        };
+        let mine = owner_condition(&collection, &rule).expect("users serves createdBy");
+        for reach in [
+            core_org_tree::Reach::Nodes(vec![Uuid::now_v7()]),
+            core_org_tree::Reach::Subtree {
+                node: Uuid::now_v7(),
+                up: true,
+            },
+        ] {
+            let scope = narrowed(
+                ReadScope::from_access_stage(Some(vec![mine.clone()]), None, None),
+                reach,
+                Uuid::now_v7(),
+            );
+            assert!(scope.reach_is_top_level(), "{scope:?}");
+        }
+        let nested = ReadScope::from_access_stage(
+            Some(vec![Condition::Any(vec![
+                mine,
+                Condition::Reach(core_query::Reach::Nodes(vec![Uuid::now_v7()].into())),
+            ])]),
+            None,
+            None,
+        );
+        assert!(!nested.reach_is_top_level());
+    }
+
+    /// Kn-dev spec p9/05 R19 (reviewer bot B1): a subscription keeps the scope without its reach,
+    /// so the node-id array the subscribe read is dropped and no event is decided against it;
+    /// every other condition, the fields and the stamp are kept. A scope with no reach (the root,
+    /// a `tenant` collection) has nothing to take out.
+    #[test]
+    fn subscription_scope_holds_no_reach() {
+        let collection = user_collection(core_model::Tree::default());
+        let rule = crate::compiler::OwnerCondition {
+            field: "createdBy".into(),
+            owner: Uuid::now_v7(),
+            ownerless: false,
+        };
+        let mine = owner_condition(&collection, &rule).expect("users serves createdBy");
+        let scope = ReadScope::from_access_stage(Some(vec![mine.clone()]), None, None);
+        let read = narrowed(
+            scope.clone(),
+            core_org_tree::Reach::Nodes(vec![Uuid::now_v7()]),
+            Uuid::now_v7(),
+        );
+        let held = read.without_reach().expect("a reach to take out");
+        assert_eq!(held.conditions(), [mine], "only the owner condition is held");
+        assert!(reach_conditions(&held).is_empty());
+        assert_eq!(held.fields(), read.fields());
+        assert_eq!(held.stamp(), read.stamp());
+        assert!(scope.without_reach().is_none(), "no reach, nothing held apart");
+        let open = narrowed_open(core_org_tree::Reach::Subtree {
+            node: Uuid::now_v7(),
+            up: false,
+        });
+        let held = open.without_reach().expect("a reach to take out");
+        assert!(held.conditions().is_empty());
+        assert!(!held.is_all(), "a held scope that had a reach is never all-row");
+    }
+
+    /// Kn-dev spec p9/05 R25: below the root `readThrough` reads no row of a `root` collection,
+    /// whatever the bundle says the profile reads; the root's set is the bundle's (R28).
+    #[test]
+    fn read_through_drops_root_collections_off_root() {
+        let (user, root, root_write) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let readable = [user, root, root_write];
+        assert_eq!(readable_through(&readable, &[root], false), [user, root_write]);
+        assert_eq!(readable_through(&readable, &[root], true), readable);
+        assert!(readable_through(&[root], &[root], false).is_empty());
+    }
+
+    /// Kn-dev spec p9/05 A1, R26: the binding's admission. Below the root a `root` collection is
+    /// `403 ORG_NODE_NOT_ENFORCED` for every operation, a `root-write` one is read and its writes
+    /// are `403 ORG_NODE_READ_ONLY`, and `node` and `tenant` collections pass to the grants. The
+    /// root admits every one.
+    #[test]
+    fn tree_admission_below_the_root() {
+        let operations = [Operation::Read, Operation::Create, Operation::Update, Operation::Delete];
+        let code = |at_root: bool, tree: core_model::Tree, operation: Operation| {
+            tree_admission(at_root, &user_collection(tree), operation)
+                .err()
+                .map(|refused| refused.code().to_owned())
+        };
+        let tenant = core_model::Tree {
+            scope: core_model::TreeScope::Tenant,
+            ..core_model::Tree::default()
+        };
+        for operation in operations {
+            assert_eq!(
+                code(false, core_model::Tree::ROOT, operation).as_deref(),
+                Some("ORG_NODE_NOT_ENFORCED")
+            );
+            let write = (operation != Operation::Read).then_some("ORG_NODE_READ_ONLY");
+            assert_eq!(code(false, core_model::Tree::ROOT_WRITE, operation).as_deref(), write);
+            assert_eq!(code(false, core_model::Tree::default(), operation), None);
+            assert_eq!(code(false, tenant, operation), None);
+            for tree in [
+                core_model::Tree::ROOT,
+                core_model::Tree::ROOT_WRITE,
+                core_model::Tree::default(),
+                tenant,
+            ] {
+                assert_eq!(code(true, tree, operation), None, "the root admits {tree:?}");
+            }
+        }
+    }
+
+    /// Kn-dev spec p9/07 R33 with p9/05 A1: a system collection placed in the tree
+    /// (`org-assignments`) is refused below the root like a `root` one; only a node admin's
+    /// literal operation, which the access stage admits as at the root, reaches it.
+    #[test]
+    fn a_placed_system_collection_is_refused_below_the_root() {
+        let mut placed = collection(None);
+        placed.spec.name = "org-assignments".to_owned();
+        placed.origin = core_model::Origin::Package;
+        placed.tree = core_model::Tree::default();
+        assert_eq!(placed.tree.scope, core_model::TreeScope::Node);
+        for operation in [Operation::Read, Operation::Create, Operation::Update, Operation::Delete] {
+            assert_eq!(
+                tree_admission(false, &placed, operation)
+                    .err()
+                    .map(|e| e.code().to_owned()),
+                Some("ORG_NODE_NOT_ENFORCED".to_owned()),
+            );
+            assert!(tree_admission(true, &placed, operation).is_ok());
+        }
+        assert_eq!(
+            system_tree_scope(&user_collection(core_model::Tree::default())),
+            core_model::TreeScope::Node
+        );
+    }
+
+    /// Kn-dev spec p9/06 R1, R30: a placed system collection that is not a node admin's
+    /// (`bulk-jobs`) keeps `node` below the root, so its operations reach the grants.
+    #[test]
+    fn a_placed_work_collection_passes_below_the_root() {
+        let mut placed = collection(None);
+        placed.spec.name = "bulk-jobs".to_owned();
+        placed.origin = core_model::Origin::Package;
+        placed.tree = core_model::Tree::default();
+        assert_eq!(placed.name(), "bulk-jobs");
+        assert_eq!(system_tree_scope(&placed), core_model::TreeScope::Node);
+        for operation in [Operation::Read, Operation::Create, Operation::Update, Operation::Delete] {
+            assert!(tree_admission(false, &placed, operation).is_ok());
+        }
+    }
+
+    fn narrowed_open(reach: core_org_tree::Reach) -> ReadScope {
+        narrowed(ReadScope::from_access_stage(None, None, None), reach, Uuid::now_v7())
+    }
+
+    /// Kn-dev spec p9/03 R20, C6: at most K (`org-tree.reach-array-max`) nodes are an array of
+    /// ids; one more is the closure subquery of the bound node, in the caller's tenant, with
+    /// `down-and-up` carried.
+    #[test]
+    fn reach_above_k_is_a_subquery() {
+        let (tenant, node) = (Uuid::now_v7(), Uuid::now_v7());
+        let k = 4u64;
+        let ids = |n: u64| -> Vec<Uuid> { (0..n).map(|_| Uuid::now_v7()).collect() };
+        let at_k = core_org_tree::classify(ids(k), node, false, k);
+        assert!(
+            matches!(&at_k, core_org_tree::Reach::Nodes(found) if found.len() == 4),
+            "{at_k:?}"
+        );
+        for up in [false, true] {
+            let above = core_org_tree::classify(ids(k + 1), node, up, k);
+            assert_eq!(above, core_org_tree::Reach::Subtree { node, up });
+            let scope = narrowed(ReadScope::from_access_stage(None, None, None), above, tenant);
+            assert_eq!(
+                reach_conditions(&scope),
+                [&core_query::Reach::Subtree { tenant, node, up }]
+            );
+        }
+        // The array is sorted and holds each node once (an ancestor read twice with `up`).
+        let (x, y) = (Uuid::from_u128(2), Uuid::from_u128(1));
+        assert_eq!(
+            core_org_tree::classify(vec![x, y, x], node, true, k),
+            core_org_tree::Reach::Nodes(vec![y, x])
+        );
+        assert_eq!(core_org_tree::REACH_ARRAY_MAX_DEFAULT, 2048);
+    }
+
+    /// Kn-dev spec p9/03 R20, R37: the root binding adds no condition (`is_all()` stays true), and
+    /// neither does a `tenant` collection or a system collection at any binding.
+    #[test]
+    fn root_adds_no_condition() {
+        let node = user_collection(core_model::Tree::default());
+        let up = user_collection(core_model::Tree::stored(Some("node"), Some("down-and-up")));
+        let tenant = user_collection(core_model::Tree::stored(Some("tenant"), None));
+        let system = collection(None);
+        assert!(!reaches(true, &node) && !reaches(true, &up));
+        assert!(reaches(false, &node) && reaches(false, &up));
+        assert!(!reaches(false, &tenant), "every binding reads a tenant collection");
+        assert!(
+            !reaches(false, &system),
+            "a system collection is refused below the root, not narrowed"
+        );
+        let all = read_scope(&principal(&[]), &node).unwrap();
+        assert!(all.is_all());
+        let root = narrowed(all.clone(), core_org_tree::Reach::All, Uuid::now_v7());
+        assert!(root.is_all(), "the root's reach is every row");
+        assert_eq!(root, all);
     }
 }

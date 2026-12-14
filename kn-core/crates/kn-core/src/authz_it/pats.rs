@@ -218,7 +218,7 @@ async fn concurrent_mints_respect_the_limit(pool: PgPoolOptions, connect: PgConn
         .map(|i| {
             let (db, scope, actor) = (h.db.clone(), scope.clone(), actor);
             async move {
-                let mut tx = db.begin_tenant(&scope).await.unwrap();
+                let mut tx = db.begin_tenant(&scope, kn_db::NodeBinding::root("test")).await.unwrap();
                 let minted = pats::mint(
                     &mut tx,
                     &audit_of(h),
@@ -226,6 +226,7 @@ async fn concurrent_mints_respect_the_limit(pool: PgPoolOptions, connect: PgConn
                     &actor,
                     &attributes(&format!("t{i}")),
                     limits,
+                    core_identity_data::pats::MintBinding::Root,
                 )
                 .await;
                 if minted.is_ok() {
@@ -259,7 +260,10 @@ async fn service_user_cannot_hold_a_token(pool: PgPoolOptions, connect: PgConnec
         )
         .await
         .user_id;
-    let mut tx = h.db.begin_tenant(&h.scope(&h.a).await).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&h.scope(&h.a).await, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let actor = Actor::Platform(core_metadata::PlatformWriter::TESTING);
     let refused = pats::mint(
         &mut tx,
@@ -268,6 +272,7 @@ async fn service_user_cannot_hold_a_token(pool: PgPoolOptions, connect: PgConnec
         &actor,
         &attributes("svc"),
         Limits::default(),
+        core_identity_data::pats::MintBinding::Root,
     )
     .await;
     assert!(matches!(refused, Err(PatError::Service)), "{refused:?}");
@@ -482,7 +487,10 @@ async fn revoke_enqueues_the_marker_in_its_transaction(pool: PgPoolOptions, conn
         user_id: h.a.admin,
         via: None,
     };
-    let mut tx = h.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     {
         let mut marker_tx = MarkerTx::Tenant(&mut tx);
         let _rolled_back = pats::revoke(
@@ -545,7 +553,7 @@ async fn pat_lookup_reads_only_the_named_tenant(pool: PgPoolOptions, connect: Pg
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 
     // Under predicate_only_tx (RLS off) the store's statements still name their tenant.
-    let mut tx = kn_db::testing::predicate_only_tx(&h.db, &h.scope(&h.b).await)
+    let mut tx = kn_db::testing::predicate_only_tx(&h.db, &h.scope(&h.b).await, kn_db::NodeBinding::root("test"))
         .await
         .unwrap();
     let digest: [u8; 32] = Sha256::digest(token.as_bytes()).into();

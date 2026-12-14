@@ -605,6 +605,56 @@ async fn reapply_that_locks_out_is_refused(pool: PgPoolOptions, connect: PgConne
     assert!(audited(&h, &h.b, provision::REMAPPED_EVENT, 0).await.is_empty());
 }
 
+/// Kn-dev spec p9/02 R8: on a root assignment the `org-assignments` write keeps the lockout
+/// guard (`409 AUTH_METHODS_LOCKOUT`), and an assignment below the root never counts toward it.
+/// The spec names it `core_org_tree::assignments::it::auth_methods_lockout_is_kept`.
+#[sqlx::test(migrations = false)]
+async fn auth_methods_lockout_is_kept(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let Setup { h, .. } = setup(pool, connect, rules(), false).await;
+    let (status, body) = h.post(&h.b, h.b.admin, "profiles", json!({"name": "Ops"})).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let ops = Uuid::parse_str(&resource_id(&body)).unwrap();
+    let (status, body) = h
+        .post(
+            &h.b,
+            h.b.admin,
+            "profile-system-permissions",
+            json!({"profileId": ops, "permissionName": "MANAGE_USERS"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let user = h.user(&h.b, "ops@example.com", "Ops").await;
+    let method = "auth-methods";
+    let path = format!("{}?filter[name]=idp-sign-in", api_path(&h.b, method));
+    let (status, body) = h.get(&path, &h.b, h.b.admin).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let idp = body["data"][0]["id"].as_str().unwrap().to_owned();
+    let (status, body) = h
+        .patch(&h.b, h.b.admin, method, &idp, json!({"profiles": ["Ops"]}))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let path = format!("{}?filter[name]=password", api_path(&h.b, method));
+    let (status, body) = h.get(&path, &h.b, h.b.admin).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let password = body["data"][0]["id"].as_str().unwrap().to_owned();
+    let (status, body) = h
+        .patch(&h.b, h.b.admin, method, &password, json!({"enabled": false}))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    // An Ops assignment below the root, the admin's: it never counts.
+    let north = h.region_node(&h.b, "North").await;
+    let (status, body) = h.assign(&h.b, h.b.admin, h.b.admin, north, ops).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let root = h.root_of(&h.b, user).await;
+    let (status, body) = h
+        .change(&h.b, h.b.admin, root, json!({"status": "SUSPENDED"}), json!({}))
+        .await;
+    refused(status, &body, (StatusCode::CONFLICT, "AUTH_METHODS_LOCKOUT"));
+    let (status, body) = h.delete(&h.b, h.b.admin, "org-assignments", &root.to_string()).await;
+    refused(status, &body, (StatusCode::CONFLICT, "AUTH_METHODS_LOCKOUT"));
+    assert_eq!(profile_of(&h, &h.b, user).await, Some(ops));
+}
+
 /// C10: an invalid attribute value is skipped and named in the audit entry; the user is still
 /// created.
 #[sqlx::test(migrations = false)]
@@ -791,14 +841,18 @@ async fn every_statement_carries_the_tenant(pool: PgPoolOptions, connect: PgConn
 
     let scope = h.scope(&h.b).await;
     let parsed = |value: Value| -> Body { provision::parse(value.to_string().as_bytes()).unwrap() };
-    let mut tx = kn_db::testing::predicate_only_tx(&h.db, &scope).await.unwrap();
+    let mut tx = kn_db::testing::predicate_only_tx(&h.db, &scope, kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     // `a`'s issuer: only `a`'s provider has it.
     let body = parsed(create_body(&issuer, "sub-t", "t@example.com", json!({})));
     let error = provision::run(&h.pipeline, &h.db, &mut tx, &body).await.unwrap_err();
     assert_eq!(error.code(), provision::PROVIDER_NOT_FOUND);
     tx.rollback().await.unwrap();
 
-    let mut tx = kn_db::testing::predicate_only_tx(&h.db, &scope).await.unwrap();
+    let mut tx = kn_db::testing::predicate_only_tx(&h.db, &scope, kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     // A reapply in `b` of `a`'s user finds no such user.
     let body = parsed(reapply_body(&own, "sub-t", user_id(&in_a), json!({})));
     let error = provision::run(&h.pipeline, &h.db, &mut tx, &body).await.unwrap_err();
@@ -807,7 +861,9 @@ async fn every_statement_carries_the_tenant(pool: PgPoolOptions, connect: PgConn
 
     // The same subject and email in `b`: `a`'s receipt and user are not read, so the create
     // makes `b`'s own user.
-    let mut tx = kn_db::testing::predicate_only_tx(&h.db, &scope).await.unwrap();
+    let mut tx = kn_db::testing::predicate_only_tx(&h.db, &scope, kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     let body = parsed(create_body(&own, "sub-t", "t@example.com", json!({"/groups": "staff"})));
     let (outcome, answer, _) = provision::run(&h.pipeline, &h.db, &mut tx, &body).await.unwrap();
     assert_eq!(outcome, Outcome::Created);

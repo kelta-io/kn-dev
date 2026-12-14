@@ -1599,7 +1599,7 @@
   {
     "id": "kn-dev:acceptance/org-tree/tests/assignments.spec.ts",
     "file": "acceptance/org-tree/README.md",
-    "line": 81,
+    "line": 257,
     "suite": "acceptance/org-tree",
     "rows": [
       "core.authz.org-assignments"
@@ -1609,9 +1609,118 @@
     ]
   },
   {
+    "id": "kn-dev:acceptance/org-tree/tests/async-surfaces.spec.ts",
+    "file": "acceptance/org-tree/README.md",
+    "line": 276,
+    "suite": "acceptance/org-tree",
+    "rows": [
+      "core.authz.org-reach"
+    ],
+    "tags": [
+      "@p9-06"
+    ]
+  },
+  {
+    "id": "kn-dev:acceptance/org-tree/tests/audit.spec.ts",
+    "file": "acceptance/org-tree/README.md",
+    "line": 278,
+    "suite": "acceptance/org-tree",
+    "rows": [
+      "core.authz.org-reach"
+    ],
+    "tags": [
+      "@p9-06"
+    ]
+  },
+  {
+    "id": "kn-dev:acceptance/org-tree/tests/branding.spec.ts",
+    "file": "acceptance/org-tree/README.md",
+    "line": 270,
+    "suite": "acceptance/org-tree",
+    "rows": [
+      "core.tenancy.org-node-settings"
+    ],
+    "tags": [
+      "@p9-08"
+    ]
+  },
+  {
+    "id": "kn-dev:acceptance/org-tree/tests/console.spec.ts",
+    "file": "acceptance/org-tree/README.md",
+    "line": 285,
+    "suite": "acceptance/org-tree",
+    "rows": [
+      "shell.org-console"
+    ],
+    "tags": [
+      "@p9-13"
+    ]
+  },
+  {
+    "id": "kn-dev:acceptance/org-tree/tests/custom-hosts.spec.ts",
+    "file": "acceptance/org-tree/README.md",
+    "line": 272,
+    "suite": "acceptance/org-tree",
+    "rows": [
+      "core.tenancy.custom-domains",
+      "edge.custom-domain-routing"
+    ],
+    "tags": [
+      "@p9-10"
+    ]
+  },
+  {
+    "id": "kn-dev:acceptance/org-tree/tests/domains.spec.ts",
+    "file": "acceptance/org-tree/README.md",
+    "line": 271,
+    "suite": "acceptance/org-tree",
+    "rows": [
+      "core.tenancy.custom-domains"
+    ],
+    "tags": [
+      "@p9-10"
+    ]
+  },
+  {
+    "id": "kn-dev:acceptance/org-tree/tests/email-domains.spec.ts",
+    "file": "acceptance/org-tree/README.md",
+    "line": 273,
+    "suite": "acceptance/org-tree",
+    "rows": [
+      "identity.node-sso"
+    ],
+    "tags": [
+      "@p9-09"
+    ]
+  },
+  {
+    "id": "kn-dev:acceptance/org-tree/tests/files-mcp.spec.ts",
+    "file": "acceptance/org-tree/README.md",
+    "line": 277,
+    "suite": "acceptance/org-tree",
+    "rows": [
+      "core.authz.org-reach"
+    ],
+    "tags": [
+      "@p9-06"
+    ]
+  },
+  {
+    "id": "kn-dev:acceptance/org-tree/tests/flows.spec.ts",
+    "file": "acceptance/org-tree/README.md",
+    "line": 275,
+    "suite": "acceptance/org-tree",
+    "rows": [
+      "core.authz.org-reach"
+    ],
+    "tags": [
+      "@p9-06"
+    ]
+  },
+  {
     "id": "kn-dev:acceptance/org-tree/tests/isolation.spec.ts",
     "file": "acceptance/org-tree/README.md",
-    "line": 80,
+    "line": 256,
     "suite": "acceptance/org-tree",
     "rows": [
       "core.tenancy.org-tree"
@@ -1623,43 +1732,175 @@
   {
     "id": "kn-dev:acceptance/org-tree/tests/moves.spec.ts",
     "file": "acceptance/org-tree/README.md",
-    "line": 77,
+    "line": 253,
     "suite": "acceptance/org-tree",
     "rows": [
       "core.tenancy.org-tree"
     ],
     "tags": [
       "@p9-01"
+    ]
+  },
+  {
+    "id": "kn-dev:acceptance/org-tree/tests/node-admin.spec.ts",
+    "file": "acceptance/org-tree/README.md",
+    "line": 267,
+    "suite": "acceptance/org-tree",
+    "rows": [
+      "core.authz.delegated-node-admin"
+    ],
+    "tags": [
+      "@p9-07"
+    ]
+  },
+  {
+    "id": "kn-dev:acceptance/org-tree/tests/node-billing.spec.ts",
+    "file": "acceptance/org-tree/README.md",
+    "line": 282,
+    "suite": "acceptance/org-tree",
+    "rows": [
+      "billing.org-node-plans"
+    ],
+    "tags": [
+      "@p9-11"
+    ]
+  },
+  {
+    "id": "kn-dev:acceptance/org-tree/tests/node-identity.spec.ts",
+    "file": "acceptance/org-tree/README.md",
+    "line": 274,
+    "suite": "acceptance/org-tree",
+    "rows": [
+      "identity.node-sso"
+    ],
+    "tags": [
+      "@p9-09"
+    ]
+  },
+  {
+    "id": "kn-dev:acceptance/org-tree/tests/node-invitations.spec.ts",
+    "file": "acceptance/org-tree/README.md",
+    "line": 268,
+    "suite": "acceptance/org-tree",
+    "rows": [
+      "core.authz.delegated-node-admin"
+    ],
+    "tags": [
+      "@p9-07"
+    ]
+  },
+  {
+    "id": "kn-dev:acceptance/org-tree/tests/node-quotas.spec.ts",
+    "file": "acceptance/org-tree/README.md",
+    "line": 279,
+    "suite": "acceptance/org-tree",
+    "rows": [
+      "core.tenancy.org-node-quotas"
+    ],
+    "tags": [
+      "@p9-11"
+    ]
+  },
+  {
+    "id": "kn-dev:acceptance/org-tree/tests/node-rate-shares.spec.ts",
+    "file": "acceptance/org-tree/README.md",
+    "line": 281,
+    "suite": "acceptance/org-tree",
+    "rows": [
+      "core.tenancy.org-node-quotas"
+    ],
+    "tags": [
+      "@p9-11"
+    ]
+  },
+  {
+    "id": "kn-dev:acceptance/org-tree/tests/node-settings.spec.ts",
+    "file": "acceptance/org-tree/README.md",
+    "line": 269,
+    "suite": "acceptance/org-tree",
+    "rows": [
+      "core.tenancy.org-node-settings"
+    ],
+    "tags": [
+      "@p9-08"
+    ]
+  },
+  {
+    "id": "kn-dev:acceptance/org-tree/tests/node-usage.spec.ts",
+    "file": "acceptance/org-tree/README.md",
+    "line": 280,
+    "suite": "acceptance/org-tree",
+    "rows": [
+      "core.tenancy.org-node-quotas"
+    ],
+    "tags": [
+      "@p9-11"
     ]
   },
   {
     "id": "kn-dev:acceptance/org-tree/tests/nodes.spec.ts",
     "file": "acceptance/org-tree/README.md",
-    "line": 76,
+    "line": 252,
     "suite": "acceptance/org-tree",
     "rows": [
       "core.tenancy.org-tree"
     ],
     "tags": [
       "@p9-01"
+    ]
+  },
+  {
+    "id": "kn-dev:acceptance/org-tree/tests/offboarding.spec.ts",
+    "file": "acceptance/org-tree/README.md",
+    "line": 284,
+    "suite": "acceptance/org-tree",
+    "rows": [
+      "core.tenancy.org-node-lifecycle"
+    ],
+    "tags": [
+      "@p9-12"
     ]
   },
   {
     "id": "kn-dev:acceptance/org-tree/tests/permissions.spec.ts",
     "file": "acceptance/org-tree/README.md",
-    "line": 79,
+    "line": 255,
     "suite": "acceptance/org-tree",
     "rows": [
       "core.tenancy.org-tree"
     ],
     "tags": [
       "@p9-01"
+    ]
+  },
+  {
+    "id": "kn-dev:acceptance/org-tree/tests/placement.spec.ts",
+    "file": "acceptance/org-tree/README.md",
+    "line": 262,
+    "suite": "acceptance/org-tree",
+    "rows": [
+      "core.authz.org-reach"
+    ],
+    "tags": [
+      "@p9-03"
+    ]
+  },
+  {
+    "id": "kn-dev:acceptance/org-tree/tests/provisioning.spec.ts",
+    "file": "acceptance/org-tree/README.md",
+    "line": 283,
+    "suite": "acceptance/org-tree",
+    "rows": [
+      "core.tenancy.org-node-lifecycle"
+    ],
+    "tags": [
+      "@p9-12"
     ]
   },
   {
     "id": "kn-dev:acceptance/org-tree/tests/quotas.spec.ts",
     "file": "acceptance/org-tree/README.md",
-    "line": 78,
+    "line": 254,
     "suite": "acceptance/org-tree",
     "rows": [
       "core.tenancy.org-tree"
@@ -1669,9 +1910,45 @@
     ]
   },
   {
+    "id": "kn-dev:acceptance/org-tree/tests/reach.spec.ts",
+    "file": "acceptance/org-tree/README.md",
+    "line": 261,
+    "suite": "acceptance/org-tree",
+    "rows": [
+      "core.authz.org-reach"
+    ],
+    "tags": [
+      "@p9-03"
+    ]
+  },
+  {
+    "id": "kn-dev:acceptance/org-tree/tests/read-surfaces.spec.ts",
+    "file": "acceptance/org-tree/README.md",
+    "line": 265,
+    "suite": "acceptance/org-tree",
+    "rows": [
+      "core.authz.org-reach"
+    ],
+    "tags": [
+      "@p9-05"
+    ]
+  },
+  {
+    "id": "kn-dev:acceptance/org-tree/tests/realtime.spec.ts",
+    "file": "acceptance/org-tree/README.md",
+    "line": 266,
+    "suite": "acceptance/org-tree",
+    "rows": [
+      "core.authz.org-reach"
+    ],
+    "tags": [
+      "@p9-05"
+    ]
+  },
+  {
     "id": "kn-dev:acceptance/org-tree/tests/revocation.spec.ts",
     "file": "acceptance/org-tree/README.md",
-    "line": 84,
+    "line": 260,
     "suite": "acceptance/org-tree",
     "rows": [
       "core.authz.org-assignments"
@@ -1683,19 +1960,31 @@
   {
     "id": "kn-dev:acceptance/org-tree/tests/sign-in.spec.ts",
     "file": "acceptance/org-tree/README.md",
-    "line": 82,
+    "line": 258,
     "suite": "acceptance/org-tree",
     "rows": [
       "core.authz.org-assignments"
     ],
     "tags": [
       "@p9-02"
+    ]
+  },
+  {
+    "id": "kn-dev:acceptance/org-tree/tests/surface.spec.ts",
+    "file": "acceptance/org-tree/README.md",
+    "line": 263,
+    "suite": "acceptance/org-tree",
+    "rows": [
+      "core.authz.org-reach"
+    ],
+    "tags": [
+      "@p9-03"
     ]
   },
   {
     "id": "kn-dev:acceptance/org-tree/tests/switch.spec.ts",
     "file": "acceptance/org-tree/README.md",
-    "line": 83,
+    "line": 259,
     "suite": "acceptance/org-tree",
     "rows": [
       "core.authz.org-assignments"
@@ -1705,9 +1994,21 @@
     ]
   },
   {
+    "id": "kn-dev:acceptance/org-tree/tests/tagging.spec.ts",
+    "file": "acceptance/org-tree/README.md",
+    "line": 264,
+    "suite": "acceptance/org-tree",
+    "rows": [
+      "core.authz.org-reach"
+    ],
+    "tags": [
+      "@p9-04"
+    ]
+  },
+  {
     "id": "kn-dev:acceptance/org-tree/tests/types.spec.ts",
     "file": "acceptance/org-tree/README.md",
-    "line": 75,
+    "line": 251,
     "suite": "acceptance/org-tree",
     "rows": [
       "core.tenancy.org-tree"

@@ -17,7 +17,7 @@ paths:
   /internal/identity/sign-in/{tenantId}:
     get:
       operationId: getInternalSignInData
-      summary: One tenant's sign-in methods, theme and identity copy.
+      summary: One tenant's sign-in methods, theme and identity copy, at the root or one org node.
       parameters:
         - name: tenantId
           in: path
@@ -32,6 +32,15 @@ paths:
             duplicates). Absent or empty: `en` only. A list core cannot read answers `400`: a
             kn-identity bug, never reachable from a request's input.
           schema: { type: string, maxLength: 400 }
+        - name: orgNode
+          in: query
+          required: false
+          description: |
+            (kn-dev spec p9/08 R14) A node of the tenant: the theme, the copy (`ui.messages.set`) and
+            `brandName` resolve at the tenant and that node's path, never at a profile or user. A
+            node that is not the tenant's answers the root's data, with `orgNodeId` `null`, never
+            an error. kn-identity sends it only for a non-root node; core deploys first.
+          schema: { type: string, format: uuid }
       security:
         - internalToken: []
       responses:

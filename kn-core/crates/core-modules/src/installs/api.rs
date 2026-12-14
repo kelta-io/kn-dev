@@ -238,7 +238,10 @@ struct Before {
 
 async fn read_before(state: &ModulesState, caller: &Caller, request: &PlanRequest) -> Result<Before, ApiError> {
     let scope = caller.tenant.scope();
-    let mut tx = state.db().begin_tenant_read(&scope).await?;
+    let mut tx = state
+        .db()
+        .begin_tenant_read(&scope, kn_db::NodeBinding::root("core-modules:installs/api"))
+        .await?;
     let install = match &request.install {
         Some(id) => Some(
             store::get(&mut tx, parse_id(id)?, false)
@@ -1169,7 +1172,13 @@ async fn refused(
         via: None,
     };
     let result: Result<(), ApiError> = async {
-        let mut tx = state.db().begin_tenant(&caller.tenant.scope()).await?;
+        let mut tx = state
+            .db()
+            .begin_tenant(
+                &caller.tenant.scope(),
+                kn_db::NodeBinding::root("core-modules:installs/api"),
+            )
+            .await?;
         let receipt = versions::tenant_audit(
             state,
             &mut tx,
@@ -2048,7 +2057,10 @@ async fn definitions_of(
     install: &Install,
 ) -> Result<Vec<module_settings::Definition>, ApiError> {
     let scope = caller.tenant.scope();
-    let mut tx = state.db().begin_tenant_read(&scope).await?;
+    let mut tx = state
+        .db()
+        .begin_tenant_read(&scope, kn_db::NodeBinding::root("core-modules:installs/api"))
+        .await?;
     let version = versions::visible(state, &mut tx, install.version_id(), true)
         .await?
         .ok_or_else(|| versions::internal(&"an install's version is gone"))?;
@@ -2077,7 +2089,10 @@ async fn set_settings(
 ) -> Result<(), ApiError> {
     for _ in 0..3 {
         let scope = caller.tenant.scope();
-        let mut tx = state.db().begin_tenant_read(&scope).await?;
+        let mut tx = state
+            .db()
+            .begin_tenant_read(&scope, kn_db::NodeBinding::root("core-modules:installs/api"))
+            .await?;
         let seen = store::get(&mut tx, id, false)
             .await?
             .ok_or_else(|| versions::not_found(raw))?;
@@ -2086,7 +2101,10 @@ async fn set_settings(
         if let Some(refusal) = settings_refusal(&definitions, values) {
             return Err(refusal);
         }
-        let mut tx = state.db().begin_tenant(&scope).await?;
+        let mut tx = state
+            .db()
+            .begin_tenant(&scope, kn_db::NodeBinding::root("core-modules:installs/api"))
+            .await?;
         guard(state, &mut tx).await?;
         let install = store::get(&mut tx, id, true)
             .await?
@@ -2169,7 +2187,10 @@ async fn patch_route(
     if let (Some(values), Some(_)) = (&patch.settings, patch.enabled) {
         // With `enabled` in the request, the values are refused before the install changes.
         let scope = caller.tenant.scope();
-        let mut tx = state.db().begin_tenant_read(&scope).await?;
+        let mut tx = state
+            .db()
+            .begin_tenant_read(&scope, kn_db::NodeBinding::root("core-modules:installs/api"))
+            .await?;
         let install = store::get(&mut tx, uuid, false)
             .await?
             .ok_or_else(|| versions::not_found(&id))?;
@@ -2206,7 +2227,13 @@ async fn disable(
     id: Uuid,
     raw: &str,
 ) -> Result<(), ApiError> {
-    let mut tx = state.db().begin_tenant(&caller.tenant.scope()).await?;
+    let mut tx = state
+        .db()
+        .begin_tenant(
+            &caller.tenant.scope(),
+            kn_db::NodeBinding::root("core-modules:installs/api"),
+        )
+        .await?;
     guard(state, &mut tx).await?;
     let install = store::get(&mut tx, id, true)
         .await?
@@ -2337,7 +2364,13 @@ async fn enable(
     id: Uuid,
     raw: &str,
 ) -> Result<(), ApiError> {
-    let mut tx = state.db().begin_tenant_read(&caller.tenant.scope()).await?;
+    let mut tx = state
+        .db()
+        .begin_tenant_read(
+            &caller.tenant.scope(),
+            kn_db::NodeBinding::root("core-modules:installs/api"),
+        )
+        .await?;
     let current = store::get(&mut tx, id, false)
         .await?
         .ok_or_else(|| versions::not_found(raw))?;
@@ -2369,7 +2402,13 @@ async fn enable(
         return Err(conflict("MODULE_ENABLE_BLOCKED", "The install's checks fail")
             .with_meta(meta(&[("blockers", findings(&checked.blockers))])));
     }
-    let mut tx = state.db().begin_tenant(&caller.tenant.scope()).await?;
+    let mut tx = state
+        .db()
+        .begin_tenant(
+            &caller.tenant.scope(),
+            kn_db::NodeBinding::root("core-modules:installs/api"),
+        )
+        .await?;
     guard(state, &mut tx).await?;
     let install = store::get(&mut tx, id, true)
         .await?

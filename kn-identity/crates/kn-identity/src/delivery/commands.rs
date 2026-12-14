@@ -291,9 +291,13 @@ struct Plan<'a> {
     ttl: std::time::Duration,
     /// `identity.portal-invite.ttl-seconds` (kn-dev spec p5/10).
     portal_ttl: std::time::Duration,
-    /// The tenant's sign-in data, read outside the locks: a portal invite needs a `magic-link`
-    /// method offered to its target, so a `PORTAL` target without it is unavailable.
-    sign_in: Option<crate::core_client::sign_in::SignInData>,
+    /// The tenant's sign-in data and the target's live assignments, read outside the locks: a
+    /// portal invite needs a `magic-link` method that allows one of them (kn-dev spec p9/02 R33),
+    /// so a `PORTAL` target without them is unavailable.
+    sign_in: Option<(
+        crate::core_client::sign_in::SignInData,
+        Vec<crate::core_client::LiveAssignment>,
+    )>,
     limit: usize,
     context: &'a kn_nats::EventContext,
     /// `identity.email-verification.window-seconds` (only [`Command::Verify`] counts).
@@ -366,12 +370,12 @@ impl Plan<'_> {
             let Some(recipient) = current.recipient() else {
                 return Err(Failure::Ineligible);
             };
-            let data = self.sign_in.as_ref().ok_or(Failure::Unavailable)?;
+            let (data, live) = self.sign_in.as_ref().ok_or(Failure::Unavailable)?;
             let found = core_identity_data::signin::by_id(&mut tx, self.user)
                 .await
                 .map_err(|_| Failure::Unavailable)?;
             let offered = found.as_ref().is_some_and(|(row, _)| {
-                data.magic_link_offered(&row.user_type, row.profile_name.as_deref())
+                data.magic_link_allowing(&row.user_type, live.iter().map(|a| a.profile_name.as_str()))
                     .is_some()
             });
             if !offered {
@@ -437,6 +441,10 @@ impl Plan<'_> {
         let expires_at = current.now + if portal { self.portal_ttl } else { self.ttl };
         let identity =
             Identity::new(self.tenant, id, self.user, Some(link), purpose).map_err(|_| Failure::Unavailable)?;
+        // Kn-dev spec p9/08 R17: the recipient's node, on the mail and on its link.
+        let node = super::node::of_recipient(&mut tx, &lock)
+            .await
+            .map_err(|_| Failure::Unavailable)?;
         let action = if self.command == Command::Verify {
             crate::recovery::verify_url(&self.issuer, &token.token)
         } else if portal {
@@ -444,6 +452,7 @@ impl Plan<'_> {
         } else {
             crate::claim::url(&self.issuer, &token.token)
         };
+        let action = super::node::link(action, node);
         let expires = expires_at.to_string();
         let mut variables = BTreeMap::from([("actionUrl", action.expose().as_str()), ("expiresAt", expires.as_str())]);
         if let Some(name) = current.row.first_name.as_deref().filter(|name| !name.trim().is_empty()) {
@@ -452,8 +461,8 @@ impl Plan<'_> {
         if self.command == Command::Verify {
             variables.insert("email", recipient);
         }
-        let request =
-            FrozenRequest::freeze(identity, recipient, variables, self.limit).map_err(|_| Failure::Unavailable)?;
+        let request = FrozenRequest::freeze(identity, recipient, variables, node, self.limit)
+            .map_err(|_| Failure::Unavailable)?;
         let envelope = self
             .state
             .delivery_key
@@ -479,6 +488,7 @@ impl Plan<'_> {
                 credential_epoch: epoch,
                 resume: None,
                 headless: None,
+                activates: false,
             },
         )
         .await
@@ -494,6 +504,7 @@ impl Plan<'_> {
                 protected: current.protected,
                 envelope: &envelope,
                 expires_at: Some(expires_at),
+                org_node: node,
             },
         )
         .await
@@ -582,10 +593,15 @@ pub async fn execute(
     // A portal invite's offer check (kn-dev spec p5/10), read outside every lock; best effort, so
     // an `INTERNAL` target never waits on it.
     let sign_in = if command == Command::Invite {
-        tokio::time::timeout_at(deadline, state.core.sign_in_data(tenant, &[]))
+        let data = tokio::time::timeout_at(deadline, state.core.sign_in_data(tenant, None, &[]))
             .await
             .ok()
-            .and_then(Result::ok)
+            .and_then(Result::ok);
+        let live = tokio::time::timeout_at(deadline, crate::assignments::live_of_user(state, tenant, target.user))
+            .await
+            .ok()
+            .and_then(Result::ok);
+        data.zip(live)
     } else {
         None
     };
@@ -626,10 +642,13 @@ pub async fn execute(
             Err(crate::core_client::security::Error::NotFound) => None,
             Err(error) => return Err(error.into()),
         };
-        let mut tx = tokio::time::timeout_at(deadline, state.db.begin_tenant(&scope))
-            .await
-            .map_err(|_| Failure::Unavailable)?
-            .map_err(|_| Failure::Unavailable)?;
+        let mut tx = tokio::time::timeout_at(
+            deadline,
+            state.db.begin_tenant(&scope, kn_db::NodeBinding::root("test")),
+        )
+        .await
+        .map_err(|_| Failure::Unavailable)?
+        .map_err(|_| Failure::Unavailable)?;
         let lock = fence::lock(&mut tx, target.user, deadline)
             .await
             .map_err(|_| Failure::Unavailable)?;
@@ -783,6 +802,8 @@ impl Http<'_> {
         let context = kn_nats::EventContext {
             correlation_id: Some(self.request.as_str().to_owned()),
             user_id: self.ctx.assertion.subject,
+            // Kn-dev spec p9/06 R36: the caller's bound node.
+            org_node: self.ctx.assertion.binding.map(|binding| binding.node),
         };
         match execute(self.state, self.ctx, target, command, &context).await {
             Err(Failure::Throttled(seconds)) => {

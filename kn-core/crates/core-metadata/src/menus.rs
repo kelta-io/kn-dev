@@ -57,8 +57,9 @@ const SIGN_OUT: &str = "shell.sign-out";
 const SETUP_REGION: &str = "setup";
 const USER_REGION: &str = "user";
 
-const ACTIONS: [&str; 5] = [
+const ACTIONS: [&str; 6] = [
     "shell.switch-workspace",
+    "shell.switch-assignment",
     "shell.api-tokens",
     "shell.theme-mode",
     "shell.density",
@@ -348,6 +349,12 @@ impl Checker<'_> {
             Some(Value::String(text)) if !too_long(text, MAX_QUERY_VALUE) => {}
             Some(Value::Number(_) | Value::Bool(_)) => {}
             Some(value @ Value::Object(_)) if is_user_token(value) => {}
+            // Kn-dev spec p9/13 R5: a menu is not tree-scoped, so it keeps `id` only.
+            Some(value @ Value::Object(_)) if is_org_node_token(value) => self.errors.push(FieldError::new(
+                &pointer,
+                INVALID_TOKEN,
+                "A menu count takes {\"$user\": \"id\"}, never {\"$user\": \"orgNode\"}",
+            )),
             Some(Value::Object(_)) => self.errors.push(FieldError::new(
                 &pointer,
                 INVALID_TOKEN,
@@ -417,6 +424,13 @@ pub fn is_user_token(value: &Value) -> bool {
     value
         .as_object()
         .is_some_and(|members| members.len() == 1 && members.get("$user").and_then(Value::as_str) == Some("id"))
+}
+
+/// Whether `value` is `{"$user": "orgNode"}` (kn-dev spec p9/13 R5), which a menu refuses.
+fn is_org_node_token(value: &Value) -> bool {
+    value
+        .as_object()
+        .is_some_and(|members| members.len() == 1 && members.get("$user").and_then(Value::as_str) == Some("orgNode"))
 }
 
 /// The links of `items` that carry a `count`, children included.

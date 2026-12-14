@@ -14,7 +14,7 @@
         "gate": "none"
       },
       "summary": "Search every user collection the caller may read.",
-      "description": "`filter[text]` is required (missing: `400` `INVALID_QUERY`), once; any other filter,\n`page[number]` (search gives the top page only, C3), `q` and `limit` (C1) answer `400`\n`INVALID_QUERY`. The text is trimmed: shorter than `search.query.min-length` (default 3)\nanswers `200` with an empty `data` and runs no search (R3); longer than\n`search.query.max-length` (default 256) is `400` `INVALID_QUERY`, `source.parameter`\n`filter[text]`. Terms are split on every non-alphanumeric character and ORed; the last\nterm is a prefix when it has at least `search.query.min-prefix-length` characters (C9).\nHits come in rank order with a stable tie-break (R2). `503` `DATABASE_BUSY` when the\nindex or the caller's authorization snapshot is unavailable.",
+      "description": "`filter[text]` is required (missing: `400` `INVALID_QUERY`), once; any other filter,\n`page[number]` (search gives the top page only, C3), `q` and `limit` (C1) answer `400`\n`INVALID_QUERY`. The text is trimmed: shorter than `search.query.min-length` (default 3)\nanswers `200` with an empty `data` and runs no search (R3); longer than\n`search.query.max-length` (default 256) is `400` `INVALID_QUERY`, `source.parameter`\n`filter[text]`. Terms are split on every non-alphanumeric character and ORed; the last\nterm is a prefix when it has at least `search.query.min-prefix-length` characters (C9).\nHits come in rank order with a stable tie-break (R2). `503` `DATABASE_BUSY` when the\nindex or the caller's authorization snapshot is unavailable.\n\nAt an org node (kn-dev spec p9/05 R5–R7) each branch keeps only the records in the binding's reach, inside the statement before ranking and the limit, so a record out of reach never takes a hit's place.",
       "parameters": [
         {
           "name": "filter[text]",
@@ -1112,7 +1112,7 @@
         },
         "toolset": "admin"
       },
-      "summary": "The stored values the caller may see (tenant and profile values; tier and platform values for a platform admin).",
+      "summary": "The stored values the caller may see (tenant, org-node and profile values; tier and platform values for a platform admin).",
       "description": "",
       "parameters": [
         {
@@ -1133,10 +1133,22 @@
           "schema": {
             "enum": [
               "tenant",
+              "org-node",
               "profile",
               "tier",
               "platform"
             ]
+          }
+        },
+        {
+          "name": "filter[orgNodeId]",
+          "in": "query",
+          "required": false,
+          "family": "filter",
+          "description": "The values of one org node (kn-dev spec p9/08 R5).",
+          "schema": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       ],
@@ -1159,8 +1171,8 @@
         },
         "toolset": "admin"
       },
-      "summary": "Stores a value at one scope (tenant or profile; tier and platform in a `PlatformTx`, platform admin only).",
-      "description": "A value already stored for that key and scope (and tier or profile) answers `409` `CONFLICT` with\n`meta.id`, the stored value's id: `PATCH` it instead.",
+      "summary": "Stores a value at one scope (tenant, org-node or profile; tier and platform in a `PlatformTx`, platform admin only).",
+      "description": "A value already stored for that key and scope (and tier, profile or org node) answers `409` `CONFLICT` with\n`meta.id`, the stored value's id: `PATCH` it instead. An `org-node` value (kn-dev spec p9/08\nR2, R3, R6) names its node with the relationship `orgNodeId`: missing, or sent with another\nscope, is `400 INVALID_PAYLOAD`; the root is `400` `orgNodeIsRoot`; no node of the tenant is\n`400` `enum`, each at `/data/relationships/orgNodeId`.\n\nA caller bound below the root (a node admin, kn-dev spec p9/07 R29) writes only an\n`org-node` value of a definition marked `nodeAdminEditable`, with the definition's write\npermission, at a node in its reach, the binding node included: any other scope or key is\n`403 FORBIDDEN` with `meta.reason: nodeAdmin`; a node out of reach (the root and the\nbinding node's ancestors included) is `400 orgNodeNotInReach` at\n`/data/relationships/orgNodeId`. For a key with `nodeAdminChoices`, a value that is not\none of the choices at that node (`GET /api/setting-choices`",
       "parameters": [],
       "body": {
         "mediaType": "application/vnd.api+json",
@@ -1342,7 +1354,7 @@
         "toolset": "admin"
       },
       "summary": "One setting with its definition, its chain and the relationship `values`.",
-      "description": "`profileId` previews the setting for that profile: an id that is no profile of the tenant answers `400`.",
+      "description": "`profileId` previews the setting for that profile: an id that is no profile of the tenant\nanswers `400`. `orgNodeId` (kn-dev spec p9/08 R5), with or without `profileId`, previews\nit at that node: the chain lists one `org-node` entry per node of the path, nearest first,\neach with its `scopeId` and `set`, between `profile` and `tenant`. The root shows no\n`org-node` entry; an id that is no node of the tenant answers `400 INVALID_QUERY` with\n`source.parameter` `orgNodeId`.",
       "parameters": [
         {
           "name": "key",
@@ -1365,6 +1377,15 @@
         },
         {
           "name": "profileId",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "name": "orgNodeId",
           "in": "query",
           "required": false,
           "schema": {
@@ -1880,7 +1901,7 @@
         "gate": "none"
       },
       "summary": "Every active collection's definition, with its JSON Schema (spec p2/10 K5).",
-      "description": "The active collections the caller may see (the same set as `GET /api/collections`),\nsorted by `name` unless `sort` asks otherwise, paged (spec p2/40 rule 10). Each resource\ncarries `schema` and `schemaHash` (spec p2/10 K1): `@kn/sdk`'s generator reads this list\nonce, with `fields[collection-definitions]=name,schema,schemaHash`. `filter[name]`\n(`filter[name][eq]`, `filter[name][in]`) selects by name; `include` admits `collection`\nand `fieldRecords`. Any other parameter answers `400` `INVALID_QUERY`.",
+      "description": "The active collections the caller may see (the same set as `GET /api/collections`),\nsorted by `name` unless `sort` asks otherwise, paged (spec p2/40 rule 10). Each resource\ncarries `schema` and `schemaHash` (spec p2/10 K1): `@kn/sdk`'s generator reads this list\nonce, with `fields[collection-definitions]=name,schema,schemaHash`. `filter[name]`\n(`filter[name][eq]`, `filter[name][in]`) selects by name; `include` admits `collection`\nand `fieldRecords`. Any other parameter answers `400` `INVALID_QUERY`.\n\nAt an org node (kn-dev spec p9/05 R23) the list leaves out the `root` system collections, which a binding below the root never reaches.",
       "parameters": [
         {
           "name": "filter[name]",
@@ -1989,7 +2010,7 @@
         "gate": "none"
       },
       "summary": "A collection's definition and its active fields in field order (spec p1/07 R23).",
-      "description": "No `included` unless `include` asks for `collection` or `fieldRecords`; any other path is\n`400` `INVALID_QUERY`. `fields[collection-definitions]`, `fields[collections]` and\n`fields[fields]` narrow each type's resources (spec p2/40 rule 2). An unknown or inactive\nname answers `404` `COLLECTION_NOT_FOUND`.",
+      "description": "No `included` unless `include` asks for `collection` or `fieldRecords`; any other path is\n`400` `INVALID_QUERY`. `fields[collection-definitions]`, `fields[collections]` and\n`fields[fields]` narrow each type's resources (spec p2/40 rule 2). An unknown or inactive\nname answers `404` `COLLECTION_NOT_FOUND`.\n\nAt an org node (kn-dev spec p9/05 R23) a `root` system collection answers `404 COLLECTION_NOT_FOUND`.",
       "parameters": [
         {
           "name": "name",
@@ -3683,7 +3704,7 @@
         "toolset": "me"
       },
       "summary": "The caller as a `principals` resource.",
-      "description": "`id` the caller's user id; attributes `email`, `displayName`, `userType`, `status`,\n`platformAdmin`; relationships `user`, `profile` (`null` without one), `tenant` and\n`permissions` (`links.related` `/{slug}/api/me/permissions`). `include=permissions` adds\nthe `principal-permissions` resource to `included`; any other include path answers `400`\n`INVALID_QUERY`, `source.parameter` `include`.",
+      "description": "`id` the caller's user id; attributes `email`, `displayName`, `userType`, `status`,\n`platformAdmin`; relationships `user`, `profile` (`null` without one), `tenant` and\n`permissions` (`links.related` `/{slug}/api/me/permissions`), and (kn-dev spec p9/02 R27)\n`orgAssignment` (`org-assignments`) and `orgNode` (`org-nodes`): the assignment the\ncaller's credential is bound to and its node. `profile` is that assignment's profile, and\n`platformAdmin` holds only with the root binding. `include=permissions` adds\nthe `principal-permissions` resource to `included`; any other include path answers `400`\n`INVALID_QUERY`, `source.parameter` `include`.",
       "parameters": [
         {
           "name": "include",
@@ -3860,6 +3881,37 @@
       "body": null,
       "success": 204,
       "successMediaType": null
+    },
+    {
+      "name": "list_my_org_assignments",
+      "operationId": "listMyOrgAssignments",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/me/org-assignments",
+      "file": "openapi/core/me.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": "none",
+        "toolset": "me"
+      },
+      "summary": "The caller's own live org assignments (kn-dev spec p9/02 R27).",
+      "description": "Route `core.me.org-assignments`; needs `API_ACCESS` only, never the `org-assignments`\nread permission, and passes the edge with a non-root binding (R28). Each live assignment\nof the caller (`ACTIVE`, its node not effectively suspended) as an `org-assignments`\nresource, ordered by `lastUsedAt` (most recent first, never used last), then node name.\n`include` takes `orgNode` and `profile`: each included `org-nodes` resource carries only\n`name` and `nodeType` (the type's name, as `org-nodes` serves it), each `profiles` resource only `name`. Any other\ninclude path answers `400` `INVALID_QUERY`, `source.parameter` `include`. No paging: a\nuser holds few assignments.",
+      "parameters": [
+        {
+          "name": "include",
+          "in": "query",
+          "required": false,
+          "family": "include",
+          "description": "Comma-separated relationship paths to include (compound document: full linkage, each\nresource once). An operation that admits it lists its paths; any other path answers\n`400` `INVALID_QUERY`, `source.parameter` `include`.\n",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "body": null,
+      "success": 200,
+      "successMediaType": "application/vnd.api+json"
     },
     {
       "name": "get_my_permissions",
@@ -4047,8 +4099,8 @@
         "gate": "none",
         "toolset": "me"
       },
-      "summary": "The effective value of every `client` setting for the caller, user and profile values included.",
-      "description": "",
+      "summary": "The effective value of every `client` setting for the caller, user, profile and org-node values included.",
+      "description": "Resolved with the caller's profile, its user values and the node path of its bound node\n(kn-dev spec p9/08 R10). A value from a node reports `source` `{scope: \"org-node\"}`\nwithout `scopeId`, so a caller never learns an ancestor's id.",
       "parameters": [
         {
           "name": "filter[key][in]",
@@ -4259,7 +4311,7 @@
         "toolset": "metrics"
       },
       "summary": "The metrics you may query, with their descriptions, synonyms, dimensions and format.",
-      "description": "The active metrics whose collection and named fields the caller may read (R7), sorted by\n`displayName`, paged (`page[size]` at most 200). `filter[q]` matches `name`,\n`displayName`, `synonyms` and `description`, case-insensitively: search by meaning\n(\"backlog\", \"revenue\") before asking for a result. Each resource's `id` is the metric's\nname. A metric's filters are never served: `measure` comes without its ratio sides'\n`filter`, and the base `filter` is left out.",
+      "description": "The active metrics whose collection and named fields the caller may read (R7), sorted by\n`displayName`, paged (`page[size]` at most 200). `filter[q]` matches `name`,\n`displayName`, `synonyms` and `description`, case-insensitively: search by meaning\n(\"backlog\", \"revenue\") before asking for a result. Each resource's `id` is the metric's\nname. A metric's filters are never served: `measure` comes without its ratio sides'\n`filter`, and the base `filter` is left out.\n\nAt an org node (kn-dev spec p9/05 R11) the list is decided at the binding: the metrics whose collection that binding may read.",
       "parameters": [
         {
           "name": "filter[q]",
@@ -4313,7 +4365,7 @@
         "toolset": "metrics"
       },
       "summary": "One metric you may query.",
-      "description": "As one resource of `GET /api/metric-definitions`. An unknown, inactive or unreadable\nmetric is `404` `METRIC_NOT_FOUND`.",
+      "description": "As one resource of `GET /api/metric-definitions`. An unknown, inactive or unreadable\nmetric is `404` `METRIC_NOT_FOUND`.\n\nAt an org node (kn-dev spec p9/05 R11) the metric is decided at the binding: `404` when its collection is not readable there.",
       "parameters": [
         {
           "name": "name",
@@ -4345,7 +4397,7 @@
         "toolset": "metrics"
       },
       "summary": "What moved a metric between a range and its comparison, per dimension.",
-      "description": "One `metric-drivers` resource (R15): for each declared dimension, up to\n`query.metrics.max-driver-dimensions` in declared order, the values ranked by\n`abs(delta)`, the top `query.metrics.drivers-top` kept, each with its `share` of the\ntotal's delta (`null` when the total's delta is 0). Use it to answer \"why did it change?\".\nTakes the results' range, `timeZone`, dimension filters and `compareTo` (default\n`previous`), not `groupBy` or `timeBucket`. Only a `count` or `sum` metric has drivers;\nany other is `400` `INVALID_QUERY`, as is a metric with no `timeField`.",
+      "description": "One `metric-drivers` resource (R15): for each declared dimension, up to\n`query.metrics.max-driver-dimensions` in declared order, the values ranked by\n`abs(delta)`, the top `query.metrics.drivers-top` kept, each with its `share` of the\ntotal's delta (`null` when the total's delta is 0). Use it to answer \"why did it change?\".\nTakes the results' range, `timeZone`, dimension filters and `compareTo` (default\n`previous`), not `groupBy` or `timeBucket`. Only a `count` or `sum` metric has drivers;\nany other is `400` `INVALID_QUERY`, as is a metric with no `timeField`.\n\nAt an org node (kn-dev spec p9/05 R10) every driver counts only the records in the binding's reach; a dimension label out of reach is the referenced id.",
       "parameters": [
         {
           "name": "name",
@@ -5376,6 +5428,464 @@
       "successMediaType": "application/vnd.api+json"
     },
     {
+      "name": "list_org_node_domain_checks",
+      "operationId": "listOrgNodeDomainChecks",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/org-node-domain-checks",
+      "file": "openapi/core/org-node-domains.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_SETUP"
+        },
+        "toolset": "admin"
+      },
+      "summary": "The kept checks (the last `domains.check.history-size` per domain), newest first.",
+      "description": "",
+      "parameters": [
+        {
+          "name": "filter[domain]",
+          "in": "query",
+          "required": false,
+          "family": "filter",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "filter[result]",
+          "in": "query",
+          "required": false,
+          "family": "filter",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "fields[{type}]",
+          "in": "query",
+          "required": false,
+          "family": "fields",
+          "description": "A sparse fieldset: comma-separated attribute and relationship names of `{type}`. Every\nresource of that type in `data` and `included` has exactly those fields (`type`, `id`,\n`links` and `meta` stay). An unknown name answers `400` `INVALID_QUERY`,\n`source.parameter` `fields[{type}]`. Plain `fields` (no type) is `400`.\n",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "sort",
+          "in": "query",
+          "required": false,
+          "family": "sort",
+          "description": "Comma-separated field names; `-` before a name sorts it descending.",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "page[number]",
+          "in": "query",
+          "required": false,
+          "family": "page",
+          "description": "From 1. Below 1 or unparsable is the default, 1.",
+          "schema": {
+            "type": "string",
+            "default": "1"
+          }
+        },
+        {
+          "name": "page[size]",
+          "in": "query",
+          "required": false,
+          "family": "page",
+          "description": "Default: the setting `query.page-size.default` (20), itself clamped to `max-http`.\nClamped to 1 – `query.page-size.max-http` (200). Unparsable is the default. Only a size\nabove the maximum adds `meta.page.requestedSize` and `meta.page.clamped: true`.\n",
+          "schema": {
+            "type": "string",
+            "default": "20"
+          }
+        }
+      ],
+      "body": null,
+      "success": 200,
+      "successMediaType": "application/vnd.api+json"
+    },
+    {
+      "name": "create_org_node_domain_check",
+      "operationId": "createOrgNodeDomainCheck",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/org-node-domain-checks",
+      "file": "openapi/core/org-node-domains.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "plan",
+        "detail": "A verified check routes the host to the tenant; a person approves.",
+        "gate": {
+          "system": "MANAGE_DOMAINS"
+        },
+        "toolset": "admin"
+      },
+      "summary": "Checks a domain's proof now (`MANAGE_DOMAINS`).",
+      "description": "The relationship `domain` (`400 reference` when missing or not the tenant's). The answer's `result` is `VERIFIED`, `RECORD_MISSING`, `IN_USE`, `TAKEOVER_PENDING` or `DNS_ERROR` (R10). Within `domains.check.min-interval-seconds` of the domain's last check asked here, `429 RATE_LIMIT_EXCEEDED` with `Retry-After`, and nothing runs.",
+      "parameters": [],
+      "body": {
+        "mediaType": "application/vnd.api+json",
+        "required": true,
+        "schema": {
+          "$ref": "schemas/core/org-node-domain-check.v1.schema.json#/$defs/create"
+        }
+      },
+      "success": 201,
+      "successMediaType": "application/vnd.api+json"
+    },
+    {
+      "name": "get_org_node_domain_check",
+      "operationId": "getOrgNodeDomainCheck",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/org-node-domain-checks/{id}",
+      "file": "openapi/core/org-node-domains.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_SETUP"
+        },
+        "toolset": "admin"
+      },
+      "summary": "One check.",
+      "description": "",
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "name": "fields[{type}]",
+          "in": "query",
+          "required": false,
+          "family": "fields",
+          "description": "A sparse fieldset: comma-separated attribute and relationship names of `{type}`. Every\nresource of that type in `data` and `included` has exactly those fields (`type`, `id`,\n`links` and `meta` stay). An unknown name answers `400` `INVALID_QUERY`,\n`source.parameter` `fields[{type}]`. Plain `fields` (no type) is `400`.\n",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "body": null,
+      "success": 200,
+      "successMediaType": "application/vnd.api+json"
+    },
+    {
+      "name": "list_org_node_domains",
+      "operationId": "listOrgNodeDomains",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/org-node-domains",
+      "file": "openapi/core/org-node-domains.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_SETUP"
+        },
+        "toolset": "admin"
+      },
+      "summary": "The tenant's custom domains (`MANAGE_DOMAINS` or `VIEW_SETUP`).",
+      "description": "",
+      "parameters": [
+        {
+          "name": "filter[host]",
+          "in": "query",
+          "required": false,
+          "family": "filter",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "filter[status]",
+          "in": "query",
+          "required": false,
+          "family": "filter",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "filter[orgNode]",
+          "in": "query",
+          "required": false,
+          "family": "filter",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "fields[{type}]",
+          "in": "query",
+          "required": false,
+          "family": "fields",
+          "description": "A sparse fieldset: comma-separated attribute and relationship names of `{type}`. Every\nresource of that type in `data` and `included` has exactly those fields (`type`, `id`,\n`links` and `meta` stay). An unknown name answers `400` `INVALID_QUERY`,\n`source.parameter` `fields[{type}]`. Plain `fields` (no type) is `400`.\n",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "sort",
+          "in": "query",
+          "required": false,
+          "family": "sort",
+          "description": "Comma-separated field names; `-` before a name sorts it descending.",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "page[number]",
+          "in": "query",
+          "required": false,
+          "family": "page",
+          "description": "From 1. Below 1 or unparsable is the default, 1.",
+          "schema": {
+            "type": "string",
+            "default": "1"
+          }
+        },
+        {
+          "name": "page[size]",
+          "in": "query",
+          "required": false,
+          "family": "page",
+          "description": "Default: the setting `query.page-size.default` (20), itself clamped to `max-http`.\nClamped to 1 – `query.page-size.max-http` (200). Unparsable is the default. Only a size\nabove the maximum adds `meta.page.requestedSize` and `meta.page.clamped: true`.\n",
+          "schema": {
+            "type": "string",
+            "default": "20"
+          }
+        }
+      ],
+      "body": null,
+      "success": 200,
+      "successMediaType": "application/vnd.api+json"
+    },
+    {
+      "name": "create_org_node_domain",
+      "operationId": "createOrgNodeDomain",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/org-node-domains",
+      "file": "openapi/core/org-node-domains.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "plan",
+        "detail": "A host routes the tenant's traffic once proven; a person approves (kn-dev spec p9/10 R4).",
+        "gate": {
+          "system": "MANAGE_DOMAINS"
+        },
+        "toolset": "admin"
+      },
+      "summary": "Adds a host to a node, `PENDING` until its proof is checked (`MANAGE_DOMAINS`).",
+      "description": "`host` (required) and the relationship `orgNode` (required; any node of the tenant, the root included). The answer carries the proof to publish: `verification.recordName` (`<domains.challenge.label>.<host>`), `recordType` `TXT` and `recordValue` (`kn-domain-verification=<43 characters>`). `400 invalidHost`, `400 reservedHost`, `400 required`, `400 reference`; `409 CONFLICT` with `meta.id` for a host the tenant already has; past `quota.max-custom-domains` or `quota.custom-domain-adds-per-day`, `409 QUOTA_EXCEEDED` with `meta.quota`, `meta.limit` and `meta.used`.",
+      "parameters": [],
+      "body": {
+        "mediaType": "application/vnd.api+json",
+        "required": true,
+        "schema": {
+          "$ref": "schemas/core/org-node-domain.v1.schema.json#/$defs/create"
+        }
+      },
+      "success": 201,
+      "successMediaType": "application/vnd.api+json"
+    },
+    {
+      "name": "get_org_node_domain",
+      "operationId": "getOrgNodeDomain",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/org-node-domains/{id}",
+      "file": "openapi/core/org-node-domains.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_SETUP"
+        },
+        "toolset": "admin"
+      },
+      "summary": "One domain. Another tenant's is `404`.",
+      "description": "",
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "name": "fields[{type}]",
+          "in": "query",
+          "required": false,
+          "family": "fields",
+          "description": "A sparse fieldset: comma-separated attribute and relationship names of `{type}`. Every\nresource of that type in `data` and `included` has exactly those fields (`type`, `id`,\n`links` and `meta` stay). An unknown name answers `400` `INVALID_QUERY`,\n`source.parameter` `fields[{type}]`. Plain `fields` (no type) is `400`.\n",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "body": null,
+      "success": 200,
+      "successMediaType": "application/vnd.api+json"
+    },
+    {
+      "name": "update_org_node_domain",
+      "operationId": "updateOrgNodeDomain",
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/org-node-domains/{id}",
+      "file": "openapi/core/org-node-domains.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "plan",
+        "detail": "Moves a host's traffic to another node; a person approves.",
+        "gate": {
+          "system": "MANAGE_DOMAINS"
+        },
+        "toolset": "admin"
+      },
+      "summary": "Moves a domain to another node of the tenant (`MANAGE_DOMAINS`).",
+      "description": "Only the relationship `orgNode` changes (`400 reference` for a node not the tenant's). `host` is `400 immutable`; every other attribute `400 readOnly`. A held host moves first in `custom_host` (R5).",
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "body": {
+        "mediaType": "application/vnd.api+json",
+        "required": true,
+        "schema": {
+          "$ref": "schemas/core/org-node-domain.v1.schema.json#/$defs/update"
+        }
+      },
+      "success": 200,
+      "successMediaType": "application/vnd.api+json"
+    },
+    {
+      "name": "delete_org_node_domain",
+      "operationId": "deleteOrgNodeDomain",
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/org-node-domains/{id}",
+      "file": "openapi/core/org-node-domains.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "plan",
+        "detail": "Stops a host routing and revokes its certificate; a person approves.",
+        "gate": {
+          "system": "MANAGE_DOMAINS"
+        },
+        "toolset": "admin"
+      },
+      "summary": "Removes a domain in any status, with its checks (`MANAGE_DOMAINS`).",
+      "description": "A held host is released first (R6): it stops routing at the edge's next delivery, its key leaves the vault and its certificate is revoked.",
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "body": null,
+      "success": 204,
+      "successMediaType": null
+    },
+    {
+      "name": "list_org_node_usage",
+      "operationId": "listOrgNodeUsage",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/org-node-usage",
+      "file": "openapi/core/org-node-usage.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_NODE_USAGE"
+        },
+        "toolset": "admin"
+      },
+      "summary": "Usage of one node, or of a node's children (`VIEW_NODE_USAGE`).",
+      "description": "R24: exactly one of `filter[orgNode][eq]` (one node) and `filter[parent][eq]` (that node's\nchildren, paged by `page[number]` and `page[size]` 1–100, default 50, sorted by node `name`\nthen `id`), else `400 INVALID_QUERY` at the parameter `filter`. A node outside the caller's\nreach, or an unknown id, is `404 NOT_FOUND` for one node and an empty page for children.\nAny other parameter is `400 INVALID_QUERY` at it.",
+      "parameters": [
+        {
+          "name": "filter[orgNode][eq]",
+          "in": "query",
+          "required": false,
+          "family": "filter",
+          "description": "One node's id.",
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "name": "filter[parent][eq]",
+          "in": "query",
+          "required": false,
+          "family": "filter",
+          "description": "The parent whose children are listed.",
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "name": "page[number]",
+          "in": "query",
+          "required": false,
+          "family": "page",
+          "description": "From 1. Below 1 or unparsable is the default, 1.",
+          "schema": {
+            "type": "string",
+            "default": "1"
+          }
+        },
+        {
+          "name": "page[size]",
+          "in": "query",
+          "required": false,
+          "family": "page",
+          "description": "1–100, default 50; only with `filter[parent][eq]`.",
+          "schema": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 50
+          }
+        }
+      ],
+      "body": null,
+      "success": 200,
+      "successMediaType": "application/vnd.api+json"
+    },
+    {
       "name": "list_tenant_module_applies",
       "operationId": "listTenantModuleApplies",
       "server": "/{tenantSlug}",
@@ -6013,7 +6523,7 @@
           "in": "query",
           "required": false,
           "family": "sort",
-          "description": "Comma-separated served field names; `-` before a name sorts it descending (`sort=name,-createdAt`).\n`id`, the audit fields and reference fields sort like other fields. An authenticated list\nmay also sort by a field on a readable to-one target by naming `relationship.field`.\nAn absent or unreadable target row sorts last in either direction. A name the collection\ndoes not serve (a server-only field included) answers `400` `INVALID_QUERY` `Sort field\ndoes not exist in collection '<c>'`, `source.parameter` `sort`, `meta.field` the name.\n",
+          "description": "Comma-separated served field names; `-` before a name sorts it descending (`sort=name,-createdAt`).\n`id`, the audit fields and reference fields sort like other fields. An authenticated list\nmay also sort by a field on a readable to-one target by naming `relationship.field`.\nAn absent or unreadable target row sorts last in either direction. A name the collection\ndoes not serve (a server-only field included) answers `400` `INVALID_QUERY` `Sort field\ndoes not exist in collection '<c>'`, `source.parameter` `sort`, `meta.field` the name.\n`sort=orgNode` answers `400` `INVALID_QUERY` too (kn-dev spec p9/03 R16).\n",
           "schema": {
             "type": "string"
           }
@@ -6244,7 +6754,7 @@
         "toolset": "records"
       },
       "summary": "A user collection's versions across records, newest first (spec p2/30 C15).",
-      "description": "Needs an all-row read of the collection: any narrowed scope is `403`. This is how a deleted\nrecord is found. Only `filter[recordId][eq]` and `filter[changeType][eq]` are admitted, and\nno `sort`: any other is `400`. A system or config collection is `404`. When the caller may\nnot read `updatedAt`, the order is by record, then version, and no time is shown.",
+      "description": "Needs an all-row read of the collection: any narrowed scope is `403`. This is how a deleted\nrecord is found. Only `filter[recordId][eq]` and `filter[changeType][eq]` are admitted, and\nno `sort`: any other is `400`. A system or config collection is `404`. When the caller may\nnot read `updatedAt`, the order is by record, then version, and no time is shown.\n\nRefused at an org node with `403 ORG_NODE_NOT_ENFORCED` (kn-dev spec p9/05 R13): it needs an all-row read.",
       "parameters": [
         {
           "name": "collection",
@@ -6517,7 +7027,7 @@
         "toolset": "records"
       },
       "summary": "The tracked attributes that differ between two versions, in field order.",
-      "description": "Both sides are projected to what the caller may read before they are compared. A key one\nside does not hold is no change (spec p2/30 → Read). `toVersion=current` of a deleted record\nis `404`.",
+      "description": "Both sides are projected to what the caller may read before they are compared. A key one\nside does not hold is no change (spec p2/30 → Read). `toVersion=current` of a deleted record\nis `404`.\n\nAt an org node (kn-dev spec p9/05 R12, R15, R16) a record in the binding's reach answers its versions; one out of reach is `404`. A system collection's history is refused at a node with `403 ORG_NODE_NOT_ENFORCED`.\n\nAt an org node (kn-dev spec p9/05 R12, R15, R16) a record in the binding's reach answers its diff; one out of reach is `404`. A system collection's history is refused at a node with `403 ORG_NODE_NOT_ENFORCED`.",
       "parameters": [
         {
           "name": "collection",
@@ -6586,7 +7096,7 @@
         "toolset": "records"
       },
       "summary": "The record's versions, newest first (spec p1/03 → History contract, spec p2/30 → Read).",
-      "description": "Authorized as a read of the record. A `config` collection's versions stay readable after\nthe record is deleted, and so do a user collection's for a caller with an all-row scope; for\nany narrowed caller a deleted record is `404`, like a missing one. A live record of a\ncollection with no tracking answers an empty list. On a user collection fields the\ncaller may not read leave `snapshot` and `changedFields`, and author and time obey spec\np2/30 C10.",
+      "description": "Authorized as a read of the record. A `config` collection's versions stay readable after\nthe record is deleted, and so do a user collection's for a caller with an all-row scope; for\nany narrowed caller a deleted record is `404`, like a missing one. A live record of a\ncollection with no tracking answers an empty list. On a user collection fields the\ncaller may not read leave `snapshot` and `changedFields`, and author and time obey spec\np2/30 C10.\n\nAt an org node (kn-dev spec p9/05 R12, R15, R16) a record in the binding's reach answers its history; one out of reach is `404`. A system collection's history is refused at a node with `403 ORG_NODE_NOT_ENFORCED`.",
       "parameters": [
         {
           "name": "collection",
@@ -6703,7 +7213,7 @@
         "destructive": true
       },
       "summary": "Writes a version's snapshot as an ordinary update (spec p1/03 → History contract; spec p2/40 A14).",
-      "description": "Authorized as an update of the record. `data.type` must be `metadata-reverts` (`409`\n`TYPE_CONFLICT`); a `data.id` is `403` `CLIENT_ID_UNSUPPORTED`. The snapshot's attributes\ngo through the whole write pipeline as the caller, leaving out audit, server-only,\nsystem-maintained and immutable fields and fields the collection no longer has. Reverting\nto the current state writes nothing (`newVersion` `null`). A deleted record answers `404`.\nThe answer is `201` with the `metadata-reverts` resource and the record included, its\n`meta.etag` the record's new `ETag`.",
+      "description": "Authorized as an update of the record. `data.type` must be `metadata-reverts` (`409`\n`TYPE_CONFLICT`); a `data.id` is `403` `CLIENT_ID_UNSUPPORTED`. The snapshot's attributes\ngo through the whole write pipeline as the caller, leaving out audit, server-only,\nsystem-maintained and immutable fields and fields the collection no longer has. Reverting\nto the current state writes nothing (`newVersion` `null`). A deleted record answers `404`.\nThe answer is `201` with the `metadata-reverts` resource and the record included, its\n`meta.etag` the record's new `ETag`.\n\nRefused at an org node with `403 ORG_NODE_NOT_ENFORCED` (kn-dev spec p9/05 R14): it reverts system collections only.",
       "parameters": [
         {
           "name": "collection",
@@ -8409,7 +8919,39 @@
     },
     "openapi/core/records.yaml#/components/schemas/write-relationships": {
       "type": "object",
-      "description": "Sets reference fields by name. Each `data` is a resource identifier of the field's target\ntype, or `null` to clear it; an identifier without `type`, or of another type, answers\n`400` at `/data/relationships/<f>/data` (spec p2/40 A10). A name that is no reference\nfield answers `400` at `/data/relationships/<f>`.\n",
+      "description": "Sets reference fields by name. Each `data` is a resource identifier of the field's target\ntype, or `null` to clear it; an identifier without `type`, or of another type, answers\n`400` at `/data/relationships/<f>/data` (spec p2/40 A10). A name that is no reference\nfield answers `400` at `/data/relationships/<f>`.\n\n`orgNode` (kn-dev spec p9/03 R24–R29), on a user collection only: where the record sits.\nAbsent on a create, the bound node (the root in a `treeScope: tenant` collection); on an\nupdate, a change is a move. It must name a node of the writer's reach, down only\n(`400` `orgNodeNotInReach` at `/data/relationships/orgNode`; a node that does not exist\nor is in another tenant answers the same, and so does `data: null`, which names no\nnode). A `MASTER_DETAIL` child takes its master's node (`400` `orgNodeFollowsMaster`).\n",
+      "properties": {
+        "orgNode": {
+          "type": "object",
+          "required": [
+            "data"
+          ],
+          "properties": {
+            "data": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "id"
+                  ],
+                  "properties": {
+                    "type": {
+                      "const": "org-nodes"
+                    },
+                    "id": {
+                      "type": "string"
+                    }
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        }
+      },
       "additionalProperties": {
         "type": "object",
         "required": [
@@ -10127,6 +10669,188 @@
           }
         }
       ]
+    },
+    "schemas/core/org-node-domain-check.v1.schema.json#/$defs/create": {
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": [
+            "type",
+            "relationships"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "org-node-domain-checks"
+            },
+            "relationships": {
+              "type": "object",
+              "required": [
+                "domain"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "domain": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "type",
+                        "id"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "const": "org-node-domains"
+                        },
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "schemas/core/org-node-domain.v1.schema.json#/$defs/create": {
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": [
+            "type",
+            "attributes",
+            "relationships"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "org-node-domains"
+            },
+            "attributes": {
+              "type": "object",
+              "required": [
+                "host"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "host": {
+                  "type": "string"
+                }
+              }
+            },
+            "relationships": {
+              "type": "object",
+              "required": [
+                "orgNode"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "orgNode": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "type",
+                        "id"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "const": "org-nodes"
+                        },
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "schemas/core/org-node-domain.v1.schema.json#/$defs/update": {
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": [
+            "type",
+            "id"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "org-node-domains"
+            },
+            "id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "relationships": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "orgNode": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "type",
+                        "id"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "const": "org-nodes"
+                        },
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "schemas/core/search-reindex.v1.schema.json#/$defs/request": {
       "description": "The `POST` body. Without `collection` (or with null) every user collection is reindexed. An unknown or system collection answers `422` with `source.pointer` `/data/attributes/collection`.",
@@ -13031,7 +13755,7 @@
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/collection-definition.v1.schema.json",
       "title": "Collection definition v1 (POST /api/collection-definitions)",
-      "description": "The request document of `POST /api/collection-definitions` (spec p2/40 → Non-resource endpoints; spec p1/07 → Wizard API contract, C20, which called it `_define`): a collection and its fields, written with the collection's table in one transaction. The attributes are the package collection document (`package.v1.schema.json`) limited to what a tenant may set; unlike a package, `type` accepts the field-type aliases (spec p1/03 R24). Any other key answers `400` `VALIDATION_FAILED` on its pointer, detail `'<key>' cannot be set by a tenant`. The audit fields (`createdAt`, `createdBy`, `updatedAt`, `updatedBy`) are implicit: they come first, and `displayField` may name one.",
+      "description": "The request document of `POST /api/collection-definitions` (spec p2/40 → Non-resource endpoints; spec p1/07 → Wizard API contract, C20, which called it `_define`): a collection and its fields, written with the collection's table in one transaction. The attributes are the package collection document (`package.v1.schema.json`) limited to what a tenant may set; unlike a package, `type` accepts the field-type aliases (spec p1/03 R24). Any other key answers `400` `VALIDATION_FAILED` on its pointer, detail `'<key>' cannot be set by a tenant`. The audit fields (`createdAt`, `createdBy`, `updatedAt`, `updatedBy`) are implicit: they come first, and `displayField` may name one. So is the system relationship `orgNode` (kn-dev spec p9/03 R15, R16): every record of the collection sits at an org node, stored in `org_node_id`, and no field may take its name.",
       "type": "object",
       "required": [
         "data"
@@ -13101,7 +13825,7 @@
                 "array",
                 "null"
               ],
-              "description": "Composite unique keys (spec p2/05 → Unique constraints contract): each item lists 1 to 31 distinct names of fields of this collection, in index column order; `null` means `[]`. Checked after the fields are written.",
+              "description": "Composite unique keys (spec p2/05 → Unique constraints contract): each item lists 1 to 31 distinct names of fields of this collection, in index column order; `null` means `[]`. Checked after the fields are written. `scope` (kn-dev spec p9/03 R31, `unique-constraints.v1`): `node` (the default) holds the key per org node, `tenant` tenant-wide; a field that must be unique tenant-wide is a one-field item with `scope: tenant`.",
               "items": {
                 "type": "object",
                 "required": [
@@ -13117,9 +13841,38 @@
                     "items": {
                       "type": "string"
                     }
+                  },
+                  "scope": {
+                    "enum": [
+                      "node",
+                      "tenant"
+                    ],
+                    "default": "node",
+                    "description": "Where the key holds (kn-dev spec p9/03 R31): `node`, per org node, or `tenant`, tenant-wide. On a `treeScope: tenant` collection every record sits at the root, so the scope changes nothing."
                   }
                 }
               }
+            },
+            "treeScope": {
+              "enum": [
+                "node",
+                "tenant"
+              ],
+              "default": "node",
+              "description": "Where the collection's records sit in the org tree (kn-dev spec p9/03 R13): `node`, each record at an org node (its `orgNode` relationship), read by that node and its ancestors; `tenant`, shared reference data, every record at the root, read by every binding and written by a root binding only. A user collection never takes `root` or `root-write`, which only system collections have (`400 enum` at `/data/attributes/treeScope`; kn-dev spec p9/05 R26). A change of `node` to `tenant` while records sit off the root is `409 TREE_SCOPE_IN_USE` (R17)."
+            },
+            "treeReads": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "enum": [
+                "down",
+                "down-and-up",
+                null
+              ],
+              "default": "down",
+              "description": "What a node reads of a `treeScope: node` collection (kn-dev spec p9/03 R14): `down`, its own records and its descendants'; `down-and-up`, also its ancestors' records, read-only (`403 ORG_NODE_READ_ONLY` on a write). `null` on a `tenant` collection, where a value is `400 notApplicable` at `/data/attributes/treeReads`; absent, `down` on a `node` collection and `null` on a `tenant` one."
             }
           }
         },
@@ -13134,7 +13887,7 @@
             "name": {
               "type": "string",
               "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
-              "description": "Not `id`, `tenantId`, `type`, `attributes`, `relationships`, `links` (spec p2/40 D7) or an audit field. Its column (the snake case of the name) is at most 63 bytes and differs from every other column of the table (`COLUMN_NAME_CONFLICT`)."
+              "description": "Not `id`, `tenantId`, `type`, `attributes`, `relationships`, `links` (spec p2/40 D7) or an audit field, nor `orgNode`, `orgNodeId` or `org_node_id` (`400 reserved`, kn-dev spec p9/03 R16: every record of a user collection has the system relationship `orgNode`, to-one to `org-nodes`, stored in the column `org_node_id`). Its column (the snake case of the name) is at most 63 bytes and differs from every other column of the table (`COLUMN_NAME_CONFLICT`)."
             },
             "type": {
               "type": "string",
@@ -13335,8 +14088,16 @@
                     "account",
                     "code"
                   ]
+                },
+                {
+                  "fields": [
+                    "title"
+                  ],
+                  "scope": "tenant"
                 }
-              ]
+              ],
+              "treeScope": "node",
+              "treeReads": "down"
             }
           }
         }
@@ -13389,7 +14150,7 @@
             "array",
             "null"
           ],
-          "description": "Composite unique keys (spec p2/05 → Unique constraints contract): each item lists 1 to 31 distinct names of fields of this collection, in index column order; `null` means `[]`. Checked after the fields are written.",
+          "description": "Composite unique keys (spec p2/05 → Unique constraints contract): each item lists 1 to 31 distinct names of fields of this collection, in index column order; `null` means `[]`. Checked after the fields are written. `scope` (kn-dev spec p9/03 R31, `unique-constraints.v1`): `node` (the default) holds the key per org node, `tenant` tenant-wide; a field that must be unique tenant-wide is a one-field item with `scope: tenant`.",
           "items": {
             "type": "object",
             "required": [
@@ -13405,9 +14166,38 @@
                 "items": {
                   "type": "string"
                 }
+              },
+              "scope": {
+                "enum": [
+                  "node",
+                  "tenant"
+                ],
+                "default": "node",
+                "description": "Where the key holds (kn-dev spec p9/03 R31): `node`, per org node, or `tenant`, tenant-wide. On a `treeScope: tenant` collection every record sits at the root, so the scope changes nothing."
               }
             }
           }
+        },
+        "treeScope": {
+          "enum": [
+            "node",
+            "tenant"
+          ],
+          "default": "node",
+          "description": "Where the collection's records sit in the org tree (kn-dev spec p9/03 R13): `node`, each record at an org node (its `orgNode` relationship), read by that node and its ancestors; `tenant`, shared reference data, every record at the root, read by every binding and written by a root binding only. A user collection never takes `root` or `root-write`, which only system collections have (`400 enum` at `/data/attributes/treeScope`; kn-dev spec p9/05 R26). A change of `node` to `tenant` while records sit off the root is `409 TREE_SCOPE_IN_USE` (R17)."
+        },
+        "treeReads": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "down",
+            "down-and-up",
+            null
+          ],
+          "default": "down",
+          "description": "What a node reads of a `treeScope: node` collection (kn-dev spec p9/03 R14): `down`, its own records and its descendants'; `down-and-up`, also its ancestors' records, read-only (`403 ORG_NODE_READ_ONLY` on a write). `null` on a `tenant` collection, where a value is `400 notApplicable` at `/data/attributes/treeReads`; absent, `down` on a `node` collection and `null` on a `tenant` one."
         }
       }
     },
@@ -13422,7 +14212,7 @@
         "name": {
           "type": "string",
           "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
-          "description": "Not `id`, `tenantId`, `type`, `attributes`, `relationships`, `links` (spec p2/40 D7) or an audit field. Its column (the snake case of the name) is at most 63 bytes and differs from every other column of the table (`COLUMN_NAME_CONFLICT`)."
+          "description": "Not `id`, `tenantId`, `type`, `attributes`, `relationships`, `links` (spec p2/40 D7) or an audit field, nor `orgNode`, `orgNodeId` or `org_node_id` (`400 reserved`, kn-dev spec p9/03 R16: every record of a user collection has the system relationship `orgNode`, to-one to `org-nodes`, stored in the column `org_node_id`). Its column (the snake case of the name) is at most 63 bytes and differs from every other column of the table (`COLUMN_NAME_CONFLICT`)."
         },
         "type": {
           "type": "string",
@@ -15702,7 +16492,7 @@
       }
     },
     "schemas/settings/admin-setting-value.v1.schema.json#/$defs/create": {
-      "description": "`POST /api/admin/setting-values`. `data.type` must be `setting-values` (`409` `TYPE_CONFLICT`); a `data.id` is `403` `CLIENT_ID_UNSUPPORTED`; a value already stored for the key and scope (and tier or profile) is `409` `CONFLICT` with `meta.id`. A `profile` value names its profile with the relationship `profileId`; any other scope sends none.",
+      "description": "`POST /api/admin/setting-values`. `data.type` must be `setting-values` (`409` `TYPE_CONFLICT`); a `data.id` is `403` `CLIENT_ID_UNSUPPORTED`; a value already stored for the key and scope (and tier, profile or org node) is `409` `CONFLICT` with `meta.id`. A `profile` value names its profile with the relationship `profileId`, an `org-node` value its node with `orgNodeId`; any other scope sends neither.",
       "type": "object",
       "required": [
         "data"
@@ -15734,6 +16524,7 @@
                 "scope": {
                   "enum": [
                     "tenant",
+                    "org-node",
                     "profile",
                     "tier",
                     "platform"
@@ -15751,6 +16542,9 @@
               "properties": {
                 "profileId": {
                   "$ref": "schemas/settings/admin-setting-value.v1.schema.json#/$defs/profileRelationship"
+                },
+                "orgNodeId": {
+                  "$ref": "schemas/settings/admin-setting-value.v1.schema.json#/$defs/orgNodeRelationship"
                 }
               }
             }
@@ -15786,8 +16580,52 @@
               }
             }
           }
+        },
+        {
+          "data": {
+            "type": "setting-values",
+            "attributes": {
+              "key": "ui.brand.name",
+              "scope": "org-node",
+              "value": "Northwind Support"
+            },
+            "relationships": {
+              "orgNodeId": {
+                "data": {
+                  "type": "org-nodes",
+                  "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0201"
+                }
+              }
+            }
+          }
         }
       ]
+    },
+    "schemas/settings/admin-setting-value.v1.schema.json#/$defs/orgNodeRelationship": {
+      "description": "The org node of an `org-node` value (kn-dev spec p9/08 R3): a node of the tenant other than its root. Immutable. Missing on an `org-node` value, or sent with another scope: `400 INVALID_PAYLOAD` at `/data/relationships/orgNodeId`; the root: `400` `orgNodeIsRoot`; no node of the tenant: `400` `enum`, both at the same pointer.",
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": [
+            "type",
+            "id"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "org-nodes"
+            },
+            "id": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        }
+      }
     },
     "schemas/settings/admin-setting-value.v1.schema.json#/$defs/profileRelationship": {
       "description": "The profile of a `profile` value. Immutable.",
@@ -16595,7 +17433,7 @@
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/relative-value.v1.schema.json",
       "title": "Relative value v1 (a stored filter's value bound for each reader)",
-      "description": "One closed grammar for the stored filters that have no binding language: a list view's filters (`list-view-filters.v1`), a tree level's filter (`ui-hierarchy-levels.v1`) and `kn.record-list`'s `fixedFilters` (kn-dev spec p8/18 R10–R16). Each value is an object with one member, bound by the client when the list or level is read: `{\"$user\": \"id\"}` the signed-in user's id; `{\"$today\": \"<duration>\"}` today in the user's time zone moved by a signed ISO 8601 duration of years, months, weeks and days; `{\"$now\": \"<duration>\"}` the current instant moved by a signed ISO 8601 duration that may also have hours, minutes and seconds. A duration is at most 100 years and has no fractions. Where each may stand (R11): `$user` on a LOOKUP to `users` with `eq` or `neq`; `$today` on a DATE or DATETIME field and `$now` on a DATETIME field, with `eq`, `neq`, `gt`, `gte`, `lt` or `lte`; never an item of an `in` array. Anything else is `invalidToken` at the value's pointer. Binding (R15): `$today` on a DATE field is the date `YYYY-MM-DD`; on a DATETIME field the instant that date starts in the user's zone, in RFC 3339 UTC; `$now` an RFC 3339 UTC instant; calendar steps in the user's zone (`P1M` from 31 January is the last day of February). A token that needs a user, with no one signed in, makes the read return nothing. A list binds its tokens once per load (R16).",
+      "description": "One closed grammar for the stored filters that have no binding language: a list view's filters (`list-view-filters.v1`), a tree level's filter (`ui-hierarchy-levels.v1`) and `kn.record-list`'s `fixedFilters` (kn-dev spec p8/18 R10–R16). Each value is an object with one member, bound by the client when the list or level is read: `{\"$user\": \"id\"}` the signed-in user's id; `{\"$user\": \"orgNode\"}` the caller's binding node (kn-dev spec p9/13 R5); `{\"$today\": \"<duration>\"}` today in the user's time zone moved by a signed ISO 8601 duration of years, months, weeks and days; `{\"$now\": \"<duration>\"}` the current instant moved by a signed ISO 8601 duration that may also have hours, minutes and seconds. A duration is at most 100 years and has no fractions. Where each may stand (R11): `$user: id` on a LOOKUP to `users` with `eq` or `neq`; `$user: orgNode` on the field `id` of `org-nodes` or a LOOKUP to `org-nodes`, with `eq` or `neq`; `$today` on a DATE or DATETIME field and `$now` on a DATETIME field, with `eq`, `neq`, `gt`, `gte`, `lt` or `lte`; never an item of an `in` array. Anything else is `invalidToken` at the value's pointer. Binding (R15): `$today` on a DATE field is the date `YYYY-MM-DD`; on a DATETIME field the instant that date starts in the user's zone, in RFC 3339 UTC; `$now` an RFC 3339 UTC instant; calendar steps in the user's zone (`P1M` from 31 January is the last day of February). A token that needs a user, with no one signed in, makes the read return nothing. A list binds its tokens once per load (R16).",
       "oneOf": [
         {
           "$ref": "schemas/ui/relative-value.v1.schema.json#/$defs/user"
@@ -16616,10 +17454,13 @@
           "additionalProperties": false,
           "properties": {
             "$user": {
-              "const": "id"
+              "enum": [
+                "id",
+                "orgNode"
+              ]
             }
           },
-          "description": "The signed-in user's id (kn-dev spec p3/12 D4)."
+          "description": "`id`: the signed-in user's id (kn-dev spec p3/12 D4). `orgNode`: the caller's binding node, the principal's `orgNode` (kn-dev spec p9/13 R5)."
         },
         "today": {
           "type": "object",
@@ -16655,6 +17496,9 @@
       "examples": [
         {
           "$user": "id"
+        },
+        {
+          "$user": "orgNode"
         },
         {
           "$today": "P0D"
@@ -16708,10 +17552,13 @@
       "additionalProperties": false,
       "properties": {
         "$user": {
-          "const": "id"
+          "enum": [
+            "id",
+            "orgNode"
+          ]
         }
       },
-      "description": "The signed-in user's id (kn-dev spec p3/12 D4)."
+      "description": "`id`: the signed-in user's id (kn-dev spec p3/12 D4). `orgNode`: the caller's binding node, the principal's `orgNode` (kn-dev spec p9/13 R5)."
     },
     "schemas/ui/ui-menu-items.v1.schema.json#": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -16889,6 +17736,7 @@
             "action": {
               "enum": [
                 "shell.switch-workspace",
+                "shell.switch-assignment",
                 "shell.api-tokens",
                 "shell.theme-mode",
                 "shell.density",
@@ -17283,6 +18131,7 @@
         "action": {
           "enum": [
             "shell.switch-workspace",
+            "shell.switch-assignment",
             "shell.api-tokens",
             "shell.theme-mode",
             "shell.density",

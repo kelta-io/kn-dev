@@ -136,6 +136,8 @@ pub const CREDENTIALS: &str = "credentials";
 /// with [`package_problems`] wherever it builds its registry (the build test, `migrate`, `serve`).
 pub fn config_type_problems(registry: &SystemCollectionRegistry) -> Vec<String> {
     use core_model::kernel::USERS;
+    /// The org tree's nodes (kn-dev spec p9/01), a `nodeField`'s target.
+    const ORG_NODES: &str = "org-nodes";
     let mut problems = Vec::new();
     let is_config = |c: &Collection| crate::schema::is_config_type(c);
     let meta = core_model::protocol::schema(core_model::protocol::META_SCHEMA_ID);
@@ -278,6 +280,17 @@ pub fn config_type_problems(registry: &SystemCollectionRegistry) -> Vec<String> 
             if !lookup {
                 problems.push(format!(
                     "collection {name}: personalField {personal} is not a LOOKUP to {USERS}"
+                ));
+            }
+        }
+        // kn-dev spec p9/08 C14: `nodeField` is a LOOKUP to `org-nodes`.
+        if let Some(node) = &collection.spec.node_field {
+            let lookup = collection.field(node).is_some_and(|f| {
+                f.relationship() == Some(core_catalogs::Relationship::Lookup) && f.target() == Some(ORG_NODES)
+            });
+            if !lookup {
+                problems.push(format!(
+                    "collection {name}: nodeField {node} is not a LOOKUP to {ORG_NODES}"
                 ));
             }
         }
@@ -673,6 +686,19 @@ mod tests {
             ["collection prefs: personalField owner is not a LOOKUP to users"]
         );
         let good = file.replace(r#""collection": "profiles""#, r#""collection": "users""#);
+        assert!(config_problems(&[("collections/prefs.json", &good)]).is_empty());
+    }
+
+    /// Kn-dev spec p9/08 C14.
+    #[test]
+    fn node_field_is_an_org_node_lookup() {
+        let file = r#"{"name": "prefs", "displayName": "Prefs", "table": "pref", "nodeField": "node",
+            "fields": [{"name": "name", "type": "STRING"}, {"name": "node", "type": "LOOKUP", "reference": {"collection": "profiles"}}]}"#;
+        assert_eq!(
+            config_problems(&[("collections/prefs.json", file)]),
+            ["collection prefs: nodeField node is not a LOOKUP to org-nodes"]
+        );
+        let good = file.replace(r#""collection": "profiles""#, r#""collection": "org-nodes""#);
         assert!(config_problems(&[("collections/prefs.json", &good)]).is_empty());
     }
 

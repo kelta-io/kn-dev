@@ -31,6 +31,8 @@
 //!    8b. Quota (spec p2/06): a `count` quota on the collection refuses a write that would pass
 //!    the tenant's limit ([`crate::quota`]); every actor but `Actor::Platform`, except self-signup's
 //!    (`PlatformWriter::runs_quota`, kn-dev spec p5/11).
+//!    8c. Node quotas (kn-dev spec p9/11 R4): a write that adds under a capped org node is
+//!    refused past the node's cap ([`crate::quota::node`]); the same writers as 8b.
 //! 9. Stamp (C25, C27): the request's one instant ([`crate::extensions::WriteSession`], kn-dev
 //!    spec p4/11 C18), which is also what a guest's clock read.
 //! 10. Store; then (10b) effect hooks.
@@ -118,6 +120,9 @@ pub struct Request<'a> {
     /// What a derivation's lookup may read for this writer (kn-dev spec p8/16 R12, R14): the
     /// record entry's caller. A scoped writer without one fails closed on a lookup.
     lookups: Option<crate::derive::LookupReader<'a>>,
+    /// `query.cascade.max-records` for this writer (kn-dev spec p9/03 R29: a master's move takes
+    /// its children); `None` is unbounded, for a writer that keeps integrity.
+    cascade_max: Option<u64>,
 }
 
 /// What [`Request::approval_outcome`] adds to the `APPROVALS` writer: the request it acts for and
@@ -170,6 +175,7 @@ impl<'a> Request<'a> {
             client,
             skips_rules: false,
             lookups: None,
+            cascade_max: None,
             session: None,
             in_cascade: false,
             workflow: None,
@@ -199,6 +205,7 @@ impl<'a> Request<'a> {
             client: None,
             skips_rules: false,
             lookups: None,
+            cascade_max: None,
             session: None,
             in_cascade: false,
             workflow: Some(Workflow {
@@ -228,6 +235,7 @@ impl<'a> Request<'a> {
             client: None,
             skips_rules: false,
             lookups: None,
+            cascade_max: None,
             session: None,
             in_cascade: false,
             workflow: None,
@@ -264,6 +272,7 @@ impl<'a> Request<'a> {
             client: None,
             skips_rules: false,
             lookups: None,
+            cascade_max: None,
             session: None,
             in_cascade: false,
             workflow: None,
@@ -375,6 +384,7 @@ impl<'a> Request<'a> {
             client,
             skips_rules: false,
             lookups: None,
+            cascade_max: None,
             session: None,
             in_cascade: false,
             workflow: None,
@@ -398,6 +408,7 @@ impl<'a> Request<'a> {
             client,
             skips_rules: false,
             lookups: None,
+            cascade_max: None,
             session: None,
             in_cascade: false,
             workflow: None,
@@ -464,6 +475,28 @@ impl<'a> Request<'a> {
         }
     }
 
+    /// The same request with a master's move bounded at `max` records (kn-dev spec p9/03 R29).
+    #[must_use]
+    pub fn with_cascade_max(self, max: u64) -> Self {
+        Self {
+            cascade_max: Some(max),
+            ..self
+        }
+    }
+
+    /// The bound on a master's move (R29).
+    pub(crate) fn cascade_max(&self) -> Option<u64> {
+        self.cascade_max
+    }
+
+    /// The same request without the bound: the nested moves of a move already counted.
+    pub(crate) fn unbounded(self) -> Self {
+        Self {
+            cascade_max: None,
+            ..self
+        }
+    }
+
     /// What a derivation's lookup may read for this writer.
     pub fn lookups(&self) -> Option<crate::derive::LookupReader<'a>> {
         self.lookups
@@ -485,6 +518,7 @@ impl<'a> Request<'a> {
             client,
             skips_rules: false,
             lookups: None,
+            cascade_max: None,
             session: None,
             in_cascade: false,
             workflow: None,
@@ -608,6 +642,8 @@ fn parse_id(record: &Record) -> Result<Uuid, WriteError> {
 struct DbLookups<'x, 'a, 'db> {
     tx: &'x mut Tx<'a, 'db>,
     registry: &'x SystemCollectionRegistry,
+    /// The record's org node after the write (kn-dev spec p9/03 R31).
+    node: Option<Uuid>,
 }
 
 impl Lookups for DbLookups<'_, '_, '_> {
@@ -619,7 +655,7 @@ impl Lookups for DbLookups<'_, '_, '_> {
         except: Option<Uuid>,
     ) -> BoxFuture<'a, Result<bool, sqlx::Error>> {
         async move {
-            store::unique_taken(self.tx, collection, field, value, except)
+            store::unique_taken(self.tx, collection, field, value, except, self.node)
                 .await
                 .map_err(to_sqlx)
         }
@@ -743,6 +779,23 @@ impl Pipeline {
             return Ok(true);
         }
         Err(crate::lock::locked())
+    }
+
+    /// Kn-dev spec p9/06 R27: a move of record `id` while it has a pending approval request is
+    /// `409 RECORD_LOCKED` for every writer. The platform writers' pass and the `ADMIN_ONLY`
+    /// exemption of [`Self::lock_check`] cover field updates, never a move, so the request's node
+    /// and its record's stay equal.
+    async fn move_lock(&self, tx: &mut Tx<'_, '_>, collection: &Collection, id: Uuid) -> Result<(), WriteError> {
+        let Some(lock) = &self.record_lock else {
+            return Ok(());
+        };
+        if collection.origin != core_model::Origin::User {
+            return Ok(());
+        }
+        match lock.probe(tx, collection.name(), id).await? {
+            Some(_) => Err(crate::lock::locked()),
+            None => Ok(()),
+        }
     }
 
     /// Seals protected fields with `keys` (spec p2/21 Annex A); wired once, in `main()`.
@@ -1029,7 +1082,9 @@ impl Pipeline {
         }
         // Kn-dev spec p4/13 C6: member quotas count too, after spec p2/06's quotas, so a write
         // takes its locks in one order (quotas by key, then member quotas by name).
-        quota::member::check(tx, request.actor, collection, before, &after).await
+        quota::member::check(tx, request.actor, collection, before, &after).await?;
+        // Kn-dev spec p9/11 R4: stage 8c, node quotas, after the member quotas' locks.
+        quota::node::check(tx, request.actor, collection, before, &after).await
     }
 
     /// The system collections.
@@ -1131,6 +1186,7 @@ impl Pipeline {
         sandbox_scope(request.actor, collection)?;
         api_tools_scope(request.actor, collection)?;
         bulk_jobs_scope(request.actor, collection)?;
+        org_invitations_scope(request.actor, collection)?;
         if !request.actor.is_api_caller() {
             return Ok(());
         }
@@ -1476,13 +1532,36 @@ impl Pipeline {
         stored: Option<&Record>,
     ) -> Result<(), WriteError> {
         let except = stored.map(parse_id).transpose()?;
-        let errors = {
+        let node = body
+            .get(core_model::tree::ORG_NODE_FIELD)
+            .or_else(|| stored.and_then(|s| s.get(core_model::tree::ORG_NODE_FIELD)))
+            .and_then(Value::as_str)
+            .and_then(|s| Uuid::parse_str(s).ok());
+        let mut errors = {
             let mut lookups = DbLookups {
                 tx,
                 registry: &self.registry,
+                node,
             };
             validate::validate(collection, body, mode, except, &mut lookups).await?
         };
+        // Kn-dev spec p9/03 R31: a move re-checks each unique value the record keeps at its new
+        // node.
+        if let Some(stored) = stored
+            && crate::placement::moved(Some(stored), body)
+        {
+            for field in collection.fields.iter().filter(|f| f.spec.unique && !f.spec.encrypted) {
+                if body.contains_key(field.name()) {
+                    continue;
+                }
+                let Some(value) = stored.get(field.name()).filter(|v| !v.is_null()) else {
+                    continue;
+                };
+                if store::unique_taken(tx, collection, field, value, except, node).await? {
+                    errors.push(FieldError::new(field.name(), "unique", render("unique", &[])));
+                }
+            }
+        }
         if !errors.is_empty() {
             return Err(WriteError::Validation(errors));
         }
@@ -1603,6 +1682,8 @@ impl Pipeline {
         // 6.
         self.coerce_and_normalize(request, collection, None, &mut body)
             .map_err(|e| self.redacted(request, collection, Write::Create, e))?;
+        // 6a (kn-dev spec p9/03 R24, R25, R29): the record's org node.
+        crate::placement::place(tx, &self.registry, collection, None, &mut body).await?;
         for (_, hook) in &self.hooks.of(collection.name()).defaults {
             let context = self.context(collection, request);
             hook.fill(context, tx, &mut body).await?;
@@ -1633,6 +1714,8 @@ impl Pipeline {
             .await
             .map_err(|e| saved.judge(e, &|field| request.hides(collection.name(), field)))
             .map_err(|e| self.redacted(request, collection, Write::Create, e))?;
+        // 7a (kn-dev spec p9/03 R28): references every reader of the record reads.
+        crate::placement::references(tx, &self.registry, collection, None, &body).await?;
         // 8, the module validators.
         if let Some((runtime, call)) = self.stage(request, collection, session) {
             runtime.validate(call, tx, None, &body).await?;
@@ -1684,9 +1767,31 @@ impl Pipeline {
             let context = self.context(collection, request);
             stored_first.extend(hook.before_store(context, tx, None, &mut body).await?);
         }
+        // Kn-dev spec p9/02 C2: the values a hook stores once the row exists.
+        let mut withheld = Vec::new();
+        for (_, hook) in &self.hooks.of(collection.name()).pre_store {
+            let values: Record = hook
+                .withholds()
+                .iter()
+                .filter_map(|field| body.remove(*field).map(|value| ((*field).to_owned(), value)))
+                .collect();
+            if !values.is_empty() {
+                withheld.push((hook.clone(), values));
+            }
+        }
         // 10.
         let sealed = protected.seal(self.field_keys.as_deref(), tenant.map(|t| t.as_uuid()), collection, id)?;
-        let stored = store::insert_sealed(tx, collection, &body, &sealed).await?;
+        let mut stored = store::insert_sealed(tx, collection, &body, &sealed).await?;
+        // 10a.
+        if !withheld.is_empty() {
+            for (hook, values) in &withheld {
+                let context = self.context(collection, request);
+                stored_first.extend(hook.after_insert(context, tx, &stored, values).await?);
+            }
+            stored = store::find(tx, collection, id, false)
+                .await?
+                .ok_or(WriteError::NotFound)?;
+        }
         // 10b.
         let own = effects;
         let mut effects = stored_first;
@@ -1781,6 +1886,8 @@ impl Pipeline {
         }
         self.check_security_footprint(collection, Some(id))?;
         self.fence(tx, collection).await?;
+        // Kn-dev spec p9/03 R27: before the lock, which finds no ancestor's record.
+        crate::placement::writable(tx, collection, id).await?;
         let pre_locked = self.pre_lock(tx, request, collection, id).await?;
         let before = store::find(tx, collection, id, true)
             .await?
@@ -1832,6 +1939,12 @@ impl Pipeline {
         // 6.
         self.coerce_and_normalize(request, collection, Some(&before), &mut body)
             .map_err(|e| self.redacted(request, collection, Write::Update, e))?;
+        // 6a (kn-dev spec p9/03 R26, R29): a move.
+        crate::placement::place(tx, &self.registry, collection, Some(&before), &mut body).await?;
+        // Kn-dev spec p9/06 R27: a record with a pending request does not move, whoever writes.
+        if crate::placement::moved(Some(&before), &body) {
+            self.move_lock(tx, collection, id).await?;
+        }
         // 6b.
         let saved = match self.stage(request, collection, session) {
             Some((runtime, call)) => runtime.before_save(call, tx, Some(&before), &mut body).await?,
@@ -1846,6 +1959,8 @@ impl Pipeline {
             .await
             .map_err(|e| saved.judge(e, &|field| request.hides(collection.name(), field)))
             .map_err(|e| self.redacted(request, collection, Write::Update, e))?;
+        // 7a (kn-dev spec p9/03 R28).
+        crate::placement::references(tx, &self.registry, collection, Some(&before), &body).await?;
         // 8, the module validators.
         if let Some((runtime, call)) = self.stage(request, collection, session) {
             runtime.validate(call, tx, Some(&before), &body).await?;
@@ -1912,6 +2027,12 @@ impl Pipeline {
             self.rollups(tx, request, collection, Some(&before), Some(&stored))
                 .await?,
         );
+        // 10d (kn-dev spec p9/03 R29): a master's move takes its children.
+        if crate::placement::moved(Some(&before), &body)
+            && let Some(node) = stored.get(core_model::tree::ORG_NODE_FIELD)
+        {
+            effects.extend(self.move_children(tx, request, collection, id, node).await?);
+        }
         let changed = history::changed_fields(collection, &before, &stored);
         // Spec p2/21 R7: a supplied protected value counts as a write, and is never compared.
         if changed.is_empty() && protected.is_empty() {
@@ -1982,6 +2103,8 @@ impl Pipeline {
         }
         self.check_security_footprint(collection, Some(id))?;
         self.fence(tx, collection).await?;
+        // Kn-dev spec p9/03 R27: before the lock, which finds no ancestor's record.
+        crate::placement::writable(tx, collection, id).await?;
         let pre_locked = self.pre_lock(tx, request, collection, id).await?;
         let before = store::find(tx, collection, id, true)
             .await?
@@ -2181,6 +2304,7 @@ impl Pipeline {
         let context = EventContext {
             correlation_id: request.correlation_id.map(str::to_owned),
             user_id: actor_id,
+            org_node: None,
         };
         let mut pending = Vec::new();
         if collection.kind() == Kind::Config {
@@ -2239,6 +2363,7 @@ impl Pipeline {
         let context = EventContext {
             correlation_id: request.correlation_id.map(str::to_owned),
             user_id: request.stamp(tenant),
+            org_node: None,
         };
         let change = Change::Updated {
             before,
@@ -2264,6 +2389,23 @@ impl Pipeline {
             Change::Updated { written_protected, .. } => written_protected,
             _ => &[],
         };
+        // Kn-dev spec p9/06 R36: the record's node after the write (a delete: the one it had),
+        // and the one before an update that moved it.
+        let (org_node, previous_org_node) = if crate::placement::places(collection) {
+            let node_of = |record: &Record| {
+                record
+                    .get(core_model::tree::ORG_NODE_FIELD)
+                    .and_then(serde_json::Value::as_str)
+                    .and_then(|s| Uuid::parse_str(s).ok())
+            };
+            match change {
+                Change::Created { record, .. } => (node_of(record), None),
+                Change::Updated { before, after, .. } => (node_of(after), node_of(before)),
+                Change::Deleted { before } => (node_of(before), None),
+            }
+        } else {
+            (None, None)
+        };
         let write = RecordWrite {
             collection: collection.name(),
             record_id: id,
@@ -2282,6 +2424,8 @@ impl Pipeline {
             approval_request: request.approval_request(),
             bulk_job: request.bulk_job(),
             via: tx.tenant().and_then(|tenant| request.stamp_via(tenant)),
+            org_node,
+            previous_org_node,
         };
         Ok(match tx {
             Tx::Tenant(tx) => self.emitter.emit_record_changed(tx, context, write).await?,
@@ -2292,6 +2436,7 @@ impl Pipeline {
                         .map_err(|e| WriteError::Internal(e.to_string()))?,
                     key: record_key(*tenant, collection.name(), id),
                     event_type: payload.change_type.event_type(),
+                    org_node: write.org_node,
                     payload,
                 };
                 self.emitter
@@ -2497,6 +2642,20 @@ fn bulk_jobs_scope(actor: &Actor, collection: &Collection) -> Result<(), WriteEr
     }
     Err(WriteError::Forbidden(format!(
         "The bulk jobs writer does not write {}",
+        collection.name()
+    )))
+}
+
+/// Kn-dev spec p9/07 R20: `ORG_INVITATIONS`' scope is closed: an invitation's new `users` row and
+/// its `org-assignments` row only, never an update or a delete.
+fn org_invitations_scope(actor: &Actor, collection: &Collection) -> Result<(), WriteError> {
+    if *actor != Actor::Platform(PlatformWriter::ORG_INVITATIONS)
+        || matches!(collection.name(), "users" | "org-assignments")
+    {
+        return Ok(());
+    }
+    Err(WriteError::Forbidden(format!(
+        "The invitations writer does not write {}",
         collection.name()
     )))
 }

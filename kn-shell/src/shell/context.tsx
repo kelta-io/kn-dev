@@ -6,6 +6,7 @@ import type { Messages } from '@kn/ui';
 import { createContext, type ReactNode, useContext } from 'react';
 import type { IssuerClient } from '../auth/issuerClient.ts';
 import type { PageNavigation } from '../auth/navigation.ts';
+import type { SwitchOutcome } from '../auth/switch.ts';
 import type { ShellConfig } from '../boot/config.ts';
 import type { ManagedByGit, Principal, UiMenuRow, UiSetupCategoryRow, UiSlotRow } from '../boot/loads.ts';
 import type { Workspace } from '../boot/machine.ts';
@@ -68,6 +69,12 @@ export interface ShellValue {
   readonly signOut: () => void;
   /** A step-up: signs in again with `prompt=login` and comes back to this page (kn-dev spec p5/05 C13). */
   readonly reauthenticate: () => void;
+  /**
+   * Moves this sign-in to another of the caller's assignments (kn-dev spec p9/02 C16): a switch
+   * reboots the page; a step-up leaves for the issuer's picker. `invalid-target` and `failed`
+   * changed nothing.
+   */
+  readonly switchAssignment: (assignmentId: string) => Promise<SwitchOutcome>;
 }
 
 const ShellContext = createContext<ShellValue | null>(null);

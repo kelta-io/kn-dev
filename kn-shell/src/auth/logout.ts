@@ -1,7 +1,9 @@
 // Sign-out (spec p1/11 → Sign-in, Sign-out; R12; spec p1/09b finding 17).
 import type { ShellConfig } from '../boot/config.ts';
+import { hostCredentialEndpoints } from '../boot/mount.ts';
 import { shellPaths } from '../boot/tenant.ts';
 import {
+  assignmentSwitchKey,
   CALLBACK_PROCESSED_KEY,
   justLoggedOutKey,
   loginAttemptsKey,
@@ -31,6 +33,7 @@ export function clearWorkspaceKeys(slug: string, local: Storage, session: Storag
   removeKey(local, sessionKey(slug));
   removeKey(local, recentRecordsKey(slug));
   removeKey(local, themeKey(slug));
+  removeKey(local, assignmentSwitchKey(slug));
   removeKey(session, transactionKey(slug));
   removeKey(session, loginAttemptsKey(slug));
   removeKey(session, returnToKey(slug));
@@ -63,13 +66,39 @@ export function submitEndSessionForm(
 }
 
 /**
+ * On a custom host (kn-dev spec p9/10 R26): revokes the grant through the host's own revocation
+ * endpoint, which reads and clears the host's refresh cookie (the issuer's end-session cannot:
+ * the cookie is not on its host). Best effort, bounded by the HTTP timeout: end-session follows
+ * whatever it answers.
+ */
+export async function revokeOnHost(config: ShellConfig, deps: OidcDeps): Promise<void> {
+  const host = hostCredentialEndpoints();
+  if (host === null) {
+    return;
+  }
+  try {
+    await deps.fetch(host.revocation, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+      body: new URLSearchParams({ client_id: config.clientId }).toString(),
+      credentials: 'include',
+      signal: AbortSignal.timeout(deps.timeoutMs()),
+    });
+  } catch {
+    // End-session still revokes the grant at the issuer.
+  }
+}
+
+/**
  * Signs out of the workspace: clears its keys, then posts end-session to the issuer (it ends the
  * provider session, revokes the grants and clears the refresh cookie). Without an end-session
- * endpoint (or when discovery fails) the browser goes straight to the signed-out login page.
+ * endpoint (or when discovery fails) the browser goes straight to the signed-out login page. On a
+ * custom host it first revokes on the host (`revokeOnHost`), whose cookie end-session cannot clear.
  */
 export async function signOut(config: ShellConfig, slug: string, deps: SignOutDeps): Promise<void> {
   const idToken = peekSession(deps.localStorage, slug)?.idToken;
   clearWorkspaceKeys(slug, deps.localStorage, deps.sessionStorage);
+  await revokeOnHost(config, deps);
   const postLogout = `${deps.origin}${shellPaths.login(slug, { loggedOut: true })}`;
   let endSession: string | undefined;
   try {

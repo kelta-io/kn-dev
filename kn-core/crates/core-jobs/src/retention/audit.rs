@@ -104,7 +104,9 @@ impl Log for Audit {
                 })
                 .build()
                 .map_err(|e| SweepError::Finish(e.to_string()))?;
-            let mut tx = db.begin_tenant(tenant).await?;
+            let mut tx = db
+                .begin_tenant(tenant, kn_db::NodeBinding::root("core-jobs:retention/audit"))
+                .await?;
             let pending = kn_audit::enqueue(&self.queue, &mut tx, event)
                 .await
                 .map_err(|e| SweepError::Finish(e.to_string()))?;

@@ -68,6 +68,17 @@
       "missedRuns": "once"
     },
     {
+      "name": "org-node-invitations-retention",
+      "description": "Removes org node invitations older than the window (kn-dev spec p9/07 R23).",
+      "jobType": "core.org-node-invitations.retention",
+      "parameters": {},
+      "cron": "49 3 * * *",
+      "timeZone": "UTC",
+      "active": true,
+      "overlap": "skip",
+      "missedRuns": "once"
+    },
+    {
       "name": "quota-usage-retention",
       "description": "Removes ended quota usage periods (spec p3/04 C13).",
       "jobType": "core.quota-usage.retention",
@@ -106,6 +117,39 @@
       "jobType": "core.operation-plans.sweep",
       "parameters": {},
       "cron": "* * * * *",
+      "timeZone": "UTC",
+      "active": true,
+      "overlap": "skip",
+      "missedRuns": "once"
+    },
+    {
+      "name": "domain-checks",
+      "description": "Checks due custom domains, expires old ones and reconciles the registry (kn-dev spec p9/10 R13).",
+      "jobType": "core.domain-checks",
+      "parameters": {},
+      "cron": "*/5 * * * *",
+      "timeZone": "UTC",
+      "active": true,
+      "overlap": "skip",
+      "missedRuns": "once"
+    },
+    {
+      "name": "domain-certificates",
+      "description": "Orders and renews the custom hosts' certificates (kn-dev spec p9/10 R15, R16).",
+      "jobType": "core.domain-certificates",
+      "parameters": {},
+      "cron": "*/5 * * * *",
+      "timeZone": "UTC",
+      "active": true,
+      "overlap": "skip",
+      "missedRuns": "once"
+    },
+    {
+      "name": "domain-certificate-revocation",
+      "description": "Revokes released custom-host certificates (kn-dev spec p9/10 R6).",
+      "jobType": "core.domain-certificate-revocation",
+      "parameters": {},
+      "cron": "*/10 * * * *",
       "timeZone": "UTC",
       "active": true,
       "overlap": "skip",

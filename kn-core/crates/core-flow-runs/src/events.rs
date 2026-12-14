@@ -49,6 +49,9 @@ pub struct Event {
     pub correlation_id: Option<String>,
     /// The payload: the runs' `$.input`.
     pub payload: Value,
+    /// The envelope's `orgNodeId` (kn-dev spec p9/06 R12, R36): the node the event is about;
+    /// `None`: the root.
+    pub org_node: Option<Uuid>,
 }
 
 /// What an event did.
@@ -80,12 +83,13 @@ struct EventFlow {
     id: Uuid,
     name: String,
     run_as: Option<String>,
+    run_at: String,
 }
 
 const ENTRY: &str = "SELECT triggerable, scope FROM event_type WHERE tenant_id = $1 AND name = $2";
 
 /// The partial index `flow_event_trigger` answers it.
-const FLOWS: &str = "SELECT id, name, run_as FROM flow \
+const FLOWS: &str = "SELECT id, name, run_as, run_at FROM flow \
      WHERE tenant_id = $1 AND active AND trigger ->> 'type' = 'event' AND trigger -> 'config' ->> 'event' = $2 \
      ORDER BY name";
 
@@ -171,22 +175,47 @@ impl EventRuns {
             Some(email) if !too_deep => store::active_user(tx, email).await?,
             _ => None,
         };
-        let Some(actor) = actor else {
-            let (name, cause) = if too_deep {
+        // Kn-dev spec p9/06 R12, R14, R16: the run binds the event's node (the root for a
+        // `runAt: root` flow), as runAs's live assignment nearest above it.
+        let root = tx.tenant().as_uuid();
+        let node = if flow.run_at == "root" {
+            root
+        } else {
+            event.org_node.unwrap_or(root)
+        };
+        let covering = match actor {
+            Some(actor) => core_org_tree::hop::covering(tx, actor, node)
+                .await?
+                .map(|(a, _)| (actor, a)),
+            None => None,
+        };
+        let Some((actor, assignment)) = covering else {
+            let (name, cause, details) = if too_deep {
                 (
                     CHAIN_DEPTH_EXCEEDED,
                     format!(
                         "the run would be {depth} events deep; the limit is {}",
                         limits.max_chain_depth
                     ),
+                    None,
+                )
+            } else if actor.is_some() {
+                (
+                    core_flows::errors::RUN_AS_OUT_OF_REACH,
+                    "the flow's run-as user holds no live assignment that covers the event's org node".to_owned(),
+                    Some(json!({"node": node, "reason": "no-assignment"})),
                 )
             } else {
                 (
                     RUN_AS_INACTIVE,
                     "the flow's run-as user is not an active user of the tenant".to_owned(),
+                    None,
                 )
             };
-            let error = json!({"name": name, "cause": cause});
+            let mut error = json!({"name": name, "cause": cause});
+            if let Some(details) = details {
+                error["details"] = details;
+            }
             store::insert_refused(
                 tx,
                 RefusedRun {
@@ -200,6 +229,7 @@ impl EventRuns {
                     trigger_event: event.id,
                     actor_source: "RUN_AS",
                     record: None,
+                    context: None,
                 },
             )
             .await?;
@@ -209,6 +239,12 @@ impl EventRuns {
         store::insert(
             tx,
             NewRun {
+                context: crate::store::StoredContext {
+                    node,
+                    assignment: Some(assignment),
+                    bound_us: Timestamp::now().as_microsecond(),
+                },
+                fan_out_job_run_id: None,
                 id,
                 flow_id: Some(flow.id),
                 flow_name: &flow.name,

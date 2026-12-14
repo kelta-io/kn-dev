@@ -236,7 +236,7 @@ async fn begin<'a>(state: &'a InternalCalls, scope: &TenantScope) -> Result<Tena
     let mut tx = state
         .records
         .db()
-        .begin_tenant(scope)
+        .begin_tenant(scope, kn_db::NodeBinding::root("kn-core:internal/portal_signups"))
         .await
         .map_err(|e| ApiError::busy(&e))?;
     Tx::Tenant(&mut tx).security_fence(users(pipeline)?).await?;

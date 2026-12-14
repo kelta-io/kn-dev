@@ -172,7 +172,11 @@ async fn audit_refusal(state: &Identity, ctx: &TenantCtx, app: &ConnectedApp, re
         reason: refusal.reason(),
     };
     let window = state.settings.platform().app_audit_window();
-    let mut tx = match state.db.begin_tenant(&scope).await {
+    let mut tx = match state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:connected_apps/token"))
+        .await
+    {
         Ok(tx) => tx,
         Err(error) => {
             tracing::warn!(%error, tenant_id = %ctx.id(), "connected app: a refusal's audit entry was not written");
@@ -208,7 +212,10 @@ async fn issue(
     };
     let mut tx = state
         .db
-        .begin_tenant(&tenant_scope)
+        .begin_tenant(
+            &tenant_scope,
+            kn_db::NodeBinding::root("kn-identity:connected_apps/token"),
+        )
         .await
         .map_err(|_| Refusal::Unavailable("storage"))?;
     let checked = check(
@@ -253,7 +260,12 @@ async fn current_principal(
     tenant: Uuid,
     principal: Uuid,
 ) -> Result<crate::core_client::Principal, Refusal> {
-    match state.core.principal(tenant, principal).await {
+    // Kn-dev spec p9/02 R18: read with the principal's root assignment.
+    match state
+        .core
+        .principal_at(tenant, principal, crate::core_client::At::Root)
+        .await
+    {
         Ok(found) if found.user_id == principal && found.tenant_id == tenant && found.is_active_service() => Ok(found),
         Ok(_) => Err(Refusal::InvalidClient("principal_inactive")),
         Err(CoreError::NotFound) => Err(Refusal::InvalidClient("principal_unknown")),
@@ -280,7 +292,10 @@ async fn mint(
         .map_err(|_| Refusal::Unavailable("settings"))?;
     let mut tx = state
         .db
-        .begin_tenant(&crate::store::scope(tenant_id))
+        .begin_tenant(
+            &crate::store::scope(tenant_id),
+            kn_db::NodeBinding::root("kn-identity:connected_apps/token"),
+        )
         .await
         .map_err(|_| Refusal::Unavailable("storage"))?;
     let lock = sql::lock_user(&mut tx, principal).await.map_err(storage)?;
@@ -299,7 +314,15 @@ async fn mint(
         user_type: current.user_type.clone(),
         display_name: current.name().to_owned(),
         email_verified: current.email_verified,
+        binding: Some(
+            crate::service_token::root_pick(&current, at)
+                .map_err(|_| Refusal::InvalidClient("principal_assignment"))?,
+        ),
     };
+    let binding = subject
+        .binding
+        .map(|b| b.bound())
+        .ok_or(Refusal::InvalidClient("principal_assignment"))?;
     let issued = claims::issue_machine(
         &state.keys,
         &MachineIssue {
@@ -352,6 +375,7 @@ async fn mint(
             at,
             expires_at,
             jti: issued.access_jti,
+            binding,
         },
     )
     .await

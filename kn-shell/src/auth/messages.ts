@@ -9,6 +9,7 @@ export const authMessages = {
   'auth.error.state_mismatch': 'The sign-in could not be checked. Try again.',
   'auth.error.iss_mismatch': 'The sign-in answer came from an unexpected issuer. Try again.',
   'auth.error.exchange_failed': 'The sign-in could not be completed. Try again.',
+  'auth.error.no_active_assignment': 'Your account has no access to this workspace. Contact your administrator.',
   'auth.error.generic': 'Sign-in failed. Try again.',
   'auth.sessionNotStarted': 'Your session could not be started',
   'auth.signedOut': 'You are signed out.',

@@ -1,0 +1,1105 @@
+{
+  "catalog": [
+    {
+      "a11y": {
+        "pattern": "table"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.org-node-usage",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "compact": {
+            "default": false,
+            "type": "boolean"
+          },
+          "meters": {
+            "items": {
+              "maxLength": 80,
+              "pattern": "^(?:[a-z][a-z0-9-]*|quota:(?:\\*|[a-z][a-z0-9.-]*))$",
+              "type": "string"
+            },
+            "maxItems": 10,
+            "minItems": 1,
+            "type": "array"
+          },
+          "mode": {
+            "default": "node",
+            "enum": [
+              "node",
+              "children"
+            ],
+            "type": "string"
+          },
+          "node": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "open": {
+            "type": "string"
+          },
+          "pageSize": {
+            "default": 25,
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "title": {
+            "maxLength": 200,
+            "type": "string",
+            "x-kn-bindable": true
+          }
+        },
+        "required": [
+          "node"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.0.0"
+    }
+  ],
+  "context": {
+    "capabilities": [],
+    "locale": "x-fixture",
+    "now": "2026-03-31T12:00:00Z",
+    "renderer": "web",
+    "slug": "acme",
+    "timeZone": "Europe/Berlin",
+    "weekStart": 1
+  },
+  "description": "kn.org-node-usage in children mode (kn-dev spec p9/13 R10): GET /api/org-nodes?filter[parent][eq]={node}&sort=name,id and GET /api/org-node-usage?filter[parent][eq]={node}, both on the block's page, joined by id. A child with no usage row shows no meter cells and its health from status alone (suspended); a row links to `open` with its id. `page {number}` reads the next page; a page past the last is ignored; `open {id}` of a shown row navigates.",
+  "manifest": {
+    "principal": {
+      "id": "u1",
+      "orgNode": "n1"
+    },
+    "routes": [
+      {
+        "area": "app",
+        "name": "org.node",
+        "path": "/org/nodes/:id",
+        "permissions": [],
+        "target": {
+          "kind": "component",
+          "params": {
+            "collection": "org-nodes"
+          },
+          "ref": "kn.record-detail"
+        }
+      }
+    ]
+  },
+  "runners": [
+    "core"
+  ],
+  "steps": [
+    {
+      "expect": {
+        "effects": [
+          {
+            "frame": {
+              "subscriptionId": "00000000-0000-4000-8000-000000000001",
+              "type": "view.subscribe",
+              "view": "acme.page"
+            },
+            "kind": "realtime.send"
+          },
+          {
+            "afterMs": 5000,
+            "id": "e1",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "1",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": []
+                  },
+                  "status": "pending",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": null,
+              "name": null
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "open",
+        "sizeClass": "regular",
+        "target": {
+          "view": "acme.page"
+        }
+      },
+      "note": "open"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e2",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/ui-views/acme.page/render",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e3",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "frame": {
+          "sequence": "1",
+          "subscriptionId": "00000000-0000-4000-8000-000000000001",
+          "type": "view.subscribed",
+          "watchGeneration": "0190a0c0-0000-7000-8000-0000000000aa"
+        },
+        "kind": "realtime"
+      },
+      "note": "the ack"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e4",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/org-nodes",
+            "query": [
+              [
+                "filter[parent][eq]",
+                "n1"
+              ],
+              [
+                "sort",
+                "name,id"
+              ],
+              [
+                "fields[org-nodes]",
+                "name,nodeType,status"
+              ],
+              [
+                "page[number]",
+                "1"
+              ],
+              [
+                "page[size]",
+                "2"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e5",
+            "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e6",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/org-node-usage",
+            "query": [
+              [
+                "filter[parent][eq]",
+                "n1"
+              ],
+              [
+                "page[number]",
+                "1"
+              ],
+              [
+                "page[size]",
+                "2"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e7",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "a11y": {
+                          "role": "table",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "below",
+                        "key": "kn.org-node-usage",
+                        "kind": "component",
+                        "model": {
+                          "compact": false,
+                          "label": "blocks.orgUsage.label",
+                          "mode": "children",
+                          "status": "loading"
+                        },
+                        "props": {
+                          "meters": [
+                            "seats",
+                            "quota:*"
+                          ],
+                          "mode": "children",
+                          "node": "n1",
+                          "open": "org.node",
+                          "pageSize": 2
+                        },
+                        "slots": {},
+                        "status": "ready",
+                        "testId": "view-node-below",
+                        "version": "1.0.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+              "name": "acme.page"
+            }
+          }
+        ]
+      },
+      "input": {
+        "id": "e2",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "area": "app",
+                "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+                "contractVersion": 1,
+                "definition": {
+                  "actions": {},
+                  "nodes": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "below",
+                      "kind": "component",
+                      "props": {
+                        "meters": [
+                          "seats",
+                          "quota:*"
+                        ],
+                        "mode": "children",
+                        "node": "n1",
+                        "open": "org.node",
+                        "pageSize": 2
+                      },
+                      "slots": {},
+                      "type": "kn.org-node-usage"
+                    }
+                  ],
+                  "schemaVersion": 1,
+                  "sources": {},
+                  "state": {}
+                },
+                "viewVersion": 1
+              },
+              "id": "acme.page",
+              "meta": {
+                "effectiveLimits": {
+                  "maxActions": 64,
+                  "maxActionsPerEvent": 8,
+                  "maxBindingSegments": 16,
+                  "maxBytes": 262144,
+                  "maxDepth": 32,
+                  "maxNodes": 500,
+                  "maxSourceConcurrency": 4,
+                  "maxSourcePageSize": 200,
+                  "maxSources": 12,
+                  "sourceTimeoutMs": 5000
+                },
+                "viewStamp": {
+                  "authzRevision": "1",
+                  "catalogGeneration": "1",
+                  "globalGeneration": "1",
+                  "limitGeneration": "1",
+                  "subjectId": "0190a0c0-0000-7000-8000-000000000001",
+                  "tenantId": "0190a0c0-0000-7000-8000-000000000002"
+                }
+              },
+              "type": "view-renders"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the render answer"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": []
+      },
+      "input": {
+        "id": "e4",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "name": "Alpha",
+                  "nodeType": "REGION",
+                  "status": "ACTIVE"
+                },
+                "id": "c1",
+                "type": "org-nodes"
+              },
+              {
+                "attributes": {
+                  "name": "Beta",
+                  "nodeType": "REGION",
+                  "status": "SUSPENDED"
+                },
+                "id": "c2",
+                "type": "org-nodes"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "meta": {
+              "page": {
+                "number": 1,
+                "size": 2,
+                "total": 3,
+                "totalPages": 2
+              }
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the children answer: two of three"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "below",
+                "op": "add",
+                "path": "/model/columns",
+                "value": [
+                  {
+                    "label": "Seats",
+                    "meter": "seats"
+                  },
+                  {
+                    "label": "Projects",
+                    "meter": "quota:projects"
+                  },
+                  {
+                    "label": "Sites",
+                    "meter": "quota:sites"
+                  }
+                ]
+              },
+              {
+                "id": "below",
+                "op": "add",
+                "path": "/model/emptyText",
+                "value": null
+              },
+              {
+                "id": "below",
+                "op": "add",
+                "path": "/model/page",
+                "value": {
+                  "next": true,
+                  "number": 1,
+                  "previous": false,
+                  "totalPages": 2
+                }
+              },
+              {
+                "id": "below",
+                "op": "add",
+                "path": "/model/rows",
+                "value": [
+                  {
+                    "health": "full",
+                    "healthMeter": "quota:sites",
+                    "id": "c1",
+                    "meters": [
+                      {
+                        "direct": 2,
+                        "directText": "⟦number:2|digits=3⟧",
+                        "label": "Seats",
+                        "limit": 10,
+                        "limitSource": "default",
+                        "limitText": "blocks.orgUsage.of",
+                        "meter": "seats",
+                        "period": false,
+                        "periodText": null,
+                        "used": 2,
+                        "usedText": "⟦number:2|digits=3⟧"
+                      },
+                      {
+                        "direct": 1,
+                        "directText": "⟦number:1|digits=3⟧",
+                        "label": "Projects",
+                        "limit": null,
+                        "limitSource": null,
+                        "limitText": null,
+                        "meter": "quota:projects",
+                        "period": false,
+                        "periodText": null,
+                        "used": 1,
+                        "usedText": "⟦number:1|digits=3⟧"
+                      },
+                      {
+                        "direct": 4,
+                        "directText": "⟦number:4|digits=3⟧",
+                        "label": "Sites",
+                        "limit": 4,
+                        "limitSource": "override",
+                        "limitText": "blocks.orgUsage.of",
+                        "meter": "quota:sites",
+                        "period": false,
+                        "periodText": null,
+                        "used": 4,
+                        "usedText": "⟦number:4|digits=3⟧"
+                      }
+                    ],
+                    "name": "Alpha",
+                    "nodeType": "REGION",
+                    "open": {
+                      "params": {
+                        "id": "c1"
+                      },
+                      "route": "org.node"
+                    },
+                    "status": "ACTIVE"
+                  },
+                  {
+                    "health": "suspended",
+                    "healthMeter": null,
+                    "id": "c2",
+                    "meters": [
+                      null,
+                      null,
+                      null
+                    ],
+                    "name": "Beta",
+                    "nodeType": "REGION",
+                    "open": {
+                      "params": {
+                        "id": "c2"
+                      },
+                      "route": "org.node"
+                    },
+                    "status": "SUSPENDED"
+                  }
+                ]
+              },
+              {
+                "id": "below",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "ready"
+              },
+              {
+                "id": "below",
+                "op": "add",
+                "path": "/model/unavailable",
+                "value": null
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e6",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "meters": [
+                    {
+                      "direct": 2,
+                      "label": "Seats",
+                      "limit": 10,
+                      "limitSource": "default",
+                      "meter": "seats",
+                      "used": 2
+                    },
+                    {
+                      "direct": 1,
+                      "label": "Projects",
+                      "limit": null,
+                      "meter": "quota:projects",
+                      "used": 1
+                    },
+                    {
+                      "direct": 4,
+                      "label": "Sites",
+                      "limit": 4,
+                      "limitSource": "override",
+                      "meter": "quota:sites",
+                      "used": 4
+                    }
+                  ]
+                },
+                "id": "c1",
+                "relationships": {
+                  "orgNode": {
+                    "data": {
+                      "id": "c1",
+                      "type": "org-nodes"
+                    }
+                  }
+                },
+                "type": "org-node-usage"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "meta": {
+              "page": {
+                "number": 1,
+                "size": 2,
+                "total": 1,
+                "totalPages": 1
+              }
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the usage answers for c1 only: c2 shows no cells"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": []
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "page",
+        "node": "below",
+        "payload": {
+          "number": 3
+        },
+        "session": "s1"
+      },
+      "note": "page 3 is past the last: nothing reads"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e8",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/org-nodes",
+            "query": [
+              [
+                "filter[parent][eq]",
+                "n1"
+              ],
+              [
+                "sort",
+                "name,id"
+              ],
+              [
+                "fields[org-nodes]",
+                "name,nodeType,status"
+              ],
+              [
+                "page[number]",
+                "2"
+              ],
+              [
+                "page[size]",
+                "2"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e9",
+            "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e10",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/org-node-usage",
+            "query": [
+              [
+                "filter[parent][eq]",
+                "n1"
+              ],
+              [
+                "page[number]",
+                "2"
+              ],
+              [
+                "page[size]",
+                "2"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e11",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "below",
+                "op": "remove",
+                "path": "/model/columns"
+              },
+              {
+                "id": "below",
+                "op": "remove",
+                "path": "/model/emptyText"
+              },
+              {
+                "id": "below",
+                "op": "remove",
+                "path": "/model/page"
+              },
+              {
+                "id": "below",
+                "op": "remove",
+                "path": "/model/rows"
+              },
+              {
+                "id": "below",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "loading"
+              },
+              {
+                "id": "below",
+                "op": "remove",
+                "path": "/model/unavailable"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "page",
+        "node": "below",
+        "payload": {
+          "number": 2
+        },
+        "session": "s1"
+      },
+      "note": "page 2 reads both"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": []
+      },
+      "input": {
+        "id": "e8",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "name": "Gamma",
+                  "nodeType": "REGION",
+                  "status": "ACTIVE"
+                },
+                "id": "c3",
+                "type": "org-nodes"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "meta": {
+              "page": {
+                "number": 2,
+                "size": 2,
+                "total": 3,
+                "totalPages": 2
+              }
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "page 2's children answer"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "below",
+                "op": "add",
+                "path": "/model/columns",
+                "value": [
+                  {
+                    "label": "Seats",
+                    "meter": "seats"
+                  }
+                ]
+              },
+              {
+                "id": "below",
+                "op": "add",
+                "path": "/model/emptyText",
+                "value": null
+              },
+              {
+                "id": "below",
+                "op": "add",
+                "path": "/model/page",
+                "value": {
+                  "next": false,
+                  "number": 2,
+                  "previous": true,
+                  "totalPages": 2
+                }
+              },
+              {
+                "id": "below",
+                "op": "add",
+                "path": "/model/rows",
+                "value": [
+                  {
+                    "health": "ok",
+                    "healthMeter": null,
+                    "id": "c3",
+                    "meters": [
+                      {
+                        "direct": 0,
+                        "directText": "⟦number:0|digits=3⟧",
+                        "label": "Seats",
+                        "limit": null,
+                        "limitSource": null,
+                        "limitText": null,
+                        "meter": "seats",
+                        "period": false,
+                        "periodText": null,
+                        "used": 0,
+                        "usedText": "⟦number:0|digits=3⟧"
+                      }
+                    ],
+                    "name": "Gamma",
+                    "nodeType": "REGION",
+                    "open": {
+                      "params": {
+                        "id": "c3"
+                      },
+                      "route": "org.node"
+                    },
+                    "status": "ACTIVE"
+                  }
+                ]
+              },
+              {
+                "id": "below",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "ready"
+              },
+              {
+                "id": "below",
+                "op": "add",
+                "path": "/model/unavailable",
+                "value": null
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e10",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "meters": [
+                    {
+                      "direct": 0,
+                      "label": "Seats",
+                      "limit": null,
+                      "meter": "seats",
+                      "used": 0
+                    }
+                  ]
+                },
+                "id": "c3",
+                "relationships": {
+                  "orgNode": {
+                    "data": {
+                      "id": "c3",
+                      "type": "org-nodes"
+                    }
+                  }
+                },
+                "type": "org-node-usage"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "meta": {
+              "page": {
+                "number": 2,
+                "size": 2,
+                "total": 1,
+                "totalPages": 1
+              }
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "its usage answers"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": []
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "open",
+        "node": "below",
+        "payload": {
+          "id": "zz"
+        },
+        "session": "s1"
+      },
+      "note": "open of a row not shown: nothing"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "kind": "navigate",
+            "params": {
+              "id": "c3"
+            },
+            "replace": false,
+            "route": "org.node"
+          }
+        ],
+        "patches": [],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "table",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "below",
+                  "key": "kn.org-node-usage",
+                  "kind": "component",
+                  "model": {
+                    "columns": [
+                      {
+                        "label": "Seats",
+                        "meter": "seats"
+                      }
+                    ],
+                    "compact": false,
+                    "emptyText": null,
+                    "label": "blocks.orgUsage.label",
+                    "mode": "children",
+                    "page": {
+                      "next": false,
+                      "number": 2,
+                      "previous": true,
+                      "totalPages": 2
+                    },
+                    "rows": [
+                      {
+                        "health": "ok",
+                        "healthMeter": null,
+                        "id": "c3",
+                        "meters": [
+                          {
+                            "direct": 0,
+                            "directText": "⟦number:0|digits=3⟧",
+                            "label": "Seats",
+                            "limit": null,
+                            "limitSource": null,
+                            "limitText": null,
+                            "meter": "seats",
+                            "period": false,
+                            "periodText": null,
+                            "used": 0,
+                            "usedText": "⟦number:0|digits=3⟧"
+                          }
+                        ],
+                        "name": "Gamma",
+                        "nodeType": "REGION",
+                        "open": {
+                          "params": {
+                            "id": "c3"
+                          },
+                          "route": "org.node"
+                        },
+                        "status": "ACTIVE"
+                      }
+                    ],
+                    "status": "ready",
+                    "unavailable": null
+                  },
+                  "props": {
+                    "meters": [
+                      "seats",
+                      "quota:*"
+                    ],
+                    "mode": "children",
+                    "node": "n1",
+                    "open": "org.node",
+                    "pageSize": 2
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-below",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "open",
+        "node": "below",
+        "payload": {
+          "id": "c3"
+        },
+        "session": "s1"
+      },
+      "note": "open of Gamma navigates to org.node with its id"
+    }
+  ]
+}

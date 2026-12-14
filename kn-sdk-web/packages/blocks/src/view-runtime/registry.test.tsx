@@ -32,6 +32,7 @@ describe('the view registry', () => {
         'kn.map',
         'kn.menu-tree',
         'kn.module-route-button',
+        'kn.org-node-usage',
         'kn.page',
         'kn.page-header',
         'kn.property-list',

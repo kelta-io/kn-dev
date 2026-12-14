@@ -172,6 +172,54 @@ pub enum Condition {
         /// The approver.
         approver: Uuid,
     },
+    /// The row sits in a binding's reach (kn-dev spec p9/03 R20): the access stage's only, on a
+    /// `node` collection, for a binding below the root. A root binding carries none.
+    Reach(Reach),
+    /// The row (an `org_node`) is `node` or below it in `tenant`'s tree: `id IN (SELECT
+    /// c.descendant_id FROM public.org_node_closure c …)` (kn-dev spec p9/07 R10). The access
+    /// stage's only, for a node admin; no image decides it.
+    Subtree {
+        /// The tenant.
+        tenant: Uuid,
+        /// The bound node.
+        node: Uuid,
+    },
+    /// The row (a `platform_user`) holds an assignment at `node` or below it in `tenant`'s tree:
+    /// `EXISTS (SELECT 1 FROM org_assignment a WHERE a.tenant_id = <tenant> AND a.user_id = "t"."id"
+    /// AND a.org_node_id IN (<the closure of node>))` (kn-dev spec p9/07 R16, the directory). It
+    /// carries the reach condition itself, so it isolates without RLS. The access stage's only; no
+    /// image decides it.
+    Directory {
+        /// The tenant.
+        tenant: Uuid,
+        /// The bound node.
+        node: Uuid,
+    },
+    /// The row's stored uuid `column` is `id` (kn-dev spec p9/07 R14: a caller's own
+    /// assignments, visible at every node). The access stage's only.
+    Column {
+        /// The column.
+        column: String,
+        /// The value.
+        id: Uuid,
+    },
+}
+
+/// A non-root binding's reach as a row condition (kn-dev spec p9/03 R20, spike 00 A1, A2).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Reach {
+    /// At most `org-tree.reach-array-max` nodes, read in the request's transaction:
+    /// `org_node_id = ANY($ids)`.
+    Nodes(std::sync::Arc<[Uuid]>),
+    /// More: the closure subquery of the binding's node, with `up` its ancestors too.
+    Subtree {
+        /// The tenant.
+        tenant: Uuid,
+        /// The bound node.
+        node: Uuid,
+        /// `down-and-up`.
+        up: bool,
+    },
 }
 
 /// A resolved to-one sort target, read through its own tenant and row scope.
@@ -298,6 +346,10 @@ fn sort_keys(
         if field.config.many {
             return Err(QueryError::new("sort", "A many-valued field cannot be sorted").at(name));
         }
+        // Kn-dev spec p9/03 R16.
+        if field.name == core_model::tree::ORG_NODE_FIELD {
+            return Err(QueryError::new("sort", "orgNode cannot be sorted").at(name));
+        }
         keys.push(SortKey {
             field,
             descending,
@@ -408,6 +460,14 @@ fn condition(group: &Group<'_>, collection: &Collection, in_max: usize) -> Resul
         )
     })?;
     let op = group.op;
+    // Kn-dev spec p9/03 R16: `orgNode` takes `eq`, `neq` and `in` only.
+    if field.name == core_model::tree::ORG_NODE_FIELD && !matches!(op, Operator::Eq | Operator::Neq | Operator::In) {
+        return Err(QueryError::new(
+            parameter,
+            format!("operator '{}' does not apply to orgNode", op.as_str()),
+        )
+        .at(&field.name));
+    }
     if op.is_hierarchy() {
         return walk(group, collection, field);
     }

@@ -93,7 +93,13 @@ pub struct Identity {
     client_ip: Option<std::net::IpAddr>,
     /// A run's identity (kn-dev spec p3/06 C2), made only by [`Identity::run`].
     run: bool,
+    /// The assertion's `hnid` on a guest request (kn-dev spec p9/10 R23, R33): the node of the
+    /// custom host it came through. `None` for a signed-in caller, whose binding is its own.
+    host_node: Option<Uuid>,
 }
+
+/// The assignment a principal read binds to (kn-dev spec p9/02 R26).
+pub use core_identity_data::assignments::Bound;
 
 impl Identity {
     /// A run's identity: `actor` in `tenant`, never a platform admin, no `amr`, no client, no
@@ -105,6 +111,8 @@ impl Identity {
                 id: actor,
                 platform_admin: false,
                 via,
+                binding: None,
+                run: true,
             }),
             guest: false,
             credential: None,
@@ -113,6 +121,7 @@ impl Identity {
             app: None,
             client_ip: None,
             run: true,
+            host_node: None,
         }
     }
 
@@ -130,6 +139,12 @@ impl Identity {
     /// the route proxy refuses it on every module route (kn-dev spec p4/06 C13 (1)).
     pub fn is_service(&self) -> bool {
         self.amr == Some(kn_service::assertion::Amr::Service)
+    }
+
+    /// The assertion's `nid` and `aid` (kn-dev spec p9/02 R26); `None` without a caller and for a
+    /// run.
+    pub fn assertion_binding(&self) -> Option<kn_service::assertion::Binding> {
+        self.user.and_then(|user| user.binding)
     }
 
     /// The assertion's `amr`; `None` without a caller.
@@ -169,6 +184,19 @@ struct User {
     platform_admin: bool,
     /// The verified `act` claim of a delegated assertion (kn-dev spec p5/01 C11).
     via: Option<Uuid>,
+    /// The assertion's `nid` and `aid` (kn-dev spec p9/02 R26); `None` for a run, which reads
+    /// its actor at the root.
+    binding: Option<kn_service::assertion::Binding>,
+    /// A run's identity (kn-dev spec p9/06 R11, R18): its assignment may sit at an ancestor of
+    /// the bound node (a run narrowed to a record's node), never below it or elsewhere.
+    run: bool,
+}
+
+impl User {
+    fn bound(&self) -> Bound {
+        self.binding
+            .map_or(Bound::Root, |binding| Bound::Assignment(binding.assignment))
+    }
 }
 
 /// The step 4 result.
@@ -299,6 +327,24 @@ impl RecordGate {
             .map(|tenant| Identity::run(tenant, actor, via))
     }
 
+    /// [`Self::run_identity`] bound to the org node and assignment a verified call named (kn-dev
+    /// spec p9/03 R39: core's record-access check for a native module's route call): its
+    /// transactions bind `binding`'s node, and the caller read checks the assignment live.
+    pub fn bound_run_identity(
+        &self,
+        tenant: kn_db::TenantId,
+        actor: Uuid,
+        via: Option<Uuid>,
+        binding: kn_service::assertion::Binding,
+    ) -> Option<Identity> {
+        self.run_identity(tenant, actor, via).map(|mut identity| {
+            if let Some(user) = identity.user.as_mut() {
+                user.binding = Some(binding);
+            }
+            identity
+        })
+    }
+
     /// The production Cedar gate; absence of a usable bundle denies rather than filling it.
     pub fn with_authorization(
         mut self,
@@ -316,6 +362,7 @@ fn prepares(collection: &str) -> bool {
     matches!(
         collection,
         "users"
+            | "org-assignments"
             | "profiles"
             | "profile-system-permissions"
             | "profile-object-permissions"
@@ -338,6 +385,35 @@ fn guards_metadata(collection: &str) -> bool {
         || matches!(collection, "tenants" | "profile-field-permissions" | "auth-methods")
 }
 
+/// Kn-dev spec p9/06 R11, R18: a run's assignment is the one its context names, live, at the
+/// bound node or one of its ancestors (a record run narrows the writer's assignment to the
+/// record's node). An HTTP caller's stays exact ([`crate::caller::bound_live`]).
+async fn run_bound_live(
+    tx: &mut TenantTx<'_>,
+    principal: &Principal,
+    binding: &kn_service::assertion::Binding,
+) -> Result<bool, sqlx::Error> {
+    let Some(assignment) = principal
+        .assignment
+        .as_ref()
+        .filter(|a| a.id == binding.assignment && a.live())
+    else {
+        return Ok(false);
+    };
+    if assignment.org_node_id == binding.node {
+        return Ok(true);
+    }
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM org_node_closure \
+         WHERE tenant_id = $1 AND ancestor_id = $2 AND descendant_id = $3)",
+    )
+    .bind(tx.tenant().as_uuid())
+    .bind(assignment.org_node_id)
+    .bind(binding.node)
+    .fetch_one(tx.conn())
+    .await
+}
+
 fn refusal(refusal: Refusal) -> ApiError {
     match refusal {
         Refusal::Unauthorized => ApiError::unauthorized(),
@@ -345,12 +421,61 @@ fn refusal(refusal: Refusal) -> ApiError {
         Refusal::TenantNotFound(slug) => ApiError::tenant_not_found(&slug),
         Refusal::Unavailable(cause) => ApiError::busy(&cause),
         Refusal::Forbidden => ApiError::forbidden("act for", "this install"),
+        Refusal::OrgNodeNotEnforced => ApiError::org_node_not_enforced(),
     }
 }
 
 impl Gate for RecordGate {
     type Identity = Identity;
     type Caller = RecordCaller;
+
+    fn node_admin(&self, name: &str) -> bool {
+        crate::node_admin::admits(name)
+    }
+
+    /// Kn-dev spec p9/03 R39: a verified user's request binds the user's node; a run, a guest
+    /// on a platform host (§5 Q2) and an anonymous request bind the root. Kn-dev spec p9/10 R33:
+    /// a guest on a custom host binds the host's node, which [`Gate::caller`] checks.
+    fn binding(&self, identity: &Identity) -> kn_db::NodeBinding {
+        if let Some(node) = identity.host_node.filter(|_| identity.guest && identity.user.is_none()) {
+            return kn_db::NodeBinding::node(node);
+        }
+        match identity
+            .user
+            .and_then(|user| user.binding.map(|binding| (user.id, binding)))
+        {
+            // Kn-dev spec p9/06 R56: the assignment rides along for the request's audit events;
+            // kn-dev spec p9/07 R14: below the root, the bound user too, whose own assignments
+            // it reads at every node.
+            Some((user, binding)) => {
+                let bound = kn_db::NodeBinding::assigned(binding.node, binding.assignment);
+                if binding.is_root(identity.tenant.id.as_uuid()) {
+                    bound
+                } else {
+                    bound.with_user(user)
+                }
+            }
+            None => kn_db::NodeBinding::root("core-authz:records"),
+        }
+    }
+
+    fn at_root(&self, identity: &Identity) -> bool {
+        // Kn-dev spec p9/10 R33: a guest bound at a custom host's node other than the root.
+        if let Some(node) = identity.host_node.filter(|_| identity.user.is_none()) {
+            return node == identity.tenant.id.as_uuid();
+        }
+        identity
+            .user
+            .and_then(|user| user.binding)
+            .is_none_or(|binding| binding.is_root(identity.tenant.id.as_uuid()))
+    }
+
+    fn bound(&self, identity: &Identity) -> Option<(Uuid, Uuid)> {
+        identity
+            .user
+            .and_then(|user| user.binding)
+            .map(|binding| (binding.node, binding.assignment))
+    }
 
     fn begin_write<'a>(
         &'a self,
@@ -394,6 +519,8 @@ impl Gate for RecordGate {
                     scope: scope.clone(),
                     slug: identity.tenant.slug.clone(),
                     user: user.id,
+                    assignment: user.binding.map(|b| b.assignment),
+                    at_root: user.binding.is_none_or(|b| b.is_root(scope.id().as_uuid())),
                 };
                 let crate::views::WriteSession {
                     tx,
@@ -412,6 +539,7 @@ impl Gate for RecordGate {
                     user: core_metadata::AuthSubject::User(user.id),
                     platform_admin: granted,
                     via: None,
+                    bound: user.bound(),
                     version,
                     amr: identity.amr,
                     pinned: None,
@@ -421,7 +549,10 @@ impl Gate for RecordGate {
                 return Ok((tx, Some(evidence)));
             }
             if !prepares(collection) {
-                let mut tx = db.begin_tenant(&scope).await.map_err(|e| ApiError::internal(&e))?;
+                let mut tx = db
+                    .begin_tenant(&scope, self.binding(identity))
+                    .await
+                    .map_err(|e| ApiError::internal(&e))?;
                 if ui_input(collection) {
                     tx.export_write_guard(ExportGuardMode::RowExclusive)
                         .await
@@ -458,14 +589,16 @@ impl Gate for RecordGate {
                 )
                 .await
                 .map_err(|e| ApiError::internal(&e))?;
-            let actor:Option<(String,String,Option<Uuid>,bool,i64,String)>=sqlx::query_as("SELECT u.status,u.user_type,u.profile_id,EXISTS(SELECT 1 FROM platform_admin WHERE grantee_tenant_id=u.tenant_id AND grantee_user_id=u.id AND revoked_at IS NULL),a.revision,t.status FROM platform_user u JOIN authz_revision a ON a.tenant_id=u.tenant_id JOIN tenant t ON t.id=u.tenant_id WHERE u.tenant_id=$1 AND u.id=$2")
-        .bind(scope.id().as_uuid()).bind(user.id).fetch_optional(preparing.conn()).await.map_err(|e|ApiError::internal(&e))?;
+            // Kn-dev spec p9/02 R26: the caller's profile is its bound assignment's, read live.
+            let actor:Option<(String,String,Option<Uuid>,bool,i64,String)>=sqlx::query_as("SELECT u.status,u.user_type,(SELECT oa.profile_id FROM org_assignment oa WHERE oa.tenant_id=u.tenant_id AND oa.user_id=u.id AND oa.id=$3 AND oa.status='ACTIVE'),EXISTS(SELECT 1 FROM platform_admin WHERE grantee_tenant_id=u.tenant_id AND grantee_user_id=u.id AND revoked_at IS NULL),a.revision,t.status FROM platform_user u JOIN authz_revision a ON a.tenant_id=u.tenant_id JOIN tenant t ON t.id=u.tenant_id WHERE u.tenant_id=$1 AND u.id=$2")
+        .bind(scope.id().as_uuid()).bind(user.id).bind(user.binding.map(|b| b.assignment)).fetch_optional(preparing.conn()).await.map_err(|e|ApiError::internal(&e))?;
             let Some((status, kind, Some(profile), platform_admin, head, tenant_status)) = actor else {
                 return Err(ApiError::unauthorized());
             };
             if status != "ACTIVE" || kind != "INTERNAL" || tenant_status != "ACTIVE" {
                 return Err(ApiError::unauthorized());
             }
+            let platform_admin = platform_admin && user.binding.is_some_and(|b| b.is_root(scope.id().as_uuid()));
             if platform_admin != user.platform_admin {
                 return Err(ApiError::busy("caller grant changed before admission"));
             }
@@ -514,12 +647,19 @@ impl Gate for RecordGate {
                 remaining,
                 tx_id,
             };
-            let tx = completed.preparing.narrow().await.map_err(|e| ApiError::internal(&e))?;
+            // Kn-dev spec p9/07 R14: the write runs at the caller's binding, so a node admin's
+            // writes keep its reach (RLS) and its rules (`node_admin`'s hooks).
+            let tx = completed
+                .preparing
+                .narrow(self.binding(identity))
+                .await
+                .map_err(|e| ApiError::internal(&e))?;
             let evidence: Arc<dyn core_metadata::UserAuthorization> = Arc::new(VerifiedUser {
                 tenant: scope.id(),
                 user: core_metadata::AuthSubject::User(user.id),
                 platform_admin,
                 via: None,
+                bound: user.bound(),
                 version,
                 amr: identity.amr,
                 pinned: None,
@@ -562,6 +702,9 @@ impl Gate for RecordGate {
                 scope: identity.tenant.scope(),
                 slug: identity.tenant.slug.clone(),
                 user: user.id,
+                assignment: user.binding.map(|b| b.assignment),
+                // Kn-dev spec p9/05 R17: a watch is admitted as the render is at the binding.
+                at_root: user.binding.is_none_or(|b| b.is_root(identity.tenant.id.as_uuid())),
             };
             let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
             match views.admit(&subject, view, deadline).await {
@@ -577,46 +720,7 @@ impl Gate for RecordGate {
     }
 
     fn identify<'a>(&'a self, head: &'a RequestHead) -> BoxFuture<'a, Result<Identity, ApiError>> {
-        Box::pin(async move {
-            let (tenant, assertion) = self.auth.tenant(head).map_err(refusal)?;
-            // The grant is read here, before step 4 opens the request's transaction: reading it
-            // while that transaction holds a pooled connection would take a second one, and
-            // as many concurrent requests as the pool has connections would each wait for a
-            // second until the acquire timeout.
-            let via = crate::caller::delegated_via(&assertion).map_err(refusal)?;
-            let user = match assertion.subject {
-                Some(id) => Some(User {
-                    id,
-                    // A delegated request is never a platform admin (kn-dev spec p5/01 C11).
-                    platform_admin: via.is_none()
-                        && principal::grant_held(&self.db, tenant.id, id)
-                            .await
-                            .map_err(|e| ApiError::busy(&e.to_string()))?,
-                    via,
-                }),
-                None => None,
-            };
-            // A subject-less request opens nothing before its preflight (spec p2/25 → Revocation).
-            if user.is_some() {
-                self.converged(&tenant).await?;
-            }
-            let guest = user.is_none()
-                && self
-                    .authorization
-                    .as_ref()
-                    .is_some_and(|authorization| authorization.guest_enabled(tenant.id));
-            Ok(Identity {
-                tenant,
-                user,
-                guest,
-                credential: assertion.credential,
-                amr: assertion.amr,
-                resource: assertion.resource,
-                app: assertion.app,
-                client_ip: assertion.client_ip,
-                run: false,
-            })
-        })
+        Box::pin(self.identify_caller(head))
     }
 
     fn preflight(
@@ -642,6 +746,14 @@ impl Gate for RecordGate {
     fn query_refused(&self, collection: &str, params: &[(String, String)]) -> Result<(), ApiError> {
         if crate::approvals::is_scoped(collection) {
             crate::approvals::record_path(params)?;
+        }
+        Ok(())
+    }
+
+    fn aggregate_refused(&self, collection: &str, params: &[(String, String)]) -> Result<(), ApiError> {
+        // Kn-dev spec p9/13 R7: below the root, through the literal `subtree-admin` operation.
+        if collection == crate::node_admin::ORG_NODES && crate::node_admin::admits(collection) {
+            crate::node_admin::aggregate_count_only(params)?;
         }
         Ok(())
     }
@@ -683,6 +795,14 @@ impl Gate for RecordGate {
     ) -> BoxFuture<'a, Result<RecordCaller, ApiError>> {
         Box::pin(async move {
             let Some(user) = identity.user else {
+                // Kn-dev spec p9/10 R33: the host's node must exist and not be effectively
+                // suspended, read in the request's transaction; else the guest is refused as a
+                // tenant without guest access is (spec p2/25 C11).
+                if let Some(node) = identity.host_node.filter(|_| identity.guest)
+                    && !host_node_live(tx, node).await.map_err(|e| ApiError::internal(&e))?
+                {
+                    return Err(ApiError::no_credential());
+                }
                 return Ok(if identity.guest {
                     RecordCaller::Guest {
                         tenant: identity.tenant.id,
@@ -691,9 +811,21 @@ impl Gate for RecordGate {
                     RecordCaller::Anonymous
                 });
             };
-            let read = principal::read(tx, user.id, user.platform_admin)
+            let mut read = principal::read_bound(tx, user.id, user.platform_admin, user.bound())
                 .await
                 .map_err(|e| ApiError::internal(&e))?;
+            if let Some(binding) = user.binding {
+                let live = match &read {
+                    Some(principal) if user.run => run_bound_live(tx, principal, &binding)
+                        .await
+                        .map_err(|e| ApiError::internal(&e))?,
+                    Some(principal) => crate::caller::bound_live(principal, &binding),
+                    None => false,
+                };
+                if !live {
+                    read = None;
+                }
+            }
             match (read, user.via) {
                 (Some(principal), None) if principal.status == ACTIVE => Ok(RecordCaller::User(Box::new(principal))),
                 // Kn-dev spec p5/01 C11: the delegated principal is built once, here.
@@ -710,17 +842,43 @@ impl Gate for RecordGate {
     fn access<'a>(
         &'a self,
         caller: &'a RecordCaller,
-        _tx: &'a mut TenantTx<'_>,
+        tx: &'a mut TenantTx<'_>,
         collection: &'a Collection,
         operation: Operation,
     ) -> BoxFuture<'a, Result<ReadScope, ApiError>> {
         // 7.1 and 7.2, and the narrowing hooks of a read: the read scope (spec p2/03 → Access
         // contract).
         Box::pin(async move {
-            match &self.authorization {
-                Some(authorization) => crate::read_scope::cedar_access(authorization, caller, collection, operation),
-                None => crate::read_scope::access(caller, collection, operation),
-            }
+            // Kn-dev spec p9/05 A1, R26: the binding's admission first, so every surface that asks
+            // the access stage sees a `root` collection refused below the root.
+            let at_root = tx.is_root();
+            // Kn-dev spec p9/07 R33: a node admin's literal operation reaches the org tree's
+            // collections below the root; every other surface is refused them.
+            crate::read_scope::tree_admission(
+                at_root || crate::node_admin::admits(collection.name()),
+                collection,
+                operation,
+            )?;
+            let scope = match &self.authorization {
+                Some(authorization) => {
+                    crate::read_scope::cedar_access(authorization, caller, collection, operation, at_root)?
+                }
+                None => crate::read_scope::access(caller, collection, operation)?,
+            };
+            // Kn-dev spec p9/03 R20: intersected with every other row condition.
+            let max = self
+                .settings
+                .as_ref()
+                .map_or(core_org_tree::REACH_ARRAY_MAX_DEFAULT, |settings| {
+                    settings.platform().u64_or(
+                        core_org_tree::REACH_ARRAY_MAX_KEY,
+                        core_org_tree::REACH_ARRAY_MAX_DEFAULT,
+                    )
+                });
+            let scope = crate::read_scope::with_reach(tx, collection, scope, max).await?;
+            // Kn-dev spec p9/07 R10, R14, R16, R17: a node admin's reach over the org tree.
+            let at = (!tx.is_root()).then(|| (tx.tenant().as_uuid(), tx.node()));
+            crate::read_scope::node_admin(at, caller, collection, operation, scope)
         })
     }
 
@@ -733,6 +891,9 @@ impl Gate for RecordGate {
         Box::pin(async move {
             if crate::approvals::is_scoped(collection.name()) {
                 crate::approvals::label_submitters(tx, resources).await?;
+            }
+            if collection.name() == crate::node_admin::ORG_ASSIGNMENTS {
+                crate::node_admin::label_profiles(tx, resources).await?;
             }
             Ok(())
         })
@@ -876,9 +1037,10 @@ impl Gate for RecordGate {
             if let Some(user) = &mut refreshed.user {
                 // A run never holds the platform-admin grant (kn-dev spec p3/06 D1).
                 if !refreshed.run && user.via.is_none() {
-                    user.platform_admin = principal::grant_held(&self.db, refreshed.tenant.id, user.id)
-                        .await
-                        .map_err(|error| ApiError::busy(&error.to_string()))?;
+                    user.platform_admin = user.binding.is_some_and(|b| b.is_root(refreshed.tenant.id.as_uuid()))
+                        && principal::grant_held(&self.db, refreshed.tenant.id, user.id)
+                            .await
+                            .map_err(|error| ApiError::busy(&error.to_string()))?;
                 }
                 self.converged(&refreshed.tenant).await?;
             }
@@ -964,6 +1126,81 @@ impl Gate for RecordGate {
         judged && self.authorization.is_some()
     }
 
+    /// Kn-dev spec p9/06 R57–R60: the request's rows judged against its binding, in a write
+    /// transaction bound as the read was. A run's or a module call's own reads write nothing
+    /// (R60); `audit.ancestor-reads` `off` skips it (R59). A refused enqueue is the read's answer.
+    fn ancestor_read<'a>(
+        &'a self,
+        identity: &'a Identity,
+        pipeline: &'a core_metadata::Pipeline,
+        rows: core_api::records::NodeRows,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        Box::pin(async move {
+            let tenant = identity.tenant.id;
+            // Rows only at the binding's own node: nothing to judge, no transaction.
+            let node = identity
+                .user
+                .and_then(|user| user.binding)
+                .map_or(tenant.as_uuid(), |binding| binding.node);
+            if identity.run || rows.nodes.iter().all(|row| *row == node) {
+                return Ok(());
+            }
+            let max_nodes = match &self.settings {
+                Some(settings) => {
+                    let view = settings
+                        .tenant(tenant)
+                        .await
+                        .map_err(|e| ApiError::busy(&e.to_string()))?;
+                    let switch = view.get::<String>(crate::audit::ANCESTOR_READS).ok();
+                    if !crate::audit::enabled(switch.as_deref()) {
+                        return Ok(());
+                    }
+                    crate::audit::max_nodes(
+                        settings
+                            .platform()
+                            .u64_or(crate::audit::ANCESTOR_READS_MAX_NODES, crate::audit::DEFAULT_MAX_NODES),
+                    )
+                }
+                None => crate::audit::max_nodes(crate::audit::DEFAULT_MAX_NODES),
+            };
+            let mut tx = self
+                .db
+                .begin_tenant(&identity.tenant.scope(), self.binding(identity))
+                .await
+                .map_err(|e| ApiError::busy(&e.to_string()))?;
+            let reader = crate::audit::Reader {
+                actor: rows.actor.as_ref(),
+                correlation: rows.correlation.as_deref(),
+                client: rows.client.as_ref(),
+            };
+            let emitter = pipeline.emitter();
+            // Fails closed: an event that is due and no audit log to take it is a `503`.
+            let receipt = match emitter.audit() {
+                Some(queue) => {
+                    crate::audit::ancestor_read(&mut tx, queue, reader, &rows.collection, &rows.nodes, max_nodes)
+                        .await?
+                }
+                None => {
+                    if !crate::audit::below(&mut tx, &rows.nodes).await?.is_empty() {
+                        return Err(ApiError::busy("the audit log is not wired"));
+                    }
+                    None
+                }
+            };
+            match receipt {
+                Some(receipt) => {
+                    emitter
+                        .outbox()
+                        .commit(tx, vec![receipt])
+                        .await
+                        .map_err(|e| ApiError::busy(&e.to_string()))?;
+                }
+                None => tx.rollback().await.map_err(|e| ApiError::busy(&e.to_string()))?,
+            }
+            Ok(())
+        })
+    }
+
     fn actor(&self, caller: &RecordCaller) -> Option<Actor> {
         match caller {
             RecordCaller::User(principal) => Some(Actor::User {
@@ -975,6 +1212,17 @@ impl Gate for RecordGate {
             RecordCaller::Anonymous => None,
         }
     }
+}
+
+/// Kn-dev spec p9/10 R33: whether a custom host's node exists and is not effectively suspended
+/// (01 R14), in the request's own transaction.
+async fn host_node_live(tx: &mut TenantTx<'_>, node: Uuid) -> Result<bool, sqlx::Error> {
+    let exists: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM org_node WHERE tenant_id = $1 AND id = $2)")
+        .bind(tx.tenant().as_uuid())
+        .bind(node)
+        .fetch_one(tx.conn())
+        .await?;
+    Ok(exists && !core_org_tree::effectively_suspended(tx, node).await?)
 }
 
 /// A guest's evidence, from the same private constructor: the tenant and the bundle's version.
@@ -989,6 +1237,7 @@ fn guest_evidence(
         user: core_metadata::AuthSubject::Guest,
         platform_admin: false,
         via: None,
+        bound: Bound::Unbound,
         version: snapshot.version,
         amr: None,
         pinned: None,
@@ -1014,6 +1263,10 @@ pub(crate) fn verified_evidence(
         user: core_metadata::AuthSubject::User(principal.user_id),
         platform_admin: principal.platform_admin,
         via: principal.via(),
+        bound: principal
+            .assignment
+            .as_ref()
+            .map_or(Bound::Unbound, |a| Bound::Assignment(a.id)),
         version: snapshot.version,
         amr,
         pinned: Some(Pinned::of(principal)),
@@ -1053,6 +1306,10 @@ pub(crate) fn apply_evidence(
         user: core_metadata::AuthSubject::User(principal.user_id),
         platform_admin: principal.platform_admin,
         via: principal.via(),
+        bound: principal
+            .assignment
+            .as_ref()
+            .map_or(Bound::Unbound, |a| Bound::Assignment(a.id)),
         version,
         amr,
         pinned: Some(Pinned::of(principal)),
@@ -1076,6 +1333,7 @@ pub(crate) fn reset_evidence(
         user: core_metadata::AuthSubject::User(user),
         platform_admin,
         via: None,
+        bound: Bound::Root,
         version,
         amr,
         pinned: None,
@@ -1092,6 +1350,8 @@ pub(crate) struct VerifiedUser {
     /// The install principal a delegated request acts through (kn-dev spec p5/01 C11): every
     /// re-read of the caller in the write applies the delegation again.
     via: Option<Uuid>,
+    /// The assignment every re-read of the caller binds to (kn-dev spec p9/02 R26).
+    bound: Bound,
     version: core_model::AuthorizationVersion,
     amr: Option<kn_service::assertion::Amr>,
     pinned: Option<Pinned>,
@@ -1131,7 +1391,7 @@ pub(crate) struct UserWritePlan {
     pub(crate) protected: bool,
     pub(crate) remaining: i64,
     pub(crate) tx_id: kn_db::TxId,
-    grantees: Vec<Uuid>,
+    pub(crate) grantees: Vec<Uuid>,
     other_usable: i64,
     profile_write: bool,
     enforce_minimum: bool,
@@ -1194,9 +1454,15 @@ impl UserWritePlan {
             return footprint.contains(collection);
         }
         if self.profile_write {
+            // Kn-dev spec p9/02 R8: an `org-assignments` write is prepared as a profile write is
+            // (the admin lock, the commit's minimum); its own hook decides C23.
             matches!(
                 collection,
-                "profiles" | "profile-system-permissions" | "profile-object-permissions" | "profile-field-permissions"
+                "profiles"
+                    | "profile-system-permissions"
+                    | "profile-object-permissions"
+                    | "profile-field-permissions"
+                    | "org-assignments"
             )
         } else {
             collection == "users" && self.target == id
@@ -1254,7 +1520,7 @@ impl VerifiedUser {
         tx: &mut TenantTx<'_>,
         user: Uuid,
     ) -> Result<Option<Principal>, sqlx::Error> {
-        principal::read_caller(tx, user, self.platform_admin, self.via).await
+        principal::read_caller(tx, user, self.platform_admin, self.via, self.bound).await
     }
 }
 
@@ -1803,6 +2069,62 @@ impl AccessHook for CedarPermission {
     fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
         // Decides on the caller's own principal, never on a stored value of the row.
         Vec::new()
+    }
+}
+
+impl RecordGate {
+    /// Step 2: the identity. A binding below the root passes only where core's tree gate admitted
+    /// the request (kn-dev spec p9/04 R14, R15: `Authenticator::tenant` refuses it otherwise,
+    /// `403 ORG_NODE_NOT_ENFORCED` before anything is read).
+    async fn identify_caller(&self, head: &RequestHead) -> Result<Identity, ApiError> {
+        let (tenant, assertion) = self.auth.tenant(head).map_err(refusal)?;
+        // The grant is read here, before step 4 opens the request's transaction: reading it
+        // while that transaction holds a pooled connection would take a second one, and
+        // as many concurrent requests as the pool has connections would each wait for a
+        // second until the acquire timeout.
+        let via = crate::caller::delegated_via(&assertion).map_err(refusal)?;
+        let user = match assertion.subject {
+            Some(id) => {
+                // Kn-dev spec p9/02 R26: `sub` comes with `nid` and `aid`, and the grant
+                // holds only at the root.
+                let binding = assertion.binding.ok_or_else(ApiError::unauthorized)?;
+                Some(User {
+                    id,
+                    // A delegated request is never a platform admin (kn-dev spec p5/01 C11).
+                    platform_admin: via.is_none()
+                        && binding.is_root(tenant.id.as_uuid())
+                        && principal::grant_held(&self.db, tenant.id, id)
+                            .await
+                            .map_err(|e| ApiError::busy(&e.to_string()))?,
+                    via,
+                    binding: Some(binding),
+                    run: false,
+                })
+            }
+            None => None,
+        };
+        // A subject-less request opens nothing before its preflight (spec p2/25 → Revocation).
+        if user.is_some() {
+            self.converged(&tenant).await?;
+        }
+        let guest = user.is_none()
+            && self
+                .authorization
+                .as_ref()
+                .is_some_and(|authorization| authorization.guest_enabled(tenant.id));
+        Ok(Identity {
+            tenant,
+            user,
+            guest,
+            credential: assertion.credential,
+            amr: assertion.amr,
+            resource: assertion.resource,
+            app: assertion.app,
+            client_ip: assertion.client_ip,
+            run: false,
+            // R33: only a guest is bound through the host; R23: never a signed-in caller.
+            host_node: assertion.host_node.filter(|_| guest),
+        })
     }
 }
 

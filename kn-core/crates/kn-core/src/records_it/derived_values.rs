@@ -39,7 +39,10 @@ async fn catalog(h: &Harness, echo: bool) {
 
 /// The id of `field`'s row of `collection`, read from the database.
 async fn field_id(h: &Harness, collection: &str, field: &str) -> Uuid {
-    let mut tx = h.db.begin_tenant(&h.scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let resolved = h
         .engine
         .resolve(&mut tx, collection, Fresh::Database { lock: false })
@@ -51,7 +54,10 @@ async fn field_id(h: &Harness, collection: &str, field: &str) -> Uuid {
 
 /// `field`'s derivation as `fresh` reads it.
 async fn derivation(h: &Harness, collection: &str, field: &str, fresh: Fresh) -> Option<String> {
-    let mut tx = h.db.begin_tenant(&h.scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let resolved = h.engine.resolve(&mut tx, collection, fresh).await.unwrap();
     tx.rollback().await.unwrap();
     resolved
@@ -161,7 +167,10 @@ async fn flow_write_reads_as_its_run_identity(pool: PgPoolOptions, connect: PgCo
             literal: &literal,
             module_read: false,
         };
-        let mut tx = h.db.begin_tenant(&h.scope).await.unwrap();
+        let mut tx =
+            h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+                .await
+                .unwrap();
         let answer = tool_call(&state, &h.scope, &ready, &mut tx, &call).await;
         tx.rollback().await.unwrap();
         answer.map(|answer| answer.document.unwrap())
@@ -190,7 +199,10 @@ async fn a_lookup_restricts_the_delete_of_its_target_field(pool: PgPoolOptions, 
         let actor = h.actor();
         let request = Request::testing(&actor, None, None);
         let fields = h.pipeline.registry().get(FIELDS).unwrap();
-        let mut tx = h.db.begin_tenant(&h.scope).await.unwrap();
+        let mut tx =
+            h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+                .await
+                .unwrap();
         let result = h
             .pipeline
             .delete(&mut Tx::Tenant(&mut tx), &request, fields, id, true)

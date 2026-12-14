@@ -94,6 +94,57 @@ impl Worker {
         .ok_or(Failure::Protocol)?;
         crate::delivery::unsubscribe_link(base.as_deref(), &slug, &token)
     }
+    /// The From name of an attempt at the message's node (kn-dev spec p9/08 R20, C12): `None`
+    /// keeps the relay's, read from kn-notify's own settings view (the root's, as before). A
+    /// message at another node reads `notify.from.name` there from core's effective route, fresh
+    /// for each attempt and within `notify.core-call.timeout-ms`; a `null` there is "as today",
+    /// the root's name. A failed read fails the attempt, retried like a relay timeout, so a
+    /// message never goes out under another node's name. A per-message `fromName` (port v2)
+    /// wins, so no read is made for one.
+    async fn node_from_name(
+        &self,
+        tenant: uuid::Uuid,
+        attempt: &store::Attempt,
+        values: &crate::settings::Values,
+    ) -> Result<Option<String>, crate::delivery::Failure> {
+        let Some(node) = attempt.org_node else {
+            return Ok(None);
+        };
+        if attempt.headers.from_name.is_some() {
+            return Ok(None);
+        }
+        self.core
+            .from_name_at(tenant, node, values.core_timeout())
+            .await
+            .map_err(|_| crate::delivery::Failure::SettingsUnavailable)
+    }
+    /// The From address of an attempt through the tenant's own relay at the message's node
+    /// (kn-dev spec p9/10 R34, C13): `notify.relay.from-address` read fresh at a non-root
+    /// message's node from core's effective route, within `notify.core-call.timeout-ms`, so a
+    /// node's address (else its nearest ancestor's, else the tenant's) is the sender. `Ok(None)`
+    /// keeps the relay's own (a root message, the platform relay, or a port call's own
+    /// `fromAddress`). A `null` there is no address, `RELAY_NOT_CONFIGURED` as at the root. A
+    /// failed read fails the attempt `TENANT_UNAVAILABLE`, retried with backoff, as the name's.
+    /// The platform relay always sends from `notify.from.address` (p5/12 C10): no read.
+    async fn node_from_address(
+        &self,
+        tenant: uuid::Uuid,
+        attempt: &store::Attempt,
+        relay: &crate::settings::Relay,
+        values: &crate::settings::Values,
+    ) -> Result<Option<NodeAddress>, crate::delivery::Failure> {
+        let Some(node) = attempt.org_node else {
+            return Ok(None);
+        };
+        if relay.tenant().is_none() || attempt.headers.from_address.is_some() {
+            return Ok(None);
+        }
+        self.core
+            .relay_from_address_at(tenant, node, values.core_timeout())
+            .await
+            .map(|address| Some(NodeAddress(address)))
+            .map_err(|_| crate::delivery::Failure::SettingsUnavailable)
+    }
     /// The background task name is part of the service wiring inventory.
     pub fn task(&self) -> kn_service::BackgroundTask {
         let worker = self.clone();
@@ -180,13 +231,19 @@ impl Worker {
         Ok(())
     }
     async fn deliver(&self, message: Message) -> Result<(), Error> {
-        let header = message
-            .headers
-            .as_ref()
-            .and_then(|headers| headers.get(kn_nats::headers::TENANT_ID))
-            .map(|value| value.as_str());
+        let get = |name: &str| {
+            message
+                .headers
+                .as_ref()
+                .and_then(|headers| headers.get(name))
+                .map(|value| value.as_str())
+        };
+        let (header, node) = (
+            get(kn_nats::headers::TENANT_ID),
+            get(kn_nats::headers::ORG_NODE_ID),
+        );
         let Some((tenant, queued)) =
-            queue::decode(message.subject.as_str(), header, &message.payload)
+            queue::decode(message.subject.as_str(), header, node, &message.payload)
         else {
             metrics::discarded();
             return message.double_ack().await.map_err(|_| Error::Broker);
@@ -200,7 +257,7 @@ impl Worker {
         let scope = store::scope(tenant);
         let mut tx = self
             .db
-            .begin_tenant(&scope)
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-notify:worker"))
             .await
             .map_err(|_| Error::Storage)?;
         let claim = store::claim(
@@ -227,7 +284,7 @@ impl Worker {
         };
         metrics::transition(&attempt.source, "SENDING");
         let relay = values.relay();
-        let settings = relay.settings();
+        let mut settings = relay.settings();
         let started = Instant::now();
         let unsubscribe = if attempt.bulk {
             Some(
@@ -245,24 +302,41 @@ impl Worker {
             .from_address
             .as_deref()
             .is_some_and(|from| !crate::ports::from_address(&relay, from));
-        let prepared = match unsubscribe {
-            _ if from_refused => Err(crate::delivery::Failure::RelayNotConfigured),
+        // No read for an attempt that already failed.
+        let failed_already = from_refused || matches!(unsubscribe, Some(Err(_)));
+        let node_name = if failed_already {
+            Ok(None)
+        } else {
+            self.node_from_name(tenant.as_uuid(), &attempt, &values)
+                .await
+        };
+        if let Ok(Some(name)) = &node_name {
+            settings.from_name = Some(name.as_str());
+        }
+        let node_address = if failed_already || node_name.is_err() {
+            Ok(None)
+        } else {
+            self.node_from_address(tenant.as_uuid(), &attempt, &relay, &values)
+                .await
+        };
+        if let Ok(Some(NodeAddress(address))) = &node_address {
+            settings.from_address = address.as_deref();
+        }
+        let node_failure = node_name.as_ref().err().or(node_address.as_ref().err());
+        let link = match unsubscribe {
+            Some(Ok(link)) => Ok(Some(link)),
             Some(Err(failure)) => Err(failure),
-            Some(Ok(link)) => smtp::prepare_with(
+            None => Ok(None),
+        };
+        let prepared = match (link, node_failure) {
+            _ if from_refused => Err(crate::delivery::Failure::RelayNotConfigured),
+            (Err(failure), _) | (Ok(_), Some(&failure)) => Err(failure),
+            (Ok(link), None) => smtp::prepare_with(
                 &settings,
                 &attempt.recipient,
                 &attempt.rendered,
                 attempt.id,
-                Some(&link),
-                &attempt.headers,
-                attempt.message_id.as_deref(),
-            ),
-            None => smtp::prepare_with(
-                &settings,
-                &attempt.recipient,
-                &attempt.rendered,
-                attempt.id,
-                None,
+                link.as_deref(),
                 &attempt.headers,
                 attempt.message_id.as_deref(),
             ),
@@ -287,7 +361,7 @@ impl Worker {
                 renew.tick().await;
                 loop {
                     tokio::select! {outcome=&mut future=>break outcome,_=renew.tick()=>{
-                        let mut tx=self.db.begin_tenant(&scope).await.map_err(|_|Error::Storage)?;
+                        let mut tx=self.db.begin_tenant(&scope, kn_db::NodeBinding::root("kn-notify:worker")).await.map_err(|_|Error::Storage)?;
                         let owns=store::renew(&mut tx,attempt.id,attempt.fence,values.lease()).await.map_err(|_|Error::Storage)?;tx.commit().await.map_err(|_|Error::Storage)?;
                         if !owns{return nak(&message,Duration::from_secs(1)).await;}
                     }}
@@ -298,7 +372,7 @@ impl Worker {
         metrics::duration(started.elapsed().as_secs_f64(), relay.kind());
         let mut tx = self
             .db
-            .begin_tenant(&scope)
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-notify:worker"))
             .await
             .map_err(|_| Error::Storage)?;
         match outcome {
@@ -383,3 +457,6 @@ async fn nak(message: &Message, delay: Duration) -> Result<(), Error> {
 
 #[cfg(test)]
 mod tests;
+
+/// A node's effective `notify.relay.from-address` (kn-dev spec p9/10 R34): `None` is `null`.
+struct NodeAddress(Option<String>);

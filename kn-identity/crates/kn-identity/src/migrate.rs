@@ -185,3 +185,88 @@ mod tests {
         assert_eq!(max_bytes(&set, Bucket::Sessions), 268_435_456);
     }
 }
+
+#[cfg(test)]
+mod it {
+    use kn_db::testing::TestDatabase;
+    use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+    use uuid::Uuid;
+
+    use super::*;
+
+    /// The `identity` migrations before `version`.
+    fn migrations_before(version: i64) -> Migrations {
+        let mut migrator = sqlx::migrate!("./migrations");
+        let kept: Vec<_> = migrator
+            .migrations
+            .iter()
+            .filter(|m| m.version < version)
+            .cloned()
+            .collect();
+        migrator.migrations = kept.into();
+        Migrations::new(REPO, migrator)
+    }
+
+    async fn run(tdb: &TestDatabase, identity: Migrations) {
+        let sets = [kn_core::schema::migrations(), identity];
+        if let Err(e) = kn_db::migrate::run(&tdb.database(), &sets, &[], &DbOptions::default()).await {
+            panic!("migrate: {}", e.lines().join("\n"));
+        }
+    }
+
+    /// Kn-dev spec p9/02 R16 (migration): every grant live before `0019` has no binding, so the
+    /// migration revokes it `binding-missing`; a grant revoked before keeps its reason.
+    #[sqlx::test(migrations = false)]
+    async fn unbound_grants_are_revoked(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = TestDatabase::provision(pool, connect).await;
+        run(&tdb, migrations_before(19)).await;
+        let mut admin = tdb.admin().await;
+        let (tenant, user) = (Uuid::now_v7(), Uuid::now_v7());
+        sqlx::query(
+            "INSERT INTO tenant (id, slug, name, edition, status, updated_at) \
+             VALUES ($1, 'acme', 'Acme', 'PROFESSIONAL', 'ACTIVE', now())",
+        )
+        .bind(tenant)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO platform_user (id, tenant_id, email, user_type, status, updated_at) \
+             VALUES ($1, $2, 'ada@example.test', 'INTERNAL', 'ACTIVE', now())",
+        )
+        .bind(user)
+        .bind(tenant)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+        let (live, revoked) = (Uuid::now_v7(), Uuid::now_v7());
+        for (id, reason) in [(live, None), (revoked, Some("sign-out"))] {
+            sqlx::query(
+                "INSERT INTO identity.grant (id, tenant_id, user_id, client_id, scope, auth_time, expires_at, \
+                 updated_at, revoked_at, revoke_reason, grant_type) \
+                 VALUES ($1, $2, $3, 'kelta-platform', '{openid}', now(), now() + interval '1 hour', now(), \
+                 CASE WHEN $4::text IS NULL THEN NULL ELSE now() END, $4, 'authorization_code')",
+            )
+            .bind(id)
+            .bind(tenant)
+            .bind(user)
+            .bind(reason)
+            .execute(&mut admin)
+            .await
+            .unwrap();
+        }
+        run(&tdb, migrations()).await;
+        let reasons: Vec<(Uuid, Option<String>)> =
+            sqlx::query_as("SELECT id, revoke_reason FROM identity.grant ORDER BY id")
+                .fetch_all(&mut admin)
+                .await
+                .unwrap();
+        assert_eq!(
+            reasons,
+            [
+                (live, Some("binding-missing".to_owned())),
+                (revoked, Some("sign-out".to_owned()))
+            ]
+        );
+    }
+}

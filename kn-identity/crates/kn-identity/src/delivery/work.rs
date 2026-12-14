@@ -121,9 +121,8 @@ fn resource(work: &store::Work, delivery: Option<store::DeliveryProjection>) -> 
         _ => return Err(Failure::Unavailable),
     }
     if let Some(policy) = &work.policy {
-        let origin = match work.origin.as_str() {
-            "RUNTIME_USER" => security::Origin::RuntimeUser,
-            "RUNTIME_FIRST_ADMIN" => security::Origin::RuntimeFirstAdmin,
+        let origin = match security::Origin::parse(&work.origin) {
+            Some(origin @ (security::Origin::RuntimeUser | security::Origin::RuntimeFirstAdmin)) => origin,
             _ => return Err(Failure::Unavailable),
         };
         let value = policy
@@ -138,10 +137,11 @@ fn resource(work: &store::Work, delivery: Option<store::DeliveryProjection>) -> 
         if let Some(evidence) = security::render_automatic_evidence(policy, origin).map_err(|_| Failure::Unavailable)? {
             result = result.attribute("autoInviteSetting", evidence);
         }
-    } else if matches!(
-        work.decision,
-        Decision::SuppressedAutoDisabled | Decision::IntentCommitted
-    ) {
+    } else if work.decision == Decision::SuppressedAutoDisabled
+        // Kn-dev spec p9/07 R22: a node invitation's intent is committed without P.
+        || (work.decision == Decision::IntentCommitted
+            && security::Origin::parse(&work.origin) != Some(security::Origin::NodeInvitation))
+    {
         return Err(Failure::Unavailable);
     }
     Ok(result)
@@ -173,14 +173,52 @@ async fn delegated_check(state: &Identity, ctx: &TenantCtx, tenant: Uuid) -> Res
     Ok(())
 }
 
+/// The user of the visible work `id`, for core's judgement of a binding below the root.
+async fn work_user(
+    state: &Identity,
+    tenant: Uuid,
+    id: Uuid,
+    retention: std::time::Duration,
+    deadline: Instant,
+) -> Result<Option<Uuid>, Failure> {
+    let tenant_id = kn_db::TenantId::from_uuid(tenant).map_err(|_| Failure::Unavailable)?;
+    let scope = crate::store::scope(tenant_id);
+    let mut tx = tokio::time::timeout_at(
+        deadline,
+        state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:delivery/work")),
+    )
+    .await
+    .map_err(|_| Failure::Unavailable)?
+    .map_err(|_| Failure::Unavailable)?;
+    let work = store::visible_work(&mut tx, id, retention)
+        .await
+        .map_err(|_| Failure::Unavailable)?;
+    tx.rollback().await.map_err(|_| Failure::Unavailable)?;
+    Ok(work.map(|w| w.user))
+}
+
 async fn read(state: &Identity, ctx: &TenantCtx, tenant: Uuid, id: Option<Uuid>) -> Result<ApiResource, Failure> {
     let controls = state.settings.platform().delivery();
     let deadline = Instant::now() + controls.decision_deadline;
+    let delegated = crate::authority::is_delegated(&ctx.assertion);
+    // Kn-dev spec p9/07 R24: a binding below the root is judged by the work's user, read first
+    // (no lock; the work is checked again below). An unknown work names none, and core answers
+    // as for an unknown user.
+    let work_user = match id {
+        Some(work_id) if !delegated && !AdmissionRequest::root_binding(ctx) => {
+            work_user(state, tenant, work_id, controls.work_retention, deadline).await?
+        }
+        _ => None,
+    };
     let resource_id = match id {
-        Some(work_id) => Resource::DeliveryWork { work_id },
+        Some(work_id) => Resource::DeliveryWork {
+            work_id,
+            user_id: work_user,
+        },
         None => Resource::DeliveryWorkCollection {},
     };
-    let delegated = crate::authority::is_delegated(&ctx.assertion);
     let request = if delegated {
         delegated_check(state, ctx, tenant).await?;
         AdmissionRequest::for_delegated_read(ctx, Action::ViewDeliveryWork, tenant, resource_id)?
@@ -192,10 +230,15 @@ async fn read(state: &Identity, ctx: &TenantCtx, tenant: Uuid, id: Option<Uuid>)
     let platform_admin = !delegated && admission.platform_admin();
     let tenant_id = kn_db::TenantId::from_uuid(tenant).map_err(|_| Failure::Unavailable)?;
     let scope = crate::store::scope(tenant_id);
-    let mut tx = tokio::time::timeout_at(deadline, state.db.begin_tenant(&scope))
-        .await
-        .map_err(|_| Failure::Unavailable)?
-        .map_err(|_| Failure::Unavailable)?;
+    let mut tx = tokio::time::timeout_at(
+        deadline,
+        state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:delivery/work")),
+    )
+    .await
+    .map_err(|_| Failure::Unavailable)?
+    .map_err(|_| Failure::Unavailable)?;
     tx.bound_security_deadline(deadline).map_err(|_| Failure::Unavailable)?;
     fresh_admission(&mut tx, &admission, tenant, resource_id).await?;
     let Some(id) = id else {
@@ -208,6 +251,10 @@ async fn read(state: &Identity, ctx: &TenantCtx, tenant: Uuid, id: Option<Uuid>)
         .map_err(|_| Failure::Unavailable)?
         .ok_or(Failure::NotFound)?;
     tx.rollback().await.map_err(|_| Failure::Unavailable)?;
+    // The work core judged is the work served (R24).
+    if work_user.is_some_and(|user| user != initial.user) {
+        return Err(Failure::NotFound);
+    }
     if initial.protected && !platform_admin {
         return Err(Failure::Forbidden);
     }
@@ -220,10 +267,15 @@ async fn read(state: &Identity, ctx: &TenantCtx, tenant: Uuid, id: Option<Uuid>)
             Err(security::Error::NotFound) => None,
             Err(error) => return Err(error.into()),
         };
-        let mut tx = tokio::time::timeout_at(deadline, state.db.begin_tenant(&scope))
-            .await
-            .map_err(|_| Failure::Unavailable)?
-            .map_err(|_| Failure::Unavailable)?;
+        let mut tx = tokio::time::timeout_at(
+            deadline,
+            state
+                .db
+                .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:delivery/work")),
+        )
+        .await
+        .map_err(|_| Failure::Unavailable)?
+        .map_err(|_| Failure::Unavailable)?;
         let lock = fence::lock(&mut tx, initial.user, deadline)
             .await
             .map_err(|_| Failure::Unavailable)?;

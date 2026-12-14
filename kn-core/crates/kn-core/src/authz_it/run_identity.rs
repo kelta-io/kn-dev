@@ -27,7 +27,7 @@ pub(super) async fn state(h: &Harness) -> (RecordsState<RecordGate>, RecordGate)
     let settings = crate::settings::over(&h.db, &tenants);
     settings.load().await.unwrap();
     let hooks =
-        crate::wiring::hooks_with_authorization(&h.registry, &settings, &h.grants, &authorization, None).unwrap();
+        crate::wiring::hooks_with_authorization(&h.registry, &settings, &h.grants, &authorization, None, None).unwrap();
     // As the process: the record lock of kn-dev spec p3/11 C11 checks every tool write.
     let pipeline = Pipeline::new(h.registry.clone(), Arc::new(hooks), h.emitter.clone())
         .with_record_lock(core_approvals::record_lock());
@@ -123,7 +123,10 @@ async fn cedar_principal_is_never_platform_admin(pool: PgPoolOptions, connect: P
     assert!(gate.credential(&identity).is_none());
     assert!(gate.client_ip(&identity).is_none());
     let refreshed = gate.refresh_identity(&identity).await.unwrap().unwrap();
-    let mut tx = h.db.begin_tenant(&gate.scope(&refreshed)).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&gate.scope(&refreshed), kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let caller = gate.caller(&refreshed, &mut tx).await.unwrap();
     let RecordCaller::User(principal) = &caller else {
         panic!("a run's caller is its user");
@@ -155,7 +158,10 @@ async fn cedar_principal_is_never_platform_admin(pool: PgPoolOptions, connect: P
     ));
 
     let stranger = gate.run_identity(h.a.id, Uuid::now_v7(), None).unwrap();
-    let mut tx = h.db.begin_tenant(&gate.scope(&stranger)).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&gate.scope(&stranger), kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let refused = gate.caller(&stranger, &mut tx).await.unwrap_err();
     assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
     tx.rollback().await.unwrap();
@@ -175,7 +181,10 @@ async fn a_tool_call_writes_only_in_the_step_transaction(pool: PgPoolOptions, co
     let count = "SELECT count(*) FROM data_record_version WHERE tenant_id = $1";
 
     let rolled_back = call(h.b.slug, "widgets", create("widgets", json!({"label": "a"})), &literal);
-    let mut tx = h.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let answer = tool_call(&state, &identity, &ready, &mut tx, &rolled_back)
         .await
         .unwrap();
@@ -186,7 +195,10 @@ async fn a_tool_call_writes_only_in_the_step_transaction(pool: PgPoolOptions, co
     assert_eq!(h.count(count, &h.b).await, 0);
 
     let committed = call(h.b.slug, "widgets", create("widgets", json!({"label": "b"})), &literal);
-    let mut tx = h.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let answer = tool_call(&state, &identity, &ready, &mut tx, &committed).await.unwrap();
     h.emitter.outbox().commit(tx, answer.pending).await.unwrap();
     let mut admin = h.tdb.admin().await;
@@ -199,7 +211,10 @@ async fn a_tool_call_writes_only_in_the_step_transaction(pool: PgPoolOptions, co
     assert_eq!(row, ("WORKFLOW".to_owned(), Some(h.b.admin), Some(committed.run)));
 
     let listed = call(h.b.slug, "widgets", ToolOperation::List(Vec::new()), &literal);
-    let mut tx = h.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let answer = tool_call(&state, &identity, &ready, &mut tx, &listed).await.unwrap();
     assert!(answer.pending.is_empty());
     let data = answer.document.unwrap()["data"].clone();
@@ -213,7 +228,10 @@ async fn attempt(h: &Harness, collection: &str, operation: ToolOperation) -> Res
     let identity = gate.run_identity(h.b.id, h.b.admin, None).unwrap();
     let ready = tool_ready(&state, &identity).await?;
     let literal = BTreeSet::new();
-    let mut tx = h.db.begin_tenant(&h.scope(&h.b).await).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&h.scope(&h.b).await, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let result = tool_call(
         &state,
         &identity,

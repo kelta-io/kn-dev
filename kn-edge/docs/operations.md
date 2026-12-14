@@ -10,6 +10,7 @@ setting served by core (spec p1/04), never an environment variable.
 |---|---|---|
 | `SERVER_PORT` | `8080` | the public listener |
 | `KN_EDGE_HEALTH_PORT` | unset | a health-only listener (below) |
+| `KN_EDGE_TLS_PORT` | unset | the custom hosts' TLS listener (kn-dev spec p9/10 R22; below); differs from `SERVER_PORT` and `KN_EDGE_HEALTH_PORT` |
 | `KN_EDGE_PROXY_PROTOCOL` | `off` | `off` (compose) or `required` (behind Traefik) |
 | `KN_EDGE_PUBLIC_SCHEME` | `http` | the scheme clients use: `X-Forwarded-Proto` and the CORS same-origin scheme. Must be `https` when PROXY is `required` |
 | `KN_EDGE_THREADS` | the cgroup's CPUs | tokio worker threads (1–256) |
@@ -35,6 +36,45 @@ The Notify public upstream is distinct from its internal send listener. The edge
   on the public listener ahead of the route table, before and after readiness.
 - **Health listener** (`KN_EDGE_HEALTH_PORT`, when set): only the health and info routes, no
   PROXY. Point the kubelet probes at it when the public listener requires PROXY.
+- **TLS listener** (`KN_EDGE_TLS_PORT`, when set; kn-dev spec p9/10 R22): the tenants' custom
+  hosts, below.
+
+### Custom hosts
+
+A tenant's verified domain (kn-dev spec p9/10) is a **custom host** of the edge. The edge keeps
+core's table in its host registry (`hosts.rs`): one paged load of `GET /internal/custom-hosts`
+(startup task 9, `custom hosts`; the edge is not ready before it), then only the `custom-hosts`
+handler changes it (rule 3): a delivery re-reads its domain (`filter[domain]`), `reloaded` re-reads
+everything. Every read is bounded by `edge.custom-hosts.read-timeout-ms` (default 5000).
+
+- **Routing.** A request whose `Host` is a custom host takes its tenant from the registry, never
+  from a path; a holder that is not routable is `404 TENANT_NOT_FOUND`. Matching is R21's
+  (routes.md → Custom hosts). `X-Forwarded-Host` is the custom host, the public scheme and
+  `X-Forwarded-Proto` are `https`, and `https://<host>` is the request's own origin (CORS, the
+  realtime socket). The assertion carries `hnid`, the host's org node. `GET /ui/shell/host.json`
+  answers `{"slug"}` with `Cache-Control: no-store` there, `404` elsewhere.
+- **Where.** Without `KN_EDGE_TLS_PORT`, custom hosts are served on the public listener (a proxy in
+  front terminates TLS). With it, the TLS listener serves them and the public listener answers a
+  custom host `421 MISDIRECTED_REQUEST`.
+- **The TLS listener.** Traefik passes TLS through by SNI (a TCP router with `HostSNIRegexp` and
+  `tls.passthrough: true`, sending PROXY v2 when `KN_EDGE_PROXY_PROTOCOL` is `required`). The edge
+  reads PROXY, then the ClientHello: TLS 1.2 and 1.3 (aws-lc-rs), ALPN `http/1.1`, the SNI
+  normalized as `Host` is. The SNI must be a custom host; any other SNI, no SNI or a failed read
+  ends the handshake with the alert `unrecognized_name` (there is no default certificate).
+  - The host's certificate is read from core (`GET /internal/custom-hosts/{host}/certificate`,
+    with an edge call in `Kn-System-Call`: ES256 with the assertion key, `typ`
+    `kn-edge-call+jwt`, `htu` the exact path, 30 s) on first use, one read per host in flight. It is
+    cached only when its generation is still the registry's, up to
+    `edge.tls.certificate-cache-entries` hosts (the least recently used goes first), and the
+    host's next delivery drops it. A host's key is read at most once per
+    `edge.tls.key-read-min-interval-seconds` (default 60): a handshake that needs a read inside
+    the interval fails. A certificate past its `notAfter` is never presented.
+  - A ClientHello offering `acme-tls/1` gets RFC 8737's challenge certificate, built from core's
+    digest (`GET /internal/custom-hosts/{host}/acme-challenge`) on every such handshake, never
+    cached.
+  - The handshake must finish within `edge.downstream.header-read-timeout-ms`. On every request
+    `Host` must equal the SNI, and the host must still be in the registry: otherwise `421`
+    (a host that leaves the registry is `421` on connections that stay open).
 
 ### Settings applied per connection
 
@@ -330,6 +370,9 @@ count for the current UTC day. A refused request does not count.
 - The background task `quota usage` sends the counts to `POST /internal/quota-usage` as entries
   of the `period` quota `quota.api-calls-per-day`, every `edge.quota.usage-window-seconds` and
   once more at shutdown.
+- The count is per tenant, org node and UTC day (kn-dev spec p9/11 R26): the node is the verified
+  credential's `nid`, the tenant's root for a call with no binding. Each entry carries it as
+  `orgNodeId`; core records the tenant's total and, beside it, the node's row.
 - Each call holds at most 1000 entries (the contract's limit).
 - A report is a delta, so a batch is sent once. A failed batch logs a `warn`, is dropped, and
   counts its calls in `kn_edge_quota_usage_dropped_total`. The number is advisory: it feeds the
@@ -491,6 +534,14 @@ authorize rule (below), and an unlimited path never calls core.
   answers `503 RATE_LIMIT_UNAVAILABLE` with `Retry-After: 1`. Readiness and unlimited paths are not
   affected. `kn rate-admission check` shows the state, and `kn rate-admission clear` writes `null`
   over a finite value with only the database.
+- **Node shares** (kn-dev spec p9/11 R17–R22). The postauth body carries the credential's `nid`
+  (`orgNodeId`). Core adds a third key when the nearest org node at or above it holds a value of
+  `rate.node-share` (an `org-node` setting; a `null` there is no cap for the subtree):
+  `node:<that node>`, at the tenant's rate and burst times the share. The edge never computes it
+  and the share is not in the edge's revision, so a share change needs no edge reload. A denial
+  on it is an ordinary `429` whose `X-RateLimit-Limit` is the node key's burst; the edge holds no
+  memo for it, so the next request asks core again. An exempt address omits the bundle, the node
+  key with it.
 - A denial is `429 RATE_LIMIT_EXCEEDED` with `X-RateLimit-Limit`, `X-RateLimit-Remaining` and, when
   the wait is finite, `Retry-After` and `X-RateLimit-Reset`. A budget of zero has no retry header.
 - The guest in-flight cap answers `429` with `Retry-After: 1` and no rate headers.

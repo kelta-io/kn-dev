@@ -236,6 +236,7 @@ async fn emit(
     let context = EventContext {
         correlation_id: Some(call.request.request_id.clone()),
         user_id: Some(call.principal.user_id),
+        org_node: None,
     };
     let event = ConfigChanged {
         collection: resource.to_owned(),

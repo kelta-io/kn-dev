@@ -42,6 +42,11 @@ use crate::store::revoke::{Reason, Revocations, Selector};
 use crate::store::sql::{self, Holders};
 use crate::web::Identity;
 
+/// The durable work consumer of org-node changes (kn-dev spec p9/02 R30).
+pub const NODE_CONSUMER: &str = "kn-identity-org-nodes";
+/// Its filter.
+pub const NODE_SUBJECTS: &str = "kn.inval.org-node.>";
+
 /// The durable work consumer of tenant status changes (one replica handles each event).
 pub const TENANT_CONSUMER: &str = "kn-identity-tenant-sweep";
 /// Its filter.
@@ -197,7 +202,10 @@ async fn end_user_with(
 ) -> Result<Ended, String> {
     let mut tx = state
         .db
-        .begin_tenant(&crate::store::scope(tenant))
+        .begin_tenant(
+            &crate::store::scope(tenant),
+            kn_db::NodeBinding::root("kn-identity:sweeps"),
+        )
         .await
         .map_err(|e| e.to_string())?;
     let lock = sql::lock_user(&mut tx, user).await.map_err(|e| e.to_string())?;
@@ -288,7 +296,193 @@ pub async fn apply_user_rule(
             may_predate_a_session(state, p.status_changed_at),
         ),
     };
-    end_user_with(state, tenant, user, cutoff, Reason::UserInactive, list, gone).await
+    let mut ended = end_user_with(state, tenant, user, cutoff, Reason::UserInactive, list, gone).await?;
+    if let Cutoff::Before(_) = cutoff {
+        ended.grants += assignment_rule(state, tenant, user).await?;
+    }
+    Ok(ended)
+}
+
+/// Kn-dev spec p9/02 R29: every live grant of `user` bound to a missing assignment, or bound at
+/// or before its assignment's (effective) cutoff, ends (`assignment-removed`,
+/// `assignment-suspended`, `node-suspended`). It reads cutoffs, not the current status, so its
+/// outcome does not depend on when it runs; a node's cutoff is in the effective one, so the gap
+/// sweep's user rule also ends what a missed node event would have (R30). The assignments are read
+/// from core between two transactions under the user lock: no core call holds the lock.
+///
+/// # Errors
+///
+/// Core unavailable, or the database.
+pub async fn assignment_rule(state: &Identity, tenant: TenantId, user: Uuid) -> Result<usize, String> {
+    let scope = crate::store::scope(tenant);
+    let bound = {
+        let mut tx = state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:sweeps"))
+            .await
+            .map_err(|e| e.to_string())?;
+        let lock = sql::lock_user(&mut tx, user).await.map_err(|e| e.to_string())?;
+        let bound = sql::bound_assignments(&mut tx, &lock)
+            .await
+            .map_err(|e| e.to_string())?;
+        tx.commit().await.map_err(|e| e.to_string())?;
+        bound
+    };
+    let mut ends = Vec::new();
+    for id in bound {
+        let read = match state
+            .core
+            .principal_at(tenant.as_uuid(), user, crate::core_client::At::Assignment(id))
+            .await
+        {
+            Ok(read) => read.assignment.filter(|a| a.id == id),
+            Err(CoreError::NotFound) => None,
+            Err(CoreError::Unavailable(e)) => return Err(e),
+        };
+        match read {
+            None => ends.push((id, None, Reason::AssignmentRemoved)),
+            Some(a) => {
+                if let Some(cutoff) = a.access_cutoff_at {
+                    let reason = if a.effectively_suspended {
+                        Reason::NodeSuspended
+                    } else {
+                        Reason::AssignmentSuspended
+                    };
+                    ends.push((id, Some(cutoff), reason));
+                }
+            }
+        }
+    }
+    if ends.is_empty() {
+        return Ok(0);
+    }
+    let mut tx = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:sweeps"))
+        .await
+        .map_err(|e| e.to_string())?;
+    let lock = sql::lock_user(&mut tx, user).await.map_err(|e| e.to_string())?;
+    let mut revocations = Revocations::new();
+    let mut grants = 0;
+    for (id, cutoff, reason) in ends {
+        grants += revocations
+            .revoke(
+                &state.outbox,
+                &mut tx,
+                &lock,
+                Selector::Assignment { id, cutoff },
+                reason,
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+    revocations.commit(&state.outbox, tx).await.map_err(|e| e.to_string())?;
+    Ok(grants)
+}
+
+/// Kn-dev spec p9/02 R30: the node rule for `node` of `tenant`: core's subtree (node ids and
+/// effective cutoffs), then user by user, each under its lock, every live grant bound at one of
+/// them at or before its cutoff ends (`node-suspended`). A node without a cutoff ends nothing.
+///
+/// # Errors
+///
+/// Core unavailable, or the database.
+pub async fn node_rule(state: &Identity, tenant: TenantId, node: Uuid) -> Result<usize, String> {
+    let subtree = match state.core.org_node_subtree(tenant.as_uuid(), node).await {
+        Ok(nodes) => nodes,
+        Err(CoreError::NotFound) => return Ok(0),
+        Err(CoreError::Unavailable(e)) => return Err(e),
+    };
+    let cut: Vec<(Uuid, Timestamp)> = subtree
+        .iter()
+        .filter_map(|n| n.access_cutoff_at.map(|at| (n.id, at)))
+        .collect();
+    if cut.is_empty() {
+        return Ok(0);
+    }
+    let scope = crate::store::scope(tenant);
+    let ids: Vec<Uuid> = cut.iter().map(|(id, _)| *id).collect();
+    let users = {
+        let mut tx = state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:sweeps"))
+            .await
+            .map_err(|e| e.to_string())?;
+        let users = sql::users_bound_at(&mut tx, &ids).await.map_err(|e| e.to_string())?;
+        tx.commit().await.map_err(|e| e.to_string())?;
+        users
+    };
+    let mut grants = 0;
+    for user in users {
+        let mut tx = state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:sweeps"))
+            .await
+            .map_err(|e| e.to_string())?;
+        let lock = sql::lock_user(&mut tx, user).await.map_err(|e| e.to_string())?;
+        let mut revocations = Revocations::new();
+        grants += revocations
+            .revoke(
+                &state.outbox,
+                &mut tx,
+                &lock,
+                Selector::Nodes(&cut),
+                Reason::NodeSuspended,
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+        revocations.commit(&state.outbox, tx).await.map_err(|e| e.to_string())?;
+    }
+    Ok(grants)
+}
+
+/// A message's `X-Tenant-Id` and `X-Org-Node-Id` (kn-dev spec p9/06 R37), for [`check_tenant`].
+pub(crate) fn relay_headers(message: &async_nats::jetstream::Message) -> (Option<String>, Option<String>) {
+    let get = |name: &str| {
+        message
+            .headers
+            .as_ref()
+            .and_then(|h| h.get(name))
+            .map(|v| v.as_str().to_owned())
+    };
+    (get(kn_nats::headers::TENANT_ID), get(kn_nats::headers::ORG_NODE_ID))
+}
+
+/// Handles one `kn.inval.org-node.<nodeId>` event (kn-dev spec p9/02 R30): the tenant check, then
+/// [`node_rule`]. A message that is not a tenant's node event is dropped.
+pub async fn on_node_event(
+    state: &Identity,
+    subject: &str,
+    tenant_header: Option<&str>,
+    node_header: Option<&str>,
+    payload: &[u8],
+) -> Handled {
+    let tenant = match check_tenant(&KN_INVAL, subject, tenant_header, node_header, payload) {
+        Verdict::Accept(Owner::Tenant(tenant)) => tenant,
+        Verdict::Accept(Owner::Platform) => return Handled::Done,
+        Verdict::Discard(reason) => {
+            tracing::warn!(subject, reason, "invalidation discarded");
+            return Handled::Done;
+        }
+    };
+    let Ok(event) = serde_json::from_slice::<PlatformEvent<CacheInvalidated>>(payload) else {
+        tracing::warn!(subject, "invalidation discarded: not a cache invalidation");
+        return Handled::Done;
+    };
+    let Ok(node) = Uuid::parse_str(&event.payload.key) else {
+        return Handled::Done;
+    };
+    match node_rule(state, tenant, node).await {
+        Ok(_) => {
+            crate::metrics::sweep("node", "ok");
+            Handled::Done
+        }
+        Err(error) => {
+            crate::metrics::sweep("node", "failed");
+            tracing::warn!(tenant_id = %tenant, org_node_id = %node, %error, "org-node event failed; redelivering");
+            Handled::Retry
+        }
+    }
 }
 
 /// Reads `user`'s principal and applies the user rule.
@@ -332,7 +526,10 @@ pub async fn tenant_rule(
     let mut users = {
         let mut tx = state
             .db
-            .begin_tenant(&crate::store::scope(tenant_id))
+            .begin_tenant(
+                &crate::store::scope(tenant_id),
+                kn_db::NodeBinding::root("kn-identity:sweeps"),
+            )
             .await
             .map_err(|e| e.to_string())?;
         let users = sql::grant_holders(&mut tx, holders).await.map_err(|e| e.to_string())?;
@@ -459,7 +656,10 @@ async fn gap_users(state: &Identity, tenant: Uuid) -> Result<Vec<(TenantId, Uuid
     let mut users = {
         let mut tx = state
             .db
-            .begin_tenant(&crate::store::scope(tenant_id))
+            .begin_tenant(
+                &crate::store::scope(tenant_id),
+                kn_db::NodeBinding::root("kn-identity:sweeps"),
+            )
             .await
             .map_err(|e| e.to_string())?;
         let users = sql::grant_holders(&mut tx, Holders::Unexpired)
@@ -494,9 +694,10 @@ pub async fn on_principal_event(
     state: &Identity,
     subject: &str,
     tenant_header: Option<&str>,
+    node_header: Option<&str>,
     payload: &[u8],
 ) -> Handled {
-    let tenant = match check_tenant(&KN_INVAL, subject, tenant_header, payload) {
+    let tenant = match check_tenant(&KN_INVAL, subject, tenant_header, node_header, payload) {
         Verdict::Accept(Owner::Tenant(tenant)) => tenant,
         Verdict::Accept(Owner::Platform) => return Handled::Done,
         Verdict::Discard(reason) => {
@@ -542,10 +743,11 @@ pub async fn on_tenant_event(
     state: &Identity,
     subject: &str,
     tenant_header: Option<&str>,
+    node_header: Option<&str>,
     payload: &[u8],
     progress: &dyn Progress,
 ) -> Handled {
-    let tenant = match check_tenant(&KN_CONFIG, subject, tenant_header, payload) {
+    let tenant = match check_tenant(&KN_CONFIG, subject, tenant_header, node_header, payload) {
         Verdict::Accept(Owner::Tenant(tenant)) => tenant.as_uuid(),
         Verdict::Accept(Owner::Platform) => match serde_json::from_slice::<PlatformEvent<RecordOf>>(payload) {
             Ok(event) => event.payload.record_id,
@@ -656,13 +858,16 @@ pub async fn run_tenant_sweep(
                     return Err("the tenant-sweep consumer ended".to_owned());
                 };
                 let message = message.map_err(|e| e.to_string())?;
-                let header = message
-                    .headers
-                    .as_ref()
-                    .and_then(|h| h.get(kn_nats::headers::TENANT_ID))
-                    .map(|v| v.as_str().to_owned());
-                let handled =
-                    on_tenant_event(state, &message.subject, header.as_deref(), &message.payload, &message).await;
+                let (header, node) = relay_headers(&message);
+                let handled = on_tenant_event(
+                    state,
+                    &message.subject,
+                    header.as_deref(),
+                    node.as_deref(),
+                    &message.payload,
+                    &message,
+                )
+                .await;
                 settle(&message, handled, state.settings.platform().sweep_retry()).await?;
             }
         }

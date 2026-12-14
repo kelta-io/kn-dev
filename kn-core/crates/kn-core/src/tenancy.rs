@@ -56,6 +56,14 @@ impl ReservedSegments for CoreSegments {
                 .into_iter()
                 .map(|segment| segment.to_lowercase()),
         );
+        // Kn-dev spec p9/10 R21: on a custom host the routes it serves without a slug (`oauth2`'s
+        // refresh routes, the shell's) take the first segment, so a tenant slugged so would be
+        // shadowed on its own custom host.
+        segments.extend(
+            kn_routes::custom_host_reserved_segments(&crate::edge::declared_routes().unwrap_or_default())
+                .into_iter()
+                .map(|segment| segment.to_lowercase()),
+        );
         segments
     }
 }
@@ -137,7 +145,9 @@ pub async fn ui_routes_on_reserved_segments(db: &Db) -> Result<Vec<ShadowedUiRou
     let mut found = Vec::new();
     for tenant in tenants {
         let scope = tenant.scope();
-        let mut tx = db.begin_tenant_read(&scope).await?;
+        let mut tx = db
+            .begin_tenant_read(&scope, kn_db::NodeBinding::root("kn-core:tenancy"))
+            .await?;
         let rows: Vec<(String, String)> =
             sqlx::query_as("SELECT name, path FROM ui_route WHERE tenant_id = $1 ORDER BY name COLLATE \"C\"")
                 .bind(scope.id().as_uuid())
@@ -217,6 +227,19 @@ mod tests {
             path: "/{slug}/api/me",
         }];
         assert!(segments_of(&parameter).is_empty(), "a path parameter is not a segment");
+    }
+
+    /// Kn-dev spec p9/10 R21: the first segments a custom host serves without a slug are
+    /// reserved slugs too (`oauth2`, the refresh routes).
+    #[test]
+    fn custom_host_segments_are_reserved() {
+        let segments = CoreSegments::new(None).segments();
+        let routes = crate::edge::declared_routes().unwrap_or_else(|e| panic!("{e:?}"));
+        let shared = kn_routes::custom_host_reserved_segments(&routes);
+        assert!(shared.contains("oauth2"), "{shared:?}");
+        for segment in shared {
+            assert!(segments.contains(&segment.to_lowercase()), "{segment} is not reserved");
+        }
     }
 
     /// Spec p1/10 Q7: the first segment of the issuer base's path joins the set; without an

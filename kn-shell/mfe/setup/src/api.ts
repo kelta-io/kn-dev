@@ -75,3 +75,8 @@ export const SANDBOX_ARCHIVES = 'sandbox-archives';
 /** One sandbox's action route: `refresh-plans`, `refreshes` or `archives`. */
 export const sandboxActionPath = (id: string, action: 'refresh-plans' | 'refreshes' | 'archives'): `/api/${string}` =>
   `${SANDBOXES_PATH}/${encodeURIComponent(id)}/${action}`;
+// Kn-dev spec p9/13 R16 (p9/12 R6–R14): the provisioning block's reads and its one command.
+export const ORG_NODES = 'org-nodes';
+export const ORG_NODE_TYPES = 'org-node-types';
+export const ORG_NODE_TEMPLATES = 'org-node-templates';
+export const ORG_NODE_PROVISIONS = 'org-node-provisions';

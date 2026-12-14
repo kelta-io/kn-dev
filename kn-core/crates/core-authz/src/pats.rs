@@ -19,7 +19,8 @@ use axum::response::{IntoResponse, Response};
 use core_api::body::{Target, resource_object};
 use core_identity_data::pats::{
     self, Limits, MAX_LIFETIME_DEFAULT, MAX_LIFETIME_SETTING, MAX_LIVE_DEFAULT, MAX_LIVE_SETTING, MarkerTx,
-    PERSONAL_ACCESS_TOKENS, PatError, RevokeReason, SELF_SERVICE_SETTING, TOO_MANY_TOKENS, TURNED_OFF_DETAIL, Token,
+    MintBinding, PERSONAL_ACCESS_TOKENS, PatError, RevokeReason, SELF_SERVICE_SETTING, TOO_MANY_TOKENS,
+    TURNED_OFF_DETAIL, Token,
 };
 use core_metadata::{Actor, WriteError};
 use core_settings::api::RequestHead;
@@ -82,6 +83,7 @@ fn refused(error: PatError) -> ApiError {
         PatError::Service => ApiError::forbidden(&error.to_string()),
         PatError::TooMany(_) => ApiError::new(StatusCode::CONFLICT, TOO_MANY_TOKENS, error.to_string()),
         PatError::NotFound(_) | PatError::UserNotFound(_) => ApiError::not_found(error.to_string()),
+        PatError::Assignment => assignment_refused(),
         PatError::Audit(e) => core_metadata::audit::refused(e).into(),
         PatError::Db(e) => ApiError::from(kn_db::DbError::from(e)),
         e @ (PatError::Outbox(_) | PatError::Random(_)) => ApiError::internal(&e),
@@ -94,6 +96,9 @@ struct Scope {
     owner: Uuid,
     links: LinkBuilder,
     admin: bool,
+    /// A node admin's binding node (kn-dev spec p9/07 R27): only the owner's tokens bound to an
+    /// assignment strictly below it are listed, read and revoked; `None` at the root.
+    below: Option<Uuid>,
 }
 
 impl Scope {
@@ -148,6 +153,7 @@ async fn own(state: &AuthzState, head: &RequestHead) -> Result<Scope, ApiError> 
         owner,
         links,
         admin: false,
+        below: None,
     })
 }
 
@@ -159,13 +165,36 @@ async fn admin(state: &AuthzState, head: &RequestHead, user: &str) -> Result<Sco
     }
     let not_found = || ApiError::not_found(format!("User '{user}' not found"));
     let owner = Uuid::parse_str(user).map_err(|_| not_found())?;
-    let mut tx = state.db.begin_tenant(&caller.tenant.scope()).await?;
-    let exists: bool =
-        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM platform_user WHERE tenant_id = $1 AND id = $2)")
-            .bind(caller.tenant.id.as_uuid())
-            .bind(owner)
-            .fetch_one(tx.conn())
-            .await?;
+    let tenant = caller.tenant.id.as_uuid();
+    let below = (!caller.binding.is_root(tenant)).then_some(caller.binding.node);
+    let mut tx = match below {
+        Some(node) => {
+            state
+                .db
+                .begin_tenant(
+                    &caller.tenant.scope(),
+                    kn_db::NodeBinding::node_of_user(node, caller.principal.user_id),
+                )
+                .await?
+        }
+        None => {
+            state
+                .db
+                .begin_tenant(&caller.tenant.scope(), kn_db::NodeBinding::root("core-authz:pats"))
+                .await?
+        }
+    };
+    let exists: bool = match below {
+        // Kn-dev spec p9/07 R27: a node admin reaches the users of its directory (R16) only.
+        Some(node) => crate::node_admin::in_directory(&mut tx, node, owner).await?,
+        None => {
+            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM platform_user WHERE tenant_id = $1 AND id = $2)")
+                .bind(tenant)
+                .bind(owner)
+                .fetch_one(tx.conn())
+                .await?
+        }
+    };
     tx.commit().await?;
     if !exists {
         return Err(not_found());
@@ -176,6 +205,7 @@ async fn admin(state: &AuthzState, head: &RequestHead, user: &str) -> Result<Sco
         owner,
         links,
         admin: true,
+        below,
     })
 }
 
@@ -190,9 +220,34 @@ async fn grant_holder_check(state: &AuthzState, scope: &Scope) -> Result<(), Api
     Ok(())
 }
 
+/// Kn-dev spec p9/07 R27: whether a node admin's `scope` reaches `token`, bound to an assignment
+/// strictly below its node; every token at the root.
+async fn below(tx: &mut kn_db::TenantTx<'_>, scope: &Scope, token: &Token) -> Result<bool, ApiError> {
+    let Some(node) = scope.below else {
+        return Ok(true);
+    };
+    match token.org_node_id {
+        Some(at) => Ok(crate::node_admin::in_subtree(tx, node, at, true).await?),
+        None => Ok(false),
+    }
+}
+
 async fn list(state: &AuthzState, scope: &Scope) -> Result<Response, ApiError> {
-    let mut tx = state.db.begin_tenant(&scope.caller.tenant.scope()).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(
+            &scope.caller.tenant.scope(),
+            kn_db::NodeBinding::root("core-authz:pats"),
+        )
+        .await?;
     let tokens = pats::list(&mut tx, scope.owner).await?;
+    let mut shown = Vec::with_capacity(tokens.len());
+    for token in tokens {
+        if below(&mut tx, scope, &token).await? {
+            shown.push(token);
+        }
+    }
+    let tokens = shown;
     tx.commit().await?;
     let data = tokens
         .iter()
@@ -204,8 +259,18 @@ async fn list(state: &AuthzState, scope: &Scope) -> Result<Response, ApiError> {
 async fn get(state: &AuthzState, scope: &Scope, id: &str) -> Result<Response, ApiError> {
     let not_found = || refused(PatError::NotFound(id.to_owned()));
     let token_id = Uuid::parse_str(id).map_err(|_| not_found())?;
-    let mut tx = state.db.begin_tenant(&scope.caller.tenant.scope()).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(
+            &scope.caller.tenant.scope(),
+            kn_db::NodeBinding::root("core-authz:pats"),
+        )
+        .await?;
     let token = pats::get(&mut tx, scope.owner, token_id).await?;
+    let token = match token {
+        Some(token) if below(&mut tx, scope, &token).await? => Some(token),
+        _ => None,
+    };
     tx.commit().await?;
     let token = token.ok_or_else(not_found)?;
     Ok(Document::resource(scope.resource(&token, None)?)
@@ -213,19 +278,53 @@ async fn get(state: &AuthzState, scope: &Scope, id: &str) -> Result<Response, Ap
         .into_response())
 }
 
+/// The pointer of a mint's assignment (kn-dev spec p9/02 R24).
+const ORG_ASSIGNMENT_POINTER: &str = "/data/relationships/orgAssignment";
+
+/// `400` `reference` at the mint's `orgAssignment` (kn-dev spec p9/02 R24).
+fn assignment_refused() -> ApiError {
+    ApiError::at(
+        StatusCode::BAD_REQUEST,
+        "reference",
+        "The assignment is not a live assignment of the token's owner",
+        ORG_ASSIGNMENT_POINTER,
+    )
+}
+
 /// Mint step 1: a `personal-access-tokens` document without an id (spec p2/40 rule 6); its
-/// attributes.
-fn mint_attributes(body: &Bytes) -> Result<Map<String, Value>, ApiError> {
+/// attributes and the `orgAssignment` relationship it names, if any (kn-dev spec p9/02 R24,
+/// `personal-access-token.v1` `$defs/create`).
+fn mint_attributes(body: &Bytes) -> Result<(Map<String, Value>, Option<Uuid>), ApiError> {
     let data = resource_object(body, Target::Create(PERSONAL_ACCESS_TOKENS))?;
-    match data.get("attributes") {
-        None | Some(Value::Null) => Ok(Map::new()),
-        Some(Value::Object(attributes)) => Ok(attributes.clone()),
-        Some(_) => Err(ApiError::invalid("data.attributes must be an object")),
-    }
+    let attributes = match data.get("attributes") {
+        None | Some(Value::Null) => Map::new(),
+        Some(Value::Object(attributes)) => attributes.clone(),
+        Some(_) => return Err(ApiError::invalid("data.attributes must be an object")),
+    };
+    let assignment = match data.get("relationships").and_then(|r| r.get("orgAssignment")) {
+        None => None,
+        Some(relationship) => {
+            let data = relationship.get("data").ok_or_else(assignment_refused)?;
+            let id = match (
+                data.get("type").and_then(Value::as_str),
+                data.get("id").and_then(Value::as_str),
+            ) {
+                (Some("org-assignments"), Some(id)) => Uuid::parse_str(id).map_err(|_| assignment_refused())?,
+                _ => return Err(assignment_refused()),
+            };
+            Some(id)
+        }
+    };
+    Ok((attributes, assignment))
 }
 
 /// Mint steps 3 to 7 for `scope.owner`, after the route's own checks.
-async fn mint(state: &AuthzState, scope: &Scope, attributes: &Map<String, Value>) -> Result<Response, ApiError> {
+async fn mint(
+    state: &AuthzState,
+    scope: &Scope,
+    attributes: &Map<String, Value>,
+    binding: MintBinding,
+) -> Result<Response, ApiError> {
     if scope.caller.amr != Some(kn_service::assertion::Amr::Oidc) {
         return Err(ApiError::forbidden(MINT_NEEDS_SESSION_DETAIL));
     }
@@ -239,10 +338,24 @@ async fn mint(state: &AuthzState, scope: &Scope, attributes: &Map<String, Value>
         max_lifetime_days: view.u64_or(MAX_LIFETIME_SETTING, MAX_LIFETIME_DEFAULT),
     };
     let audit = audit(state, &scope.caller)?;
-    let mut tx = state.db.begin_tenant(&scope.caller.tenant.scope()).await?;
-    let mut minted = pats::mint(&mut tx, &audit, scope.owner, &scope.actor(), attributes, limits)
-        .await
-        .map_err(refused)?;
+    let mut tx = state
+        .db
+        .begin_tenant(
+            &scope.caller.tenant.scope(),
+            kn_db::NodeBinding::root("core-authz:pats"),
+        )
+        .await?;
+    let mut minted = pats::mint(
+        &mut tx,
+        &audit,
+        scope.owner,
+        &scope.actor(),
+        attributes,
+        limits,
+        binding,
+    )
+    .await
+    .map_err(refused)?;
     let pending = std::mem::take(&mut minted.pending);
     state
         .pipeline
@@ -280,7 +393,28 @@ fn audit<'a>(state: &'a AuthzState, caller: &'a Caller) -> Result<pats::Audit<'a
 async fn revoke(state: &AuthzState, scope: &Scope, id: &str, reason: RevokeReason) -> Result<Response, ApiError> {
     let outbox = state.pipeline.emitter().outbox();
     let audit = audit(state, &scope.caller)?;
-    let mut tx = state.db.begin_tenant(&scope.caller.tenant.scope()).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(
+            &scope.caller.tenant.scope(),
+            kn_db::NodeBinding::root("core-authz:pats"),
+        )
+        .await?;
+    if scope.below.is_some() {
+        // Kn-dev spec p9/07 R27: a token not bound below the node admin's node is not found.
+        let token = Uuid::parse_str(id).ok();
+        let held = match token {
+            Some(token) => pats::get(&mut tx, scope.owner, token).await?,
+            None => None,
+        };
+        let reached = match held {
+            Some(token) => below(&mut tx, scope, &token).await?,
+            None => false,
+        };
+        if !reached {
+            return Err(refused(PatError::NotFound(id.to_owned())));
+        }
+    }
     let pending = {
         let mut marker_tx = MarkerTx::Tenant(&mut tx);
         pats::revoke(&mut marker_tx, outbox, &audit, scope.owner, id, &scope.actor(), reason)
@@ -307,7 +441,9 @@ async fn get_own(
 
 async fn mint_own(State(state): State<AuthzState>, head: RequestHead, body: Bytes) -> Result<Response, ApiError> {
     let scope = own(&state, &head).await?;
-    let attributes = mint_attributes(&body)?;
+    // Kn-dev spec p9/02 R24: a self-service token takes the caller's own binding; a named
+    // `orgAssignment` is ignored.
+    let (attributes, _) = mint_attributes(&body)?;
     let view = state
         .settings
         .tenant(scope.caller.tenant.id)
@@ -316,7 +452,8 @@ async fn mint_own(State(state): State<AuthzState>, head: RequestHead, body: Byte
     if !view.get_or(SELF_SERVICE_SETTING, true) {
         return Err(ApiError::forbidden(TURNED_OFF_DETAIL));
     }
-    mint(&state, &scope, &attributes).await
+    let binding = MintBinding::Assignment(scope.caller.binding.assignment);
+    mint(&state, &scope, &attributes, binding).await
 }
 
 async fn revoke_own(
@@ -354,8 +491,9 @@ async fn mint_user(
 ) -> Result<Response, ApiError> {
     let scope = admin(&state, &head, &user).await?;
     grant_holder_check(&state, &scope).await?;
-    let attributes = mint_attributes(&body)?;
-    mint(&state, &scope, &attributes).await
+    let (attributes, assignment) = mint_attributes(&body)?;
+    let binding = assignment.map_or(MintBinding::Root, MintBinding::Assignment);
+    mint(&state, &scope, &attributes, binding).await
 }
 
 async fn revoke_user(
@@ -396,10 +534,18 @@ mod tests {
         assert!(
             attrs(r#"{"data":{"type":"personal-access-tokens"}}"#)
                 .unwrap()
+                .0
                 .is_empty()
         );
         let ok =
             attrs(r#"{"data":{"type":"personal-access-tokens","attributes":{"name":"n","scopes":["x"]}}}"#).unwrap();
-        assert_eq!(ok.get("name"), Some(&Value::String("n".into())));
+        assert_eq!(ok.0.get("name"), Some(&Value::String("n".into())));
+        assert_eq!(ok.1, None);
+        let bound = Uuid::now_v7();
+        let with = attrs(&format!(
+            r#"{{"data":{{"type":"personal-access-tokens","relationships":{{"orgAssignment":{{"data":{{"type":"org-assignments","id":"{bound}"}}}}}}}}}}"#
+        ))
+        .unwrap();
+        assert_eq!(with.1, Some(bound));
     }
 }

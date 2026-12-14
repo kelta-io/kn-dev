@@ -163,6 +163,7 @@ pub fn delegated_sides(caller: &Principal, actor: &Principal) -> Result<(Princip
         retired_at: None,
         tenant_module_id: actor.tenant_module_id,
         delegation_profile_id: None,
+        assignment: None,
     };
     Ok((caller_side, delegation_side))
 }
@@ -449,6 +450,7 @@ mod tests {
             retired_at: None,
             tenant_module_id: None,
             delegation_profile_id: None,
+            assignment: None,
         }
     }
 
@@ -737,12 +739,12 @@ mod tests {
         let mut feed = testing::route_feed(2);
         let routes = feed["routes"].as_array_mut().unwrap();
         routes.push(
-            serde_json::json!({"id": "core.api.reports", "owner": "kn-core", "base": "root",
+            serde_json::json!({"id": "core.api.reports", "owner": "core", "base": "root",
             "tenant": true, "path": "/api/reports/**", "target": {"service": "kn-core"}, "auth": "required",
             "permission": "VIEW_REPORTS"}),
         );
         routes.push(
-            serde_json::json!({"id": "core.api.platform", "owner": "kn-core", "base": "root",
+            serde_json::json!({"id": "core.api.platform", "owner": "core", "base": "root",
             "tenant": true, "path": "/api/platform/**", "target": {"service": "kn-core"}, "auth": "required",
             "permission": "MANAGE_TENANTS"}),
         );

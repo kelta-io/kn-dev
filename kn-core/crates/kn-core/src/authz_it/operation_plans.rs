@@ -453,7 +453,10 @@ pub(crate) async fn unknown_after_reservation_seconds(pool: PgPoolOptions, conne
         .await;
     assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
     let scope = h.scope(&h.b).await;
-    let mut tx = h.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     assert!(store::abandon(&mut tx, 30, 200).await.unwrap().is_empty(), "not yet");
     tx.commit().await.unwrap();
     let mut admin = h.tdb.admin().await;
@@ -462,7 +465,10 @@ pub(crate) async fn unknown_after_reservation_seconds(pool: PgPoolOptions, conne
         .execute(&mut admin)
         .await
         .unwrap();
-    let mut tx = h.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let moved = store::abandon(&mut tx, 30, 200).await.unwrap();
     tx.commit().await.unwrap();
     assert_eq!(moved.len(), 1);
@@ -495,7 +501,10 @@ pub(crate) async fn expiry_runs_per_tenant(pool: PgPoolOptions, connect: PgConne
         "a lapsed plan reads as expired: {plan}"
     );
     let scope = h.scope(&h.b).await;
-    let mut tx = h.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let moved = store::expire(&mut tx, 200).await.unwrap();
     tx.commit().await.unwrap();
     assert_eq!(
@@ -564,7 +573,10 @@ pub(crate) async fn a_delegated_caller_reads_only_its_plans(pool: PgPoolOptions,
     drafted(h).await;
     let member = h.user(&h.b, "member@b.example.com", "Standard User").await;
     let scope = h.scope(&h.b).await;
-    let mut tx = h.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let theirs = store::insert(
         &mut tx,
         &store::NewPlan {
@@ -579,6 +591,7 @@ pub(crate) async fn a_delegated_caller_reads_only_its_plans(pool: PgPoolOptions,
             request_digest: &"b".repeat(64),
             requested_by: member,
             via: None,
+            org_assignment: None,
             ttl_seconds: 3600,
         },
     )
@@ -626,4 +639,129 @@ pub(crate) async fn view_setup_session_reads_all(pool: PgPoolOptions, connect: P
         .get(&format!("{}?filter[state]=bogus", plans_path(&h.b)), &h.b, h.b.admin)
         .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+}
+
+/// `b`'s admin assigned at a new region `North` on System Administrator: North's binding.
+async fn admin_at_north(h: &Harness) -> kn_service::assertion::Binding {
+    let north = h.region_node(&h.b, "North").await;
+    let administrator = h.profile(&h.b, "System Administrator").await;
+    let (status, body) = h.assign(&h.b, h.b.admin, h.b.admin, north, administrator).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    kn_service::assertion::Binding {
+        node: north,
+        assignment: Uuid::parse_str(&resource_id(&body)).unwrap(),
+    }
+}
+
+/// `b`'s admin drafts `createSettingValue` at `binding`: the plan's id.
+async fn drafted_at(h: &Harness, binding: kn_service::assertion::Binding) -> String {
+    let body = json!({"data": {"type": "operation-plans", "attributes":
+        {"operation": "createSettingValue", "body": setting_value(), "note": "page size"}}});
+    let (status, body) = h
+        .call_bound(binding, Method::POST, &plans_path(&h.b), &h.b, h.b.admin, Some(body))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    resource_id(&body)
+}
+
+/// Kn-dev spec p9/06 R33: a plan drafted at one assignment is carried out only at it: the same
+/// person, session and request at another binding is `409 PLAN_MISMATCH` with reason `binding`,
+/// and nothing runs. A plan drafted at the binding that consumes it is applied.
+pub(crate) async fn another_binding_is_plan_mismatch(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let at_north = admin_at_north(&h).await;
+    let id = drafted_at(&h, at_north).await;
+    let mut admin = h.tdb.admin().await;
+    let stored: Option<Uuid> = sqlx::query_scalar("SELECT org_assignment_id FROM operation_plan WHERE id = $1::uuid")
+        .bind(&id)
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+    drop(admin);
+    assert_eq!(
+        stored,
+        Some(at_north.assignment),
+        "the plan names the drafting assignment"
+    );
+    let before = count(&h, VALUES, &h.b).await;
+    let path = format!("/{}/api/admin/setting-values", h.b.slug);
+    // The root binding: the same admin, a session, the same request.
+    let (status, answer) = send(
+        &h,
+        (h.b.admin, Amr::Oidc),
+        Method::POST,
+        &path,
+        Some(&id),
+        Some(setting_value()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{answer}");
+    assert_eq!(code(&answer), crate::operation_plans::PLAN_MISMATCH, "{answer}");
+    assert_eq!(answer["errors"][0]["meta"]["reason"], "binding", "{answer}");
+    assert_eq!(count(&h, VALUES, &h.b).await, before, "nothing ran");
+    assert_eq!(state_of(&h, &id).await, "pending");
+
+    // Drafted at the root, the root carries it out.
+    let id = drafted(&h).await;
+    let (status, body) = send(
+        &h,
+        (h.b.admin, Amr::Oidc),
+        Method::POST,
+        &path,
+        Some(&id),
+        Some(setting_value()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(state_of(&h, &id).await, "applied");
+}
+
+/// Kn-dev spec p9/06 R33: below the root, a binding lists and reads only the plans its own
+/// assignment drafted, `VIEW_SETUP` or not; the root binding with `VIEW_SETUP` reads them all.
+pub(crate) async fn node_binding_lists_only_own_plans(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let at_root = drafted(&h).await;
+    let at_north = admin_at_north(&h).await;
+    let north_plan = drafted_at(&h, at_north).await;
+    let path = plans_path(&h.b);
+    let ids = |body: &Value| -> Vec<String> {
+        body["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p["id"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let (status, body) = h.call_bound(at_north, Method::GET, &path, &h.b, h.b.admin, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(ids(&body), vec![north_plan.clone()], "{body}");
+    let (status, body) = h
+        .call_bound(
+            at_north,
+            Method::GET,
+            &format!("{path}/{at_root}"),
+            &h.b,
+            h.b.admin,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "the root's plan from North: {body}");
+    let (status, body) = h
+        .call_bound(
+            at_north,
+            Method::GET,
+            &format!("{path}/{north_plan}"),
+            &h.b,
+            h.b.admin,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, body) = h.get(&path, &h.b, h.b.admin).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let mut all = ids(&body);
+    all.sort();
+    let mut expected = vec![at_root, north_plan];
+    expected.sort();
+    assert_eq!(all, expected, "the root reads every plan: {body}");
 }

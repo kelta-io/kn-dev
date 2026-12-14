@@ -76,6 +76,24 @@ already final, so replaying one is rarely right; to look:
 SELECT id, tenant_id, kind, attempts, reason, last_error, dead_at FROM job_queue_dead ORDER BY dead_at DESC LIMIT 50;
 ```
 
+## Work that ended at a node (kn-dev spec p9/06)
+
+A queue job, flow run or bulk job checks its node context at every hop. When its node was deleted
+or suspended, its assignment ended, or the node left the assignment's reach, the work ends for
+good: a queue job moves to `job_queue_dead` with `reason` `org-context-ended: <reason>`
+(`node-deleted`, `node-suspended`, `assignment-ended`, `out-of-reach`, `mismatch`), a flow run
+fails with `Flow.OrgContextEnded` (`error.details.reason`), a bulk job stops with `errorCode`
+`ORG_CONTEXT_ENDED`. Resuming the node or the assignment does not revive it; an admin's retry is a
+new run, bound now. To look:
+
+```sql
+SELECT id, tenant_id, kind, org_node_id, org_assignment_id, bound_at, reason, dead_at
+  FROM job_queue_dead WHERE reason LIKE 'org-context-ended:%' ORDER BY dead_at DESC LIMIT 50;
+```
+
+Unfinished runs and bulk jobs block their node's delete (`409 IN_USE`, dependants `flow-runs`,
+`bulk-jobs`): cancel them first.
+
 ## A stuck or failed bulk job
 
 A bulk record job (kn-dev spec p6/09, `docs/query.md` → Bulk record jobs) runs one batch per
@@ -138,6 +156,7 @@ the queue like any job, each seeded as an active `scheduled-jobs` row at its own
 | `core.history.retention` | `history-retention`, 03:29 | config (`record_version`) and record (`data_record_version`) versions created before the window, and with `history.retention.max-versions-per-record` above `0` a record's versions beyond its newest that many; never a record's newest | `history.retention.max-age-days` (365), `.dry-run` |
 | `core.audit.retention` | `audit-retention`, 03:41 | `audit_event` rows older than the window; `audit_receipt` rows stay | `audit.retention-days` (365, at least 30), `audit.retention.dry-run` |
 | `core.pats.retention` | `pats-retention`, 03:47 | personal access tokens whose end (revoked, or expired) is before the window; never a live token | `pat.retention.max-age-days` (90), `.dry-run` |
+| `core.org-node-invitations.retention` | `org-node-invitations-retention`, 03:49 | `org_node_invitation` rows created before the window (kn-dev spec p9/07 R23: the hour's rate count reads only the last hour) | `org-tree.invitations.retention.max-age-days` (30), `.dry-run` |
 | `core.quota-usage.retention` | `quota-usage-retention`, 03:53 | `quota_usage` periods that ended before the window, by the key's period in the quota catalog; never a current period | `quota.retention.max-age-days` (400, at least 35; platform and tier), `.dry-run` |
 | `core.bulk-jobs.retention` | `bulk-jobs-retention`, 03:57 | first, armed or not, ends orphaned bulk jobs (`QUEUED` or `RUNNING` with no live queue job for twice `bulk.batch-timeout-seconds` become `FAILED` `ABANDONED`, their parsed rows deleted); then final bulk jobs whose `finishedAt` is before the window, with their results (kn-dev spec p6/09 C15) | `bulk.retention.max-age-days` (90; platform, tier, tenant), `bulk.retention.dry-run` (true) |
 | `notify.email-log.retention` (kn-notify) | `email-log-retention`, 04:07 | `SENT` and `FAILED` email-log rows created before the window | `notify.log-retention.max-age-days` (90), `.dry-run` |

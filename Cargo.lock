@@ -1056,6 +1056,7 @@ dependencies = [
  "core-authz",
  "core-metadata",
  "core-model",
+ "core-org-tree",
  "core-storage",
  "futures",
  "jiff",
@@ -1084,6 +1085,7 @@ dependencies = [
  "core-identity-data",
  "core-metadata",
  "core-model",
+ "core-org-tree",
  "core-outbox",
  "core-query",
  "core-settings",
@@ -1091,6 +1093,7 @@ dependencies = [
  "core-tenancy",
  "core-views",
  "futures",
+ "insta",
  "jiff",
  "jsonschema",
  "kn-audit",
@@ -1105,11 +1108,13 @@ dependencies = [
  "kn-settings",
  "kn-telemetry",
  "opentelemetry",
+ "percent-encoding",
  "serde",
  "serde_json",
  "sha2 0.11.1",
  "sqlx",
  "tokio",
+ "tower",
  "tracing",
  "url",
  "uuid",
@@ -1236,6 +1241,7 @@ dependencies = [
  "core-jobs",
  "core-metadata",
  "core-model",
+ "core-org-tree",
  "futures",
  "jiff",
  "kn-config",
@@ -1344,6 +1350,7 @@ dependencies = [
  "core-catalogs",
  "core-metadata",
  "core-model",
+ "core-org-tree",
  "core-tenancy",
  "futures",
  "jiff",
@@ -1485,18 +1492,23 @@ dependencies = [
 name = "core-org-tree"
 version = "0.0.0"
 dependencies = [
+ "core-identity-data",
  "core-metadata",
  "core-model",
+ "core-outbox",
  "core-settings",
  "futures",
  "kn-audit",
  "kn-config",
  "kn-db",
+ "kn-jobs",
+ "kn-nats",
  "kn-outbox",
  "kn-settings",
  "serde",
  "serde_json",
  "sqlx",
+ "tracing",
  "uuid",
 ]
 
@@ -1504,6 +1516,7 @@ dependencies = [
 name = "core-outbox"
 version = "0.0.0"
 dependencies = [
+ "futures",
  "insta",
  "jiff",
  "kn-audit",
@@ -1577,7 +1590,9 @@ dependencies = [
  "core-api",
  "core-catalogs",
  "core-events",
+ "core-metadata",
  "core-model",
+ "core-org-tree",
  "core-query",
  "core-settings",
  "futures",
@@ -1658,6 +1673,8 @@ dependencies = [
  "kn-rate",
  "kn-service",
  "kn-settings",
+ "sea-query",
+ "sea-query-sqlx",
  "serde",
  "serde_json",
  "sqlx",
@@ -1701,20 +1718,27 @@ dependencies = [
  "core-settings",
  "futures",
  "getrandom 0.3.4",
+ "idna",
  "jiff",
  "kn-audit",
+ "kn-config",
  "kn-db",
+ "kn-jose",
  "kn-nats",
  "kn-outbox",
  "kn-service",
  "kn-settings",
+ "psl",
+ "rcgen",
  "serde",
  "serde_json",
  "sqlx",
  "thiserror 2.0.21",
+ "time",
  "tokio",
  "tracing",
  "uuid",
+ "x509-parser",
 ]
 
 [[package]]
@@ -3567,7 +3591,7 @@ dependencies = [
 
 [[package]]
 name = "kn-audit"
-version = "0.45.0"
+version = "0.46.0"
 dependencies = [
  "bytes",
  "futures",
@@ -3590,7 +3614,7 @@ dependencies = [
 
 [[package]]
 name = "kn-config"
-version = "0.45.0"
+version = "0.46.0"
 dependencies = [
  "base64 0.22.1",
  "insta",
@@ -3602,7 +3626,7 @@ dependencies = [
 
 [[package]]
 name = "kn-conformance"
-version = "0.45.0"
+version = "0.46.0"
 dependencies = [
  "aws-lc-rs",
  "axum",
@@ -3717,7 +3741,7 @@ dependencies = [
 
 [[package]]
 name = "kn-db"
-version = "0.45.0"
+version = "0.46.0"
 dependencies = [
  "futures",
  "kn-config",
@@ -3742,6 +3766,7 @@ dependencies = [
  "bytes",
  "clap",
  "http",
+ "jiff",
  "kn-config",
  "kn-edge-core",
  "kn-nats",
@@ -3757,6 +3782,7 @@ dependencies = [
  "reqwest",
  "serde_json",
  "tokio",
+ "tokio-rustls",
  "tokio-util",
  "tower",
  "tracing",
@@ -3792,12 +3818,15 @@ dependencies = [
  "kn-telemetry",
  "opentelemetry",
  "opentelemetry_sdk",
+ "rcgen",
  "regex",
  "reqwest",
+ "rustls",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
+ "tokio-rustls",
  "tokio-util",
  "tracing",
  "tracing-subscriber",
@@ -3807,7 +3836,7 @@ dependencies = [
 
 [[package]]
 name = "kn-egress"
-version = "0.45.0"
+version = "0.46.0"
 dependencies = [
  "bytes",
  "futures",
@@ -4012,7 +4041,7 @@ dependencies = [
 
 [[package]]
 name = "kn-jobs"
-version = "0.45.0"
+version = "0.46.0"
 dependencies = [
  "futures",
  "insta",
@@ -4033,7 +4062,7 @@ dependencies = [
 
 [[package]]
 name = "kn-jose"
-version = "0.45.0"
+version = "0.46.0"
 dependencies = [
  "aws-lc-rs",
  "base64 0.22.1",
@@ -4044,11 +4073,12 @@ dependencies = [
  "tokio",
  "tracing",
  "url",
+ "uuid",
 ]
 
 [[package]]
 name = "kn-jsonapi"
-version = "0.45.0"
+version = "0.46.0"
 dependencies = [
  "axum",
  "bytes",
@@ -4063,7 +4093,7 @@ dependencies = [
 
 [[package]]
 name = "kn-mcp"
-version = "1.15.0"
+version = "1.18.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -4082,6 +4112,7 @@ dependencies = [
  "kn-jose",
  "kn-module",
  "kn-nats",
+ "kn-routes",
  "kn-service",
  "kn-settings",
  "kn-telemetry",
@@ -4100,7 +4131,7 @@ dependencies = [
 
 [[package]]
 name = "kn-module"
-version = "0.45.0"
+version = "0.46.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -4137,7 +4168,7 @@ dependencies = [
 
 [[package]]
 name = "kn-module-stub"
-version = "0.45.0"
+version = "0.46.0"
 dependencies = [
  "aws-lc-rs",
  "axum",
@@ -4157,7 +4188,7 @@ dependencies = [
 
 [[package]]
 name = "kn-nats"
-version = "0.45.0"
+version = "0.46.0"
 dependencies = [
  "async-nats",
  "bytes",
@@ -4181,7 +4212,7 @@ dependencies = [
 
 [[package]]
 name = "kn-notify"
-version = "2.12.0"
+version = "2.15.0"
 dependencies = [
  "async-nats",
  "aws-lc-rs",
@@ -4274,7 +4305,7 @@ dependencies = [
 
 [[package]]
 name = "kn-outbox"
-version = "0.45.0"
+version = "0.46.0"
 dependencies = [
  "async-nats",
  "bytes",
@@ -4299,7 +4330,7 @@ dependencies = [
 
 [[package]]
 name = "kn-rate"
-version = "0.45.0"
+version = "0.46.0"
 dependencies = [
  "form_urlencoded",
  "serde",
@@ -4311,7 +4342,7 @@ dependencies = [
 
 [[package]]
 name = "kn-revocation"
-version = "0.45.0"
+version = "0.46.0"
 dependencies = [
  "async-nats",
  "bytes",
@@ -4338,7 +4369,7 @@ dependencies = [
 
 [[package]]
 name = "kn-routes"
-version = "0.45.0"
+version = "0.46.0"
 dependencies = [
  "cedar-policy",
  "serde",
@@ -4349,7 +4380,7 @@ dependencies = [
 
 [[package]]
 name = "kn-service"
-version = "0.45.0"
+version = "0.46.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -4379,7 +4410,7 @@ dependencies = [
 
 [[package]]
 name = "kn-settings"
-version = "0.45.0"
+version = "0.46.0"
 dependencies = [
  "axum",
  "futures",
@@ -4400,7 +4431,7 @@ dependencies = [
 
 [[package]]
 name = "kn-sns"
-version = "0.45.0"
+version = "0.46.0"
 dependencies = [
  "aws-lc-rs",
  "base64 0.22.1",
@@ -4415,7 +4446,7 @@ dependencies = [
 
 [[package]]
 name = "kn-telemetry"
-version = "0.45.0"
+version = "0.46.0"
 dependencies = [
  "futures",
  "kn-config",
@@ -4434,7 +4465,7 @@ dependencies = [
 
 [[package]]
 name = "kn-template"
-version = "0.45.0"
+version = "0.46.0"
 dependencies = [
  "kn-config",
  "minijinja",

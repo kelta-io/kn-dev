@@ -254,7 +254,8 @@ async fn actor_must_be_active_with_api_access(pool: PgPoolOptions, connect: PgCo
     let run = ended(&h, &retry(&h, &first).await).await;
     assert_eq!(error_name(&run), record_tools::FORBIDDEN, "{run}");
 
-    // An inactive actor is unavailable.
+    // An inactive actor's assignment has ended: the retry ends before its first step (kn-dev
+    // spec p9/06 R4, Q1).
     let (status, body) = h
         .patch(
             &h.b,
@@ -273,7 +274,8 @@ async fn actor_must_be_active_with_api_access(pool: PgPoolOptions, connect: PgCo
         .await
         .unwrap();
     let run = ended(&h, &retry(&h, &first).await).await;
-    assert_eq!(error_name(&run), record_tools::ACTOR_UNAVAILABLE, "{run}");
+    assert_eq!(error_name(&run), core_flows::errors::ORG_CONTEXT_ENDED, "{run}");
+    assert_eq!(run["error"]["details"]["reason"], "assignment-ended", "{run}");
     assert_eq!(widget_count(&h).await, 1);
 }
 
@@ -576,12 +578,16 @@ async fn route_and_tool_answer_alike(pool: PgPoolOptions, connect: PgConnectOpti
             actor: Some(user),
             parameters: &parameters,
             written: Some(&parameters),
+            context: None,
             actor_via: None,
         };
         let error = match tool.prepare(call).await {
             Err(error) => error,
             Ok(prepared) => {
-                let mut tx = h.db.begin_tenant(&scope).await.unwrap();
+                let mut tx =
+                    h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+                        .await
+                        .unwrap();
                 let answer = prepared.call(&mut tx).await;
                 tx.rollback().await.unwrap();
                 answer.err().unwrap()

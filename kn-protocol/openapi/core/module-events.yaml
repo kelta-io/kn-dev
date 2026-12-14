@@ -23,12 +23,13 @@ paths:
       operationId: createModuleEvent
       x-kn-agent: {expose: never, reason: module-principal}
       x-kn-caller: member
+      x-kn-tree: {scope: root-only}
       x-kn-no-location: Nonpersisted answer; the event goes to the stream through the outbox and has no GET, list or retained representation.
       summary: A module publishes an event of its own `event-types` entry.
       description: |-
-        Route `core.module-events` (kn-dev spec p4/05 C22, C23, Annex B), as the install's principal. Checks, in order: (1) the caller is the `SERVICE` principal of an install, else `403 FORBIDDEN`; (2) the install is `active`, else `409 MODULE_NOT_ACTIVE`; (3) `eventType` names an entry of the tenant's catalog whose `owner` is the install's module, else `403 EVENT_TYPE_NOT_OWNED` (the same answer for an unknown name); (4) the body: an `id` that is not a UUID is `400 format` at `/data/id`, an `occurredAt` more than 5 minutes ahead is `400` at its pointer, a `run` that is not one of the tenant's runs is `400 reference`, a serialized `payload` over `modules.events.max-payload-bytes` is `400 maxBytes`, a payload outside the entry's `inputSchema` is `422 EVENT_PAYLOAD_INVALID`; (5) the install's rate `modules.events.publish-max-per-minute`, else `429` with `Retry-After`.
+        Route `core.module-events` (kn-dev spec p4/05 C22, C23, Annex B), as the install's principal. Checks, in order: (1) the caller is the `SERVICE` principal of an install, else `403 FORBIDDEN`; (2) the install is `active`, else `409 MODULE_NOT_ACTIVE`; (3) `eventType` names an entry of the tenant's catalog whose `owner` is the install's module, else `403 EVENT_TYPE_NOT_OWNED` (the same answer for an unknown name); (4) the body: an `id` that is not a UUID is `400 format` at `/data/id`, an `occurredAt` more than 5 minutes ahead is `400` at its pointer, a `run` that is not one of the tenant's runs is `400 reference`, an `orgNode` that is not one of the tenant's nodes is `400 reference` at `/data/relationships/orgNode` (kn-dev spec p9/06 R48), a serialized `payload` over `modules.events.max-payload-bytes` is `400 maxBytes`, a payload outside the entry's `inputSchema` is `422 EVENT_PAYLOAD_INVALID`; (5) the install's rate `modules.events.publish-max-per-minute`, else `429` with `Retry-After`.
 
-        Then, in one transaction, core enqueues the event for `kelta.event.<tenantId>.<eventType>`: `eventId` the given `id` or a new UUIDv7, `userId` the principal, `correlationId` the named run's root run id or the request's id, `timestamp` `occurredAt` or now. A repeat with the same `id` publishes the same event id again, which the stream's duplicate window, the flow trigger (one run per flow and event) and the deliveries' ids absorb, so a module may retry a lost answer. The publishing install is never sent its own event (C7).
+        Then, in one transaction, core enqueues the event for `kelta.event.<tenantId>.<eventType>`: `eventId` the given `id` or a new UUIDv7, `userId` the principal, `correlationId` the named run's root run id or the request's id, `timestamp` `occurredAt` or now, `orgNodeId` the named `orgNode` or the tenant's root (kn-dev spec p9/06 R48; the answer's `orgNode` relationship names it). A repeat with the same `id` publishes the same event id again, which the stream's duplicate window, the flow trigger (one run per flow and event) and the deliveries' ids absorb, so a module may retry a lost answer. The publishing install is never sent its own event (C7).
       requestBody:
         required: true
         content:
@@ -73,6 +74,7 @@ paths:
       operationId: listTenantModuleDeadLetters
       x-kn-agent: {expose: tool, tier: read, gate: {system: VIEW_SETUP}, toolset: admin}
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       summary: The installs' dead letters (`VIEW_SETUP`), through the generic record list, oldest first.
       parameters:
       - name: filter[tenantModule]
@@ -130,6 +132,7 @@ paths:
       operationId: getTenantModuleDeadLetter
       x-kn-agent: {expose: tool, tier: read, gate: {system: VIEW_SETUP}, toolset: admin}
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       summary: One dead letter (`VIEW_SETUP`), through the generic record read.
       parameters:
       - $ref: ../common/jsonapi.yaml#/components/parameters/fieldsByType
@@ -162,6 +165,7 @@ paths:
       operationId: deleteTenantModuleDeadLetter
       x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_MODULES}, toolset: admin}
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       summary: Discards one dead letter (`MANAGE_MODULES`); it is never delivered.
       description: |-
         Route `core.tenant-module-dead-letters.discard` (kn-dev spec p4/05 C18): deletes the row, so the delivery is never sent again. A personal access token may. An unknown row, another tenant's and a row whose consumer is not an install are `404 NOT_FOUND`. Audited `tenant-module.dead-letter-discarded` with the install, the subscription, the event type and the event id.
@@ -184,6 +188,7 @@ paths:
       operationId: createTenantModuleDeadLetterReplay
       x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_MODULES}, toolset: admin}
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       x-kn-no-location: Nonpersisted replay; its fresh resource id has no GET, list or retained representation.
       summary: Replays one dead letter to its install (`MANAGE_MODULES`).
       description: |-

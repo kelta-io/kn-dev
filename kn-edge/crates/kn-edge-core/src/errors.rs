@@ -60,6 +60,11 @@ pub enum EdgeError {
     PolicyDenied(String),
     /// `403`: a disallowed CORS origin.
     InvalidCors,
+    /// `403 ORG_NODE_NOT_ENFORCED` (kn-dev spec p9/02 R28, p9/04 R11): a credential bound to a
+    /// non-root org node, on an operation [`crate::tree_guard`]'s table keeps at the root
+    /// (`root-only`, or no entry). Not a
+    /// route-check decision: never an `access.denied` event, never confirmed against core.
+    OrgNodeNotEnforced,
     /// `404 TENANT_NOT_FOUND` for this slug.
     TenantNotFound(String),
     /// `404 NOT_FOUND`: no route for this method and path.
@@ -81,6 +86,10 @@ pub enum EdgeError {
     PayloadTooLarge(u64),
     /// `414`: the request target is longer than this many bytes.
     UriTooLong(u64),
+    /// `421 MISDIRECTED_REQUEST` (kn-dev spec p9/10 R22): a custom host on the public listener
+    /// while the TLS listener serves custom hosts, a `Host` other than the connection's SNI, or a
+    /// host that left the registry on an open TLS connection.
+    MisdirectedRequest,
     /// `431`: the header bytes are over this many bytes.
     HeadersTooLarge(u64),
     /// `502`: the upstream refused or reset before a response, or answered `101` on a route that
@@ -131,11 +140,13 @@ impl EdgeError {
             EdgeError::InsufficientPermissions(_)
             | EdgeError::AccessDenied
             | EdgeError::PolicyDenied(_)
-            | EdgeError::InvalidCors => StatusCode::FORBIDDEN,
+            | EdgeError::InvalidCors
+            | EdgeError::OrgNodeNotEnforced => StatusCode::FORBIDDEN,
             EdgeError::TenantNotFound(_) | EdgeError::NotFound { .. } => StatusCode::NOT_FOUND,
             EdgeError::MethodNotAllowed { .. } => StatusCode::METHOD_NOT_ALLOWED,
             EdgeError::PayloadTooLarge(_) => StatusCode::PAYLOAD_TOO_LARGE,
             EdgeError::UriTooLong(_) => StatusCode::URI_TOO_LONG,
+            EdgeError::MisdirectedRequest => StatusCode::MISDIRECTED_REQUEST,
             EdgeError::HeadersTooLarge(_) => StatusCode::REQUEST_HEADER_FIELDS_TOO_LARGE,
             EdgeError::UpstreamUnavailable => StatusCode::BAD_GATEWAY,
             EdgeError::RateLimitExceeded | EdgeError::RateLimited(_) => StatusCode::TOO_MANY_REQUESTS,
@@ -162,11 +173,13 @@ impl EdgeError {
             | EdgeError::AccessDenied
             | EdgeError::PolicyDenied(_)
             | EdgeError::InvalidCors => "FORBIDDEN",
+            EdgeError::OrgNodeNotEnforced => "ORG_NODE_NOT_ENFORCED",
             EdgeError::TenantNotFound(_) => "TENANT_NOT_FOUND",
             EdgeError::NotFound { .. } => "NOT_FOUND",
             EdgeError::MethodNotAllowed { .. } => "METHOD_NOT_ALLOWED",
             EdgeError::PayloadTooLarge(_) => "PAYLOAD_TOO_LARGE",
             EdgeError::UriTooLong(_) => "URI_TOO_LONG",
+            EdgeError::MisdirectedRequest => "MISDIRECTED_REQUEST",
             EdgeError::HeadersTooLarge(_) => "REQUEST_HEADERS_TOO_LARGE",
             EdgeError::UpstreamUnavailable => "UPSTREAM_UNAVAILABLE",
             EdgeError::PolicyUnavailable | EdgeError::ServiceUnavailable { .. } => "SERVICE_UNAVAILABLE",
@@ -196,11 +209,15 @@ impl EdgeError {
             }
             EdgeError::AccessDenied | EdgeError::PolicyDenied(_) => "Access denied".into(),
             EdgeError::InvalidCors => "Invalid CORS request".into(),
+            EdgeError::OrgNodeNotEnforced => {
+                "This route is not available at the org node your sign-in is bound to".into()
+            }
             EdgeError::TenantNotFound(slug) => format!("Tenant not found: {slug}"),
             EdgeError::NotFound { method, path } => format!("No route for {method} {path}"),
             EdgeError::MethodNotAllowed { method, .. } => format!("Method {method} is not allowed"),
             EdgeError::PayloadTooLarge(limit) => format!("The request body is larger than {limit} bytes"),
             EdgeError::UriTooLong(limit) => format!("The request target is longer than {limit} bytes"),
+            EdgeError::MisdirectedRequest => "This connection does not serve the requested host".into(),
             EdgeError::HeadersTooLarge(limit) => format!("The request headers are larger than {limit} bytes"),
             EdgeError::UpstreamUnavailable
             | EdgeError::PolicyUnavailable
@@ -525,6 +542,7 @@ mod tests {
             EdgeError::AccessDenied,
             EdgeError::PolicyDenied("platform:1".into()),
             EdgeError::InvalidCors,
+            EdgeError::OrgNodeNotEnforced,
             EdgeError::TenantNotFound("acme".into()),
             EdgeError::NotFound {
                 method: "GET".into(),
@@ -536,6 +554,7 @@ mod tests {
             },
             EdgeError::PayloadTooLarge(10),
             EdgeError::UriTooLong(4096),
+            EdgeError::MisdirectedRequest,
             EdgeError::HeadersTooLarge(16384),
             EdgeError::UpstreamUnavailable,
             EdgeError::UNAVAILABLE,
@@ -595,6 +614,12 @@ mod tests {
                 "Payload Too Large",
             ),
             (EdgeError::UriTooLong(4096), 414, "URI_TOO_LONG", "URI Too Long"),
+            (
+                EdgeError::MisdirectedRequest,
+                421,
+                "MISDIRECTED_REQUEST",
+                "Misdirected Request",
+            ),
             (
                 EdgeError::UpstreamUnavailable,
                 502,

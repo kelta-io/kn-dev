@@ -7,6 +7,10 @@
 //! `edge.quota.usage-window-seconds` (startup's `quota usage` task). A report is a delta, so a
 //! batch is sent once: a failed batch is logged, counted and dropped. The number is advisory:
 //! it feeds the tenant's usage read, and the daily budget that enforces it is a later slice.
+//!
+//! Kn-dev spec p9/11 R26: the count is per (tenant, org node, UTC day). The node is the verified
+//! credential's `nid`, the tenant's root for a call with no binding; each entry carries it as
+//! `orgNodeId`, and core records the tenant's total and the node's row.
 
 use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
@@ -40,6 +44,9 @@ pub struct UsageEntry {
     pub period_start: Timestamp,
     /// The calls, 1 to [`MAX_AMOUNT`].
     pub amount: u64,
+    /// The org node the calls were made at (kn-dev spec p9/11 R26).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org_node_id: Option<Uuid>,
 }
 
 /// The body of `POST /internal/quota-usage`.
@@ -57,10 +64,10 @@ pub fn day_of(at: Timestamp) -> Timestamp {
         .map_or(at, |start| start.timestamp())
 }
 
-/// The API calls the edge forwarded since the last report, per tenant and UTC day.
+/// The API calls the edge forwarded since the last report, per tenant, org node and UTC day.
 pub struct ApiCalls {
     core: std::sync::Arc<dyn CoreApi>,
-    counts: Mutex<HashMap<(Uuid, Timestamp), u64>>,
+    counts: Mutex<HashMap<(Uuid, Uuid, Timestamp), u64>>,
 }
 
 impl std::fmt::Debug for ApiCalls {
@@ -78,10 +85,11 @@ impl ApiCalls {
         }
     }
 
-    /// One forwarded API call of `tenant` at `at`.
-    pub fn record(&self, tenant: Uuid, at: Timestamp) {
+    /// One forwarded API call of `tenant` at `node` (its root when the call has no binding) at
+    /// `at`.
+    pub fn record(&self, tenant: Uuid, node: Uuid, at: Timestamp) {
         let mut counts = self.counts.lock().unwrap_or_else(PoisonError::into_inner);
-        let count = counts.entry((tenant, day_of(at))).or_insert(0);
+        let count = counts.entry((tenant, node, day_of(at))).or_insert(0);
         *count = count.saturating_add(1);
     }
 
@@ -99,7 +107,7 @@ impl ApiCalls {
     pub async fn report(&self) -> u64 {
         let counts = std::mem::take(&mut *self.counts.lock().unwrap_or_else(PoisonError::into_inner));
         let mut entries: Vec<UsageEntry> = Vec::new();
-        for ((tenant, day), mut count) in counts {
+        for ((tenant, node, day), mut count) in counts {
             while count > 0 {
                 let amount = count.min(MAX_AMOUNT);
                 entries.push(UsageEntry {
@@ -107,11 +115,12 @@ impl ApiCalls {
                     key: API_CALLS_QUOTA.to_owned(),
                     period_start: day,
                     amount,
+                    org_node_id: Some(node),
                 });
                 count -= amount;
             }
         }
-        entries.sort_by_key(|e| (e.tenant_id, e.period_start));
+        entries.sort_by_key(|e| (e.tenant_id, e.period_start, e.org_node_id));
         let mut dropped = 0u64;
         for chunk in entries.chunks(MAX_ENTRIES) {
             let report = UsageReport {
@@ -154,10 +163,10 @@ mod tests {
         let calls = ApiCalls::new(core.clone());
         let (a, b) = (Uuid::now_v7(), Uuid::now_v7());
         for _ in 0..3 {
-            calls.record(a, at("2026-11-02T10:00:00Z"));
+            calls.record(a, a, at("2026-11-02T10:00:00Z"));
         }
-        calls.record(a, at("2026-11-03T00:00:01Z"));
-        calls.record(b, at("2026-11-02T12:00:00Z"));
+        calls.record(a, a, at("2026-11-03T00:00:01Z"));
+        calls.record(b, b, at("2026-11-02T12:00:00Z"));
         assert_eq!(calls.pending(), 5);
         assert_eq!(calls.report().await, 0);
         assert_eq!(calls.pending(), 0);
@@ -188,13 +197,15 @@ mod tests {
         let core = Arc::new(FakeCore::default());
         let calls = ApiCalls::new(core.clone());
         for _ in 0..(MAX_ENTRIES + 1) {
-            calls.record(Uuid::now_v7(), at("2026-11-02T10:00:00Z"));
+            let tenant = Uuid::now_v7();
+            calls.record(tenant, tenant, at("2026-11-02T10:00:00Z"));
         }
         assert_eq!(calls.report().await, 0);
         let sizes: Vec<usize> = core.quota_usage_reports().iter().map(|r| r.entries.len()).collect();
         assert_eq!(sizes, [MAX_ENTRIES, 1]);
 
-        calls.record(Uuid::now_v7(), at("2026-11-02T10:00:00Z"));
+        let tenant = Uuid::now_v7();
+        calls.record(tenant, tenant, at("2026-11-02T10:00:00Z"));
         core.fail_endpoint("quota-usage", true);
         assert_eq!(calls.report().await, 1);
         core.fail_endpoint("quota-usage", false);
@@ -210,6 +221,7 @@ mod tests {
                 key: API_CALLS_QUOTA.to_owned(),
                 period_start: at("2026-11-02T00:00:00Z"),
                 amount: 2,
+                org_node_id: Some(Uuid::nil()),
             }],
         };
         assert_eq!(
@@ -218,8 +230,31 @@ mod tests {
                 "tenantId": "00000000-0000-0000-0000-000000000000",
                 "key": "quota.api-calls-per-day",
                 "periodStart": "2026-11-02T00:00:00Z",
-                "amount": 2
+                "amount": 2,
+                "orgNodeId": "00000000-0000-0000-0000-000000000000"
             }]})
         );
+    }
+
+    /// Kn-dev spec p9/11 R26: a tenant's calls are counted apart per node, each entry naming it;
+    /// the root's are the tenant id's.
+    #[tokio::test]
+    async fn calls_are_reported_per_node() {
+        let core = Arc::new(FakeCore::default());
+        let calls = ApiCalls::new(core.clone());
+        let (tenant, branch) = (Uuid::now_v7(), Uuid::now_v7());
+        calls.record(tenant, branch, at("2026-11-02T10:00:00Z"));
+        calls.record(tenant, branch, at("2026-11-02T11:00:00Z"));
+        calls.record(tenant, tenant, at("2026-11-02T12:00:00Z"));
+        assert_eq!(calls.report().await, 0);
+        let mut got: Vec<(Uuid, Option<Uuid>, u64)> = core.quota_usage_reports()[0]
+            .entries
+            .iter()
+            .map(|e| (e.tenant_id, e.org_node_id, e.amount))
+            .collect();
+        got.sort();
+        let mut want = vec![(tenant, Some(branch), 2), (tenant, Some(tenant), 1)];
+        want.sort();
+        assert_eq!(got, want);
     }
 }

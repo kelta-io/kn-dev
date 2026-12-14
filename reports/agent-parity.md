@@ -10,21 +10,21 @@ where kn-mcp generates the operation's tool (spec [p8/05](../specs/p8/05-mcp-ope
 C7); a `tool`, `records` or `config` operation with none is not generated, unless a hand-written
 tool serves it.
 
-263 operations, 64 system collections.
+303 operations, 69 system collections.
 
 | Agent path | Operations |
 |---|---|
-| tool read | 84 |
+| tool read | 90 |
 | never (platform) | 41 |
-| tool plan | 25 |
+| never (refused) | 34 |
+| tool plan | 29 |
 | never (caller-credential) | 24 |
 | tool write | 20 |
 | config read | 18 |
 | never (secret) | 10 |
-| never (transport) | 8 |
+| never (transport) | 10 |
 | never (module-principal) | 7 |
 | records read | 7 |
-| never (refused) | 6 |
 | config plan | 4 |
 | never (public) | 4 |
 | records write | 4 |
@@ -63,6 +63,7 @@ tool serves it.
 
 | Method | Path | Operation | Agent path | Toolset | Detail |
 |---|---|---|---|---|---|
+| GET | `/api/bulk-jobs` | listBulkJobs | never (refused) |  | Kn-dev spec p6/09: a bulk job's caller is a user, never a delegation; BULK_RECORD_JOBS is not delegation-grantable. |
 | POST | `/api/bulk-jobs` | createBulkJob | never (refused) |  | Kn-dev spec p6/09: a bulk job's caller is a user, never a delegation; BULK_RECORD_JOBS is not delegation-grantable. |
 | GET | `/api/bulk-jobs/{id}/results` | listBulkJobResults | never (refused) |  | Kn-dev spec p6/09: a bulk job's caller is a user, never a delegation; BULK_RECORD_JOBS is not delegation-grantable. |
 
@@ -182,6 +183,7 @@ tool serves it.
 | Method | Path | Operation | Agent path | Toolset | Detail |
 |---|---|---|---|---|---|
 | GET | `/api/me` | getMe | tool read | me |  |
+| GET | `/api/me/org-assignments` | listMyOrgAssignments | tool read | me |  |
 | GET | `/api/me/permissions` | getMyPermissions | tool read | me |  |
 
 ### core/metrics
@@ -260,6 +262,53 @@ tool serves it.
 | POST | `/api/operation-plans` | createOperationPlan | tool write |  | Drafting changes nothing; kn-mcp's draft_* tools call it (spec p8/06 R17). |
 | GET | `/api/operation-plans/{id}` | getOperationPlan | tool read | admin |  |
 | PATCH | `/api/operation-plans/{id}` | withdrawOperationPlan | tool write | admin |  |
+
+### core/org-admin
+
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/api/assignable-profiles` | listAssignableProfiles | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root. |
+| GET | `/api/org-assignments` | listOrgAssignmentsAsNodeAdmin | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root. |
+| POST | `/api/org-assignments` | createOrgAssignmentAsNodeAdmin | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root. |
+| GET | `/api/org-assignments/{id}` | getOrgAssignmentAsNodeAdmin | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root. |
+| PATCH | `/api/org-assignments/{id}` | updateOrgAssignmentAsNodeAdmin | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root. |
+| DELETE | `/api/org-assignments/{id}` | deleteOrgAssignmentAsNodeAdmin | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root. |
+| POST | `/api/org-node-invitations` | createOrgNodeInvitation | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root. |
+| GET | `/api/org-node-types` | listOrgNodeTypesAsNodeAdmin | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root. |
+| POST | `/api/org-node-types` | createOrgNodeTypeAtRoot | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root. |
+| GET | `/api/org-node-types/{id}` | getOrgNodeTypeAsNodeAdmin | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root. |
+| PATCH | `/api/org-node-types/{id}` | updateOrgNodeTypeAtRoot | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root. |
+| DELETE | `/api/org-node-types/{id}` | deleteOrgNodeTypeAtRoot | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root. |
+| GET | `/api/org-nodes` | listOrgNodesAsNodeAdmin | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root. |
+| POST | `/api/org-nodes` | createOrgNodeAsNodeAdmin | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root. |
+| GET | `/api/org-nodes/_aggregate` | aggregateOrgNodesAsNodeAdmin | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root. |
+| GET | `/api/org-nodes/{id}` | getOrgNodeAsNodeAdmin | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root. |
+| PATCH | `/api/org-nodes/{id}` | updateOrgNodeAsNodeAdmin | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root. |
+| DELETE | `/api/org-nodes/{id}` | deleteOrgNodeAsNodeAdmin | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root. |
+| GET | `/api/setting-choices` | listSettingChoices | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reads choices at the root through the settings tools. |
+| GET | `/api/users` | listUsersAsNodeAdmin | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root. |
+| POST | `/api/users` | createUserAtRoot | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root. |
+| GET | `/api/users/{id}` | getUserAsNodeAdmin | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root. |
+| PATCH | `/api/users/{id}` | updateUserAsNodeAdmin | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root. |
+
+### core/org-node-domains
+
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/api/org-node-domain-checks` | listOrgNodeDomainChecks | tool read | admin |  |
+| POST | `/api/org-node-domain-checks` | createOrgNodeDomainCheck | tool plan | admin | A verified check routes the host to the tenant; a person approves. |
+| GET | `/api/org-node-domain-checks/{id}` | getOrgNodeDomainCheck | tool read | admin |  |
+| GET | `/api/org-node-domains` | listOrgNodeDomains | tool read | admin |  |
+| POST | `/api/org-node-domains` | createOrgNodeDomain | tool plan | admin | A host routes the tenant's traffic once proven; a person approves (kn-dev spec p9/10 R4). |
+| GET | `/api/org-node-domains/{id}` | getOrgNodeDomain | tool read | admin |  |
+| PATCH | `/api/org-node-domains/{id}` | updateOrgNodeDomain | tool plan | admin | Moves a host's traffic to another node; a person approves. |
+| DELETE | `/api/org-node-domains/{id}` | deleteOrgNodeDomain | tool plan | admin | Stops a host routing and revokes its certificate; a person approves. |
+
+### core/org-node-usage
+
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/api/org-node-usage` | listOrgNodeUsage | tool read | admin |  |
 
 ### core/platform-admin
 
@@ -366,6 +415,7 @@ tool serves it.
 | GET | `/api/tenant-modules` | listTenantModules | tool read | admin |  |
 | GET | `/api/tenant-modules/{id}` | getTenantModule | tool read | admin |  |
 | PATCH | `/api/tenant-modules/{id}` | updateTenantModule | tool plan | admin |  |
+| DELETE | `/api/tenant-modules/{id}` | deleteTenantModule | never (refused) |  | tenant-modules is read-only to the records API: an install is removed by an uninstall apply. |
 
 ### core/tenant-settings
 
@@ -378,6 +428,16 @@ tool serves it.
 | DELETE | `/api/admin/tenants/{tenantId}/setting-values/{id}` | deleteTenantSettingValue | never (platform) |  |  |
 | GET | `/api/admin/tenants/{tenantId}/settings` | listTenantSettings | never (platform) |  |  |
 | GET | `/api/admin/tenants/{tenantId}/settings/{key}` | getTenantSetting | never (platform) |  |  |
+
+### core/tenants
+
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/api/tenants` | listTenantView | never (transport) |  | The client's read of its tenant's name and slug, before sign-in. |
+| POST | `/api/tenants` | createTenantView | never (refused) |  | The tenant view is read-only: every write is 403 READ_ONLY_COLLECTION. |
+| GET | `/api/tenants/{id}` | getTenantView | never (transport) |  | The client's read of its tenant's name and slug, before sign-in. |
+| PATCH | `/api/tenants/{id}` | updateTenantView | never (refused) |  | The tenant view is read-only: every write is 403 READ_ONLY_COLLECTION. |
+| DELETE | `/api/tenants/{id}` | deleteTenantView | never (refused) |  | The tenant view is read-only: every write is 403 READ_ONLY_COLLECTION. |
 
 ### core/tiers
 
@@ -598,7 +658,12 @@ User collections are not listed: an agent reads and writes them directly, as the
 | message-templates | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
 | metrics | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
 | module-tasks (read-only) | log | yes | never | module-principal | The module host writes it for a module's task calls. |
+| node-entitlements | data | yes | never | module-principal | writableBy: modules; only a module install's principal writes it. |
+| node-quotas | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
 | oidc-providers | config | yes | plan |  | A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A). |
+| org-assignments | data | yes | plan |  | An assignment gives a user a profile at a node, as users.profileId does at the root: written only through a plan a person approves, as users is. |
+| org-node-domain-checks (read-only) | log | yes | never | platform | The check route records it; the check itself is a tool write. |
+| org-node-domains | data | yes | plan |  | A proven domain routes a host to the tenant (spec p9/10 R4), and MANAGE_DOMAINS is not delegation-grantable: a domain is written only through a plan a person approves. |
 | org-node-types | config | yes | plan |  | MANAGE_ORG_TREE is not delegation-grantable, so a type is written only through a plan a person approves (spec p9/01 C10). |
 | org-nodes | data | yes | plan |  | A move changes who sees what (spec p9/03), and MANAGE_ORG_TREE is not delegation-grantable: nodes are written only through a plan a person approves (spec p9/01 C10). |
 | permissions (read-only) | config | yes | never | platform | A catalog the core package and the module host seed; no tenant caller writes it. |

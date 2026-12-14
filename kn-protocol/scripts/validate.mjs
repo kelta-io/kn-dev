@@ -91,6 +91,7 @@ const KN_VOCABULARY = [
   'x-kn-natural-key-separator',
   'x-kn-display-field',
   'x-kn-personal',
+  'x-kn-node',
   'x-kn-order',
   'x-kn-field-type',
   'x-kn-ref',
@@ -116,6 +117,9 @@ const KN_VOCABULARY = [
   'x-kn-chart-contrast',
   // A port call id's UUIDv5 namespace (kn-dev spec p4/07 C11, schemas/modules/port-call.v1).
   'x-kn-call-id-namespace',
+  // A member that holds a secret: never logged, traced or put in an error (kn-dev spec p9/10 R18,
+  // schemas/internal/custom-host-certificate.v1).
+  'x-kn-secret',
 ]
 ajv.addVocabulary(KN_VOCABULARY)
 const formatErrors = (errors) => (errors ?? []).map((e) => `${e.instancePath || '/'} ${e.keyword}: ${e.message}`).join('; ')
@@ -155,7 +159,7 @@ for (const [file, schema] of byFile) {
 const eventsDir = join(root, 'schemas/events')
 const envelopeFile = join(eventsDir, 'platform-event.v1.schema.json')
 const envelope = byFile.get(envelopeFile)
-const envelopeKeys = ['eventId', 'eventType', 'tenantId', 'correlationId', 'userId', 'timestamp', 'payload']
+const envelopeKeys = ['eventId', 'eventType', 'tenantId', 'orgNodeId', 'correlationId', 'userId', 'timestamp', 'payload']
 const catalogFile = join(eventsDir, 'event-types.v1.yaml')
 const catalog = readData(catalogFile)
 const catalogSchema = byFile.get(join(eventsDir, 'event-types.v1.schema.json'))

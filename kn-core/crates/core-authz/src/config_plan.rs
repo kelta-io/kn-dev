@@ -91,7 +91,10 @@ const APPLY_REQUIRED: &str = "Applying the config needs the VIEW_SETUP and CUSTO
 
 pub(crate) const INSTALLS: &str =
     "SELECT package_key, version, package_hash FROM package_install WHERE tenant_id = $1 ORDER BY package_key";
-const ACTOR: &str = "SELECT u.status, u.user_type, u.profile_id, a.revision, t.status FROM platform_user u \
+/// The apply's actor; its profile is its bound assignment's `$3` (kn-dev spec p9/02 R26), live.
+const ACTOR: &str = "SELECT u.status, u.user_type, \
+     (SELECT oa.profile_id FROM org_assignment oa WHERE oa.tenant_id = u.tenant_id AND oa.user_id = u.id \
+       AND oa.id = $3 AND oa.status = 'ACTIVE'), a.revision, t.status FROM platform_user u \
      JOIN authz_revision a ON a.tenant_id = u.tenant_id JOIN tenant t ON t.id = u.tenant_id \
      WHERE u.tenant_id = $1 AND u.id = $2";
 const INSERT_APPLY: &str = "INSERT INTO config_apply (id, tenant_id, environment, mode, tree_digest, plan_digest, \
@@ -1511,10 +1514,16 @@ pub(crate) async fn active_principal(
     platform_admin: bool,
 ) -> Result<Principal, ApiError> {
     // Kn-dev spec p5/01 C11: a delegated caller is read two-sided again, never raw.
-    principal::read_caller(tx, caller.principal.user_id, platform_admin, caller.principal.via())
-        .await?
-        .filter(|p| p.status == "ACTIVE")
-        .ok_or_else(ApiError::unauthorized)
+    principal::read_caller(
+        tx,
+        caller.principal.user_id,
+        platform_admin,
+        caller.principal.via(),
+        crate::records::Bound::Assignment(caller.binding.assignment),
+    )
+    .await?
+    .filter(|p| p.status == "ACTIVE" && crate::caller::bound_live(p, &caller.binding))
+    .ok_or_else(ApiError::unauthorized)
 }
 
 pub(crate) fn bounds(state: &AuthzState) -> Result<(Duration, Duration), ApiError> {
@@ -1557,7 +1566,9 @@ async fn plan_with(state: &AuthzState, caller: &Caller, request: &TreeRequest) -
     prepared.security_metadata_shared().await.map_err(lock_error)?;
     // Kn-dev spec p8/17 R9: the view checks' platform ceilings, read as the apply reads them.
     let ceilings = crate::views::apply_ceilings(prepared.conn()).await?;
-    let mut tx = prepared.narrow().await?;
+    let mut tx = prepared
+        .narrow(kn_db::NodeBinding::root("core-authz:config_plan"))
+        .await?;
     let done = planned(state, &mut tx, caller, &frozen, &types, &ceilings, request).await;
     let body = match done {
         Ok(body) => body,
@@ -2319,7 +2330,10 @@ async fn seed(
     }
     let stamped: Result<(), ApiError> = async {
         let key = bundle::package_key(name);
-        let mut tx = state.db.begin_tenant(scope).await?;
+        let mut tx = state
+            .db
+            .begin_tenant(scope, kn_db::NodeBinding::root("core-authz:config_plan"))
+            .await?;
         let mut ctx = Tx::Tenant(&mut tx);
         for (record, id) in pick(SeedAction::Create).chain(pick(SeedAction::Record)) {
             core_metadata::provenance::stamp(
@@ -2499,6 +2513,7 @@ async fn admit_once<'db>(
     let actor: Option<(String, String, Option<Uuid>, i64, String)> = sqlx::query_as(ACTOR)
         .bind(tenant.as_uuid())
         .bind(user)
+        .bind(caller.binding.assignment)
         .fetch_optional(preparing.conn())
         .await?;
     let Some((status, kind, Some(profile), head_revision, tenant_status)) = actor else {
@@ -2532,7 +2547,9 @@ async fn admit_once<'db>(
     if i64::try_from(version.generation).ok() != Some(head_revision) {
         return Err(Refusal::Behind(head_revision));
     }
-    let mut tx = preparing.narrow_for_apply().await?;
+    let mut tx = preparing
+        .narrow_for_apply(kn_db::NodeBinding::root("core-authz:config_plan"))
+        .await?;
     let principal = active_principal(&mut tx, caller, frozen.platform_admin).await?;
     if principal.user_type == "PORTAL" || !admitted(&principal) {
         tx.rollback().await?;
@@ -2713,7 +2730,10 @@ pub(crate) async fn apply_facts(
 /// either way.
 async fn mark_partial(state: &AuthzState, scope: &kn_db::TenantScope, id: Uuid, code: &str) {
     let result: Result<(), ApiError> = async {
-        let mut tx = state.db.begin_tenant(scope).await?;
+        let mut tx = state
+            .db
+            .begin_tenant(scope, kn_db::NodeBinding::root("core-authz:config_plan"))
+            .await?;
         sqlx::query(MARK_PARTIAL)
             .bind(scope.id().as_uuid())
             .bind(id)
@@ -2740,7 +2760,10 @@ async fn record_failure(
     error: &ApiError,
 ) {
     let result: Result<(), ApiError> = async {
-        let mut tx = state.db.begin_tenant(scope).await?;
+        let mut tx = state
+            .db
+            .begin_tenant(scope, kn_db::NodeBinding::root("core-authz:config_plan"))
+            .await?;
         record(
             &mut tx,
             scope.id().as_uuid(),
@@ -2805,7 +2828,10 @@ async fn read_one(
     id: Uuid,
     links: &LinkBuilder,
 ) -> Result<Value, ApiError> {
-    let mut tx = state.db.begin_tenant(scope).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(scope, kn_db::NodeBinding::root("core-authz:config_plan"))
+        .await?;
     let row = sqlx::query(READ_ONE)
         .bind(scope.id().as_uuid())
         .bind(id)
@@ -2835,7 +2861,10 @@ pub(crate) async fn list_applies(
     let number = crate::config_api::page_number(&query)?;
     let (size, requested) = crate::config_api::page_size(&query)?;
     let scope = caller.tenant.scope();
-    let mut tx = state.db.begin_tenant(&scope).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("core-authz:config_plan"))
+        .await?;
     let total: i64 = sqlx::query_scalar(COUNT)
         .bind(scope.id().as_uuid())
         .fetch_one(tx.conn())
@@ -2906,7 +2935,10 @@ pub(crate) async fn state(
     let types = state.config_types.get(&state);
     let names: Vec<String> = types.names().map(str::to_owned).collect();
     let tenant = scope.id().as_uuid();
-    let mut tx = state.db.begin_tenant(&scope).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("core-authz:config_plan"))
+        .await?;
     let last = sqlx::query(LAST_APPLY)
         .bind(tenant)
         .bind(&names)
@@ -2971,12 +3003,17 @@ pub(crate) async fn approve(
         .map_err(lock_error)?;
     let frozen = plan_facts(&mut prepared, tenant, user).await?;
     prepared.security_metadata_shared().await.map_err(lock_error)?;
-    let mut tx = prepared.narrow().await?;
+    let mut tx = prepared
+        .narrow(kn_db::NodeBinding::root("core-authz:config_plan"))
+        .await?;
     let checked = approved_plan(&state, &mut tx, &caller, &frozen, &types, &request).await;
     tx.rollback().await?;
     let digest = checked?;
     let ttl = frozen.limit(APPROVAL_TTL)?;
-    let mut tx = state.db.begin_tenant(&scope).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("core-authz:config_plan"))
+        .await?;
     let row = sqlx::query(INSERT_APPROVAL)
         .bind(Uuid::now_v7())
         .bind(tenant)

@@ -133,10 +133,10 @@ struct SignInScreen: View {
             if case .signingIn = model.phase {
                 ProgressView().accessibilityIdentifier("sign-in-progress")
             } else {
-                Button("shell.native.signIn.button") { start(switchUser: false) }
+                Button("shell.native.signIn.button") { start(prompt: .standard) }
                     .buttonStyle(.borderedProminent)
                     .accessibilityIdentifier("sign-in")
-                Button("shell.native.signIn.switchUser") { start(switchUser: true) }
+                Button("shell.native.signIn.switchUser") { start(prompt: .login) }
                     .accessibilityIdentifier("sign-in-switch-user")
             }
             Button("shell.native.workspace.change") { model.back() }
@@ -149,9 +149,9 @@ struct SignInScreen: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func start(switchUser: Bool) {
+    private func start(prompt: SignInPrompt) {
         let browser = SystemBrowser(session: session)
-        Task { await model.signIn(browser: browser, switchUser: switchUser) }
+        Task { await model.signIn(browser: browser, prompt: prompt) }
     }
 }
 
@@ -164,8 +164,12 @@ struct SignedInScreen: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openWindow) private var openWindow
     @Environment(\.supportsMultipleWindows) private var multipleWindows
+    @Environment(\.webAuthenticationSession) private var authSession
     let workspace: WorkspaceURL
     @State private var session: WorkspaceSession?
+    /// The switcher's list, read each time the user menu opens (kn-dev spec p9/13 R21, R23).
+    @State private var assignments: AssignmentMenu?
+    @State private var showsAllPlaces = false
 
     var body: some View {
         Group {
@@ -203,6 +207,19 @@ struct SignedInScreen: View {
         })) {
             PushExplanation().environment(model)
         }
+        .onChange(of: model.bindings[workspace]) { _, _ in
+            // A switch in place (kn-dev spec p9/13 R20): the session restarts under the new binding.
+            assignments = nil
+            Task {
+                try? await session?.restart()
+                await readAssignments()
+            }
+        }
+        .sheet(isPresented: $showsAllPlaces) {
+            if let assignments {
+                AllPlacesSheet(menu: assignments) { id in choose(id, in: assignments) }
+            }
+        }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .active: session?.foreground()
@@ -237,6 +254,7 @@ struct SignedInScreen: View {
                 if let link = model.takeLink(for: workspace) { made.open(link: link) }
                 // A read that fails leaves the panel; the next foreground tries again.
                 try? await made.start()
+                await readAssignments()
                 // A tapped push's route (R53), once the core can open it.
                 if made.runtime != nil, let route = model.takePushRoute(for: workspace) { made.navigate(route, replace: false) }
                 // The device's push registration for this workspace (R54).
@@ -303,6 +321,8 @@ struct SignedInScreen: View {
             case "shell.theme-mode": ThemeModePicker(model: model)
             case "shell.density": DensityPicker(session: session)
             case "shell.switch-workspace": switchWorkspace
+            case "shell.switch-assignment":
+                assignmentRows(key, session)
             case "shell.sign-out": signOut
             case "shell.api-tokens":
                 if let url = session.apiTokensURL {
@@ -318,6 +338,62 @@ struct SignedInScreen: View {
     private var switchWorkspace: some View {
         Button("shell.menu.switchWorkspace") { model.switchWorkspace() }
             .accessibilityIdentifier("menu-switch-workspace")
+    }
+
+    /// `shell.switch-assignment` (kn-dev spec p9/13 R21): drawn only with more than one live
+    /// assignment, as a picker of at most `ui.org-switcher.menu-items` rows in served order with
+    /// the active one checked, then "All places…" when there are more. The list is read when the
+    /// session starts, after each switch, and again when the menu opens.
+    @ViewBuilder
+    private func assignmentRows(_ key: String, _ session: WorkspaceSession) -> some View {
+        Group {
+            if let menu = assignments, menu.shown {
+                Picker("shell.menu.whereYouWork", selection: Binding(get: { menu.active ?? "" }, set: { choose($0, in: menu) })) {
+                    ForEach(menu.rows) { row in
+                        Text(verbatim: AssignmentLabels.menu(row))
+                            .tag(row.id)
+                            .accessibilityIdentifier("assignment-\(row.id)")
+                    }
+                }
+                .accessibilityIdentifier("user-menu-\(key)")
+                if menu.hasMore {
+                    Button("shell.assignment.all") { showsAllPlaces = true }
+                        .accessibilityIdentifier("assignment-all")
+                }
+            }
+        }
+        .onAppear {
+            Task { assignments = await session.readAssignments() }
+        }
+    }
+
+    /// Reads the switcher's list when the workspace's user menu offers `shell.switch-assignment`
+    /// (kn-dev spec p9/13 R21): once the session starts and after each switch, so the rows are
+    /// there when the menu opens. On macOS a `Menu` is an `NSMenu` built at the moment it opens,
+    /// so a list read only on open came too late for that open (`SignInTests.testSwitchInPlace`).
+    /// Opening the menu reads it again.
+    private func readAssignments() async {
+        guard let session, let manifest = session.manifest else { return }
+        let offered = manifest.userMenus.flatMap(\.items).contains { row in
+            if case let .action(_, _, _, action) = row { return action == "shell.switch-assignment" }
+            return false
+        }
+        guard offered else { return }
+        assignments = await session.readAssignments()
+    }
+
+    /// A switch to `id`, one the menu read from `GET /api/me/org-assignments` (p9/13 R23); a
+    /// failure shows as a toast and changes nothing.
+    private func choose(_ id: String, in menu: AssignmentMenu) {
+        guard menu.canSwitch(to: id) else { return }
+        showsAllPlaces = false
+        let browser = SystemBrowser(session: authSession)
+        let toasts = toasts
+        Task {
+            if let key = await model.switchAssignment(to: id, in: menu, browser: browser) {
+                await toasts.show(Toast(message: String(localized: String.LocalizationValue(key)), severity: .error))
+            }
+        }
     }
 
     private var signOut: some View {
@@ -364,6 +440,10 @@ struct RouteWindowScreen: View {
     @State private var session: WorkspaceSession?
     @State private var signedOut = false
 
+    private var bindingCount: Int? {
+        (try? WorkspaceURL.parse(route.workspace)).flatMap { model.bindings[$0] }
+    }
+
     var body: some View {
         NavigationStack {
             if let session, let runtime = session.runtime {
@@ -379,6 +459,10 @@ struct RouteWindowScreen: View {
             }
         }
         .task(id: route) { await start() }
+        .onChange(of: bindingCount) { _, _ in
+            // A switch in place (kn-dev spec p9/13 R20) restarts this window's session too.
+            Task { try? await session?.restart() }
+        }
         .onDisappear {
             session?.stop()
             session = nil
@@ -397,5 +481,48 @@ struct RouteWindowScreen: View {
         }
         session = made
         try? await made.start()
+    }
+}
+
+/// The switcher's labels, in the web's message keys (kn-dev spec p9/13 R21).
+enum AssignmentLabels {
+    /// A menu row: `shell.menu.assignment`, node and profile.
+    static func menu(_ row: OrgAssignmentChoice) -> String {
+        String(format: String(localized: "shell.menu.assignment"), row.node, row.profile)
+    }
+}
+
+/// "All places…" (kn-dev spec p9/13 R21, as the web's R18): every live assignment in served
+/// order, "node — type — profile", searchable case- and accent-insensitively.
+struct AllPlacesSheet: View {
+    let menu: AssignmentMenu
+    let choose: (String) -> Void
+    @State private var text = ""
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List(menu.search(text)) { row in
+                Button {
+                    choose(row.id)
+                } label: {
+                    HStack {
+                        Text(verbatim: row.label)
+                        Spacer()
+                        if row.id == menu.active { Image(systemName: "checkmark").accessibilityHidden(true) }
+                    }
+                }
+                .accessibilityAddTraits(row.id == menu.active ? .isSelected : [])
+                .accessibilityIdentifier("all-places-\(row.id)")
+            }
+            .searchable(text: $text, prompt: Text("shell.native.assignment.search"))
+            .navigationTitle(Text("shell.assignment.all"))
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("shell.native.cancel") { dismiss() }
+                }
+            }
+        }
+        .accessibilityIdentifier("all-places")
     }
 }

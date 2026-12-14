@@ -2049,6 +2049,152 @@
       ],
       "enabled": true,
       "sortOrder": 0
+    },
+    {
+      "name": "core.org.people",
+      "path": "/org/people",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.org.people",
+        "params": {
+          "slots": true
+        }
+      },
+      "title": "People",
+      "description": "The people with an assignment at your node or below",
+      "icon": "users",
+      "permissions": [
+        "MANAGE_USERS"
+      ],
+      "setupCategory": "organization",
+      "enabled": true,
+      "sortOrder": 10,
+      "nodeAdmin": true
+    },
+    {
+      "name": "core.org.people.detail",
+      "path": "/org/people/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.org.people.detail",
+        "params": {
+          "slots": true
+        }
+      },
+      "title": "Person",
+      "permissions": [
+        "MANAGE_USERS"
+      ],
+      "enabled": true,
+      "sortOrder": 0,
+      "nodeAdmin": true
+    },
+    {
+      "name": "core.org.nodes",
+      "path": "/org/nodes",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.org.nodes",
+        "params": {
+          "slots": true
+        }
+      },
+      "title": "Nodes",
+      "description": "Your node and the nodes below it",
+      "icon": "network",
+      "permissions": [
+        "MANAGE_ORG_TREE"
+      ],
+      "setupCategory": "organization",
+      "enabled": true,
+      "sortOrder": 20,
+      "nodeAdmin": true
+    },
+    {
+      "name": "core.org.nodes.detail",
+      "path": "/org/nodes/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.org.nodes.detail",
+        "params": {
+          "slots": true
+        }
+      },
+      "title": "Node",
+      "permissions": [
+        "MANAGE_ORG_TREE"
+      ],
+      "enabled": true,
+      "sortOrder": 0,
+      "nodeAdmin": true
+    },
+    {
+      "name": "core.org.nodes.edit",
+      "path": "/org/nodes/:id/edit",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.org.nodes.edit",
+        "params": {
+          "slots": true
+        }
+      },
+      "title": "Edit node",
+      "permissions": [
+        "MANAGE_ORG_TREE"
+      ],
+      "enabled": true,
+      "sortOrder": 0,
+      "nodeAdmin": true
+    },
+    {
+      "name": "core.org.assignments.new",
+      "path": "/org/nodes/:orgNode/assignments/new",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.org.assignments.new",
+        "params": {
+          "slots": true
+        }
+      },
+      "title": "New assignment",
+      "permissions": [
+        "MANAGE_USERS"
+      ],
+      "enabled": true,
+      "sortOrder": 0,
+      "nodeAdmin": true
+    },
+    {
+      "name": "core.org.assignments.edit",
+      "path": "/org/assignments/:id/edit",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.org.assignments.edit",
+        "params": {
+          "slots": true
+        }
+      },
+      "title": "Edit assignment",
+      "permissions": [
+        "MANAGE_USERS"
+      ],
+      "enabled": true,
+      "sortOrder": 0,
+      "nodeAdmin": true
     }
   ]
 }

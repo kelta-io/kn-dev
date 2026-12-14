@@ -4,10 +4,13 @@
 //! - `GET I/mfa-factors?filter[user]=<id>`: the user's factor as a list of 0 or 1. A signed-in
 //!   session or a PAT of the issuer's tenant; a delegated, app or service token is `403`.
 //!   `filter[user]` is required and a UUID (`400` `INVALID_PARAMETER`). Another user's needs
-//!   `MANAGE_USERS` (`403`). The seed, `key_id`, `last_step` and the codes are never served.
+//!   core's `MFA_RESET` admission for the credential's binding, root or not (kn-dev spec p9/07
+//!   R24, R25); a refusal lists nothing (`200`, an empty list). The seed, `key_id`, `last_step`
+//!   and the codes are never served.
 //! - `DELETE I/mfa-factors/{id}`: the reset. Only a user's code-flow access token, before the
-//!   factor is looked up; core's `MFA_RESET` admission (current `MANAGE_USERS`, the grant-holder
-//!   protection, a platform admin across tenants); the step-up (the caller's grant's `auth_time`
+//!   factor is looked up; core's `MFA_RESET` admission for the credential's binding (kn-dev spec
+//!   p9/07 R24, R25: at the root current `MANAGE_USERS`, the grant-holder protection, a platform
+//!   admin across tenants; below it an owned user only, else `404`); the step-up (the caller's grant's `auth_time`
 //!   within `identity.mfa.reset-max-auth-age-seconds`, else `403` `REAUTHENTICATION_REQUIRED`).
 //!   Under the user lock: the factor deleted (its codes cascade), the user's grants revoked and
 //!   sessions purged (`mfa-reset`), `user.mfa_reset` staged, `mfa.reset` written. `204`.
@@ -27,7 +30,6 @@ use uuid::Uuid;
 use super::store;
 use crate::audit::links::Acting;
 use crate::audit::{Staged, events};
-use crate::claim::MANAGE_USERS;
 use crate::core_client::security::{Action, AdmissionRequest, Resource as Target};
 use crate::core_client::{CoreError, Principal};
 use crate::delivery::commands::{Failure, code_flow_caller};
@@ -75,7 +77,8 @@ async fn reader(state: &Identity, ctx: &TenantCtx) -> Result<Principal, ErrorObj
     if !matches!(ctx.assertion.amr, Some(Amr::Oidc | Amr::Pat)) || ctx.assertion.actor.is_some() {
         return Err(forbidden("A signed-in session or a personal access token is required"));
     }
-    match state.core.principal(ctx.id(), user).await {
+    // Kn-dev spec p9/02 C14: the caller's permissions are its credential's assignment's.
+    match crate::authority::bound(state.core.as_ref(), &ctx.assertion, ctx.id(), user).await {
         Ok(p) if p.tenant_id == ctx.id() && p.user_id == user && p.status == "ACTIVE" => Ok(p),
         Ok(_) | Err(CoreError::NotFound) => Err(forbidden("The caller is not an active user")),
         Err(CoreError::Unavailable(_)) => Err(unavailable()),
@@ -148,11 +151,21 @@ pub async fn list(
     let answer = async {
         let caller = reader(&state, &ctx).await?;
         let user = user_filter(&params)?;
-        if user != caller.user_id && !(caller.platform_admin || caller.has(MANAGE_USERS)) {
-            return Err(forbidden("MANAGE_USERS is required to read another user's factor"));
+        // Kn-dev spec p9/07 R25: another user's factor on core's admission, root or not; a
+        // refusal lists nothing.
+        if user != caller.user_id {
+            match crate::authority::other_user(&state, &ctx, Action::MfaReset, user).await {
+                Ok(()) => {}
+                Err(crate::core_client::security::Error::Unavailable) => return Err(unavailable()),
+                Err(_) => return Ok(Document::collection(Vec::new())),
+            }
         }
         let scope = ctx.scope().ok_or_else(unavailable)?;
-        let mut tx = state.db.begin_tenant(&scope).await.map_err(storage)?;
+        let mut tx = state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:mfa/api"))
+            .await
+            .map_err(storage)?;
         let factor = store::factor_of(&mut tx, user).await.map_err(storage)?;
         let left = match &factor {
             Some(f) => store::codes_left(&mut tx, f.id).await.map_err(storage)?,
@@ -221,7 +234,11 @@ async fn reset(state: &Identity, ctx: &TenantCtx, id: &str) -> Result<(), ErrorO
     let max_age = tenant_values.mfa().reset_max_auth_age_seconds;
     // The factor's owner (no lock): the admission's target.
     let (owner, auth_time) = {
-        let mut tx = state.db.begin_tenant(&scope).await.map_err(storage)?;
+        let mut tx = state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:mfa/api"))
+            .await
+            .map_err(storage)?;
         let factor = store::factor_by_id(&mut tx, id).await.map_err(storage)?;
         let auth_time = store::grant_auth_time(&mut tx, caller, jti).await.map_err(storage)?;
         tx.commit().await.map_err(storage)?;
@@ -236,6 +253,8 @@ async fn reset(state: &Identity, ctx: &TenantCtx, id: &str) -> Result<(), ErrorO
     };
     let request =
         AdmissionRequest::for_context(ctx, Action::MfaReset, tenant, target).map_err(|e| Failure::from(e).object())?;
+    // Kn-dev spec p9/07 R24, R25: core judges the binding; below the root another user's factor
+    // passes only for an owned user, and an unknown one is `404` as well.
     let admission = state
         .core
         .security_admit(request, deadline)
@@ -255,7 +274,11 @@ async fn reset(state: &Identity, ctx: &TenantCtx, id: &str) -> Result<(), ErrorO
         Err(crate::core_client::security::Error::NotFound) => None,
         Err(_) => return Err(unavailable()),
     };
-    let mut tx = state.db.begin_tenant(&scope).await.map_err(storage)?;
+    let mut tx = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:mfa/api"))
+        .await
+        .map_err(storage)?;
     let lock = fence::lock(&mut tx, owner, deadline).await.map_err(storage)?;
     let current = match &observed {
         Some(observed) => match fence::target(&mut tx, &lock, observed, deadline).await {

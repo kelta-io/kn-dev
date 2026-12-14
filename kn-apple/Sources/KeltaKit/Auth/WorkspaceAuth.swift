@@ -32,6 +32,22 @@ public struct NoBackgroundTasks: BackgroundTasks {
     public func end(_ id: Int) async {}
 }
 
+/// What a switch of assignment answered (kn-dev spec p9/13 R20, p9/02 R19–R21).
+public enum SwitchOutcome: Equatable, Sendable {
+    /// The grant is bound to the target: the rotated record is stored and a new access token is
+    /// held. The workspace session restarts.
+    case switched
+    /// `insufficient_user_authentication`, or no live refresh: sign in with
+    /// `prompt=select_account`, which replaces this session (`adopt`).
+    case stepUp
+    /// `invalid_target`: not one of the user's live assignments. Nothing changed.
+    case invalidTarget
+    /// Any other failure (offline, a `5xx`, a refused proof): nothing changed.
+    case failed
+    /// `invalid_grant` or a `401`: the session ended as a failed refresh ends it (p8/03 R33).
+    case ended
+}
+
 /// What a workspace's stored record says at start (R33, R38, R43).
 public enum RestoreOutcome: Equatable, Sendable {
     /// No record: sign-in shows.
@@ -58,8 +74,27 @@ public actor WorkspaceAuth: AuthPort {
     private var record: SessionRecord?
     private var signer: DPoPSigner?
     private var access: (token: String, expiresAt: Date, lifetime: TimeInterval)?
-    private var inFlight: Task<Result<String, AuthError>, Never>?
+    /// The one refresh or switch running; its task clears this when it ends, before any waiter
+    /// resumes.
+    private var inFlight: (id: UUID, task: Task<Refreshed, Never>)?
     private var online: Bool
+    /// The binding generation (kn-dev spec p9/13 R20): a switch or a replacing sign-in moves it.
+    public private(set) var generation = 0
+    /// The access tokens handed out under the current generation, newest last (a few only: a
+    /// request holds a token for seconds). `rejected(token:)` hands a newer token only to one of
+    /// these.
+    private var generationTokens: [String] = []
+    private static let generationTokenLimit = 16
+    /// Every in-flight request of the workspace's HTTP ports, cancelled before a switch.
+    public nonisolated let requests: InFlightRequests? = InFlightRequests()
+
+    /// What one refresh, or one switch, answered.
+    private enum Refreshed: Sendable {
+        case token(String)
+        case stepUp
+        case invalidTarget
+        case failed(AuthError)
+    }
 
     /// - Parameters:
     ///   - online: whether the device has a network path now (`NWPathMonitor`, R38).
@@ -115,7 +150,11 @@ public actor WorkspaceAuth: AuthPort {
         return .signedIn
     }
 
-    /// Stores a sign-in's record and takes its first token. A failed write revokes the new grant.
+    /// Stores a sign-in's record and takes its first token. A failed write revokes the new grant
+    /// and keeps the old session. A session this one replaces (`shell.switch-assignment`, kn-dev
+    /// spec p9/02 C16) has its grant revoked once the new record is stored, as sign-out does: a
+    /// revocation that did not reach the issuer is kept as the `revoke-pending` item (R34), so no
+    /// refresh family is left live.
     public func adopt(_ signedIn: SignedIn) async throws(SignInError) {
         do {
             try store.write(signedIn.record, for: workspace)
@@ -123,9 +162,28 @@ public actor WorkspaceAuth: AuthPort {
             await revoke(signedIn.record.refreshToken)
             throw .storeFailed
         }
+        let replaced = record
+        // A refresh of the old grant still running: its answer is dropped (`performRefresh`).
+        inFlight?.task.cancel()
+        if replaced != nil {
+            // A new binding (kn-dev spec p9/13 R20): no request of the old one is replayed.
+            requests?.cancelAll()
+        }
         record = signedIn.record
         signer = DPoPSigner(key: signedIn.key, now: now)
         access = (signedIn.accessToken, signedIn.accessExpiresAt, signedIn.accessExpiresAt.timeIntervalSince(signedIn.issuedAt))
+        generation += 1
+        generationTokens = []
+        remember(signedIn.accessToken)
+        if let replaced, replaced.refreshToken != signedIn.record.refreshToken {
+            let sent = await revoke(replaced.refreshToken)
+            if !sent {
+                try? store.addPendingRevocation(
+                    PendingRevocation(issuer: replaced.issuer, clientId: replaced.clientId, refreshToken: replaced.refreshToken),
+                    for: workspace
+                )
+            }
+        }
     }
 
     public var isSignedIn: Bool { record != nil }
@@ -136,6 +194,7 @@ public actor WorkspaceAuth: AuthPort {
         record = nil
         signer = nil
         access = nil
+        generationTokens = []
         if let reason { onEnd(reason) }
     }
 
@@ -149,19 +208,36 @@ public actor WorkspaceAuth: AuthPort {
     }
 
     public func rejected(token: String) async throws(AuthError) -> String {
+        // kn-dev spec p9/13 R20: a token of an earlier binding is never swapped for one of the new
+        // binding, so a request refused at the old node is not replayed at the new one.
+        guard generationTokens.contains(token) else {
+            throw record == nil ? .signedOut : .switched
+        }
+        let generation = self.generation
         // A newer token than the one refused: use it, no refresh.
         if let access, access.token != token, access.expiresAt > now() {
             return access.token
         }
-        access = nil
-        return try await refresh()
+        if access?.token == token { access = nil }
+        let next = try await refresh()
+        // A switch ran while this refresh waited: its token is the new binding's.
+        guard self.generation == generation else { throw .switched }
+        return next
     }
 
     public func unauthorized() async {
         // R37: the token is already refused, so no revocation call.
         guard record != nil else { return }
-        inFlight?.cancel()
+        inFlight?.task.cancel()
         wipe(.unauthorized)
+    }
+
+    /// Notes an access token of the current binding.
+    private func remember(_ token: String) {
+        generationTokens.append(token)
+        if generationTokens.count > Self.generationTokenLimit {
+            generationTokens.removeFirst(generationTokens.count - Self.generationTokenLimit)
+        }
     }
 
     /// The refresh margin: 60 s, or a quarter of the token's lifetime when that is shorter.
@@ -184,7 +260,16 @@ public actor WorkspaceAuth: AuthPort {
 
     private func refresh() async throws(AuthError) -> String {
         if let inFlight {
-            return try await inFlight.value.get()
+            switch await inFlight.task.value {
+            case let .token(token):
+                return token
+            case let .failed(error):
+                throw error
+            case .stepUp, .invalidTarget:
+                // A refused switch changed nothing: the current token, else a refresh of its own.
+                if let access, access.expiresAt > now() { return access.token }
+                return try await refresh()
+            }
         }
         guard let record else { throw .signedOut }
         if let expiresAt = record.refreshExpiresAt, expiresAt <= now() {
@@ -192,25 +277,44 @@ public actor WorkspaceAuth: AuthPort {
             throw .signedOut
         }
         guard online else { throw .unavailable }
-        let task = Task { await self.performRefresh() }
-        inFlight = task
-        let result = await task.value
-        inFlight = nil
-        return try result.get()
+        switch await start(assignment: nil).value {
+        case let .token(token): return token
+        case let .failed(error): throw error
+        case .stepUp, .invalidTarget: throw .unavailable
+        }
     }
 
-    private func performRefresh() async -> Result<String, AuthError> {
+    /// Starts the one refresh (or switch) and marks it in flight until it ends.
+    private func start(assignment: String?) -> Task<Refreshed, Never> {
+        let id = UUID()
+        let task = Task {
+            let result = await self.performRefresh(assignment: assignment)
+            self.finished(id)
+            return result
+        }
+        inFlight = (id, task)
+        return task
+    }
+
+    private func finished(_ id: UUID) {
+        if inFlight?.id == id { inFlight = nil }
+    }
+
+    /// - Parameter assignment: kn-dev spec p9/02 R19's `org_assignment`, for a switch.
+    private func performRefresh(assignment: String?) async -> Refreshed {
         let ticket = await background.begin()
         defer { Task { [background] in await background.end(ticket) } }
         for attempt in 0..<2 {
-            guard let record, let signer else { return .failure(.signedOut) }
+            guard let record, let signer else { return .failed(.signedOut) }
             let endpoint = context.metadata.tokenEndpoint
-            guard let proof = try? signer.proof(method: "POST", url: endpoint) else { return .failure(.unavailable) }
-            let request = FormBody.request(endpoint, [
+            guard let proof = try? signer.proof(method: "POST", url: endpoint) else { return .failed(.unavailable) }
+            var fields = [
                 ("grant_type", "refresh_token"),
                 ("refresh_token", record.refreshToken),
                 ("client_id", record.clientId),
-            ], dpop: proof)
+            ]
+            if let assignment { fields.append(("org_assignment", assignment)) }
+            let request = FormBody.request(endpoint, fields, dpop: proof)
             let sent = now()
             let answer: IssuerAnswer
             do {
@@ -218,13 +322,13 @@ public actor WorkspaceAuth: AuthPort {
             } catch {
                 // A timeout or a lost connection: the record stays, and the next refresh presents
                 // the same token, which the issuer takes as a retry while its successor is unused.
-                return .failure(.unavailable)
+                return .failed(.unavailable)
             }
             // A sign-out or a 401 during the call ended the session: its answer is dropped.
-            guard self.record == record else { return .failure(.signedOut) }
+            guard self.record == record else { return .failed(.signedOut) }
             switch TokenAnswer(answer) {
             case let .tokens(tokens):
-                guard let refreshToken = tokens.refreshToken else { return .failure(.unavailable) }
+                guard let refreshToken = tokens.refreshToken else { return .failed(.unavailable) }
                 var next = record
                 next.refreshToken = refreshToken
                 if let seconds = tokens.refreshExpiresIn {
@@ -236,23 +340,64 @@ public actor WorkspaceAuth: AuthPort {
                 } catch {
                     await revoke(refreshToken)
                     wipe(.storeFailed)
-                    return .failure(.signedOut)
+                    return .failed(.signedOut)
                 }
                 self.record = next
                 let expiresAt = sent.addingTimeInterval(TimeInterval(tokens.expiresIn))
                 access = (tokens.accessToken, expiresAt, TimeInterval(tokens.expiresIn))
-                return .success(tokens.accessToken)
+                if assignment != nil {
+                    // A new binding: tokens of the old one are never handed out again.
+                    generation += 1
+                    generationTokens = []
+                }
+                remember(tokens.accessToken)
+                return .token(tokens.accessToken)
             case let .refused(error) where error == "invalid_grant" || error == "invalid_client":
                 wipe(.expired)
-                return .failure(.signedOut)
+                return .failed(.signedOut)
+            case .refused where assignment != nil && answer.status == 401:
+                // p9/13 R20: a switch's 401 ends the session as a failed refresh does.
+                wipe(.expired)
+                return .failed(.signedOut)
             case let .refused(error) where error == "invalid_dpop_proof" && attempt == 0:
                 // A clock step: one new proof, one retry.
                 continue
+            case let .refused(error) where assignment != nil && error == "insufficient_user_authentication":
+                return .stepUp
+            case let .refused(error) where assignment != nil && error == "invalid_target":
+                return .invalidTarget
+            case .unavailable where assignment != nil && answer.status == 401:
+                wipe(.expired)
+                return .failed(.signedOut)
             case .refused, .unavailable:
-                return .failure(.unavailable)
+                return .failed(.unavailable)
             }
         }
-        return .failure(.unavailable)
+        return .failed(.unavailable)
+    }
+
+    // MARK: Switching assignment (kn-dev spec p9/13 R20, p9/02 R19–R21)
+
+    /// Binds this session's grant to another of the user's live assignments in place: 02 R19's
+    /// refresh with `org_assignment`, through the same single flight as every refresh (one in
+    /// flight is awaited first, never run beside), with the grant's DPoP proof. Before it is sent,
+    /// every in-flight request of the workspace is cancelled; none is retried. A token of the old
+    /// binding is never swapped for the new one (`rejected(token:)`). The watch's grant is its
+    /// own and does not move (p9/02 §5 Q2).
+    /// - Parameter assignment: an id read from `GET /api/me/org-assignments` (p9/13 R23).
+    public func switchAssignment(to assignment: String) async -> SwitchOutcome {
+        while let inFlight { _ = await inFlight.task.value }
+        guard let record else { return .ended }
+        // No live refresh: the sign-in form (p9/02 §6).
+        if let expiresAt = record.refreshExpiresAt, expiresAt <= now() { return .stepUp }
+        guard online else { return .failed }
+        requests?.cancelAll()
+        switch await start(assignment: assignment).value {
+        case .token: return .switched
+        case .stepUp: return .stepUp
+        case .invalidTarget: return .invalidTarget
+        case .failed: return self.record == nil ? .ended : .failed
+        }
     }
 
     // MARK: Sign-out (R34)
@@ -263,7 +408,7 @@ public actor WorkspaceAuth: AuthPort {
     /// - Parameter deletePushDevice: `DELETE /api/push-devices/{id}` when the device registered.
     public func signOut(deletePushDevice: (@Sendable (String) async -> Void)? = nil) async {
         guard let record else { return }
-        inFlight?.cancel()
+        inFlight?.task.cancel()
         if let deletePushDevice, let token = access?.token {
             await deletePushDevice(token)
         }

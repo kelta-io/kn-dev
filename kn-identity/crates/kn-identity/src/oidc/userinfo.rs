@@ -79,6 +79,10 @@ pub fn verify_bearer_of(
             .and_then(|v| Uuid::parse_str(v).ok())
             .ok_or(Refused::InvalidToken)
     };
+    // Kn-dev spec p9/02 R25: a user token without its binding is refused; nothing of the tree
+    // is read here.
+    uuid("org_node")?;
+    uuid("org_assignment")?;
     Ok(Bearer {
         user: uuid("sub")?,
         jti: uuid("jti")?,
@@ -124,7 +128,11 @@ fn refused(error: Option<&'static str>) -> Response {
 pub async fn check(state: &Identity, ctx: &TenantCtx, bearer: &Bearer) -> Result<Value, Refused> {
     let scope = ctx.scope().ok_or(Refused::Unavailable)?;
     let created = async {
-        let mut tx = state.db.begin_tenant(&scope).await.ok()?;
+        let mut tx = state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:oidc/userinfo"))
+            .await
+            .ok()?;
         let created = sql::live_grant_of_jti(&mut tx, bearer.jti).await.ok()?;
         tx.commit().await.ok()?;
         Some(created)
@@ -306,6 +314,7 @@ mod tests {
             updated_at: updated,
             status_changed_at: Timestamp::UNIX_EPOCH,
             email_verified: false,
+            assignments: Vec::new(),
         }
     }
 

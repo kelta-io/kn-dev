@@ -16,7 +16,7 @@ use core_flow_runs::events::{Event, EventRuns, Started};
 use core_tenancy::TenantRegistry;
 use futures::future::BoxFuture;
 use kn_db::{Db, TenantId};
-use kn_nats::headers::TENANT_ID;
+use kn_nats::headers::{ORG_NODE_ID, TENANT_ID};
 use kn_nats::work::{DeadLetter, Start, WorkFailure, WorkHandler, WorkMessage, WorkSubscription};
 use kn_settings::Settings;
 use opentelemetry::metrics::Counter;
@@ -51,6 +51,8 @@ pub mod ignored {
     pub const NO_TENANT: &str = "no-tenant";
     /// No such tenant.
     pub const UNKNOWN_TENANT: &str = "unknown-tenant";
+    /// The event's `orgNodeId` names a node that no longer exists (kn-dev spec p9/06 R39).
+    pub const NODE_DELETED: &str = "node-deleted";
 }
 
 #[derive(Deserialize)]
@@ -61,6 +63,9 @@ struct Envelope {
     tenant_id: Option<Uuid>,
     timestamp: String,
     correlation_id: Option<String>,
+    /// The node the event is about (kn-dev spec p9/06 R36).
+    #[serde(default)]
+    org_node_id: Option<Uuid>,
     payload: Value,
 }
 
@@ -83,6 +88,12 @@ fn received(message: &WorkMessage) -> Result<(TenantId, Event), &'static str> {
     if header != Some(subject) || envelope.tenant_id != Some(subject) {
         return Err(ignored::NO_TENANT);
     }
+    // Kn-dev spec p9/06 R37: the relay's `X-Org-Node-Id`, when present, names the envelope's node.
+    if let Some(node) = message.header(ORG_NODE_ID)
+        && Uuid::parse_str(node).ok() != envelope.org_node_id
+    {
+        return Err(ignored::MALFORMED);
+    }
     let tenant = TenantId::from_uuid(subject).map_err(|_| ignored::NO_TENANT)?;
     Ok((
         tenant,
@@ -92,6 +103,7 @@ fn received(message: &WorkMessage) -> Result<(TenantId, Event), &'static str> {
             occurred_at: envelope.timestamp,
             correlation_id: envelope.correlation_id,
             payload: envelope.payload,
+            org_node: envelope.org_node_id,
         },
     ))
 }
@@ -148,7 +160,20 @@ impl FlowEvents {
         // Checked: the subject, the header and the envelope name one existing tenant.
         kn_telemetry::tenant::record(&tracing::Span::current(), scope.id().as_uuid());
         let limits = RunLimits::of(&self.settings, tenant).await;
-        let mut tx = self.db.begin_tenant(&scope).await.map_err(transient)?;
+        let mut tx = self
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-core:flow_events"))
+            .await
+            .map_err(transient)?;
+        // Kn-dev spec p9/06 R39: a node deleted since the event starts no run.
+        if let Some(node) = event.org_node
+            && !core_org_tree::hop::node_exists(&mut tx, node)
+                .await
+                .map_err(transient)?
+        {
+            tx.rollback().await.map_err(transient)?;
+            return Ok(Started::Ignored(ignored::NODE_DELETED));
+        }
         let started = self.runs.start(&mut tx, &limits, &event).await.map_err(transient)?;
         match started {
             Started::Ignored(_) | Started::Runs(0) => tx.rollback().await.map_err(transient)?,

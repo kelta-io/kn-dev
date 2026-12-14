@@ -7,6 +7,8 @@ const ISSUER: &str = "https://platform.test/api/modules";
 const NOW: i64 = 1_800_000_000;
 const TENANT: &str = "0190f1d2-0000-7000-8000-000000000001";
 const USER: &str = "0190f1d2-0000-7000-8000-0000000000aa";
+const NODE: &str = "0190f1d2-0000-7000-8000-0000000000bb";
+const ASSIGNMENT: &str = "0190f1d2-0000-7000-8000-0000000000cc";
 
 fn key() -> SigningKey {
     SigningKey::generate().unwrap().0
@@ -22,6 +24,8 @@ fn caller(user_type: &str) -> Caller {
         user_type: user_type.to_owned(),
         source: None,
         via: None,
+        nid: Some(NODE.to_owned()),
+        aid: Some(ASSIGNMENT.to_owned()),
     }
 }
 
@@ -210,4 +214,43 @@ fn a_job_assertion_may_only_ask_exists() {
     assert!(may_ask(Principal::Job, Action::Exists));
     assert!(!may_ask(Principal::Job, Action::Read));
     assert!(!may_ask(Principal::Job, Action::Update));
+}
+
+/// Kn-dev spec p9/03 R39: a user's route call carries the binding of the request it serves; one
+/// without it is refused, and a port call's install has none.
+#[test]
+fn a_route_call_names_the_callers_binding() {
+    let key = key();
+    let forwarded = verify(&signed(&key, &route()), &keys(&key), ISSUER, NOW).unwrap();
+    let binding = forwarded.binding.unwrap();
+    assert_eq!(binding.node, Uuid::parse_str(NODE).unwrap());
+    assert_eq!(binding.assignment, Uuid::parse_str(ASSIGNMENT).unwrap());
+    for strip in [true, false] {
+        let mut unbound = caller("INTERNAL");
+        if strip {
+            unbound.nid = None;
+        } else {
+            unbound.aid = Some("not-a-uuid".to_owned());
+        }
+        let refused = verify(
+            &signed(&key, &claims("/routes/x", Some(unbound))),
+            &keys(&key),
+            ISSUER,
+            NOW,
+        );
+        assert_eq!(
+            refused.unwrap_err(),
+            Refusal::Forbidden("a route call without the caller's org binding")
+        );
+    }
+    let mut service = caller("SERVICE");
+    service.source = Some(kn_jose::call::SOURCE_PORT.to_owned());
+    let port = verify(
+        &signed(&key, &claims("/ports/p/op", Some(service))),
+        &keys(&key),
+        ISSUER,
+        NOW,
+    )
+    .unwrap();
+    assert!(port.binding.is_none());
 }

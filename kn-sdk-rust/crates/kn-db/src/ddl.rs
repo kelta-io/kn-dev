@@ -7,7 +7,10 @@
 //! transaction, so nothing else runs as `kn_platform`. It offers only [`DdlSession::catalog`]
 //! (what the data schema holds) and [`DdlSession::apply`] of a closed [`DdlOp`]: `kn-db` renders
 //! every statement, validates every identifier and names only the transaction's own data schema
-//! (plus a `public` table as a reference target). No DML, no free SQL. [`DdlSession::finish`]
+//! (plus a `public` table as a reference target). No DML, no free SQL; the one exception is
+//! `DdlOp::RebuildNodeMeter` (kn-dev spec p9/11 R10), whose fixed statements empty and rebuild a
+//! quota's counter rows in `public.org_node_usage` or `public.member_quota_usage` for the session's
+//! own tenant, beside the trigger `DdlOp::AddNodeMeter` installs. [`DdlSession::finish`]
 //! switches back to the app role; a session dropped unfinished poisons the transaction, which
 //! then refuses every statement and its commit.
 //!
@@ -34,6 +37,7 @@ use tracing::Instrument as _;
 
 use crate::error::{DbError, Result};
 use crate::options::millis;
+pub use crate::policy::TreeScope;
 pub(crate) use crate::policy::policy_expression;
 use crate::tenant::{PG_IDENT_MAX_LEN, SchemaName, TenantId, TenantScope, check_identifier, quote_identifier};
 use crate::tx::{PLATFORM_ROLE, TenantTx, before_statement, bounded, lock_statement_limit, remaining};
@@ -106,6 +110,31 @@ pub mod names {
     /// The `CHECK` that pins `tenant_id` to the data schema's tenant (spec p2/12).
     pub fn tenant_check(table: &str) -> String {
         bounded(&format!("ck_{table}_tenant"))
+    }
+
+    /// The node-order index `(tenant_id, org_node_id, created_at, id)` every tree-scoped table has
+    /// (kn-dev spec p9/03 R15; spike 00's node-order index).
+    pub fn node_order(table: &str) -> String {
+        bounded(&format!("no_{table}"))
+    }
+
+    /// The `CHECK` that pins every row of a `tenant`-scoped table at the root (kn-dev spec p9/03
+    /// R10).
+    pub fn root_check(table: &str) -> String {
+        bounded(&format!("ck_{table}_root"))
+    }
+
+    /// [`unique_key`] of a key with its scope (kn-dev spec p9/03 C9, R31): a `node` key hashes
+    /// `org_node_id` before its columns, a `tenant` key is named as before.
+    pub fn unique_key_scoped<S: AsRef<str>>(table: &str, columns: &[S], scope: UniqueScope) -> String {
+        match scope {
+            UniqueScope::Tenant => unique_key(table, columns),
+            UniqueScope::Node => {
+                let mut scoped = vec![crate::policy::ORG_NODE_COLUMN.to_owned()];
+                scoped.extend(columns.iter().map(|c| c.as_ref().to_owned()));
+                unique_key(table, &scoped)
+            }
+        }
     }
 
     /// The foreign key of a reference column.
@@ -402,6 +431,35 @@ pub enum OnDelete {
     Cascade,
 }
 
+/// Where a unique key or a unique field's index holds (kn-dev spec p9/03 R31, C15): per node
+/// (`(tenant_id, org_node_id, …)`, the default of a `node` collection) or across the tenant.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum UniqueScope {
+    /// One value per node.
+    #[default]
+    Node,
+    /// One value in the tenant.
+    Tenant,
+}
+
+impl UniqueScope {
+    /// The index's leading columns after `tenant_id`.
+    fn leading(self) -> &'static str {
+        match self {
+            UniqueScope::Node => "\"tenant_id\", \"org_node_id\"",
+            UniqueScope::Tenant => "\"tenant_id\"",
+        }
+    }
+
+    /// The index's leading key columns, as a catalog read lists them.
+    pub fn leading_columns(self) -> &'static [&'static str] {
+        match self {
+            UniqueScope::Node => &["tenant_id", "org_node_id"],
+            UniqueScope::Tenant => &["tenant_id"],
+        }
+    }
+}
+
 /// The table a reference column points at.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum ReferenceTarget {
@@ -481,7 +539,9 @@ pub enum DdlOp {
         /// `SET NULL (<column>)` or `CASCADE`.
         on_delete: OnDelete,
     },
-    /// `ix_<t>_<c>` or, when `unique`, `uq_<t>_<c>` on `(tenant_id, <column>)`.
+    /// `ix_<t>_<c>` on `(tenant_id, <column>)` or, when `unique`, `uq_<t>_<c>` on
+    /// `(tenant_id, <column>)`, or `(tenant_id, org_node_id, <column>)` with scope `node`
+    /// (kn-dev spec p9/03 C9). A non-unique index ignores `scope`.
     CreateIndex {
         /// The table.
         table: String,
@@ -489,6 +549,8 @@ pub enum DdlOp {
         column: String,
         /// A unique index.
         unique: bool,
+        /// A unique index's scope.
+        scope: UniqueScope,
     },
     /// Drops the index [`DdlOp::CreateIndex`] made.
     DropIndex {
@@ -508,13 +570,40 @@ pub enum DdlOp {
         /// 1 to 31 distinct columns, in index order: field columns or the audit columns
         /// (`created_at`, `created_by`, `updated_at`, `updated_by`), never `id` or `tenant_id`.
         columns: Vec<String>,
+        /// Per node (`org_node_id` after `tenant_id`, [`names::unique_key_scoped`]) or tenant-wide
+        /// (kn-dev spec p9/03 C9, R31).
+        scope: UniqueScope,
     },
-    /// Drops the index [`DdlOp::CreateUniqueKey`] made for the same columns in the same order.
+    /// Drops the index [`DdlOp::CreateUniqueKey`] made for the same columns, order and scope.
     DropUniqueKey {
         /// The table.
         table: String,
         /// The key's columns, as created.
         columns: Vec<String>,
+        /// The key's scope, as created.
+        scope: UniqueScope,
+    },
+    /// The column `org_node_id uuid NOT NULL`, every existing row at the tenant's root, then no
+    /// default: `ADD COLUMN … DEFAULT '<tenant>'` and `DROP DEFAULT` in one session, a fast
+    /// default with no rewrite (kn-dev spec p9/03 C9, R15, R18). No foreign key (R15).
+    AddOrgNodeColumn {
+        /// The table.
+        table: String,
+    },
+    /// `no_<t>` ([`names::node_order`]): `CREATE INDEX … ON <table> (tenant_id, org_node_id,
+    /// created_at, id)` (kn-dev spec p9/03 R15).
+    CreateNodeOrderIndex {
+        /// The table.
+        table: String,
+    },
+    /// Drops every tree policy of the table and `ck_<t>_root`, then creates `scope`'s set
+    /// ([`crate::policy::tree_policies`]; with [`TreeScope::Tenant`], `ck_<t>_root` too, which
+    /// validates every row under the table's lock) (kn-dev spec p9/03 C9, R11).
+    ReplaceTreePolicies {
+        /// The table.
+        table: String,
+        /// The tree settings the policies enforce.
+        scope: TreeScope,
     },
     /// `DROP TABLE` (no `CASCADE`: a reference from another table refuses it).
     DropTable {
@@ -538,7 +627,56 @@ pub enum DdlOp {
         /// The table.
         table: String,
     },
+    /// The three statement-level triggers that keep a table's meters (kn-dev spec p9/11 R9):
+    /// `kn_node_meter_ins`, `_upd` and `_del`, `AFTER … FOR EACH STATEMENT` with their transition
+    /// tables (`kn_new`, `kn_old`), each executing `public.kn_node_meter()`, the function core's
+    /// migration defines. `CREATE OR REPLACE`, so it is rerunnable. No value is rendered.
+    AddNodeMeter {
+        /// The table.
+        table: String,
+    },
+    /// Drops [`DdlOp::AddNodeMeter`]'s triggers, those that exist.
+    DropNodeMeter {
+        /// The table.
+        table: String,
+    },
+    /// Rebuilds one meter's counters from the table's rows (kn-dev spec p9/11 R10): deletes the
+    /// meter's counter rows, then, with `fill`, inserts one row per counted group from a grouped
+    /// count of the rows the quota's stored `where` matches (`public.kn_meter_matches`), when the
+    /// quota row is active. Run after [`DdlOp::LockTableShare`] on the table, so no writer is in
+    /// flight. The only values rendered are the session's tenant and the quota's id.
+    RebuildNodeMeter {
+        /// The table counted.
+        table: String,
+        /// The meter rebuilt.
+        meter: Meter,
+        /// Count the rows again; `false` only empties the meter (a deactivated or deleted quota).
+        fill: bool,
+    },
+    /// Rebuilds the session tenant's `seats` and `portal-seats` counters from `public.org_assignment`
+    /// and `public.platform_user` (kn-dev spec p9/11 R10's recount), after taking both tables in
+    /// `SHARE` mode, so no assignment or user write is in flight. The only value rendered is the
+    /// session's tenant.
+    RebuildSeatMeters,
 }
+
+/// A meter a [`DdlOp::RebuildNodeMeter`] rebuilds (kn-dev spec p9/11 R9, and the member counts of
+/// p4/13 C6 decided with it).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Meter {
+    /// A `records` node quota's meter `quota:<id>` in `public.org_node_usage`: one row per non-root
+    /// node.
+    NodeQuota(uuid::Uuid),
+    /// A member quota's counts in `public.member_quota_usage`: one row per owner, tenant-wide.
+    MemberQuota(uuid::Uuid),
+}
+
+/// The names of [`DdlOp::AddNodeMeter`]'s triggers, with the event and the transition tables.
+pub const NODE_METER_TRIGGERS: [(&str, &str, &str); 3] = [
+    ("kn_node_meter_ins", "INSERT", "NEW TABLE AS kn_new"),
+    ("kn_node_meter_upd", "UPDATE", "OLD TABLE AS kn_old NEW TABLE AS kn_new"),
+    ("kn_node_meter_del", "DELETE", "OLD TABLE AS kn_old"),
+];
 
 /// Checks a user table name: an identifier of at most 63 bytes, kebab-case allowed (as
 /// [`crate::UserTable`]).
@@ -556,7 +694,7 @@ fn field_column(column: &str) -> Result<String> {
             reason: "must be lower case",
         });
     }
-    if SystemColumn::named(column).is_some() {
+    if SystemColumn::named(column).is_some() || column == crate::policy::ORG_NODE_COLUMN {
         return Err(DbError::InvalidName {
             kind: "column",
             reason: "is a system column",
@@ -627,6 +765,9 @@ fn creation_order_index(qualified: &str, table: &str) -> String {
         columns.join(", ")
     )
 }
+
+/// The columns of [`names::node_order`], in index order.
+pub const NODE_ORDER_COLUMNS: [&str; 4] = ["tenant_id", "org_node_id", "created_at", "id"];
 
 /// The statements of `op` on `scope`'s data schema. Pure: [`DdlSession::apply`] runs exactly
 /// these. The tenant id is rendered into `ck_<t>_tenant` only.
@@ -723,16 +864,21 @@ pub fn render(scope: &TenantScope, op: &DdlOp) -> Result<Vec<String>> {
                 q(&column),
             )]
         }
-        DdlOp::CreateIndex { table, column, unique } => {
+        DdlOp::CreateIndex {
+            table,
+            column,
+            unique,
+            scope,
+        } => {
             let table = table_name(table)?;
             let column = field_column(column)?;
-            let (kind, name) = if *unique {
-                ("UNIQUE INDEX", names::unique(&table, &column))
+            let (kind, name, leading) = if *unique {
+                ("UNIQUE INDEX", names::unique(&table, &column), scope.leading())
             } else {
-                ("INDEX", names::index(&table, &column))
+                ("INDEX", names::index(&table, &column), UniqueScope::Tenant.leading())
             };
             vec![format!(
-                "CREATE {kind} {} ON {} (\"tenant_id\", {})",
+                "CREATE {kind} {} ON {} ({leading}, {})",
                 q(&name),
                 qualified(&table),
                 q(&column)
@@ -748,25 +894,69 @@ pub fn render(scope: &TenantScope, op: &DdlOp) -> Result<Vec<String>> {
             };
             vec![format!("DROP INDEX {}.{}", schema.quoted(), q(&name))]
         }
-        DdlOp::CreateUniqueKey { table, columns } => {
+        DdlOp::CreateUniqueKey { table, columns, scope } => {
             let table = table_name(table)?;
             let columns = unique_key_columns(columns)?;
             let list: Vec<String> = columns.iter().map(|c| q(c)).collect();
             vec![format!(
-                "CREATE UNIQUE INDEX {} ON {} (\"tenant_id\", {})",
-                q(&names::unique_key(&table, &columns)),
+                "CREATE UNIQUE INDEX {} ON {} ({}, {})",
+                q(&names::unique_key_scoped(&table, &columns, *scope)),
                 qualified(&table),
+                scope.leading(),
                 list.join(", ")
             )]
         }
-        DdlOp::DropUniqueKey { table, columns } => {
+        DdlOp::DropUniqueKey { table, columns, scope } => {
             let table = table_name(table)?;
             let columns = unique_key_columns(columns)?;
             vec![format!(
                 "DROP INDEX {}.{}",
                 schema.quoted(),
-                q(&names::unique_key(&table, &columns))
+                q(&names::unique_key_scoped(&table, &columns, *scope))
             )]
+        }
+        DdlOp::AddOrgNodeColumn { table } => {
+            let table = qualified(&table_name(table)?);
+            let column = q(crate::policy::ORG_NODE_COLUMN);
+            vec![
+                // A UUID's text is hex digits and hyphens only.
+                format!(
+                    "ALTER TABLE {table} ADD COLUMN {column} uuid NOT NULL DEFAULT '{}'::uuid",
+                    tenant.as_uuid().hyphenated()
+                ),
+                format!("ALTER TABLE {table} ALTER COLUMN {column} DROP DEFAULT"),
+            ]
+        }
+        DdlOp::CreateNodeOrderIndex { table } => {
+            let table = table_name(table)?;
+            let columns: Vec<String> = NODE_ORDER_COLUMNS.iter().map(|c| q(c)).collect();
+            vec![format!(
+                "CREATE INDEX {} ON {} ({})",
+                q(&names::node_order(&table)),
+                qualified(&table),
+                columns.join(", ")
+            )]
+        }
+        DdlOp::ReplaceTreePolicies { table, scope } => {
+            let name = table_name(table)?;
+            let table = qualified(&name);
+            let mut statements: Vec<String> = crate::policy::TREE_POLICY_NAMES
+                .iter()
+                .map(|policy| format!("DROP POLICY IF EXISTS {policy} ON {table}"))
+                .collect();
+            statements.push(format!(
+                "ALTER TABLE {table} DROP CONSTRAINT IF EXISTS {}",
+                q(&names::root_check(&name))
+            ));
+            statements.extend(crate::policy::tree_policies(*scope).iter().map(|p| p.create(&table)));
+            if *scope == TreeScope::Tenant {
+                statements.push(format!(
+                    "ALTER TABLE {table} ADD CONSTRAINT {} CHECK ({})",
+                    q(&names::root_check(&name)),
+                    crate::policy::root_check(tenant)
+                ));
+            }
+            statements
         }
         DdlOp::DropTable { table } => {
             let table = table_name(table)?;
@@ -789,6 +979,88 @@ pub fn render(scope: &TenantScope, op: &DdlOp) -> Result<Vec<String>> {
         }
         DdlOp::LockTableShare { table } => {
             vec![format!("LOCK TABLE {} IN SHARE MODE", qualified(&table_name(table)?))]
+        }
+        DdlOp::AddNodeMeter { table } => {
+            let table = qualified(&table_name(table)?);
+            NODE_METER_TRIGGERS
+                .iter()
+                .map(|(name, event, transition)| {
+                    format!(
+                        "CREATE OR REPLACE TRIGGER {name} AFTER {event} ON {table} REFERENCING {transition} \
+                         FOR EACH STATEMENT EXECUTE FUNCTION public.kn_node_meter()"
+                    )
+                })
+                .collect()
+        }
+        DdlOp::DropNodeMeter { table } => {
+            let table = qualified(&table_name(table)?);
+            NODE_METER_TRIGGERS
+                .iter()
+                .map(|(name, _, _)| format!("DROP TRIGGER IF EXISTS {name} ON {table}"))
+                .collect()
+        }
+        DdlOp::RebuildSeatMeters => {
+            let tenant = tenant.as_uuid();
+            vec![
+                "LOCK TABLE public.org_assignment, public.platform_user IN SHARE MODE".to_owned(),
+                format!(
+                    "DELETE FROM public.org_node_usage WHERE tenant_id = '{tenant}'::uuid \
+                     AND meter IN ('seats', 'portal-seats')"
+                ),
+                format!(
+                    "INSERT INTO public.org_node_usage (id, tenant_id, org_node_id, meter, used, updated_at) \
+                     SELECT gen_random_uuid(), a.tenant_id, a.org_node_id, \
+                     CASE u.user_type WHEN 'INTERNAL' THEN 'seats' ELSE 'portal-seats' END, count(*), now() \
+                     FROM public.org_assignment AS a \
+                     JOIN public.platform_user AS u ON u.tenant_id = a.tenant_id AND u.id = a.user_id \
+                     WHERE a.tenant_id = '{tenant}'::uuid AND a.status = 'ACTIVE' AND a.org_node_id <> a.tenant_id \
+                     AND u.user_type IN ('INTERNAL', 'PORTAL') \
+                     AND u.status IN ('ACTIVE', 'LOCKED', 'PENDING_ACTIVATION') \
+                     GROUP BY a.tenant_id, a.org_node_id, \
+                     CASE u.user_type WHEN 'INTERNAL' THEN 'seats' ELSE 'portal-seats' END"
+                ),
+            ]
+        }
+        DdlOp::RebuildNodeMeter { table, meter, fill } => {
+            let table = qualified(&table_name(table)?);
+            let tenant = tenant.as_uuid();
+            let mut statements = Vec::with_capacity(2);
+            match meter {
+                Meter::NodeQuota(quota) => {
+                    statements.push(format!(
+                        "DELETE FROM public.org_node_usage WHERE tenant_id = '{tenant}'::uuid AND meter = 'quota:{quota}'"
+                    ));
+                    if *fill {
+                        statements.push(format!(
+                            "INSERT INTO public.org_node_usage (id, tenant_id, org_node_id, meter, used, updated_at) \
+                             SELECT gen_random_uuid(), t.tenant_id, t.org_node_id, 'quota:{quota}', count(*), now() FROM {table} AS t \
+                             JOIN public.node_quota AS q ON q.tenant_id = t.tenant_id AND q.id = '{quota}'::uuid \
+                             AND q.active AND q.meter = 'records' \
+                             WHERE t.tenant_id = '{tenant}'::uuid AND t.org_node_id <> t.tenant_id \
+                             AND public.kn_meter_matches(to_jsonb(t), q.where_columns) \
+                             GROUP BY t.tenant_id, t.org_node_id"
+                        ));
+                    }
+                }
+                Meter::MemberQuota(quota) => {
+                    statements.push(format!(
+                        "DELETE FROM public.member_quota_usage WHERE tenant_id = '{tenant}'::uuid \
+                         AND member_quota_id = '{quota}'::uuid"
+                    ));
+                    if *fill {
+                        statements.push(format!(
+                            "INSERT INTO public.member_quota_usage (id, tenant_id, member_quota_id, owner_id, used, updated_at) \
+                             SELECT gen_random_uuid(), t.tenant_id, q.id, (to_jsonb(t) ->> q.owner_column)::uuid, count(*), now() FROM {table} AS t \
+                             JOIN public.member_quota AS q ON q.tenant_id = t.tenant_id AND q.id = '{quota}'::uuid \
+                             AND q.active AND q.owner_column IS NOT NULL \
+                             WHERE t.tenant_id = '{tenant}'::uuid AND (to_jsonb(t) ->> q.owner_column) IS NOT NULL \
+                             AND public.kn_meter_matches(to_jsonb(t), q.where_columns) \
+                             GROUP BY t.tenant_id, q.id, (to_jsonb(t) ->> q.owner_column)::uuid"
+                        ));
+                    }
+                }
+            }
+            statements
         }
     })
 }
@@ -819,9 +1091,35 @@ pub struct CatalogTable {
     pub indexes: Vec<CatalogIndex>,
     /// The policies, by name.
     pub policies: Vec<CatalogPolicy>,
+    /// The tree policy set the table carries (kn-dev spec p9/03 R11): `Some` when its tree
+    /// policies are exactly one [`TreeScope`]'s set, `None` when it has none or another set
+    /// ([`CatalogTable::has_tree_policies`] tells the two apart).
+    pub tree_scope: Option<TreeScope>,
+    /// Whether the table has any policy named like a tree policy.
+    pub has_tree_policies: bool,
 }
 
 impl CatalogTable {
+    /// Whether the table has `org_node_id uuid NOT NULL` (kn-dev spec p9/03 R15).
+    pub fn has_org_node_column(&self) -> bool {
+        self.column(crate::policy::ORG_NODE_COLUMN)
+            .is_some_and(|c| c.data_type == "uuid" && c.not_null)
+    }
+
+    /// Whether the table has `no_<t>` on `(tenant_id, org_node_id, created_at, id)`.
+    pub fn has_node_order_index(&self, table: &str) -> bool {
+        self.index(&names::node_order(table))
+            .is_some_and(|i| i.columns == NODE_ORDER_COLUMNS)
+    }
+
+    /// The table's tree settings when its column, index and policy set are complete: what
+    /// reconcile compares with the collection's (kn-dev spec p9/03 C10).
+    pub fn tree(&self, table: &str) -> Option<TreeScope> {
+        (self.has_org_node_column() && self.has_node_order_index(table))
+            .then_some(self.tree_scope)
+            .flatten()
+    }
+
     /// The column named `name`.
     pub fn column(&self, name: &str) -> Option<&CatalogColumn> {
         self.columns.iter().find(|c| c.name == name)
@@ -1057,13 +1355,16 @@ impl<'t, 'db> DdlSession<'t, 'db> {
         .await
     }
 
-    /// Ends the session: back to the app role and the `lock_timeout` the session found, or, on
+    /// Ends the session: back to the bound role (the app role, or `kn_org_root` for a root
+    /// binding) and the `lock_timeout` the session found, or, on
     /// a transaction without a deadline, the default. The transaction is usable again.
     pub async fn finish(self) -> Result<()> {
-        // Only a number is interpolated.
-        let sql = match self.restore_lock_timeout {
-            Some(found) => Cow::Owned(format!("SET LOCAL ROLE NONE; SET LOCAL lock_timeout = '{found}'")),
-            None => Cow::Borrowed("SET LOCAL ROLE NONE; SET LOCAL lock_timeout TO DEFAULT"),
+        // Only a number and the bound role (a constant or NONE) are interpolated. A root binding
+        // goes back to kn_org_root (kn-dev spec p9/03 R4), any other to the app role.
+        let role = self.tx.bound_role_statement();
+        let sql: Cow<'static, str> = match self.restore_lock_timeout {
+            Some(found) => Cow::Owned(format!("{role}; SET LOCAL lock_timeout = '{found}'")),
+            None => Cow::Owned(format!("{role}; SET LOCAL lock_timeout TO DEFAULT")),
         };
         let deadline = self.tx.deadline();
         let lock_timeout = self.lock_timeout;
@@ -1125,9 +1426,10 @@ async fn read_catalog(tx: &mut TenantTx<'_>, schema: &str) -> Result<DataCatalog
     if !schema_exists {
         return Ok(catalog);
     }
+    let mut oids: BTreeMap<String, u32> = BTreeMap::new();
     for row in sqlx::query(
         "SELECT c.relname::text AS name, pg_get_userbyid(c.relowner)::text AS owner, \
-                c.relrowsecurity AS rls, c.relforcerowsecurity AS forced \
+                c.relrowsecurity AS rls, c.relforcerowsecurity AS forced, c.oid::bigint AS oid \
          FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace \
          WHERE n.nspname = $1 AND c.relkind IN ('r', 'p')",
     )
@@ -1135,8 +1437,11 @@ async fn read_catalog(tx: &mut TenantTx<'_>, schema: &str) -> Result<DataCatalog
     .fetch_all(&mut *conn)
     .await?
     {
+        let name: String = row.try_get("name")?;
+        let oid: i64 = row.try_get("oid")?;
+        oids.insert(name.clone(), u32::try_from(oid).unwrap_or_default());
         catalog.tables.insert(
-            row.try_get("name")?,
+            name,
             CatalogTable {
                 owner: row.try_get("owner")?,
                 rls_enabled: row.try_get("rls")?,
@@ -1276,6 +1581,19 @@ async fn read_catalog(tx: &mut TenantTx<'_>, schema: &str) -> Result<DataCatalog
             });
         }
     }
+    // Kn-dev spec p9/03 R11: which tree set each table carries, compared with this server's
+    // deparse of every set.
+    let forms = crate::policy::tree_policy_forms(&mut *conn).await?;
+    for (name, table) in &mut catalog.tables {
+        let Some(oid) = oids.get(name) else { continue };
+        let found = crate::policy::read_tree_policies(&mut *conn, *oid).await?;
+        table.has_tree_policies = !found.is_empty();
+        table.tree_scope = if found.is_empty() {
+            None
+        } else {
+            crate::policy::tree_scope_of(&found, &forms)
+        };
+    }
     Ok(catalog)
 }
 
@@ -1316,6 +1634,102 @@ mod tests {
             TenantId::parse(TENANT).unwrap(),
             SchemaName::parse("t_0192f1a2b3c4d5e6f708192a3b4c5d6e").unwrap(),
         )
+    }
+
+    /// Kn-dev spec p9/11 R9: the node meter's triggers render no value: the table, the fixed
+    /// trigger names and the one function, statement-level with their transition tables.
+    #[test]
+    fn node_meter_renders_no_value() {
+        let s = schema();
+        let add = render(&s, &DdlOp::AddNodeMeter { table: "orders".into() }).unwrap();
+        assert_eq!(add.len(), 3);
+        assert_eq!(
+            add[0],
+            "CREATE OR REPLACE TRIGGER kn_node_meter_ins AFTER INSERT ON \"t_0192f1a2b3c4d5e6f708192a3b4c5d6e\".\"orders\" \
+             REFERENCING NEW TABLE AS kn_new FOR EACH STATEMENT EXECUTE FUNCTION public.kn_node_meter()"
+        );
+        assert!(add[1].contains("AFTER UPDATE") && add[1].contains("OLD TABLE AS kn_old NEW TABLE AS kn_new"));
+        assert!(add[2].contains("AFTER DELETE") && add[2].contains("OLD TABLE AS kn_old"));
+        for statement in &add {
+            assert!(!statement.contains(TENANT), "no tenant in a trigger: {statement}");
+            assert!(statement.contains("FOR EACH STATEMENT"));
+        }
+        let drop = render(&s, &DdlOp::DropNodeMeter { table: "orders".into() }).unwrap();
+        assert_eq!(
+            drop,
+            NODE_METER_TRIGGERS
+                .iter()
+                .map(|(name, _, _)| format!(
+                    "DROP TRIGGER IF EXISTS {name} ON \"t_0192f1a2b3c4d5e6f708192a3b4c5d6e\".\"orders\""
+                ))
+                .collect::<Vec<_>>()
+        );
+        assert!(render(&s, &DdlOp::AddNodeMeter { table: "a\"b".into() }).is_err());
+    }
+
+    /// Kn-dev spec p9/11 R10: a rebuild names only the session's tenant and the quota's id, and
+    /// without `fill` only empties the meter.
+    #[test]
+    fn node_meter_rebuild_names_the_tenant_and_the_quota() {
+        let s = schema();
+        let quota = uuid::Uuid::from_u128(7);
+        let node = render(
+            &s,
+            &DdlOp::RebuildNodeMeter {
+                table: "orders".into(),
+                meter: Meter::NodeQuota(quota),
+                fill: true,
+            },
+        )
+        .unwrap();
+        assert_eq!(node.len(), 2);
+        assert!(node[0].starts_with("DELETE FROM public.org_node_usage WHERE tenant_id = '0192f1a2"));
+        assert!(node[0].ends_with(&format!("meter = 'quota:{quota}'")));
+        assert!(
+            node[1].contains("t.org_node_id <> t.tenant_id"),
+            "the root has no counter"
+        );
+        assert!(
+            node[1]
+                .starts_with("INSERT INTO public.org_node_usage (id, tenant_id, org_node_id, meter, used, updated_at)")
+        );
+        assert!(node[1].contains("public.kn_meter_matches(to_jsonb(t), q.where_columns)"));
+        let empty = render(
+            &s,
+            &DdlOp::RebuildNodeMeter {
+                table: "orders".into(),
+                meter: Meter::MemberQuota(quota),
+                fill: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(empty.len(), 1);
+        assert!(empty[0].starts_with("DELETE FROM public.member_quota_usage"));
+    }
+
+    /// Kn-dev spec p9/11 R10, R2: the seat rebuild locks the two tables it counts, empties only the
+    /// session's tenant's seat meters and counts only that tenant's non-root `ACTIVE` assignments.
+    #[test]
+    fn seat_meter_rebuild_names_the_tenant() {
+        let s = schema();
+        let seats = render(&s, &DdlOp::RebuildSeatMeters).unwrap();
+        assert_eq!(seats.len(), 3);
+        assert_eq!(
+            seats[0],
+            "LOCK TABLE public.org_assignment, public.platform_user IN SHARE MODE"
+        );
+        assert!(seats[1].starts_with("DELETE FROM public.org_node_usage WHERE tenant_id = '0192f1a2"));
+        assert!(seats[1].ends_with("AND meter IN ('seats', 'portal-seats')"));
+        assert!(
+            seats[2]
+                .starts_with("INSERT INTO public.org_node_usage (id, tenant_id, org_node_id, meter, used, updated_at)")
+        );
+        assert!(seats[2].contains("WHERE a.tenant_id = '0192f1a2"));
+        assert!(
+            seats[2].contains("a.org_node_id <> a.tenant_id"),
+            "the root has no counter"
+        );
+        assert!(seats[2].contains("a.status = 'ACTIVE'"));
     }
 
     #[test]
@@ -1386,6 +1800,7 @@ mod tests {
                 table: "lines".into(),
                 column: "sku".into(),
                 unique: true,
+                scope: crate::UniqueScope::Tenant,
             }),
             r#"CREATE UNIQUE INDEX "uq_lines_sku" ON "t_0192f1a2b3c4d5e6f708192a3b4c5d6e"."lines" ("tenant_id", "sku")"#
         );
@@ -1693,6 +2108,7 @@ mod tests {
                 &DdlOp::CreateUniqueKey {
                     table: "orders".into(),
                     columns: columns.clone(),
+                    scope: crate::UniqueScope::Tenant,
                 }
             )
             .unwrap(),
@@ -1706,6 +2122,7 @@ mod tests {
                 &DdlOp::DropUniqueKey {
                     table: "orders".into(),
                     columns,
+                    scope: crate::UniqueScope::Tenant,
                 }
             )
             .unwrap(),
@@ -1718,6 +2135,7 @@ mod tests {
                 &DdlOp::CreateUniqueKey {
                     table: "orders".into(),
                     columns: max,
+                    scope: crate::UniqueScope::Tenant,
                 }
             )
             .is_ok()
@@ -1737,10 +2155,12 @@ mod tests {
                 DdlOp::CreateUniqueKey {
                     table: "orders".into(),
                     columns: columns.clone(),
+                    scope: crate::UniqueScope::Tenant,
                 },
                 DdlOp::DropUniqueKey {
                     table: "orders".into(),
                     columns: columns.clone(),
+                    scope: crate::UniqueScope::Tenant,
                 },
             ] {
                 assert!(
@@ -1748,6 +2168,251 @@ mod tests {
                     "{op:?} must be refused"
                 );
             }
+        }
+    }
+
+    const QUALIFIED: &str = r#""t_0192f1a2b3c4d5e6f708192a3b4c5d6e"."orders""#;
+
+    /// Kn-dev spec p9/03 R15, C9: the column with every existing row at the root, then no
+    /// default; no foreign key.
+    #[test]
+    fn add_org_node_column_renders() {
+        let s = schema();
+        assert_eq!(
+            render(&s, &DdlOp::AddOrgNodeColumn { table: "orders".into() }).unwrap(),
+            [
+                format!(r#"ALTER TABLE {QUALIFIED} ADD COLUMN "org_node_id" uuid NOT NULL DEFAULT '{TENANT}'::uuid"#),
+                format!(r#"ALTER TABLE {QUALIFIED} ALTER COLUMN "org_node_id" DROP DEFAULT"#),
+            ]
+        );
+        assert_eq!(
+            render(&s, &DdlOp::CreateNodeOrderIndex { table: "orders".into() }).unwrap(),
+            [format!(
+                r#"CREATE INDEX "no_orders" ON {QUALIFIED} ("tenant_id", "org_node_id", "created_at", "id")"#
+            )]
+        );
+        for op in [
+            DdlOp::AddOrgNodeColumn {
+                table: "x\" ON pg_class (\"oid".into(),
+            },
+            DdlOp::CreateNodeOrderIndex {
+                table: "x\" ON pg_class (\"oid".into(),
+            },
+        ] {
+            assert!(
+                matches!(render(&s, &op), Err(DbError::InvalidName { .. })),
+                "{op:?} must be refused"
+            );
+        }
+    }
+
+    /// Kn-dev spec p9/03 R11, C9: each `(treeScope, treeReads)` renders the drop of every tree
+    /// policy and of `ck_<t>_root`, then exactly its own set (R7–R10), restrictive, each `TO` its
+    /// role; a `tenant` set adds `ck_<t>_root`.
+    #[test]
+    fn replace_tree_policies_renders_each_set() {
+        let s = schema();
+        let tenant =
+            "(SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid))";
+        let node = "(SELECT NULLIF(current_setting('app.current_org_node', true), '')::uuid)";
+        let e1 = format!(
+            "EXISTS (SELECT 1 FROM public.org_node_closure c WHERE c.tenant_id = {tenant} AND c.ancestor_id = {node} AND c.descendant_id = org_node_id)"
+        );
+        let e2 = format!(
+            "org_node_id IN (SELECT c.descendant_id FROM public.org_node_closure c WHERE c.tenant_id = {tenant} AND c.ancestor_id = {node})"
+        );
+        let up = format!(
+            "({e2} OR org_node_id IN (SELECT c.ancestor_id FROM public.org_node_closure c WHERE c.tenant_id = {tenant} AND c.descendant_id = {node}))"
+        );
+        let policy = |name: &str, command: &str, to: &str, rest: String| {
+            format!("CREATE POLICY {name} ON {QUALIFIED} AS RESTRICTIVE FOR {command} TO {to} {rest}")
+        };
+        let root_writes = [
+            policy(
+                "org_node_root_insert",
+                "INSERT",
+                "kn_org_root",
+                format!("WITH CHECK ({e1})"),
+            ),
+            policy(
+                "org_node_root_update",
+                "UPDATE",
+                "kn_org_root",
+                format!("USING (true) WITH CHECK ({e1})"),
+            ),
+        ];
+        let mut down = vec![policy(
+            "org_node_reach",
+            "ALL",
+            "SESSION_USER",
+            format!("USING ({e2}) WITH CHECK ({e1})"),
+        )];
+        down.extend(root_writes.clone());
+        let mut down_and_up = vec![
+            policy(
+                "org_node_reach",
+                "ALL",
+                "SESSION_USER",
+                format!("USING ({up}) WITH CHECK ({e1})"),
+            ),
+            policy(
+                "org_node_reach_update",
+                "UPDATE",
+                "SESSION_USER",
+                format!("USING ({e2})"),
+            ),
+            policy(
+                "org_node_reach_delete",
+                "DELETE",
+                "SESSION_USER",
+                format!("USING ({e2})"),
+            ),
+        ];
+        down_and_up.extend(root_writes);
+        let tenant_set = vec![
+            policy(
+                "org_node_tenant_insert",
+                "INSERT",
+                "SESSION_USER",
+                "WITH CHECK (false)".into(),
+            ),
+            policy(
+                "org_node_tenant_update",
+                "UPDATE",
+                "SESSION_USER",
+                "USING (false)".into(),
+            ),
+            policy(
+                "org_node_tenant_delete",
+                "DELETE",
+                "SESSION_USER",
+                "USING (false)".into(),
+            ),
+            format!(
+                r#"ALTER TABLE {QUALIFIED} ADD CONSTRAINT "ck_orders_root" CHECK (org_node_id = '{TENANT}'::uuid)"#
+            ),
+        ];
+        let drops: Vec<String> = [
+            "org_node_reach",
+            "org_node_reach_update",
+            "org_node_reach_delete",
+            "org_node_root_insert",
+            "org_node_root_update",
+            "org_node_tenant_insert",
+            "org_node_tenant_update",
+            "org_node_tenant_delete",
+        ]
+        .iter()
+        .map(|p| format!("DROP POLICY IF EXISTS {p} ON {QUALIFIED}"))
+        .chain([format!(
+            r#"ALTER TABLE {QUALIFIED} DROP CONSTRAINT IF EXISTS "ck_orders_root""#
+        )])
+        .collect();
+        for (scope, set) in [
+            (TreeScope::Node { up: false }, down),
+            (TreeScope::Node { up: true }, down_and_up),
+            (TreeScope::Tenant, tenant_set),
+        ] {
+            let statements = render(
+                &s,
+                &DdlOp::ReplaceTreePolicies {
+                    table: "orders".into(),
+                    scope,
+                },
+            )
+            .unwrap();
+            let mut expected = drops.clone();
+            expected.extend(set);
+            assert_eq!(statements, expected, "{scope:?}");
+        }
+        assert!(matches!(
+            render(
+                &s,
+                &DdlOp::ReplaceTreePolicies {
+                    table: "x\" ON pg_class (\"oid".into(),
+                    scope: TreeScope::Tenant,
+                }
+            ),
+            Err(DbError::InvalidName { .. })
+        ));
+    }
+
+    /// Kn-dev spec p9/03 R31, C9: a `node` unique key or unique field leads with `(tenant_id,
+    /// org_node_id)` and its name hashes `org_node_id`; a `tenant` one leads with `tenant_id`
+    /// alone, named as before. A non-unique index ignores the scope.
+    #[test]
+    fn unique_key_scope_renders() {
+        let s = schema();
+        let columns = vec!["region".to_owned(), "qty".to_owned()];
+        let node_name = names::unique_key_scoped("orders", &columns, UniqueScope::Node);
+        let tenant_name = names::unique_key_scoped("orders", &columns, UniqueScope::Tenant);
+        assert_eq!(
+            node_name,
+            names::unique_key("orders", &["org_node_id", "region", "qty"])
+        );
+        assert_eq!(tenant_name, names::unique_key("orders", &columns));
+        assert_ne!(node_name, tenant_name, "the scope is part of the name");
+        assert_eq!(UniqueScope::default(), UniqueScope::Node, "per node by default (§5 Q1)");
+        let key = |op: fn(String, Vec<String>, UniqueScope) -> DdlOp, scope| {
+            render(&s, &op("orders".into(), columns.clone(), scope)).unwrap()
+        };
+        let create = |table, columns, scope| DdlOp::CreateUniqueKey { table, columns, scope };
+        let drop = |table, columns, scope| DdlOp::DropUniqueKey { table, columns, scope };
+        assert_eq!(
+            key(create, UniqueScope::Node),
+            [format!(
+                r#"CREATE UNIQUE INDEX "{node_name}" ON {QUALIFIED} ("tenant_id", "org_node_id", "region", "qty")"#
+            )]
+        );
+        assert_eq!(
+            key(create, UniqueScope::Tenant),
+            [format!(
+                r#"CREATE UNIQUE INDEX "{tenant_name}" ON {QUALIFIED} ("tenant_id", "region", "qty")"#
+            )]
+        );
+        assert_eq!(
+            key(drop, UniqueScope::Node),
+            [format!(
+                r#"DROP INDEX "t_0192f1a2b3c4d5e6f708192a3b4c5d6e"."{node_name}""#
+            )]
+        );
+        assert_eq!(
+            key(drop, UniqueScope::Tenant),
+            [format!(
+                r#"DROP INDEX "t_0192f1a2b3c4d5e6f708192a3b4c5d6e"."{tenant_name}""#
+            )]
+        );
+        let index = |unique, scope| {
+            render(
+                &s,
+                &DdlOp::CreateIndex {
+                    table: "orders".into(),
+                    column: "region".into(),
+                    unique,
+                    scope,
+                },
+            )
+            .unwrap()
+        };
+        assert_eq!(
+            index(true, UniqueScope::Node),
+            [format!(
+                r#"CREATE UNIQUE INDEX "uq_orders_region" ON {QUALIFIED} ("tenant_id", "org_node_id", "region")"#
+            )]
+        );
+        assert_eq!(
+            index(true, UniqueScope::Tenant),
+            [format!(
+                r#"CREATE UNIQUE INDEX "uq_orders_region" ON {QUALIFIED} ("tenant_id", "region")"#
+            )]
+        );
+        for scope in [UniqueScope::Node, UniqueScope::Tenant] {
+            assert_eq!(
+                index(false, scope),
+                [format!(
+                    r#"CREATE INDEX "ix_orders_region" ON {QUALIFIED} ("tenant_id", "region")"#
+                )]
+            );
         }
     }
 }

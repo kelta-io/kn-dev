@@ -474,6 +474,7 @@ mod tests {
             track_history: false,
             flow_access: core_model::FlowAccess::Write,
             icon: None,
+            tree: core_model::Tree::default(),
         };
         let active = CollectionFormulas::compile_user(&prospective, &registry, Limits::default()).unwrap();
         assert!(active.schema().contains_key("Amount"));

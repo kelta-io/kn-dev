@@ -278,6 +278,7 @@ async fn tenant_value_applies_to_new_tokens_only(pool: PgPoolOptions, connect: P
             values: vec![kn_settings::TenantValue {
                 scope: kn_settings::Scope::Tenant,
                 profile_id: None,
+                org_node_id: None,
                 key: REFRESH_IDLE.into(),
                 value: json!(600),
             }],
@@ -402,7 +403,12 @@ async fn claims_come_from_current_data(pool: PgPoolOptions, connect: PgConnectOp
     let s = stack(pool, connect).await;
     let ada = s.user_with_password("ada@example.test", PASSWORD).await;
     let (first, mut refresh) = s.tokens(&mut Jar::default(), "ada@example.test").await;
-    assert!(claims_of(&access_of(&first)).get("profile_name").is_none());
+    // Kn-dev spec p9/02 R18: the root assignment's profile (the stub's default for a user without
+    // one).
+    assert_eq!(
+        claims_of(&access_of(&first))["profile_name"],
+        crate::testing::DEFAULT_PROFILE
+    );
     let profile = Uuid::now_v7();
     s.h.core.put_principal(Principal {
         profile_id: Some(profile),
@@ -1056,4 +1062,69 @@ async fn native_client_has_no_origin_rule(pool: PgPoolOptions, connect: PgConnec
         assert!(set_cookies(&answer).is_empty(), "{origin:?}");
         token = next_token(&answer);
     }
+}
+
+/// Kn-dev spec p9/02 R23: a refresh re-reads the grant's assignment under the lock: a suspended
+/// one, or a node suspended over it, ends the grant with its reason.
+#[sqlx::test(migrations = false)]
+async fn a_suspended_assignment_ends_the_grant(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = stack(pool, connect).await;
+    let ada = s.user_with_password("ada@example.test", PASSWORD).await;
+    let (_, mut refresh) = s.tokens(&mut Jar::default(), "ada@example.test").await;
+    s.h.core
+        .suspend_assignment(crate::testing::root_assignment(s.tenant, ada.user_id), Timestamp::now());
+    let ended = s.refresh(&mut refresh).await;
+    assert_eq!(error_of(&ended), "invalid_grant", "{}", ended.body);
+    assert_eq!(s.revoke_reasons(ada.user_id).await, ["assignment-suspended"]);
+
+    let bob = s.user_with_password("bob@example.test", PASSWORD).await;
+    let (_, mut refresh) = s.tokens(&mut Jar::default(), "bob@example.test").await;
+    let node = s.h.core.add_node("Sales", None);
+    let team = s.h.core.add_assignment(s.tenant, bob.user_id, node, "Sales", &[]);
+    let switched = crate::it::switch::switch(&s, &mut refresh, &team.to_string()).await;
+    assert_eq!(switched.status, 200, "{}", switched.body);
+    s.h.core.suspend_node(node, true, Timestamp::now());
+    let ended = s.refresh(&mut refresh).await;
+    assert_eq!(error_of(&ended), "invalid_grant", "{}", ended.body);
+    assert_eq!(s.revoke_reasons(bob.user_id).await, ["node-suspended"]);
+}
+
+/// Kn-dev spec p9/02 R23: a refresh that read the grant before a switch committed mints at the
+/// binding it reads under the lock, never at the old one.
+#[sqlx::test(migrations = false)]
+async fn a_refresh_racing_a_switch_never_mints_the_old_binding(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = stack(pool, connect).await;
+    let ada = s.user_with_password("ada@example.test", PASSWORD).await;
+    let (_, refresh) = s.tokens(&mut Jar::default(), "ada@example.test").await;
+    let grant = s.grant_of(ada.user_id).await;
+    let node = s.h.core.add_node("Sales", None);
+    let team = s.h.core.add_assignment(s.tenant, ada.user_id, node, "Sales", &[]);
+    let mut holder = s.tdb.admin().await;
+    sqlx::query("BEGIN").execute(&mut holder).await.unwrap();
+    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+        .bind(sql::user_lock_key(s.tenant, ada.user_id))
+        .execute(&mut holder)
+        .await
+        .unwrap();
+    let mut rotating = Jar(refresh.0.clone());
+    let rotation = s.refresh(&mut rotating);
+    let switch = async {
+        s.wait_for_lock_waiters(1).await;
+        // The switch's write, committed while the refresh waits on the lock.
+        sqlx::query(
+            "UPDATE identity.grant SET org_assignment_id = $2, org_node_id = $3, bound_at = now() WHERE id = $1",
+        )
+        .bind(grant)
+        .bind(team)
+        .bind(node)
+        .execute(&mut holder)
+        .await
+        .unwrap();
+        sqlx::query("COMMIT").execute(&mut holder).await.unwrap();
+    };
+    let (rotated, ()) = tokio::join!(rotation, switch);
+    assert_eq!(rotated.status, 200, "{}", rotated.body);
+    let access = claims_of(&access_of(&rotated.json()));
+    assert_eq!(access["org_assignment"], json!(team));
+    assert_eq!(access["profile_name"], "Sales");
 }

@@ -1527,3 +1527,203 @@ async fn entry_span_holds_the_decision_and_the_upstream_connect() {
     reuses.sort();
     assert_eq!(reuses, [Some("false".to_owned()), Some("true".to_owned())]);
 }
+
+// Kn-dev spec p9/10 R22: the custom hosts' TLS listener.
+
+mod tls {
+    use std::sync::Arc;
+
+    use jiff::{SignedDuration, Timestamp};
+    use kn_edge_core::hosts::{CUSTOM_HOSTS, CustomHost};
+    use kn_edge_core::settings::TLS_KEY_READ_INTERVAL;
+    use kn_edge_core::testing::{self, CUSTOM_HOST, EdgeBuilder};
+    use kn_nats::config::ConfigChange;
+    use kn_nats::testing::config_delivery;
+    use serde_json::{Value, json};
+
+    use super::common::{Running, TlsClient, Upstream, request};
+
+    fn valid_for(hours: i64) -> Timestamp {
+        Timestamp::now() + SignedDuration::from_hours(hours)
+    }
+
+    /// An edge with both listeners, [`CUSTOM_HOST`] held by `acme` with a certificate for
+    /// generation 1, and the platform `settings`.
+    async fn edge(upstream: &Upstream, settings: &[(&str, Value)]) -> (Running, CustomHost) {
+        let builder = EdgeBuilder::new().tls_listener();
+        let row = builder.core.add_custom_host(CUSTOM_HOST, builder.tenant);
+        builder.core.set_certificate(CUSTOM_HOST, 1, valid_for(24));
+        (Running::start_tls(builder, upstream.addr, settings).await, row)
+    }
+
+    async fn connect(running: &Running, sni: Option<&str>) -> std::io::Result<TlsClient> {
+        TlsClient::connect(running.tls_addr.unwrap(), sni).await
+    }
+
+    fn get(host: &str) -> Vec<u8> {
+        request("GET", "/api/public/a", &[("host", host)], b"")
+    }
+
+    /// The handler a delivery for `row`'s domain runs (rule 3: the only way the registry and the
+    /// certificate cache change).
+    async fn deliver(running: &Running, row: &CustomHost, change: ConfigChange) {
+        running
+            .edge
+            .dispatcher()
+            .deliver(config_delivery(CUSTOM_HOSTS, None, row.domain_id, change))
+            .await
+            .unwrap();
+    }
+
+    /// An SNI that is not a custom host, or none at all, fails the handshake with the alert
+    /// `unrecognized_name`: there is no default certificate.
+    #[tokio::test]
+    async fn tls_unknown_sni_fails_with_unrecognized_name() {
+        let upstream = Upstream::ok().await;
+        let (running, _) = edge(&upstream, &[]).await;
+        for sni in [Some("other.example.test"), Some(testing::APP_HOST), None] {
+            let error = connect(&running, sni).await.err().expect("refused");
+            assert!(testing::is_unrecognized_name(&error), "{sni:?}: {error}");
+        }
+        assert_eq!(running.builder.core.certificate_reads(), 0);
+        // The custom host itself is served.
+        let mut client = connect(&running, Some(CUSTOM_HOST)).await.unwrap();
+        assert_eq!(client.send(&get(CUSTOM_HOST)).await.unwrap().status, 200);
+        assert_eq!(upstream.seen()[0].target(), b"/acme/api/public/a");
+    }
+
+    /// With the TLS listener configured, the plain listener answers a custom host `421`; the
+    /// platform host is unchanged there.
+    #[tokio::test]
+    async fn tls_plain_listener_misdirects_a_custom_host() {
+        let upstream = Upstream::ok().await;
+        let (running, _) = edge(&upstream, &[]).await;
+        let misdirected = running.get("/api/public/a", &[("host", CUSTOM_HOST)]).await;
+        assert_eq!(misdirected.status, 421);
+        assert_eq!(misdirected.json()["errors"][0]["code"], "MISDIRECTED_REQUEST");
+        assert_eq!(running.get("/acme/api/public/a", &[]).await.status, 200);
+        assert_eq!(upstream.seen().len(), 1);
+        // On the TLS listener, a `Host` other than the SNI is `421` too.
+        let mut client = connect(&running, Some(CUSTOM_HOST)).await.unwrap();
+        let crossed = client.send(&get(testing::APP_HOST)).await.unwrap();
+        assert_eq!(crossed.status, 421);
+    }
+
+    /// A certificate past its `notAfter` is never presented, whether core answers it or it was
+    /// cached while valid.
+    #[tokio::test]
+    async fn tls_expired_certificate_is_never_presented() {
+        let upstream = Upstream::ok().await;
+        let (running, _) = edge(&upstream, &[(TLS_KEY_READ_INTERVAL, json!(0))]).await;
+        let core = &running.builder.core;
+        core.set_certificate(CUSTOM_HOST, 1, Timestamp::now() - SignedDuration::from_hours(1));
+        let error = connect(&running, Some(CUSTOM_HOST)).await.err().expect("refused");
+        assert!(testing::is_unrecognized_name(&error), "{error}");
+
+        // Valid for two seconds: presented and cached, then never again.
+        core.set_certificate(CUSTOM_HOST, 1, Timestamp::now() + SignedDuration::from_secs(2));
+        connect(&running, Some(CUSTOM_HOST)).await.unwrap();
+        assert_eq!(running.edge.certificates().cached_hosts(), vec![CUSTOM_HOST.to_owned()]);
+        tokio::time::sleep(std::time::Duration::from_millis(2500)).await;
+        let error = connect(&running, Some(CUSTOM_HOST)).await.err().expect("refused");
+        assert!(testing::is_unrecognized_name(&error), "{error}");
+        assert!(running.edge.certificates().cached_hosts().is_empty());
+    }
+
+    /// The host's next delivery drops its cached certificate, and the next handshake reads it
+    /// again.
+    #[tokio::test]
+    async fn tls_cache_is_dropped_by_a_delivery() {
+        let upstream = Upstream::ok().await;
+        let (running, row) = edge(&upstream, &[(TLS_KEY_READ_INTERVAL, json!(0))]).await;
+        let core = &running.builder.core;
+        connect(&running, Some(CUSTOM_HOST)).await.unwrap();
+        connect(&running, Some(CUSTOM_HOST)).await.unwrap();
+        assert_eq!(core.certificate_reads(), 1);
+        assert_eq!(running.edge.certificates().cached_hosts(), vec![CUSTOM_HOST.to_owned()]);
+
+        deliver(&running, &row, ConfigChange::Updated).await;
+        assert!(running.edge.certificates().cached_hosts().is_empty());
+        let first = connect(&running, Some(CUSTOM_HOST)).await.unwrap().leaf;
+        assert_eq!(core.certificate_reads(), 2);
+
+        // A renewed certificate is presented after its delivery.
+        core.set_certificate(CUSTOM_HOST, 1, valid_for(48));
+        deliver(&running, &row, ConfigChange::Updated).await;
+        let renewed = connect(&running, Some(CUSTOM_HOST)).await.unwrap().leaf;
+        assert_ne!(first, renewed);
+    }
+
+    /// A certificate of another generation than the registry's is presented but never cached.
+    #[tokio::test]
+    async fn tls_stale_generation_is_not_cached() {
+        let upstream = Upstream::ok().await;
+        let (running, row) = edge(&upstream, &[(TLS_KEY_READ_INTERVAL, json!(0))]).await;
+        let core = &running.builder.core;
+        // The host changed holder (generation 2); core still holds generation 1's certificate.
+        core.bump_custom_host(CUSTOM_HOST);
+        deliver(&running, &row, ConfigChange::Updated).await;
+        connect(&running, Some(CUSTOM_HOST)).await.unwrap();
+        connect(&running, Some(CUSTOM_HOST)).await.unwrap();
+        assert_eq!(core.certificate_reads(), 2);
+        assert!(running.edge.certificates().cached_hosts().is_empty());
+        // Generation 2's certificate is cached.
+        core.set_certificate(CUSTOM_HOST, 2, valid_for(24));
+        connect(&running, Some(CUSTOM_HOST)).await.unwrap();
+        connect(&running, Some(CUSTOM_HOST)).await.unwrap();
+        assert_eq!(core.certificate_reads(), 3);
+        assert_eq!(running.edge.certificates().cached_hosts(), vec![CUSTOM_HOST.to_owned()]);
+    }
+
+    /// Concurrent handshakes of one host make one certificate read, and one host's key is read
+    /// at most once per `edge.tls.key-read-min-interval-seconds`.
+    #[tokio::test]
+    async fn tls_key_reads_are_single_flight_and_spaced() {
+        let upstream = Upstream::ok().await;
+        let (running, row) = edge(&upstream, &[(TLS_KEY_READ_INTERVAL, json!(3600))]).await;
+        let core = running.builder.core.clone();
+        core.delay_certificates(std::time::Duration::from_millis(300));
+        let running = Arc::new(running);
+        let handshakes: Vec<_> = (0..6)
+            .map(|_| {
+                let running = running.clone();
+                tokio::spawn(async move { connect(&running, Some(CUSTOM_HOST)).await.is_ok() })
+            })
+            .collect();
+        for handshake in handshakes {
+            assert!(handshake.await.unwrap());
+        }
+        assert_eq!(core.certificate_reads(), 1);
+
+        // A delivery drops the entry; the next read would come inside the interval: refused.
+        deliver(&running, &row, ConfigChange::Updated).await;
+        let error = connect(&running, Some(CUSTOM_HOST)).await.err().expect("refused");
+        assert!(testing::is_unrecognized_name(&error), "{error}");
+        assert_eq!(core.certificate_reads(), 1);
+    }
+
+    /// A host that leaves the registry is `421` on a connection that was open before.
+    #[tokio::test]
+    async fn tls_a_host_that_left_misdirects_on_an_open_connection() {
+        let upstream = Upstream::ok().await;
+        let (running, row) = edge(&upstream, &[]).await;
+        let mut client = connect(&running, Some(CUSTOM_HOST)).await.unwrap();
+        assert_eq!(client.send(&get(CUSTOM_HOST)).await.unwrap().status, 200);
+        running.builder.core.remove_custom_host(CUSTOM_HOST);
+        deliver(&running, &row, ConfigChange::Deleted).await;
+        assert_eq!(client.send(&get(CUSTOM_HOST)).await.unwrap().status, 421);
+        assert_eq!(upstream.seen().len(), 1);
+    }
+
+    /// The SNI is compared as `Host` is: case and one trailing dot do not matter.
+    #[tokio::test]
+    async fn tls_sni_is_normalized() {
+        let upstream = Upstream::ok().await;
+        let (running, _) = edge(&upstream, &[]).await;
+        for sni in ["Portal.Example.TEST", "portal.example.test."] {
+            let mut client = connect(&running, Some(sni)).await.unwrap();
+            let host = format!("{}.", CUSTOM_HOST.to_ascii_uppercase());
+            assert_eq!(client.send(&get(&host)).await.unwrap().status, 200, "{sni}");
+        }
+    }
+}

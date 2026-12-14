@@ -40,6 +40,9 @@ pub enum Origin {
     RuntimeUser,
     /// The one first administrator created by runtime provisioning.
     RuntimeFirstAdmin,
+    /// An invitation to an org node (kn-dev spec p9/07 R22): the receipt is the
+    /// `org_node_invitation` row the operation id names, never `identity_creation_receipt`.
+    NodeInvitation,
 }
 /// Shared user/provision creation receipt; no delivery state, recipient or capability.
 #[derive(Clone, Debug, Serialize)]
@@ -72,6 +75,7 @@ fn event<'a>(
         subject: Subject::new(format!("kn.identity.invitation-requested.{tenant}"))?,
         key: PartitionKey::new([tenant.to_string(), user.to_string()]),
         event_type: "identity.invitation-requested",
+        org_node: None,
         payload: Requested {
             schema_version: 1,
             operation_id: work.id,
@@ -98,6 +102,22 @@ pub async fn emit(
     let event = event(tenant, user, work, origin, initiator)?;
     emitter.emit(tx, context, event).await
 }
+/// Kn-dev spec p9/07 R22: an org node invitation's delivery trigger, in the invitation's own
+/// transaction after its `org_node_invitation` row (id `work.id`, the same generation and
+/// initiator) is written. It writes no creation receipt: kn-identity verifies the trigger with
+/// core's internal read of that row.
+pub async fn emit_node_invitation(
+    emitter: &Emitter,
+    tx: &mut TenantTx<'_>,
+    context: &EventContext,
+    user: Uuid,
+    work: &WorkReference,
+    initiator: &Initiator,
+) -> Result<PendingReceipt, EmitError> {
+    let event = event(tx.tenant(), user, work, Origin::NodeInvitation, initiator)?;
+    emitter.emit(tx, context, event).await
+}
+
 /// Existing labelled provision transaction variant, explicitly scoped to the new tenant.
 #[allow(clippy::too_many_arguments)] // Existing explicit platform transaction/context boundary.
 pub async fn emit_platform(
@@ -131,6 +151,12 @@ async fn persist<'a>(
     let origin = match origin {
         Origin::RuntimeUser => "RUNTIME_USER",
         Origin::RuntimeFirstAdmin => "RUNTIME_FIRST_ADMIN",
+        // Its receipt is the invitation row ([`emit_node_invitation`]).
+        Origin::NodeInvitation => {
+            return Err(EmitError::Json(<serde_json::Error as serde::ser::Error>::custom(
+                "a node invitation has no creation receipt",
+            )));
+        }
     };
     sqlx::query("INSERT INTO identity_creation_receipt(id,tenant_id,user_id,subject_generation,origin,initiator) VALUES($1,$2,$3,$4,$5,$6::jsonb)")
  .bind(work.id).bind(tenant.as_uuid()).bind(user).bind(&work.subject_generation).bind(origin).bind(serde_json::to_string(initiator)?)

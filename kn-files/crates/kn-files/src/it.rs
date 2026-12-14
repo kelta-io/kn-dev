@@ -382,11 +382,15 @@ impl Stack {
     }
 
     fn user_caller(&self, user: Uuid) -> kn_jose::call::Caller {
+        // Kn-dev spec p9/03 R39: core signs a native route call's user with the request's binding.
+        let binding = kn_service::assertion::testing::default_binding(self.tenant.as_uuid(), user);
         kn_jose::call::Caller {
             sub: user.to_string(),
             user_type: "INTERNAL".to_owned(),
             source: None,
             via: None,
+            nid: Some(binding.node.to_string()),
+            aid: Some(binding.assignment.to_string()),
         }
     }
 
@@ -458,6 +462,8 @@ impl Stack {
                 user_type: "SERVICE".to_owned(),
                 source: Some(kn_jose::call::SOURCE_PORT.to_owned()),
                 via: None,
+                nid: None,
+                aid: None,
             }),
             ..CallOptions::default()
         };
@@ -486,6 +492,7 @@ impl Stack {
             tenant: self.tenant,
             creator: Creator::User(self.user),
             via: None,
+            binding: None,
             assertion: Secret::new("assertion".to_owned()),
         }
     }
@@ -578,8 +585,26 @@ mod tests {
         let db = tdb.db();
         let mut tx = db.begin_platform("test: catalog").await.unwrap();
         let schema = kn_db::SchemaName::parse(crate::audit::SCHEMA).unwrap();
-        let exceptions =
+        let mut exceptions =
             kn_outbox::testing::catalog_exceptions_in(kn_outbox::QueueSchema::named(&schema));
+        // Kn-dev spec p9/03 R12, R38 and p9/06 R51: kn-files' own tables, read and written
+        // root-bound. An attachment's reach is its record's, checked at the caller's binding.
+        for (table, reason) in [
+            (
+                "files.attachment",
+                "An attachment inherits its record's node, with no column of its own (kn-dev spec p9/06 R51)",
+            ),
+            (
+                "files.audit_pending",
+                "kn-files' own audit queue, written root-bound (kn-dev spec p9/03 R12, R38)",
+            ),
+        ] {
+            exceptions.push(kn_db::testing::Exception::new(
+                table,
+                kn_db::testing::Convention::TreeScoped,
+                reason,
+            ));
+        }
         if let Err(violations) =
             kn_db::testing::check_catalog(&mut tx, &[crate::audit::SCHEMA], &exceptions).await
         {

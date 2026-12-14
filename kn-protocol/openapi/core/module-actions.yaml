@@ -20,6 +20,7 @@ paths:
       operationId: listModuleActions
       x-kn-agent: {expose: tool, tier: read, gate: none}
       x-kn-caller: member
+      x-kn-tree: {scope: root-only, detail: "The module acts as its install principal; a caller below the root would reach the whole tenant through it (kn-dev spec p9/06 R49)."}
       summary: The direct module actions the caller may call, ordered by id.
       description: Route `core.module-actions`. `filter[module]` narrows by module id. `page[size]` defaults to 100 and is clamped to 1–200; `page[number]` from 1.
       parameters:
@@ -66,6 +67,7 @@ paths:
       operationId: getModuleAction
       x-kn-agent: {expose: tool, tier: read, gate: none}
       x-kn-caller: member
+      x-kn-tree: {scope: root-only, detail: "The module acts as its install principal; a caller below the root would reach the whole tenant through it (kn-dev spec p9/06 R49)."}
       summary: One direct module action the caller may call.
       description: Route `core.module-actions`. An unknown id, a non-direct action, an inactive install's action and an action the caller may not call are the same `404 NOT_FOUND`.
       parameters:

@@ -180,6 +180,15 @@ rust = ["core-authz", "kn-core", "kn-identity", "kn-notify", "kn-mcp"]
 pnpm = ["kn-cli"]
 jobs = ["protocol"]
 
+# The tree table (kn-dev spec p9/04 R10): kn-routes parses it, and the edge's guard and core's
+# tree gate embed it through their own links, so a tag change tests all three (and, through the
+# Cargo graph, kn-edge and kn-core). Core's routes file and the module route files feed
+# kn-protocol's `check:tree`, which the rules above and `kn-protocol/**` already run.
+[[path]]
+glob = ["kn-protocol/generated/tree-operations.json"]
+rust = ["kn-routes", "kn-edge-core", "core-authz"]
+jobs = ["protocol"]
+
 # kn-mcp's route contract (kn-dev spec p8/12 §7): openapi_versions_match reads it through its link.
 [[path]]
 glob = ["kn-protocol/openapi/modules/kn-mcp.yaml"]

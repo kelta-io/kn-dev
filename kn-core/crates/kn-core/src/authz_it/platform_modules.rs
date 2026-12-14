@@ -53,6 +53,7 @@ async fn harness(
     } else {
         crate::testing::load_kn_notify();
     }
+    // After the load: `migrated` copies the template of this process's distribution set.
     let tdb = migrated(pool, connect).await;
     crate::testing::register_kn_notify(&tdb.db()).await;
     if registered {

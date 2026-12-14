@@ -24,6 +24,7 @@ pub mod registry;
 pub mod schema;
 pub mod search;
 pub mod spec;
+pub mod tree;
 pub mod ui_routes;
 
 #[cfg(test)]
@@ -38,6 +39,7 @@ pub use registry::{
     AuthorizationVersion, ChildRollup, Collection, CollectionIdentity, Field, Origin, Pattern, RuleEvent, RuleSeverity,
     SystemCollectionRegistry, ToMany, UniqueKey, ValidationRule, to_many_of,
 };
+pub use tree::{Tree, TreeReads, TreeScope, UniqueItem, UniqueScope};
 
 /// The name of the `validation-rules` collection (spec p2/26).
 pub const VALIDATION_RULES: &str = "validation-rules";
@@ -45,7 +47,7 @@ pub use spec::{
     Access, AccessWhen, AgentAccess, AgentReason, AgentWrite, AutoNumberSpec, Classification, CollectionSpec,
     DeriveLookup, DeriveSpec, FieldSpec, FlowAccess, FormulaReturnType, FormulaSpec, Kind, ModuleWrite, NativeWrite,
     OnDelete, OwnerScope, OwnerSpec, ReferenceSpec, RollupCondition, RollupFunction, RollupSpec, SchemaFromSpec,
-    SidecarSpec, Tenancy, Within, WritableBy,
+    SidecarSpec, SystemTreeScope, Tenancy, Within, WritableBy,
 };
 
 /// Picklist configuration and validation (p2/15).

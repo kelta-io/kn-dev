@@ -124,7 +124,13 @@ async fn act(
     act: Act,
 ) -> Result<Option<Uuid>, ApiError> {
     let id = Uuid::try_parse(raw).map_err(|_| not_found(raw))?;
-    let mut tx = state.db().begin_tenant(&caller.tenant.scope()).await?;
+    let mut tx = state
+        .db()
+        .begin_tenant(
+            &caller.tenant.scope(),
+            kn_db::NodeBinding::root("core-modules:dead_api"),
+        )
+        .await?;
     let Some((letter, ..)) = dead::find(&mut tx, id).await? else {
         return Err(not_found(raw));
     };

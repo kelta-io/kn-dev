@@ -9,9 +9,22 @@ pub(crate) fn actor(request: &AdmissionRequest) -> (Uuid, Uuid) {
 pub(crate) fn target(request: &AdmissionRequest) -> Uuid {
     request.target.tenant_id
 }
+/// The assignment the request's credential is bound to (kn-dev spec p9/07 R24).
+pub(crate) fn assignment(request: &AdmissionRequest) -> Uuid {
+    request.actor.org_assignment_id
+}
+/// The user the request targets: a `USER` resource's, or a work's `userId`.
+pub(crate) fn target_user(request: &AdmissionRequest) -> Option<Uuid> {
+    match request.target.resource {
+        Resource::User { user_id } => Some(user_id),
+        Resource::DeliveryWork { user_id, .. } => user_id,
+        Resource::DeliveryWorkCollection {} => None,
+    }
+}
 pub(crate) fn admission_fixture(
     request: AdmissionRequest,
     row: &core_identity_data::security::TargetProjection,
+    profile: Uuid,
     platform_admin: bool,
     now: Timestamp,
     ttl: Duration,
@@ -20,7 +33,7 @@ pub(crate) fn admission_fixture(
     let bytes=serde_json::to_vec(&serde_json::json!({
         "schemaVersion":1,"requestId":request.request_id,"actor":request.actor,"action":request.action,"target":request.target,
         "admissionId":Uuid::now_v7(),"admittedAt":now.to_string(),"expiresAt":(now+ttl).to_string(),
-        "caller":{"tenantActive":true,"userActiveInternal":true,"profileId":row.profile_id,"manageUsers":true,"platformAdmin":platform_admin,
+        "caller":{"tenantActive":true,"userActiveInternal":true,"profileId":profile,"manageUsers":true,"platformAdmin":platform_admin,
         "coordination":{"incarnation":row.coordination.incarnation,"revision":row.coordination.revision},"authorization":{"revision":"0","inputHash":"a".repeat(64)}}
     })).map_err(|_|Error::Unavailable)?;
     admission(&bytes, request, deadline)
@@ -124,6 +137,8 @@ pub(crate) fn automatic_fixture(
             false,
             serde_json::json!({"kind":"TENANT","id":Uuid::from_u128(1),"etag":"\"fixture-revision1\""}),
         ),
+        // A node invitation reads no policy P (kn-dev spec p9/07 R22).
+        Origin::NodeInvitation => return Err(Error::Unavailable),
         Origin::RuntimeUser => (
             value,
             serde_json::json!({"kind":"PACKAGED_DEFAULT","key":"identity.auto-invite-on-create","catalogVersion":"1.0.0","definitionHash":"a".repeat(64),"value":value}),

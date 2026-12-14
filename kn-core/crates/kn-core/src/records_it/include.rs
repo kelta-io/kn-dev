@@ -134,8 +134,8 @@ async fn include_reads_one_snapshot(pool: PgPoolOptions, connect: PgConnectOptio
     let tenant = h.scope.id().as_uuid();
     let late = Uuid::now_v7();
     let insert = format!(
-        "INSERT INTO {contacts} (id, tenant_id, created_at, updated_at, name, account) \
-         VALUES ('{late}', '{tenant}', now(), now(), 'late', '{acme}')"
+        "INSERT INTO {contacts} (id, tenant_id, org_node_id, created_at, updated_at, name, account) \
+         VALUES ('{late}', '{tenant}', '{tenant}', now(), now(), 'late', '{acme}')"
     );
     let path = format!("accounts/{acme}?include=contacts");
     let (answer, ()) = tokio::join!(h.call(Method::GET, &path, None), async {
@@ -189,8 +189,8 @@ async fn aggregate_counts_every_row(pool: PgPoolOptions, connect: PgConnectOptio
     let tenant = h.scope.id().as_uuid();
     h.tdb
         .run_as_platform(&format!(
-            "INSERT INTO {gadgets} (id, tenant_id, created_at, updated_at, name, size) \
-             SELECT gen_random_uuid(), '{tenant}', now(), now(), 'g' || g, \
+            "INSERT INTO {gadgets} (id, tenant_id, org_node_id, created_at, updated_at, name, size) \
+             SELECT gen_random_uuid(), '{tenant}', '{tenant}', now(), now(), 'g' || g, \
                     CASE WHEN g % 4 = 0 THEN NULL ELSE g % 3 END \
              FROM generate_series(1, 2500) AS g"
         ))

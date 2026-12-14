@@ -1,6 +1,6 @@
 # P9.00 — Spike: closure-table RLS for the org tree
 
-> **Status:** ✅ Done (2026-12-12; #1018, #1019, #1020, #1021). [`RESULT.md`](../../spikes/p9-00-closure-rls/RESULT.md):
+> **Status:** ✅ Done (2026-12-12; #1018, #1019, #1020, #1021). [`RESULT.md`](https://github.com/kelta-io/kn-dev/blob/f59a0b2768d4be8c6c5d99651c9547eb2da51600/spikes/p9-00-closure-rls/RESULT.md):
 > correctness green; 98 of 107 timing cells pass with C6–C10; Q9's moves take 35–90 ms; K = 2048.
 > Craig decided Q1 and Q2 (2026-12-11) and Q3–Q5 (2026-12-12) (→ §5): **design call 1 stands, the
 > closure table**, with its residual misses accepted as stated costs and C10's root role allowed. Blocking for Phase 9: its result decides design

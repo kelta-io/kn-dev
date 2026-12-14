@@ -58,7 +58,11 @@ async fn run(
             Err(security::Error::NotFound) => None,
             Err(error) => return Err(error.into()),
         };
-        let mut tx = state.db.begin_tenant(&scope).await.map_err(|_| Failure::Unavailable)?;
+        let mut tx = state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:delivery/manual"))
+            .await
+            .map_err(|_| Failure::Unavailable)?;
         let lock = fence::lock(&mut tx, target.user, deadline)
             .await
             .map_err(|_| Failure::Unavailable)?;
@@ -139,6 +143,7 @@ async fn run(
                 credential_epoch: epoch,
                 resume: None,
                 headless: None,
+                activates: false,
             },
         )
         .await

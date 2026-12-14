@@ -57,6 +57,8 @@ pub const AUTOMATIC_POLICY: &str = "/internal/identity-security/automatic-policy
 pub const PASSWORD_POLICY: &str = "/internal/identity-security/password-policy";
 /// Authoritative durable source-creation receipt; ordinary subject facts are not authority.
 pub const CREATION_RECEIPTS: &str = "/internal/identity-security/creation-receipts";
+/// Kn-dev spec p9/07 R22: an org node invitation, the receipt of a `NODE_INVITATION` trigger.
+pub const NODE_INVITATIONS: &str = "/internal/tenants/{tenantId}/org-node-invitations/{id}";
 
 /// Closed, value-free failure vocabulary for the security seam.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
@@ -97,6 +99,8 @@ pub enum Action {
     /// List or end another user's device sessions, or sign them out everywhere (kn-dev spec
     /// p8/03 R21–R23).
     DeviceSessions,
+    /// List or unlink another user's federated identities (kn-dev spec p9/07 R24).
+    FederatedIdentity,
 }
 
 /// Typed request target. A work UUID is never interpreted as a user UUID.
@@ -116,6 +120,10 @@ pub enum Resource {
         /// The exact authorized work UUID.
         #[serde(rename = "workId")]
         work_id: Uuid,
+        /// The work's user (kn-dev spec p9/07 R24): core judges a binding below the root by it.
+        /// Sent only for such a binding; a root binding's request is unchanged.
+        #[serde(rename = "userId", default, skip_serializing_if = "Option::is_none")]
+        user_id: Option<Uuid>,
     },
     /// Coarse authorization exclusively for malformed-path unconditional404/no lookup.
     /// This never authorizes a valid work resource read or any credential issuance.
@@ -127,7 +135,7 @@ impl Resource {
     fn id(self) -> Option<Uuid> {
         match self {
             Self::User { user_id } => Some(user_id),
-            Self::DeliveryWork { work_id } => Some(work_id),
+            Self::DeliveryWork { work_id, .. } => Some(work_id),
             Self::DeliveryWorkCollection {} => None,
         }
     }
@@ -138,12 +146,18 @@ impl Resource {
 struct Actor {
     tenant_id: Uuid,
     user_id: Uuid,
-    credential_kind: Oidc,
+    /// The assignment the credential is bound to (the assertion's `aid`, kn-dev spec p9/07
+    /// R24): core judges its profile and node.
+    org_assignment_id: Uuid,
+    credential_kind: Kind,
 }
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-enum Oidc {
+/// The caller's credential: an OIDC session or a PAT, each bound to an assignment (R24).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+enum Kind {
     #[serde(rename = "OIDC")]
     Oidc,
+    #[serde(rename = "PAT")]
+    Pat,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -171,21 +185,31 @@ impl AdmissionRequest {
         self.action
     }
 
-    pub(crate) fn is_own_verification(&self) -> bool {
-        self.action == Action::EmailVerification
-            && self.actor.tenant_id == self.target.tenant_id
+    /// Kn-dev spec p9/07 R24 (1): the own branch, admitted at every binding without
+    /// `MANAGE_USERS`: the caller's own verification mail and its own sessions.
+    pub(crate) fn is_own(&self) -> bool {
+        matches!(self.action, Action::EmailVerification | Action::DeviceSessions) && self.is_own_target()
+    }
+
+    fn is_own_target(&self) -> bool {
+        self.actor.tenant_id == self.target.tenant_id
             && self.target.resource
                 == Resource::User {
                     user_id: self.actor.user_id,
                 }
     }
-    /// PAT/anonymous assertions are refused locally, before privileged lookup. `amr`, not the
-    /// optional WebSocket credential claims, establishes authenticated credential provenance.
+    /// A session (`amr` `oidc`) or a PAT (`amr` `pat`), with the assignment its assertion binds
+    /// (kn-dev spec p9/07 R24); every other credential, and an assertion without a binding, is
+    /// refused locally, before privileged lookup. `amr`, not the optional WebSocket credential
+    /// claims, establishes authenticated credential provenance.
     pub fn for_context(ctx: &TenantCtx, action: Action, tenant: Uuid, resource: Resource) -> Result<Self, Error> {
         let user = ctx.assertion.subject.ok_or(Error::Unauthorized)?;
-        if ctx.assertion.amr != Some(Amr::Oidc) {
-            return Err(Error::Forbidden);
-        }
+        let kind = match ctx.assertion.amr {
+            Some(Amr::Oidc) => Kind::Oidc,
+            Some(Amr::Pat) => Kind::Pat,
+            _ => return Err(Error::Forbidden),
+        };
+        let binding = ctx.assertion.binding.ok_or(Error::Unauthorized)?;
         if user.is_nil()
             || ctx.id().is_nil()
             || tenant.is_nil()
@@ -204,7 +228,8 @@ impl AdmissionRequest {
             actor: Actor {
                 tenant_id: ctx.id(),
                 user_id: user,
-                credential_kind: Oidc::Oidc,
+                org_assignment_id: binding.assignment,
+                credential_kind: kind,
             },
             action,
             target: Target {
@@ -226,6 +251,7 @@ impl AdmissionRequest {
         resource: Resource,
     ) -> Result<Self, Error> {
         let user = ctx.assertion.subject.ok_or(Error::Unauthorized)?;
+        let binding = ctx.assertion.binding.ok_or(Error::Unauthorized)?;
         if ctx.assertion.amr != Some(Amr::Delegated)
             || ctx.assertion.actor.is_none()
             || action != Action::ViewDeliveryWork
@@ -249,7 +275,8 @@ impl AdmissionRequest {
             actor: Actor {
                 tenant_id: ctx.id(),
                 user_id: user,
-                credential_kind: Oidc::Oidc,
+                org_assignment_id: binding.assignment,
+                credential_kind: Kind::Oidc,
             },
             action,
             target: Target {
@@ -257,6 +284,11 @@ impl AdmissionRequest {
                 resource,
             },
         })
+    }
+    /// Whether the request's binding is the tenant's root: a binding below it is judged by core
+    /// on the target (kn-dev spec p9/07 R24).
+    pub fn root_binding(ctx: &TenantCtx) -> bool {
+        ctx.assertion.binding.is_some_and(|b| b.is_root(ctx.id()))
     }
     /// The target tenant; it cannot be rebound after A.
     pub fn tenant(&self) -> Uuid {
@@ -401,7 +433,7 @@ fn admission(bytes: &[u8], request: AdmissionRequest, deadline: Instant) -> Resu
         || decimal(&raw.caller.authorization.revision, 9007199254740991, true).is_none()
         || !hash(&raw.caller.authorization.input_hash)
         || (!raw.caller.platform_admin
-            && !request.is_own_verification()
+            && !request.is_own()
             && (request.actor.tenant_id != request.target.tenant_id || !raw.caller.manage_users))
         || (request.action == Action::EmailVerification && request.actor.tenant_id != request.target.tenant_id)
         || Instant::now() >= deadline
@@ -589,6 +621,28 @@ pub enum Origin {
     RuntimeUser,
     /// Runtime tenant's independently invited first administrator.
     RuntimeFirstAdmin,
+    /// An invitation to an org node (kn-dev spec p9/07 R22): its receipt is core's
+    /// `org_node_invitation` row, and `identity.auto-invite-on-create` does not apply.
+    NodeInvitation,
+}
+impl Origin {
+    /// Canonical SQL/protocol name.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::RuntimeUser => "RUNTIME_USER",
+            Self::RuntimeFirstAdmin => "RUNTIME_FIRST_ADMIN",
+            Self::NodeInvitation => "NODE_INVITATION",
+        }
+    }
+    /// Parses a stored name.
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "RUNTIME_USER" => Some(Self::RuntimeUser),
+            "RUNTIME_FIRST_ADMIN" => Some(Self::RuntimeFirstAdmin),
+            "NODE_INVITATION" => Some(Self::NodeInvitation),
+            _ => None,
+        }
+    }
 }
 
 /// Verified initiating credential provenance recorded in the Core source transaction.
@@ -687,8 +741,32 @@ pub struct CreationReceipt {
     initiator: Initiator,
     expires_at: Timestamp,
     deadline: Instant,
+    /// The invited node's name, on a `NODE_INVITATION` receipt only.
+    node_name: Option<String>,
+    /// The invited node, on a `NODE_INVITATION` receipt only.
+    node: Option<Uuid>,
+    /// Whether the invitation created its user (`existingUser: false`), on a `NODE_INVITATION`
+    /// receipt only.
+    created_user: bool,
 }
 impl CreationReceipt {
+    /// The invited node's display name (kn-dev spec p9/07 R22), on a node invitation's receipt.
+    pub fn node_name(&self) -> Option<&str> {
+        self.node_name.as_deref()
+    }
+
+    /// The invited node a mail is branded at (kn-dev spec p9/07 R22, p9/08 R17): `None` on any
+    /// other receipt and for the tenant's root, which is never sent.
+    pub fn invited_node(&self) -> Option<Uuid> {
+        self.node.filter(|node| *node != self.tenant)
+    }
+
+    /// Whether a node invitation created its user `PENDING_ACTIVATION` (kn-dev spec p9/07 R22,
+    /// decided 2026-12-13): only such an invitation mints a link that activates the user.
+    pub fn created_user(&self) -> bool {
+        self.created_user
+    }
+
     /// Narrows the actual SQL transaction/commit budget to both this Core lease and the
     /// original request deadline. `clock_started` must precede the supplied fresh DB-clock read.
     pub fn bind_deadline(
@@ -729,6 +807,7 @@ fn creation(bytes: &[u8], request: &CreationRequest, deadline: Instant) -> Resul
         || raw.tenant_id != request.tenant_id
         || raw.user_id != request.user_id
         || raw.operation_id != request.operation_id
+        || raw.origin == Origin::NodeInvitation
         || !raw.initiator.valid()
         || Instant::now() >= deadline
     {
@@ -745,6 +824,71 @@ fn creation(bytes: &[u8], request: &CreationRequest, deadline: Instant) -> Resul
         initiator: raw.initiator,
         expires_at,
         deadline,
+        node_name: None,
+        node: None,
+        created_user: false,
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct RawInvitation {
+    schema_version: u8,
+    id: Uuid,
+    tenant_id: Uuid,
+    user_id: Uuid,
+    org_node_id: Uuid,
+    org_node_name: String,
+    user_type: String,
+    existing_user: bool,
+    subject_generation: String,
+    origin: Origin,
+    initiator: Initiator,
+    created_at: String,
+    observed_at: String,
+    expires_at: String,
+}
+/// Kn-dev spec p9/07 R22: an org node invitation read back as the trigger's receipt. The
+/// invitation's id is the operation; its user, generation and initiator are what the trigger must
+/// equal ([`CreationReceipt::matches`]); the user is checked there, so a trigger that names
+/// another user is a binding mismatch.
+pub(crate) fn invitation(
+    bytes: &[u8],
+    tenant: Uuid,
+    operation: Uuid,
+    deadline: Instant,
+) -> Result<CreationReceipt, Error> {
+    let raw: RawInvitation = serde_json::from_slice(bytes).map_err(|_| Error::Unavailable)?;
+    if raw.schema_version != 1
+        || raw.id != operation
+        || raw.tenant_id != tenant
+        || raw.user_id.is_nil()
+        || raw.org_node_id.is_nil()
+        || raw.origin != Origin::NodeInvitation
+        || !matches!(raw.user_type.as_str(), "INTERNAL" | "PORTAL")
+        || raw.org_node_name.is_empty()
+        || raw.org_node_name.chars().count() > 200
+        || raw.created_at.parse::<Timestamp>().is_err()
+        || !raw.initiator.valid()
+        || raw.initiator.producer().is_some()
+        || Instant::now() >= deadline
+    {
+        return Err(Error::Unavailable);
+    }
+    let generation = Generation::parse(&raw.subject_generation, raw.tenant_id, raw.user_id)?;
+    let (_, expires_at) = times(&raw.observed_at, &raw.expires_at)?;
+    Ok(CreationReceipt {
+        tenant: raw.tenant_id,
+        user: raw.user_id,
+        operation: raw.id,
+        generation,
+        origin: raw.origin,
+        initiator: raw.initiator,
+        expires_at,
+        deadline,
+        node_name: Some(raw.org_node_name),
+        node: Some(raw.org_node_id),
+        created_user: !raw.existing_user,
     })
 }
 
@@ -1142,18 +1286,33 @@ async fn post(
     deadline: Instant,
 ) -> Result<Vec<u8>, Error> {
     let body = serde_json::to_vec(request).map_err(|_| Error::Unavailable)?;
+    let url = core.base.join(route).map_err(|_| Error::Unavailable)?;
+    send(
+        core,
+        core.client
+            .post(url)
+            .header("content-type", "application/json")
+            .body(body),
+        deadline,
+    )
+    .await
+}
+
+/// One bounded `GET` of `path` (already built from validated UUIDs).
+async fn get(core: &HttpCore, path: &str, deadline: Instant) -> Result<Vec<u8>, Error> {
+    let url = core.base.join(path).map_err(|_| Error::Unavailable)?;
+    send(core, core.client.get(url), deadline).await
+}
+
+async fn send(core: &HttpCore, request: reqwest::RequestBuilder, deadline: Instant) -> Result<Vec<u8>, Error> {
     let timeout = deadline
         .checked_duration_since(Instant::now())
         .ok_or(Error::Unavailable)?
         .min(core.timeout.get());
     let call = async {
-        let mut response = core
-            .client
-            .post(core.base.join(route).map_err(|_| Error::Unavailable)?)
+        let mut response = request
             .header("authorization", format!("Bearer {}", core.token.expose()))
-            .header("content-type", "application/json")
             .header("cache-control", "no-store")
-            .body(body)
             .send()
             .await
             .map_err(|_| Error::Unavailable)?;
@@ -1216,6 +1375,10 @@ pub async fn automatic_policy(
     origin: Origin,
     deadline: Instant,
 ) -> Result<AutomaticPolicy, Error> {
+    // A node invitation is the request to send; it has no policy P (kn-dev spec p9/07 R22).
+    if origin == Origin::NodeInvitation {
+        return Err(Error::Unavailable);
+    }
     let deadline = deadline.min(Instant::now() + MAX_OBSERVATION_TTL);
     let request = PolicyRequest {
         schema_version: 1,
@@ -1269,6 +1432,24 @@ pub async fn creation_receipt(
         &request,
         deadline,
     )
+}
+
+/// Kn-dev spec p9/07 R22: reads core's org node invitation `operation` of `tenant`, the receipt of
+/// a `NODE_INVITATION` trigger, outside every target lock.
+pub async fn node_invitation(
+    core: &HttpCore,
+    tenant: Uuid,
+    operation: Uuid,
+    deadline: Instant,
+) -> Result<CreationReceipt, Error> {
+    let deadline = deadline.min(Instant::now() + MAX_OBSERVATION_TTL);
+    if tenant.is_nil() || operation.is_nil() {
+        return Err(Error::Unavailable);
+    }
+    let path = NODE_INVITATIONS
+        .replace("{tenantId}", &tenant.to_string())
+        .replace("{id}", &operation.to_string());
+    invitation(&get(core, &path, deadline).await?, tenant, operation, deadline)
 }
 
 #[cfg(test)]

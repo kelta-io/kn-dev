@@ -6,7 +6,7 @@ use super::super::apply_prereqs::SERVICE;
 use super::*;
 
 const MODULE: &str = "acc-ledger";
-const PAID: &str = "acc-ledger.paid";
+pub(super) const PAID: &str = "acc-ledger.paid";
 const EVENTS: &str = "module-events";
 const RATE: &str = "modules.events.publish-max-per-minute";
 
@@ -20,7 +20,7 @@ fn paid_type() -> Value {
     })
 }
 
-fn publisher() -> Version<'static> {
+pub(super) fn publisher() -> Version<'static> {
     Version {
         id: MODULE,
         version: "1.0.0",
@@ -29,7 +29,7 @@ fn publisher() -> Version<'static> {
     }
 }
 
-fn event(id: Option<Uuid>, event_type: &str, payload: Value) -> Value {
+pub(super) fn event(id: Option<Uuid>, event_type: &str, payload: Value) -> Value {
     let mut data = json!({"type": EVENTS, "attributes": {"eventType": event_type, "payload": payload}});
     if let Some(id) = id {
         data["id"] = json!(id);
@@ -62,7 +62,7 @@ impl Fixture {
         document: Option<&Value>,
     ) -> Answered {
         let now = jiff::Timestamp::now().as_second();
-        let assertion = self.h.running.signer.sign_claims(&json!({
+        let assertion = self.h.running.sign_bound(&json!({
             "iss": kn_service::assertion::ISSUER, "aud": crate::AUDIENCE, "iat": now, "exp": now + 30,
             "tid": self.h.b.uuid(), "sub": user, "amr": amr, "htm": method.as_str(), "htu": path,
         }));
@@ -94,7 +94,7 @@ impl Fixture {
         }
     }
 
-    async fn publish(&self, user: Uuid, amr: &str, document: &Value) -> Answered {
+    pub(super) async fn publish(&self, user: Uuid, amr: &str, document: &Value) -> Answered {
         let path = api_path(&self.h.b, EVENTS);
         self.as_user(user, amr, Method::POST, &path, Some(document)).await
     }
@@ -243,6 +243,54 @@ async fn a_publish_is_checked_in_order_and_reaches_the_stream(pool: PgPoolOption
 
 /// C23: a named run must be the tenant's (`400 reference`); a run's root becomes the event's
 /// `correlationId`.
+/// Kn-dev spec p9/06 R48: a module publishes at a node it names, one of the tenant's, else the
+/// root; an unknown node is `400 reference` at the relationship.
+#[sqlx::test(migrations = false)]
+async fn names_the_node(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect, &[]).await;
+    let (_, principal) = f.publisher().await;
+    let x = f.h.region_node(&f.h.b, "X").await;
+    let at = |node: Uuid| {
+        let mut document = event(Some(Uuid::now_v7()), PAID, json!({"invoiceId": "inv-1"}));
+        document["data"]["relationships"] = json!({"orgNode": {"data": {"type": "org-nodes", "id": node}}});
+        document
+    };
+    let named = f.publish(principal, SERVICE, &at(x)).await;
+    assert_eq!(named.status, StatusCode::CREATED, "{}", named.body);
+    assert_eq!(named.body["data"]["relationships"]["orgNode"]["data"]["id"], json!(x));
+    let id = Uuid::parse_str(named.body["data"]["id"].as_str().unwrap()).unwrap();
+    assert_eq!(f.published(id).await["eventType"], PAID);
+
+    let root = f
+        .publish(principal, SERVICE, &event(None, PAID, json!({"invoiceId": "inv-2"})))
+        .await;
+    assert_eq!(root.status, StatusCode::CREATED, "{}", root.body);
+    assert_eq!(
+        root.body["data"]["relationships"]["orgNode"]["data"]["id"],
+        json!(f.h.b.uuid()),
+        "absent is the root"
+    );
+
+    let unknown = f.publish(principal, SERVICE, &at(Uuid::now_v7())).await;
+    assert_eq!(
+        unknown.refused(),
+        (StatusCode::BAD_REQUEST, "reference"),
+        "{}",
+        unknown.body
+    );
+    assert_eq!(
+        unknown.body["errors"][0]["source"]["pointer"],
+        "/data/relationships/orgNode"
+    );
+    let other = f.h.region_node(&f.h.a, "Elsewhere").await;
+    let foreign = f.publish(principal, SERVICE, &at(other)).await;
+    assert_eq!(
+        foreign.refused(),
+        (StatusCode::BAD_REQUEST, "reference"),
+        "another tenant's node"
+    );
+}
+
 #[sqlx::test(migrations = false)]
 async fn a_named_run_sets_the_correlation_id(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = Fixture::new(pool, connect, &[]).await;
@@ -266,8 +314,8 @@ async fn a_named_run_sets_the_correlation_id(pool: PgPoolOptions, connect: PgCon
     for (id, parent) in [(root, None), (child, Some(root))] {
         sqlx::query(
             "INSERT INTO flow_run (id, tenant_id, flow_name, flow_display_name, flow_version, status, trigger, actor_source, \
-             parent_run_id, root_run_id) VALUES ($1, $2, 'invoice-paid', 'Invoice paid', 1, 'RUNNING', '{\"type\": \"manual\"}', \
-             'CALLER', $3, $3)",
+             parent_run_id, root_run_id, org_node_id, bound_at) VALUES ($1, $2, 'invoice-paid', 'Invoice paid', 1, 'RUNNING', \
+             '{\"type\": \"manual\"}', 'CALLER', $3, $3, $2, now())",
         )
         .bind(id)
         .bind(f.h.b.uuid())

@@ -21,6 +21,7 @@ users on AnyUpdate: users.userType
 users on Delete: profiles.name
 users on Delete: users.profileId
 users on Delete: users.userType
+profiles on write assignableProfiles: profiles.name
 profiles on write description: profiles.description
 profiles on write description: profiles.isSystem
 profiles on write description: profiles.name
@@ -29,10 +30,12 @@ profiles on write name: auth-methods.name
 profiles on write name: auth-methods.profiles
 profiles on write name: oidc-providers.name
 profiles on write name: oidc-providers.provisioning
+profiles on write name: profiles.assignableProfiles
 profiles on write name: profiles.isSystem
 profiles on write name: profiles.name
 profiles on write name: ui-slot-assignments.name
 profiles on write name: ui-slot-assignments.profile
+profiles on AnyUpdate: profiles.assignableProfiles
 profiles on AnyUpdate: profiles.name
 profiles on AnyUpdate: profiles.servicePrincipal
 profiles on Delete: auth-methods.mfa
@@ -43,6 +46,7 @@ profiles on Delete: oidc-providers.provisioning
 profiles on Delete: profile-field-permissions.profileId
 profiles on Delete: profile-object-permissions.profileId
 profiles on Delete: profile-system-permissions.profileId
+profiles on Delete: profiles.assignableProfiles
 profiles on Delete: profiles.isSystem
 profiles on Delete: profiles.name
 profiles on Delete: profiles.servicePrincipal
@@ -83,6 +87,12 @@ collections on write ownerScope: fields.fieldType
 collections on write ownerScope: fields.referenceTarget
 collections on write path: collections.path
 collections on write path: collections.systemCollection
+collections on write treeReads: collections.systemCollection
+collections on write treeReads: collections.treeReads
+collections on write treeReads: collections.treeScope
+collections on write treeScope: collections.systemCollection
+collections on write treeScope: collections.treeReads
+collections on write treeScope: collections.treeScope
 collections on write uniqueConstraints: collections.name
 collections on write uniqueConstraints: collections.systemCollection
 collections on write uniqueConstraints: collections.uniqueConstraints
@@ -144,6 +154,8 @@ fields on write collectionId: approval-processes.steps
 fields on write collectionId: approval-processes.submitterField
 fields on write collectionId: collections.name
 fields on write collectionId: collections.systemCollection
+fields on write collectionId: collections.treeReads
+fields on write collectionId: collections.treeScope
 fields on write collectionId: collections.uniqueConstraints
 fields on write collectionId: fields.collectionId
 fields on write collectionId: fields.name
@@ -215,9 +227,15 @@ fields on write picklist: fields.picklist
 fields on write picklist: global-picklists.name
 fields on write referenceCollectionId: collections.active
 fields on write referenceCollectionId: collections.name
+fields on write referenceCollectionId: collections.systemCollection
+fields on write referenceCollectionId: collections.treeReads
+fields on write referenceCollectionId: collections.treeScope
 fields on write referenceCollectionId: fields.referenceCollectionId
 fields on write referenceTarget: collections.active
 fields on write referenceTarget: collections.name
+fields on write referenceTarget: collections.systemCollection
+fields on write referenceTarget: collections.treeReads
+fields on write referenceTarget: collections.treeScope
 fields on write referenceTarget: fields.referenceTarget
 fields on write relationshipType: fields.relationshipType
 fields on write rollup: collections.name
@@ -427,6 +445,7 @@ setting-values on write scope: setting-values.scope
 setting-values on write value: setting-values.value
 setting-values on write value: tenants.edition
 setting-values on AnyUpdate: setting-values.key
+setting-values on AnyUpdate: setting-values.orgNodeId
 setting-values on AnyUpdate: setting-values.profileId
 setting-values on AnyUpdate: setting-values.scope
 setting-values on AnyUpdate: setting-values.userId
@@ -684,27 +703,50 @@ ui-hierarchies on AnyUpdate: ui-hierarchies.levels
 ui-hierarchies on Delete: ui-hierarchies.name
 org-node-types on write allowedParents: org-node-types.allowedParents
 org-node-types on write allowedParents: org-node-types.name
+org-node-types on write name: node-quotas.name
+org-node-types on write name: node-quotas.nodeTypes
 org-node-types on write name: org-node-types.allowedParents
 org-node-types on write name: org-node-types.name
 org-node-types on AnyUpdate: org-node-types.allowedParents
 org-node-types on AnyUpdate: org-node-types.name
+org-node-types on Delete: node-quotas.name
+org-node-types on Delete: node-quotas.nodeTypes
 org-node-types on Delete: org-node-types.allowedParents
 org-node-types on Delete: org-node-types.name
 org-nodes on AnyCreate: org-node-types.allowedParents
 org-nodes on AnyCreate: org-nodes.nodeType
 org-nodes on AnyUpdate: org-node-types.allowedParents
+org-nodes on AnyUpdate: org-nodes.entitlementOverrides
+org-nodes on AnyUpdate: org-nodes.externalKey
 org-nodes on AnyUpdate: org-nodes.nodeType
 org-nodes on AnyUpdate: org-nodes.parent
+org-nodes on AnyUpdate: org-nodes.status
 org-nodes on Delete: org-nodes.parent
+org-assignments on AnyUpdate: org-assignments.orgNode
+org-assignments on AnyUpdate: org-assignments.profile
+org-assignments on AnyUpdate: org-assignments.status
+org-assignments on AnyUpdate: org-assignments.user
+org-assignments on Delete: org-assignments.orgNode
+org-assignments on Delete: org-assignments.profile
+org-assignments on Delete: org-assignments.status
+org-assignments on Delete: org-assignments.user
+org-node-domains on Delete: org-node-domains.host
+org-node-domains on Delete: org-node-domains.status
 ui-messages on write key: ui-messages.key
 ui-messages on write key: ui-messages.locale
+ui-messages on write key: ui-messages.messageSet
 ui-messages on write locale: ui-messages.key
 ui-messages on write locale: ui-messages.locale
+ui-messages on write locale: ui-messages.messageSet
+ui-messages on write messageSet: ui-messages.key
+ui-messages on write messageSet: ui-messages.locale
+ui-messages on write messageSet: ui-messages.messageSet
 ui-messages on AnyUpdate: ui-messages.area
 ui-messages on AnyUpdate: ui-messages.key
 ui-messages on AnyUpdate: ui-messages.text
 ui-messages on Delete: ui-messages.key
 ui-messages on Delete: ui-messages.locale
+ui-messages on Delete: ui-messages.messageSet
 ui-slot-assignments on write collection: collections.name
 ui-slot-assignments on write name: ui-slot-assignments.name
 ui-slot-assignments on write profile: profiles.name
@@ -798,6 +840,7 @@ scheduled-jobs on AnyUpdate: flows.trigger
 scheduled-jobs on AnyUpdate: job-types.key
 scheduled-jobs on AnyUpdate: scheduled-jobs.active
 scheduled-jobs on AnyUpdate: scheduled-jobs.cron
+scheduled-jobs on AnyUpdate: scheduled-jobs.fanOut
 scheduled-jobs on AnyUpdate: scheduled-jobs.jobType
 scheduled-jobs on AnyUpdate: scheduled-jobs.parameters
 scheduled-jobs on AnyUpdate: scheduled-jobs.runAs
@@ -1035,6 +1078,13 @@ user-entitlements on AnyUpdate: user-entitlements.provider
 user-entitlements on Delete: user-entitlements.provider
 member-quotas on write name: member-quotas.name
 member-quotas on Delete: member-quotas.name
+node-quotas on write name: node-quotas.name
+node-quotas on write nodeTypes: org-node-types.name
+node-quotas on AnyUpdate: node-quotas.nodeTypes
+node-quotas on AnyUpdate: org-node-types.name
+node-quotas on Delete: node-quotas.name
+node-entitlements on AnyUpdate: node-entitlements.provider
+node-entitlements on Delete: node-entitlements.provider
 message-templates on write key: message-templates.key
 message-templates on write key: message-templates.locale
 message-templates on write locale: message-templates.key

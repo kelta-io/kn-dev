@@ -42,11 +42,13 @@ use crate::authz::PolicyDoc;
 use crate::bootstrap::{IssuerBase, ProxyProtocol, PublicScheme, UpstreamUrl, Upstreams};
 use crate::clients::{CallError, CoreApi, KeySource, RateError};
 use crate::guest::{self, GuestDebit, GuestLedger, LedgerAnswer};
+use crate::hosts::{CustomHost, CustomHostPage};
 use crate::pat::{LastUsed, PatDoc};
 use crate::pipeline::{Edge, EdgeOptions, RequestHead};
-use crate::principal::Principal;
+use crate::principal::{Assignment, Principal};
 use crate::settings::{self, Values};
 use crate::tenant::TenantDoc;
+use crate::tls::{CertificateDoc, ChallengeDoc};
 use crate::usage::UsageReport;
 
 /// A fake `KN_INTERNAL_TOKEN`.
@@ -57,6 +59,8 @@ pub const SEEDED_POLICIES: &str = include_str!("../package/route-policies.cedar"
 
 /// The default `Host` of [`head`].
 pub const APP_HOST: &str = "app.example.test";
+/// A custom host of `acme` in the edge tests (kn-dev spec p9/10).
+pub const CUSTOM_HOST: &str = "portal.example.test";
 
 /// A PEM block of `der`.
 pub fn pem(label: &str, der: &[u8]) -> String {
@@ -268,6 +272,7 @@ pub fn tenant_values_with(platform: &[(&str, Value)], tenant: &[(&str, Value)]) 
                 .map(|(key, value)| TenantValue {
                     scope: Scope::Tenant,
                     profile_id: None,
+                    org_node_id: None,
                     key: (*key).to_owned(),
                     value: value.clone(),
                 })
@@ -280,7 +285,7 @@ pub fn tenant_values_with(platform: &[(&str, Value)], tenant: &[(&str, Value)]) 
 /// A core-like route: tenant, root base, `required`, `API_ACCESS`.
 pub fn route(id: &str, path: &str) -> Route {
     serde_json::from_value(json!({
-        "id": id, "owner": "kn-core", "base": "root", "tenant": true, "path": path,
+        "id": id, "owner": "core", "base": "root", "tenant": true, "path": path,
         "target": {"service": "kn-core"}, "auth": "required", "permission": "API_ACCESS"
     }))
     .unwrap()
@@ -314,30 +319,39 @@ pub fn route_feed(version: i64) -> Value {
         })
         .collect();
     routes.extend([
-        json!({"id": "core.api", "owner": "kn-core", "base": "root", "tenant": true, "path": "/api/**",
+        json!({"id": "core.api", "owner": "core", "base": "root", "tenant": true, "path": "/api/**",
             "target": {"service": "kn-core"}, "auth": "required", "permission": "API_ACCESS"}),
-        json!({"id": "core.api.admin", "owner": "kn-core", "base": "root", "tenant": true,
+        json!({"id": "core.api.admin", "owner": "core", "base": "root", "tenant": true,
             "path": "/api/admin/**", "target": {"service": "kn-core"}, "auth": "required",
             "permission": "API_ACCESS", "tags": ["admin"]}),
-        json!({"id": "core.api.tenants", "owner": "kn-core", "base": "root", "tenant": true,
+        json!({"id": "core.api.tenants", "owner": "core", "base": "root", "tenant": true,
             "path": "/api/tenants", "methods": ["GET", "HEAD"], "target": {"service": "kn-core"},
             "auth": "optional", "permission": "API_ACCESS"}),
-        json!({"id": "core.api.tenants.one", "owner": "kn-core", "base": "root", "tenant": true,
+        json!({"id": "core.api.tenants.one", "owner": "core", "base": "root", "tenant": true,
             "path": "/api/tenants/*", "methods": ["GET", "HEAD"], "target": {"service": "kn-core"},
             "auth": "optional", "permission": "API_ACCESS"}),
-        json!({"id": "realtime.socket", "owner": "kn-core", "base": "root", "tenant": true,
+        json!({"id": "realtime.socket", "owner": "core", "base": "root", "tenant": true,
             "path": "/ws/realtime", "methods": ["GET"], "target": {"service": "kn-core"},
             "auth": "required", "permission": "API_ACCESS", "kind": "ws"}),
-        json!({"id": "core.modules.routes", "owner": "kn-core", "base": "root", "tenant": true,
+        json!({"id": "core.modules.routes", "owner": "core", "base": "root", "tenant": true,
             "path": "/modules/**", "target": {"handler": "module-routes"}, "auth": "public"}),
         json!({"id": "identity.tenant", "owner": "kn-identity", "base": "issuer", "tenant": true,
             "path": "/**", "target": {"service": "kn-identity"}, "auth": "public",
             "forwardCredentials": true, "cors": "upstream", "responseHeaders": "identity"}),
+        // Kn-dev spec p9/10 R21: the issuer routes a custom host refreshes on.
+        json!({"id": "identity.token", "owner": "kn-identity", "base": "issuer", "tenant": true,
+            "path": "/oauth2/token", "methods": ["POST"], "target": {"service": "kn-identity"},
+            "auth": "public", "forwardCredentials": true, "cors": "upstream",
+            "responseHeaders": "identity", "customHosts": "refresh"}),
+        json!({"id": "identity.revoke", "owner": "kn-identity", "base": "issuer", "tenant": true,
+            "path": "/oauth2/revoke", "methods": ["POST"], "target": {"service": "kn-identity"},
+            "auth": "public", "forwardCredentials": true, "cors": "upstream",
+            "responseHeaders": "identity", "customHosts": "refresh"}),
         // Kn-dev spec p6/09 C2: the bulk job create names the creating credential.
-        json!({"id": "core.bulk-jobs.create", "owner": "kn-core", "base": "root", "tenant": true,
+        json!({"id": "core.bulk-jobs.create", "owner": "core", "base": "root", "tenant": true,
             "path": "/api/bulk-jobs", "methods": ["POST"], "target": {"service": "kn-core"},
             "auth": "required", "permission": "API_ACCESS", "tags": ["credential-source"]}),
-        json!({"id": "core.api.me.tokens.mint", "owner": "kn-core", "base": "root", "tenant": true,
+        json!({"id": "core.api.me.tokens.mint", "owner": "core", "base": "root", "tenant": true,
             "path": "/api/me/tokens", "methods": ["POST"], "target": {"service": "kn-core"},
             "auth": "required", "permission": "API_ACCESS", "tags": ["credential-issuance"]}),
         json!({"id": "identity.claim-links", "owner": "kn-identity", "base": "issuer", "tenant": true,
@@ -354,7 +368,7 @@ pub fn route_feed(version: i64) -> Value {
             "responseHeaders": "shell"}),
         json!({"id": "shell.assets", "owner": "kn-shell", "base": "root", "tenant": false,
             "path": "/ui/shell/**", "methods": ["GET", "HEAD"], "target": {"service": "kn-shell"},
-            "auth": "public", "responseHeaders": "shell"}),
+            "auth": "public", "responseHeaders": "shell", "customHosts": "shared"}),
         json!({"id": "shell.pages", "owner": "kn-shell", "base": "root", "tenant": true, "path": "/**",
             "methods": ["GET", "HEAD"], "target": {"service": "kn-shell"}, "auth": "public",
             "responseHeaders": "shell"}),
@@ -511,6 +525,7 @@ pub fn head(method: &str, target: &str, headers: &[(&str, &str)]) -> RequestHead
         proxy_source: None,
         chunked: false,
         content_length,
+        tls_sni: None,
     }
 }
 
@@ -589,6 +604,10 @@ struct CoreState {
     module_routes: HashMap<Uuid, Value>,
     /// User → (the tenant core serves it under, the principal).
     principals: HashMap<Uuid, (Uuid, Principal)>,
+    /// Assignment id → (its user, the assignment) (kn-dev spec p9/02).
+    assignments: HashMap<Uuid, (Uuid, Assignment)>,
+    /// User → its root assignment.
+    root_assignments: HashMap<Uuid, Uuid>,
     /// Tenant → its installs' delegation profiles (kn-dev spec p5/01 C6), held by nobody: profile
     /// → its grants, compiled into the tenant document beside the principals' profiles.
     delegation_profiles: HashMap<Uuid, BTreeMap<Uuid, BTreeSet<String>>>,
@@ -599,6 +618,12 @@ struct CoreState {
     /// Every usage batch core accepted.
     quota_usage: Vec<UsageReport>,
     audit_reports: Vec<AuditReport>,
+    /// Host → its row of core's custom-host table (kn-dev spec p9/10).
+    custom_hosts: BTreeMap<String, CustomHost>,
+    /// Host → (generation, chain PEM, key PEM, notAfter) of its certificate.
+    certificates: HashMap<String, (i64, String, String, Timestamp)>,
+    /// Host → (generation, digest) of its pending RFC 8737 challenge.
+    challenges: HashMap<String, (i64, String)>,
 }
 
 type PrincipalPause = (Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>);
@@ -637,6 +662,7 @@ pub struct FakeCore {
     route_calls: AtomicUsize,
     policy_calls: AtomicUsize,
     principal_calls: AtomicUsize,
+    principal_assignments: Mutex<Vec<Option<Uuid>>>,
     principal_pause: Mutex<Option<PrincipalPause>>,
     tenant_policy_pause: Mutex<Option<PrincipalPause>>,
     policy_pause: Mutex<Option<PrincipalPause>>,
@@ -651,6 +677,12 @@ pub struct FakeCore {
     audit_calls: Mutex<Vec<AuditReport>>,
     audit_failures: AtomicUsize,
     audit_refused: AtomicBool,
+    custom_host_delay: Mutex<Duration>,
+    certificate_delay: Mutex<Duration>,
+    certificate_reads: AtomicUsize,
+    challenge_reads: AtomicUsize,
+    /// The `Kn-System-Call` of every certificate read (kn-dev spec p9/10 R22).
+    edge_calls: Mutex<Vec<String>>,
 }
 
 impl Default for FakeCore {
@@ -668,17 +700,23 @@ impl Default for FakeCore {
                 tenant_policy_docs: HashMap::new(),
                 module_routes: HashMap::new(),
                 principals: HashMap::new(),
+                assignments: HashMap::new(),
+                root_assignments: HashMap::new(),
                 delegation_profiles: HashMap::new(),
                 pats: HashMap::new(),
                 last_used: Vec::new(),
                 quota_usage: Vec::new(),
                 audit_reports: Vec::new(),
+                custom_hosts: BTreeMap::new(),
+                certificates: HashMap::new(),
+                challenges: HashMap::new(),
             }),
             fail: AtomicBool::new(false),
             failing: Mutex::new(HashSet::new()),
             route_calls: AtomicUsize::new(0),
             policy_calls: AtomicUsize::new(0),
             principal_calls: AtomicUsize::new(0),
+            principal_assignments: Mutex::new(Vec::new()),
             principal_pause: Mutex::new(None),
             tenant_policy_pause: Mutex::new(None),
             policy_pause: Mutex::new(None),
@@ -693,12 +731,28 @@ impl Default for FakeCore {
             audit_calls: Mutex::new(Vec::new()),
             audit_failures: AtomicUsize::new(0),
             audit_refused: AtomicBool::new(false),
+            custom_host_delay: Mutex::new(Duration::ZERO),
+            certificate_delay: Mutex::new(Duration::ZERO),
+            certificate_reads: AtomicUsize::new(0),
+            challenge_reads: AtomicUsize::new(0),
+            edge_calls: Mutex::new(Vec::new()),
         }
     }
 }
 
 fn at(seconds: i64) -> Timestamp {
     Timestamp::from_second(seconds).unwrap()
+}
+
+/// A live assignment `id` at `node`, never cut off.
+fn assignment(id: Uuid, node: Uuid) -> Assignment {
+    Assignment {
+        id,
+        org_node_id: node,
+        status: "ACTIVE".to_owned(),
+        effectively_suspended: false,
+        access_cutoff_at: None,
+    }
 }
 
 impl FakeCore {
@@ -732,6 +786,88 @@ impl FakeCore {
 
     pub fn add_tenant(&self, slug: &str, status: &str) -> Uuid {
         self.add_tenant_under(slug, status, None)
+    }
+
+    /// A custom host of `tenant` at its root node, generation 1 (kn-dev spec p9/10).
+    pub fn add_custom_host(&self, host: &str, tenant: Uuid) -> CustomHost {
+        self.add_custom_host_at(host, tenant, tenant)
+    }
+
+    /// A custom host of `tenant` at `node`.
+    pub fn add_custom_host_at(&self, host: &str, tenant: Uuid, node: Uuid) -> CustomHost {
+        let row = CustomHost {
+            host: host.to_owned(),
+            tenant_id: tenant,
+            domain_id: Uuid::now_v7(),
+            org_node_id: node,
+            generation: 1,
+        };
+        self.state().custom_hosts.insert(host.to_owned(), row.clone());
+        row
+    }
+
+    /// Core's table no longer holds `host`.
+    pub fn remove_custom_host(&self, host: &str) {
+        self.state().custom_hosts.remove(host);
+    }
+
+    /// `row`'s domain now serves `host` instead.
+    pub fn move_custom_host(&self, row: &CustomHost, host: &str) {
+        let mut state = self.state();
+        state.custom_hosts.remove(&row.host);
+        let mut moved = row.clone();
+        host.clone_into(&mut moved.host);
+        state.custom_hosts.insert(host.to_owned(), moved);
+    }
+
+    /// `host`'s next generation (a change of holder); its answer.
+    pub fn bump_custom_host(&self, host: &str) -> CustomHost {
+        let mut state = self.state();
+        let row = state.custom_hosts.get_mut(host).unwrap();
+        row.generation += 1;
+        row.clone()
+    }
+
+    /// Every custom-host list read waits `delay` first.
+    pub fn delay_custom_hosts(&self, delay: Duration) {
+        *self.custom_host_delay.lock().unwrap() = delay;
+    }
+
+    /// Every certificate read waits `delay` first.
+    pub fn delay_certificates(&self, delay: Duration) {
+        *self.certificate_delay.lock().unwrap() = delay;
+    }
+
+    /// `host`'s certificate for `generation`: a self-signed P-256 certificate made now, valid
+    /// until `not_after` (which may be past).
+    pub fn set_certificate(&self, host: &str, generation: i64, not_after: Timestamp) {
+        let (chain, key) = self_signed(host, not_after);
+        self.state()
+            .certificates
+            .insert(host.to_owned(), (generation, chain, key, not_after));
+    }
+
+    /// `host`'s pending RFC 8737 challenge for `generation`: `digest` is the base64url SHA-256 of
+    /// the key authorization.
+    pub fn set_challenge(&self, host: &str, generation: i64, digest: &str) {
+        self.state()
+            .challenges
+            .insert(host.to_owned(), (generation, digest.to_owned()));
+    }
+
+    /// How many certificate reads core answered or refused.
+    pub fn certificate_reads(&self) -> usize {
+        self.certificate_reads.load(Ordering::SeqCst)
+    }
+
+    /// How many challenge reads core answered or refused.
+    pub fn challenge_reads(&self) -> usize {
+        self.challenge_reads.load(Ordering::SeqCst)
+    }
+
+    /// The edge calls of every certificate read.
+    pub fn edge_calls(&self) -> Vec<String> {
+        self.edge_calls.lock().unwrap().clone()
     }
 
     /// A tenant with `parent` as its parent (kn-dev spec p6/03: a sandbox).
@@ -810,11 +946,47 @@ impl FakeCore {
             retired_at: None,
             tenant_module_id: None,
             delegation_profile_id: None,
+            assignment: None,
         };
         let mut state = self.state();
         state.principals.insert(user, (tenant, principal));
+        // Every user holds an `ACTIVE` assignment at the root (the node with the tenant's id).
+        let root = Uuid::now_v7();
+        state.assignments.insert(root, (user, assignment(root, tenant)));
+        state.root_assignments.insert(user, root);
         *state.tenant_policy_versions.entry(tenant).or_default() += 1;
         user
+    }
+
+    /// `user`'s root assignment (kn-dev spec p9/02): every principal holds one. For a user core
+    /// does not know, a stable id that names no assignment.
+    pub fn root_assignment(&self, user: Uuid) -> Uuid {
+        *self.state().root_assignments.entry(user).or_insert_with(Uuid::now_v7)
+    }
+
+    /// A new `ACTIVE` assignment of `user` at `node`; its id.
+    pub fn add_assignment(&self, user: Uuid, node: Uuid) -> Uuid {
+        let id = Uuid::now_v7();
+        self.state().assignments.insert(id, (user, assignment(id, node)));
+        id
+    }
+
+    /// Changes the assignment `id` as core would answer it from now on.
+    pub fn change_assignment(&self, id: Uuid, change: impl FnOnce(&mut Assignment)) {
+        if let Some((_, assignment)) = self.state().assignments.get_mut(&id) {
+            change(assignment);
+        }
+    }
+
+    /// Core's answer for `user` read with its root assignment, as the edge reads a root token's.
+    pub async fn bound_principal(&self, tenant: Uuid, user: Uuid) -> Result<Principal, CallError> {
+        let root = self.root_assignment(user);
+        self.principal(tenant, user, Some(root)).await
+    }
+
+    /// The `orgAssignment` of every principal call, in order.
+    pub fn principal_assignments(&self) -> Vec<Option<Uuid>> {
+        self.principal_assignments.lock().unwrap().clone()
     }
 
     /// Core now answers `user` under `tenant`, with the principal's own tenant unchanged.
@@ -980,14 +1152,28 @@ impl FakeCore {
 
 impl FakeCore {
     /// A live token of `user` in `tenant`: the token, its hash and core's answer.
+    /// The PAT is bound to the user's root assignment and was created a minute ago.
     pub fn add_pat(&self, tenant: Uuid, user: Uuid, expires_at: Timestamp) -> (String, String, PatDoc) {
+        let doc = PatDoc {
+            id: Uuid::now_v7(),
+            user_id: user,
+            expires_at,
+            org_assignment_id: self.root_assignment(user),
+            org_node_id: tenant,
+            created_at: Timestamp::now() - jiff::SignedDuration::from_secs(60),
+        };
+        self.add_pat_doc(tenant, doc)
+    }
+
+    /// A live token in `tenant` whose lookup answers `doc` under a new id: the token, its hash
+    /// and core's answer.
+    pub fn add_pat_doc(&self, tenant: Uuid, doc: PatDoc) -> (String, String, PatDoc) {
         let random: String = Uuid::now_v7().simple().to_string() + &Uuid::new_v4().simple().to_string();
         let token = format!("klt_{}", &random[random.len() - 40..]);
         let hash = crate::pat::sha256_hex(&token);
         let doc = PatDoc {
             id: Uuid::now_v7(),
-            user_id: user,
-            expires_at,
+            ..doc
         };
         self.state().pats.insert((tenant, hash.clone()), doc.clone());
         (token, hash, doc)
@@ -1152,6 +1338,80 @@ impl CoreApi for FakeCore {
         async move { answer }.boxed()
     }
 
+    fn custom_hosts<'a>(
+        &'a self,
+        after: Option<&'a str>,
+        size: u32,
+        domain: Option<Uuid>,
+    ) -> BoxFuture<'a, Result<CustomHostPage, CallError>> {
+        let delay = *self.custom_host_delay.lock().unwrap();
+        let answer = self.down("custom-hosts").map(|()| {
+            let state = self.state();
+            let rows: Vec<CustomHost> = state
+                .custom_hosts
+                .values()
+                .filter(|row| domain.is_none_or(|d| row.domain_id == d))
+                .filter(|row| after.is_none_or(|a| row.host.as_str() > a))
+                .cloned()
+                .collect();
+            let size = size as usize;
+            let next = (rows.len() > size).then(|| rows[size - 1].host.clone());
+            CustomHostPage {
+                data: rows.into_iter().take(size).collect(),
+                next,
+            }
+        });
+        async move {
+            if !delay.is_zero() {
+                tokio::time::sleep(delay).await;
+            }
+            answer
+        }
+        .boxed()
+    }
+
+    fn custom_host_certificate<'a>(
+        &'a self,
+        host: &'a str,
+        edge_call: &'a str,
+    ) -> BoxFuture<'a, Result<CertificateDoc, CallError>> {
+        self.certificate_reads.fetch_add(1, Ordering::SeqCst);
+        self.edge_calls.lock().unwrap().push(edge_call.to_owned());
+        let delay = *self.certificate_delay.lock().unwrap();
+        let answer = self.down("custom-host-certificate").and_then(|()| {
+            let state = self.state();
+            let (generation, chain_pem, key_pem, not_after) =
+                state.certificates.get(host).cloned().ok_or(CallError::NotFound)?;
+            Ok(CertificateDoc {
+                host: host.to_owned(),
+                generation,
+                chain_pem,
+                key_pem: Secret::new(key_pem),
+                not_after,
+            })
+        });
+        async move {
+            if !delay.is_zero() {
+                tokio::time::sleep(delay).await;
+            }
+            answer
+        }
+        .boxed()
+    }
+
+    fn custom_host_challenge<'a>(&'a self, host: &'a str) -> BoxFuture<'a, Result<ChallengeDoc, CallError>> {
+        self.challenge_reads.fetch_add(1, Ordering::SeqCst);
+        let answer = self.down("custom-host-challenge").and_then(|()| {
+            let (generation, digest) = self.state().challenges.get(host).cloned().ok_or(CallError::NotFound)?;
+            Ok(ChallengeDoc {
+                host: host.to_owned(),
+                generation,
+                digest,
+            })
+        });
+        async move { answer }.boxed()
+    }
+
     fn edge_routes(&self) -> BoxFuture<'_, Result<Value, CallError>> {
         self.route_calls.fetch_add(1, Ordering::SeqCst);
         let answer = self.down("routes").map(|()| self.state().routes.clone());
@@ -1235,14 +1495,41 @@ impl CoreApi for FakeCore {
         .boxed()
     }
 
-    fn principal(&self, tenant: Uuid, user: Uuid) -> BoxFuture<'_, Result<Principal, CallError>> {
+    /// As core answers it (kn-dev spec p9/02 C14): with `assignment`, that assignment's profile
+    /// and permissions (the fake keeps one per user) and the assignment, `None` when it is not
+    /// the user's; without, the status fields only.
+    fn principal(
+        &self,
+        tenant: Uuid,
+        user: Uuid,
+        assignment: Option<Uuid>,
+    ) -> BoxFuture<'_, Result<Principal, CallError>> {
         self.principal_calls.fetch_add(1, Ordering::SeqCst);
-        let answer = self
-            .down("principals")
-            .and_then(|()| match self.state().principals.get(&user) {
-                Some((served, principal)) if *served == tenant => Ok(principal.clone()),
+        self.principal_assignments.lock().unwrap().push(assignment);
+        let answer = self.down("principals").and_then(|()| {
+            let state = self.state();
+            match state.principals.get(&user) {
+                Some((served, principal)) if *served == tenant => {
+                    let mut principal = principal.clone();
+                    match assignment {
+                        Some(id) => {
+                            principal.assignment = state
+                                .assignments
+                                .get(&id)
+                                .filter(|(owner, _)| *owner == user)
+                                .map(|(_, assignment)| assignment.clone());
+                        }
+                        None => {
+                            principal.profile_id = None;
+                            principal.system_permissions = Vec::new();
+                            principal.platform_admin = false;
+                        }
+                    }
+                    Ok(principal)
+                }
                 _ => Err(CallError::NotFound),
-            });
+            }
+        });
         let pause = self.principal_pause.lock().unwrap().take();
         async move {
             if let Some((observed, release)) = pause {
@@ -1485,6 +1772,7 @@ impl LayerSource for FakeLayers {
                 .map(|(key, value)| TenantValue {
                     scope: Scope::Tenant,
                     profile_id: None,
+                    org_node_id: None,
                     key: key.clone(),
                     value: value.clone(),
                 })
@@ -1553,6 +1841,7 @@ pub struct EdgeBuilder {
     proxy_protocol: ProxyProtocol,
     signing_key: String,
     upstreams: Option<Upstreams>,
+    tls_listener: bool,
 }
 
 impl EdgeBuilder {
@@ -1575,7 +1864,14 @@ impl EdgeBuilder {
             proxy_protocol: ProxyProtocol::Off,
             signing_key: signing_key_pem(),
             upstreams: None,
+            tls_listener: false,
         }
+    }
+
+    /// `KN_EDGE_TLS_PORT` is set: the TLS listener serves the custom hosts (kn-dev spec p9/10).
+    pub fn tls_listener(mut self) -> Self {
+        self.tls_listener = true;
+        self
     }
 
     /// The issuer base (`KELTA_AUTH_ISSUER_URI`).
@@ -1638,6 +1934,7 @@ impl EdgeBuilder {
             core: self.core.clone(),
             keys: self.keys.clone(),
             guest_ledger: (!self.guest_through_admission).then(|| self.ledger.clone() as Arc<dyn GuestLedger>),
+            tls_listener: self.tls_listener,
         }
     }
 
@@ -1649,6 +1946,14 @@ impl EdgeBuilder {
     /// An edge whose registries are loaded (startup tasks 1, 3, 4, 5 and 7; the revocation view
     /// starts empty).
     pub async fn build_loaded(&self) -> Edge {
+        let edge = self.build_loaded_without_hosts().await;
+        edge.hosts().load().await.unwrap();
+        edge
+    }
+
+    /// [`Self::build_loaded`] before the custom-host registry's first load (kn-dev spec p9/10
+    /// R19).
+    pub async fn build_loaded_without_hosts(&self) -> Edge {
         let edge = self.build();
         edge.settings().settings().load().await.unwrap();
         edge.tenants().load().await.unwrap();
@@ -1674,14 +1979,42 @@ impl EdgeBuilder {
             "jti": Uuid::now_v7().to_string(),
             "auth_method": "internal",
             "client_id": "spa",
+            "org_node": self.tenant.to_string(),
+            "org_assignment": self.core.root_assignment(self.user).to_string(),
         })
     }
 
-    /// A valid access token with `change` applied to its claims.
+    /// A valid access token bound to `binding` (kn-dev spec p9/02).
+    pub fn token_at(&self, binding: kn_service::assertion::Binding) -> String {
+        self.token_with(|claims| {
+            claims["org_node"] = json!(binding.node.to_string());
+            claims["org_assignment"] = json!(binding.assignment.to_string());
+        })
+    }
+
+    /// A valid access token with `change` applied to its claims. A change of `sub` or
+    /// `tenant_id` that leaves the binding alone binds the token to that user's root assignment
+    /// in that tenant, as kn-identity would.
     pub fn token_with(&self, change: impl FnOnce(&mut Value)) -> String {
         let mut claims = self.claims();
         change(&mut claims);
+        self.rebind(&mut claims);
         self.issuer.sign(&self.issuer.header(), &claims)
+    }
+
+    /// The root binding of the claims' own `sub` and `tenant_id`, when `change` moved either and
+    /// kept the builder user's binding.
+    fn rebind(&self, claims: &mut Value) {
+        let own_root = self.core.root_assignment(self.user).to_string();
+        if claims["org_assignment"] != json!(own_root) || claims["org_node"] != json!(self.tenant.to_string()) {
+            return;
+        }
+        if let Some(user) = claims["sub"].as_str().and_then(|s| Uuid::parse_str(s).ok()) {
+            claims["org_assignment"] = json!(self.core.root_assignment(user).to_string());
+        }
+        if let Some(tenant) = claims["tenant_id"].as_str() {
+            claims["org_node"] = json!(tenant);
+        }
     }
 
     /// A valid access token.
@@ -1706,6 +2039,7 @@ impl EdgeBuilder {
     pub fn delegated_token_with(&self, actor: Uuid, change: impl FnOnce(&mut Value)) -> String {
         let mut claims = self.delegated_claims(actor, Uuid::now_v7());
         change(&mut claims);
+        self.rebind(&mut claims);
         self.issuer.sign(&self.issuer.header(), &claims)
     }
 }
@@ -1734,6 +2068,13 @@ fn principal_json(principal: &Principal) -> Value {
         "retiredAt": principal.retired_at.map(|at| at.to_string()),
         "tenantModuleId": principal.tenant_module_id,
         "delegationProfileId": principal.delegation_profile_id,
+        "assignment": principal.assignment.as_ref().map(|assignment| json!({
+            "id": assignment.id,
+            "orgNodeId": assignment.org_node_id,
+            "status": assignment.status,
+            "effectivelySuspended": assignment.effectively_suspended,
+            "accessCutoffAt": assignment.access_cutoff_at.map(|at| at.to_string()),
+        })),
     })
 }
 
@@ -1823,6 +2164,25 @@ impl EdgeBuilder {
                     stub_answer(stub.core.tenant(id).await.map(|t| tenant_json(&t)))
                 }),
             )
+            // Kn-dev spec p9/10 R19: the custom-host table.
+            .route(
+                "/internal/custom-hosts",
+                get(
+                    |State(stub): State<Stub>, axum::extract::RawQuery(query): axum::extract::RawQuery| async move {
+                        let pairs: HashMap<String, String> =
+                            url::form_urlencoded::parse(query.as_deref().unwrap_or_default().as_bytes())
+                                .into_owned()
+                                .collect();
+                        let size = pairs.get("page[size]").and_then(|v| v.parse().ok()).unwrap_or(500);
+                        let domain = pairs.get("filter[domain]").and_then(|v| Uuid::parse_str(v).ok());
+                        let page = stub
+                            .core
+                            .custom_hosts(pairs.get("page[after]").map(String::as_str), size, domain)
+                            .await;
+                        stub_answer(page.map(|page| serde_json::to_value(page).unwrap()))
+                    },
+                ),
+            )
             .route(
                 "/internal/tenants/{id}/edge-route-policies",
                 get(
@@ -1860,8 +2220,18 @@ impl EdgeBuilder {
             .route(
                 "/internal/principals/{tenant}/{user}",
                 get(
-                    |State(stub): State<Stub>, Path((tenant, user)): Path<(Uuid, Uuid)>| async move {
-                        stub_answer(stub.core.principal(tenant, user).await.map(|p| principal_json(&p)))
+                    |State(stub): State<Stub>, Path((tenant, user)): Path<(Uuid, Uuid)>, uri: http::Uri| async move {
+                        let assignment = uri.query().and_then(|query| {
+                            url::form_urlencoded::parse(query.as_bytes())
+                                .find(|(name, _)| name == "orgAssignment")
+                                .and_then(|(_, value)| Uuid::parse_str(&value).ok())
+                        });
+                        stub_answer(
+                            stub.core
+                                .principal(tenant, user, assignment)
+                                .await
+                                .map(|p| principal_json(&p)),
+                        )
                     },
                 ),
             )
@@ -1928,4 +2298,115 @@ impl EdgeBuilder {
         );
         internal_only(router)
     }
+}
+
+/// A self-signed P-256 certificate for `host`, valid from a day ago until `not_after`, and its
+/// key, both as PEM (kn-dev spec p9/10 tests; keys generated at test time).
+pub fn self_signed(host: &str, not_after: Timestamp) -> (String, String) {
+    let mut params = rcgen::CertificateParams::new(vec![host.to_owned()]).unwrap();
+    let to_offset = |at: Timestamp| {
+        rcgen::date_time_ymd(1970, 1, 1) + std::time::Duration::from_secs(u64::try_from(at.as_second()).unwrap())
+    };
+    params.not_before = to_offset(Timestamp::now() - jiff::SignedDuration::from_hours(48));
+    params.not_after = to_offset(not_after);
+    let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
+    let certificate = params.self_signed(&key).unwrap();
+    (certificate.pem(), key.serialize_pem())
+}
+
+/// A TLS client for the custom-host tests (kn-dev spec p9/10 R22): TLS 1.2 and 1.3 on aws-lc-rs,
+/// offering `alpn`, accepting any server certificate so a test reads what was presented.
+pub fn tls_client(alpn: &[&[u8]]) -> tokio_rustls::TlsConnector {
+    use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+    use rustls::crypto::CryptoProvider;
+    use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
+    use rustls::{DigitallySignedStruct, SignatureScheme};
+
+    #[derive(Debug)]
+    struct AnyCertificate(Arc<CryptoProvider>);
+
+    impl ServerCertVerifier for AnyCertificate {
+        fn verify_server_cert(
+            &self,
+            _end_entity: &CertificateDer<'_>,
+            _intermediates: &[CertificateDer<'_>],
+            _server_name: &ServerName<'_>,
+            _ocsp_response: &[u8],
+            _now: UnixTime,
+        ) -> Result<ServerCertVerified, rustls::Error> {
+            Ok(ServerCertVerified::assertion())
+        }
+
+        // The signature is not checked either: webpki refuses RFC 8737's critical extension, and
+        // the tests read the certificate, not the peer's proof of its key.
+        fn verify_tls12_signature(
+            &self,
+            _message: &[u8],
+            _cert: &CertificateDer<'_>,
+            _dss: &DigitallySignedStruct,
+        ) -> Result<HandshakeSignatureValid, rustls::Error> {
+            Ok(HandshakeSignatureValid::assertion())
+        }
+
+        fn verify_tls13_signature(
+            &self,
+            _message: &[u8],
+            _cert: &CertificateDer<'_>,
+            _dss: &DigitallySignedStruct,
+        ) -> Result<HandshakeSignatureValid, rustls::Error> {
+            Ok(HandshakeSignatureValid::assertion())
+        }
+
+        fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+            self.0.signature_verification_algorithms.supported_schemes()
+        }
+    }
+
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let mut config = rustls::ClientConfig::builder_with_provider(provider.clone())
+        .with_protocol_versions(&[&rustls::version::TLS13, &rustls::version::TLS12])
+        .unwrap()
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(AnyCertificate(provider)))
+        .with_no_client_auth();
+    config.alpn_protocols = alpn.iter().map(|p| p.to_vec()).collect();
+    tokio_rustls::TlsConnector::from(Arc::new(config))
+}
+
+/// The server name a [`tls_client`] sends: `sni` as a DNS name, or no SNI at all for `None` (an
+/// address is never sent as SNI).
+pub fn server_name(sni: Option<&str>) -> rustls::pki_types::ServerName<'static> {
+    match sni {
+        Some(name) => rustls::pki_types::ServerName::try_from(name.to_owned()).unwrap(),
+        None => rustls::pki_types::ServerName::IpAddress(std::net::Ipv4Addr::LOCALHOST.into()),
+    }
+}
+
+/// `true` when `error` is the client's side of a fatal `unrecognized_name` alert.
+pub fn is_unrecognized_name(error: &std::io::Error) -> bool {
+    error
+        .get_ref()
+        .and_then(|e| e.downcast_ref::<rustls::Error>())
+        .is_some_and(|e| {
+            matches!(
+                e,
+                rustls::Error::AlertReceived(rustls::AlertDescription::UnrecognisedName)
+            )
+        })
+}
+
+/// The decoded claims of a forwarded request's `Kn-Assertion`, or `None` for a reply or a
+/// forward without one.
+pub fn assertion_claims(decision: &crate::pipeline::Decision) -> Option<Value> {
+    let crate::pipeline::Decision::Forward(plan) = decision else {
+        return None;
+    };
+    let payload = plan.assertion()?.split('.').nth(1)?;
+    serde_json::from_slice(&URL_SAFE_NO_PAD.decode(payload).ok()?).ok()
+}
+
+/// An edge whose registry holds [`CUSTOM_HOST`] for the builder's tenant at its root node.
+pub async fn custom_host_edge(builder: &EdgeBuilder) -> (Edge, crate::hosts::CustomHost) {
+    let row = builder.core.add_custom_host(CUSTOM_HOST, builder.tenant);
+    (builder.build_loaded().await, row)
 }

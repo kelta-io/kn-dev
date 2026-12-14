@@ -434,7 +434,11 @@ async fn markers_are_enqueued_in_the_revoking_tx(pool: PgPoolOptions, connect: P
     let state = &s.h.state;
     let scope = crate::store::scope(s.tenant_id());
 
-    let mut tx = state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     let lock = sql::lock_user(&mut tx, ada.user_id).await.unwrap();
     let mut revocations = Revocations::new();
     let count = revocations
@@ -453,7 +457,11 @@ async fn markers_are_enqueued_in_the_revoking_tx(pool: PgPoolOptions, connect: P
     assert!(s.queued().await.is_empty(), "a rollback leaves no marker");
     assert_eq!(s.live_grants(ada.user_id).await, 1, "and revokes nothing");
 
-    let mut tx = state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     let lock = sql::lock_user(&mut tx, ada.user_id).await.unwrap();
     let mut revocations = Revocations::new();
     revocations
@@ -474,7 +482,11 @@ async fn markers_are_enqueued_in_the_revoking_tx(pool: PgPoolOptions, connect: P
     assert_eq!(s.marker_subjects().await, expected);
     assert_eq!(s.revoke_reasons(ada.user_id).await, ["client-revoke"]);
 
-    let mut tx = state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     let lock = sql::lock_user(&mut tx, ada.user_id).await.unwrap();
     let again = Revocations::new()
         .revoke(&state.outbox, &mut tx, &lock, Selector::User, Reason::SignOut)
@@ -483,4 +495,75 @@ async fn markers_are_enqueued_in_the_revoking_tx(pool: PgPoolOptions, connect: P
     assert_eq!(again, 0, "a revoked grant is not revoked twice");
     tx.rollback().await.unwrap();
     assert_eq!(s.queued().await.len(), 2);
+}
+
+/// Kn-dev spec p9/02 R29, R30, R34: `Selector::Assignment` revokes a user's grants bound to the
+/// assignment, all without a cutoff, else those bound at or before it (whole seconds);
+/// `Selector::Nodes` those bound at one of the nodes at or before its cutoff. Each writes a marker
+/// per live access token.
+#[sqlx::test(migrations = false)]
+async fn assignment_and_node_selectors(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = stack(pool, connect).await;
+    let ada = s.user_with_password("ada@example.test", PASSWORD).await;
+    let first = s.seed_grant(&ada, CLIENT, None).await;
+    let root = crate::testing::root_assignment(s.tenant, ada.user_id);
+    let revoke = |selector: Selector<'static>, reason: Reason| {
+        let s = &s;
+        async move {
+            let mut tx =
+                s.h.state
+                    .db
+                    .begin_tenant(&crate::store::scope(s.tenant_id()), kn_db::NodeBinding::root("test"))
+                    .await
+                    .unwrap();
+            let lock = sql::lock_user(&mut tx, ada.user_id).await.unwrap();
+            let mut revocations = Revocations::new();
+            let n = revocations
+                .revoke(&s.h.state.outbox, &mut tx, &lock, selector, reason)
+                .await
+                .unwrap();
+            revocations.commit(&s.h.state.outbox, tx).await.unwrap();
+            n
+        }
+    };
+    let past = Timestamp::now() - jiff::SignedDuration::from_hours(1);
+    // A cutoff before the binding ends nothing; another assignment ends nothing.
+    let before = Selector::Assignment {
+        id: root,
+        cutoff: Some(past),
+    };
+    assert_eq!(revoke(before, Reason::AssignmentSuspended).await, 0);
+    let other = Selector::Assignment {
+        id: Uuid::now_v7(),
+        cutoff: None,
+    };
+    assert_eq!(revoke(other, Reason::AssignmentRemoved).await, 0);
+    // A cutoff at the binding's second ends it.
+    let at = Selector::Assignment {
+        id: root,
+        cutoff: Some(Timestamp::now()),
+    };
+    assert_eq!(revoke(at, Reason::AssignmentSuspended).await, 1);
+    assert_eq!(s.revoke_reasons(ada.user_id).await, ["assignment-suspended"]);
+    assert!(
+        s.marker_subjects()
+            .await
+            .iter()
+            .any(|m| m.ends_with(&first.jti.to_string()))
+    );
+
+    let second = s.seed_grant(&ada, CLIENT, None).await;
+    let nodes: &'static [(Uuid, Timestamp)] = Box::leak(Box::new([(s.tenant, past)]));
+    assert_eq!(revoke(Selector::Nodes(nodes), Reason::NodeSuspended).await, 0);
+    let nodes: &'static [(Uuid, Timestamp)] = Box::leak(Box::new([
+        (Uuid::now_v7(), Timestamp::now()),
+        (s.tenant, Timestamp::now()),
+    ]));
+    assert_eq!(revoke(Selector::Nodes(nodes), Reason::NodeSuspended).await, 1);
+    assert!(
+        s.marker_subjects()
+            .await
+            .iter()
+            .any(|m| m.ends_with(&second.jti.to_string()))
+    );
 }

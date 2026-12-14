@@ -36,6 +36,7 @@ use super::token::{TokenError, authenticated_client, dpop_proof};
 use crate::audit::Staged;
 use crate::audit::events;
 use crate::clients::Client;
+use crate::core_client::CoreError;
 use crate::delivery::commands::{Failure, code_flow_caller};
 use crate::store::kv::{Bucket, Expires, KvError, Read};
 use crate::store::revoke::{Reason, Selector};
@@ -90,6 +91,13 @@ pub struct Approval {
     pub amr: Vec<String>,
     /// When the user decided (the database clock).
     pub decided_at: Timestamp,
+    /// The approving token's grant's binding (kn-dev spec p9/02 R15): the redemption re-reads it
+    /// under the user lock.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub binding: Option<crate::assignments::Bound>,
+    /// That grant's sign-in method (R20), carried to the device's grant.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sign_in_method: Option<String>,
 }
 
 /// `dc.<sha256(device_code)>` in `KN_IDENTITY_PENDING`. It holds no code.
@@ -467,10 +475,14 @@ async fn redeem(
     let user = approval.user_id;
     // The user check against core: `ACTIVE`, no status change since the approval, the tenant's
     // either.
-    let subject = match refresh::current_subject(state, ctx, user, approval.decided_at).await {
+    let subject = match refresh::current_user(state, ctx, user, approval.decided_at).await {
         Ok(Ok(subject)) => subject,
         Ok(Err(_)) => return Err(invalid_grant()),
         Err(()) => return Err(TokenError::Unavailable),
+    };
+    // Kn-dev spec p9/02 R15: the approver's binding; an approval from before this slice has none.
+    let Some(binding) = approval.binding else {
+        return Err(invalid_grant());
     };
     // One redemption: `approved` → `redeemed`, by compare-and-swap.
     let now = state.clock.now();
@@ -504,13 +516,36 @@ async fn redeem(
     let scope = ctx.scope().ok_or(TokenError::Unavailable)?;
     let mut tx = state
         .db
-        .begin_tenant(&scope)
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:oidc/device"))
         .await
         .map_err(|_| TokenError::Unavailable)?;
     let lock = sql::lock_user(&mut tx, user)
         .await
         .map_err(|_| TokenError::Unavailable)?;
+    // R15, R34: the approver's assignment, re-read under the lock, is live and the approval was
+    // made after its cutoff.
+    let read = match state
+        .core
+        .principal_at(ctx.id(), user, crate::core_client::At::Assignment(binding.assignment))
+        .await
+    {
+        Ok(read) => read,
+        Err(CoreError::NotFound) => return Err(invalid_grant()),
+        Err(CoreError::Unavailable(_)) => return Err(TokenError::Unavailable),
+    };
+    if crate::assignments::judge_principal(&read, binding, approval.decided_at).is_err() {
+        return Err(invalid_grant());
+    }
     let issued_at = sql::now(&mut tx).await.map_err(|_| TokenError::Unavailable)?;
+    let subject = subject.bound(
+        crate::assignments::Pick {
+            assignment: binding.assignment,
+            node: binding.node,
+            at: issued_at,
+        },
+        read.profile_id,
+        read.profile_name.clone(),
+    );
     let (expires_at, family_expires_at) = refresh::lifetimes(&values, issued_at, None);
     let token = refresh::new_token();
     let tokens = issue(
@@ -555,6 +590,8 @@ async fn redeem(
                 device_code: true,
                 resource: None,
             },
+            binding,
+            sign_in_method: approval.sign_in_method.as_deref(),
         },
     )
     .await;
@@ -580,6 +617,7 @@ async fn redeem(
     .await
     .map_err(|_| TokenError::Unavailable)?;
     crate::metrics::device_code("redeemed");
+    crate::assignments::record_use(state, ctx.id(), binding.assignment).await;
     tracing::info!(
         target: "security",
         action = "device_code.redeemed",
@@ -634,6 +672,8 @@ struct Caller {
     user: Uuid,
     auth_time: Timestamp,
     amr: Vec<String>,
+    binding: crate::assignments::Bound,
+    sign_in_method: Option<String>,
 }
 
 async fn caller(state: &Identity, ctx: &TenantCtx) -> Result<Caller, ErrorObject> {
@@ -644,9 +684,19 @@ async fn caller(state: &Identity, ctx: &TenantCtx) -> Result<Caller, ErrorObject
     };
     let jti = Uuid::parse_str(jti).map_err(|_| Failure::Forbidden.object())?;
     let scope = ctx.scope().ok_or_else(unavailable)?;
-    let mut tx = state.db.begin_tenant(&scope).await.map_err(|_| unavailable())?;
+    let mut tx = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:oidc/device"))
+        .await
+        .map_err(|_| unavailable())?;
     let grant = sql::grant_of_jti(&mut tx, jti).await.map_err(|_| unavailable())?;
+    // Kn-dev spec p9/02 R21: a token a switch revoked approves nothing.
+    let live = sql::live_grant_of_jti(&mut tx, jti)
+        .await
+        .map_err(|_| unavailable())?
+        .is_some();
     tx.commit().await.map_err(|_| unavailable())?;
+    let grant = grant.filter(|_| live);
     let Some(grant) = grant.filter(|g| g.user_id == user && g.revoked_at.is_none()) else {
         return Err(Failure::Unauthorized.object());
     };
@@ -662,6 +712,8 @@ async fn caller(state: &Identity, ctx: &TenantCtx) -> Result<Caller, ErrorObject
         user,
         auth_time: grant.auth_time,
         amr: grant.amr,
+        binding: grant.binding,
+        sign_in_method: grant.sign_in_method,
     })
 }
 
@@ -787,7 +839,11 @@ async fn approve(state: &Identity, ctx: &TenantCtx, body: &str) -> Result<Resour
         .client(&read.value.client_id)
         .map_or_else(|| read.value.client_id.clone(), |c| c.name);
     let scope = ctx.scope().ok_or_else(unavailable)?;
-    let mut tx = state.db.begin_tenant(&scope).await.map_err(|_| unavailable())?;
+    let mut tx = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:oidc/device"))
+        .await
+        .map_err(|_| unavailable())?;
     let decided_at = sql::now(&mut tx).await.map_err(|_| unavailable())?;
     let decided = DeviceCode {
         state: if approved {
@@ -800,6 +856,8 @@ async fn approve(state: &Identity, ctx: &TenantCtx, body: &str) -> Result<Resour
             auth_time: caller.auth_time,
             amr: caller.amr.clone(),
             decided_at,
+            binding: Some(caller.binding),
+            sign_in_method: caller.sign_in_method.clone(),
         }),
         ..read.value.clone()
     };

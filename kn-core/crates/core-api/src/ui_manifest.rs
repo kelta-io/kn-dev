@@ -258,6 +258,50 @@ pub fn visible_routes(
         .collect()
 }
 
+/// Kn-dev spec p9/07 R35: a binding below the root gets a `setup` route only when its row sets
+/// `nodeAdmin` (the node-admin area); every other area, and every row at the root, is unchanged.
+pub fn at_binding(rows: Vec<Map<String, Value>>, at_root: bool) -> Vec<Map<String, Value>> {
+    if at_root {
+        return rows;
+    }
+    rows.into_iter()
+        .filter(|row| text(row, "area") != "setup" || row.get("nodeAdmin").and_then(Value::as_bool) == Some(true))
+        .collect()
+}
+
+/// The routes the manifest can list for a caller of `user_type` at its binding: [`visible_routes`]
+/// then [`at_binding`]. The manifest and the view admission below the root (kn-dev spec p9/13
+/// R2) both call it, so a route the manifest hides admits no view.
+pub fn listed_routes(
+    rows: Vec<Map<String, Value>>,
+    user_type: &str,
+    keys: &BTreeSet<&str>,
+    setup_views: &BTreeSet<&str>,
+    setup_grade: impl Fn(&str) -> bool,
+    at_root: bool,
+) -> Vec<Map<String, Value>> {
+    at_binding(visible_routes(rows, user_type, keys, setup_views, setup_grade), at_root)
+}
+
+/// Kn-dev spec p9/13 R2: the views the `setup` routes among `rows` (already [`listed_routes`])
+/// that `held` opens ([`opened_routes`]) place: each one's `target` view (`kind: view`, `ref`) and,
+/// for a route with `chrome: setup`, the setup chrome [`core_views::CHROME_VIEW`].
+pub fn offered_setup_views(rows: Vec<Map<String, Value>>, held: impl Fn(&str) -> bool) -> BTreeSet<String> {
+    let mut views = BTreeSet::new();
+    for row in opened_routes(rows, "setup", held) {
+        if let Some(target) = row.get("target")
+            && target.get("kind").and_then(Value::as_str) == Some("view")
+            && let Some(name) = target.get("ref").and_then(Value::as_str)
+        {
+            views.insert(name.to_owned());
+        }
+        if text(&row, "chrome") == "setup" {
+            views.insert(core_views::CHROME_VIEW.to_owned());
+        }
+    }
+    views
+}
+
 /// A config type's generated schema with its `$ref` resources and pattern cache prepared once,
 /// so a manifest read checks its rows without copying the schema or compiling a pattern again.
 pub struct RowSchema {
@@ -331,23 +375,49 @@ pub const APP_HOME: &str = "core.app";
 /// The route a `PORTAL` caller lands on (kn-dev spec p5/10 C15).
 pub const PORTAL_HOME: &str = "core.portal";
 
-/// The manifest's `home` (kn-dev spec p5/10 C15, D5): the route name a caller of `user_type` lands
-/// on, [`APP_HOME`] or [`PORTAL_HOME`], when that row is among `routes` (the caller's visible rows),
-/// enabled and open to `held`; `null` otherwise, and for any other user type.
-pub fn home(routes: &[Map<String, Value>], user_type: &str, held: impl Fn(&str) -> bool) -> Value {
+/// The effective home-route key (kn-dev spec p9/08 R12).
+pub const HOME_SETTING: &str = "ui.home.route";
+
+/// The manifest's `home` (kn-dev spec p5/10 C15, D5; kn-dev spec p9/08 R12): `preferred`, the
+/// caller's effective `ui.home.route`, when that row is among `routes` (the caller's visible rows),
+/// enabled, open to `held` and without path parameters; else the route name a caller of
+/// `user_type` lands on, [`APP_HOME`] or [`PORTAL_HOME`], under the same rule but the parameters;
+/// `null` otherwise, and for any other user type.
+pub fn home(
+    routes: &[Map<String, Value>],
+    preferred: Option<&str>,
+    user_type: &str,
+    held: impl Fn(&str) -> bool,
+) -> Value {
+    let opens = |name: &str| {
+        routes
+            .iter()
+            .any(|row| text(row, "name") == name && enabled(row) && may_open(row, &held))
+    };
+    if let Some(name) = preferred
+        && opens(name)
+        && routes
+            .iter()
+            .any(|row| text(row, "name") == name && !has_path_parameters(text(row, "path")))
+    {
+        return Value::String(name.to_owned());
+    }
     let name = match user_type {
         "INTERNAL" => APP_HOME,
         "PORTAL" => PORTAL_HOME,
         _ => return Value::Null,
     };
-    if routes
-        .iter()
-        .any(|row| text(row, "name") == name && enabled(row) && may_open(row, &held))
-    {
+    if opens(name) {
         Value::String(name.to_owned())
     } else {
         Value::Null
     }
+}
+
+/// Whether a route path has a `:param` or `*` segment.
+fn has_path_parameters(path: &str) -> bool {
+    path.split('/')
+        .any(|segment| segment.starts_with(':') || segment.starts_with('*'))
 }
 
 fn enabled(row: &Map<String, Value>) -> bool {

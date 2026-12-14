@@ -79,6 +79,12 @@ pub const JWKS_REFRESH: &str = "edge.jwks.refresh-interval-seconds";
 pub const JWKS_MIN_REFRESH: &str = "edge.jwks.min-refresh-interval-seconds";
 /// `edge.internal-call.timeout-ms`.
 pub const INTERNAL_CALL_TIMEOUT: &str = "edge.internal-call.timeout-ms";
+/// `edge.custom-hosts.read-timeout-ms` (kn-dev spec p9/10 R19, R22).
+pub const CUSTOM_HOSTS_READ_TIMEOUT: &str = "edge.custom-hosts.read-timeout-ms";
+/// `edge.tls.certificate-cache-entries` (kn-dev spec p9/10 R22).
+pub const TLS_CERTIFICATE_CACHE_ENTRIES: &str = "edge.tls.certificate-cache-entries";
+/// `edge.tls.key-read-min-interval-seconds` (kn-dev spec p9/10 R22).
+pub const TLS_KEY_READ_INTERVAL: &str = "edge.tls.key-read-min-interval-seconds";
 /// Delay between actual tenant-policy503 catch-up reads within one internal-call budget.
 pub const TENANT_POLICY_RETRY_DELAY: &str = "edge.tenant-policies.retry-delay-ms";
 /// How long a request waits for a pending tenant policy refresh before `503` (spec p2/14 → convergence window).

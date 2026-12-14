@@ -189,6 +189,26 @@ pub trait PreStoreHook: Send + Sync {
 
     /// The stored fields this hook reads when bound to `collection` (spec p2/24 §1).
     fn reads(&self, collection: &Collection) -> Vec<StoredRead>;
+
+    /// The fields a create stores only once its row exists (kn-dev spec p9/02 C2: a user's
+    /// `profileId` is its root assignment's): the pipeline takes them out of the insert and hands
+    /// their values to [`PreStoreHook::after_insert`], then reads the row again, so the answer,
+    /// history and events carry what that wrote.
+    fn withholds(&self) -> &'static [&'static str] {
+        &[]
+    }
+
+    /// Stage 10a, a create whose body held a [`PreStoreHook::withholds`] field: writes what
+    /// `withheld` names now that `stored` exists. Returns the events of the rows it wrote.
+    fn after_insert<'a>(
+        &'a self,
+        _context: HookContext<'a>,
+        _tx: &'a mut Tx<'_, '_>,
+        _stored: &'a Record,
+        _withheld: &'a Record,
+    ) -> BoxFuture<'a, Result<Vec<PendingReceipt>, WriteError>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
 }
 
 /// Stage 8: checks the record to be stored.

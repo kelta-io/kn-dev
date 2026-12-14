@@ -35,6 +35,9 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`ui-hierarchies`](#ui-hierarchies) | `ui_hierarchy` | core package | `config` |
 | [`org-node-types`](#org-node-types) | `org_node_type` | core package | `config` |
 | [`org-nodes`](#org-nodes) | `org_node` | core package | `data` |
+| [`org-assignments`](#org-assignments) | `org_assignment` | core package | `data` |
+| [`org-node-domains`](#org-node-domains) | `org_node_domain` | core package | `data` |
+| [`org-node-domain-checks`](#org-node-domain-checks) | `org_node_domain_check` | core package | `log` |
 | [`ui-messages`](#ui-messages) | `ui_message` | core package | `config` |
 | [`ui-slot-assignments`](#ui-slot-assignments) | `ui_slot_assignment` | core package | `config` |
 | [`validation-rules`](#validation-rules) | `validation_rule` | core package | `config` |
@@ -58,6 +61,8 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`module-tasks`](#module-tasks) | `module_task` | core package | `log` |
 | [`user-entitlements`](#user-entitlements) | `user_entitlement` | core package | `data` |
 | [`member-quotas`](#member-quotas) | `member_quota` | core package | `config` |
+| [`node-quotas`](#node-quotas) | `node_quota` | core package | `config` |
+| [`node-entitlements`](#node-entitlements) | `node_entitlement` | core package | `data` |
 | [`tenant-module-applies`](#tenant-module-applies) | `tenant_module_apply` | core package | `log` |
 | [`tenant-modules`](#tenant-modules) | `tenant_module` | core package | `log` |
 | [`tenant-module-dead-letters`](#tenant-module-dead-letters) | `tenant_module_dead_letter` | core package | `log` |
@@ -140,6 +145,7 @@ Profiles · table `profile` · kernel · kind `config` · tenancy `tenant` · na
 | `delegatedUserCollections` | `JSON` | `delegated_user_collections` | system-maintained | On a delegation profile: the record actions its module may use for a caller on every collection that is not a system collection, including collections created later (permissions.delegated.userCollections). Null otherwise; only its module changes it. |
 | `delegatedDirectActions` | `BOOLEAN` | `delegated_direct_actions` | system-maintained, default `false` | On a delegation profile: whether its module may call, for a caller, every module action whose module lets users call it directly and whose permission is delegation-grantable, never one the caller may not call (permissions.delegated.directActions). Only its module changes it. |
 | `delegatedReadOnlySystem` | `JSON` | `delegated_read_only_system` | system-maintained | On a delegation profile: the system permissions its module may use for a caller on reads only, never on a write (permissions.delegated.readOnlySystem). Each decision keeps only those the permission catalog still marks delegationReadable. Null otherwise; only its module changes it. |
+| `assignableProfiles` | `JSON` | `assignable_profiles` | default `[]` | The profiles a binding below the tenant's root holding this profile may grant: names, sorted on write. A grant passes only when the granted profile is listed, its system permissions are within this profile's and its own list within this one. |
 
 ## `collections`
 
@@ -155,6 +161,8 @@ Collections · table `collection` · kernel · kind `config` · tenancy `tenant`
 | `displayName` | `STRING` | `display_name` | ≤ 100 chars | Label shown in the UI instead of the raw name. |
 | `description` | `STRING` | `description` | ≤ 500 chars | Free-text description of what this record is for. |
 | `icon` | `STRING` | `icon` | ≤ 50 chars | The collection's icon, a name of the icon set: drawn beside its records' header, reference chips, related lists and menu links without an icon of their own. |
+| `treeScope` | `STRING` | `tree_scope` | default `"node"`, one of node, tenant, root, ≤ 10 chars | Where the collection's records sit in the org tree: node (each record belongs to a node and a binding reads its reach), tenant (shared data every node reads and only the root writes) or root (system collections: only a root binding reaches them). |
+| `treeReads` | `STRING` | `tree_reads` | one of down, down-and-up, ≤ 20 chars | On a node collection: down (a node reads its own and its descendants' records) or down-and-up (also its ancestors' records, read-only). Null on a tenant or root collection. |
 | `path` | `STRING` | `path` | system-maintained, ≤ 255 chars | API path the collection's records are served at. |
 | `active` | `BOOLEAN` | `active` | default `true` | Whether the record is active; inactive rows are ignored by the runtime. |
 | `systemCollection` | `BOOLEAN` | `system_collection` | system-maintained, default `false` | Whether the collection is platform metadata rather than tenant data. |
@@ -301,6 +309,8 @@ Audit events · table `audit_event` · core package · kind `log` · tenancy `te
 | `actorType` | `STRING` | `actor_type` | required, ≤ 20 chars | user, platform-admin, operator, system or anonymous. |
 | `actor` | `LOOKUP` → `users` | `actor_id` |  | The acting user; null unless actorType is user. |
 | `actorVia` | `LOOKUP` → `users` | `actor_via_id` |  | The module install's service principal the actor acted through with a delegated token (kn-dev spec p5/01 C18); null otherwise. |
+| `actorOrgNode` | `LOOKUP` → `org-nodes` | `actor_org_node_id` | required | The org node the actor acted at (kn-dev spec p9/06 R56): a user's bound node, the root for every other actor and for system work. |
+| `actorOrgAssignment` | `LOOKUP` → `org-assignments` | `actor_org_assignment_id` |  | The assignment a user acted through (kn-dev spec p9/06 R56); null for system work and every other actor. |
 | `actorLogin` | `STRING` | `actor_login` | ≤ 320 chars | The typed login, on sign-in.failed only. |
 | `user` | `LOOKUP` → `users` | `user_id` |  | The account the event is about. |
 | `targetType` | `STRING` | `target_type` | ≤ 50 chars |  |
@@ -396,11 +406,11 @@ Immutable: `name`.
 
 ## `setting-values`
 
-A value of one setting at the tenant, a profile or one user (spec p1/04, p2/23). A user value is a personal row: `/api/me/setting-values` is the one way to it.
+A value of one setting at the tenant, an org node, a profile or one user (spec p1/04, p2/23; kn-dev spec p9/08). A user value is a personal row: `/api/me/setting-values` is the one way to it. An org-node value is the node's data, never in a config tree (`nodeField`).
 
 Setting values · table `setting_value` · core package · kind `config` · tenancy `tenant` · natural key `scope`, `profileId`, `key`
 
-Immutable: `scope`, `profileId`, `userId`, `key`.
+Immutable: `scope`, `profileId`, `orgNodeId`, `userId`, `key`.
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
@@ -408,8 +418,9 @@ Immutable: `scope`, `profileId`, `userId`, `key`.
 | `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
 | `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
-| `scope` | `STRING` | `scope` | required, one of tenant, profile, user | Where the value applies. `user` values are written only through `/api/me/setting-values`. |
+| `scope` | `STRING` | `scope` | required, one of tenant, org-node, profile, user | Where the value applies. `user` values are written only through `/api/me/setting-values`. |
 | `profileId` | `LOOKUP` → `profiles` | `profile_id` |  | The profile of a `profile` value; empty otherwise. |
+| `orgNodeId` | `LOOKUP` → `org-nodes` | `org_node_id` |  | The org node of an `org-node` value, never the root; empty otherwise (kn-dev spec p9/08 R3). |
 | `userId` | `LOOKUP` → `users` | `user_id` |  | The user of a `user` value; empty otherwise. The server sets it. |
 | `key` | `STRING` | `key` | required, ≤ 128 chars | The setting key: a defined key whose allowedScopes holds scope. |
 | `value` | `JSON` | `value` | required | The value; it passes the definition's schema and is at most settings.value-max-bytes as compact JSON. |
@@ -568,6 +579,7 @@ UI routes · table `ui_route` · core package · kind `config` · tenancy `tenan
 | `setupCategory` | `STRING` | `setup_category` | ≤ 100 chars | A ui-setup-categories name: the route is a setup hub entry. |
 | `enabled` | `BOOLEAN` | `enabled` | default `true` | A disabled row is not routed. |
 | `sortOrder` | `INTEGER` | `sort_order` | default `0` | Order on the setup hub and in collisions. |
+| `nodeAdmin` | `BOOLEAN` | `node_admin` | default `false` | A setup route a binding below the root sees (kn-dev spec p9/07 R35): the node-admin area. Every other setup route is the root's. |
 
 ## `ui-views`
 
@@ -670,7 +682,7 @@ Immutable: `name`.
 
 ## `ui-hierarchies`
 
-A tenant's trees (kn-dev spec p2/42 C1): each a list of levels, each level a collection and the lookup that ties it to its parent level, or its own hierarchical self lookup. A `kn.tree` block and a reference field's tree picker name one. Members read them; customizers write them.
+A tenant's trees (kn-dev spec p2/42 C1): each a list of levels, each level a collection and the lookup that ties it to its parent level, or its own hierarchical self lookup. A `kn.tree` block and a reference field's tree picker name one. Members read them at every binding; customizers write them at the root (kn-dev spec p9/13 R3).
 
 UI hierarchies · table `ui_hierarchy` · core package · kind `config` · tenancy `tenant` · natural key `name`
 
@@ -682,7 +694,7 @@ Immutable: `name`.
 | `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
 | `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
-| `name` | `STRING` | `name` | required, ≤ 100 chars, pattern `^[a-z][a-z0-9-]*$` | The natural key a `kn.tree` block's `hierarchy` names. Immutable. |
+| `name` | `STRING` | `name` | required, ≤ 100 chars, pattern `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)*$` | The natural key a `kn.tree` block's `hierarchy` names: lowercase words, dot-separated as a package's (`core.org-tree`, kn-dev spec p9/13 R6). Immutable. |
 | `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The tree's title. |
 | `description` | `STRING` | `description` | ≤ 500 chars | What the tree shows. |
 | `levels` | `JSON` | `levels` | required | The levels, root level first (kn-protocol ui-hierarchy-levels.v1). Keys are unique, the first level has no parent, and every other names an earlier level's key. |
@@ -724,14 +736,82 @@ Org nodes · table `org_node` · core package · kind `data` · tenancy `tenant`
 | `status` | `STRING` | `status` | required, default `"ACTIVE"`, one of ACTIVE, SUSPENDED | ACTIVE or SUSPENDED. A node is effectively suspended when it or an ancestor is SUSPENDED; the root is always ACTIVE. |
 | `externalKey` | `STRING` | `external_key` | unique, ≤ 200 chars | The provider's own id for the node (a CRM account, a billing id), unique in the tenant: an integration finds a node by it. |
 | `parent` | `LOOKUP` → `org-nodes` | `parent_id` |  | The node above it. Every node but the root has one (`400 required` without it, from the org tree's own check: the root has none and never gets one); a move changes it, never into the node's own subtree (HIERARCHY_CYCLE). |
+| `entitlementOverrides` | `ENTITLEMENTS` | `entitlement_overrides` |  | This node's own caps, read before what it bought (kn-dev spec p9/11 R13): a node admin may only lower or divide a cap below their node. |
+
+## `org-assignments`
+
+A user's assignments (kn-dev spec p9/02): a profile the user holds at a node of the tenant's org tree, one per user per node. The one at the root is the user's root assignment, which users.profileId reads. A credential acts as one assignment; suspending or removing it ends that assignment's credentials. Data, not config: in no tree, export, plan or bundle. Read like users (VIEW_ALL_DATA, MODIFY_ALL_DATA or MANAGE_USERS), written with MANAGE_USERS or MODIFY_ALL_DATA.
+
+Org assignments · table `org_assignment` · core package · kind `data` · tenancy `tenant` · natural key `user`, `orgNode`
+
+Immutable: `user`, `orgNode`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `user` | `LOOKUP` → `users` | `user_id` | required | The user. Never changes: moving someone is a delete and a create. |
+| `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` | required | The node. Never changes. A node an assignment names cannot be deleted. |
+| `profile` | `LOOKUP` → `profiles` | `profile_id` | required | The profile the user holds at the node. Not a delegation profile; a service profile only at the root of its own SERVICE user. |
+| `status` | `STRING` | `status` | required, default `"ACTIVE"`, one of ACTIVE, SUSPENDED | ACTIVE or SUSPENDED. Suspending ends the assignment's credentials: those bound before it stay dead after a resume. |
+| `lastUsedAt` | `DATETIME` | `last_used_at` | system-maintained | When a sign-in or a switch last picked the assignment. |
+
+## `org-node-domains`
+
+A tenant's custom hosts, each bound to a node of its org tree (kn-dev spec p9/10 C1). PENDING until a DNS check finds its proof, ACTIVE while it holds its host in the platform table custom_host (the only source of routing), LAPSED once it lost the proof or the host (R12, R14). Another tenant's row for the same host never conflicts at add (C2). Data, not config. Read with MANAGE_DOMAINS or VIEW_SETUP, written with MANAGE_DOMAINS; only a root binding reaches it.
+
+Org node domains · table `org_node_domain` · core package · kind `data` · tenancy `tenant` · natural key `host`
+
+Immutable: `host`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `host` | `STRING` | `host` | required, ≤ 253 chars | The host, lower case A-labels (R1, C16). Never changes. |
+| `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` | required | The node the host routes to. A node a domain names cannot be deleted (R7). |
+| `status` | `STRING` | `status` | system-maintained, one of PENDING, ACTIVE, LAPSED | PENDING, ACTIVE or LAPSED; follows custom_host (R12). |
+| `token` | `STRING` | `token` | server-only, system-maintained | The proof's token (R9): served inside verification.recordValue. |
+| `recordName` | `STRING` | `record_name` | server-only, system-maintained | The proof's record name, fixed at the add (R9): served inside verification. |
+| `proofMissingSince` | `DATETIME` | `proof_missing_since` | system-maintained | When the re-check first missed the proof of an ACTIVE row (R14). |
+| `lastCheckedAt` | `DATETIME` | `last_checked_at` | system-maintained | The last check, asked or scheduled. |
+| `lastCheckResult` | `STRING` | `last_check_result` | system-maintained, one of VERIFIED, RECORD_MISSING, IN_USE, TAKEOVER_PENDING, DNS_ERROR | The last check's result (R10). |
+| `lapsedReason` | `STRING` | `lapsed_reason` | system-maintained, one of proof-missing, taken-over, reserved | Why the row lapsed; set exactly when status is LAPSED. |
+| `statusChangedAt` | `DATETIME` | `status_changed_at` | system-maintained | When status last changed. |
+| `lastApiCheckAt` | `DATETIME` | `last_api_check_at` | server-only, system-maintained | The last check asked through the API, for R11's interval. |
+| `certificateStatus` | `STRING` | `certificate_status` | server-only, system-maintained, one of NONE, PENDING, ISSUED, FAILED | The host's certificate state (R15): served inside certificate. |
+| `certificateNotAfter` | `DATETIME` | `certificate_not_after` | server-only, system-maintained | Served inside certificate. |
+| `certificateErrorType` | `STRING` | `certificate_error_type` | server-only, system-maintained | The last ACME problem type: served inside certificate. |
+| `certificateErrorDetail` | `STRING` | `certificate_error_detail` | server-only, system-maintained | The last ACME problem detail: served inside certificate. |
+
+## `org-node-domain-checks`
+
+One DNS check of a domain's proof (kn-dev spec p9/10 R10, R11): written by the check route and the scheduled job, never edited; deleted with its domain, and only the last domains.check.history-size per domain are kept. IN_USE and TAKEOVER_PENDING never name the holder.
+
+Org node domain checks · table `org_node_domain_check` · core package · kind `log` · tenancy `tenant` · read-only
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `domain` | `MASTER_DETAIL` → `org-node-domains` | `domain_id` | required | The domain checked. |
+| `result` | `STRING` | `result` | required, one of VERIFIED, RECORD_MISSING, IN_USE, TAKEOVER_PENDING, DNS_ERROR | The check's result (R10). |
+| `checkedAt` | `DATETIME` | `checked_at` | required | When the check ran. |
+| `recordName` | `STRING` | `record_name` | required | The record name read. |
 
 ## `ui-messages`
 
-Admin and app copy, per locale (spec p2/41 → Copy). The core package seeds the setup copy from kn-shell's mfe/setup/messages/en.json; a tenant edits a packaged row, adds a locale variant of a packaged key, or adds keys under tenant. and label. (label.<type>.<natural key>.<field> retitles a ui-* row in the manifest). GET /api/ui/messages serves the caller's catalog: area app for everyone, area setup only with setup access.
+Admin and app copy, per locale (spec p2/41 → Copy). The core package seeds the setup copy; a tenant edits a packaged row, adds a locale variant, or adds keys under tenant. and label. GET /api/ui/messages serves the caller's catalog: app for everyone, setup only with setup access. A row with a messageSet belongs to that message set (kn-dev spec p9/08 R11).
 
-UI messages · table `ui_message` · core package · kind `config` · tenancy `tenant` · natural key `key`, `locale`
+UI messages · table `ui_message` · core package · kind `config` · tenancy `tenant` · natural key `key`, `locale`, `messageSet`
 
-Immutable: `key`, `locale`.
+Immutable: `key`, `locale`, `messageSet`.
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
@@ -741,6 +821,7 @@ Immutable: `key`, `locale`.
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
 | `key` | `STRING` | `key` | required, ≤ 120 chars, pattern `^[a-z][a-zA-Z0-9]*(\.[a-zA-Z0-9-]+)+$` | The message key block code passes to t(). A key the package does not ship starts tenant. or label. (messageKeyReserved). Immutable. |
 | `locale` | `STRING` | `locale` | required, ≤ 20 chars, pattern `^[a-z]{2,3}([_-][A-Za-z0-9]{2,8})*$` | The locale. Authored spelling is kept; the variants of a key are unique ignoring case. Immutable. |
+| `messageSet` | `STRING` | `message_set` | ≤ 100 chars, pattern `^[a-z][a-z0-9-]*$` | The message set (kn-dev spec p9/08 R11): empty is the base catalog. Immutable. |
 | `area` | `STRING` | `area` | required, default `"setup"`, one of setup, app, identity | setup copy reaches only callers with setup access; app copy reaches every member; identity copy reaches only kn-identity's tenant pages (never GET /api/ui/messages) and is written only with MANAGE_USERS, on a key kn-identity's package ships (spec p5/02 C9). |
 | `text` | `JSON` | `text` | required | Plain text, never HTML: a string, or a plural map (zero, one, two, few, many, other) that holds other; each text at most 2000 characters. A key with a packaged row keeps exactly the packaged text's {placeholders} (messagePlaceholders). |
 
@@ -817,6 +898,7 @@ Immutable: `key`.
 | `outputSchema` | `JSON` | `output_schema` | required | The JSON Schema of a run's output. |
 | `timeoutSeconds` | `INTEGER` | `timeout_seconds` | required | How long a run may take; a scheduled job may lower it. |
 | `retry` | `JSON` | `retry` | required | maxAttempts and backoffSeconds (doubled per attempt) for a transient failure. |
+| `fanOut` | `BOOLEAN` | `fan_out` | required, default `false` | Whether a schedule may fan this type out over the org nodes of a type (kn-dev spec p9/06 R22). |
 | `since` | `STRING` | `since` | ≤ 20 chars | The slice that added it. |
 
 ## `scheduled-jobs`
@@ -842,6 +924,7 @@ Scheduled jobs · table `scheduled_job` · core package · kind `config` · tena
 | `missedRuns` | `STRING` | `missed_runs` | required, default `"once"`, ≤ 10 chars, pattern `^(once\|skip)$` | once: missed slots collapse into one run; skip: one SKIPPED (MISSED) run records them. |
 | `timeoutSeconds` | `INTEGER` | `timeout_seconds` |  | Lowers the type's timeout; never above it. |
 | `runAs` | `STRING` | `run_as` | ≤ 320 chars | The user a user type runs as: an active user's email. Refused on a system type. |
+| `fanOut` | `JSON` | `fan_out` |  | null, or {nodeType}: one run per active org node of that type, each at its node as runAs's nearest covering assignment (kn-dev spec p9/06 R22). The root's type is refused (rootTypeNotAllowed), as is a job type whose entry does not take a fan-out (fanOutNotSupported); deleting the named type is 409 IN_USE. Without it a user type's run is at the root, and runAs needs a live root assignment (runAsNotAtRoot). |
 | `nextRunAt` | `DATETIME` | `next_run_at` | system-maintained | The next slot; empty when inactive. |
 | `lastRunAt` | `DATETIME` | `last_run_at` | system-maintained | When the last run ended. |
 | `lastStatus` | `STRING` | `last_status` | system-maintained, ≤ 20 chars | The last final run's status. |
@@ -956,6 +1039,7 @@ Immutable: `name`.
 | `signals` | `JSON` | `signals` |  | The signals its waits may wait for (kn-protocol flow-signals.v1, spec p3/08 C7): each member a signal name, with an optional description and payloadSchema (spec p1/04's subset). A signal wait naming no member is 422 FLOW_SIGNAL_UNDECLARED. |
 | `definition` | `JSON` | `definition` | required | The state machine (kn-protocol flow-definition.v1): startAt and states. Each problem is a 422 FLOW_* error at its member. |
 | `runAs` | `STRING` | `run_as` | ≤ 320 chars | The email of the user a run acts as: it must name a user of the tenant, and an active flow whose trigger type requiresRunAs needs an ACTIVE one. An access attribute: a run acts with this user's permissions. |
+| `runAt` | `STRING` | `run_at` | required, default `"trigger"`, one of trigger, root | Where a record-, event- or schedule-triggered run binds (kn-dev spec p9/06 R16): trigger (the record's or event's node) or root. A root run needs runAs with a live root assignment; a manual or webhook flow takes trigger only (notApplicable). |
 | `stepLogging` | `STRING` | `step_logging` | required, default `"full"`, one of full, errors, none | What a run records per step: every step, failed steps only, or none. |
 | `timeoutSeconds` | `INTEGER` | `timeout_seconds` |  | A run's deadline; empty uses the platform's. |
 | `retentionDays` | `INTEGER` | `retention_days` |  | How long finished runs are kept, 1 to 3650 days; empty uses the platform's. |
@@ -975,6 +1059,7 @@ Immutable: `flow`, `input`, `test`, `mode`, `retryOf`, `collection`, `record`.
 | `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
 | `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` |  | The org node the record sits at (kn-dev spec p9/06 R9): the context it was created in. |
 | `flow` | `LOOKUP` → `flows` | `flow_id` |  | The flow it runs; null once the flow is deleted (its name and version stay). A launch names it. |
 | `flowName` | `STRING` | `flow_name` | system-maintained, ≤ 63 chars | The flow's name when the run started. |
 | `flowDisplayName` | `STRING` | `flow_display_name` | system-maintained, ≤ 100 chars | The displayName of the flow version the run pinned, else its flowName (kn-dev spec p3/12 C7). |
@@ -987,6 +1072,8 @@ Immutable: `flow`, `input`, `test`, `mode`, `retryOf`, `collection`, `record`.
 | `error` | `JSON` | `error` | system-maintained | Why a FAILED run failed (kn-protocol flow-run-error.v1): {name, cause}. |
 | `actor` | `LOOKUP` → `users` | `actor_id` | system-maintained | The user the run acts as (C14). |
 | `actorVia` | `LOOKUP` → `users` | `actor_via` | system-maintained | The module install's service principal the run's actor acts through, on a run a delegated request started (kn-dev spec p5/01 C21): every step is decided for the actor and the install's delegation profile. Null otherwise. |
+| `orgAssignment` | `LOOKUP` → `org-assignments` | `org_assignment_id` | system-maintained | The assignment the run acts through (kn-dev spec p9/06 R9): its user's assignment at the run's node or nearest above it. Null only for a run at the root with no actor's assignment, or one refused before it started. |
+| `boundAt` | `DATETIME` | `bound_at` | system-maintained | When the run's node context was last seen alive (kn-dev spec p9/06 R2): every step checks that no suspension or cutoff of its node or assignment came after it. |
 | `actorSource` | `STRING` | `actor_source` | system-maintained, ≤ 10 chars, pattern `^(CALLER\|RUN_AS\|ORIGINAL\|PARENT\|WRITER)$` | Why it acts as that user: CALLER, RUN_AS, ORIGINAL, PARENT or WRITER (the writer of the record change that started a record run, kn-dev spec p3/07 C5). |
 | `queuedAt` | `DATETIME` | `queued_at` | system-maintained | When the run was queued. |
 | `startedAt` | `DATETIME` | `started_at` | system-maintained | When its first state ran. |
@@ -1016,6 +1103,7 @@ Flow run steps · table `flow_run_step` · core package · kind `log` · tenancy
 | `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
 | `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` |  | The org node the record sits at (kn-dev spec p9/06 R9): the context it was created in. |
 | `run` | `LOOKUP` → `flow-runs` | `run_id` | required, system-maintained | The run. |
 | `sequence` | `INTEGER` | `sequence` | system-maintained | Its place in the run, from 1. |
 | `stateName` | `STRING` | `state_name` | system-maintained, ≤ 200 chars | The state. |
@@ -1047,6 +1135,7 @@ Immutable: `run`, `name`, `key`, `payload`.
 | `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
 | `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` |  | The org node the record sits at (kn-dev spec p9/06 R9): the context it was created in. |
 | `run` | `LOOKUP` → `flow-runs` | `run_id` | required | The root run it is sent to; a run another run started is refused (FLOW_RUN_NOT_ROOT). |
 | `name` | `STRING` | `name` | required, ≤ 63 chars, pattern `^[a-z][a-z0-9-]{0,62}$` | A signal the run's flow version declares in its signals (FLOW_SIGNAL_UNDECLARED otherwise). |
 | `key` | `STRING` | `key` | ≤ 200 chars | Tells apart waits for the same signal in one run tree; empty matches only a wait without a key. |
@@ -1228,6 +1317,7 @@ Immutable: `collection`, `record`, `process`, `comment`.
 | `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
 | `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` |  | The org node the record sits at (kn-dev spec p9/06 R9): the context it was created in. |
 | `collection` | `STRING` | `collection_name` | required, ≤ 63 chars | The record's collection, by name: the type of the record relationship. |
 | `record` | `LOOKUP` | `record_id` | required | The submitted record: polymorphic, its type is collection. |
 | `process` | `LOOKUP` → `approval-processes` | `process_id` |  | The process it started from: the one named at submit, else the collection's first active process that applies. |
@@ -1254,6 +1344,7 @@ Approval assignments · table `approval_assignment` · core package · kind `log
 | `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
 | `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` |  | The org node the record sits at (kn-dev spec p9/06 R9): the context it was created in. |
 | `request` | `LOOKUP` → `approval-requests` | `request_id` | required, system-maintained | The request. |
 | `approver` | `LOOKUP` → `users` | `approver_id` | required, system-maintained | The one user who may decide it. |
 | `status` | `STRING` | `status` | required, default `"PENDING"`, one of PENDING, APPROVED, REJECTED, CANCELLED | PENDING until its approver decides (APPROVED, REJECTED); CANCELLED when its step completed without it, its request ended or the record was deleted. |
@@ -1332,6 +1423,52 @@ Immutable: `name`.
 | `default` | `JSON` | `default_limit` |  | The limit for an owner whose entitlements have no value for the key: an integer from 0 to 1000000000, or null for no limit. |
 | `message` | `STRING` | `message` | ≤ 500 chars | The refusal's detail; empty uses the standard text. |
 | `active` | `BOOLEAN` | `active` | default `true` | An inactive quota is not enforced. |
+
+## `node-quotas`
+
+A cap per org node (kn-dev spec p9/11 R1): how many rows of a collection, seats, portal seats or child nodes a node of a listed type and everything below it may hold. The cap comes from the node's override, its node-entitlements row or the quota's default, in that order (R3); core checks it inside every write that adds under a capped node.
+
+Node quotas · table `node_quota` · core package · kind `config` · tenancy `tenant` · natural key `name`
+
+Immutable: `name`, `meter`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `name` | `STRING` | `name` | required, unique, ≤ 63 chars, pattern `^[a-z][a-z0-9-]{0,62}$` | The quota's key. |
+| `label` | `STRING` | `label` | required, ≤ 200 chars | What the quota counts, for the refusal's detail and the usage read. |
+| `meter` | `STRING` | `meter` | required, one of records, seats, portal-seats, nodes | What is counted: rows of a collection, seats, portal seats or child nodes. Never changes. |
+| `collection` | `STRING` | `collection` | ≤ 100 chars | The node-scoped tenant data collection a records quota counts; only for records. |
+| `where` | `JSON` | `where_filter` |  | Which rows count, for records only: field name to a non-empty array of values (spec p2/06's where). |
+| `nodeTypes` | `JSON` | `node_types` | required | The org node types capped: 1-20 names, never the root type. |
+| `entitlement` | `STRING` | `entitlement` | required, ≤ 255 chars, pattern `^[a-z][a-z0-9-]{0,62}(\.[a-z][a-z0-9-]{0,62}){0,3}$` | The entitlement key whose value is the cap. |
+| `default` | `JSON` | `default_limit` |  | The cap of a node with no override and no bought value: an integer from 0 to 1000000000, or null for no limit. |
+| `message` | `STRING` | `message` | ≤ 500 chars | The refusal's detail; empty uses the standard text. |
+| `active` | `BOOLEAN` | `active` | default `true` | An inactive quota is not enforced and keeps no counter. |
+
+## `node-entitlements`
+
+One org node's bought entitlements (kn-dev spec p9/11 R14): caps and features a node's plan grants, read by node quotas inside every write after the node's own overrides. Written by the one module install that holds the entitlements write grant (writableBy: modules); a root collection, read by a node only through its usage.
+
+Node entitlements · table `node_entitlement` · core package · kind `data` · tenancy `tenant` · natural key `node`
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `node` | `LOOKUP` → `org-nodes` | `node_id` | required, unique | The org node. |
+| `values` | `ENTITLEMENTS` | `values` | required | Entitlement key to value: true or false, an integer cap, null for no limit, or a list of strings. |
+| `planCode` | `STRING` | `plan_code` | ≤ 64 chars | The node plan the entitlements come from. |
+| `source` | `STRING` | `source` | one of subscription, pass | Where the entitlements come from: a subscription or a pass. |
+| `subscriptionStatus` | `STRING` | `subscription_status` | ≤ 32 chars | The base subscription's status. |
+| `validUntil` | `DATETIME` | `valid_until` |  | The earliest end of a live pass. |
+| `provider` | `STRING` | `provider` | system-maintained, ≤ 100 chars | The writing module's id, set by core. |
+| `computedAt` | `DATETIME` | `computed_at` | required | When the writer computed the row. |
 
 ## `tenant-module-applies`
 
@@ -1604,6 +1741,7 @@ Immutable: `operation`, `collection`, `matchField`, `delimiter`, `dryRun`.
 | `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
 | `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` |  | The org node the record sits at (kn-dev spec p9/06 R9): the context it was created in. |
 | `operation` | `STRING` | `operation` | required, one of insert, update, upsert, delete, ≤ 6 chars, pattern `^(insert\|update\|upsert\|delete)$` | insert, update, upsert or delete (C1). |
 | `collection` | `STRING` | `collection` | required, ≤ 63 chars | The API name of the user collection the job writes (C6). |
 | `collectionRef` | `LOOKUP` → `collections` | `collection_ref_id` | system-maintained | The collection's id at create: a job is readable only by a reader of its collection (readThrough), and each batch compares it with the live collection (C9). |
@@ -1613,7 +1751,7 @@ Immutable: `operation`, `collection`, `matchField`, `delimiter`, `dryRun`.
 | `fileBytes` | `INTEGER` | `file_bytes` | system-maintained | The decoded file's size in bytes. |
 | `dryRun` | `BOOLEAN` | `dry_run` | default `false` | A dry run (C21): every row is checked and rolled back; nothing is written. |
 | `status` | `STRING` | `status` | one of QUEUED, RUNNING, COMPLETED, FAILED, CANCELLED, ≤ 9 chars, pattern `^(QUEUED\|RUNNING\|COMPLETED\|FAILED\|CANCELLED)$` | QUEUED, RUNNING, COMPLETED, FAILED or CANCELLED. A PATCH sets only CANCELLED (C14). |
-| `errorCode` | `STRING` | `error_code` | system-maintained, one of ACTOR_UNAVAILABLE, CREDENTIAL_REVOKED, COLLECTION_GONE, TIMEOUT, EXHAUSTED, ABANDONED, ≤ 18 chars, pattern `^(ACTOR_UNAVAILABLE\|CREDENTIAL_REVOKED\|COLLECTION_GONE\|TIMEOUT\|EXHAUSTED\|ABANDONED)$` | Why a FAILED job failed: ACTOR_UNAVAILABLE, CREDENTIAL_REVOKED, COLLECTION_GONE, TIMEOUT, EXHAUSTED or ABANDONED (C2, C9, C11). |
+| `errorCode` | `STRING` | `error_code` | system-maintained, one of ACTOR_UNAVAILABLE, CREDENTIAL_REVOKED, COLLECTION_GONE, TIMEOUT, EXHAUSTED, ABANDONED, ORG_CONTEXT_ENDED, ≤ 18 chars, pattern `^(ACTOR_UNAVAILABLE\|CREDENTIAL_REVOKED\|COLLECTION_GONE\|TIMEOUT\|EXHAUSTED\|ABANDONED\|ORG_CONTEXT_ENDED)$` | Why a FAILED job failed: ACTOR_UNAVAILABLE, CREDENTIAL_REVOKED, COLLECTION_GONE, TIMEOUT, EXHAUSTED, ABANDONED (C2, C9, C11) or ORG_CONTEXT_ENDED (kn-dev spec p9/06 R4). |
 | `rowsTotal` | `INTEGER` | `rows_total` | system-maintained | Data rows in the file. |
 | `rowsProcessed` | `INTEGER` | `rows_processed` | system-maintained | The cursor: every data row up to it has its result. |
 | `rowsSucceeded` | `INTEGER` | `rows_succeeded` | system-maintained | Rows whose write succeeded. |
@@ -1623,6 +1761,8 @@ Immutable: `operation`, `collection`, `matchField`, `delimiter`, `dryRun`.
 | `cancelledAt` | `DATETIME` | `cancelled_at` | system-maintained | When the job was cancelled. |
 | `cancelledBy` | `LOOKUP` → `users` | `cancelled_by` | system-maintained | The user who cancelled the job. |
 | `credential` | `JSON` | `credential` | server-only, system-maintained | The creating PAT or connected app, {kind, id}; null for a browser session (C2). Never served. |
+| `orgAssignment` | `LOOKUP` → `org-assignments` | `org_assignment_id` | server-only, system-maintained | The assignment the job acts through (kn-dev spec p9/06 R30, R31): the creator's at the bound node; none only at the root. Never served. |
+| `boundAt` | `DATETIME` | `bound_at` | server-only, system-maintained | When the job's node context was last seen alive (kn-dev spec p9/06 R2): its create's check. Never served. |
 
 ## `bulk-job-results`
 
@@ -1636,6 +1776,7 @@ Bulk job results · table `bulk_job_result` · core package · kind `log` · ten
 | `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
 | `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` |  | The org node the record sits at (kn-dev spec p9/06 R9): the context it was created in. |
 | `job` | `LOOKUP` → `bulk-jobs` | `job_id` | required, system-maintained | The job. |
 | `collectionRef` | `LOOKUP` → `collections` | `collection_ref_id` | system-maintained | The job's collection: readThrough, as on the job. |
 | `owner` | `LOOKUP` → `users` | `owner_id` | system-maintained | The job's owner: the owner-scope field. |
@@ -1743,6 +1884,8 @@ setting-definitions · table `setting_definition` · platform resource · kind `
 | `guard` | `BOOLEAN` | `guard` | default `false` |  |
 | `local` | `BOOLEAN` | `local` | default `false` |  |
 | `sandboxInherit` | `BOOLEAN` | `sandbox_inherit` | default `false` |  |
+| `nodeAdminEditable` | `BOOLEAN` | `node_admin_editable` | default `false` |  |
+| `nodeAdminChoices` | `STRING` | `node_admin_choices` |  |  |
 | `secret` | `BOOLEAN` | `secret` | default `false` |  |
 | `restartRequired` | `BOOLEAN` | `restart_required` | default `false` |  |
 | `quota` | `JSON` | `quota` |  |  |

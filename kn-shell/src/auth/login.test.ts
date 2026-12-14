@@ -1,4 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { I18nProvider } from '@kn/ui';
+import { render, screen } from '@testing-library/react';
+import { createElement } from 'react';
+import { describe, expect, it, vi } from 'vitest';
+import { setMount } from '../boot/mount.ts';
+import { MESSAGES } from '../i18n/messages.ts';
+import { LoginPage } from '../pages/LoginPage.tsx';
 import {
   CONFIG,
   discoveryRoute,
@@ -10,30 +16,38 @@ import {
   recordingNavigation,
   SLUG,
 } from '../testing/fakes.ts';
-import { justLoggedOutKey, loginAttemptsKey, returnToKey, transactionKey } from './keys.ts';
+import { justLoggedOutKey, loginAttemptsKey, orgNodeKey, returnToKey, transactionKey } from './keys.ts';
 import {
+  callbackErrorCode,
   loginErrorMessageKey,
   loginMode,
   reauthenticate,
   rememberReturnPath,
   type SignInDeps,
+  selectAssignment,
   startSignIn,
 } from './login.ts';
+import { signOut } from './logout.ts';
+import { authMessages } from './messages.ts';
+import { discover } from './oidc.ts';
+import { storeBoundNode } from './orgNode.ts';
 import { readTransaction } from './transaction.ts';
 
 function deps(routes = discoveryRoute(), now = 1_000_000) {
   const { fetch, calls } = fakeFetch(routes);
   const navigation = recordingNavigation();
+  const localStorage = new MemoryStorage();
   const sessionStorage = new MemoryStorage();
   const value: SignInDeps = {
     fetch,
     timeoutMs: () => 30_000,
     navigation,
+    localStorage,
     sessionStorage,
     origin: ORIGIN,
     now: () => now,
   };
-  return { deps: value, calls, navigation, sessionStorage };
+  return { deps: value, calls, navigation, localStorage, sessionStorage };
 }
 
 describe('the login page and the authorization request', () => {
@@ -51,6 +65,50 @@ describe('the login page and the authorization request', () => {
       kind: 'error',
       messageKey: 'auth.error.generic',
     });
+  });
+
+  it('no active assignment shows its message', () => {
+    // kn-dev spec p9/02 R13, §5 Q1: the description is compared, never shown.
+    const answer = new URLSearchParams({ error: 'access_denied', error_description: 'No active assignment' });
+    expect(callbackErrorCode(answer)).toBe('no_active_assignment');
+    expect(callbackErrorCode(new URLSearchParams({ error: 'access_denied', error_description: 'x' }))).toBe(
+      'access_denied',
+    );
+    expect(
+      callbackErrorCode(new URLSearchParams({ error: 'login_required', error_description: 'No active assignment' })),
+    ).toBe('login_required');
+    const mode = loginMode('?error=no_active_assignment', new MemoryStorage(), SLUG);
+    expect(mode).toEqual({ kind: 'no-assignment', messageKey: 'auth.error.no_active_assignment' });
+    expect(authMessages['auth.error.no_active_assignment']).toBe(
+      'Your account has no access to this workspace. Contact your administrator.',
+    );
+
+    // The page shows the message and Sign out, never Sign in (signing in again lands here again).
+    const { deps: d } = deps();
+    render(
+      createElement(
+        I18nProvider,
+        { messages: MESSAGES } as Parameters<typeof I18nProvider>[0],
+        createElement(LoginPage, {
+          config: CONFIG,
+          workspace: { slug: SLUG, name: 'Acme' },
+          search: '?error=no_active_assignment',
+          deps: { ...d, localStorage: new MemoryStorage(), document },
+        }),
+      ),
+    );
+    expect(screen.getByText('Your account has no access to this workspace. Contact your administrator.')).toBeVisible();
+    expect(screen.getByTestId('sign-out-button')).toBeVisible();
+    expect(screen.queryByTestId('sign-in-button')).toBeNull();
+  });
+
+  it('choose where to work asks for prompt=select_account and comes back to the page (kn-dev spec p9/02 C16)', async () => {
+    const { deps: d, navigation, sessionStorage } = deps();
+    await expect(selectAssignment(CONFIG, SLUG, `/${SLUG}/app/home`, d)).resolves.toEqual({ kind: 'redirected' });
+    expect(new URL(navigation.moves[0]?.[1] ?? '').searchParams.get('prompt')).toBe('select_account');
+    expect(readTransaction(sessionStorage, SLUG)?.returnTo).toBe(`/${SLUG}/app/home`);
+    // A manual trip: the loop guard never counts it.
+    expect(sessionStorage.getItem(loginAttemptsKey(SLUG))).toBeNull();
   });
 
   it('the login page starts sign-in at once unless signed out', () => {
@@ -163,5 +221,69 @@ describe('the login page and the authorization request', () => {
     expect(calls[0]?.url).toBe(`${ISSUER}/.well-known/openid-configuration`);
     expect(calls[0]?.credentials).toBe('omit');
     expect(calls[0]?.headers.has('Authorization')).toBe(false);
+  });
+});
+
+describe('the stored node (kn-dev spec p9/08 R13, C9)', () => {
+  const NODE = '019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0701';
+  const hint = (navigation: ReturnType<typeof recordingNavigation>, index = 0): string | null =>
+    new URL(navigation.moves[index]?.[1] ?? '').searchParams.get('kn_org_node');
+
+  it('authorization sends kn_org_node when one is stored', async () => {
+    const { deps: d, navigation, localStorage } = deps();
+    // None stored: no parameter.
+    await startSignIn(CONFIG, SLUG, 'manual', d);
+    expect(new URL(navigation.moves[0]?.[1] ?? '').searchParams.has('kn_org_node')).toBe(false);
+
+    storeBoundNode(localStorage, SLUG, NODE);
+    expect(localStorage.getItem(orgNodeKey(SLUG))).toBe(NODE);
+    // Sign-in, re-authentication and the assignment picker each carry it.
+    await startSignIn(CONFIG, SLUG, 'manual', d);
+    await reauthenticate(CONFIG, SLUG, `/${SLUG}/app/home`, d);
+    await selectAssignment(CONFIG, SLUG, `/${SLUG}/app/home`, d);
+    expect([1, 2, 3].map((index) => hint(navigation, index))).toEqual([NODE, NODE, NODE]);
+
+    // Another workspace's stored node is never sent, nor a value that is not a node id.
+    localStorage.setItem(orgNodeKey(SLUG), 'acme-east');
+    storeBoundNode(localStorage, 'other-co', NODE);
+    await startSignIn(CONFIG, SLUG, 'manual', d);
+    expect(hint(navigation, 4)).toBeNull();
+  });
+
+  it('sign-out keeps the stored node', async () => {
+    const submit = vi.spyOn(HTMLFormElement.prototype, 'submit').mockImplementation(() => undefined);
+    const { deps: d, navigation, localStorage } = deps();
+    storeBoundNode(localStorage, SLUG, NODE);
+    await signOut(CONFIG, SLUG, { ...d, document });
+    expect(submit).toHaveBeenCalledOnce();
+    expect(localStorage.getItem(orgNodeKey(SLUG))).toBe(NODE);
+    // The next sign-in is a fresh one, at the node's brand.
+    await startSignIn(CONFIG, SLUG, 'manual', d);
+    const url = new URL(navigation.moves.at(-1)?.[1] ?? '');
+    expect(url.searchParams.get('prompt')).toBe('login');
+    expect(url.searchParams.get('kn_org_node')).toBe(NODE);
+    document.body.replaceChildren();
+    submit.mockRestore();
+  });
+});
+
+describe('on a custom host (kn-dev spec p9/10 R26)', () => {
+  const HOST = 'https://portal.customer.example';
+
+  it('the callback and token endpoint are on the custom host', async () => {
+    setMount({ kind: 'host', slug: SLUG, origin: HOST });
+    const { deps: value, navigation, calls } = deps();
+    const signIn = { ...value, origin: HOST };
+    await expect(startSignIn(CONFIG, SLUG, 'manual', signIn)).resolves.toEqual({ kind: 'redirected' });
+    const url = new URL(navigation.moves[0]?.[1] ?? '');
+    // Authorization stays the issuer's (C8); the redirect URI is the host's own callback.
+    expect(`${url.origin}${url.pathname}`).toBe(`${ISSUER}/oauth2/authorize`);
+    expect(url.searchParams.get('redirect_uri')).toBe(`${HOST}/auth/callback`);
+    const as = await discover(CONFIG, SLUG, signIn);
+    expect(as.issuer).toBe(ISSUER);
+    expect(as.token_endpoint).toBe(`${HOST}/oauth2/token`);
+    expect(as.revocation_endpoint).toBe(`${HOST}/oauth2/revoke`);
+    expect(as.end_session_endpoint).toBe(`${ISSUER}/connect/logout`);
+    expect(calls.every((call) => call.credentials === 'omit')).toBe(true);
   });
 });

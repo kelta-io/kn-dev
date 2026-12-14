@@ -149,6 +149,18 @@ pub(crate) async fn nodes_of_type(tx: &mut Tx<'_, '_>, name: &str, limit: i64) -
     Ok((ids, count))
 }
 
+/// The schedules whose fan-out names type `name` (kn-dev spec p9/06 R22): at most `limit` ids.
+pub(crate) async fn schedules_of_type(tx: &mut Tx<'_, '_>, name: &str, limit: i64) -> Result<Vec<Uuid>, WriteError> {
+    let tenant = tenant_of(tx)?;
+    let ids = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM scheduled_job WHERE tenant_id = $1 AND fan_out ->> 'nodeType' = $2 ORDER BY id LIMIT $3",
+    )
+    .bind(tenant)
+    .bind(name)
+    .bind(limit);
+    run!(tx, ids, fetch_all).map_err(failed("schedule fan-outs"))
+}
+
 /// A created node's closure rows (R10): `(n, n, 0)`, and `(a, n, d + 1)` for every `(a, parent, d)`.
 pub(crate) async fn insert_node(tx: &mut Tx<'_, '_>, node: Uuid, parent: Uuid) -> Result<(), WriteError> {
     let tenant = tenant_of(tx)?;

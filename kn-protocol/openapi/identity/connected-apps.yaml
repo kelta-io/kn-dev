@@ -26,6 +26,7 @@ paths:
       x-kn-agent: {expose: never, reason: secret}
       x-kn-jsonapi: true
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       description: 'Mints a client secret (`kcs_` and 43 base64url characters) for a confidential app. The
 
         answer is the one place the secret appears; it is never logged, traced or audited.
@@ -117,6 +118,7 @@ paths:
       x-kn-agent: {expose: never, reason: secret}
       x-kn-jsonapi: true
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       description: The app's secrets, oldest first, an expired one included until it is deleted. Never the secret
         or its verifier.
       parameters:
@@ -161,6 +163,7 @@ paths:
       x-kn-agent: {expose: never, reason: secret}
       x-kn-jsonapi: true
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       parameters:
       - $ref: '#/components/parameters/slug'
       - $ref: '#/components/parameters/id'
@@ -197,6 +200,7 @@ paths:
       x-kn-agent: {expose: never, reason: secret}
       x-kn-jsonapi: true
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       description: The token endpoint refuses the secret at once. Tokens already issued stay valid; revoking them
         is `DELETE /connected-app-grants/{id}`'s job.
       parameters:
@@ -227,6 +231,7 @@ paths:
       x-kn-agent: {expose: tool, tier: read, gate: {system: MANAGE_CONNECTED_APPS}, toolset: admin}
       x-kn-jsonapi: true
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       description: 'The app''s grants, newest first (`sort=-createdAt`, the only sort): one per machine token, one per
 
         user sign-in. `filter[active]=true` keeps grants not revoked whose `expiresAt` is in the
@@ -300,6 +305,7 @@ paths:
       x-kn-agent: {expose: tool, tier: read, gate: {system: MANAGE_CONNECTED_APPS}, toolset: admin}
       x-kn-jsonapi: true
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       parameters:
       - $ref: '#/components/parameters/slug'
       - $ref: '#/components/parameters/id'
@@ -336,6 +342,7 @@ paths:
       x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_CONNECTED_APPS}, toolset: admin}
       x-kn-jsonapi: true
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       description: Revokes the grant by the revoke procedure (`admin-revoke`); the edge refuses its access tokens
         within about 1 s and a refresh family ends. An already revoked grant is `204` too.
       parameters:

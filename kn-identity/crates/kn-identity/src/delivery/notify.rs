@@ -583,6 +583,7 @@ mod tests {
             identity,
             "synthetic@example.test",
             BTreeMap::from([("changedAt", "2026-11-03T00:00:00Z")]),
+            None,
             65536,
         )
         .unwrap()

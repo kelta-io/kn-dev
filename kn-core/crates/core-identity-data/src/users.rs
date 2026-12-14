@@ -405,13 +405,17 @@ const SERVICE_PROFILE: &str =
 
 /// A profile as the service rules read it.
 #[derive(Debug, Default)]
-struct ProfileFacts {
-    service: bool,
-    delegation: bool,
-    owner: Option<PrincipalOwner>,
+pub struct ProfileFacts {
+    /// A service principal's profile.
+    pub service: bool,
+    /// A delegation profile (kn-dev spec p5/01 C6), held by nobody.
+    pub delegation: bool,
+    /// A service profile's owner.
+    pub owner: Option<PrincipalOwner>,
 }
 
-async fn service_profile(tx: &mut Tx<'_, '_>, profile: Uuid) -> Result<ProfileFacts, WriteError> {
+/// The service facts of profile `profile` of the transaction's tenant (default when missing).
+pub async fn service_profile(tx: &mut Tx<'_, '_>, profile: Uuid) -> Result<ProfileFacts, WriteError> {
     let tenant = tx
         .tenant()
         .ok_or_else(|| WriteError::Internal("users needs a tenant transaction".into()))?;
@@ -626,6 +630,7 @@ pub fn principal_inval(user: Uuid) -> Result<Event<CacheInvalidated>, WriteError
             .map_err(|e| WriteError::Internal(e.to_string()))?,
         key: PartitionKey::new([PRINCIPAL_CACHE, key.as_str()]),
         event_type: event_types::CACHE_INVALIDATED,
+        org_node: None,
         payload: CacheInvalidated {
             cache: PRINCIPAL_CACHE.to_owned(),
             key,
@@ -657,6 +662,7 @@ impl EffectHook for PrincipalInval {
             let events = EventContext {
                 correlation_id: None,
                 user_id: context.actor.stamp(tenant),
+                org_node: None,
             };
             let pending = match tx {
                 Tx::Tenant(t) => context.emitter.emit(t, &events, event).await?,

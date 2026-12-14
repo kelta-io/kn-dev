@@ -165,7 +165,11 @@ impl Fixture {
     }
 
     async fn create_user(&self, scope: &TenantScope, actor: &Actor, body: Value) -> Result<Record, WriteError> {
-        let mut tx = self.db.begin_tenant(scope).await.unwrap();
+        let mut tx = self
+            .db
+            .begin_tenant(scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
         let request = Request::testing(actor, None, None);
         let users = self.registry.get(USERS).unwrap();
         match self
@@ -316,11 +320,12 @@ async fn provisions_an_active_tenant_with_its_package_and_admin(pool: PgPoolOpti
     // Administrator's `MANAGE_EGRESS`, kn-dev spec p6/09 System Administrator's `BULK_RECORD_JOBS`;
     // 40: kn-dev spec p6/12 C34 gives `GENERATE_DOCUMENTS` to the six `INTERNAL` profiles and
     // `DELETE_DOCUMENTS` to System Administrator; 41: kn-dev spec p9/01 C9 gives System
-    // Administrator `MANAGE_ORG_TREE`. kn-notify's `SEND_EMAIL` and `VIEW_EMAIL_LOG` come with its registered
+    // Administrator `MANAGE_ORG_TREE`; 42: kn-dev spec p9/10 R4 gives it `MANAGE_DOMAINS`; 43: kn-dev spec p9/11 R25 gives it
+    // `VIEW_NODE_USAGE`. kn-notify's `SEND_EMAIL` and `VIEW_EMAIL_LOG` come with its registered
     // version (kn-dev spec p4/07 C27), which this stack does not have.
-    assert_eq!(grants.len(), 41, "the row is the grant (spec p2/04 R3): only held rows");
+    assert_eq!(grants.len(), 43, "the row is the grant (spec p2/04 R3): only held rows");
     let admin_grants = grants.iter().filter(|(p, _)| p == "System Administrator").count();
-    assert_eq!(admin_grants, 22);
+    assert_eq!(admin_grants, 24);
     assert!(
         grants.iter().all(|(_, name)| name != "MANAGE_TENANTS"),
         "no profile row names the grant (C10)"
@@ -717,16 +722,20 @@ async fn each_listed_field_enqueues_principal_inval(pool: PgPoolOptions, connect
         json!({"email": "moved@example.com"}),
         json!({"username": "renamed"}),
     ];
-    for (n, change) in changes.into_iter().enumerate() {
+    let mut expected = 0;
+    for change in changes {
         f.update_user(&scope, &PROVISIONING, user, change.clone())
             .await
             .unwrap();
-        assert_eq!(count().await, i64::try_from(n).unwrap() + 1, "{change}");
+        // A `profileId` write is also the root assignment's write, which enqueues its own
+        // (kn-dev spec p9/02 R9).
+        expected += if change.get("profileId").is_some() { 2 } else { 1 };
+        assert_eq!(count().await, expected, "{change}");
     }
     f.update_user(&scope, &PROVISIONING, user, json!({"firstName": "Other"}))
         .await
         .unwrap();
-    assert_eq!(count().await, 4, "firstName is not a principal field");
+    assert_eq!(count().await, expected, "firstName is not a principal field");
 
     let mut tx = f.db.begin_platform("test: rolled-back user fixture").await.unwrap();
     tx.security_metadata_exclusive(scope.id()).await.unwrap();
@@ -747,7 +756,7 @@ async fn each_listed_field_enqueues_principal_inval(pool: PgPoolOptions, connect
         .await
         .unwrap();
     tx.rollback().await.unwrap();
-    assert_eq!(count().await, 4, "a rolled-back write enqueues nothing");
+    assert_eq!(count().await, expected, "a rolled-back write enqueues nothing");
 }
 
 /// R12, R13, C14 (finding 19): the email is stored trimmed and lower-cased, a blank username is
@@ -881,7 +890,10 @@ async fn service_user_update_and_delete_refused(pool: PgPoolOptions, connect: Pg
     };
     let managed =
         |refused: &WriteError| matches!(refused, WriteError::Refused { code, .. } if *code == MANAGED_BY_MODULE);
-    let mut tx = f.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        f.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let mut write = Tx::Tenant(&mut tx);
     for actor in [&caller, &PROVISIONING] {
         let refused = ServiceUsers
@@ -908,7 +920,10 @@ async fn service_user_update_and_delete_refused(pool: PgPoolOptions, connect: Pg
     tx.rollback().await.unwrap();
 
     // C12 through the pipeline: an INTERNAL user is deactivated, not deleted.
-    let mut tx = f.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        f.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let request = Request::testing(&caller, None, None);
     let refused = f
         .pipeline
@@ -934,7 +949,10 @@ async fn lookup_matches_email_then_username(pool: PgPoolOptions, connect: PgConn
     let scope = f.scope(tenant).await;
     let carol = f.user(&scope, "carol@example.com", Some("CJ")).await;
     let dan = f.user(&scope, "dan@example.com", Some("Dan.W")).await;
-    let mut tx = f.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        f.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let found = signin::lookup(&mut tx, "  CAROL@example.com ").await.unwrap().unwrap();
     assert_eq!(found.user_id, carol);
     assert_eq!(found.display_name, "Test User");
@@ -975,7 +993,10 @@ async fn lookup_skips_inactive_and_service_users(pool: PgPoolOptions, connect: P
     f.update_user(&scope, &PROVISIONING, user, json!({"status": "LOCKED"}))
         .await
         .unwrap();
-    let mut tx = f.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        f.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     assert!(signin::lookup(&mut tx, "erin@example.com").await.unwrap().is_none());
     assert!(signin::lookup(&mut tx, "erin").await.unwrap().is_none());
     tx.rollback().await.unwrap();
@@ -1001,7 +1022,10 @@ async fn record_login_sets_last_login_and_count(pool: PgPoolOptions, connect: Pg
     };
     let before = read().await;
     for n in 1..=2 {
-        let mut tx = f.db.begin_tenant(&scope).await.unwrap();
+        let mut tx =
+            f.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+                .await
+                .unwrap();
         assert!(signin::record_login(&mut tx, user).await.unwrap());
         tx.commit().await.unwrap();
         let after = read().await;
@@ -1025,7 +1049,10 @@ async fn record_login_is_404_for_a_missing_or_inactive_user(pool: PgPoolOptions,
     f.update_user(&scope, &PROVISIONING, user, json!({"status": "INACTIVE"}))
         .await
         .unwrap();
-    let mut tx = f.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        f.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     assert!(!signin::record_login(&mut tx, user).await.unwrap());
     assert!(!signin::record_login(&mut tx, Uuid::now_v7()).await.unwrap());
     tx.rollback().await.unwrap();
@@ -1039,7 +1066,9 @@ async fn sign_in_reads_are_tenant_bound(pool: PgPoolOptions, connect: PgConnectO
     let (b, _) = f.provision(new_tenant("bound-b")).await.unwrap();
     let user = f.user(&f.scope(a).await, "hal@example.com", None).await;
     let scope_b = f.scope(b).await;
-    let mut tx = kn_db::testing::predicate_only_tx(&f.db, &scope_b).await.unwrap();
+    let mut tx = kn_db::testing::predicate_only_tx(&f.db, &scope_b, kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     assert!(signin::lookup(&mut tx, "hal@example.com").await.unwrap().is_none());
     assert!(!signin::record_login(&mut tx, user).await.unwrap());
     tx.rollback().await.unwrap();

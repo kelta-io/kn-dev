@@ -5860,6 +5860,545 @@
           }
         ]
       }
+    },
+    {
+      "name": "core.org.people",
+      "displayName": "People",
+      "description": "The people with an assignment at your node or below (kn-dev spec p9/07 R16, R34).",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "record-list",
+            "type": "kn.record-list",
+            "componentVersion": "1.7.0",
+            "props": {
+              "collection": "users",
+              "columnLayout": [
+                {
+                  "field": "email"
+                },
+                {
+                  "field": "firstName"
+                },
+                {
+                  "field": "lastName"
+                },
+                {
+                  "field": "status"
+                }
+              ],
+              "routes": {
+                "list": "core.org.people",
+                "detail": "core.org.people.detail"
+              },
+              "filters": [
+                {
+                  "field": "email",
+                  "control": "text",
+                  "op": "icontains",
+                  "label": "Email"
+                }
+              ]
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.org.people.detail",
+      "displayName": "Person",
+      "description": "A person in your organization: their attributes and the account actions on a user you own.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "record-detail",
+            "type": "kn.record-detail",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "users",
+              "id": {
+                "$route": "id"
+              },
+              "routes": {
+                "list": "core.org.people",
+                "detail": "core.org.people.detail"
+              },
+              "actions": [
+                "core.users.invite",
+                "core.users.reset-password",
+                "core.users.verify-email",
+                "core.users.unlock",
+                "core.users.mfa",
+                "core.users.sessions",
+                "core.users.sign-out-everywhere",
+                "core.users.api-tokens"
+              ]
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.org.nodes",
+      "displayName": "Nodes",
+      "description": "Your node and the nodes below it, as a tree (kn-dev spec p9/07 R10, R34; p9/13 R6).",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "tree",
+            "type": "kn.tree",
+            "componentVersion": "1.1.0",
+            "props": {
+              "hierarchy": "core.org-tree",
+              "breadcrumbs": true,
+              "reparent": false,
+              "persistKey": "core.org-tree",
+              "presets": [
+                {
+                  "key": "active",
+                  "label": "Active",
+                  "level": "nodes",
+                  "statuses": [
+                    "ACTIVE"
+                  ]
+                },
+                {
+                  "key": "suspended",
+                  "label": "Suspended",
+                  "level": "nodes",
+                  "statuses": [
+                    "SUSPENDED"
+                  ]
+                }
+              ]
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.org.nodes.detail",
+      "displayName": "Node",
+      "description": "A node at or below yours: its attributes, health, usage, the nodes below it and its people (kn-dev spec p9/13 R9, R13).",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "record-detail",
+            "type": "kn.record-detail",
+            "componentVersion": "1.5.0",
+            "props": {
+              "collection": "org-nodes",
+              "id": {
+                "$route": "id"
+              },
+              "routes": {
+                "list": "core.org.nodes",
+                "detail": "core.org.nodes.detail",
+                "edit": "core.org.nodes.edit"
+              }
+            },
+            "slots": {
+              "header": [
+                {
+                  "kind": "component",
+                  "id": "title",
+                  "type": "kn.record-header",
+                  "componentVersion": "1.2.0",
+                  "props": {
+                    "titleFields": [
+                      "name"
+                    ],
+                    "metaFields": [
+                      "nodeType"
+                    ]
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "health",
+                  "type": "kn.org-node-usage",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "node": {
+                      "$route": "id"
+                    },
+                    "mode": "node",
+                    "compact": true
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ],
+              "body": [
+                {
+                  "kind": "component",
+                  "id": "attributes",
+                  "type": "kn.record-section",
+                  "componentVersion": "1.2.0",
+                  "props": {},
+                  "slots": {
+                    "children": [
+                      {
+                        "kind": "component",
+                        "id": "name",
+                        "type": "kn.record-field",
+                        "componentVersion": "1.2.0",
+                        "props": {
+                          "field": "name"
+                        },
+                        "slots": {},
+                        "events": {}
+                      },
+                      {
+                        "kind": "component",
+                        "id": "nodeType",
+                        "type": "kn.record-field",
+                        "componentVersion": "1.2.0",
+                        "props": {
+                          "field": "nodeType"
+                        },
+                        "slots": {},
+                        "events": {}
+                      },
+                      {
+                        "kind": "component",
+                        "id": "status",
+                        "type": "kn.record-field",
+                        "componentVersion": "1.2.0",
+                        "props": {
+                          "field": "status"
+                        },
+                        "slots": {},
+                        "events": {}
+                      },
+                      {
+                        "kind": "component",
+                        "id": "externalKey",
+                        "type": "kn.record-field",
+                        "componentVersion": "1.2.0",
+                        "props": {
+                          "field": "externalKey"
+                        },
+                        "slots": {},
+                        "events": {}
+                      },
+                      {
+                        "kind": "component",
+                        "id": "parent",
+                        "type": "kn.record-field",
+                        "componentVersion": "1.2.0",
+                        "props": {
+                          "field": "parent"
+                        },
+                        "slots": {},
+                        "events": {}
+                      },
+                      {
+                        "kind": "component",
+                        "id": "description",
+                        "type": "kn.record-field",
+                        "componentVersion": "1.2.0",
+                        "props": {
+                          "field": "description"
+                        },
+                        "slots": {},
+                        "events": {}
+                      },
+                      {
+                        "kind": "component",
+                        "id": "entitlementOverrides",
+                        "type": "kn.record-field",
+                        "componentVersion": "1.2.0",
+                        "props": {
+                          "field": "entitlementOverrides"
+                        },
+                        "slots": {},
+                        "events": {}
+                      }
+                    ]
+                  },
+                  "events": {}
+                }
+              ],
+              "tabs": [
+                {
+                  "kind": "component",
+                  "id": "usage",
+                  "type": "kn.record-section",
+                  "componentVersion": "1.2.0",
+                  "props": {
+                    "title": "Usage"
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "kind": "component",
+                        "id": "usage-node",
+                        "type": "kn.org-node-usage",
+                        "componentVersion": "1.0.0",
+                        "props": {
+                          "node": {
+                            "$route": "id"
+                          },
+                          "mode": "node"
+                        },
+                        "slots": {},
+                        "events": {}
+                      }
+                    ]
+                  },
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "below",
+                  "type": "kn.record-section",
+                  "componentVersion": "1.2.0",
+                  "props": {
+                    "title": "Below"
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "kind": "component",
+                        "id": "usage-children",
+                        "type": "kn.org-node-usage",
+                        "componentVersion": "1.0.0",
+                        "props": {
+                          "node": {
+                            "$route": "id"
+                          },
+                          "mode": "children",
+                          "meters": [
+                            "seats",
+                            "quota:*"
+                          ],
+                          "open": "core.org.nodes.detail"
+                        },
+                        "slots": {},
+                        "events": {}
+                      }
+                    ]
+                  },
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "people",
+                  "type": "kn.record-section",
+                  "componentVersion": "1.2.0",
+                  "props": {
+                    "title": "People"
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "kind": "component",
+                        "id": "assignments",
+                        "type": "kn.record-list",
+                        "componentVersion": "1.11.0",
+                        "props": {
+                          "collection": "org-assignments",
+                          "columnLayout": [
+                            {
+                              "field": "user"
+                            },
+                            {
+                              "field": "profile"
+                            },
+                            {
+                              "field": "status"
+                            },
+                            {
+                              "field": "lastUsedAt"
+                            }
+                          ],
+                          "fixedFilters": [
+                            {
+                              "field": "orgNode",
+                              "op": "eq",
+                              "value": {
+                                "$route": "id"
+                              }
+                            }
+                          ],
+                          "routes": {
+                            "list": "core.org.people",
+                            "detail": "core.org.people.detail",
+                            "new": "core.org.assignments.new",
+                            "edit": "core.org.assignments.edit"
+                          },
+                          "rowParams": {
+                            "id": "user"
+                          }
+                        },
+                        "slots": {},
+                        "events": {}
+                      }
+                    ]
+                  },
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.org.nodes.edit",
+      "displayName": "Edit node",
+      "description": "Rename, suspend, resume or override a node below yours (kn-dev spec p9/13 R9).",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "record-form",
+            "type": "kn.record-form",
+            "componentVersion": "1.5.0",
+            "props": {
+              "collection": "org-nodes",
+              "id": {
+                "$route": "id"
+              },
+              "routes": {
+                "list": "core.org.nodes",
+                "detail": "core.org.nodes.detail"
+              }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.org.assignments.new",
+      "displayName": "New assignment",
+      "description": "Assigns a person a profile at a node (kn-dev spec p9/13 R15).",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "record-form",
+            "type": "kn.record-form",
+            "componentVersion": "1.5.0",
+            "props": {
+              "collection": "org-assignments",
+              "routes": {
+                "list": "core.org.people",
+                "detail": "core.org.assignments.edit"
+              },
+              "fieldControls": {
+                "orgNode": {
+                  "value": {
+                    "$route": "orgNode"
+                  }
+                },
+                "profile": {
+                  "choicesFrom": "/api/assignable-profiles"
+                }
+              }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.org.assignments.edit",
+      "displayName": "Edit assignment",
+      "description": "Changes an assignment's profile or status (kn-dev spec p9/13 R15).",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "record-form",
+            "type": "kn.record-form",
+            "componentVersion": "1.5.0",
+            "props": {
+              "collection": "org-assignments",
+              "id": {
+                "$route": "id"
+              },
+              "routes": {
+                "list": "core.org.people",
+                "detail": "core.org.assignments.edit"
+              },
+              "fieldControls": {
+                "profile": {
+                  "choicesFrom": "/api/assignable-profiles"
+                }
+              }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
     }
   ]
 }

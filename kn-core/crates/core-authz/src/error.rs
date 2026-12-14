@@ -7,7 +7,7 @@ use axum::handler::Handler;
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use core_metadata::{FieldError, WriteError};
+use core_metadata::{ConflictAt, FieldError, WriteError};
 use core_settings::api::Refusal;
 use core_tenancy::ProvisionError;
 use kn_jsonapi::ErrorObject;
@@ -201,6 +201,11 @@ impl From<Refusal> for ApiError {
             Refusal::TenantNotFound(slug) => Self::tenant_not_found(&slug),
             Refusal::Unavailable(cause) => Self::internal(&cause),
             Refusal::Forbidden => Self::forbidden(DELEGATION_REFUSED),
+            Refusal::OrgNodeNotEnforced => Self::new(
+                StatusCode::FORBIDDEN,
+                core_settings::api::ORG_NODE_NOT_ENFORCED,
+                core_settings::api::ORG_NODE_NOT_ENFORCED_DETAIL,
+            ),
         }
     }
 }
@@ -252,6 +257,15 @@ impl From<WriteError> for ApiError {
             }
             WriteError::Conflict { code, detail, meta } | WriteError::Capped { code, detail, meta } => {
                 Self::new(status, code, detail).with_meta(meta)
+            }
+            WriteError::ConflictAt(conflict) | WriteError::RefusedAt(conflict) => {
+                let ConflictAt {
+                    code,
+                    detail,
+                    pointer,
+                    meta,
+                } = *conflict;
+                Self::at(status, code, detail, &pointer).with_meta(meta)
             }
             WriteError::Denied { detail, meta } => Self::new(status, "FORBIDDEN", detail).with_meta(meta),
             // Kn-dev spec p8/16 R13–R15: at the derived field's pointer, when it may be named.

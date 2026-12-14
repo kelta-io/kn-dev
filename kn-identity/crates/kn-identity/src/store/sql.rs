@@ -8,6 +8,7 @@ use kn_db::{PlatformTx, TenantTx, TxId};
 use sqlx::Row as _;
 use uuid::Uuid;
 
+pub use crate::assignments::Bound;
 use crate::util::sha256;
 
 pub mod apps;
@@ -469,11 +470,23 @@ pub async fn revoke_open_links(
     reason: &str,
     before: Option<Timestamp>,
 ) -> Result<Vec<Uuid>, sqlx::Error> {
+    revoke_open_links_but(tx, user, reason, before, false).await
+}
+
+/// [`revoke_open_links`]; with `keep_activating`, a link that activates its pending invitee
+/// (kn-dev spec p9/07 R22) stays too: the sweep's rule for a `PENDING_ACTIVATION` user.
+pub async fn revoke_open_links_but(
+    tx: &mut TenantTx<'_>,
+    user: Uuid,
+    reason: &str,
+    before: Option<Timestamp>,
+    keep_activating: bool,
+) -> Result<Vec<Uuid>, sqlx::Error> {
     let tenant = tx.tenant().as_uuid();
     sqlx::query_scalar(
         "UPDATE identity.claim_link SET revoked_at = now(), revoke_reason = $3, updated_at = now() \
          WHERE tenant_id = $1 AND user_id = $2 AND redeemed_at IS NULL AND revoked_at IS NULL \
-         AND purpose <> 'PORTAL_SIGNUP' \
+         AND purpose <> 'PORTAL_SIGNUP' AND NOT ($5 AND activates_user) \
          AND ($4::double precision IS NULL OR created_at < to_timestamp($4::double precision / 1000000)) \
          RETURNING id",
     )
@@ -481,6 +494,7 @@ pub async fn revoke_open_links(
     .bind(user)
     .bind(reason)
     .bind(before.map(|t| t.as_microsecond() as f64))
+    .bind(keep_activating)
     .fetch_all(tx.conn())
     .await
 }
@@ -525,6 +539,8 @@ pub struct OpenLink {
     /// A link-code's portal app (kn-dev spec p5/11): such a link is redeemed only at the token
     /// endpoint, and every hosted page refuses it as expired, unspent.
     pub client_id: Option<String>,
+    /// Redeeming it activates its `PENDING_ACTIVATION` user (kn-dev spec p9/07 R22).
+    pub activates_user: bool,
 }
 
 /// The open, unexpired link whose token hashes to `hash`, locked for update when `lock`.
@@ -535,11 +551,11 @@ pub async fn open_link(
 ) -> Result<Option<OpenLink>, sqlx::Error> {
     let tenant = tx.tenant().as_uuid();
     let sql = if lock {
-        "SELECT id, user_id, login, minted_by_platform_admin, purpose, subject_generation, credential_epoch, pending_key, binding_hash, client_id FROM identity.claim_link \
+        "SELECT id, user_id, login, minted_by_platform_admin, purpose, subject_generation, credential_epoch, pending_key, binding_hash, client_id, activates_user FROM identity.claim_link \
          WHERE tenant_id = $1 AND token_hash = $2 AND redeemed_at IS NULL AND revoked_at IS NULL \
          AND expires_at > clock_timestamp() FOR UPDATE"
     } else {
-        "SELECT id, user_id, login, minted_by_platform_admin, purpose, subject_generation, credential_epoch, pending_key, binding_hash, client_id FROM identity.claim_link \
+        "SELECT id, user_id, login, minted_by_platform_admin, purpose, subject_generation, credential_epoch, pending_key, binding_hash, client_id, activates_user FROM identity.claim_link \
          WHERE tenant_id = $1 AND token_hash = $2 AND redeemed_at IS NULL AND revoked_at IS NULL \
          AND expires_at > clock_timestamp()"
     };
@@ -560,6 +576,7 @@ pub async fn open_link(
             pending_key: row.try_get(7)?,
             binding_hash: row.try_get(8)?,
             client_id: row.try_get(9)?,
+            activates_user: row.try_get(10)?,
         })
     })
     .transpose()
@@ -856,6 +873,11 @@ pub struct NewGrant<'a> {
     pub refresh: Option<NewRefresh>,
     /// What a native or device grant records (kn-dev spec p8/03 R6, R12, R18).
     pub device: DeviceFields<'a>,
+    /// The org assignment the grant is bound to (kn-dev spec p9/02 R17, C4); `bound_at` is the
+    /// insert's `now()`.
+    pub binding: Bound,
+    /// The `auth-methods` row the session signed in with, when not the password method (R20).
+    pub sign_in_method: Option<&'a str>,
 }
 
 /// The live grants of the locked user for `client_id`, oldest first (kn-dev spec p8/07 C13: the
@@ -954,11 +976,11 @@ pub async fn insert_grant(
     let result = sqlx::query(
         "INSERT INTO identity.grant (id, tenant_id, user_id, client_id, session_sid, code_hash, scope, \
          auth_time, acr, expires_at, refresh_expires_at, updated_at, grant_type, amr, dpop_jkt, user_agent, \
-         last_used_at, resource) \
+         last_used_at, resource, org_assignment_id, org_node_id, bound_at, sign_in_method) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, to_timestamp($8::double precision / 1000000), $9, \
          to_timestamp($10::double precision / 1000000), to_timestamp($11::double precision / 1000000), now(), \
          CASE WHEN $15 THEN 'device_code' WHEN $6::bytea IS NULL THEN 'password' ELSE 'authorization_code' END, \
-         $12, $13, $14, now(), $16)",
+         $12, $13, $14, now(), $16, $17, $18, now(), $19)",
     )
     .bind(grant.id)
     .bind(tenant)
@@ -976,6 +998,9 @@ pub async fn insert_grant(
     .bind(grant.device.user_agent)
     .bind(grant.device.device_code)
     .bind(grant.device.resource)
+    .bind(grant.binding.assignment)
+    .bind(grant.binding.node)
+    .bind(grant.sign_in_method)
     .execute(tx.conn())
     .await;
     match result {
@@ -1068,6 +1093,12 @@ pub struct GrantRow {
     pub dpop_jkt: Option<String>,
     /// The resource URI a URL client's grant binds (kn-dev spec p8/07 C13).
     pub resource: Option<String>,
+    /// The org assignment it is bound to (kn-dev spec p9/02 C4).
+    pub binding: Bound,
+    /// When it was bound (database clock; R34 compares whole seconds).
+    pub bound_at: Timestamp,
+    /// The `auth-methods` row its session signed in with, `None` for the password method (R20).
+    pub sign_in_method: Option<String>,
 }
 
 fn grant_row(row: &sqlx::postgres::PgRow) -> Result<GrantRow, sqlx::Error> {
@@ -1085,6 +1116,12 @@ fn grant_row(row: &sqlx::postgres::PgRow) -> Result<GrantRow, sqlx::Error> {
         created_at: ts(row.try_get("created_us")?).unwrap_or(Timestamp::UNIX_EPOCH),
         dpop_jkt: row.try_get("dpop_jkt")?,
         resource: row.try_get("resource")?,
+        binding: Bound {
+            assignment: row.try_get("org_assignment_id")?,
+            node: row.try_get("org_node_id")?,
+        },
+        bound_at: ts(row.try_get("bound_us")?).unwrap_or(Timestamp::UNIX_EPOCH),
+        sign_in_method: row.try_get("sign_in_method")?,
     })
 }
 
@@ -1107,7 +1144,9 @@ pub async fn refresh_token(tx: &mut TenantTx<'_>, hash: &Secret<[u8; 32]>) -> Re
          (extract(epoch FROM g.auth_time) * 1000000)::bigint AS auth_us, \
          (extract(epoch FROM g.refresh_expires_at) * 1000000)::bigint AS family_expires_us, \
          (extract(epoch FROM g.revoked_at) * 1000000)::bigint AS revoked_us, \
-         (extract(epoch FROM g.created_at) * 1000000)::bigint AS created_us \
+         (extract(epoch FROM g.created_at) * 1000000)::bigint AS created_us, \
+         g.org_assignment_id, g.org_node_id, g.sign_in_method, \
+         (extract(epoch FROM g.bound_at) * 1000000)::bigint AS bound_us \
          FROM identity.grant_token t JOIN identity.grant g ON g.tenant_id = t.tenant_id AND g.id = t.grant_id \
          WHERE t.tenant_id = $1 AND t.refresh_hash = $2";
     let tenant = tx.tenant().as_uuid();
@@ -1132,7 +1171,9 @@ pub async fn refresh_token_for_update(
          (extract(epoch FROM g.auth_time) * 1000000)::bigint AS auth_us, \
          (extract(epoch FROM g.refresh_expires_at) * 1000000)::bigint AS family_expires_us, \
          (extract(epoch FROM g.revoked_at) * 1000000)::bigint AS revoked_us, \
-         (extract(epoch FROM g.created_at) * 1000000)::bigint AS created_us \
+         (extract(epoch FROM g.created_at) * 1000000)::bigint AS created_us, \
+         g.org_assignment_id, g.org_node_id, g.sign_in_method, \
+         (extract(epoch FROM g.bound_at) * 1000000)::bigint AS bound_us \
          FROM identity.grant_token t JOIN identity.grant g ON g.tenant_id = t.tenant_id AND g.id = t.grant_id \
          WHERE t.tenant_id = $1 AND t.id = $2 AND g.user_id = $3 FOR UPDATE OF t, g";
     lock.check(tx)?;
@@ -1201,6 +1242,57 @@ pub async fn rotate(tx: &mut TenantTx<'_>, lock: &UserLock, next: &NextGeneratio
     .execute(tx.conn())
     .await?;
     Ok(())
+}
+
+/// Kn-dev spec p9/02 R21: rebinds the locked user's `grant` to `binding`, bound now. Under the
+/// user lock, after [`refresh_token_for_update`].
+pub async fn rebind(tx: &mut TenantTx<'_>, lock: &UserLock, grant: Uuid, binding: Bound) -> Result<(), sqlx::Error> {
+    lock.check(tx)?;
+    let tenant = tx.tenant().as_uuid();
+    let done = sqlx::query(
+        "UPDATE identity.grant SET org_assignment_id = $4, org_node_id = $5, bound_at = now(), updated_at = now() \
+         WHERE tenant_id = $1 AND id = $2 AND user_id = $3 AND revoked_at IS NULL",
+    )
+    .bind(tenant)
+    .bind(grant)
+    .bind(lock.user())
+    .bind(binding.assignment)
+    .bind(binding.node)
+    .execute(tx.conn())
+    .await?;
+    if done.rows_affected() != 1 {
+        return Err(sqlx::Error::Protocol("the grant was revoked concurrently".into()));
+    }
+    Ok(())
+}
+
+/// The distinct assignments the locked user's live grants are bound to (kn-dev spec p9/02 R29:
+/// the user rule reads each one's state).
+pub async fn bound_assignments(tx: &mut TenantTx<'_>, lock: &UserLock) -> Result<Vec<Uuid>, sqlx::Error> {
+    lock.check(tx)?;
+    let tenant = tx.tenant().as_uuid();
+    sqlx::query_scalar(
+        "SELECT DISTINCT org_assignment_id FROM identity.grant \
+         WHERE tenant_id = $1 AND user_id = $2 AND revoked_at IS NULL ORDER BY 1",
+    )
+    .bind(tenant)
+    .bind(lock.user())
+    .fetch_all(tx.conn())
+    .await
+}
+
+/// The users of `tx`'s tenant with a live grant bound at one of `nodes` (kn-dev spec p9/02 R30:
+/// the node rule then revokes user by user, each under its lock).
+pub async fn users_bound_at(tx: &mut TenantTx<'_>, nodes: &[Uuid]) -> Result<Vec<Uuid>, sqlx::Error> {
+    let tenant = tx.tenant().as_uuid();
+    sqlx::query_scalar(
+        "SELECT DISTINCT user_id FROM identity.grant \
+         WHERE tenant_id = $1 AND org_node_id = ANY($2) AND revoked_at IS NULL ORDER BY 1",
+    )
+    .bind(tenant)
+    .bind(nodes)
+    .fetch_all(tx.conn())
+    .await
 }
 
 /// A later generation of a family, as the bound family's retry reads it (kn-dev spec p8/03 R9).
@@ -1285,7 +1377,9 @@ pub async fn grant_of_jti(tx: &mut TenantTx<'_>, jti: Uuid) -> Result<Option<Gra
          (extract(epoch FROM g.auth_time) * 1000000)::bigint AS auth_us, \
          (extract(epoch FROM g.refresh_expires_at) * 1000000)::bigint AS family_expires_us, \
          (extract(epoch FROM g.revoked_at) * 1000000)::bigint AS revoked_us, \
-         (extract(epoch FROM g.created_at) * 1000000)::bigint AS created_us \
+         (extract(epoch FROM g.created_at) * 1000000)::bigint AS created_us, \
+         g.org_assignment_id, g.org_node_id, g.sign_in_method, \
+         (extract(epoch FROM g.bound_at) * 1000000)::bigint AS bound_us \
          FROM identity.grant_token t JOIN identity.grant g ON g.tenant_id = t.tenant_id AND g.id = t.grant_id \
          WHERE t.tenant_id = $1 AND t.access_jti = $2";
     let tenant = tx.tenant().as_uuid();
@@ -1297,13 +1391,14 @@ pub async fn grant_of_jti(tx: &mut TenantTx<'_>, jti: Uuid) -> Result<Option<Gra
     row.as_ref().map(grant_row).transpose()
 }
 
-/// What userinfo needs of an access token's grant: when it was created, if it is not revoked.
+/// What userinfo needs of an access token's grant: when it was created, if neither it nor the
+/// token (kn-dev spec p9/02 R21: a switch revokes tokens by token) is revoked.
 pub async fn live_grant_of_jti(tx: &mut TenantTx<'_>, jti: Uuid) -> Result<Option<Timestamp>, sqlx::Error> {
     let tenant = tx.tenant().as_uuid();
     let micros: Option<i64> = sqlx::query_scalar(
         "SELECT (extract(epoch FROM g.created_at) * 1000000)::bigint FROM identity.grant_token t \
          JOIN identity.grant g ON g.tenant_id = t.tenant_id AND g.id = t.grant_id \
-         WHERE t.tenant_id = $1 AND t.access_jti = $2 AND g.revoked_at IS NULL",
+         WHERE t.tenant_id = $1 AND t.access_jti = $2 AND g.revoked_at IS NULL AND t.revoked_at IS NULL",
     )
     .bind(tenant)
     .bind(jti)
@@ -1376,11 +1471,11 @@ pub async fn grant_is_live(tx: &mut TenantTx<'_>, lock: &UserLock, grant: Uuid) 
 pub async fn live_service_grant(
     tx: &mut TenantTx<'_>,
     lock: &UserLock,
-) -> Result<Option<(Uuid, Timestamp)>, sqlx::Error> {
+) -> Result<Option<(Uuid, Timestamp, Uuid)>, sqlx::Error> {
     lock.check(tx)?;
     let tenant = tx.tenant().as_uuid();
-    let row: Option<(Uuid, i64)> = sqlx::query_as(
-        "SELECT id, (extract(epoch FROM created_at) * 1000000)::bigint FROM identity.grant \
+    let row: Option<(Uuid, i64, Uuid)> = sqlx::query_as(
+        "SELECT id, (extract(epoch FROM created_at) * 1000000)::bigint, org_assignment_id FROM identity.grant \
          WHERE tenant_id = $1 AND user_id = $2 AND client_id = $3 AND actor_user_id IS NULL \
          AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1 FOR UPDATE",
     )
@@ -1389,26 +1484,28 @@ pub async fn live_service_grant(
     .bind(crate::clients::MODULE_HOST_CLIENT)
     .fetch_optional(tx.conn())
     .await?;
-    Ok(row.map(|(id, created)| (id, ts(Some(created)).unwrap_or(Timestamp::UNIX_EPOCH))))
+    Ok(row.map(|(id, created, assignment)| (id, ts(Some(created)).unwrap_or(Timestamp::UNIX_EPOCH), assignment)))
 }
 
 /// Inserts a service principal's `kn-module-host` grant (no session, no code, scope `{}`), made at
-/// `at` (the database clock under the user lock), whose tokens can be valid until `expires_at`.
+/// `at` (the database clock under the user lock), whose tokens can be valid until `expires_at`, bound
+/// to the principal's root assignment (kn-dev spec p9/02 R18).
 pub async fn insert_service_grant(
     tx: &mut TenantTx<'_>,
     lock: &UserLock,
     id: Uuid,
     at: Timestamp,
     expires_at: Timestamp,
+    binding: Bound,
 ) -> Result<(), sqlx::Error> {
     lock.check(tx)?;
     let tenant = tx.tenant().as_uuid();
     sqlx::query(
         "INSERT INTO identity.grant (id, tenant_id, user_id, client_id, scope, auth_time, expires_at, \
-         created_at, updated_at, grant_type) \
+         created_at, updated_at, grant_type, org_assignment_id, org_node_id, bound_at) \
          VALUES ($1, $2, $3, $4, '{}', to_timestamp($5::double precision / 1000000), \
          to_timestamp($6::double precision / 1000000), to_timestamp($5::double precision / 1000000), now(), \
-         'jwt-bearer')",
+         'jwt-bearer', $7, $8, to_timestamp($5::double precision / 1000000))",
     )
     .bind(id)
     .bind(tenant)
@@ -1416,6 +1513,8 @@ pub async fn insert_service_grant(
     .bind(crate::clients::MODULE_HOST_CLIENT)
     .bind(micros_f64(at))
     .bind(micros_f64(expires_at))
+    .bind(binding.assignment)
+    .bind(binding.node)
     .execute(tx.conn())
     .await
     .map(drop)
@@ -1507,6 +1606,10 @@ pub struct SourceToken {
     pub delegated: bool,
     /// The grant's resource: the token is a resource token (kn-dev spec p8/07 C21).
     pub resource: Option<String>,
+    /// The grant's org assignment (kn-dev spec p9/02 R18).
+    pub assignment: Uuid,
+    /// When the grant was bound (R34).
+    pub bound_at: Timestamp,
 }
 
 /// The access token `jti` of the locked user, if its grant is not revoked and the token has not
@@ -1522,11 +1625,12 @@ pub async fn live_source_token(
     let tenant = tx.tenant().as_uuid();
     let row = sqlx::query(
         "SELECT g.id, g.client_id, g.scope, g.resource, g.actor_user_id IS NOT NULL AS delegated, \
-         floor(extract(epoch FROM t.access_expires_at))::bigint AS exp \
+         floor(extract(epoch FROM t.access_expires_at))::bigint AS exp, g.org_assignment_id, \
+         (extract(epoch FROM g.bound_at) * 1000000)::bigint AS bound_us \
          FROM identity.grant_token t \
          JOIN identity.grant g ON g.tenant_id = t.tenant_id AND g.id = t.grant_id \
          WHERE t.tenant_id = $1 AND t.access_jti = $2 AND g.user_id = $3 AND g.revoked_at IS NULL \
-         AND t.access_expires_at > now()",
+         AND t.revoked_at IS NULL AND t.access_expires_at > now()",
     )
     .bind(tenant)
     .bind(jti)
@@ -1541,6 +1645,8 @@ pub async fn live_source_token(
             exp: row.try_get("exp")?,
             delegated: row.try_get("delegated")?,
             resource: row.try_get("resource")?,
+            assignment: row.try_get("org_assignment_id")?,
+            bound_at: ts(row.try_get("bound_us")?).unwrap_or(Timestamp::UNIX_EPOCH),
         })
     })
     .transpose()
@@ -1563,11 +1669,11 @@ pub async fn live_delegated_grant(
     tx: &mut TenantTx<'_>,
     lock: &UserLock,
     delegation: Delegation<'_>,
-) -> Result<Option<(Uuid, Timestamp)>, sqlx::Error> {
+) -> Result<Option<(Uuid, Timestamp, Uuid)>, sqlx::Error> {
     lock.check(tx)?;
     let tenant = tx.tenant().as_uuid();
-    let row: Option<(Uuid, i64)> = sqlx::query_as(
-        "SELECT id, (extract(epoch FROM created_at) * 1000000)::bigint FROM identity.grant \
+    let row: Option<(Uuid, i64, Uuid)> = sqlx::query_as(
+        "SELECT id, (extract(epoch FROM created_at) * 1000000)::bigint, org_assignment_id FROM identity.grant \
          WHERE tenant_id = $1 AND user_id = $2 AND actor_user_id = $3 AND source_type = $4 AND source_ref = $5 \
          AND revoked_at IS NULL FOR UPDATE",
     )
@@ -1578,11 +1684,12 @@ pub async fn live_delegated_grant(
     .bind(delegation.source_ref)
     .fetch_optional(tx.conn())
     .await?;
-    Ok(row.map(|(id, created)| (id, ts(Some(created)).unwrap_or(Timestamp::UNIX_EPOCH))))
+    Ok(row.map(|(id, created, assignment)| (id, ts(Some(created)).unwrap_or(Timestamp::UNIX_EPOCH), assignment)))
 }
 
 /// Inserts a delegated grant of the locked caller (client `kn-module-host`, no session, no code,
-/// scope `{}`), made at `at`, whose tokens can be valid until `expires_at`.
+/// scope `{}`), made at `at`, whose tokens can be valid until `expires_at`, bound to the source's
+/// assignment (kn-dev spec p9/02 R18).
 pub async fn insert_delegated_grant(
     tx: &mut TenantTx<'_>,
     lock: &UserLock,
@@ -1590,15 +1697,17 @@ pub async fn insert_delegated_grant(
     delegation: Delegation<'_>,
     at: Timestamp,
     expires_at: Timestamp,
+    binding: Bound,
 ) -> Result<(), sqlx::Error> {
     lock.check(tx)?;
     let tenant = tx.tenant().as_uuid();
     sqlx::query(
         "INSERT INTO identity.grant (id, tenant_id, user_id, client_id, scope, auth_time, expires_at, \
-         created_at, updated_at, actor_user_id, source_type, source_ref, grant_type) \
+         created_at, updated_at, actor_user_id, source_type, source_ref, grant_type, org_assignment_id, \
+         org_node_id, bound_at) \
          VALUES ($1, $2, $3, $4, '{}', to_timestamp($5::double precision / 1000000), \
          to_timestamp($6::double precision / 1000000), to_timestamp($5::double precision / 1000000), now(), \
-         $7, $8, $9, 'jwt-bearer')",
+         $7, $8, $9, 'jwt-bearer', $10, $11, to_timestamp($5::double precision / 1000000))",
     )
     .bind(id)
     .bind(tenant)
@@ -1609,6 +1718,8 @@ pub async fn insert_delegated_grant(
     .bind(delegation.actor)
     .bind(delegation.source_type)
     .bind(delegation.source_ref)
+    .bind(binding.assignment)
+    .bind(binding.node)
     .execute(tx.conn())
     .await
     .map(drop)

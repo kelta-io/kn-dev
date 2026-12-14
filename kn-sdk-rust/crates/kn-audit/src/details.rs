@@ -168,6 +168,13 @@ details! {
     /// `token.dpop-mismatch` (kn-dev spec p8/03 R8): a bound family's live token with another
     /// key's proof; its grant revoked.
     "token.dpop-mismatch" => TokenDpopMismatch { client_id: String, grants_revoked: u32 }
+    /// `session.assignment-switched` (kn-dev spec p9/02 R22): the client, and the old and new
+    /// assignment ids of the rebound grant.
+    "session.assignment-switched" => SessionAssignmentSwitched {
+        client_id: String,
+        from_assignment: Uuid,
+        to_assignment: Uuid,
+    }
     /// `device-session.revoked` (kn-dev spec p8/03 R22): `reason` `user` or `admin`.
     "device-session.revoked" => DeviceSessionRevoked { client_id: String, reason: String }
     /// `user.signed-out-everywhere` (kn-dev spec p8/03 R23).
@@ -342,6 +349,52 @@ details! {
     "org-node.updated" => OrgNodeUpdated { fields: Vec<String> }
     /// `org-node.deleted`: the deleted node's parent and type.
     "org-node.deleted" => OrgNodeDeleted { parent_id: Uuid, node_type: String }
+    /// `org-assignment.created` (kn-dev spec p9/02 R9): the user, node and profile ids, never a
+    /// name.
+    "org-assignment.created" => OrgAssignmentCreated { user: Uuid, org_node: Uuid, profile: Uuid }
+    /// `org-assignment.updated`: the ids (the new profile), which of `profile` and `status`
+    /// changed, and the status after a status change.
+    "org-assignment.updated" => OrgAssignmentUpdated {
+        user: Uuid,
+        org_node: Uuid,
+        profile: Uuid,
+        fields: Vec<String>,
+        #[serde(skip_serializing_if = "Option::is_none")] status: Option<String>,
+    }
+    /// `org-assignment.deleted`: the removed assignment's ids.
+    "org-assignment.deleted" => OrgAssignmentDeleted { user: Uuid, org_node: Uuid, profile: Uuid }
+    /// `org-node-domain.added` (kn-dev spec p9/10 R36): the host and its node.
+    "org-node-domain.added" => OrgNodeDomainAdded { host: String, org_node: Uuid }
+    /// `org-node-domain.verified`: the host and the holding's generation.
+    "org-node-domain.verified" => OrgNodeDomainVerified { host: String, generation: i64 }
+    /// `org-node-domain.lapsed`: the host and why (`proof-missing`, `taken-over`, `reserved`).
+    "org-node-domain.lapsed" => OrgNodeDomainLapsed { host: String, reason: String }
+    /// `org-node-domain.expired`: the host and its status when the job deleted it.
+    "org-node-domain.expired" => OrgNodeDomainExpired { host: String, status: String }
+    /// `org-node-domain.moved`: the host and the old and new nodes.
+    "org-node-domain.moved" => OrgNodeDomainMoved { host: String, old_org_node: Uuid, new_org_node: Uuid }
+    /// `org-node-domain.removed`: the host and its status when removed.
+    "org-node-domain.removed" => OrgNodeDomainRemoved { host: String, status: String }
+    /// `domain-certificate.issued`: the host, the generation and `notAfter` (RFC 3339).
+    "domain-certificate.issued" => DomainCertificateIssued { host: String, generation: i64, not_after: String }
+    /// `domain-certificate.renewed`: as `issued`.
+    "domain-certificate.renewed" => DomainCertificateRenewed { host: String, generation: i64, not_after: String }
+    /// `domain-certificate.failed`: the ACME problem type, never a key or a nonce.
+    "domain-certificate.failed" => DomainCertificateFailed { host: String, generation: i64, error_type: String }
+    /// `domain-certificate.revocation-failed`: the attempts made.
+    "domain-certificate.revocation-failed" => DomainCertificateRevocationFailed { host: String, generation: i64, attempts: i64 }
+    /// `domain-certificate.key-read`: the edge call's `jti`, never the key.
+    "domain-certificate.key-read" => DomainCertificateKeyRead { host: String, generation: i64, jti: String }
+    /// `org-node-invitation.sent` (kn-dev spec p9/07 R36): the ids and whether the email had a
+    /// user, never an email or a name.
+    "org-node-invitation.sent" => OrgNodeInvitationSent {
+        invitation: Uuid,
+        binding_node: Uuid,
+        org_node: Uuid,
+        profile: Uuid,
+        user: Uuid,
+        existing_user: bool,
+    }
     /// `bulk-job.created` (kn-dev spec p6/09 C16): never the file name, a cell or a match value.
     "bulk-job.created" => BulkJobCreated {
         collection: String,
@@ -406,6 +459,14 @@ details! {
     }
     /// `operation-plan.unknown`: a reservation with no outcome in time.
     "operation-plan.unknown" => OperationPlanUnknown { plan_id: Uuid, operation: String, request_digest: String, basis_digest: Option<String> }
+    /// `records.ancestor-read` (kn-dev spec p9/06 R57): the collection, the distinct nodes strictly
+    /// below the binding's node the answer reached (sorted, capped at
+    /// `audit.ancestor-reads.max-nodes`), every such node's count and the rows below. No record
+    /// id or value.
+    "records.ancestor-read" => RecordsAncestorRead { collection: String, nodes: Vec<Uuid>, node_count: u64, row_count: u64 }
+    /// `work.org-context-ended` (kn-dev spec p9/06 R4): `flow-run`, `job` or `bulk-job`, the work's
+    /// id, its node and assignment, and R3's reason.
+    "work.org-context-ended" => WorkOrgContextEnded { kind: String, id: Uuid, node: Uuid, assignment: Option<Uuid>, reason: String }
     /// `tenant.status-changed`.
     "tenant.status-changed" => TenantStatusChanged { from: String, to: String }
     /// `platform-admin.granted`.

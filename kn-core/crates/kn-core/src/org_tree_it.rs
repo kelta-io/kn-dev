@@ -30,6 +30,9 @@ use uuid::Uuid;
 use crate::tenancy::CoreSegments;
 use crate::testing::migrated;
 
+mod assignments;
+mod hop;
+
 const PROVISIONING: Actor = Actor::Platform(core_metadata::PlatformWriter::TESTING);
 const NODES: &str = core_org_tree::NODES;
 const TYPES: &str = core_org_tree::TYPES;
@@ -140,8 +143,16 @@ impl Fixture {
 
     async fn begin(&self, t: &Tenant) -> TenantTx<'_> {
         match t.mode {
-            Mode::Rls => self.db.begin_tenant(&t.scope).await.unwrap(),
-            Mode::PredicateOnly => kn_db::testing::predicate_only_tx(&self.db, &t.scope).await.unwrap(),
+            Mode::Rls => self
+                .db
+                .begin_tenant(&t.scope, kn_db::NodeBinding::root("test"))
+                .await
+                .unwrap(),
+            Mode::PredicateOnly => {
+                kn_db::testing::predicate_only_tx(&self.db, &t.scope, kn_db::NodeBinding::root("test"))
+                    .await
+                    .unwrap()
+            }
         }
     }
 
@@ -1060,9 +1071,11 @@ async fn root_counts(f: &Fixture) -> Vec<(Uuid, i64)> {
 #[sqlx::test(migrations = false)]
 async fn create_org_tree_roots_is_idempotent(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = Fixture::new(pool, connect).await;
-    // Both tenants as a tenant from before the slice: no root, no closure row; `b` decommissioned.
+    // Both tenants as a tenant from before the slice: no root, no closure row (and no
+    // assignment, kn-dev spec p9/02); `b` decommissioned.
     let mut admin = f.tdb.admin().await;
     for statement in [
+        "SELECT kn_test.pre_slice($1), kn_test.pre_slice($2)",
         "DELETE FROM org_node_closure WHERE tenant_id IN ($1, $2)",
         "DELETE FROM org_node WHERE tenant_id IN ($1, $2)",
     ] {
@@ -1105,7 +1118,10 @@ async fn rewrite_tenant_isolation_is_idempotent(pool: PgPoolOptions, connect: Pg
     let f = Fixture::new(pool, connect).await;
     // A user table in each tenant's data schema, through kn-db's DDL session.
     for t in f.tenants() {
-        let mut tx = f.db.begin_tenant(&t.scope).await.unwrap();
+        let mut tx =
+            f.db.begin_tenant(&t.scope, kn_db::NodeBinding::root("test"))
+                .await
+                .unwrap();
         let mut ddl = tx.ddl(Duration::from_secs(5)).await.unwrap();
         for op in [
             kn_db::DdlOp::CreateSchema,

@@ -145,7 +145,10 @@ impl DiscoveryHandler {
     ) -> Result<(), BoxError> {
         let inner = &self.federation.inner;
         let records = &inner.records;
-        let mut tx = records.db().begin_tenant(&job.tenant).await?;
+        let mut tx = records
+            .db()
+            .begin_tenant(&job.tenant, kn_db::NodeBinding::root("kn-core:federation/job"))
+            .await?;
         let current = current_issuer(&mut tx, payload.provider).await?;
         if current.as_deref() != Some(payload.issuer.as_str()) {
             // The row is gone, or its issuer changed after the job was queued: that change
@@ -181,7 +184,11 @@ impl DiscoveryHandler {
         let inner = &self.federation.inner;
         let Some(payload) = Payload::of(job) else {
             tracing::warn!(job = %job.id, "oidc discovery: a job without a provider or issuer is dropped");
-            let mut tx = inner.records.db().begin_tenant(&job.tenant).await?;
+            let mut tx = inner
+                .records
+                .db()
+                .begin_tenant(&job.tenant, kn_db::NodeBinding::root("kn-core:federation/job"))
+                .await?;
             job.complete(&mut tx).await?;
             tx.commit().await?;
             return Ok(Outcome::Done);

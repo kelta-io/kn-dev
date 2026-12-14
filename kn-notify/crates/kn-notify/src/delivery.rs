@@ -94,6 +94,10 @@ pub enum Failure {
     UnsubscribeNotConfigured,
     /// Core did not answer the tenant read the unsubscribe link needs; retried with backoff.
     TenantUnavailable,
+    /// Core did not answer the read of `notify.from.name` at the message's node (kn-dev spec
+    /// p9/08 R20); retried with backoff, as a relay timeout is. Its code is
+    /// `TENANT_UNAVAILABLE`: a failed read of the tenant's values.
+    SettingsUnavailable,
 }
 
 impl Failure {
@@ -116,6 +120,7 @@ impl Failure {
                 | Self::Protocol
                 | Self::VaultUnavailable
                 | Self::TenantUnavailable
+                | Self::SettingsUnavailable
         )
     }
     /// Stable log/API diagnostic category, without addresses, variables or reply text.
@@ -137,7 +142,7 @@ impl Failure {
             Self::TooLarge => "TOO_LARGE",
             Self::AttemptsExhausted => "ATTEMPTS_EXHAUSTED",
             Self::UnsubscribeNotConfigured => "UNSUBSCRIBE_NOT_CONFIGURED",
-            Self::TenantUnavailable => "TENANT_UNAVAILABLE",
+            Self::TenantUnavailable | Self::SettingsUnavailable => "TENANT_UNAVAILABLE",
         }
     }
     /// Bounded persisted explanation built exclusively from allowlisted text/numeric codes.
@@ -166,6 +171,9 @@ impl Failure {
             }
             Self::TenantUnavailable => {
                 "Core did not answer the tenant read; the attempt is retried"
+            }
+            Self::SettingsUnavailable => {
+                "Core did not answer the sender name read; the attempt is retried"
             }
         };
         let status = match self {

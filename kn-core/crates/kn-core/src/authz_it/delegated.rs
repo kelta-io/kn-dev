@@ -63,7 +63,7 @@ impl Fixture {
         body: Option<Value>,
     ) -> (StatusCode, Value) {
         let now = jiff::Timestamp::now().as_second();
-        let assertion = self.h.running.signer.sign_claims(&json!({
+        let assertion = self.h.running.sign_bound(&json!({
             "iss": kn_service::assertion::ISSUER, "aud": crate::AUDIENCE, "iat": now, "exp": now + 30,
             "tid": self.h.b.uuid(), "sub": user, "amr": "delegated", "act": via,
             "htm": method.as_str(), "htu": path,

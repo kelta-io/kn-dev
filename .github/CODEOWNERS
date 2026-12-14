@@ -63,6 +63,66 @@
 /kn-sdk-rust/crates/kn-jobs/sql/jobs.sql @cklinker
 # spec p9/01: the audit pending table's tenant_isolation policy text (C6)
 /kn-sdk-rust/crates/kn-audit/sql/pending.sql @cklinker
+# spec p9/02: who may grant a profile at a node, and the collection's agent tier (R7)
+/kn-core/metadata/system/collections/org-assignments.json @cklinker
+# spec p9/02: the org_assignment table and its policy, the projection's one-writer triggers on platform_user.profile_id, the moved profile triggers and the node cutoff (C1–C3)
+/kn-core/crates/kn-core/migrations/0130_org_assignments.sql @cklinker
+# spec p9/02: what a caller learns about its own binding and assignments (R27)
+/kn-core/crates/core-identity-data/src/me.rs @cklinker
+# spec p9/02: which assignments are live, the one read every binding check uses (R2)
+/kn-core/crates/core-identity-data/src/assignments.rs @cklinker
+# spec p9/02: which realtime socket stays open for which binding (R32)
+/kn-core/crates/core-realtime/ @cklinker
+# spec p9/03: the node binding: SET LOCAL of app.current_org_node with the tenant in one message, and the root binding's kn_org_root role (R1–R3)
+/kn-sdk-rust/crates/kn-db/src/tx.rs @cklinker
+# spec p9/03: node_predicate: the reach a statement carries when RLS is off (R21)
+/kn-sdk-rust/crates/kn-db/src/predicate.rs @cklinker
+# spec p9/03: the reach policies, org_node_id and the per-node unique indexes a user table gets (R5–R11, R31)
+/kn-sdk-rust/crates/kn-db/src/ddl.rs @cklinker
+# spec p9/03: which role a binding runs as and what it may read (R3)
+/kn-sdk-rust/crates/kn-db/src/security.rs @cklinker
+# spec p9/03: an export's binding: it reads at the root only (R36)
+/kn-sdk-rust/crates/kn-db/src/export_snapshot.rs @cklinker
+# spec p9/03: the role contract: kn_org_root, mirror-app-grants and protect_history (R3)
+/kn-sdk-rust/crates/kn-db/src/migrate.rs @cklinker
+# spec p9/03: Condition::Reach in every read scope (R20)
+/kn-core/crates/core-query/src/scope.rs @cklinker
+# spec p9/03: the reach condition and orgNode's filters, sort and include refusals (R16, R20)
+/kn-core/crates/core-query/src/grammar.rs @cklinker
+# spec p9/03: how a reach renders: the array or the closure subquery (R20)
+/kn-core/crates/core-query/src/sql.rs @cklinker
+# spec p9/03: how a reach renders (R20)
+/kn-core/crates/core-query/src/sql/ @cklinker
+# spec p9/03: the reach decided in memory for an event image (R20)
+/kn-core/crates/core-query/src/eval.rs @cklinker
+# spec p9/03: the record engine's statements, unnamed for node collections, and its delete's read-only check (R22, R27)
+/kn-core/crates/core-query/src/engine.rs @cklinker
+# spec p9/03: what an include may reach below the root (R16, R23)
+/kn-core/crates/core-query/src/include.rs @cklinker
+# spec p9/03: the by-id read a reach scopes (R21)
+/kn-core/crates/core-query/src/get.rs @cklinker
+# spec p9/03: the cascade's reads under a reach (R21)
+/kn-core/crates/core-query/src/cascade.rs @cklinker
+# spec p9/03: push_where's point probe: the predicate that isolates a node's records with RLS off (R21), and the per-node unique probe (R31)
+/kn-core/crates/core-metadata/src/store.rs @cklinker
+# spec p9/03: treeScope and treeReads: the policy swap and its refusals (R13, R14, R17)
+/kn-core/crates/core-metadata/src/tree_scope.rs @cklinker
+# spec p9/03: where a record is placed and moved, its references' reach and its children's moves (R24–R29)
+/kn-core/crates/core-metadata/src/placement.rs @cklinker
+# spec p9/03: the catalog exception lists: each entry waives the reach policy for a table
+/kn-core/crates/kn-core/src/schema.rs @cklinker
+# spec p9/03: the catalog exception lists: each entry waives the reach policy for a table
+/kn-core/crates/kn-core/src/testing.rs @cklinker
+# spec p9/03: a module's record access answers within the user's reach (R39)
+/kn-core/crates/kn-core/src/internal/record_access.rs @cklinker
+# spec p9/03: ROOT_BINDINGS and the node-binding and signed_in_at_node scans (R35, R38, R39)
+/kn-core/crates/kn-core/src/scans.rs @cklinker
+# spec p9/03: creates the role kn_org_root (R3)
+/compose/postgres/10-kelta-next.sh @cklinker
+# spec p9/03: creates the role kn_org_root for CI (R3)
+/.github/actions/test-services/action.yml @cklinker
+# spec p9/03: creates the role kn_org_root for the conformance stack (R3)
+/kn-identity/conformance/run.sh @cklinker
 # spec rule 10: kn-core security path (rule 10)
 /kn-core/crates/core-modules/ @cklinker
 # spec rule 10: kn-core security path (rule 10)
@@ -101,6 +161,10 @@
 /kn-core/crates/core-settings/src/authz.rs @cklinker
 # spec rule 10: kn-core security path (rule 10)
 /kn-core/crates/core-settings/src/api.rs @cklinker
+# spec p9/07: the definition check decides which settings a node admin may write (nodeAdminEditable, nodeAdminChoices; R28)
+/kn-core/crates/core-settings/src/definitions.rs @cklinker
+# spec p9/07: a node admin's setting writes, reads and choices: the marks, the reach and the placed choices (R29, R30)
+/kn-core/crates/core-settings/src/node_admin.rs @cklinker
 # spec rule 10: kn-core security path (rule 10)
 /kn-core/crates/core-vault/ @cklinker
 # spec rule 10: kn-core security path (rule 10)
@@ -225,6 +289,12 @@
 /kn-protocol/generated/agent-operations.json @cklinker
 # spec p8/05: the operations kn-mcp embeds and calls as the caller: method, path, parameters and body schemas (kn-dev spec p8/05 C1, C3).
 /kn-protocol/generated/agent-tools.json @cklinker
+# spec p9/04: every operation's x-kn-tree tag, generated: the edge's guard and core's tree gate embed it, so each tag change is a change of what a binding below the root reaches (kn-dev spec p9/04 R6, R10).
+/kn-protocol/generated/tree-operations.json @cklinker
+# spec p9/04: the x-kn-tree schema and tree-state.json: enforcingOwners, selfVerifying and pendingSlices decide which tags the lint admits (kn-dev spec p9/04 R1, R3, R3a, R5).
+/kn-protocol/schemas/tree/ @cklinker
+# spec p9/04: core's router applies the tree gate as the outermost layer of every tenant route (kn-dev spec p9/04 R14).
+/kn-core/crates/kn-core/src/routes.rs @cklinker
 # spec p8/06: each system collection's agent tags and read permission, generated: kn-mcp's delegated grant is generated from it (kn-dev spec p8/06 R2).
 /kn-protocol/generated/agent-surface.json @cklinker
 # spec p8/06: generates agent-tools.json and agent-surface.json: which operations an agent gets, their tier and gate, and the inputs of kn-mcp's grant (kn-dev spec p8/06 R2, R17).
@@ -389,3 +459,145 @@
 /kn-ui-core/crates/kn-ui-core/src/read_only.rs @cklinker
 # spec p2/46: the web driver's effect execution: which effects reach the host's HTTP client and openExternal (R60)
 /kn-sdk-web/packages/ui-core/src/host/ @cklinker
+# spec p9/06: the NodeContext constructors and the worker's node binding and hop check: at which node queued work acts (R2, R7)
+/kn-sdk-rust/crates/kn-jobs/src/ @cklinker
+# spec p9/06: the relay's X-Org-Node-Id header and the stored node of every tenant event (R37)
+/kn-sdk-rust/crates/kn-outbox/src/ @cklinker
+# spec p9/06: the audit actor's node and assignment, placed at enqueue (R56)
+/kn-sdk-rust/crates/kn-audit/src/ @cklinker
+# spec p9/06: the envelope's orgNodeId (R36)
+/kn-sdk-rust/crates/kn-nats/src/envelope.rs @cklinker
+# spec p9/06: the consumer verdict that refuses a node header differing from the envelope (R37)
+/kn-sdk-rust/crates/kn-nats/src/consumer.rs @cklinker
+# spec p9/06: a run's node context, runAs's covering assignment, each step's binding and hop check (R9–R20)
+/kn-core/crates/core-flow-runs/ @cklinker
+# spec p9/06: schedules at the root, fan-out over a node type, runAs at the root (R21–R25)
+/kn-core/crates/core-jobs/ @cklinker
+# spec p9/06: approvals at the record's node, the move lock and approver filtering by node (R26–R29)
+/kn-core/crates/core-approvals/ @cklinker
+# spec p9/06: the Emitter's reach check of an event's node (R38)
+/kn-core/crates/core-outbox/ @cklinker
+# spec p9/06: record runs narrow to the record's node as the writer's assignment (R11, R39)
+/kn-core/crates/kn-core/src/flow_records.rs @cklinker
+# spec p9/06: event runs narrow to the event's node (R12, R39)
+/kn-core/crates/kn-core/src/flow_events.rs @cklinker
+# spec p9/06: the launch binding and the signal's run lookup (R10, R19)
+/kn-core/crates/kn-core/src/flow_runs.rs @cklinker
+# spec p9/06: the audit node the writer stores (R56)
+/kn-core/crates/kn-core/src/audit_writer.rs @cklinker
+# spec p9/06: the audit node the writer stores (R56)
+/kn-core/crates/kn-core/src/audit_writer/ @cklinker
+# spec p9/06: module deliveries name the event's node (R40)
+/kn-core/crates/kn-core/src/module_fanout.rs @cklinker
+# spec p9/06: module deliveries name the event's node (R40)
+/kn-core/crates/kn-core/src/module_deliveries.rs @cklinker
+# spec p9/06: a module route's tree scope (R44)
+/kn-protocol/schemas/module/module-routes.v1.schema.json @cklinker
+# spec p9/06: the caller's nid and aid on a module call (R43)
+/kn-protocol/schemas/modules/module-call-assertion.v1.schema.json @cklinker
+# spec p9/06: the node a module's published event names (R48)
+/kn-protocol/schemas/modules/module-event.v1.schema.json @cklinker
+# spec p9/05: search binds the caller's node and runs each branch with the reach in its scope (kn-dev spec p9/05 R5, R6).
+/kn-core/crates/core-search/src/api.rs @cklinker
+# spec p9/05: the branch statement holds the reach inside it, before ranking and the limit (kn-dev spec p9/05 R6).
+/kn-core/crates/core-search/src/backend.rs @cklinker
+# spec p9/05: the metric routes bind the caller's node: their decision and every number are the binding's (kn-dev spec p9/05 R10, R11).
+/kn-core/crates/kn-core/src/metric_definitions.rs @cklinker
+# spec p9/05: a metric's results, drivers and dimension labels read through the caller's scope (kn-dev spec p9/05 R10).
+/kn-core/crates/core-query/src/metrics.rs @cklinker
+# spec p9/05: the _aggregate statement and its time buckets read through the scope that holds the reach (kn-dev spec p9/05 R9).
+/kn-core/crates/core-query/src/aggregate.rs @cklinker
+# spec p9/05: the hierarchy walk an aggregate or list runs is bound to the caller's scope (kn-dev spec p9/05 R9).
+/kn-core/crates/core-query/src/hierarchy.rs @cklinker
+# spec p9/05: the system collections' history path a node binding is refused, and the version reads (kn-dev spec p9/05 R15, R16).
+/kn-core/crates/core-metadata/src/history.rs @cklinker
+# spec p9/05: a user record's version reads, after the check in the same transaction (kn-dev spec p9/05 R15).
+/kn-core/crates/core-metadata/src/history/ @cklinker
+# spec p9/05: its treeScope root-write decides who reads and writes shared list views (kn-dev spec p9/05 R25, R26).
+/kn-core/metadata/system/collections/list-views.json @cklinker
+# spec p9/07: the literal operations that open user, node and assignment administration below the root to a node admin (kn-dev spec p9/07 R31).
+/kn-protocol/openapi/core/org-admin.yaml @cklinker
+# spec p9/07: nodeAdmin decides which setup routes a binding below the root sees (kn-dev spec p9/07 R35).
+/kn-core/crates/core-model/src/ui_routes.rs @cklinker
+# spec p9/07: profiles is a kernel collection, and its assignableProfiles bounds what a node admin grants (kn-dev spec p9/07 R5).
+/kn-core/crates/core-model/src/kernel.rs @cklinker
+# spec p9/07: the receipt kn-identity trusts before it mails an invitation to a node, a first-password or portal link included (kn-dev spec p9/07 R22).
+/kn-protocol/openapi/internal/org-node-invitations.yaml @cklinker
+# spec p9/07: the receipt kn-identity trusts before it mails an invitation to a node, a first-password or portal link included (kn-dev spec p9/07 R22).
+/kn-protocol/schemas/internal/org-node-invitation.v1.schema.json @cklinker
+# spec p9/07: the admission contract carries the binding that decides kn-identity's authority over other users (kn-dev spec p9/07 R24).
+/kn-protocol/schemas/internal/identity-security.v1.schema.json @cklinker
+# spec p9/07: org_assignment's reach policies and the assignment_count trigger: node-admin ownership and the directory rest on them (kn-dev spec p9/07 R14, R18).
+/kn-core/crates/kn-core/migrations/0133_delegated_node_admin.sql @cklinker
+# spec p9/08: the resolver decides which org node's value applies, and slice 09 puts sign-in policy on it
+/kn-sdk-rust/crates/kn-settings/src/resolve.rs @cklinker
+# spec p9/08: the scope list and a node value's source, which a caller reads to learn its node
+/kn-sdk-rust/crates/kn-settings/src/model.rs @cklinker
+# spec p9/08: the effective-settings route serves any key's value at any org node to an internal caller
+/kn-core/crates/core-settings/src/internal.rs @cklinker
+# spec p9/08: who writes values at which scope, and the node field that keeps node values out of config
+/kn-core/metadata/system/collections/setting-values.json @cklinker
+# spec p9/08: the message set in the natural key, and identity copy per set
+/kn-core/metadata/system/collections/ui-messages.json @cklinker
+# spec p9/10: the DNS proof, the one-holder claim across tenants, the ACME client and the certificate keys
+/kn-core/crates/core-tenancy/src/domains/ @cklinker
+# spec p9/10: the org-node-domains API, the claim and release transactions, and the jobs that lapse and reconcile hosts
+/kn-core/crates/kn-core/src/domains.rs @cklinker
+# spec p9/10: the org-node-domains API, the claim and release transactions, and the jobs that lapse and reconcile hosts
+/kn-core/crates/kn-core/src/domains/ @cklinker
+# spec p9/10: certificate issuance, the private keys in the vault's platform envelope, and the certificate route only kn-edge may read
+/kn-core/crates/kn-core/src/certificates.rs @cklinker
+# spec p9/10: certificate issuance, the private keys in the vault's platform envelope, and the certificate route only kn-edge may read
+/kn-core/crates/kn-core/src/certificates/ @cklinker
+# spec p9/10: kn-core protection opens and reseals the custom hosts' ACME account and certificate private keys
+/kn-core/crates/kn-core/src/protection/certificate_keys.rs @cklinker
+# spec p9/10: custom_host decides which tenant a host routes to; the key tables hold sealed private keys
+/kn-core/crates/kn-core/migrations/0135_custom_domains.sql @cklinker
+# spec p9/10: who adds a host that changes the tenant's redirect URIs and origins
+/kn-core/metadata/system/collections/org-node-domains.json @cklinker
+# spec p9/10: who runs the check that makes a host route to the tenant
+/kn-core/metadata/system/collections/org-node-domain-checks.json @cklinker
+# spec p9/10: the contract of the API that adds custom hosts
+/kn-protocol/openapi/core/org-node-domains.yaml @cklinker
+# spec p9/10: the host registry routes and the certificate route that serves private keys to kn-edge
+/kn-protocol/openapi/internal/custom-hosts.yaml @cklinker
+# spec p9/10: the routing facts kn-edge and kn-identity trust
+/kn-protocol/schemas/internal/custom-host.v1.schema.json @cklinker
+# spec p9/10: carries a host's private key
+/kn-protocol/schemas/internal/custom-host-certificate.v1.schema.json @cklinker
+# spec p9/10: the challenge digest the edge presents to the CA
+/kn-protocol/schemas/internal/acme-challenge.v1.schema.json @cklinker
+# spec p9/10: customHosts decides what a custom host exposes
+/kn-protocol/schemas/internal/edge-route.v1.schema.json @cklinker
+# spec p9/10: hnid binds a guest at a node
+/kn-protocol/schemas/internal/kn-assertion.v1.schema.json @cklinker
+# spec p9/10: its customHosts values decide what a custom host exposes
+/kn-protocol/modules/kn-edge/package/routes.json @cklinker
+# spec p9/10: its customHosts values decide what a custom host exposes
+/kn-protocol/modules/kn-shell/package/routes.json @cklinker
+# spec p9/10: its customHosts values decide what a custom host exposes (the refresh routes)
+/kn-protocol/modules/kn-identity/package/routes.json @cklinker
+# spec p9/10: the test stacks' ACME CA and DNS stand-in decide which certificates core trusts and which hosts it activates
+/compose/overlays/domains.yaml @cklinker
+# spec p9/10: Pebble's test CA root and config: what the test stacks' ACME client trusts
+/compose/pebble/ @cklinker
+# spec p9/11: write stage 8c: which caps above the caller's reach refuse a write, and that such a refusal names no node or numbers
+/kn-core/crates/core-metadata/src/quota/node.rs @cklinker
+# spec p9/11: the node quota save rules and the counter triggers' build and rebuild in the write's DDL session
+/kn-core/crates/core-metadata/src/quota/node/ @cklinker
+# spec p9/11: member quotas count tenant-wide whatever the caller's node (R34)
+/kn-core/crates/core-metadata/src/quota/member.rs @cklinker
+# spec p9/11: the SECURITY DEFINER seat triggers, the meter function and the counter tables' policies
+/kn-core/crates/kn-core/migrations/0150_node_quotas.sql @cklinker
+# spec p9/11: the recount runs with a root binding across a tenant's tree
+/kn-core/crates/kn-core/src/node_usage.rs @cklinker
+# spec p9/11: the usage read answers counts at any node in the caller's reach, and hides what is out of it
+/kn-core/crates/kn-core/src/node_usage/ @cklinker
+# spec p9/11: what each org node bought: written only by the one entitlements module
+/kn-core/metadata/system/collections/node-entitlements.json @cklinker
+# spec p9/11: the caps a tenant sets on its org nodes
+/kn-core/metadata/system/collections/node-quotas.json @cklinker
+# spec p9/13: its treeScope decides which bindings read and write tree definitions (kn-dev spec p9/13 R3).
+/kn-core/metadata/system/collections/ui-hierarchies.json @cklinker
+# spec p9/13: its nodeAdmin marks decide which setup routes, and through R2 which setup views, a binding below the root is offered (kn-dev spec p9/13 R2).
+/kn-core/metadata/system/records/ui-routes.json @cklinker

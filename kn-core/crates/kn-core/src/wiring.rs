@@ -59,6 +59,8 @@ pub fn reserved_segments() -> Vec<String> {
     // `/api/bulk-jobs` (`POST`) and `/api/bulk-jobs/{id}/results` (kn-dev spec p6/09 C5, C12):
     // that package collection's own routes; its reads and cancel stay the generic record routes.
     kernel.insert(crate::bulk_jobs::BULK_JOBS.to_owned());
+    // `/api/org-node-domain-checks` (`POST`, kn-dev spec p9/10 R11): the same.
+    kernel.insert(crate::domains::CHECKS.to_owned());
     let table = crate::routes::route_table();
     core_api::routes::reserved_names(
         table.iter().map(|route| route.path),
@@ -175,7 +177,7 @@ pub fn bind(
     settings: &Settings,
     grants: &Grants,
 ) -> HooksBuilder {
-    bind_authorization(builder, registry, settings, grants, None, None)
+    bind_authorization(builder, registry, settings, grants, None, None, None)
 }
 
 fn bind_authorization(
@@ -185,6 +187,7 @@ fn bind_authorization(
     grants: &Grants,
     authorization: Option<&Arc<core_authz::runtime::TenantAuthorization>>,
     platform: Option<Arc<dyn core_authz::views::PlatformModuleRoutes>>,
+    domains: Option<&crate::domains::Domains>,
 ) -> HooksBuilder {
     let references = ReferenceGuard::new(Arc::new(core_settings::definitions::DefinitionRows::new(
         settings.clone(),
@@ -204,6 +207,9 @@ fn bind_authorization(
         Some(_) => core_authz::hooks::bind(builder, registry, settings),
         None => builder,
     };
+    // Kn-dev spec p9/07: a node admin's refusals (R3, R4, R6, R11, R12, R15, R19) answer before
+    // every other check of users, nodes and assignments.
+    let builder = core_authz::node_admin::bind(builder);
     // Spec p2/05: a packaged field type's read-only refusal answers before a reference guard's
     // `409 IN_USE`.
     let builder = core_metadata::field_types::FieldTypeRules::bind_delete_guard(SystemDefinitionGuard::bind(builder));
@@ -246,6 +252,9 @@ fn bind_authorization(
     let builder = core_metadata::value_display::bind(builder, settings);
     // Kn-dev spec p4/13 C5: the write checks of `member-quotas`.
     let builder = core_metadata::quota::member::bind(builder, settings);
+    // Kn-dev spec p9/11 R1, R10, R34: node quotas' checks and the quotas' counters.
+    let builder =
+        core_metadata::quota::node::rules::bind(builder, settings, crate::settings::ddl_lock_timeout(settings));
     let builder = core_metadata::rollups::bind(builder, crate::settings::ddl_lock_timeout(settings));
     let builder = core_metadata::auto_number::bind(builder);
     let builder = core_metadata::menus::Rules::bind(builder, settings);
@@ -262,6 +271,11 @@ fn bind_authorization(
         builder,
         &core_org_tree::OrgTree::new(settings.clone(), crate::settings::org_tree_lock_timeout(settings)),
     );
+    // Kn-dev spec p9/10: the domains' input, host, add and event hooks, and R7's node guard.
+    let builder = match domains {
+        Some(domains) => crate::domains::hooks::bind(builder, domains),
+        None => crate::domains::hooks::bind(builder, &crate::domains::Domains::detached(settings.clone())),
+    };
     // Kn-dev spec p5/02: the shape, served values, provider and duplicate rules of `auth-methods`.
     let builder = core_metadata::auth_methods::Rules::bind(builder);
     // Kn-dev spec p5/06: the rules of `oidc-providers`, then the discovery a create or an issuer
@@ -337,19 +351,30 @@ pub fn hooks_with_platform_module_routes(
     grants: &Grants,
     platform: Arc<dyn core_authz::views::PlatformModuleRoutes>,
 ) -> Result<Hooks, Vec<String>> {
-    bind_authorization(Hooks::builder(), registry, settings, grants, None, Some(platform))
+    bind_authorization(Hooks::builder(), registry, settings, grants, None, Some(platform), None)
         .build(&|name| is_bindable(registry, name))
 }
 
 /// Production hooks require the lifecycle-owned Cedar bundle for every ordinary user write.
+/// `domains` is the serving process's domains state (kn-dev spec p9/10), whose hooks reach
+/// `custom_host`; without it a held host's move or release is refused.
 pub fn hooks_with_authorization(
     registry: &SystemCollectionRegistry,
     settings: &Settings,
     grants: &Grants,
     authorization: &Arc<core_authz::runtime::TenantAuthorization>,
     extensions: Option<Arc<dyn core_metadata::extensions::Extensions>>,
+    domains: Option<&crate::domains::Domains>,
 ) -> Result<Hooks, Vec<String>> {
-    let builder = bind_authorization(Hooks::builder(), registry, settings, grants, Some(authorization), None);
+    let builder = bind_authorization(
+        Hooks::builder(),
+        registry,
+        settings,
+        grants,
+        Some(authorization),
+        None,
+        domains,
+    );
     // Kn-dev spec p4/11: the module-binding runtime, bound to every user collection that has
     // bindings (stages 6b and 8, and before a delete).
     let builder = match extensions {
@@ -396,6 +421,26 @@ mod tests {
             // A test hook: it reads nothing.
             Vec::new()
         }
+    }
+
+    /// Kn-dev spec p9/02 R7: `org-assignments` sets a profile as `users` does, so it takes the
+    /// users write permission and read permission, and the agent tier `{read: true, write:
+    /// plan}`, as `users`.
+    #[test]
+    fn agent_tiers_match_the_write_permission() {
+        let registry = registry().unwrap();
+        let users = &registry.get("users").unwrap().spec;
+        let assignments = &registry.get(core_org_tree::assignments::ASSIGNMENTS).unwrap().spec;
+        let sorted = |list: &Option<Vec<String>>| {
+            let mut list = list.clone().unwrap_or_default();
+            list.sort();
+            list
+        };
+        assert_eq!(sorted(&assignments.write_permission), sorted(&users.write_permission));
+        assert_eq!(sorted(&assignments.read_permission), sorted(&users.read_permission));
+        let tier = |spec: &core_model::CollectionSpec| spec.agent.as_ref().map(|a| (a.read, a.write));
+        assert_eq!(tier(assignments), tier(users));
+        assert_eq!(tier(assignments), Some((true, core_model::spec::AgentWrite::Plan)));
     }
 
     #[test]

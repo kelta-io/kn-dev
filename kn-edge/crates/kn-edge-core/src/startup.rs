@@ -50,8 +50,10 @@ pub const REVOCATION_VIEW: &str = "revocation view";
 pub const ROUTE_POLICIES: &str = "route policies";
 /// Startup task 8.
 pub const PROXY_SETTINGS: &str = "proxy settings";
+/// Startup task 9: the custom-host registry's first load (kn-dev spec p9/10 R19).
+pub const CUSTOM_HOSTS: &str = "custom hosts";
 /// Every startup task, in the spec's order.
-pub const STARTUP_TASKS: [&str; 8] = [
+pub const STARTUP_TASKS: [&str; 9] = [
     SETTINGS_LOAD,
     NATS_SUBSCRIPTIONS,
     TENANT_REGISTRY,
@@ -60,6 +62,7 @@ pub const STARTUP_TASKS: [&str; 8] = [
     REVOCATION_VIEW,
     ROUTE_POLICIES,
     PROXY_SETTINGS,
+    CUSTOM_HOSTS,
 ];
 
 /// The background task that applies config events.
@@ -253,6 +256,7 @@ pub fn register(service: Service, edge: &Edge, nats: &Nats) -> Service {
         CancellationToken::new(),
         CancellationToken::new(),
         CancellationToken::new(),
+        CancellationToken::new(),
     ];
 
     let settings_load = {
@@ -329,6 +333,17 @@ pub fn register(service: Service, edge: &Edge, nats: &Nats) -> Service {
             let loaded = loaded.clone();
             async move {
                 edge.routes().load().await?;
+                loaded.cancel();
+                Ok(())
+            }
+        })
+    };
+    let hosts = {
+        let loaded = initial_inputs[3].clone();
+        after_subscribe(CUSTOM_HOSTS, &latch, edge, move |edge| {
+            let loaded = loaded.clone();
+            async move {
+                edge.hosts().load().await?;
                 loaded.cancel();
                 Ok(())
             }
@@ -526,6 +541,7 @@ pub fn register(service: Service, edge: &Edge, nats: &Nats) -> Service {
         .startup_task(revocations)
         .startup_task(policies)
         .startup_task(proxy)
+        .startup_task(hosts)
         .before_ready_task(config_events)
         .before_ready_task(rate_admission)
         .background_task(invalidations)
@@ -553,7 +569,6 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::clients::CoreApi as _;
     use crate::settings::PROXY_SENDERS;
     use crate::testing::{self, EdgeBuilder};
 
@@ -700,11 +715,12 @@ mod tests {
             let bytes = event.to_bytes().unwrap();
             let tenant_header = tenant.to_string();
             assert!(matches!(
-                kn_nats::config::check_config_message(&subject, Some(&tenant_header), &bytes),
+                kn_nats::config::check_config_message(&subject, Some(&tenant_header), Some(&tenant_header), &bytes),
                 kn_nats::Verdict::Accept(_)
             ));
             let mut headers = async_nats::HeaderMap::new();
             headers.insert(kn_nats::headers::TENANT_ID, tenant_header.as_str());
+            headers.insert(kn_nats::headers::ORG_NODE_ID, tenant_header.as_str());
             headers.insert(kn_nats::headers::MSG_ID, event.event_id.to_string().as_str());
             headers.insert(kn_nats::headers::OUTBOX_SEQ, outbox_seq.to_string().as_str());
             let js = nats.jetstream();
@@ -747,7 +763,7 @@ mod tests {
                 std::collections::BTreeMap::from([(
                     builder
                         .core
-                        .principal(builder.tenant, builder.user)
+                        .bound_principal(builder.tenant, builder.user)
                         .await
                         .unwrap()
                         .profile_id

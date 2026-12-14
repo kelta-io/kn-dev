@@ -106,6 +106,31 @@ pub enum WritableBy {
     Modules,
 }
 
+/// A system collection's `treeScope` in its package (kn-dev spec p9/05 R26).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum SystemTreeScope {
+    /// Only a root binding reaches it through the API (the default).
+    Root,
+    /// Every binding reads it; only a root binding writes its shared rows.
+    RootWrite,
+    /// Placed in the tree (kn-dev spec p9/06 R9, p9/07 R14): only a collection whose table carries
+    /// `org_node_id` and the tree policies (`org-assignments`, and p9/06's runs, signals,
+    /// approvals and bulk jobs), read with its `treeReads`.
+    Node,
+}
+
+impl SystemTreeScope {
+    /// The tree settings it names, a `node` collection's reads `down`.
+    pub fn tree(self) -> crate::Tree {
+        match self {
+            SystemTreeScope::Root => crate::Tree::ROOT,
+            SystemTreeScope::RootWrite => crate::Tree::ROOT_WRITE,
+            SystemTreeScope::Node => crate::Tree::stored(Some("node"), None),
+        }
+    }
+}
+
 /// A native distribution module's write access to a core-package collection (kn-dev spec p5/13
 /// C24): the module that writes through core's internal module-record routes and the fields it may
 /// write. Declared by core's own package only; any other package that holds it is refused.
@@ -856,6 +881,15 @@ pub struct CollectionSpec {
     /// cascades are not callers' writes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub writable_by: Option<WritableBy>,
+    /// A system collection's place in the org tree (kn-dev spec p9/03 R13, p9/05 R26). Absent:
+    /// `root`, reached only by a root binding. `root-write`: every binding reads it under the
+    /// profile's grants and only a root binding writes its shared rows. Core's own package only;
+    /// a user collection's comes from its `collections` row. `node` (kn-dev spec p9/06 R9, p9/07
+    /// R14): only on a collection whose table carries `org_node_id` and the tree policies
+    /// (`org-assignments`, and p9/06's runs, signals, approvals and bulk jobs), read with its
+    /// `treeReads`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tree_scope: Option<SystemTreeScope>,
     /// The native distribution module that writes the records through core's internal
     /// module-record routes, and the fields it may write (kn-dev spec p5/13 C24). Core's own
     /// package only. Absent: the routes refuse the collection.
@@ -907,6 +941,10 @@ pub struct CollectionSpec {
     /// (spec p2/08).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub personal_field: Option<String>,
+    /// A `LOOKUP` to `org-nodes`: an item with a value there is one org node's data, never in a
+    /// config tree, an export, a plan or the config graph (kn-dev spec p9/08 C14).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node_field: Option<String>,
     /// Every item of the type grants access: a plan lists it and needs consent (spec p2/31 R21).
     #[serde(default, skip_serializing_if = "is_false")]
     pub grants: bool,
@@ -928,12 +966,34 @@ pub struct CollectionSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(length(min = 1, max = 50))]
     pub icon: Option<String>,
+    /// With `treeScope: node` (kn-dev spec p9/07 R14), its `treeReads` (`down` or `down-and-up`); absent is `down`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(regex(pattern = "^(down|down-and-up)$"))]
+    pub tree_reads: Option<String>,
     /// The fields, in order; the four audit fields are implicit (R2).
     #[schemars(length(min = 1))]
     pub fields: Vec<FieldSpec>,
 }
 
 impl CollectionSpec {
+    /// The tree settings a packaged collection declares (kn-dev spec p9/05 R26, p9/06 R9, p9/07
+    /// R14): [`crate::Tree::ROOT`] unless it says otherwise; `node` with its `treeReads`.
+    pub fn package_tree(&self) -> crate::Tree {
+        match self.tree_scope {
+            Some(SystemTreeScope::Node) => crate::Tree::stored(Some("node"), self.tree_reads.as_deref()),
+            Some(scope) => scope.tree(),
+            None => crate::Tree::ROOT,
+        }
+    }
+    /// The fields that put a row outside every config tree when set: `personalField` (one user's
+    /// row, spec p2/22) and `nodeField` (one org node's, kn-dev spec p9/08 C14).
+    pub fn row_owner_fields(&self) -> impl Iterator<Item = &str> {
+        self.personal_field
+            .as_deref()
+            .into_iter()
+            .chain(self.node_field.as_deref())
+    }
+
     /// The API path, always `/api/<name>`.
     pub fn path(&self) -> String {
         format!("/api/{}", self.name)

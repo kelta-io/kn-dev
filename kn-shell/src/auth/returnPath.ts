@@ -1,8 +1,9 @@
 // The return path after sign-in (spec p1/11 → Sign-in, Return path; R5).
-import { shellPaths } from '../boot/tenant.ts';
+import { shellPaths, workspaceRoot } from '../boot/tenant.ts';
 
 /**
- * Keeps `candidate` only when it resolves on `origin`, stays under `/{slug}/`, and is not the
+ * Keeps `candidate` only when it resolves on `origin`, stays under `/{slug}/` (under `/` on a
+ * custom host, kn-dev spec p9/10 R26), and is not the
  * login page or the callback; anything else becomes the home (`shellPaths.home`: the manifest's
  * `home` route, kn-dev spec p5/10 C15). Returns path, query and hash.
  */
@@ -20,7 +21,7 @@ export function resolveReturnPath(candidate: string | null | undefined, origin: 
   if (url.origin !== origin) {
     return fallback;
   }
-  const prefix = `/${slug}/`;
+  const prefix = `${workspaceRoot(slug)}/`;
   if (!url.pathname.startsWith(prefix)) {
     return fallback;
   }

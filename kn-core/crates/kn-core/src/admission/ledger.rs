@@ -10,12 +10,13 @@ use std::time::Duration;
 
 use core_settings::layers::TenantScopes;
 use kn_db::{Db, PlatformTx, TenantId, TenantScope, TenantTx};
-use kn_rate::policy::{GUEST_KEYS, IP_KEYS, TENANT_KEYS};
+use kn_rate::policy::{GUEST_KEYS, IP_KEYS, NODE_SHARE, TENANT_KEYS};
 use kn_rate::wire::{
     Admission, CONTEXT_LIFETIME_MS, CloseThrough, Context, Decision, DecisionKind, LimitingKey, Realm, Verdict, WINDOW,
 };
 use kn_rate::{
-    Admit, GuestPolicy, IpPolicy, Key, PreauthFacts, TenantPolicy, admit as gcra, guest_keys, preauth_keys, tenant_keys,
+    Admit, GuestPolicy, IpPolicy, Key, PreauthFacts, Share, TenantPolicy, admit as gcra, guest_keys, node_key,
+    preauth_keys, tenant_keys,
 };
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -113,7 +114,10 @@ impl<'db> Ledger<'db> {
                     .await
                     .map_err(|_| Unavailable::Storage)?
                     .ok_or(Refusal::Invalid("no such tenant"))?;
-                Ok(Self::Tenant(db.begin_tenant(&scope).await?))
+                Ok(Self::Tenant(
+                    db.begin_tenant(&scope, kn_db::NodeBinding::root("kn-core:admission/ledger"))
+                        .await?,
+                ))
             }
         }
     }
@@ -294,7 +298,12 @@ async fn current_keys(tx: &mut Ledger<'_>, body: &Admission) -> Result<Vec<Key>,
             if !policy.is_finite() {
                 return Err(Unavailable::Stale.into());
             }
-            (policy.revision(), tenant_keys(&policy, body.user_id))
+            let mut keys = tenant_keys(&policy, body.user_id);
+            // Kn-dev spec p9/11 R21: the node key, read here and never in the edge's revision.
+            if let Some(node) = body.org_node_id {
+                keys.extend(node_keys(tx, &policy, node).await?);
+            }
+            (policy.revision(), keys)
         }
         Admission::Guest(body) => {
             let values = settings(tx, &GUEST_KEYS).await?;
@@ -313,6 +322,52 @@ async fn current_keys(tx: &mut Ledger<'_>, body: &Admission) -> Result<Vec<Key>,
         return Err(Unavailable::Stale.into());
     }
     Ok(keys)
+}
+
+/// The node share of a request bound at a node, as the stored `org-node` values of
+/// `rate.node-share` on its path, nearest first, each with the node that holds it.
+/// Only the first matters (kn-dev spec p9/11 R20): its `null` means the subtree has no share, a
+/// number is the share; an empty path is no node key. A value outside the schema is unknown, and
+/// unknown is never unlimited: the caller answers stale.
+pub(crate) fn nearest_share(path: &[(Uuid, Value)]) -> Result<Option<(Uuid, Share)>, kn_rate::PolicyError> {
+    match path.first() {
+        None | Some((_, Value::Null)) => Ok(None),
+        Some((node, value)) => Ok(Some((*node, Share::parse_of(NODE_SHARE, value)?))),
+    }
+}
+
+/// The node key of a postauth bundle bound at `node` (kn-dev spec p9/11 R20, R21): the closure's
+/// ancestors-or-self of `node` that hold a value, nearest first, read in the admission
+/// transaction. The root holds no `org-node` value (spec p9/08 R2), so a root binding forms none.
+/// `setting_value` writes of a rate key take the tenant's policy guard, which the gate holds
+/// shared, so the read is the policy the debit runs under.
+async fn node_keys(tx: &mut Ledger<'_>, policy: &TenantPolicy, node: Uuid) -> Result<Option<Key>, Refusal> {
+    let Some(tenant) = tx.tenant() else {
+        return Ok(None);
+    };
+    if node == tenant {
+        return Ok(None);
+    }
+    let path: Vec<(Uuid, Option<Value>)> = on!(
+        tx,
+        sqlx::query_as(
+            "SELECT c.ancestor_id, v.value FROM org_node_closure c \
+               JOIN setting_value v ON v.tenant_id = c.tenant_id AND v.scope = 'org-node' \
+                AND v.org_node_id = c.ancestor_id AND v.key = $3 \
+              WHERE c.tenant_id = $1 AND c.descendant_id = $2 \
+              ORDER BY c.depth LIMIT 1",
+        )
+        .bind(tenant)
+        .bind(node)
+        .bind(NODE_SHARE),
+        fetch_all
+    )?;
+    let path: Vec<(Uuid, Value)> = path
+        .into_iter()
+        .map(|(node, value)| (node, value.unwrap_or(Value::Null)))
+        .collect();
+    let share = nearest_share(&path).map_err(|_| Unavailable::Stale)?;
+    Ok(share.and_then(|(holder, share)| node_key(policy, holder, share)))
 }
 
 /// One bundle, whole, within the caller's deadline: a call past it answers `503` and whatever
@@ -543,15 +598,21 @@ pub enum Spend {
 /// hash order, one clock sample after the last lock, and the debit, in the tenant's own short
 /// `TenantTx`, committed before the step's transaction opens. A repeated attempt spends again, as
 /// a client's retried request does. Bounded by the authority's own deadline.
-pub async fn spend(db: &Db, tenant: &TenantScope, user: Uuid) -> Result<Spend, Refusal> {
+///
+/// `node` is the run's node (kn-dev spec p9/11 R21): its share's node key joins the bundle, as on
+/// the edge's request.
+pub async fn spend(db: &Db, tenant: &TenantScope, user: Uuid, node: Option<Uuid>) -> Result<Spend, Refusal> {
     let deadline = Duration::from_millis(MAX_TIMEOUT_MS);
-    tokio::time::timeout(deadline, spend_within(db, tenant, user))
+    tokio::time::timeout(deadline, spend_within(db, tenant, user, node))
         .await
         .map_err(|_| Unavailable::Storage)?
 }
 
-async fn spend_within(db: &Db, scope: &TenantScope, user: Uuid) -> Result<Spend, Refusal> {
-    let mut ledger = Ledger::Tenant(db.begin_tenant(scope).await?);
+async fn spend_within(db: &Db, scope: &TenantScope, user: Uuid, node: Option<Uuid>) -> Result<Spend, Refusal> {
+    let mut ledger = Ledger::Tenant(
+        db.begin_tenant(scope, kn_db::NodeBinding::root("kn-core:admission/ledger"))
+            .await?,
+    );
     let tx = &mut ledger;
     let tenant = scope.id().as_uuid();
     // No edge context: the nil id matches no row, as for `create_context`.
@@ -575,6 +636,9 @@ async fn spend_within(db: &Db, scope: &TenantScope, user: Uuid) -> Result<Spend,
         return Err(Unavailable::Recovering.into());
     }
     let mut keys = tenant_keys(&policy, user);
+    if let Some(node) = node {
+        keys.extend(node_keys(tx, &policy, node).await?);
+    }
     keys.sort_by(|a, b| a.hash.cmp(&b.hash));
     let heads = lock_heads(tx, &gate, &keys).await?;
     let sample: Sample = on!(tx, sqlx::query_as(SAMPLE), fetch_one).map_err(|_| Unavailable::Clock)?;
@@ -851,8 +915,40 @@ pub async fn close_through(db: &Db, tenants: &dyn TenantScopes, body: &CloseThro
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use serde_json::{Value, json};
+    use uuid::Uuid;
+
+    use super::nearest_share;
+
     #[test]
     fn window_slots_are_the_window() {
         assert_eq!(u64::try_from(super::WINDOW_SLOTS).ok(), Some(super::WINDOW));
+    }
+
+    /// Kn-dev spec p9/11 R20: the nearest node with a value holds the share; a farther one does
+    /// not also apply (shares do not nest, §5 Q3).
+    #[test]
+    fn nearest_share_wins() {
+        let (customer, reseller) = (Uuid::now_v7(), Uuid::now_v7());
+        let path = [(customer, json!(0.1)), (reseller, json!(0.3))];
+        let (holder, share) = nearest_share(&path).unwrap().unwrap();
+        assert_eq!(holder, customer);
+        assert_eq!((share.numerator, share.denominator), (1, 10));
+    }
+
+    /// R20: a `null` at the nearest node means the subtree has no share, whatever is above it.
+    #[test]
+    fn null_share_stops_the_walk() {
+        let path = [(Uuid::now_v7(), Value::Null), (Uuid::now_v7(), json!(0.3))];
+        assert_eq!(nearest_share(&path).unwrap(), None);
+    }
+
+    /// R20: no value on the path forms no node key; a value outside the schema is unknown.
+    #[test]
+    fn no_value_no_key() {
+        assert_eq!(nearest_share(&[]).unwrap(), None);
+        assert!(nearest_share(&[(Uuid::now_v7(), json!(1.5))]).is_err());
     }
 }

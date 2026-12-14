@@ -4,8 +4,8 @@
  * apis: 6b8971356bec7b08894595bccfcfa7b7cad0fe12f57435f8d88ea9c5a06b8398
  * approval-processes: e35a9787b7a87b7b2f11ccffc05af5632a6177b320ba865f621527f0bc7c55db
  * auth-methods: 588de2ae9eab1cc329f81bcf6c1a6cae5ae46b9c5306e8683c9a85056a4d72e4
- * collections: 77de818c381f2593035b7572b5c5160512bbf7ab3e59bbf4218df729b0aa14d8
- * components: 11812219eb0086d2e8a3647642eeed3d5d68509f5edf5fe5e16671aedbd1e442
+ * collections: 8a84cd6fce8e0d370dce2bcb9371d1cc194933215acac3819f27548d7af018f7
+ * components: df5ff21fb176908ac810da9d1e9bb98df09492ee9bc59074bb764460be3010f9
  * connected-apps: 4f0ac376a989aef8d8fb74e698fac5875efa7c165d19ef8185e3cf0afc4c097e
  * credential-types: 5b95d0444e3191e8f57383de5b5d92def514ab17e7e17fbad3005df840236ad3
  * credentials: f38f943acda601ba5ef82d952b057adb0bc18905c35fa26925b9ff0daf1abfd5
@@ -16,27 +16,28 @@
  * field-types: 5d2558b65257e1b855bab28b863c50946c61f76a84727c4f53fc02d158b52e1b
  * fields: 01fab8608061ee886900ca81056cc4c023e9bf4b55c8915d995f42e5361f25d0
  * flow-tools: d7bbad9f2324312d916eac5fc5bb38a69928acc2fe74aedeaccfe8290d111e8e
- * flows: e32a7cf71be41cfb8e2f557ba7ad8986cf7ad062ddbe44c915a793ae6b64e726
+ * flows: 2976544e26c8a033acac7d6f21878a2b40da7b594d9816b425f9e1fd69d1151b
  * global-picklists: bf57b5b4de95560864ebd4602dd04597ddb3d8895eff86f4ba04a4d73f39e735
- * job-types: 262466b02cd27399a252f6a9457a3368bab8df8967c0f4ec0a01522777c4b8f1
- * list-views: 080c6f058105fbf386fc276f7fa72059fee9adb545f80397e6c92fa9853a8662
+ * job-types: 9610e6d4865cfb81319cb20acadf846ad76516210f20e33c1357c59274cc2fea
+ * list-views: 160fcea942c6783d5461b7ddb064bb580417a3b1cab05bd66967d2eb055c4954
  * member-quotas: eeff4b50e991e61579ee619524eda6a7ae074f533a14898b8dc2d63b973f8da8
  * message-templates: e23feaa80887dbcd07bb5d1c4a053481722bcd244ff87429bd96154e4948d797
  * metrics: 55dd91ca395862c1c660a998a69298494a42e9095ed14c81744b30ddada6b051
+ * node-quotas: 6fddff336b3cb6df27431510f39e6edbf5910c5f1a16ea4882c639c1b71b20e4
  * oidc-providers: f4bc9500955b1a6eb97472979448dd74e72b54836b2bc5ef7e60a1acab3c497b
  * org-node-types: a4868477624f20568e6b8ff088e50f0e52868dd903e00d918be94c0fc2a455ce
  * permissions: 80173867c66cc679835fdcd7c0d9f742bf4cbd3c61b17a1c847d3c7d53aaa32f
  * profile-field-permissions: 400da7cd2aaec684a651543cf8cce18dd2128b10ed53e7792d4f3d14751a6e13
  * profile-object-permissions: 8bf476a63e0246ab3826a67ffd8cbd22510888c8d17e7d833969f376383ea0c5
  * profile-system-permissions: a7b80c11c8a4702ddf232b911119bb3eeb86ee477f05c4a87b907e9a207db4d5
- * profiles: 3846e531f458a3290bf6e28efacdb153489a01324d639dc4e8d4645749562459
- * scheduled-jobs: 591140c4c11c75997c0a0d4a460ae9c124b769c4da421e3bffa1a3cd49b2bd2f
- * setting-values: 0d32f226ad2e39f08b6c33fae16d22f295d26dbc0af50b0f626eeec00d102baf
+ * profiles: 5b90496a8b5834521bb32d5aac3858286c780ac85eebe3eb7b90020e4d04d605
+ * scheduled-jobs: a81f5e889d1950d33d7578d3ba59a7d45f081270a3f8db46f010b638c81019ec
+ * setting-values: 917034cd7c0154591839ce56c7c834cf0c4dd102da06a874c1fa766f13f4a094
  * trigger-types: 389373f7e8c5d469378c8b481b64a9661ad3162e01b8cd336f785b5b68dcee6c
- * ui-hierarchies: cdb3a7bf52455202f0c56ce512fe8bc44d3875ed4ffb6bd28950e66d56fc90cc
- * ui-menus: c1776a430ad8f136f2f5d1181519206ca1ad0653959eb24c5984b3198c23b9f9
- * ui-messages: 334490f4af62451a23a25e5463678abfd34e0e4ab2b177a4d68ff61dce75056a
- * ui-routes: 3f89dc385ec514fc4617359d54fcacd611842baeecc03f91f92ce1b720e1a36a
+ * ui-hierarchies: 213405785759a297a17f6424f1bda76698375ca2b2cf5fad5cce76c6ad52b9bf
+ * ui-menus: 5176acbd3cdda4738be860af2423bfff87df72f50e45a2961e518761fca81e6d
+ * ui-messages: 014215f84cfba00ec3d6d61a6b818ae7ff2b5348964b2d1b6b861a44d16185cd
+ * ui-routes: 8a98d1f18a2921df08e6c09e4e534c1496a0cfe0ed13496d532c55964bdecfb1
  * ui-setup-categories: 9cc30e627bab06c0f171255909a89ccb3c56b3813ef3225659a40a652910a0c4
  * ui-slot-assignments: 67788571903707f55b9184eb28936aa4631aeea7515ca607bcf17baab307c6aa
  * ui-themes: 26876940be20b14b848e3fb110371ad6ca27c1a11a464bffd1b9b7d7c72830ec
@@ -739,6 +740,19 @@ export interface CollectionsAttributes {
    */
   readonly icon: string | null;
   /**
+   * treeScope
+   * Where the collection's records sit in the org tree: node (each record belongs to a node and a binding reads its reach), tenant (shared data every node reads and only the root writes) or root (system collections: only a root binding reaches them).
+   * @default "node"
+   * @maxLength 10
+   */
+  readonly treeScope: "node" | "tenant" | "root" | null;
+  /**
+   * treeReads
+   * On a node collection: down (a node reads its own and its descendants' records) or down-and-up (also its ancestors' records, read-only). Null on a tenant or root collection.
+   * @maxLength 20
+   */
+  readonly treeReads: "down" | "down-and-up" | null;
+  /**
    * path
    * API path the collection's records are served at.
    * @readOnly true
@@ -865,6 +879,19 @@ export interface CollectionsCreate {
    */
     readonly icon?: string | null;
   /**
+   * treeScope
+   * Where the collection's records sit in the org tree: node (each record belongs to a node and a binding reads its reach), tenant (shared data every node reads and only the root writes) or root (system collections: only a root binding reaches them).
+   * @default "node"
+   * @maxLength 10
+   */
+    readonly treeScope?: "node" | "tenant" | "root" | null;
+  /**
+   * treeReads
+   * On a node collection: down (a node reads its own and its descendants' records) or down-and-up (also its ancestors' records, read-only). Null on a tenant or root collection.
+   * @maxLength 20
+   */
+    readonly treeReads?: "down" | "down-and-up" | null;
+  /**
    * active
    * Whether the record is active; inactive rows are ignored by the runtime.
    * @default true
@@ -961,6 +988,19 @@ export interface CollectionsUpdate {
    * @maxLength 50
    */
     readonly icon?: string | null;
+  /**
+   * treeScope
+   * Where the collection's records sit in the org tree: node (each record belongs to a node and a binding reads its reach), tenant (shared data every node reads and only the root writes) or root (system collections: only a root binding reaches them).
+   * @default "node"
+   * @maxLength 10
+   */
+    readonly treeScope?: "node" | "tenant" | "root" | null;
+  /**
+   * treeReads
+   * On a node collection: down (a node reads its own and its descendants' records) or down-and-up (also its ancestors' records, read-only). Null on a tenant or root collection.
+   * @maxLength 20
+   */
+    readonly treeReads?: "down" | "down-and-up" | null;
   /**
    * active
    * Whether the record is active; inactive rows are ignored by the runtime.
@@ -3500,6 +3540,12 @@ export interface FlowsAttributes {
    */
   readonly runAs: string | null;
   /**
+   * runAt
+   * Where a record-, event- or schedule-triggered run binds (kn-dev spec p9/06 R16): trigger (the record's or event's node) or root. A root run needs runAs with a live root assignment; a manual or webhook flow takes trigger only (notApplicable).
+   * @default "trigger"
+   */
+  readonly runAt: "trigger" | "root" | null;
+  /**
    * stepLogging
    * What a run records per step: every step, failed steps only, or none.
    * @default "full"
@@ -3595,6 +3641,12 @@ export interface FlowsCreate {
    */
     readonly runAs?: string | null;
   /**
+   * runAt
+   * Where a record-, event- or schedule-triggered run binds (kn-dev spec p9/06 R16): trigger (the record's or event's node) or root. A root run needs runAs with a live root assignment; a manual or webhook flow takes trigger only (notApplicable).
+   * @default "trigger"
+   */
+    readonly runAt?: "trigger" | "root" | null;
+  /**
    * stepLogging
    * What a run records per step: every step, failed steps only, or none.
    * @default "full"
@@ -3675,6 +3727,12 @@ export interface FlowsUpdate {
    * @maxLength 320
    */
     readonly runAs?: string | null;
+  /**
+   * runAt
+   * Where a record-, event- or schedule-triggered run binds (kn-dev spec p9/06 R16): trigger (the record's or event's node) or root. A root run needs runAs with a live root assignment; a manual or webhook flow takes trigger only (notApplicable).
+   * @default "trigger"
+   */
+    readonly runAt?: "trigger" | "root" | null;
   /**
    * stepLogging
    * What a run records per step: every step, failed steps only, or none.
@@ -3853,6 +3911,12 @@ export interface JobTypesAttributes {
    * maxAttempts and backoffSeconds (doubled per attempt) for a transient failure.
    */
   readonly retry: NonNullable<JsonValue>;
+  /**
+   * fanOut
+   * Whether a schedule may fan this type out over the org nodes of a type (kn-dev spec p9/06 R22).
+   * @default false
+   */
+  readonly fanOut: boolean | null;
   /**
    * since
    * The slice that added it.
@@ -4720,6 +4784,191 @@ export interface MetricsUpdate {
   readonly relationships?: Readonly<Record<string, never>>;
 }
 
+export interface NodeQuotasAttributes {
+  /**
+   * name
+   * The quota's key.
+   * @x-kn-immutable true
+   * @maxLength 63
+   */
+  readonly name: string;
+  /**
+   * label
+   * What the quota counts, for the refusal's detail and the usage read.
+   * @maxLength 200
+   */
+  readonly label: string;
+  /**
+   * meter
+   * What is counted: rows of a collection, seats, portal seats or child nodes. Never changes.
+   * @x-kn-immutable true
+   */
+  readonly meter: "records" | "seats" | "portal-seats" | "nodes";
+  /**
+   * collection
+   * The node-scoped tenant data collection a records quota counts; only for records.
+   * @maxLength 100
+   */
+  readonly collection: string | null;
+  /**
+   * where
+   * Which rows count, for records only: field name to a non-empty array of values (spec p2/06's where).
+   */
+  readonly where: NonNullable<JsonValue> | null;
+  /**
+   * nodeTypes
+   * The org node types capped: 1-20 names, never the root type.
+   */
+  readonly nodeTypes: NonNullable<JsonValue>;
+  /**
+   * entitlement
+   * The entitlement key whose value is the cap.
+   * @maxLength 255
+   */
+  readonly entitlement: string;
+  /**
+   * default
+   * The cap of a node with no override and no bought value: an integer from 0 to 1000000000, or null for no limit.
+   */
+  readonly default: NonNullable<JsonValue> | null;
+  /**
+   * message
+   * The refusal's detail; empty uses the standard text.
+   * @maxLength 500
+   */
+  readonly message: string | null;
+  /**
+   * active
+   * An inactive quota is not enforced and keeps no counter.
+   * @default true
+   */
+  readonly active: boolean | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+export interface NodeQuotasRelationships {
+  readonly createdBy: ToOne<'users'>;
+  readonly updatedBy: ToOne<'users'>;
+}
+
+export type NodeQuotasRecord = ResourceObject<"node-quotas", NodeQuotasAttributes, NodeQuotasRelationships>;
+
+export interface NodeQuotasCreate {
+  readonly attributes: {
+  /**
+   * name
+   * The quota's key.
+   * @x-kn-immutable true
+   * @maxLength 63
+   */
+    readonly name: string;
+  /**
+   * label
+   * What the quota counts, for the refusal's detail and the usage read.
+   * @maxLength 200
+   */
+    readonly label: string;
+  /**
+   * meter
+   * What is counted: rows of a collection, seats, portal seats or child nodes. Never changes.
+   * @x-kn-immutable true
+   */
+    readonly meter: "records" | "seats" | "portal-seats" | "nodes";
+  /**
+   * collection
+   * The node-scoped tenant data collection a records quota counts; only for records.
+   * @maxLength 100
+   */
+    readonly collection?: string | null;
+  /**
+   * where
+   * Which rows count, for records only: field name to a non-empty array of values (spec p2/06's where).
+   */
+    readonly where?: NonNullable<JsonValue> | null;
+  /**
+   * nodeTypes
+   * The org node types capped: 1-20 names, never the root type.
+   */
+    readonly nodeTypes: NonNullable<JsonValue>;
+  /**
+   * entitlement
+   * The entitlement key whose value is the cap.
+   * @maxLength 255
+   */
+    readonly entitlement: string;
+  /**
+   * default
+   * The cap of a node with no override and no bought value: an integer from 0 to 1000000000, or null for no limit.
+   */
+    readonly default?: NonNullable<JsonValue> | null;
+  /**
+   * message
+   * The refusal's detail; empty uses the standard text.
+   * @maxLength 500
+   */
+    readonly message?: string | null;
+  /**
+   * active
+   * An inactive quota is not enforced and keeps no counter.
+   * @default true
+   */
+    readonly active?: boolean | null;
+  };
+  readonly relationships?: Readonly<Record<string, never>>;
+}
+
+export interface NodeQuotasUpdate {
+  readonly attributes?: {
+  /**
+   * label
+   * What the quota counts, for the refusal's detail and the usage read.
+   * @maxLength 200
+   */
+    readonly label?: string;
+  /**
+   * collection
+   * The node-scoped tenant data collection a records quota counts; only for records.
+   * @maxLength 100
+   */
+    readonly collection?: string | null;
+  /**
+   * where
+   * Which rows count, for records only: field name to a non-empty array of values (spec p2/06's where).
+   */
+    readonly where?: NonNullable<JsonValue> | null;
+  /**
+   * nodeTypes
+   * The org node types capped: 1-20 names, never the root type.
+   */
+    readonly nodeTypes?: NonNullable<JsonValue>;
+  /**
+   * entitlement
+   * The entitlement key whose value is the cap.
+   * @maxLength 255
+   */
+    readonly entitlement?: string;
+  /**
+   * default
+   * The cap of a node with no override and no bought value: an integer from 0 to 1000000000, or null for no limit.
+   */
+    readonly default?: NonNullable<JsonValue> | null;
+  /**
+   * message
+   * The refusal's detail; empty uses the standard text.
+   * @maxLength 500
+   */
+    readonly message?: string | null;
+  /**
+   * active
+   * An inactive quota is not enforced and keeps no counter.
+   * @default true
+   */
+    readonly active?: boolean | null;
+  };
+  readonly relationships?: Readonly<Record<string, never>>;
+}
+
 export interface OidcProvidersAttributes {
   /**
    * name
@@ -5445,6 +5694,12 @@ export interface ProfilesAttributes {
    * @readOnly true
    */
   readonly delegatedReadOnlySystem: NonNullable<JsonValue> | null;
+  /**
+   * assignableProfiles
+   * The profiles a binding below the tenant's root holding this profile may grant: names, sorted on write. A grant passes only when the granted profile is listed, its system permissions are within this profile's and its own list within this one.
+   * @default []
+   */
+  readonly assignableProfiles: NonNullable<JsonValue> | null;
   readonly createdAt: string;
   readonly updatedAt: string;
 }
@@ -5469,6 +5724,12 @@ export interface ProfilesCreate {
    * Free-text description of what this record is for.
    */
     readonly description?: string | null;
+  /**
+   * assignableProfiles
+   * The profiles a binding below the tenant's root holding this profile may grant: names, sorted on write. A grant passes only when the granted profile is listed, its system permissions are within this profile's and its own list within this one.
+   * @default []
+   */
+    readonly assignableProfiles?: NonNullable<JsonValue> | null;
   };
   readonly relationships?: Readonly<Record<string, never>>;
 }
@@ -5486,6 +5747,12 @@ export interface ProfilesUpdate {
    * Free-text description of what this record is for.
    */
     readonly description?: string | null;
+  /**
+   * assignableProfiles
+   * The profiles a binding below the tenant's root holding this profile may grant: names, sorted on write. A grant passes only when the granted profile is listed, its system permissions are within this profile's and its own list within this one.
+   * @default []
+   */
+    readonly assignableProfiles?: NonNullable<JsonValue> | null;
   };
   readonly relationships?: Readonly<Record<string, never>>;
 }
@@ -5561,6 +5828,11 @@ export interface ScheduledJobsAttributes {
    * @maxLength 320
    */
   readonly runAs: string | null;
+  /**
+   * fanOut
+   * null, or {nodeType}: one run per active org node of that type, each at its node as runAs's nearest covering assignment (kn-dev spec p9/06 R22). The root's type is refused (rootTypeNotAllowed), as is a job type whose entry does not take a fan-out (fanOutNotSupported); deleting the named type is 409 IN_USE. Without it a user type's run is at the root, and runAs needs a live root assignment (runAsNotAtRoot).
+   */
+  readonly fanOut: NonNullable<JsonValue> | null;
   /**
    * nextRunAt
    * The next slot; empty when inactive.
@@ -5665,6 +5937,11 @@ export interface ScheduledJobsCreate {
    * @maxLength 320
    */
     readonly runAs?: string | null;
+  /**
+   * fanOut
+   * null, or {nodeType}: one run per active org node of that type, each at its node as runAs's nearest covering assignment (kn-dev spec p9/06 R22). The root's type is refused (rootTypeNotAllowed), as is a job type whose entry does not take a fan-out (fanOutNotSupported); deleting the named type is 409 IN_USE. Without it a user type's run is at the root, and runAs needs a live root assignment (runAsNotAtRoot).
+   */
+    readonly fanOut?: NonNullable<JsonValue> | null;
   };
   readonly relationships?: Readonly<Record<string, never>>;
 }
@@ -5741,6 +6018,11 @@ export interface ScheduledJobsUpdate {
    * @maxLength 320
    */
     readonly runAs?: string | null;
+  /**
+   * fanOut
+   * null, or {nodeType}: one run per active org node of that type, each at its node as runAs's nearest covering assignment (kn-dev spec p9/06 R22). The root's type is refused (rootTypeNotAllowed), as is a job type whose entry does not take a fan-out (fanOutNotSupported); deleting the named type is 409 IN_USE. Without it a user type's run is at the root, and runAs needs a live root assignment (runAsNotAtRoot).
+   */
+    readonly fanOut?: NonNullable<JsonValue> | null;
   };
   readonly relationships?: Readonly<Record<string, never>>;
 }
@@ -5751,7 +6033,7 @@ export interface SettingValuesAttributes {
    * Where the value applies. `user` values are written only through `/api/me/setting-values`.
    * @x-kn-immutable true
    */
-  readonly scope: "tenant" | "profile" | "user";
+  readonly scope: "tenant" | "org-node" | "profile" | "user";
   /**
    * key
    * The setting key: a defined key whose allowedScopes holds scope.
@@ -5776,6 +6058,12 @@ export interface SettingValuesRelationships {
    */
   readonly profileId: ToOne<"profiles">;
   /**
+   * orgNodeId
+   * The org node of an `org-node` value, never the root; empty otherwise (kn-dev spec p9/08 R3).
+   * @x-kn-immutable true
+   */
+  readonly orgNodeId: ToOne<"org-nodes">;
+  /**
    * userId
    * The user of a `user` value; empty otherwise. The server sets it.
    * @x-kn-immutable true
@@ -5794,7 +6082,7 @@ export interface SettingValuesCreate {
    * Where the value applies. `user` values are written only through `/api/me/setting-values`.
    * @x-kn-immutable true
    */
-    readonly scope: "tenant" | "profile" | "user";
+    readonly scope: "tenant" | "org-node" | "profile" | "user";
   /**
    * key
    * The setting key: a defined key whose allowedScopes holds scope.
@@ -5815,6 +6103,12 @@ export interface SettingValuesCreate {
    * @x-kn-immutable true
    */
     readonly profileId?: Identifier<"profiles"> | null;
+  /**
+   * orgNodeId
+   * The org node of an `org-node` value, never the root; empty otherwise (kn-dev spec p9/08 R3).
+   * @x-kn-immutable true
+   */
+    readonly orgNodeId?: Identifier<"org-nodes"> | null;
   /**
    * userId
    * The user of a `user` value; empty otherwise. The server sets it.
@@ -5903,7 +6197,7 @@ export type TriggerTypesUpdate = never;
 export interface UiHierarchiesAttributes {
   /**
    * name
-   * The natural key a `kn.tree` block's `hierarchy` names. Immutable.
+   * The natural key a `kn.tree` block's `hierarchy` names: lowercase words, dot-separated as a package's (`core.org-tree`, kn-dev spec p9/13 R6). Immutable.
    * @x-kn-immutable true
    * @maxLength 100
    */
@@ -5941,7 +6235,7 @@ export interface UiHierarchiesCreate {
   readonly attributes: {
   /**
    * name
-   * The natural key a `kn.tree` block's `hierarchy` names. Immutable.
+   * The natural key a `kn.tree` block's `hierarchy` names: lowercase words, dot-separated as a package's (`core.org-tree`, kn-dev spec p9/13 R6). Immutable.
    * @x-kn-immutable true
    * @maxLength 100
    */
@@ -6198,6 +6492,13 @@ export interface UiMessagesAttributes {
    */
   readonly locale: string;
   /**
+   * messageSet
+   * The message set (kn-dev spec p9/08 R11): empty is the base catalog. Immutable.
+   * @x-kn-immutable true
+   * @maxLength 100
+   */
+  readonly messageSet: string | null;
+  /**
    * area
    * setup copy reaches only callers with setup access; app copy reaches every member; identity copy reaches only kn-identity's tenant pages (never GET /api/ui/messages) and is written only with MANAGE_USERS, on a key kn-identity's package ships (spec p5/02 C9).
    * @default "setup"
@@ -6235,6 +6536,13 @@ export interface UiMessagesCreate {
    * @maxLength 20
    */
     readonly locale: string;
+  /**
+   * messageSet
+   * The message set (kn-dev spec p9/08 R11): empty is the base catalog. Immutable.
+   * @x-kn-immutable true
+   * @maxLength 100
+   */
+    readonly messageSet?: string | null;
   /**
    * area
    * setup copy reaches only callers with setup access; app copy reaches every member; identity copy reaches only kn-identity's tenant pages (never GET /api/ui/messages) and is written only with MANAGE_USERS, on a key kn-identity's package ships (spec p5/02 C9).
@@ -6338,6 +6646,12 @@ export interface UiRoutesAttributes {
    * @maximum 2147483647
    */
   readonly sortOrder: number | null;
+  /**
+   * nodeAdmin
+   * A setup route a binding below the root sees (kn-dev spec p9/07 R35): the node-admin area. Every other setup route is the root's.
+   * @default false
+   */
+  readonly nodeAdmin: boolean | null;
   readonly createdAt: string;
   readonly updatedAt: string;
 }
@@ -6421,6 +6735,12 @@ export interface UiRoutesCreate {
    * @maximum 2147483647
    */
     readonly sortOrder?: number | null;
+  /**
+   * nodeAdmin
+   * A setup route a binding below the root sees (kn-dev spec p9/07 R35): the node-admin area. Every other setup route is the root's.
+   * @default false
+   */
+    readonly nodeAdmin?: boolean | null;
   };
   readonly relationships?: Readonly<Record<string, never>>;
 }
@@ -6497,6 +6817,12 @@ export interface UiRoutesUpdate {
    * @maximum 2147483647
    */
     readonly sortOrder?: number | null;
+  /**
+   * nodeAdmin
+   * A setup route a binding below the root sees (kn-dev spec p9/07 R35): the node-admin area. Every other setup route is the root's.
+   * @default false
+   */
+    readonly nodeAdmin?: boolean | null;
   };
   readonly relationships?: Readonly<Record<string, never>>;
 }
@@ -7378,6 +7704,7 @@ declare module '@kn/sdk' {
     "member-quotas": { record: MemberQuotasRecord; create: MemberQuotasCreate; update: MemberQuotasUpdate };
     "message-templates": { record: MessageTemplatesRecord; create: MessageTemplatesCreate; update: MessageTemplatesUpdate };
     "metrics": { record: MetricsRecord; create: MetricsCreate; update: MetricsUpdate };
+    "node-quotas": { record: NodeQuotasRecord; create: NodeQuotasCreate; update: NodeQuotasUpdate };
     "oidc-providers": { record: OidcProvidersRecord; create: OidcProvidersCreate; update: OidcProvidersUpdate };
     "org-node-types": { record: OrgNodeTypesRecord; create: OrgNodeTypesCreate; update: OrgNodeTypesUpdate };
     "permissions": { record: PermissionsRecord; create: PermissionsCreate; update: PermissionsUpdate };
@@ -7400,4 +7727,4 @@ declare module '@kn/sdk' {
   }
 }
 
-export const CORE_SCHEMA_IDS: readonly string[] = ["https://schemas.kelta.io/kn-protocol/schemas/config/types/activity-sources.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/apis.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/approval-processes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/auth-methods.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/collections.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/components.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/connected-apps.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/credential-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/credentials.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/document-assets.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/document-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/egress-hosts.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/event-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/field-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/fields.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/flow-tools.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/flows.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/global-picklists.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/job-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/list-views.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/member-quotas.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/message-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/metrics.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/oidc-providers.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/org-node-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-field-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-object-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-system-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profiles.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/scheduled-jobs.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/setting-values.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/trigger-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-hierarchies.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-menus.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-messages.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-routes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-setup-categories.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-slot-assignments.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-themes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-views.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/validation-rules.v1.schema.json"];
+export const CORE_SCHEMA_IDS: readonly string[] = ["https://schemas.kelta.io/kn-protocol/schemas/config/types/activity-sources.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/apis.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/approval-processes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/auth-methods.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/collections.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/components.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/connected-apps.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/credential-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/credentials.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/document-assets.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/document-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/egress-hosts.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/event-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/field-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/fields.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/flow-tools.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/flows.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/global-picklists.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/job-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/list-views.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/member-quotas.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/message-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/metrics.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/node-quotas.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/oidc-providers.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/org-node-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-field-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-object-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-system-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profiles.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/scheduled-jobs.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/setting-values.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/trigger-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-hierarchies.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-menus.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-messages.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-routes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-setup-categories.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-slot-assignments.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-themes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-views.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/validation-rules.v1.schema.json"];

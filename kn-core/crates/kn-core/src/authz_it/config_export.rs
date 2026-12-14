@@ -264,6 +264,57 @@ async fn a_profile_value_exports_and_a_user_value_does_not(pool: PgPoolOptions, 
     assert_eq!(keys, ["profile:System Administrator:query.page-size.default"]);
 }
 
+/// Kn-dev spec p9/08 R7, C14: node values are the nodes' data: two nodes' values of a key beside
+/// the tenant's leave no export item and no config item; the tenant value exports as before.
+#[sqlx::test(migrations = false)]
+async fn export_leaves_node_values_out(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    h.package_installed(&h.a).await;
+    let north = h.region_node(&h.a, "North").await;
+    let south = h.region_node(&h.a, "South").await;
+    let route = admin_path(&h.a, "setting-values");
+    let mut bodies = vec![json!({"data": {"type": "setting-values",
+        "attributes": {"scope": "tenant", "key": "ui.brand.name", "value": "Acme"}}})];
+    for (node, name) in [(north, "North Acme"), (south, "South Acme")] {
+        bodies.push(json!({"data": {"type": "setting-values",
+            "attributes": {"scope": "org-node", "key": "ui.brand.name", "value": name},
+            "relationships": {"orgNodeId": {"data": {"type": "org-nodes", "id": node}}}}}));
+    }
+    for body in bodies {
+        let (status, answer) = h.call(Method::POST, &route, &h.a, Some(h.a.admin), Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{answer}");
+    }
+
+    let (status, body) = h.export(&h.a, h.a.admin, json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let values: Vec<(String, Value)> = verified(&body)
+        .items
+        .iter()
+        .filter(|i| i.kind == "setting-values")
+        .map(|i| {
+            (
+                i.content["key"].as_str().unwrap().to_owned(),
+                i.content["value"].clone(),
+            )
+        })
+        .collect();
+    assert_eq!(values, [("ui.brand.name".to_owned(), json!("Acme"))]);
+    for node in [north, south] {
+        assert!(!body.to_string().contains(&node.to_string()), "{node} is in the export");
+    }
+    let (status, items) = h
+        .get(&config_path(&h.a, "types/setting-values/items"), &h.a, h.a.admin)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{items}");
+    let keys: Vec<&str> = items["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["attributes"]["key"].as_str().unwrap())
+        .collect();
+    assert_eq!(keys, ["tenant:ui.brand.name"], "{items}");
+}
+
 /// R11: a limit refuses the export and names itself; nothing is truncated.
 #[sqlx::test(migrations = false)]
 async fn a_limit_refuses_and_names_itself(pool: PgPoolOptions, connect: PgConnectOptions) {
@@ -309,7 +360,10 @@ async fn an_export_waits_for_a_protected_writer_and_sees_its_commit(pool: PgPool
     assert_eq!(status, StatusCode::CREATED, "{created}");
     let id = Uuid::parse_str(created["data"]["id"].as_str().unwrap()).unwrap();
     let scope = h.scope(&h.a).await;
-    let mut writer = h.db.begin_tenant(&scope).await.unwrap();
+    let mut writer =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     writer.export_write_guard(ExportGuardMode::RowExclusive).await.unwrap();
     sqlx::query("UPDATE profile SET description = 'new' WHERE id = $1")
         .bind(id)

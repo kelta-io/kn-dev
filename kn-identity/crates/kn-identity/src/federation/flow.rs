@@ -207,7 +207,7 @@ pub async fn hinted(
     pending: &Pending,
     hint: &str,
 ) -> Option<Response> {
-    let data = form_data(state, ctx, headers, &pending.authorize_url).await?;
+    let data = form_data(state, ctx, headers, pending.branding()).await?;
     let (method, provider) = data.oidc_method(hint)?;
     let tenant_values = state.settings.tenant(ctx.tenant_id()?).await.ok()?;
     begin(state, ctx, &tenant_values, auth_request, pending, method, provider).await
@@ -301,7 +301,7 @@ async fn start_attempt(
         Found::Other => return tenant_pages(&state, &ctx, &headers).await.sign_in_error(OTHER_BROWSER),
         Found::Unavailable => return unavailable(),
     };
-    let Some(data) = form_data(&state, &ctx, &headers, &pending.authorize_url).await else {
+    let Some(data) = form_data(&state, &ctx, &headers, pending.branding()).await else {
         return unavailable();
     };
     let pages = state.pages.for_data(&ctx.tenant.name, &data);
@@ -395,7 +395,7 @@ impl Taken<'_> {
             return self.done(pages.unavailable());
         }
         let response = match self.pending {
-            Some(pending) => match form_data(self.state, self.ctx, self.headers, &pending.value.authorize_url).await {
+            Some(pending) => match form_data(self.state, self.ctx, self.headers, pending.value.branding()).await {
                 Some(data) => {
                     let pages = self.state.pages.for_data(&self.ctx.tenant.name, &data);
                     failed_page(
@@ -510,10 +510,7 @@ async fn callback_attempt(
         &state,
         &ctx,
         &headers,
-        pending
-            .as_ref()
-            .map(|p| p.value.authorize_url.as_str())
-            .unwrap_or_default(),
+        pending.as_ref().map(|p| p.value.branding()).unwrap_or_default(),
     )
     .await;
     let supported = data
@@ -745,11 +742,12 @@ async fn provisioned_user(
     answer: &Provisioned,
 ) -> Result<(LoginMatch, uuid::Uuid), Stop> {
     let link = provision::link(state, attempt, ctx, who, &answer.user).await?;
-    let principal = link::admit_user(state, ctx, method, answer.user.user_id).await?;
+    let (principal, assignments) = link::admit_user(state, ctx, method, answer.user.user_id).await?;
     let user = LoginMatch {
         profile_id: principal.profile_id,
         profile_name: principal.profile_name.clone(),
         user_type: principal.user_type.clone(),
+        assignments,
         ..answer.user.login_match()
     };
     Ok((user, link))
@@ -774,7 +772,11 @@ async fn sign_in(
     pages: &Pages,
 ) -> Result<Response, Stop> {
     let scope = ctx.scope().ok_or(Stop::Unavailable)?;
-    let mut tx = state.db.begin_tenant(&scope).await.map_err(|_| Stop::Unavailable)?;
+    let mut tx = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:federation/flow"))
+        .await
+        .map_err(|_| Stop::Unavailable)?;
     let lock = sql::lock_user(&mut tx, user.user_id)
         .await
         .map_err(|_| Stop::Unavailable)?;
@@ -828,7 +830,16 @@ async fn complete(
         audit: staged,
         ..
     } = proven;
-    let decision = crate::mfa::decide(&mut tx, &lock, method, user.profile_name.as_deref(), who.idp_amr)
+    // Kn-dev spec p9/02 R33: the rule of the assignment the grant will be bound to.
+    let profile = crate::assignments::mfa_profile(
+        method,
+        &user.user_type,
+        &user.assignments,
+        pending.value.org_assignment,
+        true,
+        user.profile_name.as_deref(),
+    );
+    let decision = crate::mfa::decide(&mut tx, &lock, method, profile, who.idp_amr)
         .await
         .map_err(|_| Stop::Unavailable)?;
     let done = match decision {
@@ -959,10 +970,11 @@ async fn confirm_page(
 ) -> Response {
     let (state, ctx) = (taken.state, taken.ctx);
     let base = extra(&fed.provider, &fed.method);
-    // The password kind must be offered to the user (else `method-not-offered`).
+    // The password kind must be offered to the user (else `method-not-offered`): it allows one of
+    // the user's live assignments (kn-dev spec p9/02 R33).
     if !data
         .password_method()
-        .is_some_and(|m| m.offers(&user.user_type, user.profile_name.as_deref()))
+        .is_some_and(|m| crate::assignments::allows_any(m, &user.user_type, &user.assignments))
     {
         return taken
             .refuse(Stop::Refused(reasons::NOT_OFFERED, Some(user.user_id)), base)
@@ -1166,7 +1178,7 @@ async fn confirm_attempt(
             .refuse(Stop::Refused(reasons::STATE_INVALID, Some(request.user_id)), base)
             .await;
     };
-    let Some(data) = form_data(&state, &ctx, &headers, &pending.value.authorize_url).await else {
+    let Some(data) = form_data(&state, &ctx, &headers, pending.value.branding()).await else {
         return taken.done(unavailable());
     };
     let offered = data
@@ -1191,6 +1203,7 @@ async fn confirm_attempt(
         method: FEDERATION,
         password_method: data.password_method(),
         federation: Some(&federation),
+        assignment: None,
     };
     // Step 3: the password path of p5/02 and 09a, exactly.
     let checked = signin::check_password(&state, &attempt, &ctx, &tenant_values, &request.email, password, how).await;
@@ -1213,7 +1226,14 @@ async fn confirm_attempt(
         Checked::Failed => {
             crate::metrics::federated_sign_in("link-confirm-failed");
             // Step 4: a new request until the account locks.
-            let locked = match state.db.begin_tenant(&crate::store::scope(tenant_id)).await {
+            let locked = match state
+                .db
+                .begin_tenant(
+                    &crate::store::scope(tenant_id),
+                    kn_db::NodeBinding::root("kn-identity:federation/flow"),
+                )
+                .await
+            {
                 Ok(mut tx) => {
                     let credential = sql::credential(&mut tx, request.user_id).await.ok().flatten();
                     let _ = tx.commit().await;

@@ -93,6 +93,21 @@
       "x-kn-order": 0,
       "x-kn-unique": true
     },
+    "nodeAdmin": {
+      "anyOf": [
+        {
+          "default": false,
+          "description": "A setup route a binding below the root sees (kn-dev spec p9/07 R35): the node-admin area. Every other setup route is the root's.",
+          "title": "nodeAdmin",
+          "type": "boolean",
+          "x-kn-field-type": "BOOLEAN",
+          "x-kn-order": 12
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "path": {
       "description": "Relative to /{slug}: / or segments, each a literal or a :parameter. The first segment is not api, auth, hooks, login, notify, ui, ws, internal or actuator.",
       "maxLength": 200,

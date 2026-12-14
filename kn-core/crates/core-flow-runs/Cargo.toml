@@ -17,6 +17,7 @@ core-flows.workspace = true
 core-jobs.workspace = true
 core-metadata.workspace = true
 core-model.workspace = true
+core-org-tree.workspace = true
 futures.workspace = true
 jiff.workspace = true
 thiserror.workspace = true

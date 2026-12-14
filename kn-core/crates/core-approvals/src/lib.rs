@@ -319,6 +319,11 @@ pub(crate) async fn assign(
             ("collection".to_owned(), copied("collection")),
             ("record".to_owned(), copied("record")),
             ("submittedBy".to_owned(), copied("submittedBy")),
+            // Kn-dev spec p9/06 R26: an assignment sits at its request's node.
+            (
+                core_model::tree::ORG_NODE_FIELD.to_owned(),
+                copied(core_model::tree::ORG_NODE_FIELD),
+            ),
         ]);
         let writes = writes(context, tx.tenant(), id, user);
         pending.extend(context.pipeline.create(tx, &writes, assignments, body).await?.pending);

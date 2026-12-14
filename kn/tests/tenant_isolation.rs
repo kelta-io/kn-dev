@@ -50,7 +50,7 @@ async fn every_tenant_isolation_policy_is_the_init_plan_form(pool: PgPoolOptions
     let schema = scope.data_schema().as_str().to_owned();
 
     // A user table, as the DDL session writes one.
-    let mut tx = db.begin_tenant(&scope).await.unwrap();
+    let mut tx = db.begin_tenant(&scope, kn_db::NodeBinding::root("test")).await.unwrap();
     let mut session = tx.ddl(Duration::from_secs(5)).await.unwrap();
     session.apply(&DdlOp::CreateSchema).await.unwrap();
     for op in [
@@ -64,7 +64,7 @@ async fn every_tenant_isolation_policy_is_the_init_plan_form(pool: PgPoolOptions
     tx.commit().await.unwrap();
 
     // A tenant table still in the form before C6, as a tenant provisioned earlier has.
-    let mut tx = db.begin_tenant(&scope).await.unwrap();
+    let mut tx = db.begin_tenant(&scope, kn_db::NodeBinding::root("test")).await.unwrap();
     let mut session = tx.ddl(Duration::from_secs(5)).await.unwrap();
     for op in [
         DdlOp::CreateTable { table: "legacy".into() },

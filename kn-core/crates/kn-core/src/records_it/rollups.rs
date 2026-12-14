@@ -41,7 +41,10 @@ async fn add_field(h: &Harness, body: Value, echo: bool) {
     let actor = h.actor();
     let request = Request::testing(&actor, None, None);
     let fields = h.pipeline.registry().get("fields").unwrap();
-    let mut tx = h.db.begin_tenant(&h.scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let written = h
         .pipeline
         .create(&mut Tx::Tenant(&mut tx), &request, fields, record(body))
@@ -243,7 +246,10 @@ async fn the_cascade_lookup_survives_statistics_older_than_the_tenant(pool: PgPo
         .await
         .unwrap();
     let (fresh, _) = h.other_tenant("fresh").await;
-    let mut tx = h.db.begin_tenant(&fresh).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&fresh, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let tenant = tx.tenant().as_uuid();
     let fields: i64 = sqlx::query_scalar("SELECT count(*) FROM field WHERE tenant_id = $1")
         .bind(tenant)
@@ -341,7 +347,10 @@ async fn numbered(h: &Harness) -> Uuid {
 }
 
 async fn counter(h: &Harness, name: &str) -> Option<i64> {
-    let mut tx = h.db.begin_tenant(&h.scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let value: Option<i64> = sqlx::query_scalar(
         "SELECT c.last_value FROM auto_number_counter c JOIN field f ON f.id = c.field_id WHERE f.name = $1",
     )
@@ -379,7 +388,10 @@ async fn numbers_follow_the_format_and_an_update_keeps_them(pool: PgPoolOptions,
 async fn missing_counter_refuses_the_write(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
     numbered(&h).await;
-    let mut tx = h.db.begin_tenant(&h.scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     sqlx::query("DELETE FROM auto_number_counter")
         .execute(tx.conn())
         .await
@@ -415,7 +427,10 @@ async fn unique_index_backstops_an_import(pool: PgPoolOptions, connect: PgConnec
     let h = Harness::new(pool, connect).await;
     numbered(&h).await;
     h.create("invoices", json!({"memo": "a"})).await;
-    let mut tx = h.db.begin_tenant(&h.scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     sqlx::query("UPDATE auto_number_counter SET last_value = 4")
         .execute(tx.conn())
         .await
@@ -435,7 +450,10 @@ async fn rename_keeps_the_count(pool: PgPoolOptions, connect: PgConnectOptions) 
     let h = Harness::new(pool, connect).await;
     let invoices = numbered(&h).await;
     h.create("invoices", json!({"memo": "a"})).await;
-    let mut tx = h.db.begin_tenant(&h.scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let id: Uuid = sqlx::query_scalar("SELECT id FROM field WHERE collection_id = $1 AND name = 'number'")
         .bind(invoices)
         .fetch_one(tx.conn())
@@ -461,7 +479,10 @@ async fn field_delete_removes_its_counter(pool: PgPoolOptions, connect: PgConnec
     let h = Harness::new(pool, connect).await;
     let invoices = numbered(&h).await;
     assert_eq!(counter(&h, "number").await, Some(4));
-    let mut tx = h.db.begin_tenant(&h.scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let id: Uuid = sqlx::query_scalar("SELECT id FROM field WHERE collection_id = $1 AND name = 'number'")
         .bind(invoices)
         .fetch_one(tx.conn())
@@ -471,5 +492,22 @@ async fn field_delete_removes_its_counter(pool: PgPoolOptions, connect: PgConnec
     let (status, body) = h.call(Method::DELETE, &format!("fields/{id}"), None).await;
     assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
     assert_eq!(counter(&h, "number").await, None);
+    h.stop().await;
+}
+
+/// Kn-dev spec p9/03 R33: a rollup recomputed by a write below the root reads in the write's
+/// binding, and still counts every child: a child sits at its master's node (R29).
+#[sqlx::test(migrations = false)]
+async fn rollup_reads_its_node(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    orders(&h).await;
+    let t = h.tree().await;
+    let order = h.at("orders", t.a, json!({"state": "open"})).await;
+    line(&h, &order, 5).await;
+    line(&h, &order, 7).await;
+    h.bind(Some(t.a));
+    line(&h, &order, 30).await;
+    h.bind(None);
+    assert_eq!(total(&h, &order).await, 42.0);
     h.stop().await;
 }

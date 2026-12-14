@@ -43,6 +43,11 @@ paths:
             maxItems: 3
             uniqueItems: true
             items: { $ref: '../../schemas/notify/message-template.v1.schema.json#/$defs/locale' }
+        - name: orgNode
+          in: query
+          required: false
+          description: (kn-dev spec p9/08 R18) The message's org node; `brand` resolves at the tenant and that node's path. A node that is not the tenant's is the root. Absent is the root.
+          schema: { type: string, format: uuid }
       responses:
         '200':
           description: The variants, each with its `transactional` (kn-dev spec p5/13 C2; `false` renders bulk mail).

@@ -361,6 +361,16 @@ A narrowed list judges only later node writes: nodes already placed stay (R4). T
 themselves, `org-nodes`, are data, not config: in no tree, export, plan or bundle
 (`docs/schema.md` → Org tree).
 
+## Assignable profiles (kn-dev spec p9/07)
+
+`profiles.assignableProfiles` (`assignable-profiles.v1`: profile names, sorted on write, each an
+`x-kn-ref` by key, so G2 keeps a named profile) is the ceiling of a node admin bound with the
+profile: it grants only a listed profile whose system permissions are within its own and whose own
+list is within its own (`core_authz::node_admin::judge`, `403 PROFILE_NOT_ASSIGNABLE`). Empty by
+default: a profile without a list administers no one below the root. A root binding is not bounded
+by it. `GET /api/assignable-profiles` lists the caller's set (`docs/authorization.md` → Node
+administration).
+
 ## Icon names (kn-dev spec p8/14)
 
 A member whose generated schema carries `x-kn-icon: true` holds a name of the icon set
@@ -415,6 +425,13 @@ sortable, the mode fields' types (`laneField` `PICKLIST`, `dateField` `DATE`/`DA
 and owner (`409 DEFAULT_VIEW_EXISTS`, `meta.existing`), and `ui.list-views.max-personal-per-collection`
 (`400` at `/data/attributes/_record`). `readThrough: "collectionId"` narrows every read to views of
 collections the caller may read (C13).
+
+**Tree** (kn-dev spec p9/05 R25, R26, §5 Q2): `list-views` is `treeScope: root-write`. Every
+binding reads the shared views of the collections it may read (a view of a `root` collection is
+not readable below the root, through `readThrough`); only a root binding writes a shared view
+(`403 ORG_NODE_READ_ONLY` below it, and the table's `org_root_write_*` policies), while a node
+user writes personal views through `/api/me/list-views`. A shared view's filter constants are the
+same at every node: a view that names one customer's data is the provider's to avoid.
 
 ## Flows (p3/02)
 

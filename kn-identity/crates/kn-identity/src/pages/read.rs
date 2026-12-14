@@ -73,8 +73,21 @@ pub enum Unreadable {
 /// slice), `ERROR` for a refused locale list, `INFO` for a tenant core reports not active. A tenant
 /// without any method row (`seeded: false`) answers its data: the form callers refuse it.
 pub async fn sign_in_data(state: &Identity, ctx: &TenantCtx, locales: &[String]) -> Result<SignInData, Unreadable> {
+    sign_in_data_at(state, ctx, None, locales).await
+}
+
+/// [`sign_in_data`] at the branding node `node` ([`super::branding_node`], kn-dev spec p9/08 R14,
+/// R15): its theme, copy and brand name. `None` is the root. The methods are the tenant's at any
+/// node, so a node changes only what the page shows (R16).
+pub async fn sign_in_data_at(
+    state: &Identity,
+    ctx: &TenantCtx,
+    node: Option<Uuid>,
+    locales: &[String],
+) -> Result<SignInData, Unreadable> {
     let tenant = ctx.id();
-    let error = match state.core.sign_in_data(tenant, locales).await {
+    let node = node.filter(|node| *node != tenant);
+    let error = match state.core.sign_in_data(tenant, node, locales).await {
         Ok(data) => {
             if !data.seeded && state.sign_in_log.due(tenant, UNSEEDED_EVENT) {
                 tracing::error!(event = UNSEEDED_EVENT, tenant_id = %tenant, "sign-in data: the tenant has no sign-in method rows");
@@ -111,12 +124,17 @@ pub async fn sign_in_data(state: &Identity, ctx: &TenantCtx, locales: &[String])
 /// The pages of `ctx`'s tenant for a page other than the sign-in form: themed and in the
 /// tenant's copy when the read works, else the built-in look and the packaged copy (fail open).
 pub async fn tenant_pages(state: &Identity, ctx: &TenantCtx, headers: &HeaderMap) -> Pages {
-    tenant_pages_in(state, ctx, &request_locales(headers, None)).await
+    tenant_pages_at(state, ctx, headers, None).await
 }
 
-/// [`tenant_pages`] with these locales.
-pub async fn tenant_pages_in(state: &Identity, ctx: &TenantCtx, locales: &[String]) -> Pages {
-    match sign_in_data(state, ctx, locales).await {
+/// [`tenant_pages`] branded by `node` ([`super::branding_node`]; `None`: the root).
+pub async fn tenant_pages_at(state: &Identity, ctx: &TenantCtx, headers: &HeaderMap, node: Option<Uuid>) -> Pages {
+    tenant_pages_in(state, ctx, node, &request_locales(headers, None)).await
+}
+
+/// [`tenant_pages_at`] with these locales.
+pub async fn tenant_pages_in(state: &Identity, ctx: &TenantCtx, node: Option<Uuid>, locales: &[String]) -> Pages {
+    match sign_in_data_at(state, ctx, node, locales).await {
         Ok(data) => state.pages.for_data(&ctx.tenant.name, &data),
         Err(Unreadable::Failed) => state.pages.for_tenant(&ctx.tenant.name),
     }

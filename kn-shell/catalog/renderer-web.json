@@ -24,7 +24,8 @@
       "core.users.sign-in-link",
       "core.users.sign-out-everywhere",
       "core.users.unlock",
-      "core.users.verify-email"
+      "core.users.verify-email",
+      "shell.org.work-here"
     ],
     "route": [
       "kn.record-detail",
@@ -46,6 +47,7 @@
     ],
     "view": [
       "core.auth-methods.mfa-rule",
+      "core.org-node-provision",
       "kn.accordion",
       "kn.accordion-item",
       "kn.action-button",
@@ -107,6 +109,7 @@
       "kn.module-route-button",
       "kn.module-settings",
       "kn.module-versions",
+      "kn.org-node-usage",
       "kn.outlet",
       "kn.packages",
       "kn.page",
@@ -176,6 +179,7 @@
     "shell.api-tokens",
     "shell.density",
     "shell.sign-out",
+    "shell.switch-assignment",
     "shell.switch-workspace",
     "shell.theme-mode"
   ],

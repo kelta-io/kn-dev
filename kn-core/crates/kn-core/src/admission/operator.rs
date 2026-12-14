@@ -358,7 +358,9 @@ async fn clear_tenant(
         .get(SETTING_VALUES)
         .ok_or("setting-values is not a collection")?;
     let tenant = scope.id().as_uuid();
-    let mut tx = db.begin_tenant(scope).await?;
+    let mut tx = db
+        .begin_tenant(scope, kn_db::NodeBinding::root("kn-core:admission/operator"))
+        .await?;
     let existing: Option<Uuid> = sqlx::query_scalar(
         "SELECT id FROM setting_value WHERE tenant_id = $1 AND scope = 'tenant' AND key = $2 \
          AND profile_id IS NULL AND user_id IS NULL FOR UPDATE",
@@ -374,7 +376,7 @@ async fn clear_tenant(
     let record: Uuid = sqlx::query_scalar(
         "INSERT INTO setting_value (id, tenant_id, scope, key, value, updated_at) \
          VALUES ($1, $2, 'tenant', $3, $4, now()) \
-         ON CONFLICT (tenant_id, scope, profile_id, user_id, key) DO UPDATE \
+         ON CONFLICT (tenant_id, scope, profile_id, user_id, org_node_id, key) DO UPDATE \
          SET value = EXCLUDED.value, updated_at = now(), updated_by = NULL RETURNING id",
     )
     .bind(Uuid::now_v7())

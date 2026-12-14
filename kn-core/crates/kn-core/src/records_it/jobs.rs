@@ -42,6 +42,7 @@ pub(super) async fn engines(h: &Harness) -> engine::Engines {
         module_jobs: None,
         types: Vec::new(),
         handlers: Vec::new(),
+        work: Vec::new(),
     }
 }
 
@@ -397,7 +398,10 @@ async fn scheduled_jobs_round_trip_without_computed_attributes(pool: PgPoolOptio
     h.create_document("job-runs", run_now(&job)).await;
     drain(&workers(&h).await).await;
     let collection = h.pipeline.registry().get("scheduled-jobs").unwrap();
-    let mut tx = h.db.begin_tenant(&h.scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let stored = core_metadata::store::find(
         &mut Tx::Tenant(&mut tx),
         collection,

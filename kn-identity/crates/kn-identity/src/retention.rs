@@ -309,7 +309,10 @@ pub const DELETE: &str = "DELETE FROM identity.grant WHERE tenant_id = $1 AND id
 pub async fn sweep(db: &Db, tenant: &TenantScope, bounds: Bounds) -> Result<Summary, sqlx::Error> {
     let storage = |_| sqlx::Error::PoolClosed;
     let cutoff_us: i64 = {
-        let mut tx = db.begin_tenant(tenant).await.map_err(storage)?;
+        let mut tx = db
+            .begin_tenant(tenant, kn_db::NodeBinding::root("kn-identity:retention"))
+            .await
+            .map_err(storage)?;
         let cutoff = sqlx::query_scalar(CUTOFF)
             .bind(i32::try_from(bounds.max_age_days).unwrap_or(i32::MAX))
             .fetch_one(tx.conn())
@@ -328,7 +331,10 @@ pub async fn sweep(db: &Db, tenant: &TenantScope, bounds: Bounds) -> Result<Summ
     let mut cursor: (i64, Uuid) = (BEFORE_EVERY_ROW, Uuid::nil());
     let mut full = 0;
     for _ in 0..bounds.max_batches {
-        let mut tx = db.begin_tenant(tenant).await.map_err(storage)?;
+        let mut tx = db
+            .begin_tenant(tenant, kn_db::NodeBinding::root("kn-identity:retention"))
+            .await
+            .map_err(storage)?;
         let rows: Vec<(i64, Uuid)> = sqlx::query_as(if bounds.dry_run { SELECT } else { SELECT_LOCKED })
             .bind(tenant.id().as_uuid())
             .bind(cutoff_us)

@@ -1003,7 +1003,9 @@ pub async fn file(
             .find(|f| f.kind == kind && f.path == path)
             .map(|f| f.sha256.clone())
     };
-    let mut tx = db.begin_tenant_read(scope).await?;
+    let mut tx = db
+        .begin_tenant_read(scope, kn_db::NodeBinding::root("core-modules:store"))
+        .await?;
     if let Some(version) = tenant::get(&mut tx, id, false).await? {
         let found = match find(&version) {
             Some(digest) => tenant::blob(&mut tx, blobs, &digest).await?,

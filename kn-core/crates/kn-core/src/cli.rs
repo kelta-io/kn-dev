@@ -94,6 +94,12 @@ pub enum Command {
         #[command(subcommand)]
         command: ConfigCommand,
     },
+    /// The org tree's quota counters (kn-dev spec p9/11 R10).
+    OrgTree {
+        /// What to do.
+        #[command(subcommand)]
+        command: crate::node_usage::OrgTreeCommand,
+    },
 }
 
 /// `kn-core config …`: `DATABASE_*` only.
@@ -238,6 +244,10 @@ pub fn main() -> ExitCode {
                 Ok(roots) => std::sync::Arc::new(roots),
                 Err(errors) => return config_errors(&errors),
             };
+            let acme_roots = match crate::config::acme_roots_from_env() {
+                Ok(roots) => std::sync::Arc::new(roots),
+                Err(errors) => return config_errors(&errors),
+            };
             let native_modules = match crate::config::native_modules_from_env() {
                 Ok(addresses) => addresses,
                 Err(errors) => return config_errors(&errors),
@@ -265,6 +275,7 @@ pub fn main() -> ExitCode {
             };
             let outbound = crate::config::Outbound {
                 egress_roots,
+                acme_roots,
                 native_modules,
                 principal_tokens: Some(principal_tokens),
             };
@@ -289,7 +300,37 @@ pub fn main() -> ExitCode {
         Command::Modules { command } => crate::module_signing::cli::modules(command),
         Command::Ui { command } => ui(command),
         Command::Config { command } => config(command),
+        Command::OrgTree { command } => org_tree_with(command, &[crate::config::VARS]),
     }
+}
+
+/// `org-tree recount-usage <tenant-slug>`: reads only the `DATABASE_*` values (the accepted
+/// `KN_*` names are `declared`'s). Exit `0` when done, `1` when it failed or the tenant is
+/// unknown, `78` on a config problem.
+pub fn org_tree_with(command: crate::node_usage::OrgTreeCommand, declared: &[ServiceVars]) -> ExitCode {
+    let crate::node_usage::OrgTreeCommand::RecountUsage { tenant } = command;
+    let config = match database_config(declared) {
+        Ok(config) => config,
+        Err(code) => return code,
+    };
+    if let Err(code) = load_distribution(&config.database) {
+        return code;
+    }
+    let registry = match crate::wiring::registry() {
+        Ok(registry) => registry,
+        Err(problems) => {
+            for problem in problems {
+                eprintln!("error: {problem}");
+            }
+            return ExitCode::FAILURE;
+        }
+    };
+    run_command(async move {
+        let db = Db::connect(&config.database, DbOptions::default())?;
+        let done = crate::node_usage::recount_usage(&db, &registry, &tenant, &mut std::io::stdout().lock()).await;
+        db.close().await;
+        done
+    })
 }
 
 /// `ui reset …`: reads only the `DATABASE_*` values. Exit `0` when done, `1` when refused or
@@ -504,7 +545,9 @@ pub async fn config_refresh(
                 writeln!(out, "no tenant {slug:?}")?;
                 return Ok(false);
             };
-            let mut tx = db.begin_tenant(&tenant.scope()).await?;
+            let mut tx = db
+                .begin_tenant(&tenant.scope(), kn_db::NodeBinding::root("kn-core:cli"))
+                .await?;
             let mut pending =
                 move_tenant_heads(emitter, &mut tx, &context, config_type, &tenant_heads(config_type)).await?;
             let reload = enqueue_reload(outbox, &mut tx, config_type, &context).await?;
@@ -522,7 +565,9 @@ pub async fn config_refresh(
             let mut moved = 0_usize;
             if !heads.is_empty() {
                 for tenant in all_tenants(db).await? {
-                    let mut tx = db.begin_tenant(&tenant.scope()).await?;
+                    let mut tx = db
+                        .begin_tenant(&tenant.scope(), kn_db::NodeBinding::root("kn-core:cli"))
+                        .await?;
                     let pending = move_tenant_heads(emitter, &mut tx, &context, config_type, &heads).await?;
                     outbox.commit(tx, pending).await?;
                     moved += 1;
@@ -1007,9 +1052,9 @@ mod tests {
             concat!(
                 "INSERT INTO ",
                 $table,
-                " (partition, seq, id, tenant_id, kind, headers, payload, created_at, dead_at, reason) \
+                " (partition, seq, id, tenant_id, kind, headers, payload, created_at, dead_at, reason, org_node_id) \
                  VALUES (3, 41, $1, '00000000-0000-7000-8000-00000000000a', 'kelta.record.changed.a.orders', '{}', \
-                         '\\x7b7d', now(), now(), 'MaxPayloadExceeded')"
+                         '\\x7b7d', now(), now(), 'MaxPayloadExceeded', '00000000-0000-7000-8000-00000000000a')"
             )
         };
     }
@@ -1482,7 +1527,12 @@ mod tests {
             let header = owner.map(|t| t.to_string());
             let body = serde_json::to_vec(event).unwrap();
             assert!(matches!(
-                kn_nats::config::check_config_message(kn_nats::config::RELOAD_SUBJECT, header.as_deref(), &body),
+                kn_nats::config::check_config_message(
+                    kn_nats::config::RELOAD_SUBJECT,
+                    header.as_deref(),
+                    header.as_deref(),
+                    &body
+                ),
                 kn_nats::Verdict::Accept(_)
             ));
         }

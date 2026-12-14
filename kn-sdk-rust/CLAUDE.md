@@ -19,14 +19,14 @@ the ruleset blocks the merge until a code owner approves (root `CLAUDE.md` rule 
 | `crates/kn-config` | `Bootstrap` (the environment variables every kn binary reads; `KN_INTERNAL_TOKEN`, `KN_ASSERTION_PUBLIC_KEYS`; no private key: `KELTA_MODULE_SIGNING_KEY` was removed, kn-dev spec p4/02 C1), `ServiceVars` (a service's own variables, declared as data), `Secret<T>`, `Live<T>` (a runtime setting read at each use), `SCHEMA` | p1/01, p1/04, p1/06 |
 | `crates/kn-telemetry` | the global `tracing` subscriber (`init`: logs on stdout; `init_to(…, LogTarget::Stderr)`: `migrate`, whose stdout is for step reports); OTLP/HTTP span, metric and log export (`logs`: the `tracing` log bridge, a 2048-record queue that drops the oldest, `kn_telemetry_logs_dropped_total`, kn-dev spec p5/17 C6); `controls()` (`TelemetryControls`: the reloadable log filter and the live trace sample ratio); `tenant` (kn-dev spec p5/17 C1, C7, a security path: `record(&Span, tenant)` is the one way a signal gets its tenant, inherited by descendant spans (a span never entered too: `TenantSpanProcessor::on_start` gives it its parent's stamp) and events, exported as `kn.tenant.id` on spans and log records and as a member of the stdout JSON line; a second tenant in one span exports none and counts `kn_telemetry_tenant_conflicts_total`; the reserved names are stripped from any other field; `spawn_detached` starts long-lived work under a new root with no tenant; `tenant_event!` writes a tenant-visible log line, a literal message and `Visible` typed fields only); `set_remote_parent` (a W3C `traceparent` as a span's parent, before the span starts); feature `testing`: `testing::Traced`, finished spans in memory | p1/01, p1/03, p1/04, kn-dev p5/17 |
 | `crates/kn-service` | `Service`, `Process`, `serve()`, `Service::trust_trace_context` (the edge's assertion keys: a request whose `Kn-Assertion` they sign joins its `traceparent`'s trace, checked by `AssertionKeys::signed_by_edge` when the span is made; the verified `tid` and `sub` stamp the request span through `kn_telemetry::tenant`; the request completion line is a `tenant_event!`, kn-dev spec p5/17 C3, C7), health routes, `Readiness`, `StartupTask`, `BackgroundTask`, `HealthCheck`, `ShutdownStep`, `InfoEntry` (`Service::info`: a service's live member of `/actuator/info`, never a secret), `Routes` (`method_not_allowed_fallback`, `route_layer`: middleware scoped to routes registered so far, preserving the table and JSON:API policies), `Service::fallback`, `body_limit` (`BodyLimit`, `PayloadTooLarge`: the live body limit on every service route, through `Service::body_limit` and `Service::payload_too_large`), `request_id` (`RequestId`: the `X-Request-Id` layer on every service route), `timings` (live through `Service::timings`), `is_internal_caller`, `TenantStatus` (`is_routable`: the one routable rule core and the edge share), `assertion` (`Verifier`, `AssertionKeys`, `Assertion`, `Amr` (`Oidc`, `Pat`, `Service`: a module's service principal, kn-dev spec p4/02 C23; a PAT rule binds `Service` too, written `amr != Some(Amr::Oidc)`), `Credential` (a `ws` handshake's `cexp`/`cjti`, spec p2/02), `Assertion::app` (`capp`: a connected app's client id, only with `amr` `app`, on a `credential-source` route, kn-dev spec p6/09 C2), `thumbprint`; feature `testing`: `testing::TestSigner`, `for_request`, `for_request_as` (a `pat` or `service` caller), `for_request_with_app`, `for_socket`), `Intake`/`IntakeContext` (a listener a service runs itself: kn-edge's Pingora loop), `serve_with`/`ServeOptions` (chosen listeners and worker threads); each HTTP listener's accept loop runs on its own `kn-http-accept` thread (`Handle::block_on`), so a handler that blocks its worker never holds new connections in the accept queue (spec p1/01 C21, `process::tests::new_connections_are_accepted_while_handlers_block`) | p1/01, p1/04, p1/06, p1/08, p1/10 |
-| `crates/kn-db` | `Db`, `TenantTx`/`PlatformTx` (and their `TxId`), `begin_tenant_read` (the read snapshot), `CreateScope`, `TenantConn`/`PlatformConn`, `TenantId`/`TenantScope`/`SchemaName`, `Predicate`/`UserTable`, `DbError`, `DbOptions`, the view runtime's `ViewReadAuthority`/`ViewWriteAuthority` (made only from a `SecurityPreparationAuthority`: `READ COMMITTED`, read only or read write, global UI-input fence class `knui`, then tenant metadata, spec p2/29 annex §3), the config apply transaction (`SecurityPreparationAuthority::begin_apply`, `SecurityPreparingTx::narrow_for_apply`, `ExportSnapshotAuthority::begin_budgeted`, `ExportGuardMode::Share`, spec p2/31), `ddl` (`DdlSession` with `lock_public_targets`, `PUBLIC_DDL_LOCK_CLASS`/`PUBLIC_DDL_LOCK_KEY`, the closed `DdlOp` set, `ColumnType`, `names`), `policy` (`policy_expression`, the one `tenant_isolation` text in kn-dev spec p9/01 C6's init-plan form, and `PlatformTx::rewrite_tenant_isolation`), `org_tree` (`TenantTx::lock_org_tree` / `PlatformTx::lock_org_tree`: the tenant's tree lock, advisory class `ORG_TREE_LOCK_CLASS`, its own `lock_timeout` restored after the wait, `DbError::LockTimeout` past it; kn-dev spec p9/01 C3), `TenantTx::savepoint` / `release_savepoint` / `rollback_to_savepoint` (`Savepoint`, innermost first; a failed statement inside is undone too, kn-dev spec p3/06 C7) and `TenantTx::bound_statements` (each later statement's `statement_timeout` is the smaller of the transaction's limit and what is left until the bound, at least 1 ms: cancelled by the database as `StatementTimeout`, nothing dropped or poisoned, spec p3/06 C13), `migrate` (the job and `check_schema`), `testing` (`TestDatabase::provision`; `provision_from_template` + `migrations_fingerprint`: a migrated template copied per test, below) | p1/02, p1/07, p1/08, p2/05, p2/29, p2/31, p3/06, p9/01 |
+| `crates/kn-db` | `Db`, `TenantTx`/`PlatformTx` (and their `TxId`), `begin_tenant_read` (the read snapshot), `CreateScope`, `TenantConn`/`PlatformConn`, `TenantId`/`TenantScope`/`SchemaName`, `Predicate`/`UserTable`, `DbError`, `DbOptions`, the view runtime's `ViewReadAuthority`/`ViewWriteAuthority` (made only from a `SecurityPreparationAuthority`: `READ COMMITTED`, read only or read write, global UI-input fence class `knui`, then tenant metadata, spec p2/29 annex §3), the config apply transaction (`SecurityPreparationAuthority::begin_apply`, `SecurityPreparingTx::narrow_for_apply`, `ExportSnapshotAuthority::begin_budgeted`, `ExportGuardMode::Share`, spec p2/31), `ddl` (`DdlSession` with `lock_public_targets`, `PUBLIC_DDL_LOCK_CLASS`/`PUBLIC_DDL_LOCK_KEY`, the closed `DdlOp` set, `ColumnType`, `names`), `policy` (`policy_expression`, the one `tenant_isolation` text in kn-dev spec p9/01 C6's init-plan form, and `PlatformTx::rewrite_tenant_isolation`), `org_tree` (`TenantTx::lock_org_tree` / `PlatformTx::lock_org_tree`: the tenant's tree lock, advisory class `ORG_TREE_LOCK_CLASS`, its own `lock_timeout` restored after the wait, `DbError::LockTimeout` past it; kn-dev spec p9/01 C3), `TenantTx::savepoint` / `release_savepoint` / `rollback_to_savepoint` (`Savepoint`, innermost first; a failed statement inside is undone too, kn-dev spec p3/06 C7) and `TenantTx::bound_statements` (each later statement's `statement_timeout` is the smaller of the transaction's limit and what is left until the bound, at least 1 ms: cancelled by the database as `StatementTimeout`, nothing dropped or poisoned, spec p3/06 C13), `migrate` (the job and `check_schema`), `testing` (`TestDatabase::provision`; `provision_from_template` + `migrations_fingerprint`: a migrated template copied per test, below); `NodeBinding` and the tree policies of kn-dev spec p9/03 (below) | p1/02, p1/07, p1/08, p2/05, p2/29, p2/31, p3/06, p9/01, p9/03 |
 | `crates/kn-outbox` | `Outbox` (`enqueue`, `enqueue_platform`, `commit`, `commit_all`/`commit_all_platform`: one transaction across two queues, waking each relay; `in_schema`/`connect_in`: a module's own outbox), `QueueSchema` (where the queue tables live: `core()` or `named(schema)`), `OutboxMessage`/`Subject`/`Headers`/`PartitionKey`/`EventScope`, `PendingReceipt`/`OutboxReceipt`, `Relay` (`oldest_age`: the queue head's age)/`RelaySettings`/`Publisher`, `dead` (`list`/`replay`/`discard` and their `*_in(schema)` forms), `Metrics` (attribute `outbox`: the schema), `testing` (DDL, `tables_sql_in`, `TestOutbox` and `module_outbox`, `check_queue_tables[_in]`, `catalog_exceptions[_in]`) | p1/05, p1/09b |
-| `crates/kn-jobs` | the durable job queue (kn-dev spec p3/01 C1, C11, C12, C14): `JobQueue` (`core()`/`in_schema`; `enqueue` in the write's `TenantTx`, `wake` after commit; `claim`: the one claim path, a `PlatformTx` `job-claim` under an advisory lock that returns only `ClaimedJob { tenant, id }`), `NewJob`/`JobPolicy` (attempts, doubling backoff, timeout), `Workers` (`builder(db, queue, Live<WorkerSettings>, TenantScopes, TenantLimits).handle(kind, handler)`, `run(cancel)`, `run_once`), `Handler` (`run` → `Outcome::{Done, Retry}`; `give_up(job, tx, GiveUp::{TimedOut, Exhausted, Abandoned})`), `Job::complete` (the job ends in the handler's own transaction), `dead` (`list`/`replay`/`discard` of `job_queue_dead`, `PlatformTx` `job-dead`), `testing` (DDL, `TestQueue`, `check_queue_tables`) | kn-dev p3/01 |
+| `crates/kn-jobs` | the durable job queue (kn-dev spec p3/01 C1, C11, C12, C14): `JobQueue` (`core()`/`in_schema`; `enqueue(tx, &NodeContext, job)` in the write's `TenantTx`, `wake` after commit; `claim`: the one claim path, a `PlatformTx` `job-claim` under an advisory lock that returns only `ClaimedJob { tenant, id, node }`), `NodeContext`/`ContextCheck`/`EndReason`/`ContextError` (kn-dev spec p9/06, below), `NewJob`/`JobPolicy` (attempts, doubling backoff, timeout), `Workers` (`builder(db, queue, Live<WorkerSettings>, TenantScopes, TenantLimits).handle(kind, handler)`, `run(cancel)`, `run_once`), `Handler` (`run` → `Outcome::{Done, Retry}`; `give_up(job, tx, GiveUp::{TimedOut, Exhausted, Abandoned})`), `Job::complete` (the job ends in the handler's own transaction), `dead` (`list`/`replay`/`discard` of `job_queue_dead`, `PlatformTx` `job-dead`), `testing` (DDL, `TestQueue`, `check_queue_tables`, `catalog_exceptions`) | kn-dev p3/01 |
 | `crates/kn-rate` | rate admission's shared mechanism: `gcra` (exact whole-nanosecond GCRA, `Rate`), `policy` (the strict budget readers, `rule_problems`, each policy's `revision()`), `keys` (which keys a bundle holds; `Cidr`, `ClientKey`), `wire` (the private admission contract). Pure: no I/O | kn-dev p2/18 |
 | `crates/kn-nats` | `Nats` (connection, `Publisher` impl), `PlatformEvent`/`EventContext`, `streams` (`StreamDecl`, `CORE_STREAMS`, `provision`, `check`; `audit`: `KN_AUDIT`'s no-expiry WorkQueue), `work` (`Work`, `WorkHandler`: an explicit-ack pull consumer with redelivery, nak delay, handler timeout and a dead letter on the last delivery, spec p1/05, p2/11), `buckets` (`KvDecl`, `KN_REVOCATIONS`, `CORE_BUCKETS`, `provision`, `check`), `Nats::connects` (changes on every reconnect), `check_tenant`, `Broadcast`, `StaleFilter`, `ConsumerMetrics`, `config` (`ConfigChanged`, `ConfigRegistry`, `ConfigDelivery`, `ConfigDispatcher`, `ConfigSubscription::with_backstop`, `local_echo`; `ConfigReload`, `RELOAD_SUBJECT`, `reload_message`, `enqueue_reload`/`enqueue_platform_reload`: `kn.config.reload`, a `Reloaded` delivery to one collection's handlers, spec p2/41), `testing` (`NatsServer` (a container per test), `SharedNats` (one JetStream account of the host's shared server per test), `config_delivery`, `config_delivery_held_at`, `reloaded_delivery`, `requested_reload_delivery`) | p1/05, p1/04, p1/10, p2/41 |
 | `crates/kn-jsonapi` | JSON:API 1.1 for every API route (agent guide rule 2): `negotiate` (`Policy`: families (number pages `page()` or cursor pages `cursor()`: `page[after]`, `page[size]`, kn-dev spec p5/08 C20), implementation parameters, `ext`; `check_accept` `406`, `check_content_type` `415`, `admit` `400`; `Negotiate`, the tower layer), `QueryParams` (the admitted parameters, an extractor), `document` (`Resource`, `Relationship`, `Identifier`, `Document`, `ErrorObject`/`Source`, `errors`, `render` (`render_owned` takes the document, so a large one is not copied), `Rendered`: the one renderer, `application/vnd.api+json` and `jsonapi.version` `1.1`), `links` (`LinkBuilder`: `/{slug}/api/…` percent-encoded, `page_links`, `page_meta`, `cursor_links`: `self`, `first` (`page[after]=`) and `next` only while a page follows), `check` (the document validator services use in tests) | p2/40 |
-| `crates/kn-routes` | the edge route table (`RouteTable`, `Route`, `RoutesFile`, `Pattern`) and the one validator `kn migrate` and kn-edge share (`validate`, `ApiPrefixes`, `top_level_segments`; a `ws` route is GET-only, a service target, auth `required`, cors `edge`, spec p2/02 E1; a `guest` route is `core`-owned, tenant-scoped, untagged `admin`, spec p2/25; an owner is a package name or `module:<moduleId>`, the only owner with a colon; the handler `module-routes`: at most one route, `tenant: true`, a path ending `/**`, kn-dev spec p4/06 C3, C9; the base `isolated-ui` (`Base::IsolatedUi`, the isolated host of `edge.isolated-ui.origin`, kn-dev spec p4/14 C3): a `core` route, `tenant: true`, methods `GET`/`HEAD` only, target `kn-core`, auth `public`, no `forwardCredentials`, cors `upstream`, kind `http`, profile `isolated-ui`; a module route is never on it); `module` (kn-dev spec p4/06 C1, C3, C4: `check`/`check_value` of a module version's `module-routes.json`, every `FileProblem` with kn-protocol's `constraint` and a JSON `pointer`; `ModuleRoutesFile`/`ModuleRoute`/`Access`; `compile(module_id, &file)`, the derived routes sorted by id: owner `module:<moduleId>`, target `kn-core`, cors `edge`, profile `module`, `readMs` `timeoutMs + 5000`, a stream's `idleMs` the maximum; `check_set` over a tenant's installs, in core's apply; `check_document` over the tenant document's flat `moduleRoutes`, in the edge; `find`: the best match for a path and method). `Service` names `kn-cli` (kn-cli's static files, kn-dev spec p5/19 C25), `kn-core`, `kn-identity`, `kn-notify` and `kn-shell`, and stays closed: a module route targets `kn-core`, and the edge has no module upstream (C12); `policies` (the route-check Cedar schema, a copy of kn-protocol's `cedar/edge-route.cedarschema`, and `compile`: strict validation; the `route` action's context `{amr}` (`oidc`, `pat` or `service`, spec p2/01, kn-dev spec p4/02): an evaluator must set it, or the request does not validate) | p1/10, p2/01, p2/25, kn-dev p4/06, p4/14, p5/19 |
-| `crates/kn-audit` | audit events: `AuditEvent::builder`, `AuditEnvelope`, `details` (typed `details`, `problems_for(producer)` against the catalog), `catalog` (111 audit entries, kn-protocol's `schemas/events/event-types.v1.yaml` read through the link `catalog/event-types.v1.yaml`; the module entries of kn-dev spec p4/01 C20, p4/02 C16, C25, p4/03 C31 (`tenant-module.*`) and p4/04 C20, C31 (`tenant-module.degraded`, `.recovered`, `.settings-changed`; `vault-credential.read`'s module fields, C24); `audit.retention-applied`, kn-dev spec p3/04 C10; `config-git.push-requested`, `config-git.content-sent`, `config-git.pushed`, kn-dev spec p3/15 C14; `portal-signup.refused`, `portal-signup.completed`, `bot-challenge.failed` and the `clientId` of `claim-link.*` and `sign-in.succeeded` (with `headless`), kn-dev spec p5/11 C11; `FileEntry`'s `triggerable`, `read_permission` and `input_schema`, kn-dev spec p3/09 C2; `files.attachment.*`, kn-dev spec p6/04; `token.dpop-mismatch`, `device-session.revoked`, `user.signed-out-everywhere`, `device-authorization.approved`, `.denied`, kn-dev spec p8/03 R24), `digest`, `AuditQueue` with `enqueue` / `enqueue_decided` / `enqueue_platform` / `enqueue_intake`, `CapacityView` (lanes, storage states, member limit; memory only), `PendingStore`, `pending::PendingPass` over a `PassSource`, `receipts` (the lookup's wire form), `check_received` (the writer's semantic check), `testing` (pending DDL) | p2/11 |
+| `crates/kn-routes` | the edge route table (`RouteTable`, `Route`, `RoutesFile`, `Pattern`) and the one validator `kn migrate` and kn-edge share (`validate`, `ApiPrefixes`, `top_level_segments`, `custom_host_reserved_segments`; `Route::custom_hosts()` (`customHosts`: `tenant`, `shared`, `refresh`, `none`, kn-dev spec p9/10 R21) and the handler `custom-host`; a `ws` route is GET-only, a service target, auth `required`, cors `edge`, spec p2/02 E1; a `guest` route is `core`-owned, tenant-scoped, untagged `admin`, spec p2/25; an owner is a package name or `module:<moduleId>`, the only owner with a colon; the handler `module-routes`: at most one route, `tenant: true`, a path ending `/**`, kn-dev spec p4/06 C3, C9; the base `isolated-ui` (`Base::IsolatedUi`, the isolated host of `edge.isolated-ui.origin`, kn-dev spec p4/14 C3): a `core` route, `tenant: true`, methods `GET`/`HEAD` only, target `kn-core`, auth `public`, no `forwardCredentials`, cors `upstream`, kind `http`, profile `isolated-ui`; a module route is never on it); `module` (kn-dev spec p4/06 C1, C3, C4: `check`/`check_value` of a module version's `module-routes.json`, every `FileProblem` with kn-protocol's `constraint` and a JSON `pointer`; `ModuleRoutesFile`/`ModuleRoute`/`Access`; `compile(module_id, &file)`, the derived routes sorted by id: owner `module:<moduleId>`, target `kn-core`, cors `edge`, profile `module`, `readMs` `timeoutMs + 5000`, a stream's `idleMs` the maximum; `check_set` over a tenant's installs, in core's apply; `check_document` over the tenant document's flat `moduleRoutes`, in the edge; `find`: the best match for a path and method). `Service` names `kn-cli` (kn-cli's static files, kn-dev spec p5/19 C25), `kn-core`, `kn-identity`, `kn-notify` and `kn-shell`, and stays closed: a module route targets `kn-core`, and the edge has no module upstream (C12); `policies` (the route-check Cedar schema, a copy of kn-protocol's `cedar/edge-route.cedarschema`, and `compile`: strict validation; the `route` action's context `{amr}` (`oidc`, `pat` or `service`, spec p2/01, kn-dev spec p4/02): an evaluator must set it, or the request does not validate); `tree` (kn-dev spec p9/04 R9: `TreeTable::parse` of kn-protocol's `generated/tree-operations.json`, `scope_of`, `entry_of`, `entry_of_shape`, `Scope`; below) | p1/10, p2/01, p2/25, kn-dev p4/06, p4/14, p5/19, p9/04 |
+| `crates/kn-audit` | audit events: `AuditEvent::builder`, `AuditEnvelope`, `details` (typed `details`, `problems_for(producer)` against the catalog), `catalog` (151 audit entries, kn-protocol's `schemas/events/event-types.v1.yaml` read through the link `catalog/event-types.v1.yaml`; the module entries of kn-dev spec p4/01 C20, p4/02 C16, C25, p4/03 C31 (`tenant-module.*`) and p4/04 C20, C31 (`tenant-module.degraded`, `.recovered`, `.settings-changed`; `vault-credential.read`'s module fields, C24); `audit.retention-applied`, kn-dev spec p3/04 C10; `config-git.push-requested`, `config-git.content-sent`, `config-git.pushed`, kn-dev spec p3/15 C14; `portal-signup.refused`, `portal-signup.completed`, `bot-challenge.failed` and the `clientId` of `claim-link.*` and `sign-in.succeeded` (with `headless`), kn-dev spec p5/11 C11; `FileEntry`'s `triggerable`, `read_permission` and `input_schema`, kn-dev spec p3/09 C2; `files.attachment.*`, kn-dev spec p6/04; `token.dpop-mismatch`, `device-session.revoked`, `user.signed-out-everywhere`, `device-authorization.approved`, `.denied`, kn-dev spec p8/03 R24), `digest`, `AuditQueue` with `enqueue` / `enqueue_decided` / `enqueue_platform` / `enqueue_intake`, `CapacityView` (lanes, storage states, member limit; memory only), `PendingStore`, `pending::PendingPass` over a `PassSource`, `receipts` (the lookup's wire form), `check_received` (the writer's semantic check), `testing` (pending DDL) | p2/11 |
 | `crates/kn-egress` | the outbound guard for a destination a tenant chose (kn-dev spec p3/05 C18): `Egress::send(&Policy, Request, Limits)` (`https` only, no userinfo, `net.egress.allowed-ports`; one lookup through `Lookup`, every address checked as itself and, for IPv6, as the IPv4 it embeds, against `net.egress.denied-cidrs`, Teredo refused; an exact `host:port` of `net.egress.allowed-hosts` skips both checks; connects only to the checked addresses; no proxy, no redirect, no pooled connection; connect and total timeouts and the body cap), `Egress::send_streaming(&Policy, Request, StreamLimits)` (the same guard; answers at the response head within `head`; `Streamed::body` yields each chunk unbuffered and ends with one `Err` at the `idle` timeout between chunks, the optional `total` deadline or the `max_body` cap counted while streaming; a `Content-Length` over the cap is refused first) and `Egress::upgrade` (an HTTP/1.1 upgrade request under the same guard and address pinning, its TLS offering only `http/1.1` by ALPN so a destination that also speaks `h2` agrees on HTTP/1.1 while every other send offers none (`an_upgrade_negotiates_http1_with_a_server_offering_h2`): `Upgrade::Switched` gives the `101`'s raw headers and the connection as `UpgradedIo`, and the caller checks `Sec-WebSocket-Accept`, the subprotocol and extensions itself; any other status is `Upgrade::Answered`, a streamed answer; kn-dev spec p4/06 C14), `Egress::connect_tcp(&Policy, host, port, allowed_ports, deadline)` (a raw `TcpStream` for a protocol the HTTP client does not speak, a tenant's SMTP relay: the port in the caller's own list, one lookup, every address checked as `send` does, an exact `host:port` of `net.egress.allowed-hosts` skipping both checks, no proxy variable read, TLS left to the caller; kn-dev spec p5/12 C6), `Request::secret_header` and `Request::query_pair_secret` (a value held as a `Secret` until the request is sent, marked sensitive, never in `Debug`; kn-dev spec p6/10 C18), `EgressError::code` (the credential-test codes), `Policy`/`Cidr`, `Roots` (webpki plus `KN_TLS_EXTRA_CA_FILE`, `EXTRA_CA_VAR` for a service's `ServiceVars`; `client_config`, `extra` for another TLS stack). A security path (CODEOWNERS) | kn-dev p3/05, p4/06, p5/12 |
 | `crates/kn-sns` | the Amazon SNS message verifier kn-notify's SES feedback route and kn-support's inbound route share (kn-dev spec p6/05 C17, p5/13 C14–C18): `Verifier::new(anchors, Fetch)` and `verify(&Policy, body) -> Result<Verified, Refusal>` (C14's steps in order: the shape (`Envelope::parse`, `Kind`), the topic pin, the signature version, the timestamp (`fresh`, `FUTURE_SKEW` 300 s), the certificate URL (`cert_url`: the `{region}` token, no other wildcard), then the certificate (one PEM, valid now, chaining to the caller's roots, RSA 2048–8192, a SAN of `Policy::cert_subjects`) and the signature (v1 SHA-1, v2 SHA-256); no fetch before the cheap checks pass); `Refusal::status` (`400`, `403`, `503`); `subscribe_url` (C18: a listed host, exactly one `Action=ConfirmSubscription` and this topic); `Certs`, the bounded cache (32 entries keyed by URL **and** subjects, single flight, at most 4 fetches and 1 per `Policy::scope`, a failed fetch remembered 60 s, the caller's cache seconds). Holds no settings and makes no network call: the caller passes its roots and its fetch (kn-notify through `net.egress.*`, kn-support through its own egress). A security path (CODEOWNERS) | kn-dev p5/13, p6/05 |
 | `crates/kn-jose` | ES256 and RS256 JWS on `aws-lc-rs` for the calls the platform signs (kn-dev spec p4/02, p4/07): `SigningKey` (`generate`: a P-256 key and its PKCS#8 as `Secret<Vec<u8>>` to seal; `from_pkcs8`; the `kid` is the RFC 7638 thumbprint, derived from the private key), `jwk` (`PublicKey`, `KeySet`: M3's usable keys of a JWK set, 64 KiB cap, and the document core serves), `jws` (`decode`, `check_header`: `typ`, then `alg` `ES256` before any key lookup, no `crit`, a `kid`), `cache` (`JwksCache` over a `KeySource`, spec p1/10 → Keys: staleness, unknown-`kid` single flight at most once per `Intervals::min_refresh`, a failed fetch keeps the old set, `KeyLookup::Unavailable` `503`), `call` (`CallClaims::bind`/`sign`, `normalize_base_url`, `path_escapes`: C7–C10; `RouteClaim` (`key`, `url`, `client` on a public route), `CallSubject::route`, `is_route_path`, `CallClaims::route_matches_path`: the `route` claim of a route call, kn-dev spec p4/06 C14; a native module's base, kn-dev spec p4/07 C15: `native_base`/`native_module_id`/`is_native_base` (`kn-native://<module id>`), `native_request_url` (`htu`: the native base and what follows the native address), `CallClaims::bind_platform` (the one platform-scope call, `POST /credential-tests/{type}`: `scope: "platform"`, no `tenant_id`/`tenant_slug`, which are `Option`s), `USER_TYPE_SYSTEM`/`SOURCE_PORT`: a port call's `caller`), `verify` (`CallVerifier`: a module's M1–M12 and M14 in order (M14, kn-dev spec p4/06 C15: a `route` claim exactly on a call at or below `{base path}/routes`, after M12), `VerifiedCall::route`, `ReplayGuard` (async, boxed `AdmitFuture`, `admit -> Result<Admitted, Refused>`: `Seen` is M12's `401`, `Full` is `CallError::Unavailable` `503`; `MemoryReplayGuard::new(bound)`, default `DEFAULT_MAX_REPLAY_ENTRIES` 100000, evicts only expired entries, kn-dev spec p4/10 C10; `verify` and `verify_with` are async); a native base as the audience (kn-dev spec p4/07 C18): no `Kn-Access-Token` or `ath` (M10), then after M14 M13's claims part, `scope` only on a native credential test (`VerifiedCall::is_platform_scope`), the tenant claims everywhere else, a native `sub` its module id; tests run kn-protocol's `module-call-vectors.json`, vendored in `tests/fixtures/`), `grant` (core's principal grant request: `GrantClaims::sign`, `grant::verify` for kn-identity, C20), `system_call` (kn-dev spec p4/07 C9: the `Kn-System-Call` of core's `POST /internal/port-calls`, RS256 with kn-identity's access-token ring, `aud` the fixed `kn-internal://kn-core/internal/port-calls`; kn-identity signs with `SystemCallKey::from_pkcs1_der` and `system_call::sign` or `SystemCallClaims::bind`/`sign`; core checks S1–S9 with `SystemCallVerifier` (`admit`: S1, S2 before any key lookup; async `finish` and `verify_with`, answering `SystemCallError::{Refused, Unavailable}` (a full replay guard is `503`); `finish` with the key it found for `kid`, or `verify_with` an `RsaKeySet`; the `jti` in a `ReplayGuard`), answering `VerifiedSystemCall { sub, tenant_id, .. }`; tests run kn-protocol's `system-call-vectors.json`, vendored in `tests/fixtures/`, and reproduce its token byte for byte). A security path (CODEOWNERS) | kn-dev p4/02, p4/06, p4/07 |
@@ -36,7 +36,7 @@ the ruleset blocks the merge until a code owner approves (root `CLAUDE.md` rule 
 | `crates/kn-conformance` | the conformance kit (kn-dev spec p4/10 C27–C31): `kn-conformance run` (plays the platform at `--listen` for `--issuer`, signs every call with an ephemeral key, runs the C30 checks in order, `--report` per kn-protocol `conformance-report.v1`, exit `0`/`1`/`2`; `--native <id>`; `--fixtures` `kn-conformance.json`, `conformance-fixtures.v1`) and `kn-conformance version <dir\|url>`; image `ghcr.io/kelta-io/kn-conformance` (`Images` workflow, on a `v*` tag); kn-dev's `module-conformance.yml` runs it. README lists the checks | kn-dev p4/10 |
 | `crates/kn-module-stub` | the stub module (kn-dev spec p4/10 C33, C34; not published): every capability once, each handler recording its call through the platform API; two versions (`version/`, and the wasm-only `version-wasm/` at `/wasm/kn-module.json` with no `baseUrl`, where p4/11's component goes under `wasm/`); `kn-conformance.json`; image `ghcr.io/kelta-io/kn-module-stub` (`Images` workflow). The gate's module cases and the kit's own test run against it | kn-dev p4/10 |
 | `crates/kn-revocation` | revocation markers in `KN_REVOCATIONS` (`Marker`, `jwt_key`, `pat_key`, `pat_id_key`: `pid.<id>`, kn-dev spec p5/01 C15); the writer (`enqueue_access_revoked` on the revoker's own outbox in the revoking `TenantTx`, `access_revoked_message`, `marker_ttl`: max(1, ceil(exp + 120 s − db now)) s, capped at `max_age`; `enqueue_pat_revoked` / `pat_revoked_message` for `pat.<sha256>` with the PAT's `expiresAt`, spec p2/01; `sha256_hex`); the edge's `RevocationView` (`replay`, then `Follower::run`; entries end at `expiresAtMs` on the edge's clock; `staleness`). A security path (CODEOWNERS) | p1/09b, p1/10 |
-| `crates/kn-settings` | `Settings` (registry, tenant snapshot cache, `apply` config handler, `load`), `View` (`get`, `effective`, `chain`, `tier`), `Registry`, `Definition` (`guard`: a PAT may not write the setting, spec p2/31 R49; `local`: the values stay in their environment, in no tree, export or plan, kn-dev spec p3/15 C2), `TenantSnapshot`, the layers wire types, `LayerSource`, `HttpLayers` (client of core's `/internal/settings/layers`), `testing` (`StaticLayers`) | p1/04 |
+| `crates/kn-settings` | `Settings` (registry, tenant snapshot cache, `apply` config handler, `load`), `View` (`get`, `effective`, `chain`, `tier`), `Registry`, `Definition` (`guard`: a PAT may not write the setting, spec p2/31 R49; `local`: the values stay in their environment, in no tree, export or plan, kn-dev spec p3/15 C2), `TenantSnapshot` (with `nodes`: every org node's values, kn-dev spec p9/08 R8), the layers wire types, `LayerSource`, `HttpLayers` (client of core's `/internal/settings/layers`), `testing` (`StaticLayers`). Kn-dev spec p9/08 (0.46.0): `Scope::OrgNode` (`org-node`) between profile and tenant in `RESOLUTION_ORDER`; `allowedScopes` drops a scope this build does not know (C1); `View::with_nodes(path)` resolves through a caller's node path, nearest first; `Source::OrgNode(id)`, and `SourceDoc::own` hides the node's id from the caller | p1/04, p9/08 |
 
 ## Idioms
 
@@ -99,7 +99,11 @@ the ruleset blocks the merge until a code owner approves (root `CLAUDE.md` rule 
   internal calls timed out (`503`, kn-identity `Unavailable`). `tiers` events and deliveries
   with no instant (local echo, tests) always reload. Tests:
   `cache::a_platform_event_held_before_a_registry_read_is_skipped`,
-  `it::messages_already_held_are_stamped_when_the_first_is_taken`.
+  `it::messages_already_held_are_stamped_when_the_first_is_taken`. `Broadcast::next_held` hands
+  out only a delivery already here (taken ahead or buffered by the client, or a pending
+  `Reloaded`) and `None` otherwise, never waiting: core's realtime hub batches the record events
+  queued behind the one it handles (kn-dev spec p9/05 R19 → Batching;
+  `it::next_held_takes_only_what_is_here`).
   A caller's context (spec p2/23): `View::with_profile` reads that profile's values from the
   tenant snapshot; `View::with_user` takes the values the caller read in its transaction, and
   nothing caches them. The layers wire stays scope `tenant`: `to_layer` leaves profile values out.
@@ -134,11 +138,11 @@ the ruleset blocks the merge until a code owner approves (root `CLAUDE.md` rule 
   `Executor`s are `TenantConn`/`PlatformConn` from `tx.conn()`. The trybuild fixtures in
   `crates/kn-db/tests/ui` pin that; add one when a new type must not cross. Regenerate the
   `.stderr` files with `TRYBUILD=overwrite` after a toolchain bump, and read the diff.
-- **Tenant SQL stays in kn-db.** `AssertSqlSafe`, `set_config`, `app.current_tenant_id` and
+- **Tenant SQL stays in kn-db.** `AssertSqlSafe`, `set_config`, `app.current_tenant_id`, `app.current_org_node` and
   `SET ROLE` appear only under `crates/kn-db` (CI's sql guard, `sql-guard-allow: crates/kn-db`).
   Interpolate only validated values (`TenantId`, `SchemaName`, numbers, constants).
-- **DDL only through `TenantTx::ddl`** (spec p1/07 Q4). The session is the one scoped
-  elevation: `SET LOCAL ROLE kn_platform` for the session, the tenant's advisory lock, only the
+- **DDL only through `TenantTx::ddl`** (spec p1/07 Q4). The session is one of two scoped
+  elevations (the other is the root binding's `kn_org_root`, kn-dev spec p9/03 R3): `SET LOCAL ROLE kn_platform` for the session, the tenant's advisory lock, only the
   transaction's own data schema, only the closed `DdlOp` set rendered here (`ddl::render`). No
   DML and no free SQL in a session; `finish()` gives the app role back, and a session dropped
   unfinished poisons the transaction (every statement and the commit fail). A new op is a new
@@ -151,7 +155,14 @@ the ruleset blocks the merge until a code owner approves (root `CLAUDE.md` rule 
   ops/ui-portability R31: a converted column replaces the old one), `AddReference`, `CreateIndex`/`DropIndex`
   (`ix_<t>_<c>`, `uq_<t>_<c>`), `CreateUniqueKey`/`DropUniqueKey` (1–31 field or audit columns,
   index `uc_<t>_<h>` on `(tenant_id, <columns>)`, spec p2/05 D6), `DropTable`, `EnableRls`,
-  `CreatePolicy`, `LockTableShare` (spec p2/27: `LOCK TABLE … IN SHARE MODE`, held to the transaction's end). Object names come from `ddl::names` (`names::unique_key(table, columns)` for a
+  `CreatePolicy`, `LockTableShare` (spec p2/27: `LOCK TABLE … IN SHARE MODE`, held to the transaction's end),
+  and kn-dev spec p9/11's meters: `AddNodeMeter`/`DropNodeMeter` (the three statement triggers
+  `NODE_METER_TRIGGERS` that run core's `public.kn_node_meter()`) and `RebuildNodeMeter { table,
+  meter: Meter::{NodeQuota, MemberQuota}(id), fill }` (empties one quota's counter rows for the
+  session's tenant and, with `fill`, recounts them from the table: the one fixed DML a session
+  renders, R10), and `RebuildSeatMeters` (locks `org_assignment` and `platform_user` in `SHARE`
+  mode and recounts the session's tenant's `seats` and `portal-seats` rows from them, R2, R10).
+  Object names come from `ddl::names` (`names::unique_key(table, columns)` for a
   `uc_` index): callers compute a name from the definition to find an object or map a `23505`,
   never parse one.
   The template's keys (`TableKey::ALL`) are `pk_<t>`, `tk_<t>` and `ck_<t>_tenant`, a constant
@@ -161,7 +172,8 @@ the ruleset blocks the merge until a code owner approves (root `CLAUDE.md` rule 
   expression (`CatalogConstraint::expression`) compares with `ddl::tenant_check_expression`.
 - **One message per `begin_*`.** Both `BEGIN` messages are in the README and pinned by
   `begin_is_one_message`; every setting in them is transaction-local (`set_config(…, true)`,
-  `SET LOCAL`). Never add a session-level `SET`.
+  `SET LOCAL`). Never add a session-level `SET`. A `TenantTx`'s message sets
+  `app.current_org_node` too, and at the root `SET LOCAL ROLE kn_org_root` (kn-dev spec p9/03 R1, R3).
 - **Schema conventions** (spec 02 → Schema conventions) are checked by
   `kn_db::testing::check_catalog` over a list of schemas (`public`, and a tenant's data schema
   for user tables, named `<schema>.<table>`); a new rule goes there with a case in
@@ -746,3 +758,179 @@ literals in consumers change with the pin:
   `ui-bundle-manifest.v1.schema.json` symlinks are deleted.
 
 Out-of-tree modules get it from the first `sdk-rust` release after this change.
+
+## P9/02 assignment bindings
+
+kn-dev spec p9/02 R18, R25 (security paths). Struct literals of the types below change in
+consumers.
+
+- **`kn-service::assertion`**: `Assertion::binding` (`Option<Binding>`: `node` and `assignment`,
+  the assertion's `nid` and `aid`; `Binding::is_root(tenant)` is `node == tenant`). A user
+  assertion (`sub`) carries both or is refused (`Malformed`: "sub needs nid and aid"); one
+  without `sub` carries neither ("nid and aid need sub"); each must be a UUID. kn-protocol
+  `kn-assertion.v1`'s `dependentRequired` says the same. Testing: every `TestSigner::for_*` signs
+  a binding for its subject, `TestSigner::bound(binding)` names it, else
+  `testing::default_binding(tenant, subject)` (the root node, a stable fake assignment id);
+  `sign_claims` adds nothing. Tests: `assertion::tests::{a_valid_assertion_is_accepted,
+  sub_without_nid_or_aid_is_refused, the_test_signer_binds_every_subject}`.
+- **`kn-jose::grant`**: `DelegationClaims.org_assignment` and `DelegationRequest.org_assignment`
+  (kn-protocol `delegation-grant.v1` `claims.org_assignment`): the source credential's
+  assignment, which kn-identity mints only when it equals the source's own binding.
+
+## P9/04 the tree table
+
+kn-dev spec p9/04 R9, R10 (a security path: `crates/kn-routes/`). `kn_routes::tree` parses
+kn-protocol's `generated/tree-operations.json` (every operation's `x-kn-tree` tag), read through the
+crate's link `crates/kn-routes/tree-operations.json` (monorepo/symlinks.txt; the mirror export
+dereferences it). `TreeTable::parse` refuses an unknown member or scope and two entries of one
+owner and method that match the same path equally (a tie); `Entry` and `Tag` are `deny_unknown_fields`.
+`scope_of(owner, base, method, rest)` is the one question the edge and core ask: the most specific
+tenant entry (at the first segment where two differ, a literal beats a parameter), `HEAD` takes its
+`GET`'s entry unless the table has its own, `OPTIONS` none, and a `{name}` segment never matches a
+segment that starts with `_`. `Scope::admits_non_root` is true for `reach`, `self` (`Scope::Own`)
+and `subtree-admin`. `entry_of_shape(owner, method, template)` is the exact-shape lookup of kn-core's
+route test, never a request. New public items only, so no version bump. Tests: `tree::tests`.
+
+## P9/03 node bindings
+
+kn-dev spec p9/03 (security paths: `kn-db`, `kn-jose`). Calls and struct literals of the types
+below change in consumers.
+
+- **`kn-db`**: `begin_tenant`, `begin_tenant_read` and every `narrow` take a
+  `NodeBinding` (R1, R2): `NodeBinding::node(id)` for a verified caller's node,
+  `NodeBinding::root(label)` for a path with no verified caller (each call site listed in its
+  service's `scans::root_bindings`, R38). The `BEGIN` message sets `app.current_org_node` beside
+  the tenant (still one message, `begin_is_one_message`); a root binding adds `SET LOCAL ROLE
+  kn_org_root` (R3), picked from the ids alone, and every role switch back (`TenantTx::ddl`'s
+  `finish`, `narrow`, `narrow_for_apply`, `reset_to_tenant`, the export's narrow) restores the
+  bound role (R4). `TenantTx::node()`, `is_root()`, `node_predicate()` (`NodePredicate`: the
+  explicit reach for sea-query, `None` at the root, R21). `policy` holds the reach texts
+  (`tree_policies(TreeScope)`, `reach_expression` (E2), `point_probe` (E1), `root_check`,
+  `TREE_POLICY_NAMES`, `ROOT_ROLE`, `ORG_NODE_COLUMN`); `DdlOp` gains `AddOrgNodeColumn`,
+  `ReplaceTreePolicies` and the unique key's `scope` (R11, R15, R31). `migrate`'s role contract
+  refuses a missing or misshapen `kn_org_root`, unequal grants and a data policy `TO` another role
+  (R5, R6, R12a), and mirrors the app role's grants onto it (`mirror_app_grants`).
+  `testing::check_catalog`'s convention 8 (`Convention::TreeScoped`): a tree-scoped table has the
+  column, its index and exactly one policy set. The trybuild fixture
+  `tests/ui/fail/tenant_tx_without_node.rs` keeps a `TenantTx` from being made without a node.
+- **`kn-jose::call::Caller`** gains `org_node` and `org_assignment` (R39): core signs the user's
+  binding on a route call to a native module (`kn-native://`), and `CallClaims::bind` drops both
+  on any other audience, so an `http` module's claims are unchanged. A native module forwards the
+  assertion to core's `POST /internal/modules/record-access`, which answers within that reach.
+- **`kn-outbox`**, **`kn-jobs`**, **`kn-audit`**: their tenant transactions bind the root with a
+  label; `kn_outbox::testing::catalog_exceptions` adds the queue tables' `TreeScoped` exceptions,
+  and `kn_jobs::testing::catalog_exceptions` (new) gives `job_queue`'s and `job_queue_dead`'s.
+
+Breaking for out-of-tree modules: the next SDK release is a minor bump.
+
+## P9/06 module node context
+
+kn-dev spec p9/06 R43–R48, R62 (security paths: `kn-jose`, `kn-routes`, `kn-module`, `kn-service`'s
+`assertion.rs`, `kn-telemetry`'s `tenant`). Struct literals and calls of the types below change in
+consumers.
+
+- **`kn-jose::call::Caller`**: `org_node` and `org_assignment` are renamed `nid` and `aid`
+  (kn-protocol `module-call-assertion.v1`: both or neither, `dependentRequired`), and core signs
+  them on **every** route call, an `http` module's too: `on_native` is gone. `Caller::node()` and
+  `assignment()` parse them; `Caller::bound(Option<(Uuid, Uuid)>)` sets both. Vector
+  `route-required-with-binding`.
+- **`kn-routes`**: `Route.tree` and `ModuleRoute.tree` (`tree: reach | self | root-only`, kn-protocol
+  `module-routes.v1`, vectors `tree*`; core's package check adds `treeReachNotEnforced` for `reach`
+  on an out-of-tree module and `treeNeedsActsFor` for `self` without `actsFor`); `compile` carries
+  it to the derived edge route. `tree::MODULE_OWNER_PREFIX`,
+  `TreeTable::has_owner`, and `TreeTable::route_scope(owner, base, method, rest, route_tree)`: the
+  table's entry when the owner has one, else the route's own `tree` (only `self` admits a non-root
+  binding for a module the table does not know), else `root-only`. The edge and core ask the same.
+- **`kn-module`**: `RouteCall::caller().node()`; `RecordEvent.org_node_id` and
+  `CatalogEvent.org_node_id` (`#[serde(default)]`); `client::Event::org_node(Option<Uuid>)` sends
+  `relationships.orgNode` on `POST /{slug}/api/module-events` (absent: the tenant's root); a route
+  call's `module.call` span carries the caller's node.
+- **`kn-telemetry::tenant`**: `NODE_ATTRIBUTE` (`kn.org_node.id`, a reserved name, a CI guard like
+  `kn.tenant.id`) and `record_node(&Span, tenant, node)`: exported on spans beside the tenant
+  only, never alone. Log records and stdout lines do not carry it yet.
+- **`kn-service`**: the request span records the assertion's node with its tenant.
+
+Breaking for out-of-tree modules (the `Caller` rename, `on_native`, new struct fields): the next SDK
+release is a minor bump, and kn-billing moves with it.
+
+## P9/06 audit node
+
+kn-dev spec p9/06 R56 (security paths: `kn-db`). Calls and struct literals of the types below
+change in consumers.
+
+- **`kn-db`**: `NodeBinding::assigned(node, assignment)` binds a verified user's node with the
+  assignment it came through (the assertion's `nid` and `aid`), or a hop of work with the
+  assignment it acts through; `NodeBinding::node(id)` keeps no assignment, and
+  `NodeBinding::assignment()` reads it back. `TenantTx::assignment()` is the transaction's
+  assignment (`None` at a root binding made by `root(label)` and for `node(id)`). Below the root
+  the `BEGIN` message also sets `app.current_org_assignment` (`policy::ASSIGNMENT_SETTING`), which
+  `org_assignment`'s read policy reads (`id = <assignment>`, `bound_user_tree_policies`), so a hop
+  at a node reads the assignment it acts through when that sits above the node (R3's check, R11's
+  writer binding). kn-jobs' `NodeContext::binding()` and the worker's first transaction (the claim now
+  returns `ClaimedJob::assignment`) bind it.
+- **`kn-audit`**: `Actor.org_node` and `Actor.org_assignment` (`orgNode`, `orgAssignment` in
+  kn-protocol `audit-event.v1`). `enqueue` places an actor the producer left unplaced: a user takes
+  the transaction's `node()` and `assignment()`, every other actor the tenant's root with no
+  assignment; `enqueue_for` (no transaction) places the root. A producer that knows the caller's
+  binding outside a transaction bound to it sets it with `Actor::at(node, assignment)` (kn-files'
+  route calls, from the signed `caller.nid`). `check_received` refuses a platform event that
+  names either, and an assignment on any actor but a user. Core's writer stores them as
+  `audit_event.actor_org_node_id` (not null, the root for events from before) and
+  `actor_org_assignment_id`. The catalog gains `records.ancestor-read` (details
+  `RecordsAncestorRead`) and `work.org-context-ended` (`WorkOrgContextEnded`). Test:
+  `tests::actor_carries_the_node`.
+
+## P9/06 work node context
+
+kn-dev spec p9/06 R1–R8 (security path: `kn-jobs`). Calls of the types below change in consumers.
+
+- **`kn-jobs`**: `job_queue` and `job_queue_dead` gain `org_node_id`, `org_assignment_id` and
+  `bound_at` (named checks `job_queue_context_check`, `job_queue_dead_context_check`: no
+  assignment only at the root); the dead move copies them and a replay restores them with
+  `bound_at` = now. `JobQueue::enqueue(tx, &NodeContext, job)` is the only enqueue. A
+  `NodeContext` is made only by `NodeContext::bound(tx, assignment, actor, &dyn ContextCheck)`
+  (the transaction's node, checked, stamped with the database clock), `narrowed(tx, node,
+  assignment, bound_at)` (a node in the transaction's reach, by the E1 probe; else
+  `ContextError::OutOfReach`) or `system(tenant, label)` (the root, no assignment;
+  `scans::context_has_three_constructors`). The worker binds every tenant transaction of a job
+  at its node (`Job::context()`, `Job::binding()`), and before the handler runs the builder's
+  `context_check` (`WorkersBuilder::context_check`, kn-core's `core_org_tree::hop::HopCheck`): an
+  ended context calls `give_up(…, GiveUp::ContextEnded(EndReason))` and moves the job to dead with
+  reason `org-context-ended: <reason>`. `JobError::ContextEnded`. Tests: `it::context::*`.
+
+Breaking for out-of-tree modules (`enqueue`'s signature, `GiveUp`'s new variant): the next SDK
+release is a minor bump.
+
+## P9/07 the bound user
+
+kn-dev spec p9/07 R14 (a security path: `kn-db`). `NodeBinding::node_of_user(node, user)` binds a
+verified caller's node and names its user: below the root, the `BEGIN` message also sets
+`app.current_user_id` (`policy::USER_SETTING`), which `org_assignment`'s policies read so a caller
+sees its own assignments at every node (`policy::bound_user_tree_policies`); the same read branch takes a row whose `service_principal` (`policy::SHARED_ROW_COLUMN`) is true, a service principal's root assignment, which a capability's principal reads in a node-bound write. At the root the user is
+never set (`begin_is_one_message`). `NodeBinding::node` is unchanged. `NodeBinding::with_user(user)`
+adds the user to a binding that already names its assignment (p9/06's `assigned`): core binds a
+verified caller below the root with both, at the root with the assignment only. `kn-audit`'s catalog gains
+`org-node-invitation.sent` and its typed details `OrgNodeInvitationSent`. New public items only.
+
+## P9/11 node meters
+
+kn-dev spec p9/11 R9, R10, R34 (a security path: `kn-db`'s `ddl.rs`). `DdlOp` gains `AddNodeMeter`,
+`DropNodeMeter`, `RebuildNodeMeter` and `RebuildSeatMeters`, and the crate exports `Meter` and `NODE_METER_TRIGGERS`. The
+trigger function and the counter tables are kn-core's (migration `0150_node_quotas.sql`): kn-db
+renders only the triggers that call it and the rebuild over the counters. New enum variants change
+an exhaustive match on `DdlOp` in a consumer: the next SDK release is a minor bump. Tests:
+`ddl::tests::{node_meter_renders_no_value, node_meter_rebuild_names_the_tenant_and_the_quota,
+seat_meter_rebuild_names_the_tenant}`.
+
+## P9/10 custom hosts
+
+kn-dev spec p9/10 R21 (a security path: `crates/kn-routes/`). `Route` and `DeclaredRoute` gain
+`custom_hosts: Option<CustomHosts>` (`customHosts`), so their struct literals in consumers change;
+`Route::custom_hosts()` gives the default (`tenant` on a `tenant: true` `root` route, else `none`).
+`validate` refuses `tenant` off a tenant `root` route, `shared` off a tenantless `root` route,
+`refresh` off a tenant `issuer` route, a `shared` or `refresh` path whose first segment is not a
+literal, two groups claiming one first segment, and the handler `custom-host` (`Handler::CustomHost`)
+anywhere but one tenantless public `GET`/`HEAD` `root` route with `customHosts` `shared`.
+`custom_host_reserved_segments(routes)` gives the `shared` and `refresh` first literals. Test:
+`kn_routes::tests::custom_host_attribute_validates_literal_first_segments`. A new field and enum
+variant change public types: the next SDK release is a minor bump.

@@ -1,0 +1,85 @@
+# Usage per org node (kn-dev spec p9/11 R23–R25, R27). Documents are
+# `schemas/core/org-node-usage.v1.schema.json`; codes are in `errors.yaml`.
+openapi: 3.1.0
+info:
+  title: Kelta Next usage per org node
+  version: 1.0.0
+  description: |
+    What a node and its subtree use, meter by meter: seats, portal seats, child nodes, today's
+    API calls and flow runs, and each active node quota's count with the node's limit when the
+    quota caps it. A caller reads the nodes in its reach and needs `VIEW_NODE_USAGE` (System
+    Administrator holds it); a node's limits are shown to its readers, though `node-quotas` itself
+    is root-only config (C10). A `records` quota on a collection the caller may not read is left
+    out. Every answer, errors included, is `Cache-Control: private, no-store`.
+servers:
+  - url: /{tenantSlug}
+    variables:
+      tenantSlug:
+        default: acme
+security:
+  - bearer: []
+paths:
+  /api/org-node-usage:
+    get:
+      operationId: listOrgNodeUsage
+      x-kn-agent:
+        expose: tool
+        tier: read
+        gate:
+          system: VIEW_NODE_USAGE
+        toolset: admin
+      x-kn-caller: admin
+      x-kn-tree:
+        scope: reach
+      summary: Usage of one node, or of a node's children (`VIEW_NODE_USAGE`).
+      description: |
+        R24: exactly one of `filter[orgNode][eq]` (one node) and `filter[parent][eq]` (that node's
+        children, paged by `page[number]` and `page[size]` 1–100, default 50, sorted by node `name`
+        then `id`), else `400 INVALID_QUERY` at the parameter `filter`. A node outside the caller's
+        reach, or an unknown id, is `404 NOT_FOUND` for one node and an empty page for children.
+        Any other parameter is `400 INVALID_QUERY` at it.
+      parameters:
+        - name: filter[orgNode][eq]
+          in: query
+          required: false
+          description: One node's id.
+          schema: { type: string, format: uuid }
+        - name: filter[parent][eq]
+          in: query
+          required: false
+          description: The parent whose children are listed.
+          schema: { type: string, format: uuid }
+        - $ref: ../common/jsonapi.yaml#/components/parameters/pageNumber
+        - name: page[size]
+          in: query
+          required: false
+          description: 1–100, default 50; only with `filter[parent][eq]`.
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        '200':
+          description: The node's usage, or a page of its children's.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: 'private, no-store' }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument' }
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '../../schemas/core/org-node-usage.v1.schema.json' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer

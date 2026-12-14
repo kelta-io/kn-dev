@@ -11,6 +11,20 @@ pub fn migrations() -> Migrations {
     Migrations::new("core", sqlx::migrate!("./migrations"))
 }
 
+/// The packaged `node` tables a migration makes (kn-dev spec p9/06 R9, R26, R30, R32).
+#[cfg(test)]
+const NODE_SYSTEM_TABLES: [&str; 9] = [
+    "approval_assignment",
+    "approval_request",
+    "bulk_job",
+    "bulk_job_result",
+    "bulk_job_row",
+    "document",
+    "flow_run",
+    "flow_run_step",
+    "flow_signal",
+];
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
@@ -40,6 +54,14 @@ mod tests {
         // Core's audit queue (spec p2/11) is an outbox of its own schema.
         exceptions.extend(kn_outbox::testing::catalog_exceptions_in(crate::audit::outbox_schema()));
         exceptions.extend(crate::testing::org_tree_exceptions());
+        exceptions.extend(crate::testing::tree_scope_exceptions());
+        exceptions.extend(crate::testing::certificate_exceptions());
+        exceptions.extend(crate::testing::custom_host_exceptions());
+        exceptions.push(Exception::new(
+            "kn_data.search_document",
+            Convention::TreeScoped,
+            "a search document: refused to a non-root binding until slice 05 places it (R36)",
+        ));
         // Kn-dev spec p9/01 C6: every schema core owns a `tenant_isolation` policy in.
         if let Err(violations) = check_catalog(&mut tx, &["public", "kn_data", "audit_queue"], &exceptions).await {
             panic!("the core schema breaks the conventions:\n{violations}");
@@ -100,6 +122,133 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(comment, "kept as written: ${tenant} ${flyway:user}");
+    }
+
+    /// Kn-dev spec p9/07 R14: migration 0133 renders `org_assignment`'s policies exactly as kn-db's
+    /// `bound_user_tree_policies` does, and `org_node_invitation`'s as `tree_policies` does;
+    /// kn-dev spec p9/06 R3: migration 0137 replaces `org_node_reach` (the bound assignment's
+    /// branch), so each policy's text is the last migration's that creates it.
+    #[test]
+    fn org_assignment_policies_are_rendered() {
+        use kn_db::policy::{TreeScope, bound_user_tree_policies, tree_policies};
+        let migration = include_str!("../migrations/0133_delegated_node_admin.sql");
+        let replaced = include_str!("../migrations/0137_p9_06_work_context.sql");
+        for policy in bound_user_tree_policies() {
+            let text = policy.create("public.org_assignment");
+            let head = format!("CREATE POLICY {} ON public.org_assignment ", policy.name);
+            let last = if replaced.contains(&head) { replaced } else { migration };
+            assert!(
+                last.contains(&text),
+                "the last migration creating {} lacks {text}",
+                policy.name
+            );
+        }
+        for policy in tree_policies(TreeScope::Node { up: false }) {
+            let text = policy.create("public.org_node_invitation");
+            assert!(migration.contains(&text), "0133 lacks {text}");
+        }
+    }
+
+    /// A tenant with one profile and one user without a profile, inserted as the superuser:
+    /// (tenant, profile, user).
+    async fn bare_user(admin: &mut sqlx::PgConnection, slug: &str) -> (uuid::Uuid, uuid::Uuid, uuid::Uuid) {
+        let (tenant, profile, user) = (uuid::Uuid::now_v7(), uuid::Uuid::now_v7(), uuid::Uuid::now_v7());
+        sqlx::query(
+            "INSERT INTO tenant (id, slug, name, edition, status, updated_at) \
+             VALUES ($1, $2, $2, 'PROFESSIONAL', 'ACTIVE', now())",
+        )
+        .bind(tenant)
+        .bind(slug)
+        .execute(&mut *admin)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO profile (id, tenant_id, name, is_system, updated_at) VALUES ($1, $2, 'P', false, now())",
+        )
+        .bind(profile)
+        .bind(tenant)
+        .execute(&mut *admin)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO platform_user (id, tenant_id, email, user_type, status, updated_at) \
+             VALUES ($1, $2, 'u@example.com', 'INTERNAL', 'ACTIVE', now())",
+        )
+        .bind(user)
+        .bind(tenant)
+        .execute(&mut *admin)
+        .await
+        .unwrap();
+        (tenant, profile, user)
+    }
+
+    /// Kn-dev spec p9/02 R3, C2: nothing but the projection writes `platform_user.profile_id`. A
+    /// direct `UPDATE` or `INSERT` of a profile is refused, the superuser's too; a write that
+    /// leaves the column alone passes.
+    #[sqlx::test(migrations = false)]
+    async fn profile_id_has_one_writer(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = migrated(pool, connect).await;
+        let mut admin = tdb.admin().await;
+        let (tenant, profile, user) = bare_user(&mut admin, "one-writer").await;
+        let refused = sqlx::query("UPDATE platform_user SET profile_id = $3 WHERE tenant_id = $1 AND id = $2")
+            .bind(tenant)
+            .bind(user)
+            .bind(profile)
+            .execute(&mut admin)
+            .await
+            .unwrap_err();
+        assert!(refused.to_string().contains("root assignment's profile"), "{refused}");
+        let refused = sqlx::query(
+            "INSERT INTO platform_user (id, tenant_id, email, user_type, status, profile_id, updated_at) \
+             VALUES ($1, $2, 'v@example.com', 'INTERNAL', 'ACTIVE', $3, now())",
+        )
+        .bind(uuid::Uuid::now_v7())
+        .bind(tenant)
+        .bind(profile)
+        .execute(&mut admin)
+        .await
+        .unwrap_err();
+        assert!(refused.to_string().contains("root assignment's profile"), "{refused}");
+        sqlx::query("UPDATE platform_user SET first_name = 'Ada' WHERE tenant_id = $1 AND id = $2")
+            .bind(tenant)
+            .bind(user)
+            .execute(&mut admin)
+            .await
+            .unwrap();
+    }
+
+    /// Kn-dev spec p9/02 C2: another trigger's write of `profile_id` is refused too (the flag,
+    /// not a trigger depth, opens the column).
+    #[sqlx::test(migrations = false)]
+    async fn another_trigger_cannot_write_profile_id(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = migrated(pool, connect).await;
+        let mut admin = tdb.admin().await;
+        let (tenant, profile, user) = bare_user(&mut admin, "other-trigger").await;
+        for statement in [
+            "CREATE TABLE kn_test.poke (tenant_id uuid, user_id uuid, profile_id uuid)",
+            "CREATE FUNCTION kn_test.poke() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN \
+               UPDATE platform_user SET profile_id = NEW.profile_id WHERE tenant_id = NEW.tenant_id AND id = NEW.user_id; \
+               RETURN NULL; END $$",
+            "CREATE TRIGGER poke AFTER INSERT ON kn_test.poke FOR EACH ROW EXECUTE FUNCTION kn_test.poke()",
+        ] {
+            sqlx::query(statement).execute(&mut admin).await.unwrap();
+        }
+        let refused = sqlx::query("INSERT INTO kn_test.poke VALUES ($1, $2, $3)")
+            .bind(tenant)
+            .bind(user)
+            .bind(profile)
+            .execute(&mut admin)
+            .await
+            .unwrap_err();
+        assert!(refused.to_string().contains("root assignment's profile"), "{refused}");
+        let profile_id: Option<uuid::Uuid> =
+            sqlx::query_scalar("SELECT profile_id FROM platform_user WHERE tenant_id = $1 AND id = $2")
+                .bind(tenant)
+                .bind(user)
+                .fetch_one(&mut admin)
+                .await
+                .unwrap();
+        assert_eq!(profile_id, None);
     }
 
     /// Kn-dev spec p9/01 R3, R6, C2: the database refuses what the hooks refuse first: a node of
@@ -170,6 +319,251 @@ mod tests {
             ("23514".into(), Some("org_node_root_has_no_parent".into()))
         );
         refused(Some(tenant), "region").execute(&mut admin).await.unwrap();
+    }
+
+    /// A tenant with its root and one `region` node below it, inserted as the superuser:
+    /// (tenant, node).
+    async fn tree(admin: &mut sqlx::PgConnection, slug: &str) -> (uuid::Uuid, uuid::Uuid) {
+        let (tenant, node) = (uuid::Uuid::now_v7(), uuid::Uuid::now_v7());
+        sqlx::query(
+            "INSERT INTO tenant (id, slug, name, edition, status, updated_at) \
+             VALUES ($1, $2, $2, 'PROFESSIONAL', 'ACTIVE', now())",
+        )
+        .bind(tenant)
+        .bind(slug)
+        .execute(&mut *admin)
+        .await
+        .unwrap();
+        for name in ["root", "region"] {
+            sqlx::query(
+                "INSERT INTO org_node_type (id, tenant_id, name, display_name, allowed_parents) \
+                 VALUES ($1, $2, $3, $3, '[]')",
+            )
+            .bind(uuid::Uuid::now_v7())
+            .bind(tenant)
+            .bind(name)
+            .execute(&mut *admin)
+            .await
+            .unwrap();
+        }
+        let insert = "INSERT INTO org_node (id, tenant_id, parent_id, name, node_type) VALUES ($1, $2, $3, $4, $5)";
+        sqlx::query(insert)
+            .bind(tenant)
+            .bind(tenant)
+            .bind(None::<uuid::Uuid>)
+            .bind("root")
+            .bind("root")
+            .execute(&mut *admin)
+            .await
+            .unwrap();
+        sqlx::query(insert)
+            .bind(node)
+            .bind(tenant)
+            .bind(Some(tenant))
+            .bind("North")
+            .bind("region")
+            .execute(&mut *admin)
+            .await
+            .unwrap();
+        (tenant, node)
+    }
+
+    /// `(sqlstate, constraint)` of a refused statement.
+    fn refusal(e: &sqlx::Error) -> (String, Option<String>) {
+        let db = e
+            .as_database_error()
+            .unwrap_or_else(|| panic!("not a database error: {e}"));
+        (
+            db.code().unwrap_or_default().into_owned(),
+            db.constraint().map(str::to_owned),
+        )
+    }
+
+    const SETTING_VALUE: &str = "INSERT INTO setting_value (id, tenant_id, scope, org_node_id, key, value, updated_at) \
+         VALUES ($1, $2, $3, $4, 'ui.brand.name', '\"North\"', now())";
+
+    /// Kn-dev spec p9/08 R2, R3: the database refuses a node value at the root (whose id is the
+    /// tenant's), an `org-node` value without a node and a node on any other scope; one value per
+    /// `(key, node)`.
+    #[sqlx::test(migrations = false)]
+    async fn setting_value_refuses_the_root_node(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = migrated(pool, connect).await;
+        let mut admin = tdb.admin().await;
+        let (tenant, node) = tree(&mut admin, "node-values").await;
+        let insert = |scope: &'static str, node: Option<uuid::Uuid>| {
+            sqlx::query(SETTING_VALUE)
+                .bind(uuid::Uuid::now_v7())
+                .bind(tenant)
+                .bind(scope)
+                .bind(node)
+        };
+        let check = ("23514".to_owned(), Some("setting_value_org_node_scope".to_owned()));
+        for (scope, at) in [("org-node", Some(tenant)), ("org-node", None), ("tenant", Some(node))] {
+            let e = insert(scope, at).execute(&mut admin).await.unwrap_err();
+            assert_eq!(refusal(&e), check, "{scope} at {at:?}");
+        }
+        insert("org-node", Some(node)).execute(&mut admin).await.unwrap();
+        insert("tenant", None).execute(&mut admin).await.unwrap();
+        let e = insert("org-node", Some(node)).execute(&mut admin).await.unwrap_err();
+        assert_eq!(
+            refusal(&e),
+            ("23505".into(), Some("setting_value_one_per_scope".into()))
+        );
+    }
+
+    /// Kn-dev spec p9/08 R4, R22: the foreign key keeps a node that has values (`RESTRICT`), and
+    /// a value names only a node of its own tenant.
+    #[sqlx::test(migrations = false)]
+    async fn a_node_with_values_is_not_deleted_by_sql(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = migrated(pool, connect).await;
+        let mut admin = tdb.admin().await;
+        let (tenant, node) = tree(&mut admin, "node-kept").await;
+        let (other, foreign) = tree(&mut admin, "node-other").await;
+        let fkey = ("23503".to_owned(), Some("setting_value_org_node_fkey".to_owned()));
+        let e = sqlx::query(SETTING_VALUE)
+            .bind(uuid::Uuid::now_v7())
+            .bind(tenant)
+            .bind("org-node")
+            .bind(foreign)
+            .execute(&mut admin)
+            .await
+            .unwrap_err();
+        assert_eq!(refusal(&e), fkey, "another tenant's node");
+        let value = uuid::Uuid::now_v7();
+        sqlx::query(SETTING_VALUE)
+            .bind(value)
+            .bind(tenant)
+            .bind("org-node")
+            .bind(node)
+            .execute(&mut admin)
+            .await
+            .unwrap();
+        let delete = "DELETE FROM org_node WHERE tenant_id = $1 AND id = $2";
+        let e = sqlx::query(delete)
+            .bind(tenant)
+            .bind(node)
+            .execute(&mut admin)
+            .await
+            .unwrap_err();
+        assert_eq!(refusal(&e), fkey);
+        sqlx::query("DELETE FROM setting_value WHERE id = $1")
+            .bind(value)
+            .execute(&mut admin)
+            .await
+            .unwrap();
+        sqlx::query(delete)
+            .bind(tenant)
+            .bind(node)
+            .execute(&mut admin)
+            .await
+            .unwrap();
+        // The other tenant's node, which holds nothing, goes too.
+        sqlx::query(delete)
+            .bind(other)
+            .bind(foreign)
+            .execute(&mut admin)
+            .await
+            .unwrap();
+    }
+
+    /// Kn-dev spec p9/10 R7, C1: the foreign key keeps a node a domain names (`RESTRICT`), and a
+    /// domain names only a node of its own tenant.
+    #[sqlx::test(migrations = false)]
+    async fn a_node_with_a_domain_is_not_deleted_by_sql(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = migrated(pool, connect).await;
+        let mut admin = tdb.admin().await;
+        let (tenant, node) = tree(&mut admin, "domain-kept").await;
+        let (_, foreign) = tree(&mut admin, "domain-other").await;
+        let fkey = (
+            "23503".to_owned(),
+            Some("org_node_domain_tenant_id_org_node_id_fkey".to_owned()),
+        );
+        let insert = "INSERT INTO org_node_domain (id, tenant_id, host, org_node_id, status, token, record_name) \
+             VALUES ($1, $2, 'shop.example.com', $3, 'PENDING', repeat('a', 43), '_kn-challenge.shop.example.com')";
+        let e = sqlx::query(insert)
+            .bind(uuid::Uuid::now_v7())
+            .bind(tenant)
+            .bind(foreign)
+            .execute(&mut admin)
+            .await
+            .unwrap_err();
+        assert_eq!(refusal(&e), fkey, "another tenant's node");
+        let domain = uuid::Uuid::now_v7();
+        sqlx::query(insert)
+            .bind(domain)
+            .bind(tenant)
+            .bind(node)
+            .execute(&mut admin)
+            .await
+            .unwrap();
+        let delete = "DELETE FROM org_node WHERE tenant_id = $1 AND id = $2";
+        let e = sqlx::query(delete)
+            .bind(tenant)
+            .bind(node)
+            .execute(&mut admin)
+            .await
+            .unwrap_err();
+        assert_eq!(refusal(&e), fkey);
+        sqlx::query("DELETE FROM org_node_domain WHERE id = $1")
+            .bind(domain)
+            .execute(&mut admin)
+            .await
+            .unwrap();
+        sqlx::query(delete)
+            .bind(tenant)
+            .bind(node)
+            .execute(&mut admin)
+            .await
+            .unwrap();
+    }
+
+    /// Kn-dev spec p9/08 R11: the message index's name is the one core-query computes from the
+    /// natural key, so a duplicate row answers `409` at a field, never `500`.
+    #[test]
+    fn the_message_index_maps_to_a_field() {
+        let registry = crate::wiring::registry().unwrap();
+        let collection = registry.get("ui-messages").unwrap();
+        assert_eq!(
+            core_query::constraint::unique_field(collection, "ui_message_tenant_id_key_locale_message_set_key"),
+            Some("messageSet")
+        );
+    }
+
+    /// Kn-dev spec p9/08 R11: `ui_message_tenant_id_key_locale_message_set_key` keeps a key's locales unique
+    /// ignoring case within each set (the base catalog is one set), and a set may repeat a base
+    /// row's key and locale.
+    #[sqlx::test(migrations = false)]
+    async fn ui_message_set_unique_ignores_locale_case(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = migrated(pool, connect).await;
+        let mut admin = tdb.admin().await;
+        let (tenant, _) = tree(&mut admin, "message-sets").await;
+        let insert = |locale: &'static str, set: Option<&'static str>| {
+            sqlx::query(
+                "INSERT INTO ui_message (id, tenant_id, key, locale, area, text, message_set, updated_at) \
+                 VALUES ($1, $2, 'tenant.greeting', $3, 'app', '\"Hello\"', $4, now())",
+            )
+            .bind(uuid::Uuid::now_v7())
+            .bind(tenant)
+            .bind(locale)
+            .bind(set)
+        };
+        let unique = (
+            "23505".to_owned(),
+            Some("ui_message_tenant_id_key_locale_message_set_key".to_owned()),
+        );
+        insert("en-US", None).execute(&mut admin).await.unwrap();
+        let e = insert("en-us", None).execute(&mut admin).await.unwrap_err();
+        assert_eq!(refusal(&e), unique, "the base catalog");
+        insert("en-us", Some("north")).execute(&mut admin).await.unwrap();
+        let e = insert("en-US", Some("north")).execute(&mut admin).await.unwrap_err();
+        assert_eq!(refusal(&e), unique, "one set");
+        insert("en-US", Some("south")).execute(&mut admin).await.unwrap();
+        let e = insert("en", Some("North")).execute(&mut admin).await.unwrap_err();
+        assert_eq!(
+            refusal(&e),
+            ("23514".into(), Some("ui_message_message_set_check".into())),
+            "a set name is lower case"
+        );
     }
 
     #[sqlx::test(migrations = false)]
@@ -250,17 +644,26 @@ mod tests {
             "job_type",
             "list_view",
             "member_quota",
+            "member_quota_usage",
             "message_template",
             "metric",
             "module_fetch_budget",
             "module_task",
             "module_wasm_binding",
+            "node_entitlement",
+            "node_quota",
             "oidc_provider",
             "oidc_provider_state",
             "operation_plan",
+            "org_assignment",
             "org_node",
             "org_node_closure",
+            "org_node_domain",
+            "org_node_domain_check",
+            "org_node_invitation",
+            "org_node_period_usage",
             "org_node_type",
+            "org_node_usage",
             "outbox",
             "outbox_dead",
             "package_install",
@@ -309,9 +712,45 @@ mod tests {
             "validation_rule",
         ]
         .iter()
-        .map(|table| ((*table).to_owned(), "tenant_isolation".to_owned()))
+        .flat_map(|table| {
+            // Kn-dev spec p9/06 R9, R26, R30, R32: the packaged `node` tables a migration makes
+            // carry kn-db's three tree policies beside it, none of them a bypass.
+            let tree: &[&str] = if super::NODE_SYSTEM_TABLES.contains(table) {
+                &["org_node_reach", "org_node_root_insert", "org_node_root_update"]
+            } else {
+                &[]
+            };
+            std::iter::once("tenant_isolation")
+                .chain(tree.iter().copied())
+                .map(|policy| ((*table).to_owned(), policy.to_owned()))
+                .collect::<Vec<_>>()
+        })
+        // Kn-dev spec p9/07 R14, R20: the two tree-scoped `public` tables add the reach set,
+        // each policy restrictive (`schema::tests::org_assignment_policies_are_rendered`).
+        .chain(
+            kn_db::policy::bound_user_tree_policies()
+                .into_iter()
+                .map(|p| ("org_assignment".to_owned(), p.name.to_owned())),
+        )
+        .chain(
+            kn_db::policy::tree_policies(kn_db::policy::TreeScope::Node { up: false })
+                .into_iter()
+                .map(|p| ("org_node_invitation".to_owned(), p.name.to_owned())),
+        )
+        // Kn-dev spec p9/05 R26, p9/13 R3: the `root-write` tables' three restrictive write
+        // policies.
+        .chain(["list_view", "ui_hierarchy"].into_iter().flat_map(|table| {
+            kn_db::policy::ROOT_WRITE_POLICY_NAMES
+                .iter()
+                .map(move |name| (table.to_owned(), (*name).to_owned()))
+        }))
         .collect();
-        assert_eq!(policies, expected, "tenant_isolation only, on the tenant tables");
+        let mut expected: Vec<(String, String)> = expected;
+        expected.sort();
+        assert_eq!(
+            policies, expected,
+            "tenant_isolation, the reach set of a tree-scoped table (the node tables' and the two public ones), and the root-write set"
+        );
     }
 
     /// Spec p1/05: `0002_outbox.sql` made the tables the linked kn-outbox expects (columns,
@@ -368,8 +807,12 @@ mod tests {
         // tenant table. Spec p2/09's `component` is a tenant table too, and so are spec p3/01's
         // `job_*` tables and `scheduled_job` (a worker's claim reads the queue in a `PlatformTx`).
         // Kn-dev spec p3/11's `approval_*` tables are tenant tables. Kn-dev spec p4/02's
-        // `module_signing_key` and `module_signing_key_rotation` are platform tables.
+        // `module_signing_key` and `module_signing_key_rotation` are platform tables. Kn-dev spec
+        // p9/10's `org_node_domain` and `org_node_domain_check` are tenant tables; `custom_host*`,
+        // `acme_account` and `acme_order_start` are platform tables (RLS forced, no policy).
         let tables = [
+            "acme_account",
+            "acme_order_start",
             "activity_source",
             "api",
             "api_call_budget",
@@ -401,6 +844,10 @@ mod tests {
             "credential_test",
             "credential_test_budget",
             "credential_type",
+            "custom_host",
+            "custom_host_certificate",
+            "custom_host_key",
+            "custom_host_revocation",
             "data_record_version",
             "document",
             "document_asset",
@@ -439,6 +886,7 @@ mod tests {
             "kn_export_catalog_guard",
             "list_view",
             "member_quota",
+            "member_quota_usage",
             "message_template",
             "metric",
             "migrate_once_step",
@@ -450,12 +898,20 @@ mod tests {
             "module_version",
             "module_version_file",
             "module_wasm_binding",
+            "node_entitlement",
+            "node_quota",
             "oidc_provider",
             "oidc_provider_state",
             "operation_plan",
+            "org_assignment",
             "org_node",
             "org_node_closure",
+            "org_node_domain",
+            "org_node_domain_check",
+            "org_node_invitation",
+            "org_node_period_usage",
             "org_node_type",
+            "org_node_usage",
             "outbox",
             "outbox_dead",
             "outbox_partition",
@@ -581,7 +1037,7 @@ mod tests {
             SchemaName::parse("tenant_b").unwrap(),
         );
         let db = tdb.db();
-        let mut tx = db.begin_tenant(&b).await.unwrap();
+        let mut tx = db.begin_tenant(&b, kn_db::NodeBinding::root("test")).await.unwrap();
         let bound: Vec<String> = sqlx::query_scalar("SELECT slug FROM tenant")
             .fetch_all(tx.conn())
             .await
@@ -736,5 +1192,66 @@ mod tests {
             states,
             ["ENTERPRISE", "FREE", "PROFESSIONAL", "UNLIMITED"].map(|code| (code.to_owned(), "SEEDED".to_owned()))
         );
+    }
+
+    /// Kn-dev spec p9/06 R37: migration 0139 gives every queued and dead event of core's outbox and
+    /// audit queue its tenant's root as its node.
+    #[sqlx::test(migrations = false)]
+    async fn outbox_backfills_root(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = TestDatabase::provision(pool, connect).await;
+        let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations");
+        let dir = std::env::temp_dir().join(format!("kn-core-p9-06-{}", uuid::Uuid::now_v7().simple()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for entry in std::fs::read_dir(&source).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_str().unwrap().to_owned();
+            if name.as_str() < "0139" {
+                std::fs::copy(&path, dir.join(&name)).unwrap();
+            }
+        }
+        let migrator = sqlx::migrate::Migrator::new(dir.as_path()).await.unwrap();
+        let before = [kn_db::migrate::Migrations::new("core", migrator)];
+        let result = kn_db::migrate::run(&tdb.database(), &before, &[], &DbOptions::default()).await;
+        std::fs::remove_dir_all(&dir).unwrap();
+        result.unwrap();
+
+        let mut admin = tdb.admin().await;
+        let tenant = uuid::Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO tenant (id, slug, name, edition, status, updated_at) \
+             VALUES ($1, 'queued', 'queued', 'PROFESSIONAL', 'ACTIVE', now())",
+        )
+        .bind(tenant)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+        for insert in [
+            "INSERT INTO public.outbox (partition, id, tenant_id, kind, headers, payload) \
+             VALUES (0, $1, $2, 'kn.test', '{}', '\\x00')",
+            "INSERT INTO audit_queue.outbox (partition, id, tenant_id, kind, headers, payload) \
+             VALUES (0, $1, $2, 'kn.test', '{}', '\\x00')",
+            "INSERT INTO public.outbox_dead (partition, seq, id, tenant_id, kind, headers, payload, reason) \
+             VALUES (0, 1, $1, $2, 'kn.test', '{}', '\\x00', 'test')",
+            "INSERT INTO audit_queue.outbox_dead (partition, seq, id, tenant_id, kind, headers, payload, reason) \
+             VALUES (0, 1, $1, $2, 'kn.test', '{}', '\\x00', 'test')",
+        ] {
+            sqlx::query(insert)
+                .bind(uuid::Uuid::now_v7())
+                .bind(tenant)
+                .execute(&mut admin)
+                .await
+                .unwrap();
+        }
+
+        crate::testing::migrate(&tdb).await;
+        for select in [
+            "SELECT org_node_id FROM public.outbox WHERE kind = 'kn.test'",
+            "SELECT org_node_id FROM public.outbox_dead WHERE kind = 'kn.test'",
+            "SELECT org_node_id FROM audit_queue.outbox WHERE kind = 'kn.test'",
+            "SELECT org_node_id FROM audit_queue.outbox_dead WHERE kind = 'kn.test'",
+        ] {
+            let nodes: Vec<uuid::Uuid> = sqlx::query_scalar(select).fetch_all(&mut admin).await.unwrap();
+            assert_eq!(nodes, [tenant], "{select}");
+        }
     }
 }

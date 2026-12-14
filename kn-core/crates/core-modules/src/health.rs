@@ -564,7 +564,9 @@ impl Monitor {
         delay: Duration,
     ) -> Result<(), HealthError> {
         let job = NewJob::new(PROBE_KIND, json!({"install": install, "probe": probe})).after(delay);
-        self.queue()?.enqueue(tx, job).await.map_err(other)?;
+        // Kn-dev spec p9/06 R6: a probe is the platform's own work, at the root.
+        let system = kn_jobs::NodeContext::system(tx.tenant(), "core.modules.health");
+        self.queue()?.enqueue(tx, &system, job).await.map_err(other)?;
         Ok(())
     }
 
@@ -593,12 +595,22 @@ impl Monitor {
             Count::Neutral => Ok(()),
             Count::Success if !had_failures => Ok(()),
             Count::Success => {
-                let mut tx = self.state.db().begin_tenant(scope).await.map_err(other)?;
+                let mut tx = self
+                    .state
+                    .db()
+                    .begin_tenant(scope, kn_db::NodeBinding::root("core-modules:health"))
+                    .await
+                    .map_err(other)?;
                 success(&mut tx, subject.id).await?;
                 tx.commit().await.map_err(other)
             }
             Count::Failure(code) => {
-                let mut tx = self.state.db().begin_tenant(scope).await.map_err(other)?;
+                let mut tx = self
+                    .state
+                    .db()
+                    .begin_tenant(scope, kn_db::NodeBinding::root("core-modules:health"))
+                    .await
+                    .map_err(other)?;
                 // The install may be gone or disabled since the call: its row then has no parent.
                 if store::get(&mut tx, subject.id, false).await?.is_none() {
                     return Ok(());
@@ -686,7 +698,12 @@ impl Monitor {
     }
 
     async fn attempt(&self, job: &Job, install: Uuid, probe: Uuid) -> Result<Outcome, HealthError> {
-        let mut tx = self.state.db().begin_tenant(&job.tenant).await.map_err(other)?;
+        let mut tx = self
+            .state
+            .db()
+            .begin_tenant(&job.tenant, kn_db::NodeBinding::root("core-modules:health"))
+            .await
+            .map_err(other)?;
         let row = read(&mut tx, install).await?;
         let found = store::get(&mut tx, install, false).await?;
         tx.commit().await.map_err(other)?;
@@ -697,7 +714,12 @@ impl Monitor {
             return Ok(Outcome::Done);
         }
         let result = self.probe(&job.tenant, &found).await;
-        let mut tx = self.state.db().begin_tenant(&job.tenant).await.map_err(other)?;
+        let mut tx = self
+            .state
+            .db()
+            .begin_tenant(&job.tenant, kn_db::NodeBinding::root("core-modules:health"))
+            .await
+            .map_err(other)?;
         let (pending, wake) = self.settle(&mut tx, Subject::of(&found), Some(probe), &result).await?;
         job.complete(&mut tx).await.map_err(other)?;
         self.commit(tx, pending, wake).await?;

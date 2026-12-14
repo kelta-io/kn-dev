@@ -11,7 +11,7 @@
 //! After the commit, each receipt is echoed to this process's config handlers, so the next read
 //! here sees the write (R9); other processes get it from `KN_CONFIG`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use core_events::{ConfigChange, ConfigChanged, ConfigDispatcher, emit_platform_config_changed};
@@ -24,7 +24,10 @@ use kn_settings::{Definition, SETTING_PLATFORM_VALUES, SETTING_VALUES, Scope, Se
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
-use crate::hooks::PROFILE_FIELD;
+use crate::hooks::{NODE_FIELD, PROFILE_FIELD};
+
+/// The label of the platform read of the node-admin marks (kn-dev spec p9/07 R28).
+const NODE_ADMIN_TX: &str = "settings.node-admin-keys";
 use crate::schema::Violation;
 use crate::value::{self, Limits};
 
@@ -53,6 +56,8 @@ pub struct StoredValue {
     pub tier: Option<String>,
     /// The profile, exactly when `scope` is `profile`.
     pub profile: Option<Uuid>,
+    /// The org node, exactly when `scope` is `org-node` (kn-dev spec p9/08 R3).
+    pub org_node: Option<Uuid>,
     /// The stored value; JSON `null` is a value.
     pub value: Value,
     /// When it was first stored (RFC 3339).
@@ -64,10 +69,11 @@ pub struct StoredValue {
 impl StoredValue {
     /// Where a write of this value goes, for the caller's `tenant`.
     pub fn target(&self, tenant: &TenantScope) -> Target {
-        match (self.scope, &self.tier, self.profile) {
-            (Scope::Tier, Some(code), _) => Target::Tier(code.clone()),
-            (Scope::Platform, _, _) => Target::Platform,
-            (Scope::Profile, _, Some(profile)) => Target::Profile(tenant.clone(), profile),
+        match (self.scope, &self.tier, self.profile, self.org_node) {
+            (Scope::Tier, Some(code), ..) => Target::Tier(code.clone()),
+            (Scope::Platform, ..) => Target::Platform,
+            (Scope::Profile, _, Some(profile), _) => Target::Profile(tenant.clone(), profile),
+            (Scope::OrgNode, _, _, Some(node)) => Target::OrgNode(tenant.clone(), node),
             _ => Target::Tenant(tenant.clone()),
         }
     }
@@ -80,6 +86,8 @@ pub enum Target {
     Tenant(TenantScope),
     /// A profile of the tenant of the scope.
     Profile(TenantScope, Uuid),
+    /// An org node of the tenant of the scope, never its root (kn-dev spec p9/08 R2, R3).
+    OrgNode(TenantScope, Uuid),
     /// The tier with this code (any case; upper-cased before the lookup).
     Tier(String),
     /// The platform.
@@ -92,8 +100,56 @@ impl Target {
         match self {
             Target::Tenant(_) => Scope::Tenant,
             Target::Profile(..) => Scope::Profile,
+            Target::OrgNode(..) => Scope::OrgNode,
             Target::Tier(_) => Scope::Tier,
             Target::Platform => Scope::Platform,
+        }
+    }
+
+    /// The tenant and the holder of a value in the tenant table; `None` for a tier or platform
+    /// value.
+    pub fn holder(&self) -> Option<(&TenantScope, Holder)> {
+        match self {
+            Target::Tenant(scope) => Some((scope, Holder::Tenant)),
+            Target::Profile(scope, profile) => Some((scope, Holder::Profile(*profile))),
+            Target::OrgNode(scope, node) => Some((scope, Holder::OrgNode(*node))),
+            Target::Tier(_) | Target::Platform => None,
+        }
+    }
+}
+
+/// Who holds a value of the tenant table `setting_value` (besides a user's own).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Holder {
+    /// The tenant (and its root node, kn-dev spec p9/08 R2).
+    Tenant,
+    /// A profile.
+    Profile(Uuid),
+    /// An org node below the root (kn-dev spec p9/08).
+    OrgNode(Uuid),
+}
+
+impl Holder {
+    /// Its scope.
+    pub fn scope(self) -> Scope {
+        match self {
+            Holder::Tenant => Scope::Tenant,
+            Holder::Profile(_) => Scope::Profile,
+            Holder::OrgNode(_) => Scope::OrgNode,
+        }
+    }
+
+    fn profile(self) -> Option<Uuid> {
+        match self {
+            Holder::Profile(id) => Some(id),
+            _ => None,
+        }
+    }
+
+    fn org_node(self) -> Option<Uuid> {
+        match self {
+            Holder::OrgNode(id) => Some(id),
+            _ => None,
         }
     }
 }
@@ -119,6 +175,20 @@ pub enum SettingsFailure {
         key: String,
         /// The code as given.
         code: String,
+    },
+    /// The id names no org node of the tenant (kn-dev spec p9/08 R3, R22).
+    #[error("{id} names no org node")]
+    UnknownOrgNode {
+        /// The key.
+        key: String,
+        /// The id as given.
+        id: Uuid,
+    },
+    /// The root's values are the tenant values (kn-dev spec p9/08 R2).
+    #[error("the root's values are the tenant values")]
+    OrgNodeIsRoot {
+        /// The key.
+        key: String,
     },
     /// The id names no profile of the tenant (write check 5).
     #[error("{id} names no profile")]
@@ -397,26 +467,94 @@ impl SettingsService {
         let profiles = self.inner.pipeline.registry().get(PROFILES);
         let profiles =
             profiles.ok_or_else(|| SettingsFailure::Unavailable(format!("{PROFILES} is not a collection")))?;
-        let mut tx = self.inner.db.begin_tenant(tenant).await?;
+        let mut tx = self
+            .inner
+            .db
+            .begin_tenant(tenant, kn_db::NodeBinding::root("core-settings:service"))
+            .await?;
         let found = store::exists(&mut Tx::Tenant(&mut tx), profiles, id).await;
         tx.rollback().await?;
         Ok(found?)
     }
 
-    /// Every value stored for `tenant`, its profiles, its tiers and the platform, ordered by key,
-    /// then scope (profile, tenant, tier, platform), then profile and tier code. No user value.
+    /// The path of `node` in `tenant` (kn-dev spec p9/08 C4): `None` when it names no node of the
+    /// tenant, empty for the root.
+    pub async fn node_path(&self, tenant: &TenantScope, node: Uuid) -> Result<Option<Vec<Uuid>>, SettingsFailure> {
+        let mut tx = self
+            .inner
+            .db
+            .begin_tenant(tenant, kn_db::NodeBinding::root("core-settings:service"))
+            .await?;
+        let path = crate::nodes::path_in(&mut tx, node).await;
+        tx.rollback().await?;
+        Ok(path?)
+    }
+
+    /// Kn-dev spec p9/07 R28: the keys whose definitions are `nodeAdminEditable`, each with the
+    /// list setting its `nodeAdminChoices` names, read now from `setting_definition` (the loader
+    /// writes every package's definitions there; nothing caches the marks).
+    pub async fn node_admin_keys(&self) -> Result<BTreeMap<String, Option<String>>, SettingsFailure> {
+        let mut tx = self.inner.db.begin_platform(NODE_ADMIN_TX).await?;
+        let rows: Vec<(String, Option<String>)> = sqlx::query_as(
+            "SELECT key, node_admin_choices FROM setting_definition WHERE node_admin_editable ORDER BY key",
+        )
+        .fetch_all(tx.conn())
+        .await?;
+        tx.rollback().await?;
+        Ok(rows.into_iter().collect())
+    }
+
+    /// Kn-dev spec p9/07 R29: the nodes in the reach of `node` in `tenant`, it and every node
+    /// below it, read now from `org_node_closure`.
+    pub async fn subtree(&self, tenant: &TenantScope, node: Uuid) -> Result<BTreeSet<Uuid>, SettingsFailure> {
+        let mut tx = self
+            .inner
+            .db
+            .begin_tenant(tenant, kn_db::NodeBinding::root("core-settings:service"))
+            .await?;
+        let below = crate::nodes::subtree_in(&mut tx, node).await;
+        tx.rollback().await?;
+        Ok(below?)
+    }
+
+    /// Kn-dev spec p9/07 R30: the display name of each of `names` that names a row of
+    /// `collection` in `tenant`, by name; a name that names no row is left out.
+    pub async fn display_names(
+        &self,
+        tenant: &TenantScope,
+        collection: &str,
+        names: &[String],
+    ) -> Result<BTreeMap<String, String>, SettingsFailure> {
+        let mut tx = self
+            .inner
+            .db
+            .begin_tenant(tenant, kn_db::NodeBinding::root("core-settings:service"))
+            .await?;
+        let found = crate::nodes::display_names_in(&mut tx, collection, names).await;
+        tx.rollback().await?;
+        found
+    }
+
+    /// Every value stored for `tenant`, its profiles, its org nodes, its tiers and the platform,
+    /// ordered by key, then scope (profile, org-node, tenant, tier, platform), then profile, node
+    /// and tier code. No user value.
     pub async fn values(&self, tenant: &TenantScope) -> Result<Vec<StoredValue>, SettingsFailure> {
         let mut values = self.platform_values(None).await?;
         let collection = self.collection()?;
-        let mut tx = self.inner.db.begin_tenant(tenant).await?;
+        let mut tx = self
+            .inner
+            .db
+            .begin_tenant(tenant, kn_db::NodeBinding::root("core-settings:service"))
+            .await?;
         let records = store::list(&mut Tx::Tenant(&mut tx), collection).await;
         tx.rollback().await?;
         values.extend(records?.iter().filter_map(tenant_value));
         values.sort_by(|a, b| {
-            (a.key.as_str(), rank(a.scope), a.profile, a.tier.as_deref()).cmp(&(
+            (a.key.as_str(), rank(a.scope), a.profile, a.org_node, a.tier.as_deref()).cmp(&(
                 b.key.as_str(),
                 rank(b.scope),
                 b.profile,
+                b.org_node,
                 b.tier.as_deref(),
             ))
         });
@@ -429,7 +567,11 @@ impl SettingsService {
             return Ok(Some(value));
         }
         let collection = self.collection()?;
-        let mut tx = self.inner.db.begin_tenant(tenant).await?;
+        let mut tx = self
+            .inner
+            .db
+            .begin_tenant(tenant, kn_db::NodeBinding::root("core-settings:service"))
+            .await?;
         let record = store::find(&mut Tx::Tenant(&mut tx), collection, id, false).await;
         tx.rollback().await?;
         Ok(record?.as_ref().and_then(tenant_value))
@@ -438,21 +580,18 @@ impl SettingsService {
     /// The `id` of the value of `key` stored at `target`, if any (a `POST` that would replace
     /// one is a conflict).
     pub async fn stored_id(&self, key: &str, target: &Target) -> Result<Option<Uuid>, SettingsFailure> {
+        if let Some((scope, holder)) = target.holder() {
+            let mut tx = self
+                .inner
+                .db
+                .begin_tenant(scope, kn_db::NodeBinding::root("core-settings:service"))
+                .await?;
+            let found = self.find_tenant_value(&mut Tx::Tenant(&mut tx), key, holder).await;
+            tx.rollback().await?;
+            return Ok(found?.as_ref().and_then(record_id));
+        }
         match target {
-            Target::Tenant(scope) => {
-                let mut tx = self.inner.db.begin_tenant(scope).await?;
-                let found = self.find_tenant_value(&mut Tx::Tenant(&mut tx), key, None).await;
-                tx.rollback().await?;
-                Ok(found?.as_ref().and_then(record_id))
-            }
-            Target::Profile(scope, profile) => {
-                let mut tx = self.inner.db.begin_tenant(scope).await?;
-                let found = self
-                    .find_tenant_value(&mut Tx::Tenant(&mut tx), key, Some(*profile))
-                    .await;
-                tx.rollback().await?;
-                Ok(found?.as_ref().and_then(record_id))
-            }
+            Target::Tenant(_) | Target::Profile(..) | Target::OrgNode(..) => Ok(None),
             Target::Tier(code) => Ok(self
                 .platform_values(None)
                 .await?
@@ -504,6 +643,7 @@ impl SettingsService {
                     scope,
                     tier,
                     profile: None,
+                    org_node: None,
                     value: serde_json::from_str(&value).ok()?,
                     created_at,
                     updated_at,
@@ -522,7 +662,7 @@ impl SettingsService {
         value: Value,
     ) -> Result<(), SettingsFailure> {
         let view = match target {
-            Target::Tenant(scope) | Target::Profile(scope, _) => self
+            Target::Tenant(scope) | Target::Profile(scope, _) | Target::OrgNode(scope, _) => self
                 .inner
                 .settings
                 .tenant(scope.id())
@@ -538,13 +678,9 @@ impl SettingsService {
         };
         value_ok(&definition, &value, target.scope(), &view)?;
         let reference = platform_credential_types(&definition.schema);
-        let receipts = match target {
-            Target::Tenant(scope) => self.put_tenant(actor, request_id, scope, None, key, value).await?,
-            Target::Profile(scope, profile) => {
-                self.put_tenant(actor, request_id, scope, Some(*profile), key, value)
-                    .await?
-            }
-            _ => {
+        let receipts = match target.holder() {
+            Some((scope, holder)) => self.put_tenant(actor, request_id, scope, holder, key, value).await?,
+            None => {
                 self.put_platform(
                     actor,
                     request_id,
@@ -573,9 +709,16 @@ impl SettingsService {
         let definition = definition(&view, key)?.clone();
         scope_allowed(&definition, target.scope())?;
         let receipts = match target {
-            Target::Tenant(scope) => self.delete_tenant(actor, request_id, scope, None, key).await?,
+            Target::Tenant(scope) => {
+                self.delete_tenant(actor, request_id, scope, Holder::Tenant, key)
+                    .await?
+            }
             Target::Profile(scope, profile) => {
-                self.delete_tenant(actor, request_id, scope, Some(*profile), key)
+                self.delete_tenant(actor, request_id, scope, Holder::Profile(*profile), key)
+                    .await?
+            }
+            Target::OrgNode(scope, node) => {
+                self.delete_tenant(actor, request_id, scope, Holder::OrgNode(*node), key)
                     .await?
             }
             Target::Tier(code) => {
@@ -601,29 +744,30 @@ impl SettingsService {
         }
     }
 
-    /// The tenant's value of `key`, or `profile`'s when given.
+    /// `holder`'s value of `key`.
     async fn find_tenant_value(
         &self,
         tx: &mut Tx<'_, '_>,
         key: &str,
-        profile: Option<Uuid>,
+        holder: Holder,
     ) -> Result<Option<Record>, SettingsFailure> {
         let collection = self.collection()?;
         let rows = store::find_by(tx, collection, "key", &json!(key)).await?;
-        let scope = if profile.is_some() {
-            Scope::Profile
-        } else {
-            Scope::Tenant
-        };
-        Ok(rows
-            .into_iter()
-            .find(|r| r.get("scope").and_then(Value::as_str) == Some(scope.as_str()) && profile_of(r) == profile))
+        Ok(rows.into_iter().find(|r| {
+            r.get("scope").and_then(Value::as_str) == Some(holder.scope().as_str())
+                && profile_of(r) == holder.profile()
+                && node_of(r) == holder.org_node()
+        }))
     }
 
     /// `user`'s own values, by key (spec p2/23), read in one `TenantTx`.
     pub async fn own_values(&self, tenant: &TenantScope, user: Uuid) -> Result<Vec<StoredValue>, SettingsFailure> {
         let collection = self.collection()?;
-        let mut tx = self.inner.db.begin_tenant(tenant).await?;
+        let mut tx = self
+            .inner
+            .db
+            .begin_tenant(tenant, kn_db::NodeBinding::root("core-settings:service"))
+            .await?;
         let records = store::list_owned(&mut Tx::Tenant(&mut tx), collection, user).await;
         tx.rollback().await?;
         let mut values: Vec<StoredValue> = records?.iter().filter_map(own_value).collect();
@@ -655,7 +799,11 @@ impl SettingsService {
         let collection = self.collection()?;
         let admissions = Admissions::closed_route(collection)?;
         let request = Request::caller(actor, &admissions, request_id, None);
-        let mut tx = self.inner.db.begin_tenant(tenant).await?;
+        let mut tx = self
+            .inner
+            .db
+            .begin_tenant(tenant, kn_db::NodeBinding::root("core-settings:service"))
+            .await?;
         let written = self
             .inner
             .pipeline
@@ -696,7 +844,11 @@ impl SettingsService {
         let collection = self.collection()?;
         let admissions = Admissions::closed_route(collection)?;
         let request = Request::caller(actor, &admissions, request_id, None);
-        let mut tx = self.inner.db.begin_tenant(tenant).await?;
+        let mut tx = self
+            .inner
+            .db
+            .begin_tenant(tenant, kn_db::NodeBinding::root("core-settings:service"))
+            .await?;
         let written = self
             .inner
             .pipeline
@@ -727,7 +879,11 @@ impl SettingsService {
         let collection = self.collection()?;
         let admissions = Admissions::closed_route(collection)?;
         let request = Request::caller(actor, &admissions, request_id, None);
-        let mut tx = self.inner.db.begin_tenant(tenant).await?;
+        let mut tx = self
+            .inner
+            .db
+            .begin_tenant(tenant, kn_db::NodeBinding::root("core-settings:service"))
+            .await?;
         let written = self
             .inner
             .pipeline
@@ -773,15 +929,19 @@ impl SettingsService {
         actor: &Actor,
         request_id: Option<&str>,
         scope: &TenantScope,
-        profile: Option<Uuid>,
+        holder: Holder,
         key: &str,
         value: Value,
     ) -> Result<Vec<OutboxReceipt>, SettingsFailure> {
         let collection = self.collection()?;
         let admissions = Admissions::closed_route(collection)?;
         let request = Request::caller(actor, &admissions, request_id, None);
-        let mut tx = self.inner.db.begin_tenant(scope).await?;
-        let existing = self.find_tenant_value(&mut Tx::Tenant(&mut tx), key, profile).await?;
+        let mut tx = self
+            .inner
+            .db
+            .begin_tenant(scope, kn_db::NodeBinding::root("core-settings:service"))
+            .await?;
+        let existing = self.find_tenant_value(&mut Tx::Tenant(&mut tx), key, holder).await?;
         let written = match existing.and_then(|r| record_id(&r)) {
             Some(id) => {
                 let mut body = Map::new();
@@ -793,14 +953,12 @@ impl SettingsService {
             }
             None => {
                 let mut body = Map::new();
-                let level = if profile.is_some() {
-                    Scope::Profile
-                } else {
-                    Scope::Tenant
-                };
-                body.insert("scope".into(), json!(level.as_str()));
-                if let Some(profile) = profile {
+                body.insert("scope".into(), json!(holder.scope().as_str()));
+                if let Some(profile) = holder.profile() {
                     body.insert(PROFILE_FIELD.into(), json!(profile.to_string()));
+                }
+                if let Some(node) = holder.org_node() {
+                    body.insert(NODE_FIELD.into(), json!(node.to_string()));
                 }
                 body.insert("key".into(), json!(key));
                 body.insert("value".into(), value);
@@ -831,15 +989,19 @@ impl SettingsService {
         actor: &Actor,
         request_id: Option<&str>,
         scope: &TenantScope,
-        profile: Option<Uuid>,
+        holder: Holder,
         key: &str,
     ) -> Result<Vec<OutboxReceipt>, SettingsFailure> {
         let collection = self.collection()?;
         let admissions = Admissions::closed_route(collection)?;
         let request = Request::caller(actor, &admissions, request_id, None);
-        let mut tx = self.inner.db.begin_tenant(scope).await?;
+        let mut tx = self
+            .inner
+            .db
+            .begin_tenant(scope, kn_db::NodeBinding::root("core-settings:service"))
+            .await?;
         let Some(id) = self
-            .find_tenant_value(&mut Tx::Tenant(&mut tx), key, profile)
+            .find_tenant_value(&mut Tx::Tenant(&mut tx), key, holder)
             .await?
             .and_then(|r| record_id(&r))
         else {
@@ -938,6 +1100,7 @@ impl SettingsService {
         let context = EventContext {
             correlation_id: request_id.map(str::to_owned),
             user_id: by,
+            org_node: None,
         };
         let event = ConfigChanged {
             collection: SETTING_PLATFORM_VALUES.to_owned(),
@@ -968,9 +1131,9 @@ impl SettingsService {
     }
 }
 
-/// A tenant or profile value; a user value is its owner's alone.
+/// A tenant, org-node or profile value; a user value is its owner's alone.
 fn tenant_value(record: &Record) -> Option<StoredValue> {
-    stored_value(record).filter(|v| matches!(v.scope, Scope::Tenant | Scope::Profile))
+    stored_value(record).filter(|v| matches!(v.scope, Scope::Tenant | Scope::OrgNode | Scope::Profile))
 }
 
 fn own_value(record: &Record) -> Option<StoredValue> {
@@ -984,6 +1147,7 @@ fn stored_value(record: &Record) -> Option<StoredValue> {
         scope: Scope::parse(record.get("scope")?.as_str()?)?,
         tier: None,
         profile: profile_of(record),
+        org_node: node_of(record),
         value: record.get("value").cloned().unwrap_or(Value::Null),
         created_at: record.get("createdAt").and_then(Value::as_str).map(str::to_owned),
         updated_at: record.get("updatedAt").and_then(Value::as_str).map(str::to_owned),
@@ -993,14 +1157,19 @@ fn stored_value(record: &Record) -> Option<StoredValue> {
 fn rank(scope: Scope) -> u8 {
     match scope {
         Scope::Profile => 0,
-        Scope::Tenant => 1,
-        Scope::Tier => 2,
-        _ => 3,
+        Scope::OrgNode => 1,
+        Scope::Tenant => 2,
+        Scope::Tier => 3,
+        _ => 4,
     }
 }
 
 fn profile_of(record: &Record) -> Option<Uuid> {
     record.get(PROFILE_FIELD)?.as_str()?.parse().ok()
+}
+
+fn node_of(record: &Record) -> Option<Uuid> {
+    record.get(NODE_FIELD)?.as_str()?.parse().ok()
 }
 
 fn record_id(record: &Record) -> Option<Uuid> {

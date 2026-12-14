@@ -53,6 +53,7 @@ paths:
         makes (kn-dev spec p4/16 C9): the attachments view shows attach and delete only when it is
         `true`. A failed check is `424 FILES_ACCESS_UNAVAILABLE`, never a guess.
       x-kn-caller: member
+      x-kn-tree: {scope: reach}
       parameters:
         - { name: 'filter[collection]', in: query, required: true, schema: { type: string, minLength: 1, maxLength: 255 }, description: The parent's collection name. }
         - { name: 'filter[record]', in: query, required: true, schema: { type: string, minLength: 1, maxLength: 64 }, description: The parent's record id. }
@@ -94,6 +95,7 @@ paths:
         `content-length`, `x-amz-checksum-sha256` (base64 of the digest) and `if-none-match: *`. A
         browser cannot set `content-length`; it sends the exact body, so the length matches.
       x-kn-caller: member
+      x-kn-tree: {scope: reach}
       requestBody:
         required: true
         content:
@@ -122,6 +124,7 @@ paths:
       summary: One attachment, PENDING or STORED.
       description: Needs read access to the parent. A `DELETING` attachment is `404 NOT_FOUND`, as is an id that is not a UUID.
       x-kn-caller: member
+      x-kn-tree: {scope: reach}
       responses:
         '200':
           description: The attachment.
@@ -142,6 +145,7 @@ paths:
         A PENDING or STORED attachment becomes `DELETING` with its audit event in one transaction;
         its object and row go once its upload link has expired. It is gone from every read at once.
       x-kn-caller: member
+      x-kn-tree: {scope: reach}
       responses:
         '204':
           description: Deleted. No body.
@@ -170,6 +174,7 @@ paths:
         wins: `404`). A STORED attachment answers `200` again with no store call. A store failure
         or timeout is `424 FILES_STORE_UNAVAILABLE` and changes nothing.
       x-kn-caller: member
+      x-kn-tree: {scope: reach}
       responses:
         '200':
           description: The STORED attachment.
@@ -200,6 +205,7 @@ paths:
         attachment. Its audit event commits before the answer. The resource's `id` is a UUIDv7 that
         is not stored; the `201` has no `Location`, since the link cannot be read again.
       x-kn-caller: member
+      x-kn-tree: {scope: reach}
       responses:
         '201':
           description: The link.
@@ -230,6 +236,7 @@ paths:
         Each download is audited (`files.attachment.download-link-issued`) before its first byte.
         The attachments view's download row action is this route with `save: true`.
       x-kn-caller: member
+      x-kn-tree: {scope: reach}
       responses:
         '200':
           description: The stored bytes.

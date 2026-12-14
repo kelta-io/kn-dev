@@ -30,13 +30,89 @@ pub(crate) async fn migrate(tdb: &TestDatabase) {
     if let Err(e) = kn_db::migrate::run(&tdb.database(), &sets, &steps, &DbOptions::default()).await {
         panic!("migrate: {}", e.lines().join("\n"));
     }
+    let mut admin = tdb.admin().await;
+    // Once per database: a test that runs the job again keeps the fixtures it has.
+    let installed: bool = sqlx::query_scalar("SELECT to_regnamespace('kn_test') IS NOT NULL")
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+    if installed {
+        return;
+    }
+    if let Err(e) = sqlx::raw_sql(TEST_ROOT_ASSIGNMENT_IDS).execute(&mut admin).await {
+        panic!("the test assignment fixtures: {e}");
+    }
+}
+
+/// Test databases only (kn-dev spec p9/02): the default root assignment ids and the fixtures'
+/// `kn_test.root_profile` (see the file).
+const TEST_ROOT_ASSIGNMENT_IDS: &str = include_str!("testing/assignments.sql");
+
+/// A template fingerprint's extra text for `name`: the crate version, the hash of
+/// [`TEST_ROOT_ASSIGNMENT_IDS`], which every template carries, and the hash of this process's
+/// distribution set ([`distribution_digest`]), so a change to either is a new template.
+///
+/// [`migrate`]'s `load-core-metadata-package` installs the set's package graph and records its
+/// hash, so a template built by a process that loaded kn-notify (or another module) differs from
+/// one built with the compiled index alone. With the set in the fingerprint, each set has its own
+/// template, and none depends on which test built it first. Load the set before this call.
+pub(crate) fn template_extra(name: &str) -> String {
+    use std::hash::{Hash as _, Hasher as _};
+    let mut hasher = std::hash::DefaultHasher::new();
+    TEST_ROOT_ASSIGNMENT_IDS.hash(&mut hasher);
+    format!(
+        "{}+fixtures-{:016x}+modules-{}{name}",
+        env!("CARGO_PKG_VERSION"),
+        hasher.finish(),
+        distribution_digest()
+    )
+}
+
+/// The hash of this process's distribution set (`core_modules::seed::distribution`: the compiled
+/// index, or what the test [`load`](core_modules::seed::load)ed): each module's id and the
+/// SHA-256 of each of its files, in set order.
+fn distribution_digest() -> String {
+    use std::hash::{Hash as _, Hasher as _};
+    let set =
+        core_modules::seed::distribution().unwrap_or_else(|problems| panic!("the distribution set: {problems:?}"));
+    let mut hasher = std::hash::DefaultHasher::new();
+    for module in set {
+        module.id.hash(&mut hasher);
+        for file in &module.files {
+            file.sha256.hash(&mut hasher);
+        }
+    }
+    format!("{:016x}", hasher.finish())
+}
+
+/// `claims` with the default binding (`nid`, `aid`) of their `sub` in `tid` added when they have a
+/// subject and no `nid`, as [`Running::assertion`] signs them (kn-dev spec p9/02 R26).
+pub(crate) fn bound(mut claims: serde_json::Value) -> serde_json::Value {
+    if let Some(object) = claims.as_object_mut()
+        && !object.contains_key("nid")
+        && let Some(subject) = object
+            .get("sub")
+            .and_then(|v| v.as_str())
+            .and_then(|v| Uuid::try_parse(v).ok())
+        && let Some(tenant) = object
+            .get("tid")
+            .and_then(|v| v.as_str())
+            .and_then(|v| Uuid::try_parse(v).ok())
+    {
+        let binding = kn_service::assertion::testing::default_binding(tenant, subject);
+        object.insert("nid".to_owned(), serde_json::json!(binding.node.to_string()));
+        object.insert("aid".to_owned(), serde_json::json!(binding.assignment.to_string()));
+    }
+    claims
 }
 
 /// A `sqlx::test` database with the role contract, migrated to head: a copy of one template
-/// per Postgres server, migrated once by the first test (kn-sdk-rust `kn_db::testing`).
+/// per Postgres server and distribution set ([`template_extra`]), migrated once by the first test
+/// (kn-sdk-rust `kn_db::testing`). A test that loads a set calls it after the load.
 pub(crate) async fn migrated(pool: PgPoolOptions, connect: PgConnectOptions) -> TestDatabase {
     let sets = [crate::schema::migrations()];
-    let fingerprint = kn_db::testing::migrations_fingerprint(&sets, env!("CARGO_PKG_VERSION"));
+    let extra = template_extra("");
+    let fingerprint = kn_db::testing::migrations_fingerprint(&sets, &extra);
     TestDatabase::provision_from_template(pool, connect, &fingerprint, async |tdb| migrate(tdb).await).await
 }
 
@@ -127,7 +203,9 @@ async fn try_provision_core(nats: &Nats) -> Result<(), String> {
 
 /// An emitter on `db` whose audit queue's partitions are loaded, as `service()` builds one.
 pub(crate) async fn emitter_on(db: &Db) -> Emitter {
-    Emitter::new(Outbox::connect(db).await.unwrap(), || None).with_audit(audit_queue_on(db).await)
+    Emitter::new(Outbox::connect(db).await.unwrap(), || None)
+        .with_audit(audit_queue_on(db).await)
+        .with_writer_bindings(std::sync::Arc::new(core_org_tree::hop::Writers))
 }
 
 /// Core's audit queue on `db`, its partitions loaded.
@@ -450,6 +528,58 @@ impl Drop for StopOnDrop {
 /// The key the test stack seals with.
 pub(crate) const FIELD_KEY: [u8; 32] = [7; 32];
 
+/// Kn-dev spec p9/10 R15: a certificate key belongs to its host's `custom_host` row, whose key
+/// is the host name; the key row cascades with it.
+pub(crate) fn certificate_exceptions() -> Vec<kn_db::testing::Exception> {
+    vec![kn_db::testing::Exception::new(
+        "custom_host_key",
+        kn_db::testing::Convention::Ids,
+        "references custom_host by its text key, the host (R6: the key goes with the holding)",
+    )]
+}
+
+/// Kn-dev spec p9/10 R12: the host registry is platform data, keyed by the host, which is
+/// unique across tenants. `custom_host` and `custom_host_revocation` name the holding tenant in
+/// `tenant_id` but are no tenant tables: RLS is forced with no policy, so no `TenantTx` reads
+/// them, and a revocation outlives its tenant (no foreign key). `custom_host_certificate` follows
+/// its host's row (no creation time: `updated_at` is when its state last changed).
+pub(crate) fn custom_host_exceptions() -> Vec<kn_db::testing::Exception> {
+    use kn_db::testing::{Convention, Exception};
+    const PLATFORM: &str = "a platform table naming its holding tenant (kn-dev spec p9/10 R12)";
+    let mut exceptions = vec![
+        Exception::new(
+            "custom_host",
+            Convention::Ids,
+            "keyed by the host, unique across tenants (R12)",
+        ),
+        Exception::new(
+            "custom_host",
+            Convention::Types,
+            "a holding: updated_at only, it moves between tenants (R12)",
+        ),
+        Exception::new(
+            "custom_host_certificate",
+            Convention::Ids,
+            "keyed by its custom_host row's host",
+        ),
+        Exception::new(
+            "custom_host_certificate",
+            Convention::Types,
+            "follows its host's row: updated_at only",
+        ),
+    ];
+    for table in ["custom_host", "custom_host_revocation"] {
+        for convention in [
+            Convention::TenantTables,
+            Convention::OnePolicyForm,
+            Convention::TreeScoped,
+        ] {
+            exceptions.push(Exception::new(table, convention, PLATFORM));
+        }
+    }
+    exceptions
+}
+
 /// The ring of [`FIELD_KEY`].
 pub(crate) fn test_field_keys() -> Arc<core_protection::FieldKeys> {
     match core_protection::FieldKeys::new(FIELD_KEY, Vec::new()) {
@@ -467,6 +597,7 @@ pub(crate) const TEST_CA: &[u8] = include_bytes!("../tests/fixtures/ca.test-only
 pub(crate) fn outbound(native: core_modules::native::NativeAddresses) -> crate::config::Outbound {
     match kn_egress::Roots::with_extra_pem(TEST_CA) {
         Ok(roots) => crate::config::Outbound {
+            acme_roots: Arc::new(kn_egress::Roots::webpki()),
             egress_roots: Arc::new(roots),
             native_modules: native,
             principal_tokens: None,
@@ -566,6 +697,145 @@ pub(crate) fn org_tree_exceptions() -> Vec<kn_db::testing::Exception> {
             "node_type references org_node_type by name (spec p9/01)",
         ),
     ]
+}
+
+/// Kn-dev spec p9/03 R12, convention 8: the tenant tables that carry no node, each with why. A
+/// system collection's table is generated from the registry (its `treeScope` is `root`, refused
+/// to a non-root binding at the API, R36); the rest are listed by hand, grouped by reason.
+pub(crate) fn tree_scope_exceptions() -> Vec<kn_db::testing::Exception> {
+    use kn_db::testing::{Convention, Exception};
+    let registry = crate::wiring::registry().expect("the system registry builds");
+    let mut exceptions: Vec<Exception> = registry
+        .collections()
+        .iter()
+        // A `root-write` table passes convention 8 with its own policy set (kn-dev spec p9/05 R26).
+        .filter(|c| {
+            !matches!(
+                c.tree.scope,
+                core_model::TreeScope::Node | core_model::TreeScope::RootWrite
+            ) && c.tenancy() == core_model::Tenancy::Tenant
+        })
+        // A view over `event_dead_letter` (migration 0077), not a table.
+        .filter(|c| c.table() != "tenant_module_dead_letter")
+        .map(|c| {
+            Exception::new(
+                c.table(),
+                Convention::TreeScoped,
+                "a root system collection: refused to a non-root binding at the API (R36)",
+            )
+        })
+        .collect();
+    let groups: [(&str, &[&str]); 10] = [
+        (
+            "the org tree itself: a node's ancestry, read by the reach (spec p9/01)",
+            &["org_node_closure"],
+        ),
+        (
+            "a tenant-wide counter, budget or ledger: one row per tenant or key, never a record of a node",
+            &[
+                "api_call_budget",
+                "audit_storage_usage",
+                "auto_number_counter",
+                "credential_test_budget",
+                "document_usage",
+                "member_quota_usage",
+                "module_fetch_budget",
+                "quota_usage",
+                "rate_tenant_head",
+                "rate_tenant_realm",
+                "rate_tenant_receipt",
+                "tenant_module_budget",
+                "tenant_module_caller_budget",
+            ],
+        ),
+        (
+            "a node's usage counter: counts and node ids, never a record's data (kn-dev spec p9/11 \
+             R12, R26); written by core's usage report at the root or by the meter triggers",
+            &["org_node_period_usage", "org_node_usage"],
+        ),
+        (
+            "platform work's queue or delivery ledger: claimed and moved in labelled platform \
+             transactions, never through a node binding",
+            &[
+                "audit_pending",
+                "audit_receipt",
+                "event_dead_letter",
+                "job_queue",
+                "job_queue_dead",
+                "search_coverage",
+                "search_reindex",
+                "search_retry",
+                "tenant_module_notice",
+            ],
+        ),
+        (
+            "a configuration head or revision of the tenant, read at the root (rule 3)",
+            &["authz_revision", "ui_input_tenant_head"],
+        ),
+        (
+            "a principal's credential or sign-in state: scoped by its user and assignment (spec \
+             p9/02), never by a record's node",
+            &[
+                "audit_intake_key",
+                "credential_read_window",
+                "credential_secret",
+                "credential_state",
+                "federated_user_receipt",
+                "identity_creation_receipt",
+                "identity_profile_security",
+                "identity_tenant_security",
+                "identity_user_security",
+                "oidc_provider_state",
+                "personal_access_token",
+            ],
+        ),
+        (
+            "history and search: refused to a non-root binding until slice 05 places them (R36, \
+             spec §4)",
+            &["data_record_version", "record_version"],
+        ),
+        (
+            "configuration, module host and package state: written and read at the root",
+            &[
+                "config_git_save_branch",
+                "config_plan_approval",
+                "module_wasm_binding",
+                "package_install",
+                "package_resource",
+                "tenant_module_blob",
+                "tenant_module_health",
+                "tenant_module_route",
+                "tenant_module_subscription",
+                "tenant_module_version",
+                "tenant_module_version_file",
+            ],
+        ),
+        (
+            "an operation plan: the caller's own, served below the root only for the binding's \
+             assignment (kn-dev spec p9/06 R33)",
+            &["operation_plan"],
+        ),
+        (
+            "a document's own rows: reached only through their document, which sits at its \
+             record's node (kn-dev spec p9/06 R32); `document_attempt` is the rate ledger",
+            &[
+                "document_attempt",
+                "document_content",
+                "document_field",
+                "document_page",
+                "document_record",
+                "document_view",
+            ],
+        ),
+    ];
+    for (reason, tables) in groups {
+        exceptions.extend(
+            tables
+                .iter()
+                .map(|t| Exception::new(*t, Convention::TreeScoped, reason)),
+        );
+    }
+    exceptions
 }
 
 /// The catalog exceptions of the module stores (spec p4/01 C9, C15): a blob is content-addressed,
@@ -933,6 +1203,12 @@ impl Running {
             .for_request(crate::AUDIENCE, tenant, user, method, path_and_query)
     }
 
+    /// `claims` signed as they are, with the default binding of their subject added
+    /// ([`bound`]).
+    pub(crate) fn sign_bound(&self, claims: &serde_json::Value) -> String {
+        self.signer.sign_claims(&bound(claims.clone()))
+    }
+
     /// `http://<addr><path>`.
     pub(crate) fn url(&self, path: &str) -> String {
         format!("http://{}{path}", self.addr)
@@ -1011,8 +1287,9 @@ pub(crate) fn test_wasm_bootstrap() -> core_wasm::Bootstrap {
     }
 }
 
-/// Deletes the `org-node.created` audit events provisioning left (kn-dev spec p9/01 R7: every
-/// tenant's root is audited) from the audit queues and the pending tables, which hold their
+/// Deletes the `org-node.created` and `org-assignment.created` audit events provisioning left
+/// (kn-dev spec p9/01 R7: every tenant's root is audited; p9/02 R9: so is the first admin's root
+/// assignment) from the audit queues and the pending tables, which hold their
 /// charge, for fixtures that count their own audit events from an empty queue. Returns how many
 /// events it deleted.
 pub(crate) async fn drop_root_audits(tdb: &TestDatabase) -> usize {
@@ -1021,7 +1298,7 @@ pub(crate) async fn drop_root_audits(tdb: &TestDatabase) -> usize {
         "SELECT (p ->> 'eventId')::uuid FROM \
          (SELECT convert_from(payload, 'UTF8')::jsonb AS p FROM audit_queue.outbox \
           UNION ALL SELECT convert_from(payload, 'UTF8')::jsonb FROM audit_queue.platform_outbox) q \
-         WHERE p ->> 'eventType' = 'org-node.created'",
+         WHERE p ->> 'eventType' IN ('org-node.created', 'org-assignment.created')",
     )
     .fetch_all(&mut admin)
     .await

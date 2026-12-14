@@ -171,7 +171,10 @@ impl Reader {
             Err(_) => self.settings.platform().u64_or(READ_AUDIT_WINDOW, 3600),
         }
         .clamp(60, 86_400);
-        let mut tx = self.db.begin_tenant(tenant).await?;
+        let mut tx = self
+            .db
+            .begin_tenant(tenant, kn_db::NodeBinding::root("kn-core:vault/api_operation"))
+            .await?;
         let row = store::api_credential(&mut tx, name).await?;
         if check(row.as_ref(), base_url).is_err() {
             return self.refused(tx, refusal_reason(row.as_ref(), base_url)).await;

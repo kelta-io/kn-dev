@@ -23,6 +23,7 @@ paths:
       operationId: createModuleActionCall
       x-kn-agent: {expose: tool, tier: write, gate: none}
       x-kn-caller: member
+      x-kn-tree: {scope: root-only, detail: "The module acts as its install principal; a caller below the root would reach the whole tenant through it (kn-dev spec p9/06 R49)."}
       x-kn-no-location: Nonpersisted answer; a module action call is not stored and has no GET, list or retained representation.
       summary: A user calls a direct module action, outside any flow.
       description: |-

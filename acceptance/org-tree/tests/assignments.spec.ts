@@ -38,7 +38,7 @@ import {
   relatedId,
   retire,
 } from '../support/sign-in';
-import { forSlice } from '../support/slices';
+import { forSlice, sliceBuilt } from '../support/slices';
 
 async function profileOfUser(request: Parameters<typeof call>[0], userId: string): Promise<string | null> {
   const result = await call(request, admin, 'GET', `/api/users/${userId}`);
@@ -151,7 +151,11 @@ test.describe('P9.02 assignments', forSlice('p9/02'), () => {
     const unknown = '019a0000-0000-7000-8000-000000000000';
     try {
       expectError(await postAssignment(request, admin, unknown, root, standard), 400, 'reference', '/data/relationships/user');
-      expectError(await postAssignment(request, admin, user.id, unknown, standard), 400, 'reference', '/data/relationships/orgNode');
+      // p9/07 R15: org_assignment is tree-scoped, so an unknown node is placed by 03 R24–R25 and
+      // answered as any record's node outside the reach (02 R2's `reference` holds for user and profile)
+      const node = await postAssignment(request, admin, user.id, unknown, standard);
+      const nodeCode = sliceBuilt('p9/07') ? 'orgNodeNotInReach' : 'reference';
+      expectError(node, 400, nodeCode, '/data/relationships/orgNode');
       expectError(await postAssignment(request, admin, user.id, root, unknown), 400, 'reference', '/data/relationships/profile');
       expect(await assignmentsOf(request, user.id), 'nothing was written').toEqual([]);
     } finally {
@@ -234,7 +238,9 @@ test.describe('P9.02 assignments', forSlice('p9/02'), () => {
       const meB = await call(request, tenantB!, 'GET', '/api/me');
       expectStatus(meB, 200);
       const userB = String((meB.body.data as { id: string }).id);
-      expectError(await postAssignment(request, tenantB!, userB, rootA, standardB), 400, 'reference', '/data/relationships/orgNode');
+      // p9/07 R15: tenant A's node is outside B's reach, as in 'references are checked'
+      const crossNode = sliceBuilt('p9/07') ? 'orgNodeNotInReach' : 'reference';
+      expectError(await postAssignment(request, tenantB!, userB, rootA, standardB), 400, crossNode, '/data/relationships/orgNode');
       expectError(await postAssignment(request, tenantB!, userB, rootB, standardA), 400, 'reference', '/data/relationships/profile');
       const [rootAssignment] = await assignmentsOf(request, userA.id);
       const crossRead = await call(request, tenantB!, 'GET', `/api/${ASSIGNMENTS}/${rootAssignment.id}`);

@@ -259,7 +259,11 @@ async fn lookup(state: &ModuleRecords, tenant: &str, name: &str, body: &[u8]) ->
     let request: Match = parse(body)?;
     listed(native, [("/field".to_owned(), request.field.as_str())])?;
     let scope = active(&state.tenants, tenant)?;
-    let mut tx = state.db.begin_tenant(&scope).await.map_err(|e| ApiError::busy(&e))?;
+    let mut tx = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-core:internal/module_records"))
+        .await
+        .map_err(|e| ApiError::busy(&e))?;
     let found = store::find_folded(
         &mut Tx::Tenant(&mut tx),
         collection,
@@ -294,7 +298,11 @@ async fn upsert(state: &ModuleRecords, tenant: &str, name: &str, body: &[u8]) ->
     let request: Upsert = parse(body)?;
     listed(native, upsert_fields(&request))?;
     let scope = active(&state.tenants, tenant)?;
-    let mut tx = state.db.begin_tenant(&scope).await.map_err(|e| ApiError::busy(&e))?;
+    let mut tx = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-core:internal/module_records"))
+        .await
+        .map_err(|e| ApiError::busy(&e))?;
     let (id, outcome, pending) = write(&state.pipeline, &mut tx, collection, native, &request).await?;
     if outcome == Outcome::Unchanged {
         tx.rollback().await.map_err(|e| ApiError::internal(&e))?;

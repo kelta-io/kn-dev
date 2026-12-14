@@ -27,6 +27,9 @@ mod it;
 #[cfg(test)]
 mod conformance_tests;
 
+#[cfg(test)]
+mod scans;
+
 use kn_config::Bootstrap;
 use kn_db::{Db, DbOptions};
 use kn_module::installs::KeyRefresh;

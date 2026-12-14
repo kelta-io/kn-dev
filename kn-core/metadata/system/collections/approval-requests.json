@@ -17,7 +17,19 @@
     "write": "direct",
     "detail": "Submit, recall and cancel, as the caller."
   },
+  "treeScope": "node",
+  "treeReads": "down",
   "fields": [
+    {
+      "name": "orgNode",
+      "type": "LOOKUP",
+      "column": "org_node_id",
+      "reference": {
+        "collection": "org-nodes",
+        "relationshipName": "Org Node"
+      },
+      "description": "The org node the record sits at (kn-dev spec p9/06 R9): the context it was created in."
+    },
     {
       "name": "collection",
       "type": "STRING",
