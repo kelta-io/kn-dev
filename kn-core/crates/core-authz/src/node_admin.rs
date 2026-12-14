@@ -591,7 +591,10 @@ async fn overrides_within(tx: &mut TenantTx<'_>, before: Option<&Record>, after:
         return Ok(());
     };
     let empty = Map::new();
-    let old = before.and_then(|b| b.get(FIELD)).and_then(Value::as_object).unwrap_or(&empty);
+    let old = before
+        .and_then(|b| b.get(FIELD))
+        .and_then(Value::as_object)
+        .unwrap_or(&empty);
     let new = after.get(FIELD).and_then(Value::as_object).unwrap_or(&empty);
     let keys: BTreeSet<&String> = old.keys().chain(new.keys()).collect();
     for key in keys {
@@ -762,7 +765,11 @@ impl ValidatorHook for NodeAdminHooks {
         let name = collection.name();
         match name {
             ORG_ASSIGNMENTS => StoredRead::each(&Trigger::AnyUpdate, name, &["user", "orgNode", "profile", "status"]),
-            ORG_NODES => StoredRead::each(&Trigger::AnyUpdate, name, &["parent", "externalKey", "status", "entitlementOverrides"]),
+            ORG_NODES => StoredRead::each(
+                &Trigger::AnyUpdate,
+                name,
+                &["parent", "externalKey", "status", "entitlementOverrides"],
+            ),
             _ => Vec::new(),
         }
     }

@@ -404,6 +404,14 @@ fn raw_sql_reads_are_the_checked_list() {
     assert_eq!(
         users_of(&raw),
         set(&[
+            // Kn-dev spec p9/11: node quotas read their own rows, the closure, the counters and
+            // the user's type and status; the meters write `meter_table`; reconcile reads the
+            // catalog's triggers and the active quotas' tables; the usage route serves counts only.
+            "core-metadata/src/quota/node.rs",
+            "core-metadata/src/quota/node/meters.rs",
+            "core-metadata/src/quota/node/rules.rs",
+            "core-storage/src/reconcile.rs",
+            "kn-core/src/node_usage/api.rs",
             // Kn-dev spec p3/11: the pending request of a record, a request's assignments and a
             // process's pending count; `/api` serves the rows only through the three collections.
             "core-approvals/src/store.rs",

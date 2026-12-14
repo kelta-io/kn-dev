@@ -2223,16 +2223,16 @@ async fn reconcile_is_rerunnable(pool: PgPoolOptions, connect: PgConnectOptions)
 async fn reconcile_reports_a_missing_node_meter(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = Fixture::new(pool, connect).await;
     f.collection("projects").await;
+    let team = json!({"name": "team", "displayName": "team", "allowedParents": ["root"]});
+    f.create(core_org_tree::TYPES, team).await.unwrap();
     let quota = json!({"name": "projects", "label": "Projects", "meter": "records", "collection": "projects",
         "nodeTypes": ["team"], "entitlement": "acc.projects", "default": 5});
     f.create("node-quotas", quota).await.unwrap();
     let (lines, failed) = f.reconcile(std::slice::from_ref(&f.scope)).await;
     assert!(!failed && items(&lines).is_empty(), "a built meter agrees: {lines:#?}");
     let schema = f.schema();
-    f.by_hand(&format!(
-        "DROP TRIGGER kn_node_meter_ins ON \"{schema}\".projects"
-    ))
-    .await;
+    f.by_hand(&format!("DROP TRIGGER kn_node_meter_ins ON \"{schema}\".projects"))
+        .await;
     let (lines, failed) = f.reconcile(std::slice::from_ref(&f.scope)).await;
     assert!(!failed, "{lines:#?}");
     assert_eq!(

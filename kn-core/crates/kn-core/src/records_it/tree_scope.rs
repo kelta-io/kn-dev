@@ -36,7 +36,10 @@ async fn packaged_system_collections_are_root(pool: PgPoolOptions, connect: PgCo
     drop(admin);
     assert!(!scopes.is_empty());
     for packaged in ["node-quotas", "node-entitlements"] {
-        assert!(scopes.iter().any(|(name, _, _)| name == packaged), "{packaged} is packaged");
+        assert!(
+            scopes.iter().any(|(name, _, _)| name == packaged),
+            "{packaged} is packaged"
+        );
     }
     for (name, scope, reads) in scopes {
         // Kn-dev spec p9/05 R26: list views are read at every node and written at the root.

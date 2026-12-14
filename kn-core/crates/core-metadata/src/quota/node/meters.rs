@@ -62,7 +62,9 @@ pub fn where_columns(collection: &Collection, matching: Option<&Value>) -> Optio
     let mapped: Map<String, Value> = object
         .iter()
         .map(|(field, values)| {
-            let column = collection.field(field).map_or_else(|| field.clone(), |f| f.column.clone());
+            let column = collection
+                .field(field)
+                .map_or_else(|| field.clone(), |f| f.column.clone());
             (column, values.clone())
         })
         .collect();
@@ -96,7 +98,11 @@ pub enum Kind {
 /// Writes the quota row's counted columns (core's, never served).
 pub async fn stamp(tx: &mut Tx<'_, '_>, kind: Kind, id: Uuid, counted: Option<&Counted>) -> Result<(), WriteError> {
     let (table, columns, owner) = match counted {
-        Some(c) => (Some(c.table.as_str()), c.where_columns.clone(), c.owner_column.as_deref()),
+        Some(c) => (
+            Some(c.table.as_str()),
+            c.where_columns.clone(),
+            c.owner_column.as_deref(),
+        ),
         None => (None, None, None),
     };
     let query = match kind {
@@ -160,13 +166,17 @@ pub async fn rebuild(
     let mut ops = Vec::new();
     match now {
         Some(table) => {
-            ops.push(DdlOp::LockTableShare { table: table.to_owned() });
+            ops.push(DdlOp::LockTableShare {
+                table: table.to_owned(),
+            });
             ops.push(DdlOp::RebuildNodeMeter {
                 table: table.to_owned(),
                 meter: meter_of(kind, id),
                 fill: true,
             });
-            ops.push(DdlOp::AddNodeMeter { table: table.to_owned() });
+            ops.push(DdlOp::AddNodeMeter {
+                table: table.to_owned(),
+            });
         }
         None => {
             // Emptying names no table: the rows go by the quota's id.

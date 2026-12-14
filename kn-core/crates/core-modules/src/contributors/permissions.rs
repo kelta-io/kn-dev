@@ -50,7 +50,10 @@ fn writes_entitlements(collection: &str, actions: &[RecordAction]) -> bool {
 
 /// Whether `grants` holds a write on `user-entitlements` or `node-entitlements`.
 pub fn writes(grants: &Grants) -> bool {
-    grants.objects.iter().any(|o| writes_entitlements(&o.collection, &o.actions))
+    grants
+        .objects
+        .iter()
+        .any(|o| writes_entitlements(&o.collection, &o.actions))
 }
 
 /// The blockers for `module_id`'s declared `grants` among the tenant's `others` (every install but
@@ -73,7 +76,10 @@ pub fn one_writer(module_id: &str, declared: &Grants, others: &[Install]) -> Vec
         .map(|(i, o)| {
             Finding::at(
                 WRITER_CONFLICT,
-                format!("Another module already writes the entitlements ({}): {writer}", o.collection),
+                format!(
+                    "Another module already writes the entitlements ({}): {writer}",
+                    o.collection
+                ),
                 &format!("/permissions/objects/{i}"),
             )
             .with_meta(serde_json::json!({ "writer": writer }))

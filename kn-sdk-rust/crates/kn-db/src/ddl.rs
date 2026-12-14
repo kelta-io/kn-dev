@@ -1685,8 +1685,14 @@ mod tests {
         assert_eq!(node.len(), 2);
         assert!(node[0].starts_with("DELETE FROM public.org_node_usage WHERE tenant_id = '0192f1a2"));
         assert!(node[0].ends_with(&format!("meter = 'quota:{quota}'")));
-        assert!(node[1].contains("t.org_node_id <> t.tenant_id"), "the root has no counter");
-        assert!(node[1].starts_with("INSERT INTO public.org_node_usage (id, tenant_id, org_node_id, meter, used, updated_at)"));
+        assert!(
+            node[1].contains("t.org_node_id <> t.tenant_id"),
+            "the root has no counter"
+        );
+        assert!(
+            node[1]
+                .starts_with("INSERT INTO public.org_node_usage (id, tenant_id, org_node_id, meter, used, updated_at)")
+        );
         assert!(node[1].contains("public.kn_meter_matches(to_jsonb(t), q.where_columns)"));
         let empty = render(
             &s,
@@ -1708,12 +1714,21 @@ mod tests {
         let s = schema();
         let seats = render(&s, &DdlOp::RebuildSeatMeters).unwrap();
         assert_eq!(seats.len(), 3);
-        assert_eq!(seats[0], "LOCK TABLE public.org_assignment, public.platform_user IN SHARE MODE");
+        assert_eq!(
+            seats[0],
+            "LOCK TABLE public.org_assignment, public.platform_user IN SHARE MODE"
+        );
         assert!(seats[1].starts_with("DELETE FROM public.org_node_usage WHERE tenant_id = '0192f1a2"));
         assert!(seats[1].ends_with("AND meter IN ('seats', 'portal-seats')"));
-        assert!(seats[2].starts_with("INSERT INTO public.org_node_usage (id, tenant_id, org_node_id, meter, used, updated_at)"));
+        assert!(
+            seats[2]
+                .starts_with("INSERT INTO public.org_node_usage (id, tenant_id, org_node_id, meter, used, updated_at)")
+        );
         assert!(seats[2].contains("WHERE a.tenant_id = '0192f1a2"));
-        assert!(seats[2].contains("a.org_node_id <> a.tenant_id"), "the root has no counter");
+        assert!(
+            seats[2].contains("a.org_node_id <> a.tenant_id"),
+            "the root has no counter"
+        );
         assert!(seats[2].contains("a.status = 'ACTIVE'"));
     }
 

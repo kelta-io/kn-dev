@@ -17,24 +17,42 @@ fn cap_reads_override_then_entitlement_then_default() {
     assert_eq!(cap(None, None, key, Some(5)), (Some(5), LimitSource::Default));
     assert_eq!(cap(None, None, key, None), (None, LimitSource::Default));
     let bought = json!({"acc.records": 10});
-    assert_eq!(cap(None, Some(&bought), key, Some(5)), (Some(10), LimitSource::Entitlement));
+    assert_eq!(
+        cap(None, Some(&bought), key, Some(5)),
+        (Some(10), LimitSource::Entitlement)
+    );
     let lower = json!({"acc.records": 3});
-    assert_eq!(cap(Some(&lower), Some(&bought), key, Some(5)), (Some(3), LimitSource::Override));
+    assert_eq!(
+        cap(Some(&lower), Some(&bought), key, Some(5)),
+        (Some(3), LimitSource::Override)
+    );
     // An override of null lifts the cap whatever was bought (§5 Q5).
     let lifted = json!({"acc.records": null});
-    assert_eq!(cap(Some(&lifted), Some(&bought), key, Some(5)), (None, LimitSource::Override));
+    assert_eq!(
+        cap(Some(&lifted), Some(&bought), key, Some(5)),
+        (None, LimitSource::Override)
+    );
     let off = json!({"acc.records": false});
-    assert_eq!(cap(Some(&off), Some(&bought), key, Some(5)), (Some(0), LimitSource::Override));
+    assert_eq!(
+        cap(Some(&off), Some(&bought), key, Some(5)),
+        (Some(0), LimitSource::Override)
+    );
     let on = json!({"acc.records": true});
     assert_eq!(cap(None, Some(&on), key, Some(5)), (None, LimitSource::Entitlement));
     // An array or another key is no value: the next step decides.
     let list = json!({"acc.records": ["a"]});
-    assert_eq!(cap(Some(&list), Some(&bought), key, Some(5)), (Some(10), LimitSource::Entitlement));
+    assert_eq!(
+        cap(Some(&list), Some(&bought), key, Some(5)),
+        (Some(10), LimitSource::Entitlement)
+    );
     let other = json!({"acc.other": 1});
     assert_eq!(cap(Some(&other), None, key, Some(5)), (Some(5), LimitSource::Default));
     // Clamped to 0..=1e9.
     let big = json!({"acc.records": 5_000_000_000_i64});
-    assert_eq!(cap(Some(&big), None, key, None), (Some(MAX_LIMIT), LimitSource::Override));
+    assert_eq!(
+        cap(Some(&big), None, key, None),
+        (Some(MAX_LIMIT), LimitSource::Override)
+    );
     let negative = json!({"acc.records": -4});
     assert_eq!(cap(Some(&negative), None, key, None), (Some(0), LimitSource::Override));
 }
@@ -44,7 +62,10 @@ fn cap_reads_override_then_entitlement_then_default() {
 fn seats_follow_type_and_status() {
     assert_eq!(seat_meter(Some("INTERNAL"), Some("ACTIVE")), Some(SEATS));
     assert_eq!(seat_meter(Some("INTERNAL"), Some("LOCKED")), Some(SEATS));
-    assert_eq!(seat_meter(Some("PORTAL"), Some("PENDING_ACTIVATION")), Some(PORTAL_SEATS));
+    assert_eq!(
+        seat_meter(Some("PORTAL"), Some("PENDING_ACTIVATION")),
+        Some(PORTAL_SEATS)
+    );
     assert_eq!(seat_meter(Some("PORTAL"), Some("INACTIVE")), None);
     assert_eq!(seat_meter(Some("SERVICE"), Some("ACTIVE")), None);
     assert_eq!(seat_meter(Some("INTERNAL"), Some("ANONYMIZED")), None);

@@ -181,9 +181,10 @@ pub fn bind(builder: HooksBuilder) -> HooksBuilder {
     let provider = Arc::new(Provider);
     let mut builder = builder;
     for collection in permissions::ENTITLEMENT_COLLECTIONS {
-        builder = builder
-            .access(collection, "provider", provider.clone())
-            .defaults(collection, "provider", provider.clone());
+        builder =
+            builder
+                .access(collection, "provider", provider.clone())
+                .defaults(collection, "provider", provider.clone());
     }
     builder
 }
@@ -288,7 +289,8 @@ mod tests {
         assert!(!drops_writer(&writes, Some(&manifest(&writes))));
         assert!(!drops_writer(&reads, None));
         // Kn-dev spec p9/11 R15: a write on node-entitlements is the writer's grant too.
-        let nodes = json!({"system": [], "objects": [{"collection": NODE_ENTITLEMENTS, "actions": ["create"]}], "fields": []});
+        let nodes =
+            json!({"system": [], "objects": [{"collection": NODE_ENTITLEMENTS, "actions": ["create"]}], "fields": []});
         assert!(drops_writer(&nodes, None));
         assert!(drops_writer(&nodes, Some(&manifest(&reads))));
         assert!(!drops_writer(&reads, Some(&manifest(&reads))));

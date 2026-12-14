@@ -379,7 +379,7 @@ by the same one module, with the same `provider` stamp and uninstall delete. A n
 its cap from the node's own row (R3). A tenant admin overrides a value per node through
 `org-nodes.entitlementOverrides`; a writer below the root may set an override only within its
 own node's cap (`core_authz::node_admin::overrides_within`, `403 ORG_NODE_OVERRIDE_EXCEEDS`).
-`VIEW_NODE_USAGE` (not setup grade, delegation readable) reads `GET /api/org-node-usage`.
+`VIEW_NODE_USAGE` (not setup grade, delegation grantable and readable) reads `GET /api/org-node-usage`.
 
 ## Setup grade and author limits (spec p2/41)
 

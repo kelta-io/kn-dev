@@ -200,7 +200,6 @@ async fn run<G: Gate>(state: &RecordsState<G>, ctx: &Context, head: &RequestHead
             core_api::jsonapi::paged(&path, data, total, &page, &linked)
         }
     };
-    drop(reads);
     tx.rollback().await.map_err(db_error)?;
     Ok(ctx.document(StatusCode::OK, &document))
 }
@@ -242,7 +241,7 @@ impl Reads<'_, '_> {
         )
         .bind(bound)
         .bind(node);
-        Ok(query.fetch_one(self.tx.conn()).await.map_err(sql)?)
+        query.fetch_one(self.tx.conn()).await.map_err(sql)
     }
 
     /// A page of `parent`'s children by name, then id, and how many there are.
@@ -250,15 +249,18 @@ impl Reads<'_, '_> {
         let total: i64 = sqlx::query_scalar("SELECT count(*) FROM org_node WHERE parent_id = $1")
             .bind(parent)
             .fetch_one(self.tx.conn())
-            .await.map_err(sql)?;
+            .await
+            .map_err(sql)?;
         let offset = i64::try_from(page.number.saturating_sub(1).saturating_mul(page.size)).unwrap_or(i64::MAX);
         let limit = i64::try_from(page.size).unwrap_or(i64::MAX);
-        let ids: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM org_node WHERE parent_id = $1 ORDER BY name, id OFFSET $2 LIMIT $3")
-            .bind(parent)
-            .bind(offset)
-            .bind(limit)
-            .fetch_all(self.tx.conn())
-            .await.map_err(sql)?;
+        let ids: Vec<Uuid> =
+            sqlx::query_scalar("SELECT id FROM org_node WHERE parent_id = $1 ORDER BY name, id OFFSET $2 LIMIT $3")
+                .bind(parent)
+                .bind(offset)
+                .bind(limit)
+                .fetch_all(self.tx.conn())
+                .await
+                .map_err(sql)?;
         Ok((ids, u64::try_from(total).unwrap_or(0)))
     }
 
@@ -269,7 +271,8 @@ impl Reads<'_, '_> {
         )
         .bind(id)
         .fetch_optional(self.tx.conn())
-        .await.map_err(sql)?;
+        .await
+        .map_err(sql)?;
         let (tenant, node_type, overrides, bought) =
             row.ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND", "Org node not found"))?;
         Ok(Node {
@@ -289,7 +292,8 @@ impl Reads<'_, '_> {
         .bind(node)
         .bind(meter)
         .fetch_one(self.tx.conn())
-        .await.map_err(sql)?;
+        .await
+        .map_err(sql)?;
         let tenant = self.tx_tenant();
         let used = node_quota::subtree(&mut Tx::Tenant(&mut *self.tx), tenant, node, meter).await?;
         Ok((used, direct))
@@ -301,20 +305,24 @@ impl Reads<'_, '_> {
 
     /// The sum of the root's children's subtree usage of `meter`: what is not the root's own.
     async fn below_root(&mut self, meter: &str) -> Result<i64, ApiError> {
-        let used: i64 = sqlx::query_scalar("SELECT COALESCE(sum(used), 0)::bigint FROM org_node_usage WHERE meter = $1")
-            .bind(meter)
-            .fetch_one(self.tx.conn())
-            .await.map_err(sql)?;
+        let used: i64 =
+            sqlx::query_scalar("SELECT COALESCE(sum(used), 0)::bigint FROM org_node_usage WHERE meter = $1")
+                .bind(meter)
+                .fetch_one(self.tx.conn())
+                .await
+                .map_err(sql)?;
         Ok(used)
     }
 
     /// R11: the root's seats, live: the users of the meter's type that count.
     async fn root_seats(&mut self, user_type: &str) -> Result<i64, ApiError> {
-        let used: i64 = sqlx::query_scalar("SELECT count(*) FROM platform_user WHERE user_type = $1 AND status = ANY($2)")
-            .bind(user_type)
-            .bind(&COUNTED_STATUSES[..])
-            .fetch_one(self.tx.conn())
-            .await.map_err(sql)?;
+        let used: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM platform_user WHERE user_type = $1 AND status = ANY($2)")
+                .bind(user_type)
+                .bind(&COUNTED_STATUSES[..])
+                .fetch_one(self.tx.conn())
+                .await
+                .map_err(sql)?;
         Ok(used)
     }
 
@@ -345,7 +353,8 @@ impl Reads<'_, '_> {
         )
         .bind(node)
         .fetch_one(self.tx.conn())
-        .await.map_err(sql)?;
+        .await
+        .map_err(sql)?;
         Ok((used, direct))
     }
 
@@ -361,7 +370,8 @@ impl Reads<'_, '_> {
         .bind(API_CALLS_KEY)
         .bind(&start)
         .fetch_one(self.tx.conn())
-        .await.map_err(sql)?;
+        .await
+        .map_err(sql)?;
         let used: i64 = if node.root {
             sqlx::query_scalar(
                 "SELECT COALESCE((SELECT used FROM quota_usage WHERE key = $1 AND period_start = $2::timestamptz), 0)",
@@ -369,7 +379,8 @@ impl Reads<'_, '_> {
             .bind(API_CALLS_KEY)
             .bind(&start)
             .fetch_one(self.tx.conn())
-            .await.map_err(sql)?
+            .await
+            .map_err(sql)?
         } else {
             sqlx::query_scalar(
                 "SELECT COALESCE(sum(u.used), 0)::bigint FROM org_node_closure c JOIN org_node_period_usage u \
@@ -380,7 +391,8 @@ impl Reads<'_, '_> {
             .bind(API_CALLS_KEY)
             .bind(&start)
             .fetch_one(self.tx.conn())
-            .await.map_err(sql)?
+            .await
+            .map_err(sql)?
         };
         Ok((used.max(direct), direct))
     }
@@ -398,7 +410,8 @@ impl Reads<'_, '_> {
         .bind(self.day.0.to_string())
         .bind(self.day.1.to_string())
         .fetch_one(self.tx.conn())
-        .await.map_err(sql)?;
+        .await
+        .map_err(sql)?;
         Ok((used, direct))
     }
 
@@ -437,7 +450,11 @@ impl Reads<'_, '_> {
             } else if node.root && quota.meter == node_quota::NODES {
                 self.nodes(id).await?
             } else if node.root {
-                let user_type = if quota.meter == node_quota::SEATS { "INTERNAL" } else { "PORTAL" };
+                let user_type = if quota.meter == node_quota::SEATS {
+                    "INTERNAL"
+                } else {
+                    "PORTAL"
+                };
                 let used = self.root_seats(user_type).await?;
                 (used, (used - self.below_root(&counter).await?).max(0))
             } else if quota.meter == node_quota::NODES {
@@ -447,7 +464,7 @@ impl Reads<'_, '_> {
             };
             let mut value = entry(&format!("quota:{}", quota.name), &quota.label, used, direct);
             // R23: a limit only on a capped node; the root is never capped (R1).
-            if !node.root && quota.node_types.iter().any(|t| *t == node.node_type) {
+            if !node.root && quota.node_types.contains(&node.node_type) {
                 let (limit, source) = node_quota::cap(
                     node.overrides.as_ref(),
                     node.bought.as_ref(),
@@ -493,7 +510,10 @@ mod tests {
     #[test]
     fn a_filter_is_required() {
         let id = Uuid::from_u128(7).to_string();
-        assert_eq!(parse(&params(&[("filter[orgNode][eq]", &id)])).unwrap(), Asked::One(Uuid::from_u128(7)));
+        assert_eq!(
+            parse(&params(&[("filter[orgNode][eq]", &id)])).unwrap(),
+            Asked::One(Uuid::from_u128(7))
+        );
         assert!(matches!(
             parse(&params(&[("filter[parent][eq]", &id), ("page[size]", "100")])).unwrap(),
             Asked::Children { .. }

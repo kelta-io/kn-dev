@@ -208,14 +208,14 @@ and the kn-mcp cases skip unless kn-mcp is installed in tenant A and slice p9/05
 wait for a run, a job run or a bulk job. The kn-files cases need kn-files' store configured (a
 platform credential `kn-files-store` and the `files.store.*` settings; `compose/minio.yaml` serves one).
 
-Slice p9/11's cases (specified, not built yet) run on p9/03's fixture (`support/reach.ts`) with
+Slice p9/11's cases (built) run on p9/03's fixture (`support/reach.ts`) with
 the same `OIDC_*` client. `ADMIN_TOKEN` writes `node-quotas` rows (`CUSTOMIZE_APPLICATION`), node
 `entitlementOverrides` (`MANAGE_ORG_TREE`) and node values of `rate.node-share`, and
 deletes them. `node-usage.spec.ts` waits up to `USAGE_WAIT_MS` (60000) for the edge's usage report;
 its permission case needs `MEMBER_TOKEN`. `node-rate-shares.spec.ts`'s admission case needs
 `PLATFORM_TOKEN` and `ALLOW_MUTATION=1` (it gives tenant A a finite `quota.api-calls-per-day` and
 puts it back). `node-billing.spec.ts` skips unless `KN_BILLING_INSTALLED=1`: kn-billing, at the
-version with node plans, installed in tenant A. Add `p9/11` to `KN_SLICES` once the slice is built.
+version with node plans, installed in tenant A. Run them with `p9/11` in `KN_SLICES`.
 
 Slice p9/12's cases (specified, not built yet) need nothing new. `provisioning.spec.ts` builds
 p9/07's node-admin fixture and p9/03's person at A and A1 with the `OIDC_*` variables p9/02 uses;

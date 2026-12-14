@@ -87,7 +87,12 @@ pub fn step(value: Option<&Value>) -> Option<Option<i64>> {
 /// R3: the cap of a node for one entitlement key, and where it came from. `overrides` is the
 /// node's `entitlementOverrides`, `bought` its `node-entitlements` row's `values`, `default` the
 /// quota's (`None`: no limit).
-pub fn cap(overrides: Option<&Value>, bought: Option<&Value>, key: &str, default: Option<i64>) -> (Option<i64>, LimitSource) {
+pub fn cap(
+    overrides: Option<&Value>,
+    bought: Option<&Value>,
+    key: &str,
+    default: Option<i64>,
+) -> (Option<i64>, LimitSource) {
     if let Some(cap) = step(overrides.and_then(|o| o.get(key))) {
         return (cap, LimitSource::Override);
     }
@@ -207,8 +212,8 @@ async fn active_of(tx: &mut Tx<'_, '_>, meter: &str, collection: Option<&str>) -
         "SELECT id, name, label, meter, collection, where_filter, node_types, entitlement, default_limit, message \
          FROM node_quota WHERE active AND meter = $1 AND ($2::text IS NULL OR collection = $2) ORDER BY name",
     )
-        .bind(meter)
-        .bind(collection);
+    .bind(meter)
+    .bind(collection);
     Ok(on_conn!(tx, |conn| query.fetch_all(conn).await)?
         .into_iter()
         .map(quota_of)
@@ -309,7 +314,10 @@ pub struct Add {
 }
 
 fn uuid_of(record: &Record, field: &str) -> Option<Uuid> {
-    record.get(field).and_then(Value::as_str).and_then(|t| Uuid::parse_str(t).ok())
+    record
+        .get(field)
+        .and_then(Value::as_str)
+        .and_then(|t| Uuid::parse_str(t).ok())
 }
 
 fn text_of<'r>(record: &'r Record, field: &str) -> Option<&'r str> {
@@ -533,8 +541,11 @@ async fn retype(
     before: &Record,
     after: &Record,
 ) -> Result<(), WriteError> {
-    let (Some(old), Some(new), Some(id)) = (text_of(before, "nodeType"), text_of(after, "nodeType"), uuid_of(before, "id"))
-    else {
+    let (Some(old), Some(new), Some(id)) = (
+        text_of(before, "nodeType"),
+        text_of(after, "nodeType"),
+        uuid_of(before, "id"),
+    ) else {
         return Ok(());
     };
     if old == new {
@@ -546,7 +557,9 @@ async fn retype(
     if below_root && quotas.iter().any(|q| lists(q, old) && !lists(q, new)) {
         return Err(WriteError::Refused {
             code: NODE_QUOTA_RETYPE,
-            detail: format!("A node of type '{old}' is capped by a node quota; only a root writer retypes it out of the cap"),
+            detail: format!(
+                "A node of type '{old}' is capped by a node quota; only a root writer retypes it out of the cap"
+            ),
         });
     }
     let entering: Vec<NodeQuota> = quotas.into_iter().filter(|q| lists(q, new) && !lists(q, old)).collect();
@@ -581,8 +594,8 @@ async fn retype(
 /// else the default of the first active node quota (by name) that reads `key`. `None` is no limit
 /// (or no quota reads the key).
 pub async fn cap_without_override(tx: &mut Tx<'_, '_>, node: Uuid, key: &str) -> Result<Option<i64>, WriteError> {
-    let bought = sqlx::query_scalar::<_, Value>("SELECT \"values\" FROM node_entitlement WHERE node_id = $1")
-        .bind(node);
+    let bought =
+        sqlx::query_scalar::<_, Value>("SELECT \"values\" FROM node_entitlement WHERE node_id = $1").bind(node);
     let bought = on_conn!(tx, |conn| bought.fetch_optional(conn).await)?;
     if let Some(cap) = step(bought.as_ref().and_then(|b| b.get(key))) {
         return Ok(cap);
@@ -644,7 +657,11 @@ pub(crate) async fn enforce(tx: &mut Tx<'_, '_>, actor: &Actor, tenant: Uuid, ad
             continue;
         }
         let skip: Vec<Uuid> = match add.already {
-            Some(already) => ancestors(tx, tenant, already).await?.into_iter().map(|c| c.id).collect(),
+            Some(already) => ancestors(tx, tenant, already)
+                .await?
+                .into_iter()
+                .map(|c| c.id)
+                .collect(),
             None => Vec::new(),
         };
         for node in ancestors(tx, tenant, add.node).await? {
@@ -677,9 +694,7 @@ pub(crate) async fn enforce(tx: &mut Tx<'_, '_>, actor: &Actor, tenant: Uuid, ad
         }
     }
     let mut ordered: Vec<Pair> = pairs.into_values().collect();
-    ordered.sort_by(|a, b| {
-        (a.node.depth, &a.quota.name, a.node.id).cmp(&(b.node.depth, &b.quota.name, b.node.id))
-    });
+    ordered.sort_by(|a, b| (a.node.depth, &a.quota.name, a.node.id).cmp(&(b.node.depth, &b.quota.name, b.node.id)));
     for pair in &ordered {
         store::advisory_lock(tx, &lock_key(tenant, &pair.quota.name, pair.node.id)).await?;
     }

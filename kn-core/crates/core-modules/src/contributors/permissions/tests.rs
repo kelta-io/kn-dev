@@ -85,7 +85,11 @@ fn node_entitlements_share_the_one_writer() {
     let found = one_writer("beta", &grants(NODE_ENTITLEMENTS, &WRITE), &members);
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].code, WRITER_CONFLICT);
-    let nodes = [install("alpha", grants(NODE_ENTITLEMENTS, &[RecordAction::Create]), false)];
+    let nodes = [install(
+        "alpha",
+        grants(NODE_ENTITLEMENTS, &[RecordAction::Create]),
+        false,
+    )];
     assert_eq!(one_writer("beta", &grants(ENTITLEMENTS, &WRITE), &nodes).len(), 1);
     assert!(one_writer("alpha", &grants(NODE_ENTITLEMENTS, &WRITE), &nodes).is_empty());
 }

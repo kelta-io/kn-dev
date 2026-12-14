@@ -136,7 +136,12 @@ pub async fn recount_usage(
     for counter in done {
         match counter.table {
             Some(table) => writeln!(out, "recounted {} {} on {table}", kind_name(counter.kind), counter.name)?,
-            None => writeln!(out, "emptied {} {}: its collection is gone", kind_name(counter.kind), counter.name)?,
+            None => writeln!(
+                out,
+                "emptied {} {}: its collection is gone",
+                kind_name(counter.kind),
+                counter.name
+            )?,
         }
     }
     Ok(true)

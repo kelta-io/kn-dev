@@ -163,7 +163,9 @@ mod tests {
         assert_eq!(
             parse(&["kn", "org-tree", "recount-usage", "tenant-a"]),
             Command::OrgTree {
-                command: OrgTreeCommand::RecountUsage { tenant: "tenant-a".into() }
+                command: OrgTreeCommand::RecountUsage {
+                    tenant: "tenant-a".into()
+                }
             }
         );
     }

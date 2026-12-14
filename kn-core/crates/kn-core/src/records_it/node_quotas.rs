@@ -38,7 +38,10 @@ async fn place(h: &Harness, node: Uuid, name: &str) -> (StatusCode, Value) {
 /// The first error's code and meta.
 fn refusal(body: &Value) -> (String, Value) {
     let error = &body["errors"][0];
-    (error["code"].as_str().unwrap_or_default().to_owned(), error["meta"].clone())
+    (
+        error["code"].as_str().unwrap_or_default().to_owned(),
+        error["meta"].clone(),
+    )
 }
 
 /// One meter of `node`'s usage as the bound caller reads it: `(used, direct, limit)`.
@@ -239,14 +242,27 @@ async fn usage_reads_only_in_reach(pool: PgPoolOptions, connect: PgConnectOption
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
     assert_eq!(body["errors"][0]["code"], "INVALID_QUERY");
     let (status, body) = h
-        .call(Method::GET, &format!("org-node-usage?filter[parent][eq]={}", t.root), None)
+        .call(
+            Method::GET,
+            &format!("org-node-usage?filter[parent][eq]={}", t.root),
+            None,
+        )
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    let ids: Vec<&str> = body["data"].as_array().unwrap().iter().map(|r| r["id"].as_str().unwrap()).collect();
+    let ids: Vec<&str> = body["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["id"].as_str().unwrap())
+        .collect();
     assert_eq!(ids, [t.a.to_string(), t.b.to_string()], "children by name");
     h.bind(Some(t.a));
     let (status, body) = h
-        .call(Method::GET, &format!("org-node-usage?filter[orgNode][eq]={}", t.b), None)
+        .call(
+            Method::GET,
+            &format!("org-node-usage?filter[orgNode][eq]={}", t.b),
+            None,
+        )
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
     let (status, body) = h
@@ -257,7 +273,11 @@ async fn usage_reads_only_in_reach(pool: PgPoolOptions, connect: PgConnectOption
     meter(&h, t.a1, "seats").await;
     h.rules.lock().unwrap().permissions.insert("VIEW_NODE_USAGE".to_owned());
     let (status, body) = h
-        .call(Method::GET, &format!("org-node-usage?filter[orgNode][eq]={}", t.a), None)
+        .call(
+            Method::GET,
+            &format!("org-node-usage?filter[orgNode][eq]={}", t.a),
+            None,
+        )
         .await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
     h.bind(None);
@@ -287,7 +307,10 @@ async fn member_quota_counts_tenant_wide(pool: PgPoolOptions, connect: PgConnect
     let (status, body) = place(&h, t.a1, "g3").await;
     assert_eq!(status, StatusCode::CONFLICT, "B's row counts at A1: {body}");
     let (code, meta) = refusal(&body);
-    assert_eq!((code.as_str(), meta["kind"].as_str()), ("QUOTA_EXCEEDED", Some("member")));
+    assert_eq!(
+        (code.as_str(), meta["kind"].as_str()),
+        ("QUOTA_EXCEEDED", Some("member"))
+    );
     assert_eq!(meta["used"], 2);
     h.bind(None);
     let mut admin = h.tdb.admin().await;
@@ -317,20 +340,65 @@ async fn capped_collection_keeps_tree_scope(pool: PgPoolOptions, connect: PgConn
 }
 
 /// R32: a writer below the root may not retype a node out of a capped type; the root may.
+/// Stage 8c through the pipeline, as the record routes keep a node write to the node admin's
+/// routes (p9/07).
 #[sqlx::test(migrations = false)]
 async fn non_root_retype_out_of_a_cap_is_refused(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
     let t = capped(&h, "teams", &["team"], json!(2)).await;
     let body = json!({"name": "squad", "displayName": "squad", "allowedParents": ["region"]});
     h.root_create(core_org_tree::TYPES, body).await;
-    let retype = linked(json!({"nodeType": "squad"}), &[]);
-    let path = format!("org-nodes/{}", t.a1);
-    h.bind(Some(t.a));
-    let (status, body) = h.call(Method::PATCH, &path, Some(retype.clone())).await;
-    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
-    assert_eq!(body["errors"][0]["code"], "NODE_QUOTA_RETYPE");
-    h.bind(None);
-    let (status, body) = h.call(Method::PATCH, &path, Some(retype)).await;
-    assert_eq!(status, StatusCode::OK, "the root may retype out: {body}");
+    // The admin, assigned at A with its root profile: a node admin there (p9/07).
+    let mut admin = h.tdb.admin().await;
+    sqlx::query(
+        "INSERT INTO org_assignment (id, tenant_id, user_id, org_node_id, profile_id) \
+         SELECT $1, $2, $3, $4, profile_id FROM org_assignment \
+         WHERE tenant_id = $2 AND user_id = $3 AND org_node_id = $2",
+    )
+    .bind(Uuid::now_v7())
+    .bind(h.scope.id().as_uuid())
+    .bind(h.admin)
+    .bind(t.a)
+    .execute(&mut admin)
+    .await
+    .unwrap();
+    drop(admin);
+    let actor = h.actor();
+    let request = Request::testing(&actor, None, None);
+    let nodes = h.pipeline.registry().get(core_org_tree::NODES).unwrap();
+    let binding = kn_db::NodeBinding::node_of_user(t.a, h.admin);
+    let mut tx = h.db.begin_tenant(&h.scope, binding).await.unwrap();
+    let refused = h
+        .pipeline
+        .update(
+            &mut Tx::Tenant(&mut tx),
+            &request,
+            nodes,
+            t.a1,
+            record(json!({"nodeType": "squad"})),
+        )
+        .await
+        .unwrap_err();
+    tx.rollback().await.unwrap();
+    match refused {
+        core_metadata::WriteError::Refused { code, .. } => assert_eq!(code, "NODE_QUOTA_RETYPE"),
+        other => panic!("not NODE_QUOTA_RETYPE: {other:?}"),
+    }
+    let mut tx =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
+    let written = h
+        .pipeline
+        .update(
+            &mut Tx::Tenant(&mut tx),
+            &request,
+            nodes,
+            t.a1,
+            record(json!({"nodeType": "squad"})),
+        )
+        .await
+        .expect("the root may retype out");
+    h.commit(tx, written.pending, false).await;
     h.stop().await;
 }

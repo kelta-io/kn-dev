@@ -258,7 +258,11 @@ mod tests {
         );
         // Kn-dev spec p9/11 R1, R14, R29: the node quotas and what a node bought are root.
         for name in ["node-quotas", "node-entitlements"] {
-            assert_eq!(registry.get(name).map(|c| c.tree.scope), Some(TreeScope::Root), "{name}");
+            assert_eq!(
+                registry.get(name).map(|c| c.tree.scope),
+                Some(TreeScope::Root),
+                "{name}"
+            );
         }
     }
 

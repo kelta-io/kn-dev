@@ -575,6 +575,9 @@ mod tests {
         // Kn-dev spec p2/18 → Ledger capacity.
         ("rate.ledger.max-heads", r#"33554432"#, "P", "platform", false),
         ("rate.ledger.max-receipt-slots", r#"67108864"#, "P", "platform", false),
+        // Kn-dev spec p9/11 R1, R17.
+        ("rate.node-share", r#"null"#, "O", "admin", false),
+        ("quotas.node.max-active", r#"50"#, "P", "platform", false),
         // Kn-dev spec p4/13 C20.
         ("quotas.member.max-per-collection", r#"20"#, "P", "platform", false),
         ("tenancy.request-concurrency", r#"10"#, "P T N", "admin", true),
@@ -1064,9 +1067,16 @@ mod tests {
             .map(|d| d.key)
             .collect();
         keys.sort();
+        // Kn-dev spec p9/11 R17: core's rate share is a node value too.
         assert_eq!(
             keys,
-            ["ui.brand.name", "ui.home.route", "ui.messages.set", "ui.theme.active"]
+            [
+                "rate.node-share",
+                "ui.brand.name",
+                "ui.home.route",
+                "ui.messages.set",
+                "ui.theme.active"
+            ]
         );
     }
 

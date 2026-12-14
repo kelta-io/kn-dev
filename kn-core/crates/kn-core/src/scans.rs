@@ -544,5 +544,8 @@ fn org_node_usage_has_no_rust_writer() {
             }
         }
     }
-    assert!(writers.is_empty(), "only the database writes the node counters: {writers:?}");
+    assert!(
+        writers.is_empty(),
+        "only the database writes the node counters: {writers:?}"
+    );
 }

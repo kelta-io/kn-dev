@@ -84,7 +84,11 @@ pub fn row_problems(after: &Record) -> Vec<FieldError> {
     let records = after.get("meter").and_then(Value::as_str) == Some(RECORDS);
     if records {
         if !present(after, "collection") {
-            errors.push(FieldError::new("collection", "required", "A records quota names its collection"));
+            errors.push(FieldError::new(
+                "collection",
+                "required",
+                "A records quota names its collection",
+            ));
         }
     } else {
         if present(after, "collection") {
@@ -95,7 +99,11 @@ pub fn row_problems(after: &Record) -> Vec<FieldError> {
             ));
         }
         if present(after, "where") {
-            errors.push(FieldError::new("where", NOT_APPLICABLE, "Only a records quota has a where"));
+            errors.push(FieldError::new(
+                "where",
+                NOT_APPLICABLE,
+                "Only a records quota has a where",
+            ));
         }
     }
     if let Some(types) = after.get("nodeTypes").and_then(Value::as_array) {
@@ -151,7 +159,12 @@ impl ValidatorHook for NodeQuotaRules {
                 if let Some(matching) = after.get("where").filter(|v| !v.is_null()) {
                     let problems = where_problems(&collection.spec, matching);
                     if !problems.is_empty() {
-                        return Err(refused("where", NODE_QUOTA_WHERE_INVALID, problems.join("; "), Map::new()));
+                        return Err(refused(
+                            "where",
+                            NODE_QUOTA_WHERE_INVALID,
+                            problems.join("; "),
+                            Map::new(),
+                        ));
                     }
                 }
             }
@@ -165,7 +178,10 @@ impl ValidatorHook for NodeQuotaRules {
                     .await
                     .map_err(|_| WriteError::Internal("node quota settings unavailable".to_owned()))?;
                 let limit = view.u64_or(MAX_ACTIVE, DEFAULT_MAX_ACTIVE);
-                let own = after.get("id").and_then(Value::as_str).and_then(|id| Uuid::parse_str(id).ok());
+                let own = after
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .and_then(|id| Uuid::parse_str(id).ok());
                 let held: i64 = sqlx::query_scalar(
                     "SELECT count(*) FROM node_quota WHERE active AND ($1::uuid IS NULL OR id <> $1)",
                 )
@@ -231,7 +247,10 @@ struct NodeMeter {
 }
 
 fn uuid_of(record: &Record, field: &str) -> Option<Uuid> {
-    record.get(field).and_then(Value::as_str).and_then(|t| Uuid::parse_str(t).ok())
+    record
+        .get(field)
+        .and_then(Value::as_str)
+        .and_then(|t| Uuid::parse_str(t).ok())
 }
 
 impl NodeMeter {
@@ -339,7 +358,10 @@ fn in_use(collection: &str, quotas: &[String]) -> WriteError {
     meta.insert("dependants".into(), Value::Array(dependants));
     WriteError::Conflict {
         code: IN_USE,
-        detail: format!("collection '{collection}' is counted by node quota {}", quotas.join(", ")),
+        detail: format!(
+            "collection '{collection}' is counted by node quota {}",
+            quotas.join(", ")
+        ),
         meta,
     }
 }
@@ -359,7 +381,8 @@ impl ValidatorHook for CountedCollection {
             if !matches!(tx, Tx::Tenant(_)) {
                 return Ok(Vec::new());
             }
-            let deactivated = before.get("active") != Some(&Value::Bool(false)) && after.get("active") == Some(&Value::Bool(false));
+            let deactivated =
+                before.get("active") != Some(&Value::Bool(false)) && after.get("active") == Some(&Value::Bool(false));
             let scope = crate::tree_scope::SCOPE;
             let off_node = after.get(scope).is_some_and(|s| s.as_str() != Some("node"))
                 && before.get(scope).and_then(Value::as_str).unwrap_or("node") == "node"
