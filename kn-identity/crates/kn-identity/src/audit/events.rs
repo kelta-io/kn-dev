@@ -421,6 +421,19 @@ pub fn signed_out_everywhere(
         })
 }
 
+/// `user.status-changed` from `PENDING_ACTIVATION` to `ACTIVE` (kn-dev spec p9/07 R22, decided
+/// 2026-12-13): the invited `user` redeemed the link that activated it. The actor is the user.
+pub fn invitee_activated(user: Uuid) -> AuditEventBuilder {
+    AuditEvent::builder("user.status-changed")
+        .actor(Actor::user(user))
+        .user(Some(user))
+        .target(Some(Target::new("user", user.to_string(), None)))
+        .details(&kn_audit::details::UserStatusChanged {
+            from: "PENDING_ACTIVATION".to_owned(),
+            to: "ACTIVE".to_owned(),
+        })
+}
+
 /// `device-authorization.approved` or `.denied` (kn-dev spec p8/03 R17).
 pub fn device_authorization(
     actor: Actor,

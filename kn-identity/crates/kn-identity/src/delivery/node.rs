@@ -30,20 +30,34 @@ pub async fn of_recipient(tx: &mut TenantTx<'_>, lock: &UserLock) -> Result<Opti
     lock.check(tx).map_err(|_| store::Error::Invalid)?;
     let tenant = tx.tenant().as_uuid();
     let rows = core_identity_data::assignments::live_of(tx, lock.user()).await?;
-    let live: Vec<LiveAssignment> = rows
-        .into_iter()
-        .map(|row| LiveAssignment {
-            id: row.id,
-            org_node_id: row.org_node_id,
-            org_node_name: row.org_node_name,
-            org_node_type_display_name: row.org_node_type_display_name,
-            profile_id: row.profile_id,
-            profile_name: row.profile_name,
-            last_used_at: row.last_used_at,
-            created_at: row.created_at,
-        })
-        .collect();
+    let live: Vec<LiveAssignment> = rows.into_iter().map(live_assignment).collect();
     Ok(default_node(tenant, &live))
+}
+
+/// The assignments an invited `PENDING_ACTIVATION` user will hold once its link activates it,
+/// read in `tx` under its lock (kn-dev spec p9/07 R22): what its portal invite is offered by.
+///
+/// # Errors
+///
+/// The lock is not `tx`'s, or the read failed.
+pub async fn invitee_live(tx: &mut TenantTx<'_>, lock: &UserLock) -> Result<Vec<LiveAssignment>, store::Error> {
+    lock.check(tx).map_err(|_| store::Error::Invalid)?;
+    let rows = core_identity_data::assignments::invitee_live_of(tx, lock.user()).await?;
+    Ok(rows.into_iter().map(live_assignment).collect())
+}
+
+/// Core's listed assignment as the lookup's member.
+fn live_assignment(row: core_identity_data::assignments::Listed) -> LiveAssignment {
+    LiveAssignment {
+        id: row.id,
+        org_node_id: row.org_node_id,
+        org_node_name: row.org_node_name,
+        org_node_type_display_name: row.org_node_type_display_name,
+        profile_id: row.profile_id,
+        profile_name: row.profile_name,
+        last_used_at: row.last_used_at,
+        created_at: row.created_at,
+    }
 }
 
 /// 02 R15's default rule over `live` (core's order): its node, `None` for the root or for none.

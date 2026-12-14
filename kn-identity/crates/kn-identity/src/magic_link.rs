@@ -506,6 +506,7 @@ impl Request<'_> {
                 credential_epoch: epoch,
                 resume: Some((pending_hex, &self.binding_hash)),
                 headless: None,
+                activates: false,
             },
         )
         .await?;
@@ -926,11 +927,12 @@ impl Redemption<'_> {
         let generation = self.link.subject_generation.as_deref().ok_or(Unavailable)?;
         // Kn-dev spec p9/02 R33: the user's live assignments, read before the lock (no core call
         // under it); the method must allow one, and MFA is judged on the one the grant will bind.
-        let live = crate::assignments::live_of(self.state, self.tenant.as_uuid(), user, Some(self.link.login.as_str()))
-            .await
-            .map_err(|_| Unavailable)?;
-        let profiles = || live.iter().map(|a| a.profile_name.as_str());
+        let looked_up =
+            crate::assignments::live_of(self.state, self.tenant.as_uuid(), user, Some(self.link.login.as_str()))
+                .await
+                .map_err(|_| Unavailable)?;
         loop {
+            let mut live = looked_up.clone();
             let observation = match self
                 .state
                 .core
@@ -946,7 +948,7 @@ impl Redemption<'_> {
                 .db
                 .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:magic_link"))
                 .await?;
-            let lock = fence::lock(&mut tx, user, deadline).await?;
+            let lock = fence::lock_activating(&mut tx, user, deadline, self.link.activates_user).await?;
             let current = match &observation {
                 Some(observation) => match fence::target(&mut tx, &lock, observation, deadline).await {
                     Ok(value) => value,
@@ -967,15 +969,35 @@ impl Redemption<'_> {
                 tx.rollback().await?;
                 return Ok(Redeemed::Expired);
             };
-            if open.id != self.link.id || open.user_id != user || open.purpose != self.link.purpose {
+            if open.id != self.link.id
+                || open.user_id != user
+                || open.purpose != self.link.purpose
+                || open.activates_user != self.link.activates_user
+            {
                 tx.rollback().await?;
                 return Ok(Redeemed::Expired);
             }
-            // Eligibility: ACTIVE, unchanged since the mint, offered, not a grant holder.
+            // Kn-dev spec p9/07 R22 (decided 2026-12-13): an invitation's portal invite activates
+            // the `PORTAL` user it created, which is `PENDING_ACTIVATION` until then; its
+            // assignments are read here, under the lock (core's lookup answers only an `ACTIVE`
+            // user's).
+            let activating = self.link.activates_user
+                && self.link.purpose == "PORTAL_INVITE"
+                && current
+                    .as_ref()
+                    .is_some_and(|current| current.invitee_pending() && current.row.user_type == "PORTAL");
+            if activating {
+                live = crate::delivery::node::invitee_live(&mut tx, &lock)
+                    .await
+                    .map_err(|_| Unavailable)?;
+            }
+            let profiles = || live.iter().map(|a| a.profile_name.as_str());
+            // Eligibility: ACTIVE (or the invitee this link activates), unchanged since the mint,
+            // offered, not a grant holder.
             let fresh = core_identity_data::signin::by_id(&mut tx, user).await?;
             let refusal = match (&current, &fresh) {
                 (Some(current), Some((row, _))) => {
-                    if !(current.row.tenant_active && current.row.status == "ACTIVE")
+                    if !(current.row.tenant_active && (current.row.status == "ACTIVE" || activating))
                         || current.generation.as_str() != generation
                         || current.recipient() != Some(self.link.login.as_str())
                     {
@@ -1045,6 +1067,12 @@ impl Redemption<'_> {
                 tx.rollback().await?;
                 return Ok(Redeemed::Expired);
             }
+            // The invitee becomes `ACTIVE` with the session the link starts, in this transaction:
+            // a refused activation (the row changed under the lock's reads) starts nothing.
+            if activating && !core_identity_data::signin::activate_invitee(&mut tx, user).await? {
+                tx.rollback().await?;
+                return Ok(Redeemed::Expired);
+            }
             let superseded = sql::supersede_credential_links(&mut tx, user).await?;
             store::cancel_mail(&mut tx, &lock, &superseded).await?;
             store::cancel_mail(&mut tx, &lock, &[self.link.id]).await?;
@@ -1081,10 +1109,14 @@ impl Redemption<'_> {
             .map_err(|_| Unavailable)?;
             let client_id = self.resumed.map(|pending| pending.grant.client_id.clone());
             let mut audit = Staged::new();
+            let activated = activating.then(|| events::invitee_activated(user));
             for builder in [
                 events::sign_in_link_succeeded(user, client_id.as_deref(), &method.name, &self.link.purpose),
                 events::claim_link_redeemed(user, self.link.id, &self.link.purpose),
-            ] {
+            ]
+            .into_iter()
+            .chain(activated)
+            {
                 let event = self.attempt.stamp(builder).build().map_err(|_| Unavailable)?;
                 audit
                     .enqueue(&self.state.audit, &mut tx, event)

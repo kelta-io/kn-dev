@@ -161,6 +161,10 @@
 /kn-core/crates/core-settings/src/authz.rs @cklinker
 # spec rule 10: kn-core security path (rule 10)
 /kn-core/crates/core-settings/src/api.rs @cklinker
+# spec p9/07: the definition check decides which settings a node admin may write (nodeAdminEditable, nodeAdminChoices; R28)
+/kn-core/crates/core-settings/src/definitions.rs @cklinker
+# spec p9/07: a node admin's setting writes, reads and choices: the marks, the reach and the placed choices (R29, R30)
+/kn-core/crates/core-settings/src/node_admin.rs @cklinker
 # spec rule 10: kn-core security path (rule 10)
 /kn-core/crates/core-vault/ @cklinker
 # spec rule 10: kn-core security path (rule 10)

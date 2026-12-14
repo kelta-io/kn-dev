@@ -547,6 +547,7 @@ pub(crate) async fn internal_org_node_invitation_read(pool: PgPoolOptions, conne
     assert_eq!(read["orgNodeId"], json!(node));
     assert_eq!(read["orgNodeName"], "east", "{read}");
     assert_eq!(read["userType"], "INTERNAL");
+    assert_eq!(read["existingUser"], false, "the invitation created the user: {read}");
     assert_eq!(read["origin"], "NODE_INVITATION");
     assert_eq!(read["subjectGeneration"], event["subjectGeneration"]);
     assert_eq!(read["initiator"], event["initiator"]);
@@ -577,4 +578,297 @@ pub(crate) async fn internal_org_node_invitation_read(pool: PgPoolOptions, conne
         h.internal(Method::GET, &path, None, None).await.0,
         StatusCode::UNAUTHORIZED
     );
+}
+
+/// A setting value of `key` at `node` (`None`: the tenant scope).
+fn setting_value(key: &str, node: Option<Uuid>, value: Value) -> Value {
+    match node {
+        Some(node) => json!({"data": {"type": "setting-values",
+            "attributes": {"key": key, "scope": "org-node", "value": value},
+            "relationships": {"orgNodeId": {"data": {"type": "org-nodes", "id": node}}}}}),
+        None => json!({"data": {"type": "setting-values",
+            "attributes": {"key": key, "scope": "tenant", "value": value}}}),
+    }
+}
+
+fn first_error(body: &Value) -> (&str, &str) {
+    (
+        body["errors"][0]["code"].as_str().unwrap_or_default(),
+        body["errors"][0]["source"]["pointer"]
+            .as_str()
+            .or_else(|| body["errors"][0]["source"]["parameter"].as_str())
+            .unwrap_or_default(),
+    )
+}
+
+impl Tree {
+    /// Gives the lead's profile `CUSTOMIZE_APPLICATION`, the branding keys' write permission, and
+    /// waits for the bundle that carries it.
+    async fn brands(&self, h: &Harness) {
+        let t = &h.b;
+        let grant = json!({"profileId": self.lead_profile, "permissionName": "CUSTOMIZE_APPLICATION"});
+        let (status, body) = h.post(t, t.admin, "profile-system-permissions", grant).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let path = format!("{}?include=permissions", api_path(t, "me"));
+        for _ in 0..200 {
+            let (status, body) = self.call(h, Method::GET, &path, None).await;
+            if status == StatusCode::OK
+                && body["included"][0]["attributes"]["systemPermissions"]["CUSTOMIZE_APPLICATION"] == json!(true)
+            {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("the lead's CUSTOMIZE_APPLICATION never converged");
+    }
+
+    /// `POST /api/admin/setting-values` as the lead bound at North.
+    async fn put(&self, h: &Harness, key: &str, node: Option<Uuid>, value: Value) -> (StatusCode, Value) {
+        let path = admin_path(&h.b, "setting-values");
+        self.call(h, Method::POST, &path, Some(setting_value(key, node, value)))
+            .await
+    }
+}
+
+/// `POST /api/admin/setting-values` as the root admin: the value's id.
+async fn root_value(h: &Harness, key: &str, node: Option<Uuid>, value: Value) -> Uuid {
+    let t = &h.b;
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &admin_path(t, "setting-values"),
+            t,
+            Some(t.admin),
+            Some(setting_value(key, node, value)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    id_in(&body)
+}
+
+/// A theme named `name` in tenant `b`: its id.
+async fn theme(h: &Harness, name: &str) -> String {
+    let t = &h.b;
+    let row = json!({"name": name, "displayName": format!("Theme {name}"), "tokens": super::node_settings::tokens()});
+    let (status, body) = h.post(t, t.admin, "ui-themes", row).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    id_in(&body).to_string()
+}
+
+/// R29: a node admin writes `org-node` values of marked keys at its own node and below, with the
+/// key's write permission; every other scope, key and node is refused, and it reads only what it
+/// may write.
+#[sqlx::test(migrations = false)]
+async fn a_node_admin_brands_its_reach(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let tree = Tree::new(&h).await;
+    let t = &h.b;
+    // Check 4: the key's write permission on the bound profile.
+    let (status, body) = tree.put(&h, "ui.brand.name", Some(tree.north), json!("North")).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    tree.brands(&h).await;
+    // The binding node (R3's one exception) and below.
+    let (status, body) = tree.put(&h, "ui.brand.name", Some(tree.north), json!("North")).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let at_north = id_in(&body);
+    let (status, body) = tree
+        .put(&h, "ui.brand.name", Some(tree.north_1), json!("North one"))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let at_north_1 = id_in(&body);
+    // Out of reach: a sibling, the root, an unknown node.
+    for node in [tree.south, t.uuid(), Uuid::now_v7()] {
+        let (status, body) = tree.put(&h, "ui.brand.name", Some(node), json!("x")).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert_eq!(
+            first_error(&body),
+            ("orgNodeNotInReach", "/data/relationships/orgNodeId"),
+            "{body}"
+        );
+    }
+    // Another scope, an unmarked key (held permission, org-node scope): `403`, reason nodeAdmin.
+    for (key, node) in [("ui.brand.name", None), ("notify.from.name", Some(tree.north_1))] {
+        let (status, body) = tree.put(&h, key, node, json!("x")).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{key}: {body}");
+        assert_eq!(body["errors"][0]["meta"]["reason"], "nodeAdmin", "{key}: {body}");
+    }
+    // A key without the org-node scope is refused before (check 3).
+    let (status, body) = tree
+        .put(&h, "query.page-size.default", Some(tree.north_1), json!(20))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    // Reads: its own values only; a sibling's and the tenant's are not found.
+    let at_south = root_value(&h, "ui.brand.name", Some(tree.south), json!("South")).await;
+    let tenant = root_value(&h, "ui.brand.name", None, json!("Tenant")).await;
+    let (status, body) = tree.call(&h, Method::GET, &admin_path(t, "setting-values"), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let mut seen = ids(&body);
+    seen.sort();
+    let mut mine = vec![at_north, at_north_1];
+    mine.sort();
+    assert_eq!(seen, mine, "{body}");
+    for hidden in [at_south, tenant] {
+        let path = admin_path(t, &format!("setting-values/{hidden}"));
+        let (status, body) = tree.call(&h, Method::GET, &path, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+        let patch = json!({"data": {"type": "setting-values", "id": hidden, "attributes": {"value": "Mine"}}});
+        let (status, body) = tree.call(&h, Method::PATCH, &path, Some(patch)).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+        let (status, body) = tree.call(&h, Method::DELETE, &path, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    }
+    // Its own: updated, deleted.
+    let path = admin_path(t, &format!("setting-values/{at_north_1}"));
+    let patch = json!({"data": {"type": "setting-values", "id": at_north_1, "attributes": {"value": "N1"}}});
+    let (status, body) = tree.call(&h, Method::PATCH, &path, Some(patch)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["attributes"]["value"], "N1", "{body}");
+    let (status, body) = tree.call(&h, Method::DELETE, &path, None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    // The root's answers are unchanged.
+    let (status, body) = h
+        .call(
+            Method::GET,
+            &admin_path(t, &format!("setting-values/{at_south}")),
+            t,
+            Some(t.admin),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["attributes"]["value"], "South", "{body}");
+}
+
+/// R29, R30: a key with `nodeAdminChoices` takes only a name the provider placed at the node
+/// (`400 notAChoice`); `null` is always allowed.
+#[sqlx::test(migrations = false)]
+async fn a_value_outside_the_choices_is_refused(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let tree = Tree::new(&h).await;
+    tree.brands(&h).await;
+    theme(&h, "north-blue").await;
+    theme(&h, "south-red").await;
+    // Nothing placed: no theme is a choice.
+    let (status, body) = tree
+        .put(&h, "ui.theme.active", Some(tree.north_1), json!("north-blue"))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(first_error(&body), ("notAChoice", "/data/attributes/value"), "{body}");
+    // The provider places north-blue at North; South's theme stays out.
+    root_value(&h, "ui.theme.choices", Some(tree.north), json!(["north-blue"])).await;
+    root_value(&h, "ui.theme.choices", Some(tree.south), json!(["south-red"])).await;
+    let (status, body) = tree
+        .put(&h, "ui.theme.active", Some(tree.north_1), json!("south-red"))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(first_error(&body), ("notAChoice", "/data/attributes/value"), "{body}");
+    let (status, body) = tree
+        .put(&h, "ui.theme.active", Some(tree.north_1), json!("north-blue"))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let id = id_in(&body);
+    // An update is judged the same way; null clears the pick.
+    let path = admin_path(&h.b, &format!("setting-values/{id}"));
+    let patch = |value: Value| json!({"data": {"type": "setting-values", "id": id, "attributes": {"value": value}}});
+    let (status, body) = tree
+        .call(&h, Method::PATCH, &path, Some(patch(json!("south-red"))))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(first_error(&body), ("notAChoice", "/data/attributes/value"), "{body}");
+    let (status, body) = tree.call(&h, Method::PATCH, &path, Some(patch(Value::Null))).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    // The node admin never writes the choices themselves (unmarked).
+    let (status, body) = tree
+        .put(&h, "ui.theme.choices", Some(tree.north_1), json!(["south-red"]))
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert_eq!(body["errors"][0]["meta"]["reason"], "nodeAdmin", "{body}");
+}
+
+/// R30: the choices at a node follow its path (a theme placed at North is offered at North-1, not
+/// at South), and a node out of reach is `400 orgNodeNotInReach`.
+#[sqlx::test(migrations = false)]
+async fn choices_follow_the_node(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let tree = Tree::new(&h).await;
+    let t = &h.b;
+    let choices =
+        |key: &str, node: Uuid| api_path(t, &format!("setting-choices?filter[key]={key}&filter[orgNode]={node}"));
+    // Without the key's write permission: `403`.
+    let (status, body) = tree
+        .call(&h, Method::GET, &choices("ui.theme.active", tree.north_1), None)
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    tree.brands(&h).await;
+    let north_blue = theme(&h, "north-blue").await;
+    let south_red = theme(&h, "south-red").await;
+    let (status, body) = tree
+        .call(&h, Method::GET, &choices("ui.theme.active", tree.north_1), None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"], json!([]), "nothing placed yet: {body}");
+    // A choice names a theme that exists (the list's `x-kn-ref`).
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &admin_path(t, "setting-values"),
+            t,
+            Some(t.admin),
+            Some(setting_value(
+                "ui.theme.choices",
+                Some(tree.north),
+                json!(["north-blue", "gone"]),
+            )),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(first_error(&body), ("reference", "/data/attributes/value/1"), "{body}");
+    root_value(&h, "ui.theme.choices", Some(tree.north), json!(["north-blue"])).await;
+    root_value(&h, "ui.theme.choices", Some(tree.south), json!(["south-red"])).await;
+    let (status, body) = tree
+        .call(&h, Method::GET, &choices("ui.theme.active", tree.north_1), None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        body["data"],
+        json!([{"type": "setting-choices", "id": "north-blue",
+            "attributes": {"name": "north-blue", "displayName": "Theme north-blue"}}]),
+        "North's choices, at North's child: {body}"
+    );
+    // Out of reach: South, the root; a root binding reads South's.
+    for node in [tree.south, t.uuid()] {
+        let (status, body) = tree
+            .call(&h, Method::GET, &choices("ui.theme.active", node), None)
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert_eq!(first_error(&body), ("orgNodeNotInReach", "filter[orgNode]"), "{body}");
+    }
+    let (status, body) = h
+        .call(
+            Method::GET,
+            &choices("ui.theme.active", tree.south),
+            t,
+            Some(t.admin),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"][0]["id"], "south-red", "{body}");
+    // A theme a choice list names is in use, at a node or at the tenant.
+    root_value(&h, "ui.theme.choices", None, json!(["south-red"])).await;
+    for id in [&north_blue, &south_red] {
+        let (status, body) = h.delete(t, t.admin, "ui-themes", id).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        assert_eq!(body["errors"][0]["code"], "IN_USE", "{body}");
+    }
+    // A key without choices, an unmarked key, a missing filter: `400 INVALID_QUERY`.
+    for path in [
+        choices("ui.brand.name", tree.north_1),
+        choices("ui.theme.choices", tree.north_1),
+        api_path(t, "setting-choices?filter[key]=ui.theme.active"),
+    ] {
+        let (status, body) = tree.call(&h, Method::GET, &path, None).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{path}: {body}");
+        assert_eq!(body["errors"][0]["code"], "INVALID_QUERY", "{path}: {body}");
+    }
 }

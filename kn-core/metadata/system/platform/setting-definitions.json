@@ -1816,7 +1816,9 @@
         "org-node",
         "profile"
       ],
-      "exposure": "client"
+      "exposure": "client",
+      "nodeAdminEditable": true,
+      "nodeAdminChoices": "ui.theme.choices"
     },
     {
       "key": "ui.messages.set",
@@ -1836,7 +1838,9 @@
         "tenant",
         "org-node"
       ],
-      "exposure": "client"
+      "exposure": "client",
+      "nodeAdminEditable": true,
+      "nodeAdminChoices": "ui.messages.choices"
     },
     {
       "key": "ui.home.route",
@@ -1862,7 +1866,9 @@
         "org-node",
         "profile"
       ],
-      "exposure": "client"
+      "exposure": "client",
+      "nodeAdminEditable": true,
+      "nodeAdminChoices": "ui.home.choices"
     },
     {
       "key": "ui.brand.name",
@@ -1883,7 +1889,86 @@
         "tenant",
         "org-node"
       ],
-      "exposure": "client"
+      "exposure": "client",
+      "nodeAdminEditable": true
+    },
+    {
+      "key": "ui.theme.choices",
+      "label": "Theme choices",
+      "description": "The ui-themes rows a node admin may pick for ui.theme.active at an org node and below (kn-dev spec p9/07 R30). The provider places them at a customer's node; empty: a node admin picks none. A theme this names cannot be deleted.",
+      "category": "ui.theme",
+      "schema": {
+        "type": "array",
+        "maxItems": 100,
+        "uniqueItems": true,
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "x-kn-ref": {
+            "by": "key",
+            "onDelete": "restrict",
+            "scope": "tenant",
+            "type": "ui-themes"
+          }
+        }
+      },
+      "default": [],
+      "allowedScopes": [
+        "tenant",
+        "org-node"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "ui.messages.choices",
+      "label": "Message set choices",
+      "description": "The ui-messages sets a node admin may pick for ui.messages.set at an org node and below (kn-dev spec p9/07 R30). The provider places them at a customer's node; empty: a node admin picks none.",
+      "category": "ui.theme",
+      "schema": {
+        "type": "array",
+        "maxItems": 100,
+        "uniqueItems": true,
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        }
+      },
+      "default": [],
+      "allowedScopes": [
+        "tenant",
+        "org-node"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "ui.home.choices",
+      "label": "Home route choices",
+      "description": "The ui-routes rows a node admin may pick for ui.home.route at an org node and below (kn-dev spec p9/07 R30). The provider places them at a customer's node; empty: a node admin picks none. A route this names cannot be deleted.",
+      "category": "ui.theme",
+      "schema": {
+        "type": "array",
+        "maxItems": 100,
+        "uniqueItems": true,
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "x-kn-ref": {
+            "by": "key",
+            "onDelete": "restrict",
+            "scope": "tenant",
+            "type": "ui-routes"
+          }
+        }
+      },
+      "default": [],
+      "allowedScopes": [
+        "tenant",
+        "org-node"
+      ],
+      "exposure": "admin"
     },
     {
       "key": "ui.theme.mode",

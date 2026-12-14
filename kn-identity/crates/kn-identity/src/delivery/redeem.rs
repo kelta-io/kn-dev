@@ -151,7 +151,7 @@ async fn run(
             .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:delivery/redeem"))
             .await
             .map_err(|_| Unavailable)?;
-        let lock = fence::lock(&mut tx, link.user_id, deadline)
+        let lock = fence::lock_activating(&mut tx, link.user_id, deadline, link.activates_user)
             .await
             .map_err(|_| Unavailable)?;
         let current = if let Some(observation) = observation {
@@ -184,7 +184,13 @@ async fn run(
         policy
             .bind_deadline(&mut tx, current.now, current.clock_started)
             .map_err(|_| Unavailable)?;
-        if !current.active_internal()
+        // Kn-dev spec p9/07 R22 (decided 2026-12-13): an invitation's first-password link
+        // activates the `INTERNAL` user it created, which is `PENDING_ACTIVATION` until then.
+        let activating = link.activates_user
+            && purpose == Purpose::FirstPassword
+            && current.invitee_pending()
+            && current.row.user_type == "INTERNAL";
+        if !(current.active_internal() || activating)
             || current.generation != generation
             || current.recipient() != Some(link.login.as_str())
             || (current.protected && !link.minted_by_platform_admin)
@@ -232,6 +238,7 @@ async fn run(
             || open.purpose != link.purpose
             || open.subject_generation.as_deref() != Some(generation.as_str())
             || open.credential_epoch != Some(epoch)
+            || open.activates_user != link.activates_user
             || store::credential_epoch(&mut tx, &lock).await.map_err(|_| Unavailable)? != epoch
         {
             return Ok(Outcome::Expired);
@@ -311,20 +318,38 @@ async fn run(
         if !changed {
             return Ok(Outcome::Expired);
         }
+        // The invitee becomes `ACTIVE` with the password it set, in this transaction: a refused
+        // activation (the row changed under the lock's reads) sets nothing.
+        if activating
+            && !core_identity_data::signin::activate_invitee(&mut tx, link.user_id)
+                .await
+                .map_err(|_| Unavailable)?
+        {
+            tx.rollback().await.map_err(|_| Unavailable)?;
+            return Ok(Outcome::Expired);
+        }
         let mailed = sql::link_mailed(&mut tx, link.id).await.map_err(|_| Unavailable)?;
         store::cancel_links(&mut tx, &lock).await.map_err(|_| Unavailable)?;
         sqlx::query("UPDATE identity.delivery_intent SET state='CANCELED',sealed_request=NULL,updated_at=clock_timestamp() WHERE tenant_id=$1 AND user_id=$2 AND link_id=$3 AND state IN ('PENDING','RETRYING')")
             .bind(tenant.as_uuid()).bind(link.user_id).bind(link.id).execute(tx.conn()).await.map_err(|_|Unavailable)?;
         let changed_at = sql::fresh_now(&mut tx).await.map_err(|_| Unavailable)?;
-        let notice = super::notices::enqueue(
-            state,
-            &mut tx,
-            &lock,
-            &current,
-            super::notices::Transition::PasswordChanged(changed_at),
-        )
-        .await
-        .map_err(|_| Unavailable)?;
+        // An activated invitee is told nothing: its account was not active before its first
+        // password, which it set itself just now.
+        let notice = if activating {
+            None
+        } else {
+            Some(
+                super::notices::enqueue(
+                    state,
+                    &mut tx,
+                    &lock,
+                    &current,
+                    super::notices::Transition::PasswordChanged(changed_at),
+                )
+                .await
+                .map_err(|_| Unavailable)?,
+            )
+        };
         let mut revocations = Revocations::new();
         revocations
             .revoke(&state.outbox, &mut tx, &lock, Selector::User, Reason::PasswordChange)
@@ -340,6 +365,16 @@ async fn run(
             .enqueue(&state.audit, &mut tx, event)
             .await
             .map_err(|_| Unavailable)?;
+        if activating {
+            let activated = attempt
+                .stamp(events::invitee_activated(link.user_id))
+                .build()
+                .map_err(|_| Unavailable)?;
+            audit
+                .enqueue(&state.audit, &mut tx, activated)
+                .await
+                .map_err(|_| Unavailable)?;
+        }
         // kn-dev spec p5/03 → The reset, step 4: every session ends too, and the change and a
         // lifted lock are recorded with `via: PASSWORD_RESET`. The events go before the purge,
         // which cannot roll back.
@@ -384,7 +419,7 @@ async fn run(
                 .ok_or(Unavailable)?;
         }
         revocations
-            .commit_audited(&state.outbox, tx, vec![notice], audit, &state.audit)
+            .commit_audited(&state.outbox, tx, notice.into_iter().collect(), audit, &state.audit)
             .await
             .map_err(|_| Unavailable)?;
         history::clear_refusals(state, tenant, link.user_id).await;

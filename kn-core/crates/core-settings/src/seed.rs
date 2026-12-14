@@ -637,6 +637,10 @@ mod tests {
         ("ui.messages.set", r#"null"#, "N O", "client", false),
         ("ui.home.route", r#"null"#, "N O R", "client", false),
         ("ui.brand.name", r#"null"#, "N O", "client", false),
+        // Kn-dev spec p9/07 R30: the choices a node admin picks from, placed by the provider.
+        ("ui.theme.choices", r#"[]"#, "N O", "admin", false),
+        ("ui.messages.choices", r#"[]"#, "N O", "admin", false),
+        ("ui.home.choices", r#"[]"#, "N O", "admin", false),
         ("ui.theme.mode", r#"null"#, "R U", "client", false),
         ("ui.density", r#"null"#, "R U", "client", false),
         // Spec p2/28 → Settings.
@@ -1054,8 +1058,8 @@ mod tests {
         s
     }
 
-    /// Kn-dev spec p9/08 R9: the four branding keys take the `org-node` scope, and no other key
-    /// of core's does.
+    /// Kn-dev spec p9/08 R9: the four branding keys take the `org-node` scope, and, with p9/07
+    /// R30's three choice lists, no other key of core's does.
     #[test]
     fn branding_keys_take_the_org_node_scope() {
         let mut keys: Vec<String> = crate::definitions::embedded()
@@ -1066,7 +1070,15 @@ mod tests {
         keys.sort();
         assert_eq!(
             keys,
-            ["ui.brand.name", "ui.home.route", "ui.messages.set", "ui.theme.active"]
+            [
+                "ui.brand.name",
+                "ui.home.choices",
+                "ui.home.route",
+                "ui.messages.choices",
+                "ui.messages.set",
+                "ui.theme.active",
+                "ui.theme.choices"
+            ]
         );
     }
 

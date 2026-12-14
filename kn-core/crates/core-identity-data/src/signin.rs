@@ -58,6 +58,17 @@ const VERIFY_EMAIL: &str = "UPDATE platform_user \
 const VERIFY_EMAIL_ACTIVE: &str = "SELECT EXISTS (SELECT 1 FROM platform_user \
      WHERE tenant_id = $1 AND id = $2 AND status = 'ACTIVE' AND user_type <> 'SERVICE')";
 
+/// Kn-dev spec p9/07 R22 (decided 2026-12-13): a `PENDING_ACTIVATION` `INTERNAL` or `PORTAL`
+/// user that is not a self-signup user becomes `ACTIVE` when it redeems the link its node
+/// invitation minted. A narrow write in the redeeming transaction, under kn-identity's user lock,
+/// so the user is active exactly when the credential or session the link gives is: no record
+/// history and no record event (kn-identity audits it as `user.status-changed`); `updated_at`
+/// moves, so an edit made on the pending row is refused (`412`), and the status trigger stamps
+/// `status_changed_at`.
+const ACTIVATE_INVITEE: &str = "UPDATE platform_user SET status = 'ACTIVE', updated_at = now() \
+     WHERE tenant_id = $1 AND id = $2 AND status = 'PENDING_ACTIVATION' \
+       AND user_type IN ('INTERNAL', 'PORTAL') AND signup_pending_until IS NULL";
+
 type LookupRow = (
     Uuid,
     String,
@@ -254,6 +265,19 @@ fn micros(value: i64) -> jiff::Timestamp {
 pub async fn record_login(tx: &mut TenantTx<'_>, user: Uuid) -> Result<bool, sqlx::Error> {
     let tenant = tx.tenant();
     let done = sqlx::query(RECORD_LOGIN)
+        .bind(tenant.as_uuid())
+        .bind(user)
+        .execute(tx.conn())
+        .await?;
+    Ok(done.rows_affected() == 1)
+}
+
+/// Activates the invited user `user` in `tx`'s tenant ([`ACTIVATE_INVITEE`]): `false` when it is
+/// missing, not `PENDING_ACTIVATION`, a `SERVICE` row or a self-signup user, and then nothing is
+/// written. Only kn-identity's redemption of an activating link calls it, under the user lock.
+pub async fn activate_invitee(tx: &mut TenantTx<'_>, user: Uuid) -> Result<bool, sqlx::Error> {
+    let tenant = tx.tenant();
+    let done = sqlx::query(ACTIVATE_INVITEE)
         .bind(tenant.as_uuid())
         .bind(user)
         .execute(tx.conn())
