@@ -136,6 +136,7 @@ POST /{slug}/api/me/setting-values
 GET /{slug}/api/me/setting-values/{id}
 PATCH /{slug}/api/me/setting-values/{id}
 DELETE /{slug}/api/me/setting-values/{id}
+GET /{slug}/api/setting-choices
 GET /{slug}/api/admin/tenants/{id}/settings
 GET /{slug}/api/admin/tenants/{id}/settings/{key}
 GET /{slug}/api/admin/tenants/{id}/setting-values

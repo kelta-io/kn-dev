@@ -622,6 +622,47 @@ paths:
         '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
         '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
         '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/setting-choices:
+    get:
+      operationId: listSettingChoices
+      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reads choices at the root through the settings tools.'}
+      x-kn-caller: admin
+      x-kn-tree: {scope: subtree-admin}
+      summary: The values a node admin may pick for a setting at a node.
+      description: |
+        R30: `filter[key]` names a definition marked `nodeAdminEditable` with `nodeAdminChoices`,
+        `filter[orgNode]` a node. The answer is the effective value of the choices setting the
+        definition names (`ui.theme.choices`, `ui.messages.choices`, `ui.home.choices`) at that
+        node, through the node's path (spec p9/08 R1), as `setting-choices` resources (`id` and
+        `name` the choice, `displayName` the referenced row's display name or the name), sorted
+        by `name`. A choice that names no row of the type the key references is left out. The
+        caller needs the key's write permission. A missing or unknown filter, or a key that is
+        not marked or has no choices, is `400 INVALID_QUERY` (`source.parameter`); a node out of
+        the caller's reach (the root and the binding node's ancestors included below the root;
+        an unknown id at the root) is `400 orgNodeNotInReach` with `source.parameter`
+        `filter[orgNode]`.
+      parameters:
+        - name: filter[key]
+          in: query
+          required: true
+          schema: { type: string }
+        - name: filter[orgNode]
+          in: query
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: The choices at that node.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
 components:
   securitySchemes:
     bearer:

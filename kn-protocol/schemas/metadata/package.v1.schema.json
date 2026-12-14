@@ -26228,7 +26228,8 @@
           "name": "user.status-changed",
           "payloadSchema": "audit-event.v1.schema.json",
           "producers": [
-            "kn-core"
+            "kn-core",
+            "kn-identity"
           ],
           "readPermission": "MANAGE_USERS",
           "scope": "tenant",
@@ -64388,6 +64389,8 @@
           "exposure": "client",
           "key": "ui.theme.active",
           "label": "Theme",
+          "nodeAdminChoices": "ui.theme.choices",
+          "nodeAdminEditable": true,
           "schema": {
             "maxLength": 100,
             "pattern": "^[a-z][a-z0-9-]*$",
@@ -64414,6 +64417,8 @@
           "exposure": "client",
           "key": "ui.messages.set",
           "label": "Message set",
+          "nodeAdminChoices": "ui.messages.choices",
+          "nodeAdminEditable": true,
           "schema": {
             "maxLength": 100,
             "pattern": "^[a-z][a-z0-9-]*$",
@@ -64435,6 +64440,8 @@
           "exposure": "client",
           "key": "ui.home.route",
           "label": "Home route",
+          "nodeAdminChoices": "ui.home.choices",
+          "nodeAdminEditable": true,
           "schema": {
             "maxLength": 100,
             "type": [
@@ -64460,6 +64467,7 @@
           "exposure": "client",
           "key": "ui.brand.name",
           "label": "Brand name",
+          "nodeAdminEditable": true,
           "schema": {
             "maxLength": 100,
             "minLength": 1,
@@ -64468,6 +64476,84 @@
               "string",
               "null"
             ]
+          }
+        },
+        {
+          "allowedScopes": [
+            "tenant",
+            "org-node"
+          ],
+          "category": "ui.theme",
+          "default": [],
+          "description": "The ui-themes rows a node admin may pick for ui.theme.active at an org node and below (kn-dev spec p9/07 R30). The provider places them at a customer's node; empty: a node admin picks none. A theme this names cannot be deleted.",
+          "exposure": "admin",
+          "key": "ui.theme.choices",
+          "label": "Theme choices",
+          "schema": {
+            "items": {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string",
+              "x-kn-ref": {
+                "by": "key",
+                "onDelete": "restrict",
+                "scope": "tenant",
+                "type": "ui-themes"
+              }
+            },
+            "maxItems": 100,
+            "type": "array",
+            "uniqueItems": true
+          }
+        },
+        {
+          "allowedScopes": [
+            "tenant",
+            "org-node"
+          ],
+          "category": "ui.theme",
+          "default": [],
+          "description": "The ui-messages sets a node admin may pick for ui.messages.set at an org node and below (kn-dev spec p9/07 R30). The provider places them at a customer's node; empty: a node admin picks none.",
+          "exposure": "admin",
+          "key": "ui.messages.choices",
+          "label": "Message set choices",
+          "schema": {
+            "items": {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 100,
+            "type": "array",
+            "uniqueItems": true
+          }
+        },
+        {
+          "allowedScopes": [
+            "tenant",
+            "org-node"
+          ],
+          "category": "ui.theme",
+          "default": [],
+          "description": "The ui-routes rows a node admin may pick for ui.home.route at an org node and below (kn-dev spec p9/07 R30). The provider places them at a customer's node; empty: a node admin picks none. A route this names cannot be deleted.",
+          "exposure": "admin",
+          "key": "ui.home.choices",
+          "label": "Home route choices",
+          "schema": {
+            "items": {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string",
+              "x-kn-ref": {
+                "by": "key",
+                "onDelete": "restrict",
+                "scope": "tenant",
+                "type": "ui-routes"
+              }
+            },
+            "maxItems": 100,
+            "type": "array",
+            "uniqueItems": true
           }
         },
         {

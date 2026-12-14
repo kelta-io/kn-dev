@@ -581,6 +581,10 @@ pub struct NewLink<'a> {
     /// A link-code's headless request (kn-dev spec p5/11): only `MAGIC_LINK` and `PORTAL_SIGNUP`
     /// carry one, and `PORTAL_SIGNUP` always does.
     pub headless: Option<Headless<'a>>,
+    /// Redeeming the link activates its `PENDING_ACTIVATION` user (kn-dev spec p9/07 R22, decided
+    /// 2026-12-13): only a `FIRST_PASSWORD` or `PORTAL_INVITE` link a node invitation minted for
+    /// the user it created.
+    pub activates: bool,
 }
 
 /// The headless request a link-code is redeemed against (kn-dev spec p5/11 → Terms).
@@ -612,6 +616,10 @@ pub async fn insert_link(tx: &mut TenantTx<'_>, lock: &UserLock, link: NewLink<'
         || (link.headless.is_some() && !matches!(link.purpose, Purpose::MagicLink | Purpose::PortalSignup))
         || (link.purpose == Purpose::PortalSignup && link.headless.is_none())
         || (link.headless.is_some() && link.resume.is_some())
+        || (link.activates
+            && (!matches!(link.purpose, Purpose::FirstPassword | Purpose::PortalInvite)
+                || link.resume.is_some()
+                || link.headless.is_some()))
     {
         return Err(Error::Invalid);
     }
@@ -630,10 +638,11 @@ pub async fn insert_link(tx: &mut TenantTx<'_>, lock: &UserLock, link: NewLink<'
         .bind(tx.tenant().as_uuid()).bind(lock.user()).bind(verification).fetch_all(tx.conn()).await?;
     sqlx::query("UPDATE identity.delivery_intent SET state='CANCELED',sealed_request=NULL,updated_at=clock_timestamp() WHERE tenant_id=$1 AND user_id=$2 AND link_id=ANY($3) AND state IN ('PENDING','RETRYING')")
         .bind(tx.tenant().as_uuid()).bind(lock.user()).bind(&old).execute(tx.conn()).await?;
-    sqlx::query("INSERT INTO identity.claim_link (id,tenant_id,user_id,token_hash,login,expires_at,created_by_tenant_id,created_by_user_id,minted_by_platform_admin,purpose,subject_generation,credential_epoch,pending_key,binding_hash,client_id,redirect_uri,scope,state,nonce,code_challenge,updated_at) VALUES ($1,$2,$3,$4,$5,$6::text::timestamptz,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,clock_timestamp())")
+    sqlx::query("INSERT INTO identity.claim_link (id,tenant_id,user_id,token_hash,login,expires_at,created_by_tenant_id,created_by_user_id,minted_by_platform_admin,purpose,subject_generation,credential_epoch,pending_key,binding_hash,client_id,redirect_uri,scope,state,nonce,code_challenge,activates_user,updated_at) VALUES ($1,$2,$3,$4,$5,$6::text::timestamptz,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,clock_timestamp())")
         .bind(link.id).bind(tx.tenant().as_uuid()).bind(lock.user()).bind(&link.row.token_hash.expose()[..]).bind(link.row.login).bind(link.row.expires_at.to_string()).bind(link.row.created_by_tenant_id).bind(link.row.created_by_user_id).bind(link.row.minted_by_platform_admin).bind(link.purpose.as_str()).bind(link.generation.as_str()).bind(link.credential_epoch).bind(link.resume.map(|r| r.0)).bind(link.resume.map(|r| r.1))
         .bind(link.headless.map(|h| h.client_id)).bind(link.headless.map(|h| h.redirect_uri)).bind(link.headless.map(|h| h.scope.to_vec()))
         .bind(link.headless.and_then(|h| h.state)).bind(link.headless.and_then(|h| h.nonce)).bind(link.headless.map(|h| h.code_challenge))
+        .bind(link.activates)
         .execute(tx.conn()).await?;
     Ok(old)
 }

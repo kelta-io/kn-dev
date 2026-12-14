@@ -690,6 +690,7 @@ impl Request<'_> {
                 credential_epoch: epoch,
                 resume: self.resume.as_ref().map(|(key, hash)| (key.as_str(), hash.as_str())),
                 headless: None,
+                activates: false,
             },
         )
         .await

@@ -327,6 +327,7 @@ async fn run(
                 credential_epoch: epoch,
                 resume: None,
                 headless: None,
+                activates: false,
             },
         )
         .await?;
@@ -529,7 +530,10 @@ async fn node_invitation(
         .await?;
         return Ok(Node::Decided(store::Decision::Superseded, None));
     };
-    if !current.active_password_user() || current.recipient().is_none() {
+    // Decided (Craig, 2026-12-13): the user this invitation created is `PENDING_ACTIVATION`, and
+    // its link is the one mail it gets; redeeming the link activates it.
+    let invitee = trigger.created_user() && current.invitee_pending();
+    if !(current.active_password_user() || invitee) || current.recipient().is_none() {
         decide(
             tx,
             store::Decision::SuppressedIneligible,
@@ -550,6 +554,16 @@ async fn node_invitation(
         .bind(trigger.tenant()).bind(trigger.user()).fetch_one(tx.conn()).await.map_err(|_| Unavailable)?;
     let link_purpose = if protected || has_link {
         None
+    } else if portal && invitee {
+        // The pending invitee's assignments, read here under its lock: core's lookup answers
+        // only an `ACTIVE` user's.
+        let Some((data, _)) = reads.offer.as_ref() else {
+            return Err(Unavailable);
+        };
+        let live = super::node::invitee_live(tx, lock).await?;
+        data.magic_link_allowing(&current.row.user_type, live.iter().map(|a| a.profile_name.as_str()))
+            .is_some()
+            .then_some(Purpose::PortalInvite)
     } else if portal {
         portal_offered(
             tx,
@@ -566,11 +580,18 @@ async fn node_invitation(
             .is_empty();
         (!credential && !federated).then_some(Purpose::FirstPassword)
     };
-    if link_purpose.is_some() && trigger.pat_origin() {
+    // A pending invitee can take only its link: the linkless notice goes to a user who can
+    // already sign in.
+    if (link_purpose.is_some() && trigger.pat_origin()) || (invitee && link_purpose.is_none()) {
+        let reason = if trigger.pat_origin() {
+            store::Reason::PatOrigin
+        } else {
+            store::Reason::TargetIneligible
+        };
         decide(
             tx,
             store::Decision::SuppressedIneligible,
-            Some(store::Reason::PatOrigin),
+            Some(reason),
             Some(&current.generation),
             None,
         )
@@ -584,8 +605,10 @@ async fn node_invitation(
     let first_name = current.row.first_name.as_deref().filter(|name| !name.trim().is_empty());
     let node_name = trigger.node_name().ok_or(Unavailable)?;
     let epoch = store::credential_epoch(tx, lock).await?;
-    // Kn-dev spec p9/08 R17: the recipient's node, on the mail and on its link.
-    let node = super::node::of_recipient(tx, lock).await?;
+    // Kn-dev spec p9/07 R22, decided (Craig, 2026-12-13): an invitation's mail is branded at the
+    // invited node, not the recipient's default (p9/08 R17's one exception); its link carries
+    // that node, frozen with the intent. The root is never sent.
+    let node = trigger.invited_node();
     let intent = Uuid::now_v7();
     let Some(purpose) = link_purpose else {
         let identity = IntentIdentity::new(trigger.tenant(), intent, trigger.user(), None, Purpose::AccessGranted)
@@ -662,6 +685,7 @@ async fn node_invitation(
             credential_epoch: epoch,
             resume: None,
             headless: None,
+            activates: invitee,
         },
     )
     .await?;

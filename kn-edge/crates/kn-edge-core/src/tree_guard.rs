@@ -111,6 +111,9 @@ mod tests {
             ("core", Base::Root, Method::Get, "/api/accounts/_aggregate"),
             ("core", Base::Root, Method::Get, "/api/_search"),
             ("core", Base::Root, Method::Get, "/ws/realtime"),
+            // Spec p9/07 R29: a node admin writes marked keys' node values; core decides which.
+            ("core", Base::Root, Method::Post, "/api/admin/setting-values"),
+            ("core", Base::Root, Method::Get, "/api/setting-choices"),
         ];
         for (owner, base, method, path) in admitted {
             assert!(
@@ -123,8 +126,6 @@ mod tests {
             // Spec p9/05 R13: a collection's history stays root-only.
             ("core", Base::Root, Method::Get, "/api/accounts/_history"),
             ("core", Base::Root, Method::Post, "/api/admin/users/u1/tokens"),
-            // Spec p9/08 R6, A3: node values are written only at the root.
-            ("core", Base::Root, Method::Post, "/api/admin/setting-values"),
             ("kn-identity", Base::Issuer, Method::Post, "/claim-links"),
             ("kn-notify", Base::Root, Method::Post, "/api/notify/email-messages"),
         ];
