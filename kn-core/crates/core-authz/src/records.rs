@@ -175,6 +175,13 @@ impl Identity {
     pub fn is_delegated(&self) -> bool {
         self.amr == Some(kn_service::assertion::Amr::Delegated) || self.via().is_some()
     }
+
+    /// Whether the assertion names a user: `false` for a `tid`-only assertion, a guest's
+    /// included. A route that admits no guest answers `401` on `false` before reading its body
+    /// (kn-dev spec p2/25 R20; p9/12's lifecycle routes).
+    pub fn has_user(&self) -> bool {
+        self.user.is_some()
+    }
 }
 
 /// The assertion's user and the grant read for it in step 2.

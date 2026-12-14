@@ -455,9 +455,9 @@ pub(crate) async fn provision(
     Path(slug): Path<String>,
     bytes: Bytes,
 ) -> Result<Response, ApiError> {
-    let body = parse(&bytes)?;
     let gate = records.gate();
-    let identity = gate.identify(&head).await.map_err(api)?;
+    let identity = super::offboardings::caller(&records, &head).await?;
+    let body = parse(&bytes)?;
     let request = Uuid::parse_str(request_id.as_str()).unwrap_or_else(|_| Uuid::now_v7());
     // R12 (07 R1, R2, R31): with `admin`, a signed-in caller holding `MANAGE_USERS`, not delegated.
     let inviter = match &body.admin {

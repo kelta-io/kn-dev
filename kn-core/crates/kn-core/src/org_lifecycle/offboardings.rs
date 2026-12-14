@@ -61,6 +61,20 @@ pub(super) fn api(error: core_api::ApiError) -> ApiError {
     if retry { refused.with_retry_after(1) } else { refused }
 }
 
+/// The caller of a lifecycle route, before its path or body is read: a request whose assertion
+/// names no user is `401`, as on every route of the table (kn-dev spec p2/25 R20). No lifecycle
+/// route admits a guest.
+pub(super) async fn caller(
+    records: &RecordsState<RecordGate>,
+    head: &RequestHead,
+) -> Result<core_authz::records::Identity, ApiError> {
+    let identity = records.gate().identify(head).await.map_err(api)?;
+    if !identity.has_user() {
+        return Err(api(core_api::ApiError::no_credential()));
+    }
+    Ok(identity)
+}
+
 pub(super) fn database(error: impl std::fmt::Display) -> ApiError {
     ApiError::internal(&error)
 }
@@ -390,8 +404,8 @@ pub(crate) async fn start(
     Path(slug): Path<String>,
     bytes: Bytes,
 ) -> Result<Response, ApiError> {
+    let identity = caller(&records, &head).await?;
     let node = parse_start(&bytes)?;
-    let identity = records.gate().identify(&head).await.map_err(api)?;
     let correlation = request_id.to_string();
     let (mut tx, actor, user, bound) = admitted(&records, &identity, Operation::Create).await?;
     let (id, pending) = start_admitted(&records, &mut tx, (actor, user, bound), node, &correlation).await?;
@@ -432,9 +446,9 @@ pub(crate) async fn update(
     Path((slug, id)): Path<(String, String)>,
     bytes: Bytes,
 ) -> Result<Response, ApiError> {
+    let identity = caller(&records, &head).await?;
     let id = Uuid::parse_str(&id).map_err(|_| ApiError::not_found("No such resource"))?;
     let (to, attributes) = parse_update(&bytes, id)?;
-    let identity = records.gate().identify(&head).await.map_err(api)?;
     let correlation = request_id.to_string();
     let (mut tx, actor, user, bound) = admitted(&records, &identity, Operation::Update).await?;
     if to == status::EXPORTING {

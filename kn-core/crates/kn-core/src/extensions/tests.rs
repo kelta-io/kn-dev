@@ -71,6 +71,8 @@ fn runs_bindings_classifies_every_purpose_and_source() {
         ("api-tools", false),
         ("bulk-jobs", false),
         ("org-invitations", false),
+        ("org-node-provision", false),
+        ("org-node-purge", false),
         ("testing", false),
     ];
     let all = PlatformWriter::all();

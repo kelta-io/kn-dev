@@ -26,7 +26,7 @@ use uuid::Uuid;
 
 use super::OFFBOARDINGS;
 use super::erase;
-use super::offboardings::{admitted, api, database};
+use super::offboardings::{admitted, api, caller, database};
 
 /// R58's refusal.
 pub const NEEDS_SESSION: &str = "OFFBOARDING_NEEDS_SESSION";
@@ -89,7 +89,7 @@ pub(crate) async fn manifest(
     head: RequestHead,
     Path((_slug, id)): Path<(String, String)>,
 ) -> Result<Response, ApiError> {
-    fetch(records, request_id, head, &id, 0).await
+    fetch(records, request_id, head, &id, Some(0)).await
 }
 
 /// `GET …/{id}/export/parts/{n}` (R35).
@@ -99,7 +99,8 @@ pub(crate) async fn part(
     head: RequestHead,
     Path((_slug, id, n)): Path<(String, String, String)>,
 ) -> Result<Response, ApiError> {
-    let n: i32 = n.parse().ok().filter(|n| *n >= 1).ok_or_else(not_found)?;
+    // A part number that is not one is a part no one has: `None` answers `404` after the caller.
+    let n: Option<i32> = n.parse().ok().filter(|n| *n >= 1);
     fetch(records, request_id, head, &id, n).await
 }
 
@@ -108,10 +109,11 @@ async fn fetch(
     request_id: RequestId,
     head: RequestHead,
     id: &str,
-    n: i32,
+    n: Option<i32>,
 ) -> Result<Response, ApiError> {
+    let identity = caller(&records, &head).await?;
     let id = parse_id(id)?;
-    let identity = records.gate().identify(&head).await.map_err(api)?;
+    let n = n.ok_or_else(not_found)?;
     session(&identity)?;
     let (mut tx, actor, user, _) = admitted(&records, &identity, Operation::Read).await?;
     let (status, erased) = requester_row(&records, &identity, &mut tx, user, id).await?;
@@ -187,8 +189,8 @@ pub(crate) async fn delete(
     head: RequestHead,
     Path((_slug, id)): Path<(String, String)>,
 ) -> Result<Response, ApiError> {
+    let identity = caller(&records, &head).await?;
     let id = parse_id(&id)?;
-    let identity = records.gate().identify(&head).await.map_err(api)?;
     session(&identity)?;
     let (mut tx, actor, user, _) = admitted(&records, &identity, Operation::Delete).await?;
     let (status, erased) = requester_row(&records, &identity, &mut tx, user, id).await?;

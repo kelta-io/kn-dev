@@ -502,6 +502,8 @@ change a security behavior the spec did not foresee.
 - **D19. A version's snapshot names its record's node** (R44). `orgNode` has no field row, so
   p2/30's field-UUID keys left it out of every snapshot and R44's purge found no deleted record's
   node. The snapshot keys it by its own name, `orgNode` (core-metadata
-  `history::data::ORG_NODE_KEY`), which no field UUID equals; a move is then a versioned change
-  like any other reference. Found by the acceptance run (`offboarding.spec.ts › a purge erases
+  `history::data::ORG_NODE_KEY`), which no field UUID equals. The key is stored only: it is never a
+  `changedFields` entry, never served in a version's `snapshot`, never compared by `_diff` and never
+  reverted, so p2/30's history answers are unchanged (DB tests `records_it::history_it::*`). Found
+  by the acceptance run (`offboarding.spec.ts › a purge erases
   the subtree and leaves tombstones`).
