@@ -843,7 +843,8 @@
           },
           "parent": {
             "type": "string",
-            "format": "uuid",
+            "minLength": 36,
+            "maxLength": 36,
             "description": "The new node's parent, within the run's reach."
           },
           "name": {
@@ -878,7 +879,8 @@
         "properties": {
           "orgNode": {
             "type": "string",
-            "format": "uuid",
+            "minLength": 36,
+            "maxLength": 36,
             "description": "The new node's id."
           },
           "seedCount": {
@@ -937,7 +939,8 @@
         "properties": {
           "node": {
             "type": "string",
-            "format": "uuid",
+            "minLength": 36,
+            "maxLength": 36,
             "description": "The node to suspend."
           }
         }
@@ -952,7 +955,8 @@
         "properties": {
           "orgNode": {
             "type": "string",
-            "format": "uuid",
+            "minLength": 36,
+            "maxLength": 36,
             "description": "The node's id."
           },
           "status": {
@@ -1003,7 +1007,8 @@
         "properties": {
           "node": {
             "type": "string",
-            "format": "uuid",
+            "minLength": 36,
+            "maxLength": 36,
             "description": "The node to resume."
           }
         }
@@ -1018,7 +1023,8 @@
         "properties": {
           "orgNode": {
             "type": "string",
-            "format": "uuid",
+            "minLength": 36,
+            "maxLength": 36,
             "description": "The node's id."
           },
           "status": {
@@ -1069,7 +1075,8 @@
         "properties": {
           "node": {
             "type": "string",
-            "format": "uuid",
+            "minLength": 36,
+            "maxLength": 36,
             "description": "The suspended node to offboard."
           }
         }
@@ -1083,7 +1090,8 @@
         "properties": {
           "offboarding": {
             "type": "string",
-            "format": "uuid",
+            "minLength": 36,
+            "maxLength": 36,
             "description": "The started `org-node-offboardings` row's id."
           }
         }
