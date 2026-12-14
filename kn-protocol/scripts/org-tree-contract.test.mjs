@@ -184,3 +184,75 @@ test('the reconcile step reports a rebuilt object as UPDATE (p9/03 C10)', () => 
   assert.ok(!check(summary), 'the summary counts UPDATE')
   assert.ok(check({ ...summary, actions: { ...summary.actions, UPDATE: 1 } }))
 })
+
+// Kn-dev spec p9/12: node lifecycle (templates, provisions, offboardings, the purge).
+const LIFECYCLE_AUDITS = [
+  'org-node.provisioned', 'org-node.offboarding-started', 'org-node.offboarding-cancelled', 'org-node.export-ready',
+  'org-node.export-failed', 'org-node.export-downloaded', 'org-node.purge-scheduled', 'org-node.purge-blocked',
+  'org-node.purged', 'org-node.export-erased', 'user.anonymized',
+]
+
+test('lifecycle audit types name ids and counts, never names (p9/12 R54)', () => {
+  for (const name of LIFECYCLE_AUDITS) {
+    const entry = events.eventTypes.find((e) => e.eventType === name)
+    assert.ok(entry, name)
+    assert.equal(entry.since, 'p9/12', name)
+    const details = ajv.compile(entry.detailsSchema)
+    assert.ok(entry.examples.length > 0, name)
+    for (const path of entry.examples) {
+      const example = read(`schemas/events/${path}`)
+      assert.equal(example.eventType, name)
+      assert.ok(details(example.payload.details), `${name}: ${JSON.stringify(details.errors)}`)
+      for (const member of ['name', 'description', 'externalKey', 'email']) {
+        assert.ok(!(member in example.payload.details), `${name} carries no ${member}`)
+      }
+    }
+  }
+  const purged = events.eventTypes.find((e) => e.eventType === 'org-node.purged')
+  assert.equal(purged.triggerable, true)
+  assert.equal(purged.readPermission, 'MANAGE_ORG_TREE')
+})
+
+test('records.purged and records.erased name at most 500 ids of one collection (p9/12 R43, R54)', () => {
+  for (const kind of ['purged', 'erased']) {
+    const entry = events.eventTypes.find((e) => e.eventType === `records.${kind}`)
+    assert.ok(entry, kind)
+    const check = ajv.compile(read(`schemas/events/records-${kind}.v1.schema.json`))
+    const ok = { collection: 'projects', ids: ['019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0601'], offboarding: '019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0602' }
+    assert.ok(check(ok), JSON.stringify(check.errors))
+    assert.ok(!check({ ...ok, ids: [] }), 'at least one id')
+    assert.ok(!check({ ...ok, ids: Array.from({ length: 501 }, (_, i) => `019a3d6e-5f00-7c3a-9b1e-${String(i).padStart(12, '0')}`) }), 'at most 500')
+    assert.ok(!check({ ...ok, name: 'x' }), 'nothing else')
+  }
+})
+
+test('the codes offboarding and provisioning answer (p9/12 R3–R5, R23, R33, R39, R58)', () => {
+  const code = (c) => errors.codes.find((e) => e.code === c)
+  for (const [c, status] of [['ORG_NODE_OFFBOARDING', 409], ['ORG_NODE_NOT_SUSPENDED', 409], ['ORG_NODE_PURGE_BLOCKED', 409], ['EXPORT_INCOMPLETE', 409], ['OFFBOARDING_NEEDS_SESSION', 403]]) {
+    assert.equal(code(c)?.status, status, c)
+  }
+  const constraint = (c) => errors.constraints.find((e) => e.code === c)
+  for (const c of ['settingNotNodeScoped', 'seedCollectionNotNodeScoped', 'seedReference', 'seedCycle', 'adminProfileMissing', 'exportNotConfirmed']) {
+    assert.ok(constraint(c), c)
+  }
+  for (const key of ['offboarding', 'gaps', 'blockers']) assert.ok(errors.meta.find((m) => m.key === key), key)
+})
+
+test('a template seed names its collection and other seeds by key (p9/12 R4)', () => {
+  const seed = ajv.compile(read('schemas/config/org-node-template-seed.v1.schema.json'))
+  assert.ok(seed([]))
+  assert.ok(seed([{ collection: 'projects', key: 'p1', attributes: { name: 'Intro' } }, { collection: 'tasks', key: 't1', relationships: { project: { collection: 'projects', key: 'p1' } } }]))
+  assert.ok(!seed([{ collection: 'projects' }]), 'a key')
+  assert.ok(!seed([{ collection: 'projects', key: 'p1', relationships: { project: { id: '019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0601' } } }]), 'no ids')
+  assert.ok(!seed(Array.from({ length: 201 }, (_, i) => ({ collection: 'projects', key: `k${i}` }))), 'at most 200')
+})
+
+test('a purge is confirmed with the manifest digest (p9/12 R39)', () => {
+  const schema = read('schemas/core/org-node-offboarding.v1.schema.json')
+  const update = ajv.compile({ ...schema.$defs.update, $defs: schema.$defs })
+  const doc = (attributes) => ({ data: { type: 'org-node-offboardings', id: '019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0601', attributes } })
+  assert.ok(update(doc({ status: 'PURGE_SCHEDULED', confirmExportSha256: 'a'.repeat(64) })), JSON.stringify(update.errors))
+  assert.ok(update(doc({ status: 'CANCELLED' })))
+  assert.ok(!update(doc({ status: 'PURGE_SCHEDULED', confirmExportSha256: 'A'.repeat(64) })), 'lower-case hex')
+  assert.ok(!update(doc({ status: 'GONE' })))
+})

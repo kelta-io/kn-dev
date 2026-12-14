@@ -1,0 +1,71 @@
+{
+  "name": "org-node-tombstones",
+  "displayName": "Org node tombstones",
+  "description": "What is left of each purged node (kn-dev spec p9/12 R53): its id, kept so no node reuses it, its parent, type, externalKey and depth, the offboarding and when it was purged; never its name. Written by the purge only. Read with MANAGE_ORG_TREE or VIEW_SETUP at the root only.",
+  "table": "org_node_tombstone",
+  "readOnly": true,
+  "kind": "log",
+  "fieldGrants": false,
+  "readPermission": [
+    "MANAGE_ORG_TREE",
+    "VIEW_SETUP"
+  ],
+  "agent": {
+    "read": false,
+    "write": "never",
+    "reason": "refused",
+    "detail": "What is left of a purged node; written by the purge only, read by a person (kn-dev spec p9/12 R55)."
+  },
+  "fields": [
+    {
+      "name": "parent",
+      "type": "STRING",
+      "column": "parent_id",
+      "validation": {
+        "maxLength": 36,
+        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+      },
+      "description": "The purged node's parent's id: a live node or another tombstone."
+    },
+    {
+      "name": "nodeType",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 63
+      },
+      "description": "The node's type, by name (the type may be gone)."
+    },
+    {
+      "name": "externalKey",
+      "type": "STRING",
+      "validation": {
+        "minLength": 1,
+        "maxLength": 200
+      },
+      "description": "The node's externalKey, kept so an integration finds what became of it; free again for a live node."
+    },
+    {
+      "name": "depth",
+      "type": "INTEGER",
+      "required": true,
+      "description": "The node's depth below the root."
+    },
+    {
+      "name": "offboarding",
+      "type": "LOOKUP",
+      "column": "offboarding_id",
+      "required": true,
+      "reference": {
+        "collection": "org-node-offboardings"
+      },
+      "description": "The offboarding that purged it."
+    },
+    {
+      "name": "purgedAt",
+      "type": "DATETIME",
+      "required": true,
+      "description": "When it was purged."
+    }
+  ]
+}

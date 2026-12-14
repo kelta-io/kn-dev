@@ -1,5 +1,6 @@
 ---
 source: kn-core/crates/kn-core/src/wiring.rs
+assertion_line: 628
 expression: "hooks.bindings().join(\"\\n\")"
 ---
 * access collection-permission
@@ -184,6 +185,8 @@ org-node-domains normalize org-node-domain-host
 org-node-domains defaults org-node-domain-add
 org-node-domains effect org-node-domain-events
 org-node-domains delete-guard org-node-domain-events
+org-node-templates validator reference-guard
+org-node-templates delete-guard reference-guard
 org-node-types validator org-node-type-parents
 org-node-types validator reference-guard
 org-node-types delete-guard reference-guard

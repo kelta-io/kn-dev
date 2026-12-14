@@ -7658,6 +7658,114 @@
       "exposure": "platform"
     },
     {
+      "key": "org-tree.offboarding.purge-delay-hours",
+      "label": "Purge grace period",
+      "description": "Hours between confirming an offboarding's purge and its start, while a cancel still stops it (kn-dev spec p9/12 R39). The purge waits the larger of this and org-tree.offboarding.min-purge-delay-hours, fixed at the confirm.",
+      "category": "org-tree",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 720
+      },
+      "default": 24,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "org-tree.offboarding.min-purge-delay-hours",
+      "label": "Least purge grace period",
+      "description": "The fewest hours any purge of the tenant waits after its confirm, whatever the tenant's own grace period says (kn-dev spec p9/12 R39). The platform admin's.",
+      "category": "org-tree",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 720
+      },
+      "default": 0,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin",
+      "protected": true
+    },
+    {
+      "key": "org-tree.offboarding.export-retention-days",
+      "label": "Export retention",
+      "description": "Days an offboarding's export is kept after the purge before it is erased (kn-dev spec p9/12 R37).",
+      "category": "retention",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 90
+      },
+      "default": 30,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "org-tree.offboarding.unconfirmed-days",
+      "label": "Unconfirmed export life",
+      "description": "Days an offboarding may stay exported or failed without a confirmed purge before it is cancelled and its export deleted (kn-dev spec p9/12 R37).",
+      "category": "org-tree",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 90
+      },
+      "default": 30,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "org-tree.offboarding.quiesce-timeout-ms",
+      "label": "Export quiesce wait",
+      "description": "How long an offboarding's export waits for the writes in flight at its start to end before it fails with EXPORT_BUSY (kn-dev spec p9/12 R30).",
+      "category": "org-tree",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 600000
+      },
+      "default": 60000,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "org-tree.exports.max-tenant-bytes",
+      "label": "Offboarding export storage",
+      "description": "The most bytes of offboarding exports a tenant holds; an export past it fails with EXPORT_TOO_LARGE (kn-dev spec p9/12 R34). A tenant-scope value is the platform admin's.",
+      "category": "org-tree",
+      "schema": {
+        "type": "integer",
+        "minimum": 1048576,
+        "maximum": 68719476736
+      },
+      "default": 2147483648,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true
+    },
+    {
       "key": "bulk.max-concurrent-creates",
       "label": "Concurrent bulk creates",
       "description": "The most bulk record job creates one process parses at once; more answers 503 BULK_BUSY (Kn-dev spec p6/09 C13, C5).",

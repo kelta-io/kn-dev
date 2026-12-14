@@ -24,6 +24,7 @@
  * message-templates: e23feaa80887dbcd07bb5d1c4a053481722bcd244ff87429bd96154e4948d797
  * metrics: 55dd91ca395862c1c660a998a69298494a42e9095ed14c81744b30ddada6b051
  * oidc-providers: f4bc9500955b1a6eb97472979448dd74e72b54836b2bc5ef7e60a1acab3c497b
+ * org-node-templates: 2860ec6d957e6b54a566e2c87cd2ce0969069291461de24b74baf2266a621798
  * org-node-types: a4868477624f20568e6b8ff088e50f0e52868dd903e00d918be94c0fc2a455ce
  * permissions: 80173867c66cc679835fdcd7c0d9f742bf4cbd3c61b17a1c847d3c7d53aaa32f
  * profile-field-permissions: 400da7cd2aaec684a651543cf8cce18dd2128b10ed53e7792d4f3d14751a6e13
@@ -5034,6 +5035,157 @@ export interface OidcProvidersUpdate {
   readonly relationships?: Readonly<Record<string, never>>;
 }
 
+export interface OrgNodeTemplatesAttributes {
+  /**
+   * name
+   * The natural key a provision names. Immutable.
+   * @x-kn-immutable true
+   * @minLength 1
+   * @maxLength 63
+   */
+  readonly name: string;
+  /**
+   * displayName
+   * The template's label.
+   * @minLength 1
+   * @maxLength 100
+   */
+  readonly displayName: string;
+  /**
+   * description
+   * What a node made from it is for.
+   * @maxLength 500
+   */
+  readonly description: string | null;
+  /**
+   * nodeType
+   * The type of a node made from it, an org-node-types name; never `root` (`400 rootTypeReserved`, R2).
+   * @maxLength 63
+   */
+  readonly nodeType: string;
+  /**
+   * settings
+   * Node values written at the new node (kn-protocol org-node-template-settings.v1): 0-50 setting keys, each a definition whose `allowedScopes` take `org-node` (`400 settingNotNodeScoped`, R3), each value valid for it.
+   * @default {}
+   */
+  readonly settings: NonNullable<JsonValue> | null;
+  /**
+   * adminProfile
+   * The profile the first admin is invited with (R12): a profile a delegation or service principal cannot hold (`400 profileNotAssignable`, R5). Absent: a provision takes no `admin`.
+   * @maxLength 100
+   */
+  readonly adminProfile: string | null;
+  /**
+   * seed
+   * Records written at the new node as the provisioning caller (kn-protocol org-node-template-seed.v1): 0-200 items, each a collection that is node-scoped (`400 seedCollectionNotNodeScoped`, R4) and a key unique in the template; a relationship names another seed by its key (`400 seedReference`, `400 seedCycle`).
+   * @default []
+   */
+  readonly seed: NonNullable<JsonValue> | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+export interface OrgNodeTemplatesRelationships {
+  readonly createdBy: ToOne<'users'>;
+  readonly updatedBy: ToOne<'users'>;
+}
+
+export type OrgNodeTemplatesRecord = ResourceObject<"org-node-templates", OrgNodeTemplatesAttributes, OrgNodeTemplatesRelationships>;
+
+export interface OrgNodeTemplatesCreate {
+  readonly attributes: {
+  /**
+   * name
+   * The natural key a provision names. Immutable.
+   * @x-kn-immutable true
+   * @minLength 1
+   * @maxLength 63
+   */
+    readonly name: string;
+  /**
+   * displayName
+   * The template's label.
+   * @minLength 1
+   * @maxLength 100
+   */
+    readonly displayName: string;
+  /**
+   * description
+   * What a node made from it is for.
+   * @maxLength 500
+   */
+    readonly description?: string | null;
+  /**
+   * nodeType
+   * The type of a node made from it, an org-node-types name; never `root` (`400 rootTypeReserved`, R2).
+   * @maxLength 63
+   */
+    readonly nodeType: string;
+  /**
+   * settings
+   * Node values written at the new node (kn-protocol org-node-template-settings.v1): 0-50 setting keys, each a definition whose `allowedScopes` take `org-node` (`400 settingNotNodeScoped`, R3), each value valid for it.
+   * @default {}
+   */
+    readonly settings?: NonNullable<JsonValue> | null;
+  /**
+   * adminProfile
+   * The profile the first admin is invited with (R12): a profile a delegation or service principal cannot hold (`400 profileNotAssignable`, R5). Absent: a provision takes no `admin`.
+   * @maxLength 100
+   */
+    readonly adminProfile?: string | null;
+  /**
+   * seed
+   * Records written at the new node as the provisioning caller (kn-protocol org-node-template-seed.v1): 0-200 items, each a collection that is node-scoped (`400 seedCollectionNotNodeScoped`, R4) and a key unique in the template; a relationship names another seed by its key (`400 seedReference`, `400 seedCycle`).
+   * @default []
+   */
+    readonly seed?: NonNullable<JsonValue> | null;
+  };
+  readonly relationships?: Readonly<Record<string, never>>;
+}
+
+export interface OrgNodeTemplatesUpdate {
+  readonly attributes?: {
+  /**
+   * displayName
+   * The template's label.
+   * @minLength 1
+   * @maxLength 100
+   */
+    readonly displayName?: string;
+  /**
+   * description
+   * What a node made from it is for.
+   * @maxLength 500
+   */
+    readonly description?: string | null;
+  /**
+   * nodeType
+   * The type of a node made from it, an org-node-types name; never `root` (`400 rootTypeReserved`, R2).
+   * @maxLength 63
+   */
+    readonly nodeType?: string;
+  /**
+   * settings
+   * Node values written at the new node (kn-protocol org-node-template-settings.v1): 0-50 setting keys, each a definition whose `allowedScopes` take `org-node` (`400 settingNotNodeScoped`, R3), each value valid for it.
+   * @default {}
+   */
+    readonly settings?: NonNullable<JsonValue> | null;
+  /**
+   * adminProfile
+   * The profile the first admin is invited with (R12): a profile a delegation or service principal cannot hold (`400 profileNotAssignable`, R5). Absent: a provision takes no `admin`.
+   * @maxLength 100
+   */
+    readonly adminProfile?: string | null;
+  /**
+   * seed
+   * Records written at the new node as the provisioning caller (kn-protocol org-node-template-seed.v1): 0-200 items, each a collection that is node-scoped (`400 seedCollectionNotNodeScoped`, R4) and a key unique in the template; a relationship names another seed by its key (`400 seedReference`, `400 seedCycle`).
+   * @default []
+   */
+    readonly seed?: NonNullable<JsonValue> | null;
+  };
+  readonly relationships?: Readonly<Record<string, never>>;
+}
+
 export interface OrgNodeTypesAttributes {
   /**
    * name
@@ -7519,6 +7671,7 @@ declare module '@kn/sdk' {
     "message-templates": { record: MessageTemplatesRecord; create: MessageTemplatesCreate; update: MessageTemplatesUpdate };
     "metrics": { record: MetricsRecord; create: MetricsCreate; update: MetricsUpdate };
     "oidc-providers": { record: OidcProvidersRecord; create: OidcProvidersCreate; update: OidcProvidersUpdate };
+    "org-node-templates": { record: OrgNodeTemplatesRecord; create: OrgNodeTemplatesCreate; update: OrgNodeTemplatesUpdate };
     "org-node-types": { record: OrgNodeTypesRecord; create: OrgNodeTypesCreate; update: OrgNodeTypesUpdate };
     "permissions": { record: PermissionsRecord; create: PermissionsCreate; update: PermissionsUpdate };
     "profile-field-permissions": { record: ProfileFieldPermissionsRecord; create: ProfileFieldPermissionsCreate; update: ProfileFieldPermissionsUpdate };
@@ -7540,4 +7693,4 @@ declare module '@kn/sdk' {
   }
 }
 
-export const CORE_SCHEMA_IDS: readonly string[] = ["https://schemas.kelta.io/kn-protocol/schemas/config/types/activity-sources.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/apis.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/approval-processes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/auth-methods.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/collections.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/components.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/connected-apps.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/credential-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/credentials.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/document-assets.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/document-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/egress-hosts.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/event-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/field-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/fields.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/flow-tools.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/flows.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/global-picklists.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/job-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/list-views.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/member-quotas.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/message-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/metrics.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/oidc-providers.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/org-node-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-field-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-object-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-system-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profiles.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/scheduled-jobs.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/setting-values.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/trigger-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-hierarchies.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-menus.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-messages.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-routes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-setup-categories.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-slot-assignments.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-themes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-views.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/validation-rules.v1.schema.json"];
+export const CORE_SCHEMA_IDS: readonly string[] = ["https://schemas.kelta.io/kn-protocol/schemas/config/types/activity-sources.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/apis.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/approval-processes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/auth-methods.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/collections.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/components.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/connected-apps.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/credential-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/credentials.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/document-assets.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/document-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/egress-hosts.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/event-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/field-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/fields.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/flow-tools.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/flows.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/global-picklists.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/job-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/list-views.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/member-quotas.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/message-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/metrics.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/oidc-providers.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/org-node-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/org-node-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-field-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-object-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-system-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profiles.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/scheduled-jobs.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/setting-values.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/trigger-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-hierarchies.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-menus.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-messages.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-routes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-setup-categories.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-slot-assignments.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-themes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-views.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/validation-rules.v1.schema.json"];

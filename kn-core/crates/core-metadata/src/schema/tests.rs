@@ -65,6 +65,7 @@ fn phase1_types_snapshot() {
             "message-templates",
             "metrics",
             "oidc-providers",
+            "org-node-templates",
             "org-node-types",
             "permissions",
             "profile-field-permissions",

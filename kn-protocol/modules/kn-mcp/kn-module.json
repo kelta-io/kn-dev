@@ -286,6 +286,12 @@
           ]
         },
         {
+          "collection": "org-node-templates",
+          "actions": [
+            "read"
+          ]
+        },
+        {
           "collection": "org-node-types",
           "actions": [
             "read"

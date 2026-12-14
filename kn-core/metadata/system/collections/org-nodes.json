@@ -80,6 +80,16 @@
         "collection": "org-nodes"
       },
       "description": "The node above it. Every node but the root has one (`400 required` without it, from the org tree's own check: the root has none and never gets one); a move changes it, never into the node's own subtree (HIERARCHY_CYCLE)."
+    },
+    {
+      "name": "offboarding",
+      "type": "LOOKUP",
+      "column": "offboarding_id",
+      "reference": {
+        "collection": "org-node-offboardings"
+      },
+      "systemMaintained": true,
+      "description": "The offboarding started at this node (kn-dev spec p9/12 R24): while set, the node and every node below it are frozen (`409 ORG_NODE_OFFBOARDING` on every write to them, their records, assignments and node values). Cleared by a cancel; a purge deletes the node."
     }
   ]
 }

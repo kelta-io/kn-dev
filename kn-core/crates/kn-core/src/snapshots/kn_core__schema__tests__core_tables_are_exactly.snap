@@ -97,7 +97,12 @@ org_node
 org_node_closure
 org_node_domain
 org_node_domain_check
+org_node_export_part
 org_node_invitation
+org_node_offboarding
+org_node_purged_record
+org_node_template
+org_node_tombstone
 org_node_type
 outbox
 outbox_dead

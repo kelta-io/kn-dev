@@ -867,3 +867,27 @@ paths:
   - path: /compose/pebble/
     spec: p9/10
     reason: "Pebble's test CA root and config: what the test stacks' ACME client trusts"
+  - path: /kn-core/crates/kn-core/src/org_lifecycle.rs
+    spec: p9/12
+    reason: "the offboarding export's routes: only the requester fetches or erases a node's exported data"
+  - path: /kn-core/crates/kn-core/migrations/0160_org_node_lifecycle.sql
+    spec: p9/12
+    reason: "the offboarding, its export and the purge ledger: what a purge erases and what it keeps"
+  - path: /kn-core/metadata/system/collections/org-node-templates.json
+    spec: p9/12
+    reason: "who writes the settings, seed records and admin profile every provisioned node starts with"
+  - path: /kn-core/metadata/system/collections/org-node-offboardings.json
+    spec: p9/12
+    reason: "who reads offboardings that freeze, export and erase a subtree"
+  - path: /kn-core/metadata/system/collections/org-node-tombstones.json
+    spec: p9/12
+    reason: "what is kept of a purged node"
+  - path: /kn-protocol/openapi/core/org-lifecycle.yaml
+    spec: p9/12
+    reason: "the contract of provisioning, offboarding, the export and the purge"
+  - path: /kn-protocol/schemas/core/org-node-offboarding.v1.schema.json
+    spec: p9/12
+    reason: "the purge confirmation's shape: the export digest that authorizes an erasure"
+  - path: /kn-protocol/schemas/events/records-erased.v1.schema.json
+    spec: p9/12
+    reason: "the event on which kn-files deletes a purged record's attachments"

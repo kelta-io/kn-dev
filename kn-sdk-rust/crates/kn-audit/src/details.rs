@@ -467,6 +467,29 @@ details! {
     /// `work.org-context-ended` (kn-dev spec p9/06 R4): `flow-run`, `job` or `bulk-job`, the work's
     /// id, its node and assignment, and R3's reason.
     "work.org-context-ended" => WorkOrgContextEnded { kind: String, id: Uuid, node: Uuid, assignment: Option<Uuid>, reason: String }
+    /// `org-node.provisioned` (kn-dev spec p9/12 R15): the template's key, the parent and the
+    /// counts, never a name, an `externalKey` or a record value.
+    "org-node.provisioned" => OrgNodeProvisioned { template: String, parent: Uuid, seed_count: u64, setting_count: u64, invited: bool }
+    /// `org-node.offboarding-started` (R23): the node and its subtree's node count.
+    "org-node.offboarding-started" => OrgNodeOffboardingStarted { org_node: Uuid, node_count: u64 }
+    /// `org-node.offboarding-cancelled` (R28, R37): the status it left, `requested` or `unconfirmed`.
+    "org-node.offboarding-cancelled" => OrgNodeOffboardingCancelled { org_node: Uuid, from_status: String, reason: String }
+    /// `org-node.export-ready` (R34): the parts, their bytes, completeness and the blockers found.
+    "org-node.export-ready" => OrgNodeExportReady { org_node: Uuid, parts: u64, bytes: u64, complete: bool, blockers: u64 }
+    /// `org-node.export-failed` (R34): the export's `errorCode`.
+    "org-node.export-failed" => OrgNodeExportFailed { org_node: Uuid, error_code: String }
+    /// `org-node.export-downloaded` (R35): `manifest` or the part's number, and its bytes.
+    "org-node.export-downloaded" => OrgNodeExportDownloaded { part: String, bytes: u64 }
+    /// `org-node.purge-scheduled` (R39): when the purge may start.
+    "org-node.purge-scheduled" => OrgNodePurgeScheduled { org_node: Uuid, not_before: String }
+    /// `org-node.purge-blocked` (R45): where it stopped and what blocks it, counts only.
+    "org-node.purge-blocked" => OrgNodePurgeBlocked { org_node: Uuid, phase: String, references: u64, domains: u64 }
+    /// `org-node.purged` (R51): the offboarding and how many nodes it purged.
+    "org-node.purged" => OrgNodePurged { offboarding: Uuid, nodes: u64 }
+    /// `org-node.export-erased` (R37): `expired` or `requested`, and the counts erased.
+    "org-node.export-erased" => OrgNodeExportErased { org_node: Uuid, reason: String, parts: u64, records: u64 }
+    /// `user.anonymized` (R49): the offboarding whose purge anonymized the user.
+    "user.anonymized" => UserAnonymized { offboarding: Uuid }
     /// `tenant.status-changed`.
     "tenant.status-changed" => TenantStatusChanged { from: String, to: String }
     /// `platform-admin.granted`.

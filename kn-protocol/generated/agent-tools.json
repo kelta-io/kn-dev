@@ -5817,6 +5817,35 @@
       "successMediaType": null
     },
     {
+      "name": "provision_org_node",
+      "operationId": "provisionOrgNode",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/org-node-provisions",
+      "file": "openapi/core/org-lifecycle.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "plan",
+        "detail": "A provision creates a node, its values, its seed records and an invitation; a person approves (kn-dev spec p9/12 R20).",
+        "gate": {
+          "system": "MANAGE_ORG_TREE"
+        },
+        "toolset": "admin"
+      },
+      "summary": "Provisions a node from a template in one transaction (`MANAGE_ORG_TREE`).",
+      "description": "R7–R15. The parent must be in reach and, below the root, strictly below the binding's node (`400 orgNodeNotInReach`); its type must take the template's `nodeType` (`400 parentTypeNotAllowed`). Each template value is written at the node, each seed record at the node as the caller (its references by key resolved among the seeds); a seed refused is the whole provision refused, its error at `/data/attributes/seed/<i>…` (`meta.template`). `admin` needs the template's `adminProfile` (`400 adminProfileMissing`) and the caller's ceiling (`403 PROFILE_NOT_ASSIGNABLE`). `externalKey` in use is `409 UNIQUE_VIOLATION` at `/data/attributes/externalKey`. Audited `org-node.provisioned` beside `org-node.created`.",
+      "parameters": [],
+      "body": {
+        "mediaType": "application/vnd.api+json",
+        "required": true,
+        "schema": {
+          "$ref": "schemas/core/org-node-provision.v1.schema.json#/$defs/create"
+        }
+      },
+      "success": 201,
+      "successMediaType": "application/vnd.api+json"
+    },
+    {
       "name": "list_tenant_module_applies",
       "operationId": "listTenantModuleApplies",
       "server": "/{tenantSlug}",
@@ -10753,6 +10782,155 @@
               "additionalProperties": false,
               "properties": {
                 "orgNode": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "type",
+                        "id"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "const": "org-nodes"
+                        },
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "schemas/core/org-node-provision.v1.schema.json#/$defs/create": {
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": [
+            "type",
+            "attributes",
+            "relationships"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "org-node-provisions"
+            },
+            "attributes": {
+              "type": "object",
+              "required": [
+                "name"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "description": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 2000
+                },
+                "externalKey": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "admin": {
+                  "type": "object",
+                  "required": [
+                    "email"
+                  ],
+                  "additionalProperties": false,
+                  "description": "The node's first admin (R12): invited at the new node with the template's `adminProfile`, as `POST /api/org-node-invitations` does. Refused `400 adminProfileMissing` when the template names no `adminProfile`.",
+                  "properties": {
+                    "email": {
+                      "type": "string",
+                      "format": "email",
+                      "maxLength": 320
+                    },
+                    "firstName": {
+                      "type": "string",
+                      "maxLength": 100
+                    },
+                    "lastName": {
+                      "type": "string",
+                      "maxLength": 100
+                    },
+                    "locale": {
+                      "type": "string",
+                      "maxLength": 35
+                    },
+                    "timezone": {
+                      "type": "string",
+                      "maxLength": 64
+                    },
+                    "userType": {
+                      "enum": [
+                        "INTERNAL",
+                        "PORTAL"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "relationships": {
+              "type": "object",
+              "required": [
+                "template",
+                "parent"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "template": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "type",
+                        "id"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "const": "org-node-templates"
+                        },
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        }
+                      }
+                    }
+                  }
+                },
+                "parent": {
                   "type": "object",
                   "required": [
                     "data"

@@ -61,6 +61,9 @@ pub fn reserved_segments() -> Vec<String> {
     kernel.insert(crate::bulk_jobs::BULK_JOBS.to_owned());
     // `/api/org-node-domain-checks` (`POST`, kn-dev spec p9/10 R11): the same.
     kernel.insert(crate::domains::CHECKS.to_owned());
+    // `/api/org-node-offboardings/{id}/export…` (kn-dev spec p9/12 R35, R37): the export's own
+    // routes; the offboardings' reads stay the generic record routes.
+    kernel.insert(crate::org_lifecycle::OFFBOARDINGS.to_owned());
     let table = crate::routes::route_table();
     core_api::routes::reserved_names(
         table.iter().map(|route| route.path),

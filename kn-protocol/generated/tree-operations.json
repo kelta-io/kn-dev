@@ -2361,6 +2361,186 @@
       "owner": "core",
       "base": "root",
       "tenant": true,
+      "pattern": "/api/org-node-offboardings",
+      "method": "GET",
+      "operationId": "listOrgNodeOffboardings",
+      "file": "openapi/core/org-lifecycle.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-offboardings",
+      "method": "POST",
+      "operationId": "startOrgNodeOffboarding",
+      "file": "openapi/core/org-lifecycle.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-offboardings/{id}",
+      "method": "GET",
+      "operationId": "getOrgNodeOffboarding",
+      "file": "openapi/core/org-lifecycle.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-offboardings/{id}",
+      "method": "PATCH",
+      "operationId": "updateOrgNodeOffboarding",
+      "file": "openapi/core/org-lifecycle.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-offboardings/{id}/export",
+      "method": "DELETE",
+      "operationId": "eraseOrgNodeExport",
+      "file": "openapi/core/org-lifecycle.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-offboardings/{id}/export/manifest",
+      "method": "GET",
+      "operationId": "downloadOrgNodeExportManifest",
+      "file": "openapi/core/org-lifecycle.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-offboardings/{id}/export/parts/{n}",
+      "method": "GET",
+      "operationId": "downloadOrgNodeExportPart",
+      "file": "openapi/core/org-lifecycle.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-provisions",
+      "method": "POST",
+      "operationId": "provisionOrgNode",
+      "file": "openapi/core/org-lifecycle.yaml",
+      "tree": {
+        "scope": "subtree-admin"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-templates",
+      "method": "GET",
+      "operationId": "listOrgNodeTemplates",
+      "file": "openapi/core/org-lifecycle.yaml",
+      "tree": {
+        "scope": "subtree-admin"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-templates",
+      "method": "POST",
+      "operationId": "createOrgNodeTemplate",
+      "file": "openapi/core/org-lifecycle.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-templates/{id}",
+      "method": "GET",
+      "operationId": "getOrgNodeTemplate",
+      "file": "openapi/core/org-lifecycle.yaml",
+      "tree": {
+        "scope": "subtree-admin"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-templates/{id}",
+      "method": "PATCH",
+      "operationId": "updateOrgNodeTemplate",
+      "file": "openapi/core/org-lifecycle.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-templates/{id}",
+      "method": "DELETE",
+      "operationId": "deleteOrgNodeTemplate",
+      "file": "openapi/core/org-lifecycle.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-tombstones",
+      "method": "GET",
+      "operationId": "listOrgNodeTombstones",
+      "file": "openapi/core/org-lifecycle.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-tombstones/{id}",
+      "method": "GET",
+      "operationId": "getOrgNodeTombstone",
+      "file": "openapi/core/org-lifecycle.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
       "pattern": "/api/org-node-types",
       "method": "GET",
       "operationId": "listOrgNodeTypesAsNodeAdmin",

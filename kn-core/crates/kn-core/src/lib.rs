@@ -40,6 +40,7 @@ pub mod module_seed;
 pub mod module_signing;
 pub mod oauth_resources;
 pub mod operation_plans;
+pub mod org_lifecycle;
 pub mod protection;
 pub mod quota;
 pub mod realtime;

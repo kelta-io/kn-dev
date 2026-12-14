@@ -22225,7 +22225,8 @@
                       "document",
                       "org-node",
                       "org-assignment",
-                      "org-node-domain"
+                      "org-node-domain",
+                      "org-node-offboarding"
                     ]
                   }
                 },
@@ -22526,7 +22527,8 @@
                       "document",
                       "org-node",
                       "org-assignment",
-                      "org-node-domain"
+                      "org-node-domain",
+                      "org-node-offboarding"
                     ]
                   }
                 },
@@ -22755,7 +22757,8 @@
                       "document",
                       "org-node",
                       "org-assignment",
-                      "org-node-domain"
+                      "org-node-domain",
+                      "org-node-offboarding"
                     ]
                   }
                 },
@@ -22996,7 +22999,8 @@
                       "document",
                       "org-node",
                       "org-assignment",
-                      "org-node-domain"
+                      "org-node-domain",
+                      "org-node-offboarding"
                     ]
                   }
                 },
@@ -23302,7 +23306,8 @@
                       "document",
                       "org-node",
                       "org-assignment",
-                      "org-node-domain"
+                      "org-node-domain",
+                      "org-node-offboarding"
                     ]
                   }
                 },
@@ -23584,7 +23589,8 @@
                       "document",
                       "org-node",
                       "org-assignment",
-                      "org-node-domain"
+                      "org-node-domain",
+                      "org-node-offboarding"
                     ]
                   }
                 },
@@ -23831,7 +23837,8 @@
                       "document",
                       "org-node",
                       "org-assignment",
-                      "org-node-domain"
+                      "org-node-domain",
+                      "org-node-offboarding"
                     ]
                   }
                 },
@@ -24078,7 +24085,8 @@
                       "document",
                       "org-node",
                       "org-assignment",
-                      "org-node-domain"
+                      "org-node-domain",
+                      "org-node-offboarding"
                     ]
                   }
                 },
@@ -24309,7 +24317,8 @@
                       "document",
                       "org-node",
                       "org-assignment",
-                      "org-node-domain"
+                      "org-node-domain",
+                      "org-node-offboarding"
                     ]
                   }
                 },
@@ -24540,7 +24549,8 @@
                       "document",
                       "org-node",
                       "org-assignment",
-                      "org-node-domain"
+                      "org-node-domain",
+                      "org-node-offboarding"
                     ]
                   }
                 },
@@ -25459,7 +25469,8 @@
                       "document",
                       "org-node",
                       "org-assignment",
-                      "org-node-domain"
+                      "org-node-domain",
+                      "org-node-offboarding"
                     ]
                   }
                 },
@@ -25702,7 +25713,8 @@
                       "document",
                       "org-node",
                       "org-assignment",
-                      "org-node-domain"
+                      "org-node-domain",
+                      "org-node-offboarding"
                     ]
                   }
                 },
@@ -25953,7 +25965,8 @@
                       "document",
                       "org-node",
                       "org-assignment",
-                      "org-node-domain"
+                      "org-node-domain",
+                      "org-node-offboarding"
                     ]
                   }
                 },
@@ -26192,7 +26205,8 @@
                       "document",
                       "org-node",
                       "org-assignment",
-                      "org-node-domain"
+                      "org-node-domain",
+                      "org-node-offboarding"
                     ]
                   }
                 },
@@ -26557,7 +26571,8 @@
                       "document",
                       "org-node",
                       "org-assignment",
-                      "org-node-domain"
+                      "org-node-domain",
+                      "org-node-offboarding"
                     ]
                   }
                 },
@@ -26884,7 +26899,8 @@
                       "document",
                       "org-node",
                       "org-assignment",
-                      "org-node-domain"
+                      "org-node-domain",
+                      "org-node-offboarding"
                     ]
                   }
                 },
@@ -28753,7 +28769,8 @@
                       "document",
                       "org-node",
                       "org-assignment",
-                      "org-node-domain"
+                      "org-node-domain",
+                      "org-node-offboarding"
                     ]
                   }
                 },
@@ -31431,7 +31448,8 @@
                       "document",
                       "org-node",
                       "org-assignment",
-                      "org-node-domain"
+                      "org-node-domain",
+                      "org-node-offboarding"
                     ]
                   }
                 },
@@ -31674,7 +31692,8 @@
                       "document",
                       "org-node",
                       "org-assignment",
-                      "org-node-domain"
+                      "org-node-domain",
+                      "org-node-offboarding"
                     ]
                   }
                 },
@@ -33234,6 +33253,695 @@
           "since": "p5/07",
           "stream": "KN_AUDIT",
           "subject": "kn.audit.<tenantId>.federated-user.remapped"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "A node was created from an `org-node-templates` item with its node values and seed records, in one transaction (kn-dev spec p9/12 R7–R15), beside 01's `org-node.created`. The target is the new node; details hold the template's key, the parent, how many seeds and values were written and whether a first admin was invited, never a name, an `externalKey` or a record value.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "invited": {
+                "type": "boolean"
+              },
+              "parent": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "seedCount": {
+                "maximum": 200,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "settingCount": {
+                "maximum": 50,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "template": {
+                "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "template",
+              "parent",
+              "seedCount",
+              "settingCount",
+              "invited"
+            ],
+            "type": "object"
+          },
+          "displayName": "Org node provisioned",
+          "lane": "ordinary",
+          "name": "org-node.provisioned",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p9/12",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.org-node.provisioned"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "An offboarding of a suspended node started: its subtree is frozen and its export is queued (kn-dev spec p9/12 R23). The target is the `org-node-offboardings` row; details hold the node and how many nodes its subtree holds.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "nodeCount": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "orgNode": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "orgNode",
+              "nodeCount"
+            ],
+            "type": "object"
+          },
+          "displayName": "Org node offboarding started",
+          "lane": "ordinary",
+          "name": "org-node.offboarding-started",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p9/12",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.org-node.offboarding-started"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "An offboarding was cancelled before its purge started: its subtree is unfrozen (its status stays `SUSPENDED`) and its export deleted (kn-dev spec p9/12 R28, R37). The target is the offboarding; details hold the node, the status it left and why: `requested` (a caller's `PATCH`) or `unconfirmed` (R37's expiry, system actor).",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "fromStatus": {
+                "enum": [
+                  "EXPORTING",
+                  "EXPORT_FAILED",
+                  "EXPORTED",
+                  "PURGE_SCHEDULED"
+                ],
+                "type": "string"
+              },
+              "orgNode": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "reason": {
+                "enum": [
+                  "requested",
+                  "unconfirmed"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "orgNode",
+              "fromStatus",
+              "reason"
+            ],
+            "type": "object"
+          },
+          "displayName": "Org node offboarding cancelled",
+          "lane": "ordinary",
+          "name": "org-node.offboarding-cancelled",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p9/12",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.org-node.offboarding-cancelled"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "An offboarding's export finished and its manifest was stored (kn-dev spec p9/12 R32–R34). The target is the offboarding; details hold the node, the number of parts and their bytes, whether the export is `complete` and how many blockers it found, never a file's content.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "blockers": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "bytes": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "complete": {
+                "type": "boolean"
+              },
+              "orgNode": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "parts": {
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "orgNode",
+              "parts",
+              "bytes",
+              "complete",
+              "blockers"
+            ],
+            "type": "object"
+          },
+          "displayName": "Org node export ready",
+          "lane": "ordinary",
+          "name": "org-node.export-ready",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p9/12",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.org-node.export-ready"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "An offboarding's export failed and its parts were deleted (kn-dev spec p9/12 R30, R34): `EXPORT_BUSY` (the quiesce wait timed out), `EXPORT_TOO_LARGE` (`org-tree.exports.max-tenant-bytes`), `ORG_CONTEXT_ENDED` (the requester's assignment ended) or `EXPORT_ERROR` (the job gave up on any other failure). The target is the offboarding; details hold the node and the code.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "errorCode": {
+                "enum": [
+                  "EXPORT_BUSY",
+                  "EXPORT_TOO_LARGE",
+                  "ORG_CONTEXT_ENDED",
+                  "EXPORT_ERROR"
+                ],
+                "type": "string"
+              },
+              "orgNode": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "orgNode",
+              "errorCode"
+            ],
+            "type": "object"
+          },
+          "displayName": "Org node export failed",
+          "lane": "ordinary",
+          "name": "org-node.export-failed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p9/12",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.org-node.export-failed"
+        },
+        {
+          "audit": true,
+          "category": "access",
+          "description": "The requester fetched a file of an offboarding's export, written before the body (kn-dev spec p9/12 R35): `part` is `manifest` or the part's number. The target is the offboarding; details hold the part and its bytes.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "bytes": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "part": {
+                "pattern": "^(manifest|[1-9][0-9]{0,6})$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "part",
+              "bytes"
+            ],
+            "type": "object"
+          },
+          "displayName": "Org node export downloaded",
+          "lane": "ordinary",
+          "name": "org-node.export-downloaded",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p9/12",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.org-node.export-downloaded"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "The requester confirmed an offboarding's purge with the manifest's digest; it runs at `notBefore` unless cancelled first (kn-dev spec p9/12 R39). The target is the offboarding; details hold the node and `notBefore`.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "notBefore": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "orgNode": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "orgNode",
+              "notBefore"
+            ],
+            "type": "object"
+          },
+          "displayName": "Org node purge scheduled",
+          "lane": "ordinary",
+          "name": "org-node.purge-scheduled",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p9/12",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.org-node.purge-scheduled"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "A purge stopped at `PURGE_BLOCKED` before it erased anything more (kn-dev spec p9/12 R40, R43, R45): records outside the subtree reference records in it, or domains sit at its nodes. `phase` is `start` (R40's check) or `records` (R43's guard, a defect). The target is the offboarding; details hold the node and the counts, never a record id or value.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "domains": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "orgNode": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "phase": {
+                "enum": [
+                  "start",
+                  "records"
+                ],
+                "type": "string"
+              },
+              "references": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "orgNode",
+              "phase",
+              "references",
+              "domains"
+            ],
+            "type": "object"
+          },
+          "displayName": "Org node purge blocked",
+          "lane": "ordinary",
+          "name": "org-node.purge-blocked",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p9/12",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.org-node.purge-blocked"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "An offboarded subtree was erased: its records, history, assignments, node values and nodes are gone and a tombstone stands for each node (kn-dev spec p9/12 R51, R54). The target is the offboarded node N, which the envelope's `orgNodeId` also names; details hold the offboarding and how many nodes were purged. Its outbox copy on `KELTA_EVENTS` is the platform event modules take to drop what they hold of the subtree (06 R46); the tombstones (`filter[offboarding]`) list the nodes.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "nodes": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "offboarding": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "offboarding",
+              "nodes"
+            ],
+            "type": "object"
+          },
+          "displayName": "Org node purged",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "actor": {
+                "additionalProperties": false,
+                "properties": {
+                  "login": {
+                    "description": "Only on `sign-in.failed`, `password-reset.refused` (kn-dev spec p5/03) and `portal-signup.refused` (kn-dev spec p5/11): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
+                    "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "orgAssignment": {
+                    "description": "kn-dev spec p9/06 R56: the assignment a `user` acted through (the assertion's `aid`); absent or null for system work, a run and every other actor.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "orgNode": {
+                    "description": "kn-dev spec p9/06 R56: the org node the actor acted at. On a tenant event a `user` names its bound node (the assertion's `nid`, or the node its transaction is bound to) and every other actor the tenant's root (the tenant's id); the audit writer stores it as `actor_org_node_id`, the root when absent. Absent on a platform event.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "tenantId": {
+                    "description": "Set only for a platform admin on a platform event.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "description": "`user`: a user of the event's tenant (`userId` set). `platform-admin`: on a tenant event no ids; on a platform event `userId` and `tenantId` set. `operator`: `kn bootstrap`. `system`: the platform's own work. `anonymous`: nobody signed in.",
+                    "enum": [
+                      "user",
+                      "platform-admin",
+                      "operator",
+                      "system",
+                      "anonymous"
+                    ]
+                  },
+                  "userId": {
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "via": {
+                    "additionalProperties": false,
+                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
+                    "properties": {
+                      "type": {
+                        "const": "module"
+                      },
+                      "userId": {
+                        "description": "The install's service principal (the delegated token's `act.sub`).",
+                        "format": "uuid",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "userId"
+                    ],
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "userId",
+                  "tenantId",
+                  "login"
+                ],
+                "type": "object"
+              },
+              "client": {
+                "additionalProperties": false,
+                "description": "Null for work with no request (`kn bootstrap`, a sweep). A later `edge.geo` adds `geo` here.",
+                "properties": {
+                  "ip": {
+                    "description": "The edge's resolved client address (one value).",
+                    "maxLength": 45,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "userAgent": {
+                    "description": "At most 512 bytes, cut at a character boundary; null on a closed window event.",
+                    "maxLength": 512,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "ip",
+                  "userAgent"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "details": {
+                "additionalProperties": false,
+                "properties": {
+                  "nodes": {
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "offboarding": {
+                    "format": "uuid",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "offboarding",
+                  "nodes"
+                ],
+                "type": "object"
+              },
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "name": {
+                    "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "enum": [
+                      "pat",
+                      "claim-link",
+                      "oauth-client",
+                      "grant",
+                      "route",
+                      "tenant",
+                      "user",
+                      "credential",
+                      "platform-credential",
+                      "config-git-push",
+                      "module-version",
+                      "tenant-module",
+                      "module-action",
+                      "attachment",
+                      "egress-host",
+                      "bulk-job",
+                      "document",
+                      "org-node",
+                      "org-assignment",
+                      "org-node-domain",
+                      "org-node-offboarding"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "id",
+                  "name"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "user": {
+                "description": "The account the event is about (spec p2/11 → Terms), or null when unknown.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "actor",
+              "user",
+              "target",
+              "client",
+              "details"
+            ],
+            "type": "object"
+          },
+          "lane": "ordinary",
+          "name": "org-node.purged",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "readPermission": "MANAGE_ORG_TREE",
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p9/12",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.org-node.purged",
+          "triggerable": true
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "A purged offboarding's export was erased: its parts and its ledger of purged records are deleted and `records.erased` tells kn-files to delete their attachments (kn-dev spec p9/12 R37). `reason` is `expired` (`exportExpiresAt` passed, system actor) or `requested` (the requester's `DELETE`). The target is the offboarding; details hold the node, the reason and the counts.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "orgNode": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "parts": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "reason": {
+                "enum": [
+                  "expired",
+                  "requested"
+                ],
+                "type": "string"
+              },
+              "records": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "orgNode",
+              "reason",
+              "parts",
+              "records"
+            ],
+            "type": "object"
+          },
+          "displayName": "Org node export erased",
+          "lane": "ordinary",
+          "name": "org-node.export-erased",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p9/12",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.org-node.export-erased"
+        },
+        {
+          "audit": true,
+          "category": "user",
+          "description": "A purge anonymized a user whose every assignment was in the purged subtree: its personal attributes are cleared and its status is `ANONYMIZED`; kn-identity deletes its credentials (kn-dev spec p9/12 R49, R50). The actor is system, the target and `user` the user (no name); details hold the offboarding.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "offboarding": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "offboarding"
+            ],
+            "type": "object"
+          },
+          "displayName": "User anonymized",
+          "lane": "ordinary",
+          "name": "user.anonymized",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p9/12",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.user.anonymized"
+        },
+        {
+          "audit": false,
+          "category": "record",
+          "description": "Records of an offboarded subtree were purged for good, without the write pipeline, one event per page and collection (kn-dev spec p9/12 R43). No `record.deleted` is written for them; modules and the search indexer drop what they hold of each record.",
+          "displayName": "Records purged",
+          "name": "records.purged",
+          "payloadSchema": "records-purged.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "since": "p9/12",
+          "stream": "KELTA_RECORDS",
+          "subject": "kelta.record.purged.<tenantId>.<collectionName>"
+        },
+        {
+          "audit": false,
+          "category": "record",
+          "description": "The ledger of an offboarding's purged records was erased with its export, one event per batch (kn-dev spec p9/12 R37, R47): kn-files deletes those records' attachments.",
+          "displayName": "Records erased",
+          "name": "records.erased",
+          "payloadSchema": "records-erased.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "since": "p9/12",
+          "stream": "KELTA_RECORDS",
+          "subject": "kelta.record.erased.<tenantId>.<collectionName>"
         }
       ]
     },
@@ -34052,6 +34760,18 @@
           "category": "Application Setup",
           "dataActions": [],
           "delegationGrantable": false,
+          "description": "Offboard a suspended node: freeze its subtree, export it, then erase it for good after you confirm the export (kn-dev spec p9/12 R22). Admin-grade: a purge cannot be undone.",
+          "displayName": "Offboard Org Nodes",
+          "name": "OFFBOARD_ORG_NODES",
+          "platformOnly": false,
+          "serviceGrantable": false,
+          "setupGrade": true,
+          "sortOrder": 55
+        },
+        {
+          "category": "Application Setup",
+          "dataActions": [],
+          "delegationGrantable": false,
           "description": "Add, move, check and remove the tenant's custom domains (kn-dev spec p9/10 R4). Admin-grade: a proven domain routes a host to a node of the tenant.",
           "displayName": "Manage Domains",
           "name": "MANAGE_DOMAINS",
@@ -34448,6 +35168,10 @@
         },
         {
           "permissionName": "MANAGE_ORG_TREE",
+          "profileId": "System Administrator"
+        },
+        {
+          "permissionName": "OFFBOARD_ORG_NODES",
           "profileId": "System Administrator"
         },
         {
@@ -38104,6 +38828,16 @@
             "collection": "org-nodes"
           },
           "type": "LOOKUP"
+        },
+        {
+          "column": "offboarding_id",
+          "description": "The offboarding started at this node (kn-dev spec p9/12 R24): while set, the node and every node below it are frozen (`409 ORG_NODE_OFFBOARDING` on every write to them, their records, assignments and node values). Cleared by a cancel; a purge deletes the node.",
+          "name": "offboarding",
+          "reference": {
+            "collection": "org-node-offboardings"
+          },
+          "systemMaintained": true,
+          "type": "LOOKUP"
         }
       ],
       "kind": "data",
@@ -38357,6 +39091,337 @@
       "writePermission": [
         "MANAGE_DOMAINS"
       ]
+    },
+    {
+      "agent": {
+        "detail": "A template decides what every node made from it starts with, and MANAGE_ORG_TREE is not delegation-grantable: a template is written only through a plan a person approves (spec p9/12 R6).",
+        "read": true,
+        "write": "plan"
+      },
+      "description": "What a new node of the tenant's org tree starts with (kn-dev spec p9/12 R1-R6): its type, its node values and its seed records. `POST /api/org-node-provisions` makes a node from one. Read with MANAGE_ORG_TREE or VIEW_SETUP, at the root and by a node admin below it; written with MANAGE_ORG_TREE at the root only. A change never touches a node provisioned before it.",
+      "displayField": "displayName",
+      "displayName": "Org node templates",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "description": "The natural key a provision names. Immutable.",
+          "name": "name",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 63,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9-]{0,62}$"
+          }
+        },
+        {
+          "description": "The template's label.",
+          "name": "displayName",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100,
+            "minLength": 1
+          }
+        },
+        {
+          "description": "What a node made from it is for.",
+          "name": "description",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 500
+          }
+        },
+        {
+          "description": "The type of a node made from it, an org-node-types name; never `root` (`400 rootTypeReserved`, R2).",
+          "name": "nodeType",
+          "reference": {
+            "collection": "org-node-types",
+            "onDelete": "restrict"
+          },
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 63
+          }
+        },
+        {
+          "default": {},
+          "description": "Node values written at the new node (kn-protocol org-node-template-settings.v1): 0-50 setting keys, each a definition whose `allowedScopes` take `org-node` (`400 settingNotNodeScoped`, R3), each value valid for it.",
+          "name": "settings",
+          "required": true,
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/config/org-node-template-settings.v1.schema.json",
+          "type": "JSON"
+        },
+        {
+          "description": "The profile the first admin is invited with (R12): a profile a delegation or service principal cannot hold (`400 profileNotAssignable`, R5). Absent: a provision takes no `admin`.",
+          "name": "adminProfile",
+          "reference": {
+            "collection": "profiles",
+            "onDelete": "restrict"
+          },
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "default": [],
+          "description": "Records written at the new node as the provisioning caller (kn-protocol org-node-template-seed.v1): 0-200 items, each a collection that is node-scoped (`400 seedCollectionNotNodeScoped`, R4) and a key unique in the template; a relationship names another seed by its key (`400 seedReference`, `400 seedCycle`).",
+          "name": "seed",
+          "required": true,
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/config/org-node-template-seed.v1.schema.json",
+          "type": "JSON"
+        }
+      ],
+      "immutableFields": [
+        "name"
+      ],
+      "name": "org-node-templates",
+      "naturalKey": [
+        "name"
+      ],
+      "readPermission": [
+        "MANAGE_ORG_TREE",
+        "VIEW_SETUP"
+      ],
+      "table": "org_node_template",
+      "writePermission": [
+        "MANAGE_ORG_TREE"
+      ]
+    },
+    {
+      "agent": {
+        "detail": "An offboarding erases a subtree for good: a person starts, confirms and cancels it, and reads it, never an agent (kn-dev spec p9/12 R22, R55).",
+        "read": false,
+        "reason": "refused",
+        "write": "never"
+      },
+      "description": "Offboardings of a suspended node and its subtree (kn-dev spec p9/12 R22-R52): frozen from the start, exported, then purged once the requester confirms the export's digest, or cancelled before the purge starts. Started, confirmed and cancelled only through `/api/org-node-offboardings`; the generic routes read them. Read with OFFBOARD_ORG_NODES or VIEW_SETUP at the root only. A row is kept after its offboarding ends; it never holds a digest, a part or a file name.",
+      "displayName": "Org node offboardings",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "column": "org_node_id",
+          "description": "The offboarded node. Kept after the purge deletes the node: its tombstone has the same id (R53).",
+          "name": "orgNode",
+          "reference": {
+            "collection": "org-nodes"
+          },
+          "required": true,
+          "systemMaintained": true,
+          "type": "LOOKUP"
+        },
+        {
+          "description": "EXPORTING, EXPORT_FAILED, EXPORTED, PURGE_SCHEDULED, PURGING, PURGE_BLOCKED, PURGED or CANCELLED (R57).",
+          "enum": [
+            "EXPORTING",
+            "EXPORT_FAILED",
+            "EXPORTED",
+            "PURGE_SCHEDULED",
+            "PURGING",
+            "PURGE_BLOCKED",
+            "PURGED",
+            "CANCELLED"
+          ],
+          "name": "status",
+          "required": true,
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 15
+          }
+        },
+        {
+          "description": "The nodes the subtree held when the offboarding started.",
+          "name": "nodeCount",
+          "required": true,
+          "systemMaintained": true,
+          "type": "INTEGER"
+        },
+        {
+          "default": {},
+          "description": "Rows per kind (`nodes`, `records`, `versions`, `assignments`, `users`, `settings`, `files`), set by the export and the purge.",
+          "name": "counts",
+          "required": true,
+          "systemMaintained": true,
+          "type": "JSON"
+        },
+        {
+          "description": "With EXPORT_FAILED only: EXPORT_BUSY (the quiesce wait timed out), EXPORT_TOO_LARGE (`org-tree.exports.max-tenant-bytes`), ORG_CONTEXT_ENDED (the requester's assignment ended) or EXPORT_ERROR (R30, R34).",
+          "enum": [
+            "EXPORT_BUSY",
+            "EXPORT_TOO_LARGE",
+            "ORG_CONTEXT_ENDED",
+            "EXPORT_ERROR"
+          ],
+          "name": "errorCode",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 17
+          }
+        },
+        {
+          "default": [],
+          "description": "What keeps the purge from starting (R40): `{kind, collection, field, count}` items, `kind` `reference` or `domain`. Counts only, never a record id.",
+          "name": "blockers",
+          "required": true,
+          "systemMaintained": true,
+          "type": "JSON"
+        },
+        {
+          "column": "requested_by",
+          "description": "The user who started it: the only one who reads the export, confirms the purge or erases the export (R35, R39).",
+          "name": "requestedBy",
+          "reference": {
+            "collection": "users"
+          },
+          "required": true,
+          "systemMaintained": true,
+          "type": "LOOKUP"
+        },
+        {
+          "column": "confirmed_by",
+          "description": "The user who confirmed the purge: the requester (R39).",
+          "name": "confirmedBy",
+          "reference": {
+            "collection": "users"
+          },
+          "systemMaintained": true,
+          "type": "LOOKUP"
+        },
+        {
+          "description": "PURGE_SCHEDULED: when the purge may start, the confirmation plus `org-tree.offboarding.purge-delay-hours` (R39).",
+          "name": "notBefore",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        },
+        {
+          "description": "When the export was stored.",
+          "name": "exportReadyAt",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        },
+        {
+          "description": "When the export is erased: the purge plus `org-tree.offboarding.export-retention-days`; before the purge, an unconfirmed export's end (R37).",
+          "name": "exportExpiresAt",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        },
+        {
+          "description": "When the export was erased (R37).",
+          "name": "exportErasedAt",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        },
+        {
+          "description": "When the purge was confirmed.",
+          "name": "confirmedAt",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        },
+        {
+          "description": "When the purge started (R40).",
+          "name": "purgeStartedAt",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        },
+        {
+          "description": "When the purge finished (R51).",
+          "name": "purgedAt",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        },
+        {
+          "description": "When it was cancelled (R28).",
+          "name": "cancelledAt",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        }
+      ],
+      "kind": "log",
+      "name": "org-node-offboardings",
+      "readOnly": true,
+      "readPermission": [
+        "OFFBOARD_ORG_NODES",
+        "VIEW_SETUP"
+      ],
+      "table": "org_node_offboarding",
+      "writePermission": [
+        "OFFBOARD_ORG_NODES"
+      ]
+    },
+    {
+      "agent": {
+        "detail": "What is left of a purged node; written by the purge only, read by a person (kn-dev spec p9/12 R55).",
+        "read": false,
+        "reason": "refused",
+        "write": "never"
+      },
+      "description": "What is left of each purged node (kn-dev spec p9/12 R53): its id, kept so no node reuses it, its parent, type, externalKey and depth, the offboarding and when it was purged; never its name. Written by the purge only. Read with MANAGE_ORG_TREE or VIEW_SETUP at the root only.",
+      "displayName": "Org node tombstones",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "column": "parent_id",
+          "description": "The purged node's parent's id: a live node or another tombstone.",
+          "name": "parent",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          }
+        },
+        {
+          "description": "The node's type, by name (the type may be gone).",
+          "name": "nodeType",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 63
+          }
+        },
+        {
+          "description": "The node's externalKey, kept so an integration finds what became of it; free again for a live node.",
+          "name": "externalKey",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 200,
+            "minLength": 1
+          }
+        },
+        {
+          "description": "The node's depth below the root.",
+          "name": "depth",
+          "required": true,
+          "type": "INTEGER"
+        },
+        {
+          "column": "offboarding_id",
+          "description": "The offboarding that purged it.",
+          "name": "offboarding",
+          "reference": {
+            "collection": "org-node-offboardings"
+          },
+          "required": true,
+          "type": "LOOKUP"
+        },
+        {
+          "description": "When it was purged.",
+          "name": "purgedAt",
+          "required": true,
+          "type": "DATETIME"
+        }
+      ],
+      "kind": "log",
+      "name": "org-node-tombstones",
+      "readOnly": true,
+      "readPermission": [
+        "MANAGE_ORG_TREE",
+        "VIEW_SETUP"
+      ],
+      "table": "org_node_tombstone"
     },
     {
       "agent": {
@@ -70020,6 +71085,114 @@
           "schema": {
             "maximum": 65536,
             "minimum": 64,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "org-tree",
+          "default": 24,
+          "description": "Hours between confirming an offboarding's purge and its start, while a cancel still stops it (kn-dev spec p9/12 R39). The purge waits the larger of this and org-tree.offboarding.min-purge-delay-hours, fixed at the confirm.",
+          "exposure": "admin",
+          "key": "org-tree.offboarding.purge-delay-hours",
+          "label": "Purge grace period",
+          "schema": {
+            "maximum": 720,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier"
+          ],
+          "category": "org-tree",
+          "default": 0,
+          "description": "The fewest hours any purge of the tenant waits after its confirm, whatever the tenant's own grace period says (kn-dev spec p9/12 R39). The platform admin's.",
+          "exposure": "admin",
+          "key": "org-tree.offboarding.min-purge-delay-hours",
+          "label": "Least purge grace period",
+          "protected": true,
+          "schema": {
+            "maximum": 720,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "retention",
+          "default": 30,
+          "description": "Days an offboarding's export is kept after the purge before it is erased (kn-dev spec p9/12 R37).",
+          "exposure": "admin",
+          "key": "org-tree.offboarding.export-retention-days",
+          "label": "Export retention",
+          "schema": {
+            "maximum": 90,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "org-tree",
+          "default": 30,
+          "description": "Days an offboarding may stay exported or failed without a confirmed purge before it is cancelled and its export deleted (kn-dev spec p9/12 R37).",
+          "exposure": "admin",
+          "key": "org-tree.offboarding.unconfirmed-days",
+          "label": "Unconfirmed export life",
+          "schema": {
+            "maximum": 90,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier"
+          ],
+          "category": "org-tree",
+          "default": 60000,
+          "description": "How long an offboarding's export waits for the writes in flight at its start to end before it fails with EXPORT_BUSY (kn-dev spec p9/12 R30).",
+          "exposure": "platform",
+          "key": "org-tree.offboarding.quiesce-timeout-ms",
+          "label": "Export quiesce wait",
+          "schema": {
+            "maximum": 600000,
+            "minimum": 1000,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "org-tree",
+          "default": 2147483648,
+          "description": "The most bytes of offboarding exports a tenant holds; an export past it fails with EXPORT_TOO_LARGE (kn-dev spec p9/12 R34). A tenant-scope value is the platform admin's.",
+          "exposure": "admin",
+          "key": "org-tree.exports.max-tenant-bytes",
+          "label": "Offboarding export storage",
+          "protected": true,
+          "schema": {
+            "maximum": 68719476736,
+            "minimum": 1048576,
             "type": "integer"
           }
         },

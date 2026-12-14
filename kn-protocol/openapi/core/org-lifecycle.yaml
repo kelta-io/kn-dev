@@ -1,0 +1,727 @@
+# Node lifecycle (kn-dev spec p9/12): templates, provisions, offboardings and tombstones. A security
+# path (rule 10): offboarding exports and then erases a subtree for good. Documents are
+# `schemas/jsonapi/document.schema.json`; codes are in `errors.yaml`.
+openapi: 3.1.0
+info:
+  title: Kelta Next node lifecycle
+  version: 1.0.0
+  description: |-
+    Node lifecycle (kn-dev spec p9/12): templates, provisioning a node from a template, and offboarding a subtree: freeze, export, purge, tombstones. A security path (rule 10): offboarding erases data for good.
+
+    - **Templates** (`org-node-templates`, a config type, R1–R6) are served by the generic record routes; these literal entries give each its tree tag: reads `subtree-admin` (a node admin reads them to provision), writes `root-only`. Reads need `MANAGE_ORG_TREE` or `VIEW_SETUP`, writes `MANAGE_ORG_TREE`. `400 rootTypeReserved`, `settingNotNodeScoped`, `seedCollectionNotNodeScoped`, `seedReference`, `seedCycle`, `UNIQUE_VIOLATION` on a name in use.
+    - **Provisions** (`POST /api/org-node-provisions`, R7–R15): one transaction; `subtree-admin`. A node admin provisions strictly below its node (`400 orgNodeNotInReach` at `/data/relationships/parent`) and keeps its ceiling for the first admin (`403 PROFILE_NOT_ASSIGNABLE` at `/data/attributes/admin`). Seeds are the caller's own writes at the new node.
+    - **Offboardings** (`org-node-offboardings`, R22–R52), all `root-only`, `OFFBOARD_ORG_NODES`; reads also `VIEW_SETUP`. Only the requester reads the export, confirms or erases it (`404` to anyone else); a credential without an `oidc` session is `403 OFFBOARDING_NEEDS_SESSION` on every write.
+    - **Tombstones** (`org-node-tombstones`, R53), `root-only`, `MANAGE_ORG_TREE` or `VIEW_SETUP`.
+servers:
+  - url: /{tenantSlug}
+    variables:
+      tenantSlug:
+        default: acme
+security:
+  - bearer: []
+paths:
+  /api/org-node-templates:
+    get:
+      operationId: listOrgNodeTemplates
+      x-kn-agent:
+        expose: never
+        reason: refused
+        detail: A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches templates through the generic records tools at the root, writes at the plan tier (kn-dev spec p9/12 R6).
+      x-kn-caller: admin
+      x-kn-tree:
+        scope: subtree-admin
+      summary: The tenant's node templates (`MANAGE_ORG_TREE` or `VIEW_SETUP`), at the root and below it.
+      description: "R6: a node admin reads every template to provision below its node; the generic list grammar applies."
+      parameters:
+        - name: filter[name]
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: filter[nodeType]
+          in: query
+          required: false
+          schema:
+            type: string
+        - $ref: ../common/jsonapi.yaml#/components/parameters/fieldsByType
+        - $ref: ../common/jsonapi.yaml#/components/parameters/sort
+        - $ref: ../common/jsonapi.yaml#/components/parameters/pageNumber
+        - $ref: ../common/jsonapi.yaml#/components/parameters/pageSize
+      responses:
+        "200":
+          description: One page of templates.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: ../../schemas/config/types/org-node-templates.v1.schema.json
+        "400":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "401":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "406":
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        "503":
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+    post:
+      operationId: createOrgNodeTemplate
+      x-kn-agent:
+        expose: never
+        reason: refused
+        detail: A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches templates through the generic records tools at the root, writes at the plan tier (kn-dev spec p9/12 R6).
+      x-kn-caller: admin
+      x-kn-tree:
+        scope: root-only
+      summary: Creates a template, only at the root (`MANAGE_ORG_TREE`).
+      description: R1–R5. `400 rootTypeReserved` at `/data/attributes/nodeType`; `400 settingNotNodeScoped` at `/data/attributes/settings/<key>`; `400 seedCollectionNotNodeScoped` at `/data/attributes/seed/<i>/collection`; `400 seedReference` at `/data/attributes/seed/<i>/relationships/<name>`; `400 seedCycle` at `/data/attributes/seed`; `400 VALIDATION_FAILED` for a duplicate seed key at `/data/attributes/seed/<i>/key`; `409 UNIQUE_VIOLATION` for a name in use.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+      responses:
+        "201":
+          description: The template.
+          headers:
+            Location:
+              $ref: ../common/jsonapi.yaml#/components/headers/Location
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                  - type: object
+                    properties:
+                      data:
+                        $ref: ../../schemas/config/types/org-node-templates.v1.schema.json
+        "400":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "401":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "406":
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        "409":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "415":
+          $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType
+        "503":
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  /api/org-node-templates/{id}:
+    parameters:
+      - $ref: "#/components/parameters/id"
+    get:
+      operationId: getOrgNodeTemplate
+      x-kn-agent:
+        expose: never
+        reason: refused
+        detail: A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches templates through the generic records tools at the root, writes at the plan tier (kn-dev spec p9/12 R6).
+      x-kn-caller: admin
+      x-kn-tree:
+        scope: subtree-admin
+      summary: One template.
+      description: "R6: as the list."
+      responses:
+        "200":
+          description: The template.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                  - type: object
+                    properties:
+                      data:
+                        $ref: ../../schemas/config/types/org-node-templates.v1.schema.json
+        "400":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "401":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "404":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "406":
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        "503":
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+    patch:
+      operationId: updateOrgNodeTemplate
+      x-kn-agent:
+        expose: never
+        reason: refused
+        detail: A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches templates through the generic records tools at the root, writes at the plan tier (kn-dev spec p9/12 R6).
+      x-kn-caller: admin
+      x-kn-tree:
+        scope: root-only
+      summary: Changes a template, only at the root; `name` is immutable.
+      description: "R1–R5: as the create. A change never touches nodes provisioned before it (R15)."
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+      responses:
+        "200":
+          description: The changed template.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                  - type: object
+                    properties:
+                      data:
+                        $ref: ../../schemas/config/types/org-node-templates.v1.schema.json
+        "400":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "401":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "404":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "406":
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        "409":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "412":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "415":
+          $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType
+        "503":
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+    delete:
+      operationId: deleteOrgNodeTemplate
+      x-kn-agent:
+        expose: never
+        reason: refused
+        detail: A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches templates through the generic records tools at the root, writes at the plan tier (kn-dev spec p9/12 R6).
+      x-kn-caller: admin
+      x-kn-tree:
+        scope: root-only
+      summary: Deletes a template, only at the root.
+      description: Nodes provisioned from it keep everything it gave them.
+      responses:
+        "204":
+          $ref: ../common/jsonapi.yaml#/components/responses/Deleted
+        "400":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "401":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "404":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "406":
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        "409":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "503":
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  /api/org-node-provisions:
+    post:
+      operationId: provisionOrgNode
+      x-kn-agent:
+        expose: tool
+        tier: plan
+        detail: A provision creates a node, its values, its seed records and an invitation; a person approves (kn-dev spec p9/12 R20).
+        gate:
+          system: MANAGE_ORG_TREE
+        toolset: admin
+      x-kn-caller: admin
+      x-kn-tree:
+        scope: subtree-admin
+      x-kn-no-location: "A provision is a command: its answer names the node it created, which `GET /api/org-nodes/{id}` serves."
+      summary: Provisions a node from a template in one transaction (`MANAGE_ORG_TREE`).
+      description: R7–R15. The parent must be in reach and, below the root, strictly below the binding's node (`400 orgNodeNotInReach`); its type must take the template's `nodeType` (`400 parentTypeNotAllowed`). Each template value is written at the node, each seed record at the node as the caller (its references by key resolved among the seeds); a seed refused is the whole provision refused, its error at `/data/attributes/seed/<i>…` (`meta.template`). `admin` needs the template's `adminProfile` (`400 adminProfileMissing`) and the caller's ceiling (`403 PROFILE_NOT_ASSIGNABLE`). `externalKey` in use is `409 UNIQUE_VIOLATION` at `/data/attributes/externalKey`. Audited `org-node.provisioned` beside `org-node.created`.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: ../../schemas/core/org-node-provision.v1.schema.json#/$defs/create
+      responses:
+        "201":
+          description: "The provision: the new node, the counts and the invitation (null without `admin`)."
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                  - type: object
+                    properties:
+                      data:
+                        $ref: ../../schemas/core/org-node-provision.v1.schema.json
+        "400":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "401":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "404":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "406":
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        "409":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "413":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "415":
+          $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType
+        "429":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "503":
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  /api/org-node-offboardings:
+    get:
+      operationId: listOrgNodeOffboardings
+      x-kn-agent:
+        expose: never
+        reason: refused
+        detail: "Offboarding erases a subtree for good: a person starts, confirms and cancels it, never an agent (kn-dev spec p9/12 R22)."
+      x-kn-caller: admin
+      x-kn-tree:
+        scope: root-only
+      summary: The tenant's offboardings (`OFFBOARD_ORG_NODES` or `VIEW_SETUP`).
+      description: R29. The generic list grammar; the rows hold no digest, part or file name.
+      parameters:
+        - name: filter[status]
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: filter[orgNode]
+          in: query
+          required: false
+          schema:
+            type: string
+        - $ref: ../common/jsonapi.yaml#/components/parameters/fieldsByType
+        - $ref: ../common/jsonapi.yaml#/components/parameters/sort
+        - $ref: ../common/jsonapi.yaml#/components/parameters/pageNumber
+        - $ref: ../common/jsonapi.yaml#/components/parameters/pageSize
+      responses:
+        "200":
+          description: One page of offboardings.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: ../../schemas/core/org-node-offboarding.v1.schema.json
+        "400":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "401":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "406":
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        "503":
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+    post:
+      operationId: startOrgNodeOffboarding
+      x-kn-agent:
+        expose: never
+        reason: refused
+        detail: "Offboarding erases a subtree for good: a person starts, confirms and cancels it, never an agent (kn-dev spec p9/12 R22)."
+      x-kn-caller: admin
+      x-kn-tree:
+        scope: root-only
+      x-kn-no-location: Answered 202 with the row; `GET /api/org-node-offboardings/{id}` reads it.
+      summary: "Starts offboarding a suspended node: freezes its subtree and queues the export (`OFFBOARD_ORG_NODES`)."
+      description: R22–R27. The node must be `SUSPENDED` (`409 ORG_NODE_NOT_SUSPENDED`, `meta.status`), not the root (`409 ORG_NODE_ROOT`), and no node above, at or below it in an offboarding (`409 ORG_NODE_OFFBOARDING`, `meta.offboarding`). From then every write to the subtree is `409 ORG_NODE_OFFBOARDING` until it is cancelled or purged. Audited `org-node.offboarding-started`.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: ../../schemas/core/org-node-offboarding.v1.schema.json#/$defs/create
+      responses:
+        "202":
+          description: The offboarding, `EXPORTING`.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                  - type: object
+                    properties:
+                      data:
+                        $ref: ../../schemas/core/org-node-offboarding.v1.schema.json
+        "400":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "401":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "404":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "406":
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        "409":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "415":
+          $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType
+        "503":
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  /api/org-node-offboardings/{id}:
+    parameters:
+      - $ref: "#/components/parameters/id"
+    get:
+      operationId: getOrgNodeOffboarding
+      x-kn-agent:
+        expose: never
+        reason: refused
+        detail: "Offboarding erases a subtree for good: a person starts, confirms and cancels it, never an agent (kn-dev spec p9/12 R22)."
+      x-kn-caller: admin
+      x-kn-tree:
+        scope: root-only
+      summary: One offboarding.
+      description: R29.
+      responses:
+        "200":
+          description: The offboarding.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                  - type: object
+                    properties:
+                      data:
+                        $ref: ../../schemas/core/org-node-offboarding.v1.schema.json
+        "400":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "401":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "404":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "406":
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        "503":
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+    patch:
+      operationId: updateOrgNodeOffboarding
+      x-kn-agent:
+        expose: never
+        reason: refused
+        detail: "Offboarding erases a subtree for good: a person starts, confirms and cancels it, never an agent (kn-dev spec p9/12 R22)."
+      x-kn-caller: admin
+      x-kn-tree:
+        scope: root-only
+      summary: Confirms the purge (`PURGE_SCHEDULED`, the requester only) or cancels the offboarding (`CANCELLED`).
+      description: "R28, R39. `PURGE_SCHEDULED` from `EXPORTED` only, by the requester (`403 FORBIDDEN`, `meta.reason` `requester`), with `confirmExportSha256` equal to the stored manifest's digest (`400 exportNotConfirmed` at `/data/attributes/confirmExportSha256`), the export complete (`409 EXPORT_INCOMPLETE`, `meta.gaps`) and nothing blocking (`409 ORG_NODE_PURGE_BLOCKED`, `meta.blockers`); `notBefore` is now plus the purge delay. `CANCELLED` before `PURGING`, by any holder of `OFFBOARD_ORG_NODES`: the subtree is unfrozen and the export deleted. Anything else is `409 INVALID_STATUS_TRANSITION`."
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: ../../schemas/core/org-node-offboarding.v1.schema.json#/$defs/update
+      responses:
+        "200":
+          description: The changed offboarding.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                  - type: object
+                    properties:
+                      data:
+                        $ref: ../../schemas/core/org-node-offboarding.v1.schema.json
+        "400":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "401":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "404":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "406":
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        "409":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "415":
+          $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType
+        "503":
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  /api/org-node-offboardings/{id}/export/manifest:
+    parameters:
+      - $ref: "#/components/parameters/id"
+    get:
+      operationId: downloadOrgNodeExportManifest
+      x-kn-jsonapi: false
+      x-kn-standard: RFC 8785 JSON (media type application/json) as an RFC 6266 attachment; failures are JSON:API error documents
+      x-kn-agent:
+        expose: never
+        reason: refused
+        detail: "Offboarding erases a subtree for good: a person starts, confirms and cancels it, never an agent (kn-dev spec p9/12 R22)."
+      x-kn-caller: admin
+      x-kn-tree:
+        scope: root-only
+      summary: The export's manifest, byte for byte as stored (the requester only).
+      description: R32, R35. `404` to anyone but the requester, before the export is ready and after it is erased. Audited `org-node.export-downloaded` before the body. The manifest's shape is `schemas/org-tree/export-manifest.v1.schema.json`.
+      x-kn-file-representations:
+        - mediaType: application/json
+          standard: RFC 8785
+          description: The manifest; its SHA-256 confirms the purge.
+          headers:
+            Content-Disposition: attachment; filename="<the part's name>"
+            Cache-Control: no-store
+            X-Content-Type-Options: nosniff
+      responses:
+        "200":
+          description: The manifest.
+          content:
+            application/json:
+              schema:
+                $ref: ../../schemas/org-tree/export-manifest.v1.schema.json
+        "401":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "404":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "406":
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+  /api/org-node-offboardings/{id}/export/parts/{n}:
+    parameters:
+      - $ref: "#/components/parameters/id"
+      - name: n
+        in: path
+        required: true
+        description: The part's number in the manifest; any other is `404 NOT_FOUND`.
+        schema:
+          type: integer
+          minimum: 1
+    get:
+      operationId: downloadOrgNodeExportPart
+      x-kn-jsonapi: false
+      x-kn-standard: RFC 1952 gzip of NDJSON rows, or ISO 32000 PDF, as an RFC 6266 attachment; failures are JSON:API error documents
+      x-kn-agent:
+        expose: never
+        reason: refused
+        detail: "Offboarding erases a subtree for good: a person starts, confirms and cancels it, never an agent (kn-dev spec p9/12 R22)."
+      x-kn-caller: admin
+      x-kn-tree:
+        scope: root-only
+      summary: One part of the export (the requester only).
+      description: "R32, R35: as the manifest. Audited `org-node.export-downloaded` (`part` its number)."
+      x-kn-file-representations:
+        - mediaType: application/gzip
+          standard: RFC 1952
+          description: NDJSON rows, gzipped.
+          headers:
+            Content-Disposition: attachment; filename="<the part's name>"
+            Cache-Control: no-store
+            X-Content-Type-Options: nosniff
+        - mediaType: application/pdf
+          standard: ISO 32000
+          description: A stored document, byte for byte.
+          headers:
+            Content-Disposition: attachment; filename="<the part's name>"
+            Cache-Control: no-store
+            X-Content-Type-Options: nosniff
+      responses:
+        "200":
+          description: The part.
+          content:
+            application/gzip:
+              schema:
+                type: string
+                contentMediaType: application/gzip
+            application/pdf:
+              schema:
+                type: string
+                contentMediaType: application/pdf
+        "401":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "404":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "406":
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+  /api/org-node-offboardings/{id}/export:
+    parameters:
+      - $ref: "#/components/parameters/id"
+    delete:
+      operationId: eraseOrgNodeExport
+      x-kn-agent:
+        expose: never
+        reason: refused
+        detail: "Offboarding erases a subtree for good: a person starts, confirms and cancels it, never an agent (kn-dev spec p9/12 R22)."
+      x-kn-caller: admin
+      x-kn-tree:
+        scope: root-only
+      summary: Erases a purged offboarding's export now (the requester only).
+      description: R37. Only once `PURGED` (`409 INVALID_STATUS_TRANSITION` before); `404` to anyone but the requester and once erased. Deletes the parts and the ledger of purged records and emits `records.erased`, so kn-files deletes the held attachments. Audited `org-node.export-erased` (`reason` `requested`).
+      responses:
+        "204":
+          $ref: ../common/jsonapi.yaml#/components/responses/Deleted
+        "401":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "404":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "406":
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        "409":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "503":
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  /api/org-node-tombstones:
+    get:
+      operationId: listOrgNodeTombstones
+      x-kn-agent:
+        expose: never
+        reason: refused
+        detail: "Offboarding erases a subtree for good: a person starts, confirms and cancels it, never an agent (kn-dev spec p9/12 R22)."
+      x-kn-caller: admin
+      x-kn-tree:
+        scope: root-only
+      summary: The purged nodes' tombstones (`MANAGE_ORG_TREE` or `VIEW_SETUP`).
+      description: R53. The generic list grammar.
+      parameters:
+        - name: filter[offboarding]
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: filter[externalKey]
+          in: query
+          required: false
+          schema:
+            type: string
+        - $ref: ../common/jsonapi.yaml#/components/parameters/fieldsByType
+        - $ref: ../common/jsonapi.yaml#/components/parameters/sort
+        - $ref: ../common/jsonapi.yaml#/components/parameters/pageNumber
+        - $ref: ../common/jsonapi.yaml#/components/parameters/pageSize
+      responses:
+        "200":
+          description: One page of tombstones.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: ../../schemas/core/org-node-tombstone.v1.schema.json
+        "400":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "401":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "406":
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        "503":
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  /api/org-node-tombstones/{id}:
+    parameters:
+      - $ref: "#/components/parameters/id"
+    get:
+      operationId: getOrgNodeTombstone
+      x-kn-agent:
+        expose: never
+        reason: refused
+        detail: "Offboarding erases a subtree for good: a person starts, confirms and cancels it, never an agent (kn-dev spec p9/12 R22)."
+      x-kn-caller: admin
+      x-kn-tree:
+        scope: root-only
+      summary: One tombstone; its id is the purged node's.
+      description: R53.
+      responses:
+        "200":
+          description: The tombstone.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                  - type: object
+                    properties:
+                      data:
+                        $ref: ../../schemas/core/org-node-tombstone.v1.schema.json
+        "400":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "401":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "404":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "406":
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        "503":
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: An OIDC access token or a PAT, verified by the edge; core reads the caller from the edge's `Kn-Assertion`.
+  parameters:
+    id:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid

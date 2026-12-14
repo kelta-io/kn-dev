@@ -1,5 +1,6 @@
 ---
 source: kn-core/crates/kn-core/src/wiring.rs
+assertion_line: 676
 expression: "lines.join(\"\\n\")"
 ---
 tenants on AnyUpdate: tenants.edition
@@ -30,6 +31,8 @@ profiles on write name: auth-methods.name
 profiles on write name: auth-methods.profiles
 profiles on write name: oidc-providers.name
 profiles on write name: oidc-providers.provisioning
+profiles on write name: org-node-templates.adminProfile
+profiles on write name: org-node-templates.name
 profiles on write name: profiles.assignableProfiles
 profiles on write name: profiles.isSystem
 profiles on write name: profiles.name
@@ -43,6 +46,8 @@ profiles on Delete: auth-methods.name
 profiles on Delete: auth-methods.profiles
 profiles on Delete: oidc-providers.name
 profiles on Delete: oidc-providers.provisioning
+profiles on Delete: org-node-templates.adminProfile
+profiles on Delete: org-node-templates.name
 profiles on Delete: profile-field-permissions.profileId
 profiles on Delete: profile-object-permissions.profileId
 profiles on Delete: profile-system-permissions.profileId
@@ -73,6 +78,8 @@ collections on write name: fields.name
 collections on write name: fields.rollup
 collections on write name: metrics.collection
 collections on write name: metrics.name
+collections on write name: org-node-templates.name
+collections on write name: org-node-templates.seed
 collections on write name: ui-hierarchies.levels
 collections on write name: ui-hierarchies.name
 collections on write name: ui-menus.items
@@ -138,6 +145,8 @@ collections on Delete: metrics.filter
 collections on Delete: metrics.measure
 collections on Delete: metrics.name
 collections on Delete: metrics.timeField
+collections on Delete: org-node-templates.name
+collections on Delete: org-node-templates.seed
 collections on Delete: profile-field-permissions.fieldId
 collections on Delete: profile-object-permissions.collectionId
 collections on Delete: ui-hierarchies.levels
@@ -703,10 +712,14 @@ ui-hierarchies on AnyUpdate: ui-hierarchies.levels
 ui-hierarchies on Delete: ui-hierarchies.name
 org-node-types on write allowedParents: org-node-types.allowedParents
 org-node-types on write allowedParents: org-node-types.name
+org-node-types on write name: org-node-templates.name
+org-node-types on write name: org-node-templates.nodeType
 org-node-types on write name: org-node-types.allowedParents
 org-node-types on write name: org-node-types.name
 org-node-types on AnyUpdate: org-node-types.allowedParents
 org-node-types on AnyUpdate: org-node-types.name
+org-node-types on Delete: org-node-templates.name
+org-node-types on Delete: org-node-templates.nodeType
 org-node-types on Delete: org-node-types.allowedParents
 org-node-types on Delete: org-node-types.name
 org-nodes on AnyCreate: org-node-types.allowedParents
@@ -727,6 +740,17 @@ org-assignments on Delete: org-assignments.status
 org-assignments on Delete: org-assignments.user
 org-node-domains on Delete: org-node-domains.host
 org-node-domains on Delete: org-node-domains.status
+org-node-templates on write adminProfile: profiles.name
+org-node-templates on write name: org-node-templates.name
+org-node-templates on write nodeType: org-node-types.name
+org-node-templates on write seed: collections.name
+org-node-templates on AnyUpdate: collections.name
+org-node-templates on AnyUpdate: org-node-templates.adminProfile
+org-node-templates on AnyUpdate: org-node-templates.nodeType
+org-node-templates on AnyUpdate: org-node-templates.seed
+org-node-templates on AnyUpdate: org-node-types.name
+org-node-templates on AnyUpdate: profiles.name
+org-node-templates on Delete: org-node-templates.name
 ui-messages on write key: ui-messages.key
 ui-messages on write key: ui-messages.locale
 ui-messages on write key: ui-messages.messageSet

@@ -577,3 +577,19 @@
 /compose/overlays/domains.yaml @cklinker
 # spec p9/10: Pebble's test CA root and config: what the test stacks' ACME client trusts
 /compose/pebble/ @cklinker
+# spec p9/12: the offboarding export's routes: only the requester fetches or erases a node's exported data
+/kn-core/crates/kn-core/src/org_lifecycle.rs @cklinker
+# spec p9/12: the offboarding, its export and the purge ledger: what a purge erases and what it keeps
+/kn-core/crates/kn-core/migrations/0160_org_node_lifecycle.sql @cklinker
+# spec p9/12: who writes the settings, seed records and admin profile every provisioned node starts with
+/kn-core/metadata/system/collections/org-node-templates.json @cklinker
+# spec p9/12: who reads offboardings that freeze, export and erase a subtree
+/kn-core/metadata/system/collections/org-node-offboardings.json @cklinker
+# spec p9/12: what is kept of a purged node
+/kn-core/metadata/system/collections/org-node-tombstones.json @cklinker
+# spec p9/12: the contract of provisioning, offboarding, the export and the purge
+/kn-protocol/openapi/core/org-lifecycle.yaml @cklinker
+# spec p9/12: the purge confirmation's shape: the export digest that authorizes an erasure
+/kn-protocol/schemas/core/org-node-offboarding.v1.schema.json @cklinker
+# spec p9/12: the event on which kn-files deletes a purged record's attachments
+/kn-protocol/schemas/events/records-erased.v1.schema.json @cklinker
