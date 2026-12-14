@@ -573,7 +573,7 @@ exclusion states its `status`: `proposed` until Craig approves it, then `accepte
 `approved` date (it has none). Its nine entries are all `acceptance/org-tree`, fixture
 `kn-org-tree`, by slice family (the tree and sign-in, reach, surfaces, audit and work, node
 administration, identity, domains, quotas and billing, lifecycle and the shell, and the gate's
-own four files), 355 cases; each entry's timeout stays under the gate token's 7200 s
+own four files), 356 cases; each entry's timeout stays under the gate token's 7200 s
 (`list.test.mjs`). The run budget is 360 minutes, Phase 6's.
 
 `kn-org-tree`'s variables (`env.sh`, C3): tenant A's API base, admin and member, tenant B, the
