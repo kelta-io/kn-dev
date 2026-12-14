@@ -748,6 +748,7 @@ org-node-templates on AnyUpdate: collections.name
 org-node-templates on AnyUpdate: org-node-templates.adminProfile
 org-node-templates on AnyUpdate: org-node-templates.nodeType
 org-node-templates on AnyUpdate: org-node-templates.seed
+org-node-templates on AnyUpdate: org-node-templates.settings
 org-node-templates on AnyUpdate: org-node-types.name
 org-node-templates on AnyUpdate: profiles.name
 org-node-templates on Delete: org-node-templates.name

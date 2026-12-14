@@ -296,7 +296,8 @@ async fn failure_enqueues_nothing(pool: PgPoolOptions, connect: PgConnectOptions
         .fetch_one(&mut db)
         .await
         .unwrap();
-    let seeded: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) FROM \"{schema}\".tasks")))
+    let seeded: i64 = sqlx::QueryBuilder::<sqlx::Postgres>::new(format!("SELECT count(*) FROM \"{schema}\".tasks"))
+        .build_query_scalar()
         .fetch_one(&mut db)
         .await
         .unwrap();
@@ -329,12 +330,11 @@ async fn holds_the_tree_lock_for_its_seeds(pool: PgPoolOptions, connect: PgConne
         .await
         .unwrap();
     sqlx::query("BEGIN").execute(&mut holder).await.unwrap();
-    sqlx::query(sqlx::AssertSqlSafe(format!(
-        "LOCK TABLE \"{schema}\".tasks IN ACCESS EXCLUSIVE MODE"
-    )))
-    .execute(&mut holder)
-    .await
-    .unwrap();
+    sqlx::QueryBuilder::<sqlx::Postgres>::new(format!("LOCK TABLE \"{schema}\".tasks IN ACCESS EXCLUSIVE MODE"))
+        .build()
+        .execute(&mut holder)
+        .await
+        .unwrap();
     let provisioning = h.provision_as_admin(provision(template, h.b.uuid(), json!({"name": "Seeded"})));
     let other = async {
         tokio::time::sleep(Duration::from_millis(1500)).await;
