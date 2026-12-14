@@ -197,13 +197,6 @@ pub(crate) fn field_visibility<'a>(env: &'a Env<'_>, collection: &str, field: &s
         .unwrap_or("VISIBLE")
 }
 
-/// The caller's user id, when the manifest names one.
-pub(crate) fn user_id<'a>(env: &'a Env<'_>) -> Option<&'a str> {
-    env.manifest
-        .get("principal")
-        .and_then(|principal| str_of(principal, "id"))
-}
-
 /// The fields one level asks for: the label and what the tree needs, never a hidden one (R7).
 pub(crate) fn level_fields(level: &Level, env: &Env<'_>) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
@@ -233,11 +226,16 @@ fn bound_value(level: &Level, field: &str, value: &Value, env: &Env<'_>) -> Opti
         let kind = level.kinds.get(field).copied().unwrap_or_else(|| {
             match core_views::relative::parse(value) {
                 Ok(Token::User) => FieldKind::UserLookup,
+                // Kn-dev spec p9/13 R5: the hierarchy's save check put it on `id` of `org-nodes`
+                // or a lookup to `org-nodes`.
+                Ok(Token::OrgNode) if field == "id" => FieldKind::id_of(&level.collection),
+                Ok(Token::OrgNode) => FieldKind::OrgNodeLookup,
                 Ok(Token::Now(_)) => FieldKind::DateTime,
                 _ => FieldKind::Other,
             }
         });
-        return match relative::bind(value, kind, env.now, env.time_zone, user_id(env)) {
+        let who = relative::Who::of(env.manifest);
+        return match relative::bind(value, kind, env.now, env.time_zone, who) {
             relative::Bound::Value(text) => Some(text),
             relative::Bound::Nothing | relative::Bound::Invalid => None,
         };
@@ -1250,8 +1248,62 @@ fn walk_step(
     }
 }
 
+/// The loaded rows of the first level by id, when a later level reads the same collection (kn-dev
+/// spec p9/13 R8: two levels of one collection, such as the org tree's `top` and `nodes`).
+fn shared_top_rows(
+    data: &TreeData,
+    levels: &[Level],
+) -> Option<(String, BTreeMap<String, TreeNode>)> {
+    let top = levels.first()?;
+    if !levels[1..]
+        .iter()
+        .any(|level| level.collection == top.collection)
+    {
+        return None;
+    }
+    let rows = data
+        .nodes
+        .values()
+        .filter(|node| node.level == top.key)
+        .map(|node| (node.id.clone(), node.clone()))
+        .collect();
+    Some((top.collection.clone(), rows))
+}
+
+/// Kn-dev spec p9/13 R8: a hit and its path placed across two levels of one collection. The
+/// entry nearest the hit whose id is a loaded first-level row is that row: the path starts there
+/// and what it held above is dropped, so the row is drawn once, at the top. `None`: the path
+/// reaches no first-level row, and the hit is not shown.
+fn merged_into_top(
+    found: TreeNode,
+    path: Vec<TreeNode>,
+    levels: &[Level],
+    collection: &str,
+    top_rows: &BTreeMap<String, TreeNode>,
+) -> Option<(TreeNode, Vec<TreeNode>)> {
+    let mut full = path;
+    full.push(found);
+    let at = full.iter().rposition(|entry| {
+        top_rows.contains_key(&entry.id)
+            && levels
+                .iter()
+                .find(|level| level.key == entry.level)
+                .is_some_and(|level| level.collection == collection)
+    })?;
+    let top = top_rows.get(&full[at].id)?.clone();
+    let mut rest: Vec<TreeNode> = full.split_off(at + 1);
+    match rest.pop() {
+        Some(hit) => {
+            rest.insert(0, top);
+            Some((hit, rest))
+        }
+        None => Some((top, Vec::new())),
+    }
+}
+
 /// The hits with their paths as tree data (`searchData`).
 fn finish_search(state: &mut TreeState, levels: &[Level]) {
+    let shared = shared_top_rows(&state.data, levels);
     let Some(search) = state.search.as_mut() else {
         return;
     };
@@ -1276,7 +1328,14 @@ fn finish_search(state: &mut TreeState, levels: &[Level]) {
             path.insert(0, at);
             parent = search.parent_of.get(&step).cloned();
         }
-        hits.push((found, path));
+        match &shared {
+            Some((collection, top_rows)) => {
+                if let Some(placed) = merged_into_top(found, path, levels, collection, top_rows) {
+                    hits.push(placed);
+                }
+            }
+            None => hits.push((found, path)),
+        }
     }
     search.result = Some(crate::models::tree::search_data(&hits));
     search.phase = SearchPhase::Done;

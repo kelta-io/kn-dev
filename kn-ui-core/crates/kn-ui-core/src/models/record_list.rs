@@ -145,13 +145,7 @@ pub(crate) fn fixed_filters(
         .map_or(&[][..], Vec::as_slice);
     let params = Value::Object(controller.route_params().clone());
     let routed = route_filters(filters, Some(&params));
-    user_filters(routed, user_of(env))
-}
-
-fn user_of<'a>(env: &'a Env<'_>) -> Option<&'a str> {
-    env.manifest
-        .get("principal")
-        .and_then(|principal| str_of(principal, "id"))
+    user_filters(routed, relative::Who::of(env.manifest))
 }
 
 /// The fixed filters with the route's values and every relative token bound for the user, by
@@ -169,11 +163,15 @@ fn bound_fixed(
         .map_or(&[][..], Vec::as_slice);
     let params = Value::Object(controller.route_params().clone());
     let routed = route_filters(filters, Some(&params));
+    let collection = props
+        .get("collection")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
     let kind = |name: &str| {
-        crate::fields::field_named(schema, name)
-            .map_or(core_views::relative::FieldKind::Other, relative::kind_of)
+        relative::kind_named(collection, name, crate::fields::field_named(schema, name))
     };
-    relative::bind_filters(routed, kind, env.now, env.time_zone, user_of(env))
+    let who = relative::Who::of(env.manifest);
+    relative::bind_filters(routed, kind, env.now, env.time_zone, who)
 }
 
 /// The related columns (`relationship.field` on a to-one reference): path → (relationship, target
@@ -881,6 +879,38 @@ pub(crate) fn favorite_of(env: &Env<'_>, props: &Map<String, Value>, collection:
     )
 }
 
+/// The New link's parameters: the collection, and each route-bound `eq` fixed filter's value
+/// under its field's name, so a list scoped to a record (a node's people) opens a form that
+/// starts there (kn-dev spec p9/13 R13, R15). A route path takes only the names it declares.
+fn new_params(
+    route: &Map<String, Value>,
+    props: &Map<String, Value>,
+    collection: &str,
+) -> Map<String, Value> {
+    let mut params = Map::from_iter([("collection".to_owned(), Value::from(collection))]);
+    let filters = props
+        .get("fixedFilters")
+        .and_then(Value::as_array)
+        .map_or(&[][..], Vec::as_slice);
+    let routed = crate::query::route_filters(filters, Some(&Value::Object(route.clone())));
+    for (filter, filled) in filters.iter().zip(routed) {
+        let bound = filter
+            .get("value")
+            .is_some_and(|value| value.get("$route").is_some());
+        let (Some(field), Some(op), Some(value)) = (
+            str_of(&filled, "field"),
+            str_of(&filled, "op"),
+            filled.get("value").and_then(Value::as_str),
+        ) else {
+            continue;
+        };
+        if bound && op == "eq" && field != "collection" && !field.contains('.') {
+            params.insert(field.to_owned(), Value::from(value));
+        }
+    }
+    params
+}
+
 pub(crate) fn route_name<'a>(props: &'a Map<String, Value>, name: &str) -> Option<&'a str> {
     props
         .get("routes")
@@ -1004,7 +1034,7 @@ pub(crate) fn model(
         let target = link(
             env,
             route_name(props, "new"),
-            Map::from_iter([("collection".to_owned(), Value::from(collection))]),
+            new_params(controller.route_params(), props, collection),
         );
         if target.is_null() {
             Value::Null
@@ -1839,6 +1869,31 @@ mod tests {
         assert_eq!(
             Value::Object(params),
             serde_json::json!({"collection": "items", "id": "r1", "code": "7", "parent": "p9", "self": "r1", "gone": ""})
+        );
+    }
+
+    /// Kn-dev spec p9/13 R13, R15: a node's people list opens New at that node. Only a
+    /// route-bound `eq` filter on a plain field carries; a literal, another operator, a user
+    /// token or an unfilled parameter does not.
+    #[test]
+    fn new_link_carries_route_bound_eq_filters() {
+        let props = serde_json::json!({"fixedFilters": [
+            {"field": "orgNode", "op": "eq", "value": {"$route": "id"}},
+            {"field": "status", "op": "eq", "value": "ACTIVE"},
+            {"field": "profile", "op": "neq", "value": {"$route": "id"}},
+            {"field": "user", "op": "eq", "value": {"$user": "id"}},
+            {"field": "owner", "op": "eq", "value": {"$route": "missing"}},
+            {"field": "collection", "op": "eq", "value": {"$route": "id"}}
+        ]});
+        let route = serde_json::json!({"id": "n1"});
+        let params = new_params(
+            route.as_object().expect("route"),
+            props.as_object().expect("props"),
+            "org-assignments",
+        );
+        assert_eq!(
+            Value::Object(params),
+            serde_json::json!({"collection": "org-assignments", "orgNode": "n1"})
         );
     }
 

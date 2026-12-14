@@ -132,7 +132,7 @@ export interface RecordListProps {
  */
 export function RecordList(props: RecordListProps): ReactNode {
   const t = useT();
-  const { userId, navigation } = useBlocks();
+  const { userId, orgNodeId, navigation } = useBlocks();
   const schema = useCollectionDefinition(props.collection);
   const renderers = useRenderers();
   useHeldCollection(props.collection);
@@ -141,7 +141,7 @@ export function RecordList(props: RecordListProps): ReactNode {
     timeZone: new Intl.DateTimeFormat().resolvedOptions().timeZone,
   }));
   const routed = routeFilters(props.fixedFilters ?? NO_FIXED_FILTERS, navigation.current?.()?.params);
-  const fixedFilters = userFilters(routed, userId);
+  const fixedFilters = userFilters(routed, userId, orgNodeId);
   if (fixedFilters === null) {
     // A filter on the signed-in user, and nobody is signed in: nothing to read.
     return (
@@ -168,7 +168,7 @@ export function RecordList(props: RecordListProps): ReactNode {
     );
   }
   // Relative values bind once per mount (kn-dev spec p8/18 R16), in the runtime's zone.
-  const relative = relativeFilters(fixedFilters, schema.data, { ...moment, userId });
+  const relative = relativeFilters(fixedFilters, schema.data, { ...moment, userId, orgNodeId });
   if (relative === null) {
     return (
       <Page testId="record-list" className="kn-record-list">

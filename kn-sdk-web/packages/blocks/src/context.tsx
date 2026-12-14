@@ -130,6 +130,8 @@ export interface BlocksContextValue {
   readonly settings: ClientSettings;
   /** The signed-in user's id; null for none (a guest, an anonymous page). */
   readonly userId: string | null;
+  /** The caller's binding node (`/api/me`'s `orgNode`, kn-dev spec p9/13 R5); null for none. */
+  readonly orgNodeId: string | null;
   /** Null outside a realtime host: blocks then hold nothing and refetch only on their own. */
   readonly realtime: BlocksRealtime | null;
   /** The UI manifest's `moduleRoutes`: the module routes this user may call (spec p4/12 C34). */
@@ -159,6 +161,11 @@ export interface BlocksProviderProps {
    * filter value takes it; without it such a list stays empty and reads nothing (kn-dev spec p3/12).
    */
   readonly userId?: string | null | undefined;
+  /**
+   * The caller's binding node (`GET /api/me`'s `orgNode` relationship, kn-dev spec p9/13 R5). A
+   * filter's `{"$user": "orgNode"}` takes it; without it such a read returns nothing.
+   */
+  readonly orgNodeId?: string | null | undefined;
   /** The shell's realtime registry: a `kn.record-list` holds its collection wherever it renders. */
   readonly realtime?: BlocksRealtime | null | undefined;
   /**
@@ -188,6 +195,7 @@ export function BlocksProvider({
   fallbacks,
   settings = NO_SETTINGS,
   userId = null,
+  orgNodeId = null,
   realtime = null,
   moduleRoutes = NO_MODULE_ROUTES,
   files,
@@ -202,12 +210,25 @@ export function BlocksProvider({
       fallbacks,
       settings,
       userId,
+      orgNodeId,
       realtime,
       moduleRoutes,
       files,
       density,
     }),
-    [navigation, permissions, recordActions, fallbacks, settings, userId, realtime, moduleRoutes, files, density],
+    [
+      navigation,
+      permissions,
+      recordActions,
+      fallbacks,
+      settings,
+      userId,
+      orgNodeId,
+      realtime,
+      moduleRoutes,
+      files,
+      density,
+    ],
   );
   return <BlocksContext.Provider value={value}>{children}</BlocksContext.Provider>;
 }

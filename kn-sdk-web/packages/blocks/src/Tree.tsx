@@ -241,7 +241,7 @@ function LoadedTree({
   const t = useT();
   const client = useApi();
   const queries = useQueryClient();
-  const { permissions, userId, settings } = useBlocks();
+  const { permissions, userId, orgNodeId, settings } = useBlocks();
   const id = useId();
   const storeKey = persistKey ?? hierarchy;
   const cacheKey = useMemo(() => ['kn', client.slug, 'tree-state', storeKey], [client.slug, storeKey]);
@@ -256,7 +256,7 @@ function LoadedTree({
   const preset = presets.find((each) => each.key === presetKey);
   const tree = useTreeData(
     levels,
-    { client, permissions, userId, pageSize: size, searchLimit, initialExpanded: stored?.expanded ?? [] },
+    { client, permissions, userId, orgNodeId, pageSize: size, searchLimit, initialExpanded: stored?.expanded ?? [] },
     { term, preset: preset === undefined ? undefined : { level: preset.level, statuses: preset.statuses } },
   );
   const rows = useMemo(() => visibleRows(tree.data, tree.expanded, { hidden }), [tree.data, tree.expanded, hidden]);
