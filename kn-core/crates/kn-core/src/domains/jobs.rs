@@ -146,6 +146,7 @@ impl DomainChecks {
                     .await?;
                 let mut pending = Vec::new();
                 if store::activate(&mut tx, row.id).await? {
+                    self.domains.order_certificate(&mut tx, row.id).await?;
                     let details = OrgNodeDomainVerified {
                         host: row.host.clone(),
                         generation: holding.generation,

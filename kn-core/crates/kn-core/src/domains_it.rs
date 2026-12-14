@@ -231,3 +231,23 @@ async fn a_suspended_tenant_orders_nothing(pool: PgPoolOptions, connect: PgConne
 async fn decommission_releases_and_deletes_before_nodes(pool: PgPoolOptions, connect: PgConnectOptions) {
     crate::authz_it::sandboxes::decommission_releases_and_deletes_before_nodes(pool, connect).await;
 }
+
+#[sqlx::test(migrations = false)]
+async fn an_activation_and_the_sweep_order_once(pool: PgPoolOptions, connect: PgConnectOptions) {
+    crate::authz_it::certificates::an_activation_and_the_sweep_order_once(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_turn_overtaken_by_another_orders_nothing(pool: PgPoolOptions, connect: PgConnectOptions) {
+    crate::authz_it::certificates::a_turn_overtaken_by_another_orders_nothing(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_worker_orders_for_an_activation(pool: PgPoolOptions, connect: PgConnectOptions) {
+    crate::authz_it::certificates::a_worker_orders_for_an_activation(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn activation_queues_the_certificate_order(pool: PgPoolOptions, connect: PgConnectOptions) {
+    crate::authz_it::domain_jobs::activation_queues_the_certificate_order(pool, connect).await;
+}

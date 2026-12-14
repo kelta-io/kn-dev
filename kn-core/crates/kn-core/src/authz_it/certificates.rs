@@ -9,7 +9,7 @@ use futures::future::BoxFuture;
 use jiff::{SignedDuration, Timestamp};
 
 use super::*;
-use crate::certificates::{Acme, Certificates, Parts, Summary};
+use crate::certificates::{ACTIVATED_KIND, Acme, Certificates, Parts, Summary};
 
 const DOMAINS: &str = "org-node-domains";
 
@@ -142,6 +142,91 @@ impl Transport for Interrupt {
             self.ca.send(request).await
         })
     }
+}
+
+/// R15: the activation's job and the scheduled run at once order one certificate, and neither
+/// orders again.
+pub(crate) async fn an_activation_and_the_sweep_order_once(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let ca = FakeCa::new(false);
+    let c = certificates(&h, Arc::new(ca.clone()), Some(acme())).await;
+    let domain = holding(&h, &h.b, "once.example.com").await;
+    let scope = h.scope(&h.b).await;
+    let (job, run) = tokio::join!(c.order_activated(&scope, domain, far()), c.sweep(&scope, far()));
+    job.unwrap();
+    run.unwrap();
+    c.order_activated(&scope, domain, far()).await.unwrap();
+    assert_eq!(sweep(&h, &c, &h.b).await.skipped, 1);
+    assert_eq!(ca.seen().orders.len(), 1);
+    assert_eq!(mirrored(&h, domain).await, ("ISSUED".to_owned(), None));
+}
+
+/// R15, R16: a turn that read the row before another turn renewed it orders nothing.
+pub(crate) async fn a_turn_overtaken_by_another_orders_nothing(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let ca = FakeCa::new(true);
+    let now = Timestamp::now();
+    ca.set_ari(now - SignedDuration::from_hours(1), now + SignedDuration::from_hours(1));
+    let first = certificates(&h, Arc::new(ca.clone()), Some(acme())).await;
+    let domain = holding(&h, &h.b, "raced.example.com").await;
+    assert_eq!(sweep(&h, &first, &h.b).await.issued, 1);
+    // The second turn reads the row, asks for the renewal window, and is overtaken there.
+    let scope = h.scope(&h.b).await;
+    let (other, other_scope) = (first.clone(), scope.clone());
+    let overtake: BoxFuture<'static, ()> = Box::pin(async move {
+        other.order_activated(&other_scope, domain, far()).await.unwrap();
+    });
+    let transport = Interrupt {
+        ca: ca.clone(),
+        at: "/renewal-info/",
+        then: Mutex::new(Some(overtake)),
+    };
+    let second = certificates(&h, Arc::new(transport), Some(acme())).await;
+    let summary = sweep(&h, &second, &h.b).await;
+    assert_eq!((summary.renewed, summary.skipped), (0, 1), "{summary:?}");
+    assert_eq!(ca.seen().orders.len(), 2, "the first order and one renewal");
+}
+
+/// R15: a queue worker runs the activation's job and the certificate is issued.
+pub(crate) async fn a_worker_orders_for_an_activation(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let ca = FakeCa::new(false);
+    let c = certificates(&h, Arc::new(ca.clone()), Some(acme())).await;
+    let domain = holding(&h, &h.b, "queued.example.com").await;
+    let tenants = TenantRegistry::new(h.db.clone());
+    tenants.load().await.unwrap();
+    let settings = crate::settings::over(&h.db, &tenants);
+    settings.load().await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&h.scope(&h.b).await, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
+    crate::certificates::enqueue_activated(&mut tx, &settings.platform(), domain)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let mut admin = h.tdb.admin().await;
+    sqlx::query("UPDATE job_queue SET run_at = now() WHERE kind = $1")
+        .bind(ACTIVATED_KIND)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    let workers = core_jobs::engine::workers(
+        h.db.clone(),
+        tenants,
+        settings,
+        core_jobs::engine::Engines {
+            audit_queue: crate::testing::audit_queue_on(&h.db).await,
+            monthly_quotas: core_settings::quota::monthly_keys(),
+            module_jobs: None,
+            types: Vec::new(),
+            handlers: vec![(ACTIVATED_KIND, Arc::new(crate::certificates::jobs::Activated(c)))],
+            work: Vec::new(),
+        },
+    );
+    while workers.run_once().await.unwrap() {}
+    assert_eq!(ca.seen().orders.len(), 1);
+    assert_eq!(mirrored(&h, domain).await, ("ISSUED".to_owned(), None));
 }
 
 /// R15: the account key and each certificate key are sealed in the vault's platform envelope, in

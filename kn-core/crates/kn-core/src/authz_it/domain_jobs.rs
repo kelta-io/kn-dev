@@ -11,6 +11,7 @@ use core_tenancy::registry::TenantRegistry;
 
 use super::domains::{DOMAINS, add, added, held, hold, platform_set};
 use super::*;
+use crate::certificates::ACTIVATED_KIND;
 use crate::domains::Domains;
 use crate::domains::jobs::{DomainChecks, RELEASED_KIND};
 
@@ -446,6 +447,39 @@ pub(crate) async fn the_holders_proof_seen_again_clears_the_contender(pool: PgPo
     assert_eq!(w.holder("shop.example.com").await.map(|h| h.0), Some(holder));
 }
 
+/// The domains whose activation queued a certificate order in `t` (R15), oldest first, and
+/// whether each job waits its delay.
+async fn queued_orders(w: &World, t: &T) -> Vec<(String, bool)> {
+    let mut admin = w.h.tdb.admin().await;
+    sqlx::query_as(
+        "SELECT payload->>'domainId', run_at > now() FROM job_queue WHERE kind = $1 AND tenant_id = $2 ORDER BY id",
+    )
+    .bind(ACTIVATED_KIND)
+    .bind(t.uuid())
+    .fetch_all(&mut admin)
+    .await
+    .unwrap()
+}
+
+/// R15: the check that turns a row `ACTIVE` queues its certificate order in that transaction, due
+/// after the activation delay; a check that activates nothing queues none.
+pub(crate) async fn activation_queues_the_certificate_order(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let w = World::with(pool, connect, &[("domains.acme.activation-delay-seconds", "600")]).await;
+    let t = &w.h.b;
+    let id = w.add(t, "shop.example.com").await;
+    assert_eq!(w.check(t, id).await, Some(Outcome::RecordMissing));
+    assert_eq!(queued_orders(&w, t).await, []);
+    w.publish(&[id]).await;
+    assert_eq!(w.check(t, id).await, Some(Outcome::Verified));
+    assert_eq!(queued_orders(&w, t).await, [(id.to_string(), true)]);
+    assert_eq!(w.check(t, id).await, Some(Outcome::Verified));
+    assert_eq!(
+        queued_orders(&w, t).await.len(),
+        1,
+        "an ACTIVE row queues no second one"
+    );
+}
+
 /// R12: a takeover lapses the loser `taken-over` through `core.custom-host-released`, queued in
 /// the loser's own tenant and run in its `TenantTx`.
 pub(crate) async fn takeover_lapses_the_loser_in_its_own_tenant_tx(pool: PgPoolOptions, connect: PgConnectOptions) {
@@ -495,6 +529,11 @@ pub(crate) async fn status_is_reconciled_with_custom_host(pool: PgPoolOptions, c
         .unwrap();
     let (_, _, reconciled) = w.sweep(t).await;
     assert_eq!(reconciled, 3);
+    let ordered: Vec<String> = queued_orders(&w, t).await.into_iter().map(|(id, _)| id).collect();
+    assert!(
+        ordered.contains(&won.to_string()),
+        "the reconcile's activation queues the order: {ordered:?}"
+    );
     assert_eq!(
         w.row(lost).await,
         Some(("LAPSED".to_owned(), Some("taken-over".to_owned())))

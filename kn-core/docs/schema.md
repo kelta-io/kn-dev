@@ -542,7 +542,7 @@ policy or `org_node_id`.
 The platform tables have row-level security forced and no policy: only `kn_platform` (BYPASSRLS)
 reads them. A tenant row is written only in its tenant's `TenantTx` (rule 4): a claim that
 replaces another tenant's holder enqueues `core.custom-host-released` in that tenant's own
-transaction, and the job `core.domain-checks` reconciles any row whose `status` differs from
+transaction, a row that turns `ACTIVE` enqueues `core.custom-host-certificate` in the same one, and the job `core.domain-checks` reconciles any row whose `status` differs from
 `custom_host`.
 
 **Surfaces at a node** (migration 0140, kn-dev spec p9/06 R26–R33). `approval_request` sits at its

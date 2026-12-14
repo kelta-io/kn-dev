@@ -146,6 +146,7 @@ pub async fn run(
     match step {
         Step::Activate => {
             if store::activate(&mut tx, id).await? {
+                domains.order_certificate(&mut tx, id).await?;
                 let generation = generation_of(db, tenant, id).await?.unwrap_or(0);
                 let details = OrgNodeDomainVerified {
                     host: row.host.clone(),
