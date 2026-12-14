@@ -89,6 +89,7 @@ The listener reads these when it accepts a connection; a change applies to the n
 | `edge.downstream.keepalive-timeout-ms` | 120000 | idle time between requests (longer than Traefik's 90 s backend idle, so Traefik closes first) |
 | `edge.downstream.body-read-idle-timeout-ms` | 30000 | one body read; past it the connection closes and the upstream connection is discarded |
 | `edge.downstream.write-idle-timeout-ms` | 30000 | one response write; past it the connection closes and the upstream connection is discarded |
+| `edge.downstream.linger-ms` | 2000 | after an answer to a request whose body was not read (a `413` on its declared length), how long the edge reads and drops the rest before it closes (lingering close, RFC 9112 §9.6), so the client reads the answer instead of a reset; `0` closes at once |
 | `edge.upstream.idle-timeout-ms` | 30000 | a pooled upstream connection's idle time |
 
 Per request, the route's `timeouts` or the `edge.upstream.*` defaults bound connect (`504`),

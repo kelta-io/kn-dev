@@ -373,7 +373,7 @@ teardown() {
   seconds="$(limit teardown)"
   say "teardown"
   timeout -k 30 "$seconds" docker rm -f "$RUNNER" >/dev/null 2>&1 || rc=1
-  timeout -k 30 "$seconds" docker compose "${COMPOSE[@]}" --profile oidf down -v --remove-orphans >/dev/null 2>&1 \
+  timeout -k 30 "$seconds" docker compose "${COMPOSE[@]}" --profile oidf --profile conformance --profile kit down -v --remove-orphans >/dev/null 2>&1 \
     || { say "down -v failed: the run cannot pass"; rc=1; }
   return "$rc"
 }
@@ -459,7 +459,7 @@ cmd_run() {
 
   say "$topology run $run: remove a leftover stack"
   timeout -k 30 "$(limit leftover)" docker rm -f "$RUNNER" >/dev/null 2>&1 || true
-  timeout -k 30 "$(limit leftover)" docker compose "${COMPOSE[@]}" --profile oidf down -v --remove-orphans >/dev/null 2>&1 \
+  timeout -k 30 "$(limit leftover)" docker compose "${COMPOSE[@]}" --profile oidf --profile conformance --profile kit down -v --remove-orphans >/dev/null 2>&1 \
     || die "could not remove the leftover stack of $PROJECT"
 
   json_meta "$topology" "$run" > "$stage/meta.json"
@@ -554,7 +554,11 @@ cmd_run() {
     timeout -k 30 "$(limit up)" docker cp "$kn_box:/usr/local/bin/kn" - \
       | timeout -k 30 "$(limit up)" docker exec -i -u 0 "$RUNNER" tar --no-same-owner -xf - -C /usr/local/bin \
       || { docker rm -f "$kn_box" >/dev/null 2>&1; die "cannot copy the kn binary into the runner"; }
-    timeout -k 30 "$(limit up)" docker rm -f "$kn_box" >/dev/null
+    # Removing the stopped box is cleanup: a ZFS daemon answers it 'dataset is busy' now and then
+    # right after the copy, so it is tried again and never fails the run.
+    timeout -k 30 "$(limit up)" docker rm -f "$kn_box" >/dev/null 2>&1 \
+      || { sleep 5; timeout -k 30 "$(limit up)" docker rm -f "$kn_box" >/dev/null 2>&1; } \
+      || say "$topology run $run: the kn binary's container $kn_box was not removed"
   fi
   local waited=0
   until timeout -k 30 10 docker logs "$RUNNER" 2>&1 | grep -q '^loopback: listening'; do

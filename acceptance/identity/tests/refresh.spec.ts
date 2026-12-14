@@ -372,15 +372,16 @@ test('a tenant that leaves ACTIVE loses every grant', async ({ playwright, reque
     const second = await refreshOk(request, tenantClient.clientId, first.refreshToken as string, {}, issuer);
     const edgeBase = edgeChecks() ? edgeBaseFor(tenant.slug) : null;
     if (edgeBase !== null) {
-      // The edge answers 503 while its policy snapshot of the new tenant converges, and 403 while
-      // the snapshot it holds is not yet usable (it fails closed: gate 42808228438, split); then
-      // 200. A 403 that lasts past the settle time still fails below. The bound is NEW_TENANT_MS,
-      // not SETTLE_MS: one policy fetch the edge retries takes its 2000 ms call timeout alone
-      // (gate 43736481011, split).
+      // The edge answers 404 (TENANT_NOT_FOUND) until its own tenant registry holds the new
+      // tenant, which converges apart from kn-identity's (a local split run, 2026-12-12), 503 while
+      // its policy snapshot of the new tenant converges, and 403 while the snapshot it holds is not
+      // yet usable (it fails closed: gate 42808228438, split); then 200. Any of them lasting past
+      // the bound still fails below. The bound is NEW_TENANT_MS, not SETTLE_MS: one policy fetch the
+      // edge retries takes its 2000 ms call timeout alone (gate 43736481011, split).
       let status = 503;
       await eventually('the edge serves the new tenant', async () => {
         status = await edgeStatus(request, second.accessToken, edgeBase);
-        return status !== 503 && status !== 403;
+        return status !== 404 && status !== 503 && status !== 403;
       }, NEW_TENANT_MS).catch(() => undefined);
       expect(status).toBe(200);
     }

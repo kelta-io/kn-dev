@@ -52,7 +52,7 @@ services). The suite runs one worker: the module fixture
 | `KN_ALERTING_PREVIOUS_URL` | no | kn-alerting at slice p6/01's version, with `KN_MODULE_BASE_URL={MODULE_FIXTURE_ORIGIN}/kn-alerting-previous`: the upgrade case skips without it |
 | `MODULE_FIXTURE_*` | no | As in `acceptance/modules/support/module-fixture.mjs` |
 | `UI_BASE_URL`, `UI_TENANT_SLUG`, `UI_USERNAME`, `UI_PASSWORD` | no | The browser cases (`support/browser.ts`); they skip without them |
-| `UI_MEMBER_USERNAME`, `UI_MEMBER_PASSWORD` | no | A tenant A `PORTAL` user who signs in with a password; the suite grants its profile C10's member grants for the case. The portal member cases skip without both |
+| `UI_PORTAL_USER_ID` | no | The id of a tenant A `PORTAL` user with an email. A portal user holds no password (spec p5/10), so the case offers tenant A's `magic-link` method to `PORTAL` users for its duration, asks for a link on the sign-in page and opens the one `MAILPIT_URL` receives; the suite grants the user's profile C10's member grants for the case. The portal member cases skip without it or `MAILPIT_URL` |
 | `KN_PHASE`, `KN_SLICES` | no | As in `acceptance/support/slices.ts` |
 
 The suite makes its own callers: two portal members and a staff user (`INTERNAL`, `VIEW_ALL_DATA`)

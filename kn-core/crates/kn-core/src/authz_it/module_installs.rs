@@ -1297,6 +1297,155 @@ mod subscriptions;
 /// Kn-dev spec p6/06 C15: a view's `module` invoke of a direct action.
 mod view_actions;
 
+/// Kn-dev spec p6/02 C4 (Craig, 2026-12-13): a permission a module's package owns is the tenant's
+/// to grant, on a built-in profile too, so the System Administrator can hold it and give it to a
+/// connected app; a core permission on a built-in profile stays fixed.
+#[sqlx::test(migrations = false)]
+async fn a_module_permission_is_granted_on_a_built_in_profile(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect, &[]).await;
+    let version = f
+        .stored(&Version {
+            id: "acc-held",
+            version: "1.0.0",
+            files: vec![records("permissions", json!([permission_row("ACC_HELD__INGEST")]))],
+            permissions: json!({ "system": [] }),
+        })
+        .await;
+    let applied = f.applied(&install_of(&version), false).await;
+    let install: Uuid = applied["data"]["relationships"]["tenantModule"]["data"]["id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert_eq!(f.settled(install).await.status, "active");
+
+    let builtin = f.h.profile(&f.h.b, "System Administrator").await.to_string();
+    let grant = |name: &str| json!({"profileId": builtin, "permissionName": name});
+    let (status, body) =
+        f.h.post(
+            &f.h.b,
+            f.h.b.admin,
+            "profile-system-permissions",
+            grant("ACC_HELD__INGEST"),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let granted = resource_id(&body);
+    let (status, body) =
+        f.h.post(
+            &f.h.b,
+            f.h.b.admin,
+            "profile-system-permissions",
+            grant("VIEW_ALL_DATA"),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    let (status, body) =
+        f.h.delete(&f.h.b, f.h.b.admin, "profile-system-permissions", &granted)
+            .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+}
+
+/// Kn-dev spec p6/02 C7b: the owner scope of a collection a module's package created does not
+/// narrow that module's install principal: it reads the rows other users own, under its consented
+/// read grant, while an `ALL` scope still holds for everyone else without an exemption.
+#[sqlx::test(migrations = false)]
+async fn a_module_principal_reads_every_row_of_its_owner_scoped_collection(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let f = Fixture::new(pool, connect, &[]).await;
+    let mut owned = collection_row("acc_kept_notes", "Kept notes");
+    owned["ownerField"] = json!("member");
+    owned["ownerScope"] = json!("ALL");
+    owned["ownerScopeReads"] = json!(true);
+    let member = json!({ "collectionId": "acc_kept_notes", "name": "member", "fieldType": "LOOKUP",
+        "displayName": "Member", "referenceCollectionId": "users" });
+    // A second owned collection that references the first, as kn-alerting's alerts name a watch.
+    let mut marks = collection_row("acc_kept_marks", "Kept marks");
+    marks["ownerField"] = json!("member");
+    marks["ownerScope"] = json!("ALL");
+    marks["ownerScopeReads"] = json!(true);
+    let marks_member = json!({ "collectionId": "acc_kept_marks", "name": "member", "fieldType": "LOOKUP",
+        "displayName": "Member", "referenceCollectionId": "users" });
+    // Required, so spec p2/25 C24 asks for the target in the writer's edit scope: the module
+    // holds only read on notes, as kn-alerting holds only read on watches.
+    let marks_note = json!({ "collectionId": "acc_kept_marks", "name": "note", "fieldType": "LOOKUP",
+        "displayName": "Note", "referenceCollectionId": "acc_kept_notes", "required": true });
+    let version = f
+        .stored(&Version {
+            id: "acc-kept",
+            version: "1.0.0",
+            files: vec![
+                records("collections", json!([owned, marks])),
+                records("fields", json!([member, marks_member, marks_note])),
+            ],
+            permissions: json!({ "system": [], "objects": [
+                { "collection": "acc_kept_notes", "actions": ["read", "create"] },
+                { "collection": "acc_kept_marks", "actions": ["read", "create"] }] }),
+        })
+        .await;
+    // Owner scope is an access attribute, so the plan asks for the admin's explicit allowance.
+    let applied = f.applied(&install_of(&version), true).await;
+    let install: Uuid = applied["data"]["relationships"]["tenantModule"]["data"]["id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let row = f.settled(install).await;
+    assert_eq!(row.status, "active", "{row:?}");
+
+    let path = api_path(&f.h.b, "acc_kept_notes");
+    let body = json!({ "data": { "type": "acc_kept_notes", "attributes": {} } });
+    let mut created = (StatusCode::SERVICE_UNAVAILABLE, Value::Null);
+    for _ in 0..100 {
+        created =
+            f.h.call(Method::POST, &path, &f.h.b, Some(f.h.b.admin), Some(body.clone()))
+                .await;
+        if created.0 != StatusCode::SERVICE_UNAVAILABLE {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(created.0, StatusCode::CREATED, "{}", created.1);
+    let note = resource_id(&created.1);
+
+    let (status, listed) = f.h.call(Method::GET, &path, &f.h.b, Some(row.principal), None).await;
+    assert_eq!(status, StatusCode::OK, "{listed}");
+    let ids: Vec<&str> = listed["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|resource| resource["id"].as_str())
+        .collect();
+    assert_eq!(ids, vec![note.as_str()], "{listed}");
+
+    // It writes a row a member owns (kn-alerting's alert of a watch's member, C8): the owner field
+    // is the body's, not stamped to the principal.
+    let theirs = json!({ "data": { "type": "acc_kept_notes", "attributes": {}, "relationships": {
+        "member": { "data": { "type": "users", "id": f.h.b.admin.to_string() } } } } });
+    let (status, written) =
+        f.h.call(Method::POST, &path, &f.h.b, Some(row.principal), Some(theirs))
+            .await;
+    assert_eq!(status, StatusCode::CREATED, "{written}");
+    assert_eq!(
+        written["data"]["relationships"]["member"]["data"]["id"],
+        json!(f.h.b.admin.to_string()),
+        "{written}"
+    );
+
+    // A row of its other collection that references the member's note (kn-alerting's alert of a
+    // member's watch): the reference resolves, though the note is not the principal's.
+    let marks_path = api_path(&f.h.b, "acc_kept_marks");
+    let mark = json!({ "data": { "type": "acc_kept_marks", "attributes": {}, "relationships": {
+        "member": { "data": { "type": "users", "id": f.h.b.admin.to_string() } },
+        "note": { "data": { "type": "acc_kept_notes", "id": resource_id(&written) } } } } });
+    let (status, marked) =
+        f.h.call(Method::POST, &marks_path, &f.h.b, Some(row.principal), Some(mark))
+            .await;
+    assert_eq!(status, StatusCode::CREATED, "{marked}");
+}
+
 /// Kn-dev spec p4/12 C32: a module's package marks a collection `writableBy: module`. The tenant
 /// admin reads it and cannot write its records or clear the mark; the loader's writer set is the
 /// install's own principal profile.

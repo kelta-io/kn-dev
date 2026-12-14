@@ -7,7 +7,8 @@
 // `notAllowed`, and so is an `answer` on a route that is public, not `http`, or whose methods
 // are not exactly `POST`, kn-dev spec p4/12 C19, and so is `actsFor` on a public or `ws` route,
 // kn-dev spec p5/01 C1, and so is `oauthResource` on a route without `actsFor` or with a `*` or `**`
-// in its path, kn-dev spec p8/07 C1, and so is `delegatedCallers` on a route that is public, not `http`,
+// in its path, kn-dev spec p8/07 C1, and so is `principal` on a route that is not `http`, does not
+// act for its caller or is an `oauthResource`, kn-dev spec p5/01 C22, and so is `delegatedCallers` on a route that is public, not `http`,
 // acts for its caller or does not serve `GET`, kn-dev spec p8/05 C9, and so is `requestHeaders` on a public route, kn-dev spec p5/14 C4;
 // a `tree` outside its route's values is `enum`: `public` only on a public route, kn-dev spec p9/06 R44);
 // then, on a file the schema accepts, a `requestHeaders` name a route may not list (`notAllowed`,
@@ -152,6 +153,7 @@ export function compile(moduleId, file) {
         ...(route.actsFor === undefined ? {} : { actsFor: route.actsFor }),
         // kn-dev spec p8/07 C1, C22: serialized only when true.
         ...(route.oauthResource === true ? { oauthResource: true } : {}),
+        // kn-dev spec p5/01 C22: `principal` is not derived; core reads it from the version's file.
         // kn-dev spec p8/05 C9, p8/06 R7: serialized only when true.
         ...(route.delegatedCallers === true ? { delegatedCallers: true } : {}),
         // kn-dev spec p9/06 R44: serialized only when declared (absent is `root-only`).

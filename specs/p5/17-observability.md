@@ -256,7 +256,7 @@ batch and the backend's ingestion; a case polls up to 90 s for its own request.
 
 | Rule | Test |
 |---|---|
-| C1 | `kn_telemetry::tenant::tests::descendants_and_events_inherit_the_tenant`, `::conflict_exports_no_tenant_and_is_counted`, `::spawned_worker_does_not_inherit`, `::colliding_field_names_are_stripped`, `::no_context_exports_no_attribute`, `::baggage_and_tracestate_never_set_the_tenant`; the template's literal check (`ci-template-selftest.yml`) |
+| C1 | `kn_telemetry::tenant::tests::descendants_and_events_inherit_the_tenant`, `::a_descendant_never_entered_exports_the_tenant` (a span only used as a parent, such as `edge.upstream.connect`, starts under its parent's stamp), `::a_conflicted_parent_gives_a_never_entered_child_no_tenant`, `::conflict_exports_no_tenant_and_is_counted`, `::spawned_worker_does_not_inherit`, `::colliding_field_names_are_stripped`, `::no_context_exports_no_attribute`, `::baggage_and_tracestate_never_set_the_tenant`; the template's literal check (`ci-template-selftest.yml`) |
 | C3 | `kn_service::assertion::tests::verified_tid_stamps_the_request_span`, `::unverified_request_has_no_tenant`; `kn_service::router::tests::traceparent_is_extracted_only_after_verification` |
 | C4 | `kn_module::tests::route_call_span_carries_the_verified_tenant`, `::failed_check_stamps_nothing` |
 | C7 | `kn_telemetry::tests::tenant_event_marks_visible_and_takes_only_typed_fields` (with a `compile_fail` doc test: a `String` field is refused); `kn_service::router::tests::request_completion_line_is_visible` |

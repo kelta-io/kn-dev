@@ -209,8 +209,11 @@ native_seed() {
   docker volume create "$notify_volume" >/dev/null \
     && docker create --name "$seed" -v "$notify_volume:/t" "$2" >/dev/null \
     && docker cp "$work/native/." "$seed:/t/" >/dev/null \
-    && docker rm "$seed" >/dev/null \
     || { docker rm -f "$seed" >/dev/null 2>&1; printf 'seeding the kit volume failed'; return 1; }
+  # The volume holds the inputs once the copy is done. Removing the stopped seed container is
+  # cleanup: a daemon that cannot drop its filesystem at once (ZFS "dataset is busy") fails the
+  # removal, not the seed, so it is tried again and never counted.
+  docker rm "$seed" >/dev/null 2>&1 || { sleep 2; docker rm -f "$seed" >/dev/null 2>&1; } || true
 }
 
 # twin_prepare <target>: the twin recreated (it reads the platform's settings as they are now),

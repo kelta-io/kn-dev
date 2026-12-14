@@ -1897,8 +1897,8 @@ codes:
     since: p6/04
     description: "A write of a `files.store.*` setting or of the store credential after which kn-files' self-test fails (kn-dev spec p6/04 C3): the store accepted a wrong `x-amz-checksum-sha256` or a second conditional `PUT`, its `HEAD` with checksum mode did not return the checksum, or a missing key did not answer `404`. Nothing is written."
   - code: FILES_TYPE_NEVER_ALLOWED
-    status: 422
-    title: Unprocessable Content
+    status: 400
+    title: Validation Error
     detail: "This type can never be allowed for attachments"
     source: pointer
     since: p6/04
@@ -2858,6 +2858,16 @@ findings:
     detail: "The version declares delegated grants but no route acts for its callers"
     since: p5/01
     description: "The manifest has `permissions.delegated` and the package's `module-routes.json` has no route with `actsFor` (kn-dev spec p5/01 C2): nothing uses the delegated grants. `pointer` is `/permissions/delegated`."
+  - code: PRINCIPAL_UNUSED
+    kinds: [warning]
+    detail: "The version has a principal route but its principal holds no grant beyond API_ACCESS"
+    since: p5/01
+    description: "The package's `module-routes.json` has a route with `principal: true` and the manifest's `permissions` grant nothing beyond `API_ACCESS` (kn-dev spec p5/01 C22): the acting principal token reaches nothing the delegated token cannot. `pointer` is `/permissions`."
+  - code: PRINCIPAL_PLATFORM_REACH
+    kinds: [warning]
+    detail: "A principal route opened below the root can read platform collections with the module's own access"
+    since: p5/01
+    description: "The package's `module-routes.json` has a route with `principal: true` and `tree: self`, and the manifest's `permissions` grant record actions on collections the package does not create (kn-dev spec p5/01 C22, §5 decided by Craig 2026-12-13): a caller bound below the root triggers calls that hold the module's whole-tenant access to those collections, and only the module's own filter scopes what it reads. `pointer` is `/permissions/objects/<n>` of the first such grant; `meta.collections` lists every such collection."
   - code: KEPT_TENANT_EDIT
     kinds: [warning]
     detail: "The tenant's edit of '<type>' '<key>' is kept"

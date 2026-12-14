@@ -152,7 +152,7 @@ describe("conformance.sh", () => {
   describe("the kn-notify target (spec p4/15 C6)", () => {
     const TENANT = "0190a0a0-0000-7000-8000-00000000000a";
     /** Stubs on PATH for psql and docker, and a compose command, each logging to dir/log. */
-    function notifyStack(dir, { tenant = TENANT, up = 0 } = {}) {
+    function notifyStack(dir, { tenant = TENANT, up = 0, rmFails = false } = {}) {
       const bin = path.join(dir, "bin");
       execFileSync("mkdir", ["-p", bin]);
       const log = path.join(dir, "log");
@@ -171,7 +171,9 @@ case "$* $script" in
   *"TO STDOUT"*) printf 'row-of-tenant-a\\n' ;;
   *"FROM STDIN"*) cat >> ${JSON.stringify(path.join(dir, "copied"))} ;;
 esac`);
-      stub("docker", `[[ "$1" != cp ]] || cp -r "$2" ${JSON.stringify(path.join(dir, "seeded"))}`);
+      // rmFails: a plain `docker rm` fails as a ZFS daemon's busy dataset does; `rm -f` succeeds.
+      stub("docker", `[[ "$1" != cp ]] || cp -r "$2" ${JSON.stringify(path.join(dir, "seeded"))}
+${rmFails ? '[[ "$1" != rm || "$2" == -f ]] || exit 1' : ""}`);
       stub("compose", `case "$1" in
   up) exit ${up} ;;
   config) if [[ ",\${COMPOSE_PROFILES:-}," == *,kit,* && ",\${COMPOSE_PROFILES:-}," == *,conformance,* ]]; then echo '{"services": {"kn-notify-conformance": {"environment": {"KN_INTERNAL_TOKEN": "replica-token"}}, "kn-conformance": {"image": "kit@sha256:00"}}}'; else echo '{"services": {}}'; fi ;;
@@ -213,6 +215,16 @@ esac`);
       const argv = readFileSync(path.join(dir, "argv"), "utf8").trim();
       assert.match(argv, /^-v kn-conformance-notify-[0-9]+-[0-9]+:\/run\/kn-conformance:ro kn-conformance run --listen 0\.0\.0\.0:9000 --issuer http:\/\/app\.localhost:8080\/api\/modules /);
       assert.match(argv, /--native kn-notify --target http:\/\/kn-notify-conformance:8081\/modules\/kn-notify --manifest \/run\/kn-conformance\/manifest --fixtures \/run\/kn-conformance\/fixtures\.json --internal-token-file \/run\/kn-conformance\/internal-token$/);
+    });
+
+    test("a seed container the daemon cannot remove at once still seeds, and is removed again", async () => {
+      const dir = tempDir("kn-conformance-");
+      const env = { ...kit(dir), ...notifyStack(dir, { rmFails: true }) };
+      const result = await probe(env, path.join(MODULES, "conformance-notify.sh"));
+      assert.equal(result.code, 0, result.stdout + result.stderr);
+      assert.equal(fails(result.stdout).length, 0, result.stdout);
+      assert.equal(readFileSync(path.join(dir, "seeded", "internal-token"), "utf8"), "replica-token");
+      assert.match(readFileSync(env.log, "utf8"), /^docker rm -f kn-conformance-notify-[0-9]+-[0-9]+-seed$/m);
     });
 
     test("a missing tenant, an unready replica or a missing value fails the target before the kit runs", async () => {

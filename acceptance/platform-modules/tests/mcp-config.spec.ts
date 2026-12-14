@@ -149,9 +149,15 @@ test.describe('P5.15 kn-mcp configuration tools', forSlice('p5/15'), () => {
   // -------------------------------------------------------------------------------------------
 
   test("the upgrade's consent lists the three delegated setup grants", async ({ request }) => {
-    const consent = JSON.stringify(await installApply(request, admin, null));
-    for (const grant of ['VIEW_SETUP', 'CUSTOMIZE_APPLICATION', 'MANAGE_WORKFLOWS']) expect(consent, grant).toContain(grant);
-    for (const refused of ['MODIFY_ALL_DATA', 'MANAGE_USERS', 'MANAGE_LISTVIEWS']) expect(consent, refused).not.toContain(refused);
+    const applied = await installApply(request, admin, null);
+    const delegated = (applied.delegatedGrants ?? {}) as { system?: unknown; readOnlySystem?: unknown };
+    const system = Array.isArray(delegated.system) ? delegated.system : [];
+    for (const grant of ['VIEW_SETUP', 'CUSTOMIZE_APPLICATION', 'MANAGE_WORKFLOWS']) expect(system, grant).toContain(grant);
+    // MANAGE_USERS is consented only as a read (spec p8/06 R3: `readOnlySystem`), never to use.
+    for (const refused of ['MODIFY_ALL_DATA', 'MANAGE_USERS', 'MANAGE_LISTVIEWS']) expect(system, refused).not.toContain(refused);
+    expect(delegated.readOnlySystem).toContain('MANAGE_USERS');
+    const consent = JSON.stringify(applied);
+    for (const refused of ['MODIFY_ALL_DATA', 'MANAGE_LISTVIEWS']) expect(consent, refused).not.toContain(refused);
   });
 
   test("an admin lists the eight config tools whose type enums name the tenant's types", async ({ request }) => {
@@ -218,18 +224,23 @@ test.describe('P5.15 kn-mcp configuration tools', forSlice('p5/15'), () => {
       expect(readEnum.includes(name), `${name} readable`).toBe(attributes.readable === true);
       if (attributes.readOnly === true) expect(attributes.writable, `${name} is read-only`).toBe(false);
     }
-    // Spec C6, C7: the grant rows are unreadable for the agent, tenant settings unwritable.
+    // Spec C6, C7 with spec p8/06 R3, R4: the grant rows are readable through the read-only
+    // MANAGE_USERS on the meet, never writable; tenant settings are unwritable.
     const byName = new Map(rows.map((row) => [String(row.id), attributesOf(row)]));
-    expect(byName.get('profile-system-permissions')?.readable).toBe(false);
+    expect(byName.get('profile-system-permissions')?.readable).toBe(true);
+    expect(byName.get('profile-system-permissions')?.writable).toBe(false);
     expect(byName.get('setting-values')?.writable).toBe(false);
   });
 
-  test('the grant rows are not readable through kn-mcp', async ({ request }) => {
+  test('the grant rows are readable through kn-mcp and never writable', async ({ request }) => {
+    // Spec p8/06 R3, R4: kn-mcp's read-only MANAGE_USERS meets profile-system-permissions'
+    // readPermission for a read; its writePermission (MANAGE_USERS, MODIFY_ALL_DATA) stays out of reach.
     const result = await callTool(request, admin, 'list_config_items', { type: 'profile-system-permissions' });
-    expect(result.isError, JSON.stringify(result.structuredContent)).toBe(true);
-    // The enum leaves the type out, so kn-mcp refuses the argument; the server would answer 403.
-    expect([400, 403]).toContain(result.structuredContent.status);
-    expect(JSON.stringify(result.structuredContent)).not.toContain('permissionName');
+    expect(result.isError, JSON.stringify(result.structuredContent)).toBe(false);
+    expect(JSON.stringify(result.structuredContent)).toContain('permissionName');
+    const tools = await toolsOf(request, admin);
+    const writeEnum = enumAt(tools, 'plan_config', ['properties', 'items', 'items', 'properties', 'configType']);
+    expect(writeEnum).not.toContain('profile-system-permissions');
   });
 
   test('list_config_types and describe_config_type answer the types and a schema', async ({ request }) => {
@@ -411,9 +422,12 @@ test.describe('P5.15 kn-mcp configuration tools', forSlice('p5/15'), () => {
   test('a tenant setting is unwritable for the agent', async ({ request }) => {
     const listed = documentOf(await callTool(request, admin, 'list_config_items', { type: 'setting-values', page: { size: 1 } }));
     const rows = Array.isArray(listed.data) ? listed.data.filter(isRecord) : [];
-    test.skip(rows.length === 0, 'the tenant has no setting value');
-    const item = attributesOf(rows[0]);
-    const entry: Entry = { configType: 'setting-values', content: item.content as Record<string, unknown> };
+    // A tenant with no value of its own (a fresh stack) still has the case: kn-mcp refuses the type
+    // before it reads the content, so a value it could hold serves as well as a stored one.
+    const content = rows.length > 0
+      ? attributesOf(rows[0]).content as Record<string, unknown>
+      : { key: 'config.apply.destructive-by-pat', scope: 'tenant', value: true };
+    const entry: Entry = { configType: 'setting-values', content };
     // The tool's own enum leaves setting-values out (spec C6), so the request goes to the platform.
     expectToolError(await callTool(request, admin, 'plan_config', { items: [entry] }), 400, 'INVALID_ARGUMENT');
   });

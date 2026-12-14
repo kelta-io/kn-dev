@@ -1,12 +1,12 @@
 //! One builder per kn-identity catalog entry: the actor, user, target and details the catalog names.
 
 use kn_audit::details::{
-    AccountLocked, AccountUnlocked, ClaimLinkCreated, ClaimLinkRedeemed, ClaimLinkRevoked, Coalescing, CredentialReset,
-    DelegatedTokenIssued, DelegationSource, DeviceAuthorizationApproved, DeviceAuthorizationDenied,
-    DeviceSessionRevoked, EmailVerificationRequested, EmailVerified, FederatedIdentityLinked,
-    FederatedIdentityUnlinked, MfaEnrolled, MfaLocked, MfaReset, PasswordChangeFailed, PasswordChanged,
-    PasswordExpired, PortalSignupCompleted, ServiceTokenIssued, SessionAssignmentSwitched, SessionEnded, SignInFailed,
-    SignInSucceeded, TokenDpopMismatch, TokenReuseDetected, UserSignedOutEverywhere,
+    AccountLocked, AccountUnlocked, ActingPrincipalTokenIssued, ClaimLinkCreated, ClaimLinkRedeemed, ClaimLinkRevoked,
+    Coalescing, CredentialReset, DelegatedTokenIssued, DelegationSource, DeviceAuthorizationApproved,
+    DeviceAuthorizationDenied, DeviceSessionRevoked, EmailVerificationRequested, EmailVerified,
+    FederatedIdentityLinked, FederatedIdentityUnlinked, MfaEnrolled, MfaLocked, MfaReset, PasswordChangeFailed,
+    PasswordChanged, PasswordExpired, PortalSignupCompleted, ServiceTokenIssued, SessionAssignmentSwitched,
+    SessionEnded, SignInFailed, SignInSucceeded, TokenDpopMismatch, TokenReuseDetected, UserSignedOutEverywhere,
 };
 use kn_audit::{Actor, AuditEvent, AuditEventBuilder, Target};
 use uuid::Uuid;
@@ -650,6 +650,45 @@ pub fn delegated_token_issued(
             source: DelegationSource {
                 source_type: issued.source_type.clone(),
             },
+            jti: issued.jti,
+            exp: issued.exp.clone(),
+            coalescing: Some(coalescing),
+            repeats,
+        })
+}
+
+/// What one `acting-principal-token.issued` event names (kn-dev spec p5/01 C28).
+#[derive(Clone, Debug)]
+pub struct ActingIssued {
+    /// The caller: the `user` actor and the event's user.
+    pub caller: Uuid,
+    /// The install's service principal: the actor's `via`.
+    pub principal: Uuid,
+    /// The install.
+    pub install: Uuid,
+    /// The route's key.
+    pub route: String,
+    /// The acting principal token's `jti`.
+    pub jti: Uuid,
+    /// Its `exp`.
+    pub exp: String,
+}
+
+/// `acting-principal-token.issued` (kn-dev spec p5/01 C28): the actor is the caller with `via` the
+/// principal, as `delegated-token.issued`; the target is the principal's grant.
+pub fn acting_principal_token_issued(
+    issued: &ActingIssued,
+    target: Target,
+    coalescing: Coalescing,
+    repeats: Option<u64>,
+) -> AuditEventBuilder {
+    AuditEvent::builder(super::coalesce::ACTING_PRINCIPAL_TOKEN_ISSUED)
+        .actor(Actor::user_via(issued.caller, issued.principal))
+        .user(Some(issued.caller))
+        .target(Some(target))
+        .details(&ActingPrincipalTokenIssued {
+            tenant_module: issued.install,
+            route: issued.route.clone(),
             jti: issued.jti,
             exp: issued.exp.clone(),
             coalescing: Some(coalescing),

@@ -361,14 +361,14 @@ pub struct InputAttribute {
     pub description: &'static str,
     /// A create needs it.
     pub required: bool,
-    /// Its JSON Schema, served under the definition's `schema.properties` with `writeOnly`.
-    pub schema: fn() -> Value,
 }
 
 /// `attributes` (a served `collection-definitions` resource's) with `inputs` added: each a
 /// `fields` entry of type `JSON` with `writeOnly: true` (a form takes it, no read serves it) and a
-/// `writeOnly` property of `schema`, left out of `schema.required` since no stored record holds
-/// it; `schemaHash` is computed again. An input named like a served field changes nothing, so a
+/// `writeOnly` property in kn-protocol's property dialect (`config-type-schema.v1` `property`: a
+/// `JSON` field's, so no `type`; `x-kn-order` after every served property), left out of
+/// `schema.required` since no stored record holds it; the create route checks its shape.
+/// `schemaHash` is computed again. An input named like a served field changes nothing, so a
 /// field always wins. Run before [`project`], which hashes again over the caller's view.
 pub fn serve_inputs(attributes: &mut Value, inputs: &[InputAttribute]) {
     if inputs.is_empty() {
@@ -398,11 +398,21 @@ pub fn serve_inputs(attributes: &mut Value, inputs: &[InputAttribute]) {
             }));
         }
         if let Some(Value::Object(properties)) = attributes.pointer_mut("/schema/properties") {
-            let mut schema = (input.schema)();
-            if let Value::Object(map) = &mut schema {
-                map.insert("writeOnly".to_owned(), json!(true));
-            }
-            properties.insert(input.name.to_owned(), schema);
+            let order = properties
+                .values()
+                .filter_map(|property| property.get("x-kn-order").and_then(Value::as_u64))
+                .max()
+                .map_or(0, |last| last + 1);
+            properties.insert(
+                input.name.to_owned(),
+                json!({
+                    "title": input.display_name,
+                    "description": input.description,
+                    "writeOnly": true,
+                    "x-kn-order": order,
+                    "x-kn-field-type": "JSON",
+                }),
+            );
         }
     }
     if let Some(schema) = attributes.get("schema") {
@@ -950,21 +960,15 @@ mod tests {
         map
     }
 
-    fn file_schema() -> Value {
-        json!({"type": "object", "required": ["name", "content"],
-            "properties": {"name": {"type": "string"}, "content": {"type": "string"}}})
-    }
-
     const FILE: InputAttribute = InputAttribute {
         name: "file",
         display_name: "File",
         description: "The rows to write.",
         required: true,
-        schema: file_schema,
     };
 
     fn served() -> Value {
-        let schema = json!({"type": "object", "properties": {"status": {"type": "string"}}, "required": ["status"]});
+        let schema = json!({"type": "object", "properties": {"status": {"type": "string", "x-kn-order": 0, "x-kn-field-type": "STRING"}}, "required": ["status"]});
         let hash = schema::schema_hash(&schema);
         json!({"name": "jobs", "fields": [{"name": "status", "type": "STRING"}],
             "schema": schema, "schemaHash": hash})
@@ -983,9 +987,12 @@ mod tests {
                 "unique": false, "immutable": false, "isRelationship": false,
                 "description": "The rows to write.", "systemMaintained": false, "writeOnly": true})
         );
-        let mut property = file_schema();
-        property["writeOnly"] = json!(true);
-        assert_eq!(attributes["schema"]["properties"]["file"], property);
+        assert_eq!(
+            attributes["schema"]["properties"]["file"],
+            json!({"title": "File", "description": "The rows to write.", "writeOnly": true,
+                "x-kn-order": 1, "x-kn-field-type": "JSON"}),
+            "a JSON field's property, after the served ones"
+        );
         assert_eq!(
             attributes["schema"]["required"],
             json!(["status"]),

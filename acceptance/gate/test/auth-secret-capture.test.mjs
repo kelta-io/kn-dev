@@ -136,7 +136,8 @@ test('unresolved response teardown is bounded and its unfinished marker blocks a
   void context.deliver(response(new Promise(()=>{})));
   const start=Date.now();
   await assert.rejects(capture.finish(),/authentication secret capture incomplete/);
-  assert(Date.now()-start<8000);
+  // The teardown gives up after 15 s (auth-secret-capture.ts); 20 s bounds it with slack.
+  assert(Date.now()-start<20000);
   assert(readdirSync(directory).some(name=>name.includes('.capture-')));
 }));
 

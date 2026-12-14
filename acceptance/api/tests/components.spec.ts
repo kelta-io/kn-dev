@@ -100,6 +100,9 @@ const PROP_KEYWORDS = new Set([
   'x-kn-state',
   // Spec p4/16 G2: the prop names one of the view's declared sources.
   'x-kn-source',
+  // Kn-dev spec p8/14 R5, R14: the prop holds an icon name, or a value format.
+  'x-kn-icon',
+  'x-kn-value-format',
 ]);
 
 /**
@@ -191,6 +194,40 @@ function enumerated(entries: Map<string, Resource>): Set<string> {
     }
   };
   for (const row of entries.values()) if (placementsOf(row).length > 0) visit(row.attributes.propsSchema);
+  return named;
+}
+
+/** Whether a prop schema names catalog entries by key (`x-kn-ref` to `components`). */
+function refersToComponents(schema: unknown): boolean {
+  return isRecord(schema) && isRecord(schema['x-kn-ref']) && schema['x-kn-ref'].type === 'components';
+}
+
+/**
+ * The keys seeded views name through a placed component's props that refer to catalog entries
+ * (`x-kn-ref` to `components`, as a string or as an object's values): `kn.config-editor`'s
+ * `fieldEditors` names a field editor (kn-dev spec p5/05 C14, p8/14 R27, R28) this way.
+ */
+async function namedByViews(request: APIRequestContext, entries: Map<string, Resource>): Promise<Set<string>> {
+  const named = new Set<string>();
+  const visit = (nodes: unknown): void => {
+    if (!Array.isArray(nodes)) return;
+    for (const node of nodes.filter(isRecord)) {
+      const schema = entries.get(String(node.type))?.attributes.propsSchema;
+      const properties = isRecord(schema) && isRecord(schema.properties) ? schema.properties : {};
+      for (const [name, value] of Object.entries(isRecord(node.props) ? node.props : {})) {
+        const prop = properties[name];
+        if (refersToComponents(prop) && typeof value === 'string') named.add(value);
+        if (isRecord(prop) && refersToComponents(prop.additionalProperties) && isRecord(value)) {
+          for (const item of Object.values(value)) if (typeof item === 'string') named.add(item);
+        }
+      }
+      for (const slot of Object.values(isRecord(node.slots) ? node.slots : {})) visit(slot);
+    }
+  };
+  for (const view of await readAll(request, admin, 'ui-views')) {
+    const definition = view.attributes.definition;
+    if (isRecord(definition)) visit(definition.nodes);
+  }
   return named;
 }
 
@@ -364,9 +401,12 @@ test.describe('P2.09 component catalog', forSlice('p2/09'), () => {
     // actions that the shell or a bundle loads by key have no code export. An unplaced one is an
     // action a placed component names by prop (kn.collection-wizard's `submit`: core.collections.create).
     // A setup block (spec p2/41 → Pages and chrome become blocks: `bundle: setup`, placement
-    // `view`) is loaded by key from the setup bundle, so it has no code export either.
+    // `view`) is loaded by key from the setup bundle, so it has no code export either. A field
+    // editor a seeded view names in a config editor's `fieldEditors` (kn-dev spec p8/14 R27, R28)
+    // is named by prop too.
     const entries = await catalog(request);
     const named = enumerated(entries);
+    for (const key of await namedByViews(request, entries)) named.add(key);
     for (const [key, row] of entries) {
       const codeExport = row.attributes.codeExport;
       if (row.attributes.bundle === 'setup') {
