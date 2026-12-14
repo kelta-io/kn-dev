@@ -15,6 +15,8 @@ export interface TreeDataOptions {
   readonly client: ApiClient;
   readonly permissions: PrincipalPermissions;
   readonly userId: string | null;
+  /** The caller's binding node (kn-dev spec p9/13 R5). */
+  readonly orgNodeId?: string | null | undefined;
   /** The user's IANA zone a `$today` token is read in; default the runtime's (kn-dev spec p8/18 R15). */
   readonly timeZone?: string | undefined;
   readonly pageSize: number;
@@ -87,7 +89,7 @@ export function useTreeData(
   options: TreeDataOptions,
   criteria: SearchCriteria,
 ): TreeDataState {
-  const { client, permissions, userId, pageSize, searchLimit, timeZone } = options;
+  const { client, permissions, userId, orgNodeId, pageSize, searchLimit, timeZone } = options;
   const [data, setData] = useState<TreeData>(emptyData);
   const [expanded, setExpandedSet] = useState<ReadonlySet<string>>(() => new Set(options.initialExpanded));
   const [rootFailed, setRootFailed] = useState(false);
@@ -130,8 +132,8 @@ export function useTreeData(
     () =>
       levels === undefined || !kindsReady
         ? undefined
-        : { client, levels, permissions, userId, timeZone, kinds: levelKinds },
-    [client, levels, permissions, userId, timeZone, kindsReady, levelKinds],
+        : { client, levels, permissions, userId, orgNodeId, timeZone, kinds: levelKinds },
+    [client, levels, permissions, userId, orgNodeId, timeZone, kindsReady, levelKinds],
   );
 
   const load = useCallback(

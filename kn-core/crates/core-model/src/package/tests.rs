@@ -1636,3 +1636,194 @@ fn agent_tiers_match_the_write_permission() {
     assert_eq!(agent.write, crate::AgentWrite::Never);
     assert_eq!(agent.reason, Some(crate::AgentReason::Refused));
 }
+
+/// The component nodes of a view definition, depth first, slots included.
+fn view_components(definition: &Value) -> Vec<&Value> {
+    fn walk<'a>(nodes: &'a Value, out: &mut Vec<&'a Value>) {
+        for node in nodes.as_array().into_iter().flatten() {
+            out.push(node);
+            for slot in node["slots"].as_object().into_iter().flat_map(|s| s.values()) {
+                walk(slot, out);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(&definition["nodes"], &mut out);
+    out
+}
+
+/// Kn-dev spec p9/13 R6, R9, R13, R15: the console is seeded data. The tree `core.org-tree` starts
+/// at the caller's binding node (`top`) and recurses on `parent` (`nodes`); the nodes page is one
+/// `kn.tree` of it; the node page a `kn.record-detail` with the health badge and the Usage, Below
+/// and People tabs; the edit and assignment pages `kn.record-form`s. Each is a published `setup`
+/// view of its route's name. The People list never asks for `include=profile` (R13); the
+/// validator's admission of every seeded view is `core_views::tests::seeded_and_packaged_views_pass`.
+#[test]
+fn console_views_admit() {
+    let hierarchies = core_records("records/ui-hierarchies.json");
+    let tree = hierarchies.iter().find(|h| h["name"] == "core.org-tree").unwrap();
+    let shared = json!({"label": "name", "badge": "nodeType", "status": "status", "open": "core.org.nodes.detail"});
+    let levels = tree["levels"].as_array().unwrap();
+    assert_eq!(levels.len(), 2);
+    let (top, nodes) = (&levels[0], &levels[1]);
+    for (level, key) in [(top, "top"), (nodes, "nodes")] {
+        assert_eq!(
+            (&level["key"], &level["collection"]),
+            (&json!(key), &json!("org-nodes"))
+        );
+        for (member, value) in shared.as_object().unwrap() {
+            assert_eq!(&level[member], value, "{key}.{member}");
+        }
+    }
+    assert_eq!(
+        top["filter"],
+        json!([{"field": "id", "op": "eq", "value": {"$user": "orgNode"}}])
+    );
+    assert!(top.get("parent").is_none() && top.get("recursive").is_none());
+    assert_eq!(nodes["parent"], json!({"level": "top", "field": "parent"}));
+    assert_eq!(nodes["recursive"], json!("parent"));
+    assert_eq!(nodes["searchFields"], json!(["name", "externalKey"]));
+    assert!(nodes.get("filter").is_none());
+
+    let views = core_records("records/ui-views.json");
+    let routes = core_records("records/ui-routes.json");
+    let view = |name: &str| -> Vec<&Value> {
+        let view = views
+            .iter()
+            .find(|v| v["name"] == name)
+            .unwrap_or_else(|| panic!("{name} is seeded"));
+        assert_eq!(
+            (&view["area"], &view["active"], &view["published"]),
+            (&json!("setup"), &json!(true), &json!(true)),
+            "{name}"
+        );
+        let route = routes.iter().find(|r| r["name"] == name).unwrap();
+        assert_eq!(route["target"]["ref"], json!(name));
+        view_components(&view["definition"])
+    };
+    let of_type = |nodes: &[&Value], kind: &str| -> Vec<Value> {
+        nodes
+            .iter()
+            .filter(|n| n["type"] == kind)
+            .map(|n| n["props"].clone())
+            .collect()
+    };
+
+    let tree_page = view("core.org.nodes");
+    assert_eq!(tree_page.len(), 1);
+    let props = &of_type(&tree_page, "kn.tree")[0];
+    assert_eq!(props["hierarchy"], json!("core.org-tree"));
+    assert_eq!(
+        (&props["breadcrumbs"], &props["reparent"]),
+        (&json!(true), &json!(false))
+    );
+    assert_eq!(props["persistKey"], json!("core.org-tree"));
+    let presets: Vec<(&Value, &Value)> = props["presets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| (&p["level"], &p["statuses"]))
+        .collect();
+    assert_eq!(
+        presets,
+        [
+            (&json!("nodes"), &json!(["ACTIVE"])),
+            (&json!("nodes"), &json!(["SUSPENDED"]))
+        ]
+    );
+
+    let node_page = view("core.org.nodes.detail");
+    let detail = &of_type(&node_page, "kn.record-detail")[0];
+    assert_eq!(
+        (&detail["collection"], &detail["id"]),
+        (&json!("org-nodes"), &json!({"$route": "id"}))
+    );
+    assert_eq!(detail["routes"]["edit"], json!("core.org.nodes.edit"));
+    let fields: Vec<Value> = of_type(&node_page, "kn.record-field")
+        .into_iter()
+        .map(|p| p["field"].clone())
+        .collect();
+    assert_eq!(
+        fields,
+        json!([
+            "name",
+            "nodeType",
+            "status",
+            "externalKey",
+            "parent",
+            "description",
+            "entitlementOverrides"
+        ])
+        .as_array()
+        .unwrap()
+        .clone()
+    );
+    let usage = of_type(&node_page, "kn.org-node-usage");
+    let modes: Vec<(&Value, &Value)> = usage.iter().map(|p| (&p["mode"], &p["compact"])).collect();
+    assert_eq!(
+        modes,
+        [
+            (&json!("node"), &json!(true)),
+            (&json!("node"), &Value::Null),
+            (&json!("children"), &Value::Null)
+        ]
+    );
+    assert!(usage.iter().all(|p| p["node"] == json!({"$route": "id"})));
+    assert_eq!(usage[2]["meters"], json!(["seats", "quota:*"]));
+    assert_eq!(usage[2]["open"], json!("core.org.nodes.detail"));
+    let detail_node = node_page.iter().find(|n| n["type"] == "kn.record-detail").unwrap();
+    let tabs: Vec<&Value> = detail_node["slots"]["tabs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| &t["props"]["title"])
+        .collect();
+    assert_eq!(tabs, [&json!("Usage"), &json!("Below"), &json!("People")]);
+    let people = of_type(&node_page, "kn.record-list");
+    assert_eq!(people.len(), 1);
+    let people = &people[0];
+    assert_eq!(people["collection"], json!("org-assignments"));
+    assert_eq!(
+        people["fixedFilters"],
+        json!([{"field": "orgNode", "op": "eq", "value": {"$route": "id"}}])
+    );
+    let columns: Vec<&Value> = people["columnLayout"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| &c["field"])
+        .collect();
+    assert_eq!(
+        columns,
+        [
+            &json!("user"),
+            &json!("profile"),
+            &json!("status"),
+            &json!("lastUsedAt")
+        ]
+    );
+    assert_eq!(people["routes"]["new"], json!("core.org.assignments.new"));
+    assert!(!people.to_string().contains("include"), "no include=profile (R13)");
+
+    for (name, id, node_value) in [
+        ("core.org.nodes.edit", true, None),
+        ("core.org.assignments.new", false, Some(json!({"$route": "orgNode"}))),
+        ("core.org.assignments.edit", true, None),
+    ] {
+        let page = view(name);
+        let form = &of_type(&page, "kn.record-form")[0];
+        assert_eq!(form.get("id").is_some(), id, "{name}");
+        if name.starts_with("core.org.assignments.") {
+            assert_eq!(form["collection"], json!("org-assignments"), "{name}");
+            let controls = &form["fieldControls"];
+            assert_eq!(
+                controls["profile"]["choicesFrom"],
+                json!("/api/assignable-profiles"),
+                "{name}"
+            );
+            assert_eq!(controls["orgNode"].get("value").cloned(), node_value, "{name}");
+        } else {
+            assert_eq!(form["collection"], json!("org-nodes"));
+        }
+    }
+}

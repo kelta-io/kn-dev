@@ -2,7 +2,8 @@
  * `auth login`: the browser sign-in (spec p5/19 R1, R2, C1–C4, C7, C11, C13). Security path.
  *
  * Code flow with PKCE S256, scope `openid`, the profile's issuer and client, a loopback redirect
- * on `127.0.0.1`. The CLI keeps the OAuth tokens (it mints no PAT) and prints the sign-in URL and
+ * on `127.0.0.1`. `--select-account` adds `prompt=select_account`, so kn-identity's picker chooses
+ * the assignment (kn-dev spec p9/13 R22). The CLI keeps the OAuth tokens (it mints no PAT) and prints the sign-in URL and
  * the issuer's origin on stderr; without `--no-browser` it also opens the system browser.
  */
 import type { BaseUrl } from '../config/baseUrl.ts';
@@ -26,6 +27,8 @@ export interface LoginInput {
   issuer?: string | undefined;
   clientId?: string | undefined;
   noBrowser: boolean;
+  /** `--select-account`: the authorization request sends `prompt=select_account` (kn-dev spec p9/13 R22). */
+  selectAccount?: boolean;
   timeoutSeconds: number;
   port: number;
   choose(): Promise<SecretStore>;
@@ -43,7 +46,7 @@ export interface LoginOutcome {
 
 export function authorizeUrl(
   endpoints: Endpoints,
-  input: { clientId: string; redirectUri: string; state: string; challenge: string },
+  input: { clientId: string; redirectUri: string; state: string; challenge: string; selectAccount?: boolean },
 ): string {
   const url = new URL(endpoints.authorization);
   url.searchParams.set('response_type', 'code');
@@ -53,6 +56,8 @@ export function authorizeUrl(
   url.searchParams.set('state', input.state);
   url.searchParams.set('code_challenge', input.challenge);
   url.searchParams.set('code_challenge_method', 'S256');
+  // kn-identity's picker chooses the assignment the grant is bound to (kn-dev spec p9/02 R11 (a)).
+  if (input.selectAccount === true) url.searchParams.set('prompt', 'select_account');
   return url.toString();
 }
 
@@ -121,6 +126,7 @@ export async function browserLogin(
       redirectUri: loopback.redirectUri,
       state,
       challenge: pkce.challenge,
+      selectAccount: input.selectAccount === true,
     });
     rt.io.err(`Sign in with ${new URL(choice.issuer).origin} for ${base.value}.\n`);
     if (!input.noBrowser && openBrowser(rt, url)) rt.io.err('Opening your browser. If it does not open, visit:\n');

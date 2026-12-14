@@ -75,6 +75,7 @@
   "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.map.v1.schema.json": "RenderModelMap",
   "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.menu-tree.v1.schema.json": "RenderModelMenuTree",
   "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.module-route-button.v1.schema.json": "RenderModelModuleRouteButton",
+  "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.org-node-usage.v1.schema.json": "RenderModelOrgNodeUsage",
   "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.progress.v1.schema.json": "RenderModelProgress",
   "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.property-list.v1.schema.json": "RenderModelPropertyList",
   "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-control.v1.schema.json": "RenderModelRecordControl",

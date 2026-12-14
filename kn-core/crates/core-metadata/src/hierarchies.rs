@@ -149,7 +149,22 @@ async fn field_kinds(
     let mut kinds = BTreeMap::new();
     let mut loaded: BTreeMap<String, Option<core_storage::definition::UserCollection>> = BTreeMap::new();
     for (collection, field) in wanted {
-        let found = if let Some(system) = context.registry.get(&collection) {
+        // Kn-dev spec p9/13 R5: `id` is a kind of its own, of any collection that exists.
+        let found = if field == relative::ID_FIELD {
+            let exists = context.registry.get(&collection).is_some() || {
+                if !loaded.contains_key(&collection) {
+                    let user = match tx {
+                        Tx::Tenant(tenant) => {
+                            core_storage::definition::load_by_name(tenant, &collection, false).await?
+                        }
+                        _ => None,
+                    };
+                    loaded.insert(collection.clone(), user);
+                }
+                loaded.get(&collection).is_some_and(Option::is_some)
+            };
+            exists.then(|| FieldKind::id_of(&collection))
+        } else if let Some(system) = context.registry.get(&collection) {
             system.field(&field).map(|field| {
                 FieldKind::of(
                     &field.spec.type_key,

@@ -261,6 +261,7 @@ describe('boot', () => {
       profileId: 'p1',
       orgAssignmentId: 'a1',
       orgNodeId: null,
+      bindingNodeId: null,
       timeZone: null,
       locale: null,
     });
@@ -294,6 +295,7 @@ describe('boot', () => {
     signIn(atNode.localStorage);
     const state = await runBoot(atNode.deps);
     expect(state.kind === 'ready' && state.loads.principal.orgNodeId).toBe(NODE);
+    expect(state.kind === 'ready' && state.loads.principal.bindingNodeId).toBe(NODE);
     expect(atNode.localStorage.getItem(`kelta_org_node:${SLUG}`)).toBe(NODE);
 
     // A root binding (the node's id is the tenant's) removes it: the next sign-in sends none.
@@ -302,6 +304,8 @@ describe('boot', () => {
     atRoot.localStorage.setItem(`kelta_org_node:${SLUG}`, NODE);
     const root = await runBoot(atRoot.deps);
     expect(root.kind === 'ready' && root.loads.principal.orgNodeId).toBeNull();
+    // The shared core still binds `{"$user": "orgNode"}` to the root node (kn-dev spec p9/13 R5).
+    expect(root.kind === 'ready' && root.loads.principal.bindingNodeId).toBe(TENANT);
     expect(atRoot.localStorage.getItem(`kelta_org_node:${SLUG}`)).toBeNull();
   });
 

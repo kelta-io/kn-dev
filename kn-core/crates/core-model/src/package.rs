@@ -415,6 +415,10 @@ pub const CORE_FILES: &[(&str, &str)] = &[
         include_str!("../../../metadata/system/collections/ui-hierarchies.json"),
     ),
     (
+        "records/ui-hierarchies.json",
+        include_str!("../../../metadata/system/records/ui-hierarchies.json"),
+    ),
+    (
         "collections/org-node-types.json",
         include_str!("../../../metadata/system/collections/org-node-types.json"),
     ),

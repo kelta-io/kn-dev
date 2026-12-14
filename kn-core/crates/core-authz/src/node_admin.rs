@@ -104,6 +104,91 @@ pub fn needed(collection: &str, write: bool) -> Option<&'static [&'static str]> 
     }
 }
 
+/// The members of `collection` a node admin reads (R17): the directory's for `users`, `None` (every
+/// member the caller's field access shows) for the others. The one allow-list both the read
+/// (`read_scope::node_admin`) and the served definition (kn-dev spec p9/13 R4) take.
+pub fn member_fields(collection: &str) -> Option<&'static [&'static str]> {
+    (collection == USERS).then_some(&DIRECTORY_FIELDS[..])
+}
+
+/// Kn-dev spec p9/13 R4: whether a binding below the root is served the definition of the `root`
+/// collection `collection`: the tree table holds a `subtree-admin` `GET /api/<collection>` entry
+/// of core's (07 R31) and `held` passes [`holds`] for a read of it (07 R10, R13, R16). The table,
+/// not a list here, decides which collections; [`needed`] only names their permissions.
+pub fn definition_served(collection: &str, held: impl Fn(&str) -> bool) -> bool {
+    let Ok(table) = crate::tree_gate::table() else {
+        return false;
+    };
+    let pattern = format!("/api/{collection}");
+    let listed = table.entries().any(|entry| {
+        entry.owner == "core"
+            && entry.tenant
+            && entry.base == kn_routes::Base::Root
+            && entry.method == kn_routes::Method::Get
+            && entry.pattern == pattern
+            && entry.tree.scope == Scope::SubtreeAdmin
+    });
+    listed && needed(collection, false).is_some() && holds(collection, false, held)
+}
+
+/// Kn-dev spec p9/13 R7: the fields a node admin's `_aggregate` of `org-nodes` groups by.
+pub const AGGREGATE_GROUPS: [&str; 3] = ["parent", "nodeType", "status"];
+/// Kn-dev spec p9/13 R7: the fields it filters on (the groups and `id`).
+pub const AGGREGATE_FILTERS: [&str; 4] = ["parent", "nodeType", "status", "id"];
+/// Kn-dev spec p9/13 R7: the operators it filters with.
+pub const AGGREGATE_OPERATORS: [&str; 3] = ["eq", "neq", "in"];
+
+/// Kn-dev spec p9/13 R7 (G5): `GET /api/org-nodes/_aggregate` at a binding below the root is a
+/// count only. `groupBy` names fields among [`AGGREGATE_GROUPS`]; `filter[<f>]` and
+/// `filter[<f>][<op>]` name a field of [`AGGREGATE_FILTERS`] with an operator of
+/// [`AGGREGATE_OPERATORS`]. Anything else (a measure, `timeBucket`, `timeZone`, another field, a
+/// hierarchy operator) is `400 INVALID_QUERY` at the offending parameter. The count is over the
+/// rows [`crate::read_scope::node_admin`] lists (07 R10), so it reveals nothing new.
+///
+/// # Errors
+/// `400 INVALID_QUERY` at the first refused parameter.
+pub fn aggregate_count_only(params: &[(String, String)]) -> Result<(), core_api::ApiError> {
+    let refused = |parameter: &str, detail: String| -> core_api::ApiError {
+        core_query::QueryError::new(parameter, detail).into()
+    };
+    for (name, value) in params {
+        if name == "groupBy" {
+            if let Some(field) = value
+                .split(',')
+                .map(str::trim)
+                .find(|field| !AGGREGATE_GROUPS.contains(field))
+            {
+                return Err(refused(
+                    name,
+                    format!("A node admin groups nodes by parent, nodeType or status, not '{field}'"),
+                ));
+            }
+            continue;
+        }
+        if let Some(rest) = name.strip_prefix("filter[") {
+            let mut parts = rest.split("][");
+            let field = parts.next().unwrap_or_default().trim_end_matches(']');
+            let operator = parts.next().map_or("eq", |op| op.trim_end_matches(']'));
+            let admitted = AGGREGATE_FILTERS.contains(&field)
+                && AGGREGATE_OPERATORS.contains(&operator)
+                && parts.next().is_none()
+                && rest.ends_with(']');
+            if !admitted {
+                return Err(refused(
+                    name,
+                    "A node admin filters nodes by parent, nodeType, status or id, with eq, neq or in".to_owned(),
+                ));
+            }
+            continue;
+        }
+        return Err(refused(
+            name,
+            format!("A node admin's aggregate of nodes is a count: '{name}' is not taken"),
+        ));
+    }
+    Ok(())
+}
+
 /// Whether `held` passes [`needed`] (R1: `MODIFY_ALL_DATA` is a records permission only).
 pub fn holds(collection: &str, write: bool, held: impl Fn(&str) -> bool) -> bool {
     needed(collection, write).is_none_or(|any| any.iter().any(|p| held(p)))
@@ -123,6 +208,55 @@ pub fn refusal(ceiling: &Ceiling, member: &str) -> WriteError {
 
 const PERMISSIONS: &str =
     "SELECT permission_name FROM profile_system_permission WHERE tenant_id = $1 AND profile_id = $2";
+
+const PROFILE_NAMES: &str = "SELECT id, name FROM profile WHERE tenant_id = $1 AND id = ANY($2)";
+
+/// The profile an assignment resource's `profile` linkage names, if any survived the projection.
+fn linked_profile(resource: &Value) -> Option<Uuid> {
+    let linkage = resource.pointer("/relationships/profile/data")?;
+    if linkage.get("type")?.as_str()? != "profiles" {
+        return None;
+    }
+    Uuid::parse_str(linkage.get("id")?.as_str()?).ok()
+}
+
+/// Puts `meta.label`, the profile's name, on each resource's `profile` relationship that `names`
+/// knows.
+fn put_profile_labels(resources: &mut [Value], names: &std::collections::HashMap<Uuid, String>) {
+    for resource in resources {
+        if let Some(name) = linked_profile(resource).and_then(|id| names.get(&id))
+            && let Some(relationship) = resource
+                .pointer_mut("/relationships/profile")
+                .and_then(Value::as_object_mut)
+        {
+            relationship.insert("meta".to_owned(), json!({ "label": name }));
+        }
+    }
+}
+
+/// R33 (and kn-dev spec p9/13 R13): every served assignment's `profile` relationship carries
+/// `meta.label`, the profile's `name`, so a page names a profile it may not include (`include=profile`
+/// is refused below the root). Only linkage the projection kept is labelled; it grants no read of
+/// `profiles`.
+pub(crate) async fn label_profiles(tx: &mut TenantTx<'_>, resources: &mut [Value]) -> Result<(), core_api::ApiError> {
+    let ids: Vec<Uuid> = resources
+        .iter()
+        .filter_map(linked_profile)
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let rows: Vec<(Uuid, String)> = sqlx::query_as(PROFILE_NAMES)
+        .bind(tx.tenant().as_uuid())
+        .bind(&ids)
+        .fetch_all(tx.conn())
+        .await
+        .map_err(|error| core_api::ApiError::internal(&error))?;
+    put_profile_labels(resources, &rows.into_iter().collect());
+    Ok(())
+}
 
 const BOUND_PROFILE: &str = "SELECT profile_id FROM org_assignment \
      WHERE tenant_id = $1 AND user_id = $2 AND org_node_id = $3 AND status = 'ACTIVE'";

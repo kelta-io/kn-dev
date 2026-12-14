@@ -19,7 +19,7 @@ import type { SecretStore } from '../credentials/stores.ts';
 import { CliError } from '../errors.ts';
 import type { Verbose } from '../http/verbose.ts';
 import type { Runtime } from '../runtime.ts';
-import { discover } from './issuer.ts';
+import { discover, type Endpoints } from './issuer.ts';
 import { refreshGrant, revoke } from './oauth.ts';
 
 export const DEFAULT_SKEW_SECONDS = 60;
@@ -59,8 +59,36 @@ export function environmentConnection(base: BaseUrl, token: string): Connection 
   };
 }
 
-function signInAgain(name: string): string {
+export function signInAgain(name: string): string {
   return `sign in again: kelta auth login --profile ${name}`;
+}
+
+/**
+ * Stores a refreshed record under the held lock. A record that cannot be written ends the new
+ * family first, so the next command does not trip reuse detection (C17), then deletes the old
+ * record: `CREDENTIAL_STORE_WRITE_FAILED`. Shared with the assignment switch (`switch.ts`).
+ */
+export async function storeRefreshed(
+  rt: Pick<Runtime, 'fetch'>,
+  log: Verbose,
+  input: { name: string; profile: Profile; store: SecretStore; record: OAuthRecord; endpoints: Endpoints },
+): Promise<void> {
+  const { name, profile, store, record, endpoints } = input;
+  try {
+    await store.write(profile.id, record);
+  } catch (error) {
+    if (endpoints.revocation !== null && profile.clientId !== null) {
+      const token = record.refreshToken ?? record.accessToken;
+      const hint = record.refreshToken === undefined ? 'access_token' : 'refresh_token';
+      await revoke(rt, log, { revocationEndpoint: endpoints.revocation, clientId: profile.clientId, token, hint });
+    }
+    await store.delete(profile.id).catch(() => false);
+    const why = error instanceof Error ? error.message : String(error);
+    throw new CliError(
+      'CREDENTIAL_STORE_WRITE_FAILED',
+      `the refreshed session could not be stored (${why}); ${signInAgain(name)}`,
+    );
+  }
 }
 
 export function profileConnection(
@@ -114,26 +142,10 @@ export function profileConnection(
       switch (outcome.kind) {
         case 'refreshed':
           try {
-            await store.write(profile.id, outcome.record);
+            await storeRefreshed(rt, log, { name, profile, store, record: outcome.record, endpoints });
           } catch (error) {
-            // C17: end the family first, so the next command does not trip reuse detection.
-            if (endpoints.revocation !== null) {
-              const token = outcome.record.refreshToken ?? outcome.record.accessToken;
-              const hint = outcome.record.refreshToken === undefined ? 'access_token' : 'refresh_token';
-              await revoke(rt, log, {
-                revocationEndpoint: endpoints.revocation,
-                clientId: profile.clientId,
-                token,
-                hint,
-              });
-            }
-            await store.delete(profile.id).catch(() => false);
             current = null;
-            const why = error instanceof Error ? error.message : String(error);
-            throw new CliError(
-              'CREDENTIAL_STORE_WRITE_FAILED',
-              `the refreshed session could not be stored (${why}); ${signInAgain(name)}`,
-            );
+            throw error;
           }
           current = outcome.record;
           return outcome.record;

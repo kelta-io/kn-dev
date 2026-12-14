@@ -116,6 +116,27 @@ shell (`knShellHost` → `dist/ui/shell/`, the include, `.kn-build/shell.json`),
   specifier is a change to kn-sdk-web's `packages/mfe-vite/src/shared.ts` (a security path there),
   in the same PR (`@kn/mfe-vite` is `workspace:*`). A first-party member of the shell is imported from `@kn/shell-api/setup`.
 
+## The provisioning block (kn-dev spec p9/13 R16)
+
+`core.org-node-provision` (`src/blocks/org/OrgNodeProvision.tsx`, descriptor `src/descriptors/org.ts`,
+`authorPermission` `MANAGE_ORG_TREE`). Props: `parent` (bindable, required: the node the new one goes
+below) and `nodeRoute` (the route a created node opens, with `id`). Without `MANAGE_ORG_TREE` it
+reads nothing. It reads `GET /api/org-node-templates`, `GET /api/org-node-types` and the parent
+(`fields[org-nodes]=name,nodeType`), and offers only the templates whose node type's `allowedParents`
+hold the parent's type. The form: name, description, template, external key (always shown, with a
+hint that only the root sets one; a node admin's value is `403` at `/data/attributes/externalKey`,
+shown at the field) and, when the template names an `adminProfile` and the caller holds
+`MANAGE_USERS`, the first admin's email and names. One `POST /api/org-node-provisions` (kn-dev spec
+p9/12 R7); a `201` opens `nodeRoute`; each refusal shows at its pointer (`refusalsByField`; the
+parent's and unknown pointers are the form's); a timeout or failed fetch is a lost answer, never
+sent again (the button stays off; p9/12 R13). kn-core seeds it into no view yet. Test
+`OrgNodeProvision.test.tsx`, on a mocked API.
+
+`kn.setup-breadcrumb`'s `homeRoute` falls back like the user menu's Setup entry (kn-dev spec p9/13
+R1): a hub the manifest does not list is the first offered setup route by category, then
+`sortOrder` (`src/chrome/setupHome.ts`, the same rule as the shell's `src/chrome/setupEntry.ts`,
+kept twice since neither side imports the other, B7).
+
 Picklist setup uses the catalog renderer keys to show a compact source/options editor in the
 field dialog and collection wizard. Local rows edit exact stored values, labels, optional colors
 and active state; shared sources use the tenant list name. Empty/duplicate values and malformed

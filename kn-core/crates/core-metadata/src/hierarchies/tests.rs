@@ -64,8 +64,8 @@ fn level_order() {
     );
 }
 
-/// Kn-dev spec p8/18 R10, R11, R13: kn-protocol `ui/conformance/relative-value/tokens.json`
-/// through a level's filter, each refusal `invalidToken` at the value.
+/// Kn-dev spec p8/18 R10, R11, R13 (and p9/13 R5's `orgNode`): kn-protocol
+/// `ui/conformance/relative-value/tokens.json` through a level's filter, each refusal `invalidToken` at the value.
 #[test]
 fn level_tokens_follow_the_conformance_file() {
     let file: Value = serde_json::from_str(include_str!(
@@ -77,6 +77,9 @@ fn level_tokens_follow_the_conformance_file() {
             Some("DATE") => FieldKind::Date,
             Some("DATETIME") => FieldKind::DateTime,
             Some("USER") => FieldKind::UserLookup,
+            Some("ORG_NODE") => FieldKind::OrgNodeLookup,
+            Some("ORG_NODE_ID") => FieldKind::id_of("org-nodes"),
+            Some("ID") => FieldKind::id_of("deals"),
             _ => FieldKind::Other,
         };
         let levels = json!([{"key": "a", "collection": "deals", "label": "name",
@@ -116,4 +119,30 @@ fn a_dollar_string_is_a_literal_and_an_unknown_field_is_not_judged() {
         _ => None,
     });
     assert_eq!(pointers(&errors), vec!["/data/attributes/levels/0/filter/2/value"]);
+}
+
+/// Kn-dev spec p9/13 R6: the seeded `core.org-tree` is a valid row, and its `top` level's
+/// `{"$user": "orgNode"}` on `org-nodes`' `id` is a placement the token check admits; the same
+/// token on another collection's `id` is `invalidToken`.
+#[test]
+fn seeded_org_tree_is_valid() {
+    let file: Value =
+        serde_json::from_str(include_str!("../../../../metadata/system/records/ui-hierarchies.json")).unwrap();
+    let tree = file["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["name"] == "core.org-tree")
+        .unwrap();
+    let record = tree.as_object().unwrap().clone();
+    assert_eq!(problems(&record), Vec::new());
+    let levels = tree["levels"].as_array().unwrap();
+    let kind = |collection: &str, field: &str| (field == "id").then(|| FieldKind::id_of(collection));
+    assert_eq!(token_problems(levels, kind), Vec::new());
+    let mut elsewhere = levels.clone();
+    elsewhere[0]["collection"] = json!("deals");
+    assert_eq!(
+        pointers(&token_problems(&elsewhere, kind)),
+        ["/data/attributes/levels/0/filter/0/value"]
+    );
 }

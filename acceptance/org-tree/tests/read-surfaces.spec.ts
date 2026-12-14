@@ -60,11 +60,13 @@ test.describe('P9.05 read surfaces', forSlice('p9/05'), () => {
   }
 
   test('root collections stay unreadable on every surface', async ({ request }) => {
-    // R2: _aggregate and history answer 03 R36's refusal; definitions leave it out (R23)
+    // R2: _aggregate and history answer 03 R36's refusal; definitions leave a root collection out
+    // (R23) unless the tree table opens it to a node admin (p9/13 R4: users, org-nodes,
+    // org-node-types), so the definition case names profiles
     const { atA } = s();
     expectError(await call(request, atA, 'GET', '/api/users/_aggregate'), 403, NOT_ENFORCED);
     expectError(await call(request, atA, 'GET', `/api/users/${s().person.id}/_history`), 403, NOT_ENFORCED);
-    expectError(await call(request, atA, 'GET', '/api/collection-definitions/users'), 404, 'COLLECTION_NOT_FOUND');
+    expectError(await call(request, atA, 'GET', '/api/collection-definitions/profiles'), 404, 'COLLECTION_NOT_FOUND');
   });
 
   test('search finds only records in reach', async ({ request }) => {
@@ -224,13 +226,13 @@ test.describe('P9.05 read surfaces', forSlice('p9/05'), () => {
   });
 
   test('collection definitions at a node leave root collections out', async ({ request }) => {
-    // R23: self; the caller's readable collections at its binding
+    // R23: self; the caller's readable collections at its binding. A root collection is left out
+    // unless the tree table opens it to a node admin who holds its read (p9/13 R4)
     const listed = await call(request, s().atA, 'GET', '/api/collection-definitions?page[size]=500');
     expect(listed.status, JSON.stringify(listed.body)).toBe(200);
     const names = resourcesOf(listed).map((row) => String(row.attributes.name ?? row.id));
     expect(names).toContain(s().nodeCol.name);
-    expect(names).not.toContain('users');
-    expect(names).not.toContain('org-nodes');
+    expect(names).not.toContain('profiles');
     expectStatus(await call(request, s().atA, 'GET', `/api/collection-definitions/${s().nodeCol.name}`), 200);
   });
 

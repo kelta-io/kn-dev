@@ -19,7 +19,8 @@ fn conflict(error: WriteError) -> (&'static str, serde_json::Map<String, Value>)
     }
 }
 
-/// R13: every packaged system collection is `root`, but `list-views` (`root-write`, kn-dev spec p9/05)
+/// R13: every packaged system collection is `root`, but `list-views` and `ui-hierarchies`
+/// (`root-write`, kn-dev spec p9/05, p9/13 R3)
 /// and `org-assignments` (`node`, kn-dev spec p9/07 R14: the loader stores the package's value).
 #[sqlx::test(migrations = false)]
 async fn packaged_system_collections_are_root(pool: PgPoolOptions, connect: PgConnectOptions) {
@@ -47,7 +48,8 @@ async fn packaged_system_collections_are_root(pool: PgPoolOptions, connect: PgCo
         // Kn-dev spec p9/06: the async work's collections are placed, reading `down`; a placed
         // system collection stores the `treeReads` its package declares.
         let expected = match name.as_str() {
-            "list-views" => ("root-write", None),
+            // Kn-dev spec p9/13 R3: hierarchies too.
+            "list-views" | "ui-hierarchies" => ("root-write", None),
             "org-assignments"
             | "approval-assignments"
             | "approval-requests"

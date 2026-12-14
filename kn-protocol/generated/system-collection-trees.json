@@ -303,7 +303,7 @@
     {
       "name": "ui-hierarchies",
       "treeReads": null,
-      "treeScope": "root"
+      "treeScope": "root-write"
     },
     {
       "name": "ui-menus",

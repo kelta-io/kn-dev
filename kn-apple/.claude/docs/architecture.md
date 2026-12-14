@@ -36,6 +36,7 @@ its node and draws it. It never reads view metadata.
 | p8/03 PR 2 (built) | `Auth/`: `WorkspaceAuth` (the `AuthPort`: keychain record, DPoP-bound single-flight refresh, sign-out with revocation), `SignIn` through `WebAuthenticationSession`, `KeltaKitTesting` (`FixtureIssuer`, the doubles), `shell.sign-out` and `shell.switch-workspace` (R17, R57) |
 | p8/03 PR 3 (built) | the watch hand-over through the device grant, with p8/02 PR 4: `DeviceSignIn`, `WatchHandOver`, `WatchSignIn`, the phone's approval sheet (R45–R47) |
 | p8/02 PR 3 (built) | push: kn-notify's APNs channel and device registry; here `Push/PushRegistration` (R54), `Wire/PushPayload` and `App/PushDelegate` (R53), the Notification Service Extension per platform (`NotificationService/`, R2), the entitlements from `$(KN_*)` (R55), `scripts/archive.sh` and `apple-release.yml` (R58), `Workspace/Compatibility` and "Update required" (R59) |
+| p9/13 (built) | the in-place switch of assignment (R20, R21): `WorkspaceAuth.switchAssignment` and its binding generation, `InFlightRequests` (`AuthPort.requests`), `WorkspaceSession.restart` and `readAssignments`, `Wire/OrgAssignments.swift`, the user menu's picker and "All places…" sheet (`App/RootView.swift`), the fixture's assignments |
 | p8/02 PR 4 (built) | the watch target `KeltaWatch` and `renderer-watch.json` (W1–W5; `WatchRegistry`, `WatchApp/`, the watch slices of `build-core.sh`); W6's notification actions and the watch's approvals and notifications lists wait for the core's approvals model and PR 3's push |
 
 ## The accessibility snapshot
@@ -93,6 +94,13 @@ user taps ─▶ UNUserNotificationCenterDelegate (PushInbox) ─▶ PushPayload
   token lives in memory only. One refresh at a time; a `401` asks `rejected(token:)`, which
   hands back a newer token or refreshes once. `invalid_grant` ends the session; an unreachable
   issuer keeps it (offline).
+- **Switching assignment** (kn-dev spec p9/13 R20): `switchAssignment(to:)` is the refresh with
+  `org_assignment`, in the same single flight. Before it is sent, `InFlightRequests.cancelAll()`
+  cancels every request the workspace's HTTP ports have in flight; none is retried. A switch (or a
+  replacing sign-in) moves the binding `generation`: `rejected(token:)` hands a newer token only
+  to a token of the current generation, else `AuthError.switched`, so no request refused at the
+  old node is replayed at the new one. On tokens `AppModel.bindings` moves and every screen of the
+  workspace calls `WorkspaceSession.restart()`; a step-up signs in again with `select_account`.
 - `AuthSessions` keeps one `WorkspaceAuth` per workspace: switching moves no token (R44). A
   revocation that cannot be sent waits as a `revoke-pending` item until the next launch.
 - `URLSessionIssuerTransport` talks to the issuer only, on an ephemeral session with a 10 s

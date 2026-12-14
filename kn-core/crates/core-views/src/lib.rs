@@ -17,6 +17,7 @@ pub mod icons;
 mod metadata;
 mod params;
 pub mod portability;
+mod props;
 mod record;
 pub mod relative;
 mod state;

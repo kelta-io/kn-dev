@@ -145,6 +145,32 @@ public final class WorkspaceSession: CoreEffects {
         reading?.cancel()
     }
 
+    /// A switch of assignment bound the session elsewhere (kn-dev spec p9/13 R20): the core and
+    /// its view sessions close, the socket closes, then the workspace is read again under the new
+    /// token (the manifest, the settings, `/api/me`), a new core starts, its socket connects with
+    /// the new token, and the home route opens.
+    public func restart() async throws {
+        stop()
+        reading = nil
+        manifest = nil
+        navigation = nil
+        confirming?.answer.resume(returning: false)
+        confirming = nil
+        try await start()
+        if let home = manifest?.home { navigate(RouteRef(route: home), replace: true) }
+    }
+
+    /// The user menu's switcher (kn-dev spec p9/13 R21, R23), read each time the menu opens: the
+    /// caller's live assignments in served order and the active one (`/api/me`'s
+    /// `orgAssignment`), bounded by `ui.org-switcher.menu-items`. `nil` when either read fails.
+    public func readAssignments() async -> AssignmentMenu? {
+        async let listed = try? get("/api/me/org-assignments?include=orgNode,profile")
+        async let me = try? get("/api/me")
+        guard let listed = await listed, let me = await me else { return nil }
+        let active = me["data"]?["relationships"]?["orgAssignment"]?["data"]?["id"]?.string
+        return AssignmentMenu(all: OrgAssignmentChoice.list(listed), active: active, setting: manifest?.settings["ui.org-switcher.menu-items"])
+    }
+
     /// The app came to the foreground: the socket reopens, and a manifest older than 5 minutes is read again.
     public func foreground() {
         socket?.resume()

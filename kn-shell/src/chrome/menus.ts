@@ -2,11 +2,12 @@
 // and the last resort that keeps the chrome working when no row is.
 import type { UiMenuItems } from '@kn/sdk';
 import type { MenuArea, MenuRegion } from '@kn/shell-api/setup';
+import { SETUP_HUB } from './setupEntry.ts';
 
 const SIGN_OUT = 'shell.sign-out';
 const LAST_RESORT: Readonly<Record<MenuRegion, UiMenuItems>> = {
   app: [{ key: 'home', route: 'core.app.home' }],
-  setup: [{ key: 'setup', route: 'core.setup' }],
+  setup: [{ key: 'setup', route: SETUP_HUB }],
   user: [{ key: 'sign-out', action: SIGN_OUT }],
 };
 
@@ -37,16 +38,27 @@ function usable(region: MenuRegion, items: UiMenuItems): boolean {
   return region === 'user' ? items.some((item) => item.action === SIGN_OUT) : items.length > 0;
 }
 
-/** The row's items for the area, or the region's one last-resort item the caller may use. */
+/**
+ * The row's items for the area, or the region's one last-resort item the caller may use. The
+ * setup hub's last resort opens `setupRoute` (kn-dev spec p9/13 R1: `setupEntry`, the first offered
+ * setup route when the hub is not offered).
+ */
 export function regionItems(
   region: MenuRegion,
   items: UiMenuItems | undefined,
   area: MenuArea,
   has: (route: string) => boolean,
+  setupRoute: string | null = SETUP_HUB,
 ): UiMenuItems {
   const shown = inArea(items ?? [], area);
   if (usable(region, shown)) {
     return shown;
   }
-  return LAST_RESORT[region].filter((item) => item.route === undefined || has(item.route));
+  return LAST_RESORT[region].flatMap((item) => {
+    const route = item.route === SETUP_HUB ? setupRoute : item.route;
+    if (route === undefined) {
+      return [item];
+    }
+    return route !== null && has(route) ? [{ ...item, route }] : [];
+  });
 }

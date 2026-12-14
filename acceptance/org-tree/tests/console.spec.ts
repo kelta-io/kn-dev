@@ -180,7 +180,7 @@ test.describe('P9.13 provider console', forSlice('p9/13'), () => {
     const created = await call(request, admin, 'POST', '/api/ui-routes', {
       data: {
         type: 'ui-routes',
-        attributes: { ...attributes, name: `acc-p913-route-${RUN}`, path: `/acc-p913-${RUN}`, target: { kind: 'view', ref: 'core.users' } },
+        attributes: { ...attributes, name: `tenant.acc-p913-route-${RUN}`, path: `/acc-p913-${RUN}`, target: { kind: 'view', ref: 'core.users' } },
       },
     });
     expect(created.status, show(created)).toBe(201);
