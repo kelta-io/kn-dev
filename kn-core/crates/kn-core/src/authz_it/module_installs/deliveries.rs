@@ -893,15 +893,15 @@ async fn an_event_no_row_names_is_acked_and_counted(pool: PgPoolOptions, connect
 // Kn-dev spec p4/05 C12: the record a delivery carries is the one the install's principal reads at
 // the attempt (`record_tools::principal_projection`, `ToolProjection::admits`).
 
-/// A collection of the projection's version whose rows only their creator reads (spec p2/25).
+/// A tenant collection whose rows only their creator reads (spec p2/25). The tenant's admin
+/// creates it, not the projection's package: a module is the custodian of the owner-scoped
+/// collections its own package creates and reads them whole (kn-dev spec p6/02 C7b).
 const OWNED: &str = "ledger_owned";
 
-/// A version whose `COLLECTION` has `amount`, `secret` and `note`, with an owner-scoped `OWNED`
-/// beside it; the principal reads both, and none of `COLLECTION`'s fields in `hidden`.
+/// A version whose `COLLECTION` has `amount`, `secret` and `note`; the principal reads it, and
+/// none of its fields in `hidden`.
 fn projected<'a>(version: &'a str, hidden: &[&str]) -> Version<'a> {
     let field = |name: &str, kind: &str| json!({ "collectionId": COLLECTION, "name": name, "fieldType": kind, "displayName": name });
-    let owned = json!({ "name": OWNED, "displayName": "Owned", "ownerField": "createdBy",
-        "ownerScope": "ALL", "ownerScopeReads": true });
     let fields: Vec<Value> = hidden
         .iter()
         .map(|name| json!({ "collection": COLLECTION, "field": name, "visibility": "HIDDEN" }))
@@ -910,7 +910,7 @@ fn projected<'a>(version: &'a str, hidden: &[&str]) -> Version<'a> {
         id: MODULE,
         version,
         files: vec![
-            records("collections", json!([collection_row(COLLECTION, "Invoices"), owned])),
+            records("collections", json!([collection_row(COLLECTION, "Invoices")])),
             records(
                 "fields",
                 json!([
@@ -924,7 +924,6 @@ fn projected<'a>(version: &'a str, hidden: &[&str]) -> Version<'a> {
             "system": [],
             "objects": [
                 { "collection": COLLECTION, "actions": ["read"] },
-                { "collection": OWNED, "actions": ["read"] },
             ],
             "fields": fields,
         }),
@@ -1017,8 +1016,19 @@ async fn a_hidden_field_is_absent_from_record_previous_and_changed_fields(
 #[sqlx::test(migrations = false)]
 async fn an_unreadable_record_is_dropped(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = Fixture::new(pool, connect, FAST).await;
+    f.admin_created(
+        "collections",
+        json!({ "name": OWNED, "displayName": "Owned", "ownerField": "createdBy",
+            "ownerScope": "ALL", "ownerScopeReads": true }),
+    )
+    .await;
     let manifest = watching(&["record.created"], &[OWNED, COLLECTION]);
-    let install = f.installed_version(&projected("1.0.0", &[]), &manifest).await;
+    let mut version = projected("1.0.0", &[]);
+    version.permissions["objects"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({ "collection": OWNED, "actions": ["read"] }));
+    let install = f.installed_version(&version, &manifest).await;
     f.admin_created(OWNED, json!({})).await;
     let readable = f.admin_created(COLLECTION, json!({"amount": 1})).await;
     let info = until(
