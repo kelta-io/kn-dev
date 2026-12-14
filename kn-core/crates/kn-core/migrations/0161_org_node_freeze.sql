@@ -59,7 +59,18 @@ BEGIN
                 END IF;
             END IF;
         ELSE
-            nodes := ARRAY[OLD.id];
+            -- A node's delete removes its closure rows first (01 R10), so the probe starts at its
+            -- parent, and its own column is read directly.
+            IF OLD.offboarding_id IS NOT NULL THEN
+                SELECT o.id, o.status INTO found, found_status
+                  FROM public.org_node_offboarding o
+                 WHERE o.tenant_id = tenant AND o.id = OLD.offboarding_id;
+                IF found IS NOT NULL AND found_status <> 'PURGING' THEN
+                    RAISE EXCEPTION 'the org node is frozen by an offboarding'
+                        USING ERRCODE = 'KN409', DETAIL = found::text;
+                END IF;
+            END IF;
+            nodes := ARRAY[OLD.parent_id];
         END IF;
     ELSIF TG_OP = 'INSERT' THEN
         nodes := ARRAY[NEW.org_node_id];
