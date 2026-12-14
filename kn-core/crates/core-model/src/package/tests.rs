@@ -1778,7 +1778,21 @@ fn console_views_admit() {
         .iter()
         .map(|t| &t["props"]["title"])
         .collect();
-    assert_eq!(tabs, [&json!("Usage"), &json!("Below"), &json!("People")]);
+    assert_eq!(
+        tabs,
+        [&json!("Usage"), &json!("Below"), &json!("People"), &json!("Add below")]
+    );
+    // R9, R16: Add below places the provision block under this node. Its gate is the route's
+    // MANAGE_ORG_TREE (every caller of the page holds it), and the block reads nothing without it.
+    let provision = of_type(&node_page, "core.org-node-provision");
+    assert_eq!(provision.len(), 1);
+    assert_eq!(provision[0]["parent"], json!({"$route": "id"}));
+    assert_eq!(provision[0]["nodeRoute"], json!("core.org.nodes.detail"));
+    let route = core_records("records/ui-routes.json")
+        .into_iter()
+        .find(|r| r["name"] == "core.org.nodes.detail")
+        .unwrap();
+    assert_eq!(route["permissions"], json!(["MANAGE_ORG_TREE"]));
     let people = of_type(&node_page, "kn.record-list");
     assert_eq!(people.len(), 1);
     let people = &people[0];
@@ -1826,4 +1840,102 @@ fn console_views_admit() {
             assert_eq!(form["collection"], json!("org-nodes"));
         }
     }
+}
+
+/// Kn-dev spec p9/07 R34: the People pages are seeded data. The directory offers an invitation
+/// (an action button to `core.org.people.invite`, whose view places `core.org-node-invite`, the
+/// block over 07 R20's `POST /api/org-node-invitations`); a person's page keeps its account actions
+/// and lists their assignments through 07's literal `GET /api/org-assignments` (`user eq` the
+/// route's id), which answers only the rows in the caller's reach (R14), with edit, delete and New
+/// through the assignment forms of p9/13 R15, the person prefilled from the route.
+#[test]
+fn people_views_invite_and_list_assignments() {
+    let views = core_records("records/ui-views.json");
+    let view = |name: &str| -> Vec<&Value> {
+        let view = views
+            .iter()
+            .find(|v| v["name"] == name)
+            .unwrap_or_else(|| panic!("{name} is seeded"));
+        assert_eq!(
+            (&view["area"], &view["active"], &view["published"]),
+            (&json!("setup"), &json!(true), &json!(true)),
+            "{name}"
+        );
+        view_components(&view["definition"])
+    };
+    let of_type = |nodes: &[&Value], kind: &str| -> Vec<Value> {
+        nodes
+            .iter()
+            .filter(|n| n["type"] == kind)
+            .map(|n| n["props"].clone())
+            .collect()
+    };
+
+    let list = view("core.org.people");
+    let buttons = of_type(&list, "kn.action-button");
+    assert_eq!(buttons.len(), 1);
+    assert_eq!(buttons[0]["route"], json!("core.org.people.invite"));
+    let directory = &of_type(&list, "kn.record-list")[0];
+    assert_eq!(directory["collection"], json!("users"));
+    assert_eq!(directory["routes"]["detail"], json!("core.org.people.detail"));
+
+    let invite = view("core.org.people.invite");
+    let block = &of_type(&invite, "core.org-node-invite")[0];
+    assert_eq!(block["personRoute"], json!("core.org.people.detail"));
+
+    let person = view("core.org.people.detail");
+    let detail = &of_type(&person, "kn.record-detail")[0];
+    assert_eq!(
+        (&detail["collection"], &detail["id"]),
+        (&json!("users"), &json!({"$route": "id"}))
+    );
+    assert!(
+        detail["actions"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("core.users.invite")),
+        "the account actions stay"
+    );
+    let lists = of_type(&person, "kn.record-list");
+    assert_eq!(lists.len(), 1);
+    let assignments = &lists[0];
+    assert_eq!(assignments["collection"], json!("org-assignments"));
+    assert_eq!(
+        assignments["fixedFilters"],
+        json!([{"field": "user", "op": "eq", "value": {"$route": "id"}}])
+    );
+    let columns: Vec<&Value> = assignments["columnLayout"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| &c["field"])
+        .collect();
+    assert_eq!(
+        columns,
+        [
+            &json!("orgNode"),
+            &json!("profile"),
+            &json!("status"),
+            &json!("lastUsedAt")
+        ]
+    );
+    assert_eq!(
+        assignments["routes"],
+        json!({
+            "list": "core.org.people",
+            "detail": "core.org.assignments.edit",
+            "new": "core.org.people.assignments.new",
+            "edit": "core.org.assignments.edit"
+        })
+    );
+    assert_eq!(assignments["rowActions"], json!(["edit", "delete"]));
+    assert!(
+        !assignments.to_string().contains("include"),
+        "no include=profile (p9/13 R13)"
+    );
+
+    let form = &of_type(&view("core.org.assignments.new"), "kn.record-form")[0];
+    let controls = &form["fieldControls"];
+    assert_eq!(controls["user"]["value"], json!({"$route": "user"}));
+    assert_eq!(controls["orgNode"]["value"], json!({"$route": "orgNode"}));
 }

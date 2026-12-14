@@ -5989,7 +5989,7 @@
     {
       "name": "core.org.people",
       "displayName": "People",
-      "description": "The people with an assignment at your node or below (kn-dev spec p9/07 R16, R34).",
+      "description": "The people with an assignment at your node or below, and the invitation of a new one (kn-dev spec p9/07 R16, R20, R34).",
       "active": true,
       "published": true,
       "area": "setup",
@@ -5999,6 +5999,19 @@
         "sources": {},
         "actions": {},
         "nodes": [
+          {
+            "kind": "component",
+            "id": "invite",
+            "type": "kn.action-button",
+            "componentVersion": "1.3.0",
+            "props": {
+              "label": "Invite someone",
+              "icon": "mail",
+              "route": "core.org.people.invite"
+            },
+            "slots": {},
+            "events": {}
+          },
           {
             "kind": "component",
             "id": "record-list",
@@ -6040,9 +6053,47 @@
       }
     },
     {
+      "name": "core.org.people.invite",
+      "displayName": "Invite someone",
+      "description": "Invites a person by email to a node at or below yours, with a profile you may grant (kn-dev spec p9/07 R20, R34).",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "header",
+            "type": "kn.page-header",
+            "componentVersion": "1.1.0",
+            "props": {
+              "title": "Invite someone"
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "invite",
+            "type": "core.org-node-invite",
+            "componentVersion": "1.0.0",
+            "props": {
+              "personRoute": "core.org.people.detail"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
       "name": "core.org.people.detail",
       "displayName": "Person",
-      "description": "A person in your organization: their attributes and the account actions on a user you own.",
+      "description": "A person in your organization: their attributes, their assignments at your node or below, and the account actions on a user you own (kn-dev spec p9/07 R34).",
       "active": true,
       "published": true,
       "area": "setup",
@@ -6056,7 +6107,7 @@
             "kind": "component",
             "id": "record-detail",
             "type": "kn.record-detail",
-            "componentVersion": "1.0.0",
+            "componentVersion": "1.5.0",
             "props": {
               "collection": "users",
               "id": {
@@ -6077,7 +6128,68 @@
                 "core.users.api-tokens"
               ]
             },
-            "slots": {},
+            "slots": {
+              "tabs": [
+                {
+                  "kind": "component",
+                  "id": "assignments",
+                  "type": "kn.record-section",
+                  "componentVersion": "1.2.0",
+                  "props": {
+                    "title": "Assignments"
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "kind": "component",
+                        "id": "assignment-list",
+                        "type": "kn.record-list",
+                        "componentVersion": "1.11.0",
+                        "props": {
+                          "collection": "org-assignments",
+                          "columnLayout": [
+                            {
+                              "field": "orgNode"
+                            },
+                            {
+                              "field": "profile"
+                            },
+                            {
+                              "field": "status"
+                            },
+                            {
+                              "field": "lastUsedAt"
+                            }
+                          ],
+                          "fixedFilters": [
+                            {
+                              "field": "user",
+                              "op": "eq",
+                              "value": {
+                                "$route": "id"
+                              }
+                            }
+                          ],
+                          "routes": {
+                            "list": "core.org.people",
+                            "detail": "core.org.assignments.edit",
+                            "new": "core.org.people.assignments.new",
+                            "edit": "core.org.assignments.edit"
+                          },
+                          "rowActions": [
+                            "edit",
+                            "delete"
+                          ]
+                        },
+                        "slots": {},
+                        "events": {}
+                      }
+                    ]
+                  },
+                  "events": {}
+                }
+              ]
+            },
             "events": {}
           }
         ]
@@ -6134,7 +6246,7 @@
     {
       "name": "core.org.nodes.detail",
       "displayName": "Node",
-      "description": "A node at or below yours: its attributes, health, usage, the nodes below it and its people (kn-dev spec p9/13 R9, R13).",
+      "description": "A node at or below yours: its attributes, health, usage, the nodes below it, its people, and a new node below it (kn-dev spec p9/13 R9, R13, R16).",
       "active": true,
       "published": true,
       "area": "setup",
@@ -6403,6 +6515,34 @@
                     ]
                   },
                   "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "add-below",
+                  "type": "kn.record-section",
+                  "componentVersion": "1.2.0",
+                  "props": {
+                    "title": "Add below"
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "kind": "component",
+                        "id": "provision",
+                        "type": "core.org-node-provision",
+                        "componentVersion": "1.0.0",
+                        "props": {
+                          "parent": {
+                            "$route": "id"
+                          },
+                          "nodeRoute": "core.org.nodes.detail"
+                        },
+                        "slots": {},
+                        "events": {}
+                      }
+                    ]
+                  },
+                  "events": {}
                 }
               ]
             },
@@ -6448,7 +6588,7 @@
     {
       "name": "core.org.assignments.new",
       "displayName": "New assignment",
-      "description": "Assigns a person a profile at a node (kn-dev spec p9/13 R15).",
+      "description": "Assigns a person a profile at a node; from a node's page the node, from a person's page the person (kn-dev spec p9/13 R15, p9/07 R34).",
       "active": true,
       "published": true,
       "area": "setup",
@@ -6477,6 +6617,11 @@
                 },
                 "profile": {
                   "choicesFrom": "/api/assignable-profiles"
+                },
+                "user": {
+                  "value": {
+                    "$route": "user"
+                  }
                 }
               }
             },

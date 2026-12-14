@@ -64,3 +64,55 @@ export const orgNodeProvisionDescriptor: SetupDescriptor = {
       'Each field is labelled and a refusal is tied to its field with role alert; the outcome is announced in a polite status region.',
   },
 };
+
+/** `core.org-node-invite`: a person invited by email to a node in reach, with a profile, in one command. */
+export const orgNodeInviteDescriptor: SetupDescriptor = {
+  authorPermission: 'MANAGE_USERS',
+  key: 'core.org-node-invite',
+  displayName: 'Invite a person to a node',
+  description:
+    "Invites a person by email to a node in the caller's reach with a profile, in one POST /api/org-node-invitations (kn-dev spec p9/07 R20): the node is searched by name among the nodes the caller lists, the profile is one of GET /api/assignable-profiles. A 202 opens personRoute with the invited user's id; each refusal shows at its field; a lost answer is never sent again. Without MANAGE_USERS it reads nothing.",
+  category: 'setup',
+  icon: 'mail',
+  version: '1.0.0',
+  placements: ['view'],
+  codeExport: null,
+  propsSchema: {
+    type: 'object',
+    properties: {
+      personRoute: {
+        type: 'string',
+        title: 'Person page',
+        description: "The route an invitation opens, with the invited user's id as its id parameter.",
+        'x-kn-ref': { type: 'ui-routes', by: 'key', scope: 'tenant', onDelete: 'restrict' },
+        'x-kn-order': 0,
+      },
+    },
+    additionalProperties: false,
+  },
+  events: [],
+  slots: [],
+  testIds: {
+    root: 'org-node-invite',
+    parts: [
+      { id: 'org-node-invite-email', description: "The person's email." },
+      { id: 'org-node-invite-first-name', description: 'Their first name, used only for a new account.' },
+      { id: 'org-node-invite-last-name', description: 'Their last name, used only for a new account.' },
+      { id: 'org-node-invite-user-type', description: 'A member or a portal user, used only for a new account.' },
+      { id: 'org-node-invite-org-node', description: 'The node, searched by name among the nodes in reach.' },
+      { id: 'org-node-invite-profile', description: 'The profiles the caller may grant.' },
+      { id: 'org-node-invite-submit', description: 'Sends the one invitation.' },
+      { id: 'org-node-invite-form-error', description: 'A refusal with no field of its own.' },
+      { id: 'org-node-invite-status', description: 'The live region: sent, or a lost answer.' },
+      { id: 'org-node-invite-error', description: 'The profiles could not be read; Retry reads them again.' },
+      { id: 'org-node-invite-loading', description: 'The profiles are being read.' },
+      { id: 'org-node-invite-not-allowed', description: 'The caller lacks MANAGE_USERS.' },
+    ],
+  },
+  a11y: {
+    pattern: 'form',
+    keyboard: [{ keys: 'Tab', action: 'Moves through the fields and the Invite button.' }],
+    notes:
+      'Each field is labelled and a refusal is tied to its field with role alert; the node is a combobox; the outcome is announced in a polite status region.',
+  },
+};

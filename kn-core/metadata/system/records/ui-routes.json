@@ -2125,6 +2125,26 @@
       "nodeAdmin": true
     },
     {
+      "name": "core.org.people.invite",
+      "path": "/org/people/invite",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.org.people.invite",
+        "params": {
+          "slots": true
+        }
+      },
+      "title": "Invite someone",
+      "permissions": [
+        "MANAGE_USERS"
+      ],
+      "enabled": true,
+      "sortOrder": 0,
+      "nodeAdmin": true
+    },
+    {
       "name": "core.org.people.detail",
       "path": "/org/people/:id",
       "area": "setup",
@@ -2210,6 +2230,26 @@
     {
       "name": "core.org.assignments.new",
       "path": "/org/nodes/:orgNode/assignments/new",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.org.assignments.new",
+        "params": {
+          "slots": true
+        }
+      },
+      "title": "New assignment",
+      "permissions": [
+        "MANAGE_USERS"
+      ],
+      "enabled": true,
+      "sortOrder": 0,
+      "nodeAdmin": true
+    },
+    {
+      "name": "core.org.people.assignments.new",
+      "path": "/org/people/:user/assignments/new",
       "area": "setup",
       "chrome": "setup",
       "target": {
