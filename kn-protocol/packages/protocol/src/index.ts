@@ -320,7 +320,7 @@ export type ListViewFilters = ({
 /**
  * Relative value v1 (a stored filter's value bound for each reader)
  *
- * One closed grammar for the stored filters that have no binding language: a list view's filters (`list-view-filters.v1`), a tree level's filter (`ui-hierarchy-levels.v1`) and `kn.record-list`'s `fixedFilters` (kn-dev spec p8/18 R10–R16). Each value is an object with one member, bound by the client when the list or level is read: `{"$user": "id"}` the signed-in user's id; `{"$today": "<duration>"}` today in the user's time zone moved by a signed ISO 8601 duration of years, months, weeks and days; `{"$now": "<duration>"}` the current instant moved by a signed ISO 8601 duration that may also have hours, minutes and seconds. A duration is at most 100 years and has no fractions. Where each may stand (R11): `$user` on a LOOKUP to `users` with `eq` or `neq`; `$today` on a DATE or DATETIME field and `$now` on a DATETIME field, with `eq`, `neq`, `gt`, `gte`, `lt` or `lte`; never an item of an `in` array. Anything else is `invalidToken` at the value's pointer. Binding (R15): `$today` on a DATE field is the date `YYYY-MM-DD`; on a DATETIME field the instant that date starts in the user's zone, in RFC 3339 UTC; `$now` an RFC 3339 UTC instant; calendar steps in the user's zone (`P1M` from 31 January is the last day of February). A token that needs a user, with no one signed in, makes the read return nothing. A list binds its tokens once per load (R16).
+ * One closed grammar for the stored filters that have no binding language: a list view's filters (`list-view-filters.v1`), a tree level's filter (`ui-hierarchy-levels.v1`) and `kn.record-list`'s `fixedFilters` (kn-dev spec p8/18 R10–R16). Each value is an object with one member, bound by the client when the list or level is read: `{"$user": "id"}` the signed-in user's id; `{"$user": "orgNode"}` the caller's binding node (kn-dev spec p9/13 R5); `{"$today": "<duration>"}` today in the user's time zone moved by a signed ISO 8601 duration of years, months, weeks and days; `{"$now": "<duration>"}` the current instant moved by a signed ISO 8601 duration that may also have hours, minutes and seconds. A duration is at most 100 years and has no fractions. Where each may stand (R11): `$user: id` on a LOOKUP to `users` with `eq` or `neq`; `$user: orgNode` on the field `id` of `org-nodes` or a LOOKUP to `org-nodes`, with `eq` or `neq`; `$today` on a DATE or DATETIME field and `$now` on a DATETIME field, with `eq`, `neq`, `gt`, `gte`, `lt` or `lte`; never an item of an `in` array. Anything else is `invalidToken` at the value's pointer. Binding (R15): `$today` on a DATE field is the date `YYYY-MM-DD`; on a DATETIME field the instant that date starts in the user's zone, in RFC 3339 UTC; `$now` an RFC 3339 UTC instant; calendar steps in the user's zone (`P1M` from 31 January is the last day of February). A token that needs a user, with no one signed in, makes the read return nothing. A list binds its tokens once per load (R16).
  *
  * Source: `schemas/ui/relative-value.v1.schema.json`.
  */
@@ -2192,6 +2192,53 @@ export type RenderModelModuleRouteButton = ({
 });
 
 /**
+ * kn.org-node-usage render model v1
+ *
+ * The `model` of a `kn.org-node-usage` node (kn-dev spec p9/13 R10–R12): one org node's usage against its caps, or each of its children's, and one health level per node computed by the core (`org_node_usage::health`). A renderer draws what is served and computes nothing. Events: `page {number}` (children mode), `open {id}` (a row's link), `$retry` on an error.
+ *
+ * Source: `schemas/ui/render-models/kn.org-node-usage.v1.schema.json`.
+ */
+export type RenderModelOrgNodeUsage = ({
+  status: "loading";
+  mode: "node" | "children";
+  compact: boolean;
+  label: string;
+} | {
+  status: "error";
+  mode: "node" | "children";
+  compact: boolean;
+  label: string;
+  errorText: string;
+  retryLabel: string;
+} | {
+  status: "ready";
+  mode: "node";
+  compact: boolean;
+  label: string;
+  /** A refused usage read (`403`): `blocks.orgUsage.unavailable`, shown in place of the meters; else null. */
+  unavailable: string | null;
+  columns: RenderModelOrgNodeUsageColumns;
+  /** The node; null when the read served none. */
+  node: (RenderModelOrgNodeUsageEntry | null);
+} | {
+  status: "ready";
+  mode: "children";
+  compact: boolean;
+  label: string;
+  unavailable: string | null;
+  columns: RenderModelOrgNodeUsageColumns;
+  rows: RenderModelOrgNodeUsageEntry[];
+  /** `blocks.orgUsage.empty` when the node has no children on this page; else null. */
+  emptyText: string | null;
+  page: {
+    number: number;
+    totalPages: number;
+    previous: boolean;
+    next: boolean;
+  };
+});
+
+/**
  * kn.progress render model v1
  *
  * The `model` of a `kn.progress` node (kn-dev spec p2/44 R37–R39): `progressModel` (`progress/model.json`) and its texts.
@@ -4016,12 +4063,12 @@ export type UiMenuItemsItem = {
 } & (unknown | unknown | unknown | unknown);
 
 /**
- * The signed-in user's id (kn-dev spec p3/12 D4).
+ * `id`: the signed-in user's id (kn-dev spec p3/12 D4). `orgNode`: the caller's binding node, the principal's `orgNode` (kn-dev spec p9/13 R5).
  *
  * Source: `schemas/ui/relative-value.v1.schema.json#/$defs/user`.
  */
 export type RelativeValueUser = {
-  $user: "id";
+  $user: "id" | "orgNode";
 };
 
 /**
@@ -8465,6 +8512,62 @@ export type RenderModelModuleRouteButtonConfirm = (null | {
   description: string;
   confirmLabel: string;
 });
+
+/**
+ * The meters shown (`meters`, `quota:*` expanded, else every served meter), each with its served label.
+ *
+ * Source: `schemas/ui/render-models/kn.org-node-usage.v1.schema.json#/$defs/columns`.
+ */
+export type RenderModelOrgNodeUsageColumns = {
+  meter: string;
+  label: string;
+}[];
+
+/** Source: `schemas/ui/render-models/kn.org-node-usage.v1.schema.json#/$defs/entry`. */
+export type RenderModelOrgNodeUsageEntry = {
+  id: string;
+  /** The node's served name. */
+  name: string | null;
+  nodeType: string | null;
+  /** The node's own served status (`ACTIVE`, `SUSPENDED`). */
+  status: string | null;
+  /** R11's level, first match wins; the renderer maps it to a tone and `blocks.orgUsage.health.<level>`. */
+  health: "ok" | "near" | "full" | "suspended" | "offboarding";
+  /** The meter that decided `near` or `full`; else null. */
+  healthMeter: string | null;
+  /** The link to the block's `open` route with `id` (the renderer sends `open {id}`); null when none is set or the manifest does not list the route. */
+  open: (RenderModelOrgNodeUsageLink | null);
+  /** One cell per shown meter, in `columns` order; null where the node was served no such meter. */
+  meters: ((RenderModelOrgNodeUsageCell | null))[];
+};
+
+/** Source: `schemas/ui/render-models/kn.org-node-usage.v1.schema.json#/$defs/cell`. */
+export type RenderModelOrgNodeUsageCell = {
+  /** The served meter: `seats`, `portal-seats`, `nodes`, `api-calls`, `flow-runs` or `quota:<name>`. */
+  meter: string;
+  /** The served label. */
+  label: string;
+  /** The subtree's use. */
+  used: number;
+  /** The node's own use. */
+  direct: number;
+  /** The served limit; null when none is served. */
+  limit: number | null;
+  /** Where the limit comes from; null with no limit. */
+  limitSource: "override" | "entitlement" | "default" | null;
+  /** The meter counts a period (today, UTC). */
+  period: boolean;
+  usedText: string;
+  directText: string;
+  limitText: string | null;
+  periodText: string | null;
+};
+
+/** Source: `schemas/ui/render-models/kn.org-node-usage.v1.schema.json#/$defs/link`. */
+export type RenderModelOrgNodeUsageLink = {
+  route: string;
+  params: { [key: string]: string };
+};
 
 /**
  * One field of the detail's record (spec p2/34 R6, R7): its display text and, when the caller may change it, `editable` with `editLabel`. `editing` while its inline edit is open: the renderer sends `fieldChange {value}`, `commitField`, `cancelField`; `editField` opens it; `search {field, text}` searches a reference's target.

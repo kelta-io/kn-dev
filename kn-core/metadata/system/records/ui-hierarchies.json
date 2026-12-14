@@ -1,0 +1,46 @@
+{
+  "collection": "ui-hierarchies",
+  "records": [
+    {
+      "name": "core.org-tree",
+      "displayName": "Org tree",
+      "description": "The org tree from the caller's binding node down (kn-dev spec p9/13 R6): the top row is the root at the root, the binding node below it.",
+      "levels": [
+        {
+          "key": "top",
+          "collection": "org-nodes",
+          "filter": [
+            {
+              "field": "id",
+              "op": "eq",
+              "value": {
+                "$user": "orgNode"
+              }
+            }
+          ],
+          "label": "name",
+          "badge": "nodeType",
+          "status": "status",
+          "open": "core.org.nodes.detail"
+        },
+        {
+          "key": "nodes",
+          "collection": "org-nodes",
+          "parent": {
+            "level": "top",
+            "field": "parent"
+          },
+          "recursive": "parent",
+          "searchFields": [
+            "name",
+            "externalKey"
+          ],
+          "label": "name",
+          "badge": "nodeType",
+          "status": "status",
+          "open": "core.org.nodes.detail"
+        }
+      ]
+    }
+  ]
+}

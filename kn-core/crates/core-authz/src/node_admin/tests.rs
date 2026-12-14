@@ -119,3 +119,51 @@ fn only_literal_operations_admit() {
     }
     assert!(!admits("profiles"));
 }
+
+/// Kn-dev spec p9/13 R7 (G5): a node admin's `_aggregate` of `org-nodes` is a count, grouped by
+/// and filtered on the tree's own fields; every other parameter is `400 INVALID_QUERY` at
+/// itself. Outside the gate's `subtree-admin` admission (the root) nothing is narrowed.
+#[test]
+fn org_node_aggregate_is_count_only() {
+    let pairs = |list: &[(&str, &str)]| -> Vec<(String, String)> {
+        list.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect()
+    };
+    for admitted in [
+        vec![],
+        vec![("groupBy", "parent")],
+        vec![("groupBy", "parent,status")],
+        vec![("groupBy", "nodeType"), ("filter[parent][eq]", "x")],
+        vec![("filter[id][in]", "a,b"), ("groupBy", "parent")],
+        vec![("filter[status]", "ACTIVE")],
+        vec![("filter[nodeType][neq]", "customer")],
+    ] {
+        assert!(aggregate_count_only(&pairs(&admitted)).is_ok(), "{admitted:?}");
+    }
+    for (parameter, value) in [
+        ("groupBy", "name"),
+        ("groupBy", "parent,externalKey"),
+        ("minOf", "name"),
+        ("maxOf", "name"),
+        ("sumOf", "depth"),
+        ("avgOf", "depth"),
+        ("timeBucket", "day"),
+        ("timeZone", "UTC"),
+        ("filter[parent][descendantOf]", "x"),
+        ("filter[parent][ancestorsOf]", "x"),
+        ("filter[name][eq]", "A"),
+        ("filter[parent][gt]", "x"),
+        ("filter[parent][eq][x]", "x"),
+        ("page[size]", "10"),
+    ] {
+        let refused = aggregate_count_only(&pairs(&[("groupBy", "parent"), (parameter, value)])).unwrap_err();
+        assert_eq!(refused.status(), axum::http::StatusCode::BAD_REQUEST, "{parameter}");
+        assert_eq!(refused.code(), "INVALID_QUERY", "{parameter}");
+        assert_eq!(
+            refused.errors()[0]["source"]["parameter"],
+            serde_json::json!(parameter),
+            "{parameter}"
+        );
+    }
+    // Outside the gate's admission (a root binding) the generic `_aggregate` is unchanged.
+    assert!(!admits(ORG_NODES));
+}

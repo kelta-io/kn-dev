@@ -1,0 +1,1709 @@
+{
+  "catalog": [
+    {
+      "a11y": {
+        "pattern": "tree"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.tree",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "breadcrumbs": {
+            "default": false,
+            "type": "boolean"
+          },
+          "collectionState": {
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "type": "string",
+            "x-kn-state": "string"
+          },
+          "height": {
+            "default": 480,
+            "maximum": 2000,
+            "minimum": 120,
+            "type": "integer"
+          },
+          "hierarchy": {
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "levelState": {
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "type": "string",
+            "x-kn-state": "string"
+          },
+          "pageSize": {
+            "default": 50,
+            "maximum": 200,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "persistKey": {
+            "maxLength": 150,
+            "type": "string"
+          },
+          "presets": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "key": {
+                  "maxLength": 50,
+                  "pattern": "^[a-z][a-zA-Z0-9-]*$",
+                  "type": "string"
+                },
+                "label": {
+                  "maxLength": 100,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "level": {
+                  "maxLength": 50,
+                  "pattern": "^[a-z][a-zA-Z0-9]*$",
+                  "type": "string"
+                },
+                "statuses": {
+                  "items": {
+                    "maxLength": 100,
+                    "type": "string"
+                  },
+                  "maxItems": 20,
+                  "minItems": 1,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "key",
+                "label",
+                "level",
+                "statuses"
+              ],
+              "type": "object"
+            },
+            "maxItems": 20,
+            "type": "array"
+          },
+          "reparent": {
+            "default": false,
+            "type": "boolean"
+          },
+          "search": {
+            "default": true,
+            "type": "boolean"
+          },
+          "searchLimit": {
+            "default": 50,
+            "maximum": 200,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "selection": {
+            "default": "single",
+            "enum": [
+              "none",
+              "single",
+              "multi",
+              "checkbox"
+            ],
+            "type": "string"
+          },
+          "state": {
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "type": "string",
+            "x-kn-state": "string"
+          }
+        },
+        "required": [
+          "hierarchy"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.1.0"
+    }
+  ],
+  "context": {
+    "capabilities": [],
+    "locale": "x-fixture",
+    "now": "2026-03-31T12:00:00Z",
+    "renderer": "web",
+    "slug": "acme",
+    "timeZone": "Europe/Berlin",
+    "weekStart": 1
+  },
+  "description": "kn.tree search across two levels of one collection (kn-dev spec p9/13 R8), core.org-tree at the binding node nA: the binding node found by both levels, with an ancestor (n0) above it in its path, is merged into the loaded top row and drawn once, with n0 dropped; nA1, whose path is nA, is drawn under the top row, never as a nodes row under an ancestor.",
+  "manifest": {
+    "principal": {
+      "id": "u1",
+      "orgNode": "nA"
+    },
+    "routes": [
+      {
+        "area": "setup",
+        "name": "core.org.nodes.detail",
+        "path": "/org/nodes/:id",
+        "permissions": [],
+        "target": {
+          "kind": "component",
+          "params": {
+            "collection": "org-nodes"
+          },
+          "ref": "kn.record-detail"
+        }
+      }
+    ]
+  },
+  "runners": [
+    "core"
+  ],
+  "steps": [
+    {
+      "expect": {
+        "effects": [
+          {
+            "frame": {
+              "subscriptionId": "00000000-0000-4000-8000-000000000001",
+              "type": "view.subscribe",
+              "view": "acme.page"
+            },
+            "kind": "realtime.send"
+          },
+          {
+            "afterMs": 5000,
+            "id": "e1",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "1",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": []
+                  },
+                  "status": "pending",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": null,
+              "name": null
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "open",
+        "sizeClass": "regular",
+        "target": {
+          "view": "acme.page"
+        }
+      },
+      "note": "open"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e2",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/ui-views/acme.page/render",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e3",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "frame": {
+          "sequence": "1",
+          "subscriptionId": "00000000-0000-4000-8000-000000000001",
+          "type": "view.subscribed",
+          "watchGeneration": "0190a0c0-0000-7000-8000-0000000000aa"
+        },
+        "kind": "realtime"
+      },
+      "note": "the ack"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e4",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/ui-hierarchies",
+            "query": [
+              [
+                "filter[name][eq]",
+                "core.org-tree"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e5",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "a11y": {
+                          "role": "tree",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "tree",
+                        "key": "kn.tree",
+                        "kind": "component",
+                        "model": {
+                          "data": "pending"
+                        },
+                        "props": {
+                          "breadcrumbs": true,
+                          "hierarchy": "core.org-tree",
+                          "searchLimit": 10,
+                          "state": "chosen"
+                        },
+                        "slots": {},
+                        "status": "ready",
+                        "testId": "view-node-tree",
+                        "version": "1.0.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+              "name": "acme.page"
+            }
+          }
+        ]
+      },
+      "input": {
+        "id": "e2",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "area": "app",
+                "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+                "contractVersion": 1,
+                "definition": {
+                  "actions": {},
+                  "nodes": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "tree",
+                      "kind": "component",
+                      "props": {
+                        "breadcrumbs": true,
+                        "hierarchy": "core.org-tree",
+                        "searchLimit": 10,
+                        "state": "chosen"
+                      },
+                      "slots": {},
+                      "type": "kn.tree"
+                    }
+                  ],
+                  "schemaVersion": 1,
+                  "sources": {},
+                  "state": {
+                    "chosen": {
+                      "default": null,
+                      "schema": {
+                        "maxLength": 64,
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    }
+                  }
+                },
+                "viewVersion": 1
+              },
+              "id": "acme.page",
+              "meta": {
+                "effectiveLimits": {
+                  "maxActions": 64,
+                  "maxActionsPerEvent": 8,
+                  "maxBindingSegments": 16,
+                  "maxBytes": 262144,
+                  "maxDepth": 32,
+                  "maxNodes": 500,
+                  "maxSourceConcurrency": 4,
+                  "maxSourcePageSize": 200,
+                  "maxSources": 12,
+                  "sourceTimeoutMs": 5000
+                },
+                "viewStamp": {
+                  "authzRevision": "1",
+                  "catalogGeneration": "1",
+                  "globalGeneration": "1",
+                  "limitGeneration": "1",
+                  "subjectId": "0190a0c0-0000-7000-8000-000000000001",
+                  "tenantId": "0190a0c0-0000-7000-8000-000000000002"
+                }
+              },
+              "type": "view-renders"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the render answer"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "frame": {
+              "collection": "org-nodes",
+              "type": "subscribe"
+            },
+            "kind": "realtime.send"
+          },
+          {
+            "headers": {},
+            "id": "e6",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/org-nodes",
+            "query": [
+              [
+                "fields[org-nodes]",
+                "name,nodeType,status"
+              ],
+              [
+                "filter[id][eq]",
+                "nA"
+              ],
+              [
+                "sort",
+                "name"
+              ],
+              [
+                "page[number]",
+                "1"
+              ],
+              [
+                "page[size]",
+                "50"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e7",
+            "kind": "timer"
+          },
+          {
+            "afterMs": 800,
+            "id": "e8",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "tree",
+                "op": "add",
+                "path": "/model/activeKey",
+                "value": "#loading"
+              },
+              {
+                "id": "tree",
+                "op": "add",
+                "path": "/model/count",
+                "value": 1
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/data",
+                "value": "ready"
+              },
+              {
+                "id": "tree",
+                "op": "add",
+                "path": "/model/label",
+                "value": "Org tree"
+              },
+              {
+                "id": "tree",
+                "op": "add",
+                "path": "/model/moveError",
+                "value": null
+              },
+              {
+                "id": "tree",
+                "op": "add",
+                "path": "/model/partial",
+                "value": false
+              },
+              {
+                "id": "tree",
+                "op": "add",
+                "path": "/model/path",
+                "value": []
+              },
+              {
+                "id": "tree",
+                "op": "add",
+                "path": "/model/presets",
+                "value": []
+              },
+              {
+                "id": "tree",
+                "op": "add",
+                "path": "/model/reparent",
+                "value": false
+              },
+              {
+                "id": "tree",
+                "op": "add",
+                "path": "/model/rowHeight",
+                "value": 32
+              },
+              {
+                "id": "tree",
+                "op": "add",
+                "path": "/model/rows",
+                "value": [
+                  {
+                    "depth": 1,
+                    "focused": true,
+                    "index": 0,
+                    "key": "#loading",
+                    "kind": "loading",
+                    "parent": ""
+                  }
+                ]
+              },
+              {
+                "id": "tree",
+                "op": "add",
+                "path": "/model/scrollTop",
+                "value": 0
+              },
+              {
+                "id": "tree",
+                "op": "add",
+                "path": "/model/search",
+                "value": null
+              },
+              {
+                "id": "tree",
+                "op": "add",
+                "path": "/model/searchable",
+                "value": true
+              },
+              {
+                "id": "tree",
+                "op": "add",
+                "path": "/model/selection",
+                "value": "single"
+              },
+              {
+                "id": "tree",
+                "op": "add",
+                "path": "/model/window",
+                "value": {
+                  "end": 1,
+                  "start": 0
+                }
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e4",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "displayName": "Org tree",
+                  "levels": [
+                    {
+                      "badge": "nodeType",
+                      "collection": "org-nodes",
+                      "filter": [
+                        {
+                          "field": "id",
+                          "op": "eq",
+                          "value": {
+                            "$user": "orgNode"
+                          }
+                        }
+                      ],
+                      "key": "top",
+                      "label": "name",
+                      "open": "core.org.nodes.detail",
+                      "status": "status"
+                    },
+                    {
+                      "badge": "nodeType",
+                      "collection": "org-nodes",
+                      "key": "nodes",
+                      "label": "name",
+                      "open": "core.org.nodes.detail",
+                      "parent": {
+                        "field": "parent",
+                        "level": "top"
+                      },
+                      "recursive": "parent",
+                      "searchFields": [
+                        "name",
+                        "externalKey"
+                      ],
+                      "status": "status"
+                    }
+                  ],
+                  "name": "core.org-tree"
+                },
+                "id": "h1",
+                "type": "ui-hierarchies"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the hierarchy answers"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e9",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/org-nodes/_aggregate",
+            "query": [
+              [
+                "groupBy",
+                "parent"
+              ],
+              [
+                "filter[parent][in]",
+                "nA"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e10",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "id": "e6",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "name": "Region A",
+                  "nodeType": "REGION",
+                  "status": "ACTIVE"
+                },
+                "id": "nA",
+                "relationships": {
+                  "parent": {
+                    "data": {
+                      "id": "n0",
+                      "type": "org-nodes"
+                    }
+                  }
+                },
+                "type": "org-nodes"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "meta": {
+              "page": {
+                "total": 1,
+                "totalPages": 1
+              }
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the top level answers: the binding node nA"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/activeKey",
+                "value": "top/nA"
+              },
+              {
+                "id": "tree",
+                "op": "add",
+                "path": "/model/rows/0/badge",
+                "value": "REGION"
+              },
+              {
+                "id": "tree",
+                "op": "add",
+                "path": "/model/rows/0/check",
+                "value": null
+              },
+              {
+                "id": "tree",
+                "op": "add",
+                "path": "/model/rows/0/expanded",
+                "value": false
+              },
+              {
+                "id": "tree",
+                "op": "add",
+                "path": "/model/rows/0/hasChildren",
+                "value": true
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/rows/0/key",
+                "value": "top/nA"
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/rows/0/kind",
+                "value": "node"
+              },
+              {
+                "id": "tree",
+                "op": "add",
+                "path": "/model/rows/0/label",
+                "value": "Region A"
+              },
+              {
+                "id": "tree",
+                "op": "add",
+                "path": "/model/rows/0/level",
+                "value": "top"
+              },
+              {
+                "id": "tree",
+                "op": "add",
+                "path": "/model/rows/0/loading",
+                "value": false
+              },
+              {
+                "id": "tree",
+                "op": "add",
+                "path": "/model/rows/0/movable",
+                "value": false
+              },
+              {
+                "id": "tree",
+                "op": "add",
+                "path": "/model/rows/0/posinset",
+                "value": 1
+              },
+              {
+                "id": "tree",
+                "op": "add",
+                "path": "/model/rows/0/selected",
+                "value": false
+              },
+              {
+                "id": "tree",
+                "op": "add",
+                "path": "/model/rows/0/setsize",
+                "value": 1
+              },
+              {
+                "id": "tree",
+                "op": "add",
+                "path": "/model/rows/0/status",
+                "value": "ACTIVE"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e9",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "groups": [
+                  {
+                    "count": 2,
+                    "key": {
+                      "parent": "nA"
+                    }
+                  }
+                ]
+              },
+              "id": "00000000000000000000000000000000",
+              "type": "record-aggregates"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the counts answer"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e11",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/org-nodes",
+            "query": [
+              [
+                "fields[org-nodes]",
+                "name,nodeType,status"
+              ],
+              [
+                "filter[id][eq]",
+                "nA"
+              ],
+              [
+                "filter[name][icontains]",
+                "a"
+              ],
+              [
+                "sort",
+                "name"
+              ],
+              [
+                "page[size]",
+                "10"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e12",
+            "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e13",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/org-nodes",
+            "query": [
+              [
+                "fields[org-nodes]",
+                "name,nodeType,status,parent"
+              ],
+              [
+                "filter[name][icontains]",
+                "a"
+              ],
+              [
+                "sort",
+                "name"
+              ],
+              [
+                "page[size]",
+                "10"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e14",
+            "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e15",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/org-nodes",
+            "query": [
+              [
+                "fields[org-nodes]",
+                "name,nodeType,status,parent"
+              ],
+              [
+                "filter[externalKey][icontains]",
+                "a"
+              ],
+              [
+                "sort",
+                "name"
+              ],
+              [
+                "page[size]",
+                "10"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e16",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/activeKey",
+                "value": "#loading"
+              },
+              {
+                "id": "tree",
+                "op": "remove",
+                "path": "/model/rows/0/badge"
+              },
+              {
+                "id": "tree",
+                "op": "remove",
+                "path": "/model/rows/0/check"
+              },
+              {
+                "id": "tree",
+                "op": "remove",
+                "path": "/model/rows/0/expanded"
+              },
+              {
+                "id": "tree",
+                "op": "remove",
+                "path": "/model/rows/0/hasChildren"
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/rows/0/key",
+                "value": "#loading"
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/rows/0/kind",
+                "value": "loading"
+              },
+              {
+                "id": "tree",
+                "op": "remove",
+                "path": "/model/rows/0/label"
+              },
+              {
+                "id": "tree",
+                "op": "remove",
+                "path": "/model/rows/0/level"
+              },
+              {
+                "id": "tree",
+                "op": "remove",
+                "path": "/model/rows/0/loading"
+              },
+              {
+                "id": "tree",
+                "op": "remove",
+                "path": "/model/rows/0/movable"
+              },
+              {
+                "id": "tree",
+                "op": "remove",
+                "path": "/model/rows/0/posinset"
+              },
+              {
+                "id": "tree",
+                "op": "remove",
+                "path": "/model/rows/0/selected"
+              },
+              {
+                "id": "tree",
+                "op": "remove",
+                "path": "/model/rows/0/setsize"
+              },
+              {
+                "id": "tree",
+                "op": "remove",
+                "path": "/model/rows/0/status"
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/search",
+                "value": {
+                  "hits": 0,
+                  "preset": null,
+                  "status": "pending",
+                  "term": "a",
+                  "truncated": false
+                }
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "tree",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "tree",
+                  "key": "kn.tree",
+                  "kind": "component",
+                  "model": {
+                    "activeKey": "#loading",
+                    "count": 1,
+                    "data": "ready",
+                    "label": "Org tree",
+                    "moveError": null,
+                    "partial": false,
+                    "path": [],
+                    "presets": [],
+                    "reparent": false,
+                    "rowHeight": 32,
+                    "rows": [
+                      {
+                        "depth": 1,
+                        "focused": true,
+                        "index": 0,
+                        "key": "#loading",
+                        "kind": "loading",
+                        "parent": ""
+                      }
+                    ],
+                    "scrollTop": 0,
+                    "search": {
+                      "hits": 0,
+                      "preset": null,
+                      "status": "pending",
+                      "term": "a",
+                      "truncated": false
+                    },
+                    "searchable": true,
+                    "selection": "single",
+                    "window": {
+                      "end": 1,
+                      "start": 0
+                    }
+                  },
+                  "props": {
+                    "breadcrumbs": true,
+                    "hierarchy": "core.org-tree",
+                    "searchLimit": 10,
+                    "state": "chosen"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-tree",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "search",
+        "node": "tree",
+        "payload": {
+          "term": "a"
+        },
+        "session": "s1"
+      },
+      "note": "search a"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/search/hits",
+                "value": 1
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e11",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "name": "Region A",
+                  "nodeType": "REGION",
+                  "status": "ACTIVE"
+                },
+                "id": "nA",
+                "relationships": {
+                  "parent": {
+                    "data": {
+                      "id": "n0",
+                      "type": "org-nodes"
+                    }
+                  }
+                },
+                "type": "org-nodes"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "meta": {
+              "page": {
+                "total": 1,
+                "totalPages": 1
+              }
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the top level matches nA"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/search/hits",
+                "value": 3
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e13",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "name": "Region A",
+                  "nodeType": "REGION",
+                  "status": "ACTIVE"
+                },
+                "id": "nA",
+                "relationships": {
+                  "parent": {
+                    "data": {
+                      "id": "n0",
+                      "type": "org-nodes"
+                    }
+                  }
+                },
+                "type": "org-nodes"
+              },
+              {
+                "attributes": {
+                  "name": "Area A1",
+                  "nodeType": "AREA",
+                  "status": "ACTIVE"
+                },
+                "id": "nA1",
+                "relationships": {
+                  "parent": {
+                    "data": {
+                      "id": "nA",
+                      "type": "org-nodes"
+                    }
+                  }
+                },
+                "type": "org-nodes"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "meta": {
+              "page": {
+                "total": 2,
+                "totalPages": 1
+              }
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the nodes level matches nA itself and nA1"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e17",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/org-nodes",
+            "query": [
+              [
+                "fields[org-nodes]",
+                "name,nodeType,status,parent"
+              ],
+              [
+                "filter[parent][ancestorsOf]",
+                "nA"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e18",
+            "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e19",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/org-nodes",
+            "query": [
+              [
+                "fields[org-nodes]",
+                "name,nodeType,status,parent"
+              ],
+              [
+                "filter[parent][ancestorsOf]",
+                "nA1"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e20",
+            "kind": "timer"
+          }
+        ],
+        "patches": [],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "tree",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "tree",
+                  "key": "kn.tree",
+                  "kind": "component",
+                  "model": {
+                    "activeKey": "#loading",
+                    "count": 1,
+                    "data": "ready",
+                    "label": "Org tree",
+                    "moveError": null,
+                    "partial": false,
+                    "path": [],
+                    "presets": [],
+                    "reparent": false,
+                    "rowHeight": 32,
+                    "rows": [
+                      {
+                        "depth": 1,
+                        "focused": true,
+                        "index": 0,
+                        "key": "#loading",
+                        "kind": "loading",
+                        "parent": ""
+                      }
+                    ],
+                    "scrollTop": 0,
+                    "search": {
+                      "hits": 3,
+                      "preset": null,
+                      "status": "pending",
+                      "term": "a",
+                      "truncated": false
+                    },
+                    "searchable": true,
+                    "selection": "single",
+                    "window": {
+                      "end": 1,
+                      "start": 0
+                    }
+                  },
+                  "props": {
+                    "breadcrumbs": true,
+                    "hierarchy": "core.org-tree",
+                    "searchLimit": 10,
+                    "state": "chosen"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-tree",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e15",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [],
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "meta": {
+              "page": {
+                "total": 0,
+                "totalPages": 1
+              }
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "no externalKey matches"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": []
+      },
+      "input": {
+        "id": "e17",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "name": "Root",
+                  "nodeType": "ROOT",
+                  "status": "ACTIVE"
+                },
+                "id": "n0",
+                "type": "org-nodes"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "meta": {
+              "page": {
+                "total": 1,
+                "totalPages": 1
+              }
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "nA's path holds an ancestor above it, n0"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/activeKey",
+                "value": "top/nA"
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/count",
+                "value": 2
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/rows",
+                "value": [
+                  {
+                    "badge": "REGION",
+                    "check": null,
+                    "depth": 1,
+                    "expanded": true,
+                    "focused": true,
+                    "hasChildren": true,
+                    "index": 0,
+                    "key": "top/nA",
+                    "kind": "node",
+                    "label": "Region A",
+                    "level": "top",
+                    "loading": false,
+                    "movable": false,
+                    "parent": "",
+                    "posinset": 1,
+                    "selected": false,
+                    "setsize": 1,
+                    "status": "ACTIVE"
+                  },
+                  {
+                    "badge": "AREA",
+                    "check": null,
+                    "depth": 2,
+                    "expanded": false,
+                    "focused": false,
+                    "hasChildren": false,
+                    "index": 1,
+                    "key": "nodes/nA1",
+                    "kind": "node",
+                    "label": "Area A1",
+                    "level": "nodes",
+                    "loading": false,
+                    "movable": false,
+                    "parent": "top/nA",
+                    "posinset": 1,
+                    "selected": false,
+                    "setsize": 1,
+                    "status": "ACTIVE"
+                  }
+                ]
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/search/status",
+                "value": "ready"
+              },
+              {
+                "id": "tree",
+                "op": "replace",
+                "path": "/model/window/end",
+                "value": 2
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "tree",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "tree",
+                  "key": "kn.tree",
+                  "kind": "component",
+                  "model": {
+                    "activeKey": "top/nA",
+                    "count": 2,
+                    "data": "ready",
+                    "label": "Org tree",
+                    "moveError": null,
+                    "partial": false,
+                    "path": [],
+                    "presets": [],
+                    "reparent": false,
+                    "rowHeight": 32,
+                    "rows": [
+                      {
+                        "badge": "REGION",
+                        "check": null,
+                        "depth": 1,
+                        "expanded": true,
+                        "focused": true,
+                        "hasChildren": true,
+                        "index": 0,
+                        "key": "top/nA",
+                        "kind": "node",
+                        "label": "Region A",
+                        "level": "top",
+                        "loading": false,
+                        "movable": false,
+                        "parent": "",
+                        "posinset": 1,
+                        "selected": false,
+                        "setsize": 1,
+                        "status": "ACTIVE"
+                      },
+                      {
+                        "badge": "AREA",
+                        "check": null,
+                        "depth": 2,
+                        "expanded": false,
+                        "focused": false,
+                        "hasChildren": false,
+                        "index": 1,
+                        "key": "nodes/nA1",
+                        "kind": "node",
+                        "label": "Area A1",
+                        "level": "nodes",
+                        "loading": false,
+                        "movable": false,
+                        "parent": "top/nA",
+                        "posinset": 1,
+                        "selected": false,
+                        "setsize": 1,
+                        "status": "ACTIVE"
+                      }
+                    ],
+                    "scrollTop": 0,
+                    "search": {
+                      "hits": 3,
+                      "preset": null,
+                      "status": "ready",
+                      "term": "a",
+                      "truncated": false
+                    },
+                    "searchable": true,
+                    "selection": "single",
+                    "window": {
+                      "end": 2,
+                      "start": 0
+                    }
+                  },
+                  "props": {
+                    "breadcrumbs": true,
+                    "hierarchy": "core.org-tree",
+                    "searchLimit": 10,
+                    "state": "chosen"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-tree",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e19",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "name": "Region A",
+                  "nodeType": "REGION",
+                  "status": "ACTIVE"
+                },
+                "id": "nA",
+                "relationships": {
+                  "parent": {
+                    "data": {
+                      "id": "n0",
+                      "type": "org-nodes"
+                    }
+                  }
+                },
+                "type": "org-nodes"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "meta": {
+              "page": {
+                "total": 1,
+                "totalPages": 1
+              }
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "nA1's path is nA"
+    }
+  ]
+}

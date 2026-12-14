@@ -269,6 +269,39 @@ pub fn at_binding(rows: Vec<Map<String, Value>>, at_root: bool) -> Vec<Map<Strin
         .collect()
 }
 
+/// The routes the manifest can list for a caller of `user_type` at its binding: [`visible_routes`]
+/// then [`at_binding`]. The manifest and the view admission below the root (kn-dev spec p9/13
+/// R2) both call it, so a route the manifest hides admits no view.
+pub fn listed_routes(
+    rows: Vec<Map<String, Value>>,
+    user_type: &str,
+    keys: &BTreeSet<&str>,
+    setup_views: &BTreeSet<&str>,
+    setup_grade: impl Fn(&str) -> bool,
+    at_root: bool,
+) -> Vec<Map<String, Value>> {
+    at_binding(visible_routes(rows, user_type, keys, setup_views, setup_grade), at_root)
+}
+
+/// Kn-dev spec p9/13 R2: the views the `setup` routes among `rows` (already [`listed_routes`])
+/// that `held` opens ([`opened_routes`]) place: each one's `target` view (`kind: view`, `ref`) and,
+/// for a route with `chrome: setup`, the setup chrome [`core_views::CHROME_VIEW`].
+pub fn offered_setup_views(rows: Vec<Map<String, Value>>, held: impl Fn(&str) -> bool) -> BTreeSet<String> {
+    let mut views = BTreeSet::new();
+    for row in opened_routes(rows, "setup", held) {
+        if let Some(target) = row.get("target")
+            && target.get("kind").and_then(Value::as_str) == Some("view")
+            && let Some(name) = target.get("ref").and_then(Value::as_str)
+        {
+            views.insert(name.to_owned());
+        }
+        if text(&row, "chrome") == "setup" {
+            views.insert(core_views::CHROME_VIEW.to_owned());
+        }
+    }
+    views
+}
+
 /// A config type's generated schema with its `$ref` resources and pattern cache prepared once,
 /// so a manifest read checks its rows without copying the schema or compiling a pattern again.
 pub struct RowSchema {

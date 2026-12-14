@@ -340,3 +340,18 @@ Seeded beside `ui.layout.collapsed`, with the same scope, exposure and default: 
 `<view>/<node>` to the primary pane's share of a `kn.split-view`, a number from 0.2 to 0.6. The
 UI core writes it by read-modify-write when the user moves the divider and keeps the newest 500
 entries; kn-core reads nothing from it.
+
+## The provider console's client settings (kn-dev spec p9/13 R11, R18)
+
+Seeded in `core_settings::seed` and `metadata/system/platform/setting-definitions.json`, both
+core-owned, exposure `client` (served through the manifest's settings), scopes platform and tenant
+only, so never a node admin's (no `org-node` scope, not `nodeAdminEditable`) and one value per
+tenant:
+
+- `ui.org-console.usage-warn-ratio`: a number 0.5–0.99, default 0.8. kn-ui-core's
+  `org_node_usage::health` shows a node `near` its cap when a meter with a limit above 0 has
+  `used ≥ limit × ratio`.
+- `ui.org-switcher.menu-items`: an integer 1–20, default 7. The most live assignments the user
+  menu's switch group lists before "All places…".
+
+kn-core reads neither. Test: `core_settings::seed::tests::console_settings_definitions`.
