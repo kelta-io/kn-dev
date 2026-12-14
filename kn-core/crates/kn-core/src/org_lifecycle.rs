@@ -1,6 +1,7 @@
 //! Node lifecycle (kn-dev spec p9/12): the routes the generic record routes do not serve.
 //!
 //! - [`provision`]: `POST /{slug}/api/org-node-provisions` (R7–R15).
+//! - [`offboardings`]: an offboarding's start and cancel (R22–R28).
 //!
 //! The export's files and its early erasure live below an offboarding
 //! (`/{slug}/api/org-node-offboardings/{id}/export/…`), where no generic route reaches. Until the
@@ -15,6 +16,7 @@ use core_settings::api::RequestHead;
 use kn_service::{RequestId, Routes};
 
 pub mod end_work;
+pub mod offboardings;
 pub mod provision;
 
 /// The offboardings' collection, whose export routes these are.
@@ -37,6 +39,11 @@ where
     routes
         // R7: a command with no read route; the node is read at `/api/org-nodes/{id}` (R14).
         .post_api(provision::PATH, &provision::POLICY, provision::provision)
+        // R23, R28: the start and the cancel; the reads are the generic routes' (R29).
+        .post_api(offboardings::PATH, &core_api::routes::NONE, offboardings::start)
+        .get_api(offboardings::PATH, &core_api::routes::LIST, offboardings::list)
+        .patch_api(offboardings::ONE_PATH, &core_api::routes::NONE, offboardings::update)
+        .get_api(offboardings::ONE_PATH, &core_api::routes::GET, offboardings::one)
         .get(MANIFEST_PATH, not_yet)
         .get(PART_PATH, not_yet)
         .delete(EXPORT_PATH, not_yet)

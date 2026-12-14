@@ -813,6 +813,11 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
                     core_org_tree::node_events::END_WORK_KIND,
                     Arc::new(org_lifecycle::end_work::EndWork::new(records.clone(), flow_engine)),
                 ),
+                // Kn-dev spec p9/12 R30: an offboarding's export (not built yet: the job ends).
+                (
+                    org_lifecycle::offboardings::EXPORT_KIND,
+                    Arc::new(org_lifecycle::offboardings::ExportPending),
+                ),
                 (config_git::PUSH_KIND, config_git.push_handler()),
                 (core_modules::installs::NOTICE_KIND, Arc::new(module_notices)),
                 (core_modules::health::PROBE_KIND, Arc::new(module_probes)),

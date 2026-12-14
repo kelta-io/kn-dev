@@ -1,0 +1,526 @@
+//! `/{slug}/api/org-node-offboardings` (kn-dev spec p9/12 R22–R28, R57): an offboarding's start
+//! and cancel. Reads are the generic routes' (R29); the static paths below would otherwise answer a
+//! `GET` `405`, since a static path wins over `/{slug}/api/{collection}` for every method, so the
+//! list and the single read are registered here and delegate to them.
+//!
+//! The routes are `root-only` (R22): the tree gate refuses a binding below the root with
+//! `403 ORG_NODE_NOT_ENFORCED` before they run. A start and a cancel need no signed-in session
+//! (R58): they hand out and erase nothing of the customer's.
+
+use axum::body::Bytes;
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use axum::response::Response;
+use core_api::RecordsState;
+use core_api::records::{Gate as _, Operation};
+use core_authz::{ApiError, AuthzState, RecordGate};
+use core_metadata::store::Tx;
+use core_org_tree::lifecycle::{self, Refusal, Requester, status};
+use core_settings::api::RequestHead;
+use kn_audit::Target as AuditTarget;
+use kn_audit::details::{OrgNodeOffboardingCancelled, OrgNodeOffboardingStarted};
+use kn_db::{DbError, TenantTx};
+use kn_jobs::{JobQueue, NewJob, NodeContext};
+use kn_service::RequestId;
+use serde_json::{Map, Value, json};
+use std::time::Duration;
+use uuid::Uuid;
+
+use super::OFFBOARDINGS;
+
+/// `POST` (start) and `GET` (the list).
+pub const PATH: &str = "/{slug}/api/org-node-offboardings";
+/// `PATCH` (cancel; the confirm, retry and resume are later steps) and `GET` (one).
+pub const ONE_PATH: &str = "/{slug}/api/org-node-offboardings/{id}";
+/// The permission of every write (R22).
+pub const OFFBOARD_ORG_NODES: &str = "OFFBOARD_ORG_NODES";
+/// The queue kind of the export (R30).
+pub const EXPORT_KIND: &str = "core.org-node.export";
+/// R23's audit.
+pub const STARTED: &str = "org-node.offboarding-started";
+/// R28's audit.
+pub const CANCELLED: &str = "org-node.offboarding-cancelled";
+
+const ORG_NODES: &str = "org-nodes";
+/// The root assignment of a caller whose credential names none (R23: the requester's).
+const ROOT_ASSIGNMENT: &str = "SELECT id FROM org_assignment \
+     WHERE tenant_id = $1 AND user_id = $2 AND org_node_id = $1 AND status = 'ACTIVE'";
+
+/// The export job of offboarding `id` (R30).
+pub fn export_job(id: Uuid) -> NewJob {
+    NewJob::new(EXPORT_KIND, json!({ "offboardingId": id }))
+}
+
+fn payload(detail: impl Into<String>, pointer: &str) -> ApiError {
+    ApiError::at(StatusCode::BAD_REQUEST, "INVALID_PAYLOAD", detail, pointer)
+}
+
+fn api(error: core_api::ApiError) -> ApiError {
+    let retry = error.status() == StatusCode::SERVICE_UNAVAILABLE;
+    let refused = ApiError::from(error);
+    if retry { refused.with_retry_after(1) } else { refused }
+}
+
+fn database(error: impl std::fmt::Display) -> ApiError {
+    ApiError::internal(&error)
+}
+
+fn meta(name: &str, value: Value) -> Map<String, Value> {
+    let mut meta = Map::new();
+    meta.insert(name.to_owned(), value);
+    meta
+}
+
+/// A [`Refusal`] as its answer (R23, R28, R57). `pointer` names the member a refusal of the
+/// request's own value is about.
+fn refused(refusal: Refusal, pointer: &str) -> ApiError {
+    match refusal {
+        Refusal::Root => ApiError::at(
+            StatusCode::CONFLICT,
+            lifecycle::ORG_NODE_ROOT,
+            "The root is never offboarded",
+            pointer,
+        ),
+        Refusal::Frozen { offboarding } => ApiError::at(
+            StatusCode::CONFLICT,
+            lifecycle::ORG_NODE_OFFBOARDING,
+            "An offboarding already freezes this node, an ancestor or a descendant",
+            pointer,
+        )
+        .with_meta(meta("offboarding", json!(offboarding.to_string()))),
+        Refusal::NotSuspended { status } => ApiError::at(
+            StatusCode::CONFLICT,
+            lifecycle::ORG_NODE_NOT_SUSPENDED,
+            "Only a suspended node is offboarded",
+            pointer,
+        )
+        .with_meta(meta("status", json!(status))),
+        Refusal::NotFound => ApiError::not_found("No such resource"),
+        Refusal::Transition { from, to } => {
+            let mut meta = meta("from", json!(from));
+            meta.insert("to".into(), json!(to));
+            ApiError::at(
+                StatusCode::CONFLICT,
+                lifecycle::INVALID_STATUS_TRANSITION,
+                format!("An offboarding in {from} cannot become {to}"),
+                "/data/attributes/status",
+            )
+            .with_meta(meta)
+        }
+        Refusal::Db(error) => db(error),
+    }
+}
+
+fn db(error: DbError) -> ApiError {
+    match error {
+        DbError::LockTimeout | DbError::StatementTimeout | DbError::PoolTimeout => ApiError::busy(&error),
+        DbError::OrgNodeOffboarding { offboarding } => ApiError::new(
+            StatusCode::CONFLICT,
+            lifecycle::ORG_NODE_OFFBOARDING,
+            "The node is frozen by an offboarding",
+        )
+        .with_meta(meta("offboarding", json!(offboarding))),
+        other => database(other),
+    }
+}
+
+/// R23's body: `data.type`, and `relationships.orgNode` only.
+fn parse_start(bytes: &[u8]) -> Result<Uuid, ApiError> {
+    let body: Value =
+        serde_json::from_slice(bytes).map_err(|_| ApiError::invalid("The body is not a JSON:API document"))?;
+    let data = body
+        .get("data")
+        .and_then(Value::as_object)
+        .ok_or_else(|| payload("The document has a resource object", "/data"))?;
+    if let Some(name) = data
+        .keys()
+        .find(|name| !matches!(name.as_str(), "type" | "attributes" | "relationships"))
+    {
+        return Err(payload("An offboarding takes its node only", &format!("/data/{name}")));
+    }
+    if data.get("type").and_then(Value::as_str) != Some(OFFBOARDINGS) {
+        return Err(ApiError::at(
+            StatusCode::CONFLICT,
+            "TYPE_MISMATCH",
+            "The resource is an org-node-offboardings resource",
+            "/data/type",
+        ));
+    }
+    match data.get("attributes") {
+        None => {}
+        Some(Value::Object(attributes)) if attributes.is_empty() => {}
+        Some(Value::Object(attributes)) => {
+            let name = attributes.keys().next().cloned().unwrap_or_default();
+            return Err(ApiError::at(
+                StatusCode::BAD_REQUEST,
+                core_metadata::pipeline::UNKNOWN_ATTRIBUTE,
+                format!("A start has no attribute {name}"),
+                &format!("/data/attributes/{name}"),
+            ));
+        }
+        Some(_) => return Err(payload("The attributes are an object", "/data/attributes")),
+    }
+    let relationships = data
+        .get("relationships")
+        .and_then(Value::as_object)
+        .ok_or_else(|| payload("An offboarding names its node", "/data/relationships"))?;
+    if let Some(name) = relationships.keys().find(|name| name.as_str() != "orgNode") {
+        return Err(payload(
+            format!("An offboarding has no relationship {name}"),
+            &format!("/data/relationships/{name}"),
+        ));
+    }
+    let pointer = "/data/relationships/orgNode";
+    let node = relationships
+        .get("orgNode")
+        .and_then(|r| r.get("data"))
+        .ok_or_else(|| payload("An offboarding names its node", pointer))?;
+    if node.get("type").and_then(Value::as_str) != Some(ORG_NODES) {
+        return Err(payload("orgNode is an org-nodes resource", pointer));
+    }
+    node.get("id")
+        .and_then(Value::as_str)
+        .and_then(|id| Uuid::parse_str(id).ok())
+        .ok_or_else(|| payload("orgNode names no id", pointer))
+}
+
+/// The update's `status` (R28), checked against the path's id.
+fn parse_update(bytes: &[u8], id: Uuid) -> Result<(String, Map<String, Value>), ApiError> {
+    let body: Value =
+        serde_json::from_slice(bytes).map_err(|_| ApiError::invalid("The body is not a JSON:API document"))?;
+    let data = body
+        .get("data")
+        .and_then(Value::as_object)
+        .ok_or_else(|| payload("The document has a resource object", "/data"))?;
+    if data.get("type").and_then(Value::as_str) != Some(OFFBOARDINGS) {
+        return Err(ApiError::at(
+            StatusCode::CONFLICT,
+            "TYPE_MISMATCH",
+            "The resource is an org-node-offboardings resource",
+            "/data/type",
+        ));
+    }
+    if data.get("id").and_then(Value::as_str).and_then(|s| Uuid::parse_str(s).ok()) != Some(id) {
+        return Err(ApiError::at(
+            StatusCode::CONFLICT,
+            "ID_MISMATCH",
+            "The resource's id is the path's",
+            "/data/id",
+        ));
+    }
+    let attributes = data
+        .get("attributes")
+        .and_then(Value::as_object)
+        .cloned()
+        .ok_or_else(|| payload("The attributes are an object", "/data/attributes"))?;
+    if let Some(name) = attributes
+        .keys()
+        .find(|name| !matches!(name.as_str(), "status" | "confirmExportSha256"))
+    {
+        return Err(ApiError::at(
+            StatusCode::BAD_REQUEST,
+            core_metadata::pipeline::UNKNOWN_ATTRIBUTE,
+            format!("An offboarding has no writable attribute {name}"),
+            &format!("/data/attributes/{name}"),
+        ));
+    }
+    let status = attributes
+        .get("status")
+        .and_then(Value::as_str)
+        .ok_or_else(|| payload("An update names a status", "/data/attributes/status"))?
+        .to_owned();
+    Ok((status, attributes))
+}
+
+fn lock_timeout(records: &RecordsState<RecordGate>) -> Duration {
+    records
+        .settings()
+        .platform()
+        .millis_or(core_org_tree::LOCK_TIMEOUT_KEY, core_org_tree::LOCK_TIMEOUT_DEFAULT)
+}
+
+/// The record routes' read of the row, answered with `status` (R23: `202`).
+async fn read(
+    records: RecordsState<RecordGate>,
+    request_id: RequestId,
+    head: RequestHead,
+    slug: String,
+    id: Uuid,
+    status: StatusCode,
+) -> Response {
+    let mut response = core_api::records::get::<RecordGate>(
+        State(records),
+        request_id,
+        head,
+        Path((slug, OFFBOARDINGS.to_owned(), id.to_string())),
+    )
+    .await;
+    if response.status() == StatusCode::OK {
+        *response.status_mut() = status;
+    }
+    response
+}
+
+/// The caller's write transaction and actor: a user holding `OFFBOARD_ORG_NODES` at the root,
+/// not delegated (R22).
+async fn admitted<'a>(
+    records: &'a RecordsState<RecordGate>,
+    identity: &'a core_authz::records::Identity,
+    operation: Operation,
+) -> Result<(TenantTx<'a>, core_metadata::Actor, Uuid, Option<Uuid>), ApiError> {
+    let gate = records.gate();
+    // R22: an agent never offboards (agent tier `never`).
+    if identity.is_delegated() {
+        return Err(ApiError::forbidden("An agent never offboards a node"));
+    }
+    let scope = gate.scope(identity);
+    let (mut tx, _) = gate
+        .begin_write(records.db(), identity, scope, OFFBOARDINGS, None, operation)
+        .await
+        .map_err(api)?;
+    let caller = gate.caller(identity, &mut tx).await.map_err(api)?;
+    if !gate.permission_result(&caller, OFFBOARD_ORG_NODES).map_err(api)? {
+        return Err(api(core_api::ApiError::forbidden(operation.action(), OFFBOARDINGS)));
+    }
+    let actor = gate.actor(&caller).ok_or_else(ApiError::unauthorized)?;
+    let core_metadata::Actor::User { user_id, .. } = &actor else {
+        return Err(ApiError::forbidden("Only a user offboards a node"));
+    };
+    let user = *user_id;
+    let assignment = gate.bound(identity).map(|(_, assignment)| assignment);
+    Ok((tx, actor, user, assignment))
+}
+
+/// `POST /{slug}/api/org-node-offboardings` (R23).
+pub(crate) async fn start(
+    State(records): State<RecordsState<RecordGate>>,
+    State(authz): State<AuthzState>,
+    request_id: RequestId,
+    head: RequestHead,
+    Path(slug): Path<String>,
+    bytes: Bytes,
+) -> Result<Response, ApiError> {
+    let node = parse_start(&bytes)?;
+    let identity = records.gate().identify(&head).await.map_err(api)?;
+    let correlation = request_id.to_string();
+    let (mut tx, actor, user, bound) = admitted(&records, &identity, Operation::Create).await?;
+    // R23: the requester's root assignment, the export's reader (R35).
+    let assignment = match bound {
+        Some(assignment) => assignment,
+        None => sqlx::query_scalar::<_, Uuid>(ROOT_ASSIGNMENT)
+            .bind(tx.tenant().as_uuid())
+            .bind(user)
+            .fetch_optional(tx.conn())
+            .await
+            .map_err(database)?
+            .ok_or_else(|| ApiError::forbidden("The requester holds no assignment at the root"))?,
+    };
+    let started = lifecycle::start(&mut tx, node, Requester { user, assignment }, lock_timeout(&records))
+        .await
+        .map_err(|refusal| match refusal {
+            // R23: a node out of the caller's reach reads as no node.
+            Refusal::NotFound => payload_reference(),
+            other => refused(other, "/data/relationships/orgNode"),
+        })?;
+    let pipeline = records.engine().pipeline();
+    let audit = pipeline
+        .emitter()
+        .audit()
+        .ok_or_else(|| ApiError::internal(&"an offboarding needs the audit queue"))?;
+    let event = core_metadata::audit::builder(STARTED, &actor, Some(&correlation), None)
+        .target(Some(AuditTarget::new(OFFBOARDINGS, started.id.to_string(), None)))
+        .details(&OrgNodeOffboardingStarted {
+            org_node: node,
+            node_count: u64::try_from(started.node_count).unwrap_or_default(),
+        })
+        .build()
+        .map_err(database)?;
+    let pending = vec![
+        core_metadata::audit::record(audit, &mut Tx::Tenant(&mut tx), event)
+            .await
+            .map_err(ApiError::from)?,
+    ];
+    // R30: the export, in the requester's context at the root (06 R2).
+    let context = NodeContext::bound(&mut tx, Some(assignment), Some(user), &core_org_tree::hop::HopCheck)
+        .await
+        .map_err(|e| ApiError::forbidden(&format!("The requester's context ended: {e}")))?;
+    let queue = core_jobs::engine::queue();
+    queue
+        .enqueue(&mut tx, &context, export_job(started.id))
+        .await
+        .map_err(database)?;
+    let receipts = pipeline
+        .emitter()
+        .outbox()
+        .commit(tx, pending)
+        .await
+        .map_err(database)?;
+    authz.echo(&receipts).await;
+    wake(&queue);
+    Ok(read(records, request_id, head, slug, started.id, StatusCode::ACCEPTED).await)
+}
+
+fn wake(queue: &JobQueue) {
+    queue.wake();
+}
+
+/// R23: an `orgNode` that names no node in the tenant.
+fn payload_reference() -> ApiError {
+    ApiError::at(
+        StatusCode::BAD_REQUEST,
+        core_metadata::guards::references::REFERENCE,
+        "No such org node",
+        "/data/relationships/orgNode",
+    )
+}
+
+/// `PATCH /{slug}/api/org-node-offboardings/{id}` (R28; R57's other steps answer
+/// `409 INVALID_STATUS_TRANSITION` until they are built).
+pub(crate) async fn update(
+    State(records): State<RecordsState<RecordGate>>,
+    State(authz): State<AuthzState>,
+    request_id: RequestId,
+    head: RequestHead,
+    Path((slug, id)): Path<(String, String)>,
+    bytes: Bytes,
+) -> Result<Response, ApiError> {
+    let id = Uuid::parse_str(&id).map_err(|_| ApiError::not_found("No such resource"))?;
+    let (to, _) = parse_update(&bytes, id)?;
+    let identity = records.gate().identify(&head).await.map_err(api)?;
+    let correlation = request_id.to_string();
+    let (mut tx, actor, _, _) = admitted(&records, &identity, Operation::Update).await?;
+    if to != status::CANCELLED {
+        let from: Option<String> =
+            sqlx::query_scalar("SELECT status FROM org_node_offboarding WHERE tenant_id = $1 AND id = $2")
+                .bind(tx.tenant().as_uuid())
+                .bind(id)
+                .fetch_optional(tx.conn())
+                .await
+                .map_err(database)?;
+        let from = from.ok_or_else(|| ApiError::not_found("No such resource"))?;
+        return Err(refused(Refusal::Transition { from, to }, "/data/attributes/status"));
+    }
+    let cancelled = lifecycle::cancel(&mut tx, id, lock_timeout(&records))
+        .await
+        .map_err(|refusal| refused(refusal, "/data/attributes/status"))?;
+    let pipeline = records.engine().pipeline();
+    let audit = pipeline
+        .emitter()
+        .audit()
+        .ok_or_else(|| ApiError::internal(&"an offboarding needs the audit queue"))?;
+    let event = core_metadata::audit::builder(CANCELLED, &actor, Some(&correlation), None)
+        .target(Some(AuditTarget::new(OFFBOARDINGS, id.to_string(), None)))
+        .details(&OrgNodeOffboardingCancelled {
+            org_node: cancelled.node,
+            from_status: cancelled.from,
+            reason: "requested".to_owned(),
+        })
+        .build()
+        .map_err(database)?;
+    let pending = vec![
+        core_metadata::audit::record(audit, &mut Tx::Tenant(&mut tx), event)
+            .await
+            .map_err(ApiError::from)?,
+    ];
+    let receipts = pipeline
+        .emitter()
+        .outbox()
+        .commit(tx, pending)
+        .await
+        .map_err(database)?;
+    authz.echo(&receipts).await;
+    Ok(read(records, request_id, head, slug, id, StatusCode::OK).await)
+}
+
+/// `GET /{slug}/api/org-node-offboardings`: the generic list (R29).
+pub(crate) async fn list(
+    state: State<RecordsState<RecordGate>>,
+    request_id: RequestId,
+    head: RequestHead,
+    Path(slug): Path<String>,
+) -> Response {
+    core_api::records::list::<RecordGate>(state, request_id, head, Path((slug, OFFBOARDINGS.to_owned()))).await
+}
+
+/// `GET /{slug}/api/org-node-offboardings/{id}`: the generic read (R29).
+pub(crate) async fn one(
+    state: State<RecordsState<RecordGate>>,
+    request_id: RequestId,
+    head: RequestHead,
+    Path((slug, id)): Path<(String, String)>,
+) -> Response {
+    core_api::records::get::<RecordGate>(state, request_id, head, Path((slug, OFFBOARDINGS.to_owned(), id))).await
+}
+
+/// The export's queue handler until the export lands: it ends the job and leaves the offboarding
+/// `EXPORTING`, so a cancel is the way out.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ExportPending;
+
+impl kn_jobs::Handler for ExportPending {
+    fn run<'a>(&'a self, job: &'a kn_jobs::Job) -> futures::future::BoxFuture<'a, kn_jobs::Outcome> {
+        Box::pin(async move {
+            tracing::info!(job = %job.id, "org-node export: not built yet; the offboarding stays EXPORTING");
+            kn_jobs::Outcome::Done
+        })
+    }
+
+    fn give_up<'a, 'db: 'a>(
+        &'a self,
+        _job: &'a kn_jobs::Job,
+        _tx: &'a mut TenantTx<'db>,
+        _why: kn_jobs::GiveUp,
+    ) -> futures::future::BoxFuture<'a, kn_jobs::Result<()>> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn start_doc(relationships: Value) -> Vec<u8> {
+        serde_json::to_vec(&json!({"data": {"type": OFFBOARDINGS, "relationships": relationships}})).unwrap()
+    }
+
+    #[test]
+    fn a_start_names_its_node_only() {
+        let node = Uuid::now_v7();
+        let parsed =
+            parse_start(&start_doc(json!({"orgNode": {"data": {"type": ORG_NODES, "id": node.to_string()}}})));
+        assert_eq!(parsed.unwrap(), node);
+        let refused = parse_start(&start_doc(json!({"parent": {"data": null}}))).unwrap_err();
+        assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
+        let typed = parse_start(&start_doc(json!({"orgNode": {"data": {"type": "users", "id": node.to_string()}}})))
+            .unwrap_err();
+        assert_eq!(typed.code(), "INVALID_PAYLOAD");
+    }
+
+    #[test]
+    fn an_update_names_the_paths_id() {
+        let id = Uuid::now_v7();
+        let body = serde_json::to_vec(&json!({"data": {"type": OFFBOARDINGS, "id": Uuid::nil().to_string(),
+            "attributes": {"status": "CANCELLED"}}}))
+        .unwrap();
+        assert_eq!(parse_update(&body, id).unwrap_err().code(), "ID_MISMATCH");
+        let body = serde_json::to_vec(&json!({"data": {"type": OFFBOARDINGS, "id": id.to_string(),
+            "attributes": {"status": "CANCELLED"}}}))
+        .unwrap();
+        assert_eq!(parse_update(&body, id).unwrap().0, "CANCELLED");
+    }
+
+    #[test]
+    fn refusals_carry_their_meta() {
+        let frozen = refused(Refusal::Frozen { offboarding: Uuid::nil() }, "/data/relationships/orgNode");
+        assert_eq!(frozen.status(), StatusCode::CONFLICT);
+        assert_eq!(frozen.code(), lifecycle::ORG_NODE_OFFBOARDING);
+        let transition = refused(
+            Refusal::Transition {
+                from: "PURGING".into(),
+                to: "CANCELLED".into(),
+            },
+            "/data/attributes/status",
+        );
+        assert_eq!(transition.code(), lifecycle::INVALID_STATUS_TRANSITION);
+    }
+}
