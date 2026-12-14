@@ -283,7 +283,13 @@ async fn rls_hides_another_tenants_entries(pool: PgPoolOptions, connect: PgConne
 /// answers `503` with `Retry-After: 1` and changes nothing.
 #[sqlx::test(migrations = false)]
 async fn the_check_uses_the_hashing_queue(pool: PgPoolOptions, connect: PgConnectOptions) {
-    let s = stack(pool, connect).await;
+    // Five sign-ins and changes back to back from one address: each holds its admission until
+    // the failure floor, so the default four in flight would refuse the sign-in below.
+    let admission = vec![
+        (crate::settings::ADMISSION_ADDRESS, json!(64)),
+        (crate::settings::ADMISSION_TENANT, json!(64)),
+    ];
+    let s = stack_with(pool, connect, admission, false).await;
     let ada = s.user_with_password("ada@example.test", PASSWORD).await;
     let access = s.access("ada@example.test").await;
     assert_eq!(s.change(Some(&access), PASSWORD, NEW_PASSWORD).await.status, 201);
