@@ -72,7 +72,7 @@ pub const FROZEN: [&str; 6] = [
 
 /// The tables with an `org_node_id` column the trigger does not guard, each with its reason
 /// (R27). `freeze_trigger_covers_node_tables` fails on a table in neither list.
-pub const UNFROZEN: [(&str, &str); 17] = [
+pub const UNFROZEN: [(&str, &str); 19] = [
     (
         "flow_run",
         "work: none starts in a suspended subtree (06 R2), and work there may still end (06 R4, R17)",
@@ -99,6 +99,14 @@ pub const UNFROZEN: [(&str, &str); 17] = [
     (
         "org_node_offboarding",
         "the offboarding itself: its status moves while the subtree is frozen",
+    ),
+    (
+        "org_node_usage",
+        "a meter (p9/11 R9): its counter triggers follow the counted rows, which the freeze already guards, and a purge's deletes",
+    ),
+    (
+        "org_node_period_usage",
+        "a meter (p9/11): counts a period's use at the node, written beside the tenant's total; a purge deletes its rows",
     ),
     ("audit_queue.outbox", "events: the audit queue's outbox, as the outbox"),
     (
