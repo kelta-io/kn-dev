@@ -160,7 +160,8 @@ def default_module_repo(key: str) -> str:
 # --- the file -------------------------------------------------------------------------------
 
 
-def load_file(path: Path) -> dict[str, Any]:
+def load_file(path: Path | str) -> dict[str, Any]:
+    path = Path(path)  # distribution.yml passes a name: an error there reads as "history form"
     try:
         data = yaml.safe_load(path.read_text())
     except OSError as e:

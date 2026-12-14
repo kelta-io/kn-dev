@@ -747,6 +747,12 @@ class CliFilesTest(Base):
 
 
 class PartsTest(unittest.TestCase):
+    def test_load_file_takes_a_name_as_distribution_yml_passes_it(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "distribution.yaml"
+            path.write_text("schema: 2\n")
+            self.assertEqual(d.load_file(str(path)), {"schema": 2})
+
     def test_env_names_every_image_and_module(self) -> None:
         _, data = world()
         lines = d.env_lines(data)
