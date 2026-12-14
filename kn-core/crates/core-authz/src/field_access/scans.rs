@@ -200,6 +200,11 @@ fn platform_writers_are_used_only_by_their_owners() {
                 "kn-core/src/org_lifecycle/provision.rs",
             ],
         ),
+        // Kn-dev spec p9/12 R49: a purge's anonymized users, and the guard closing its scope.
+        (
+            concat!("PlatformWriter::", "ORG_NODE_PURGE"),
+            &["core-metadata/src/pipeline.rs", "kn-core/src/org_lifecycle/purge.rs"],
+        ),
         // Kn-dev spec p6/09 C9: a bulk record job's progress, and the guard closing its scope.
         (
             concat!("PlatformWriter::", "BULK_JOBS"),

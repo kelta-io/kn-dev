@@ -817,7 +817,12 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
                 // Kn-dev spec p9/12 R17: a suspended subtree's unfinished work, in batches.
                 (
                     core_org_tree::node_events::END_WORK_KIND,
-                    Arc::new(org_lifecycle::end_work::EndWork::new(records.clone(), flow_engine)),
+                    Arc::new(org_lifecycle::end_work::EndWork::new(records.clone(), flow_engine.clone())),
+                ),
+                // Kn-dev spec p9/12 R40–R51: a confirmed offboarding's purge, step by step.
+                (
+                    org_lifecycle::purge::KIND,
+                    Arc::new(org_lifecycle::purge::Purge::new(records.clone(), flow_engine)),
                 ),
                 // Kn-dev spec p9/12 R30: an offboarding's export (not built yet: the job ends).
                 (

@@ -16,15 +16,15 @@ fn start_body(node: Uuid) -> Value {
 }
 
 /// A file answer: status, headers and bytes.
-struct File {
-    status: StatusCode,
-    headers: reqwest::header::HeaderMap,
-    bytes: Vec<u8>,
+pub(super) struct File {
+    pub(super) status: StatusCode,
+    pub(super) headers: reqwest::header::HeaderMap,
+    pub(super) bytes: Vec<u8>,
 }
 
 impl Harness {
     /// `GET`/`DELETE` of an export path as `user`, bound to `binding` (else its default), raw.
-    async fn export_call(
+    pub(super) async fn export_call(
         &self,
         method: Method,
         path: &str,
@@ -59,7 +59,7 @@ impl Harness {
     }
 
     /// Suspends `node` and starts its offboarding as `b`'s admin; the offboarding's id.
-    async fn offboard(&self, node: Uuid) -> Uuid {
+    pub(super) async fn offboard(&self, node: Uuid) -> Uuid {
         let body = json!({"data": {"type": "org-nodes", "id": node, "attributes": {"status": "SUSPENDED"}}});
         let (status, answer) = self
             .call(
@@ -85,7 +85,7 @@ impl Harness {
     }
 
     /// The offboarding's status once it leaves `EXPORTING`, and its error code.
-    async fn exported(&self, id: Uuid) -> (String, Option<String>) {
+    pub(super) async fn exported(&self, id: Uuid) -> (String, Option<String>) {
         for _ in 0..600 {
             let mut admin = self.tdb.admin().await;
             let row: (String, Option<String>) =
@@ -103,7 +103,7 @@ impl Harness {
         panic!("the export never ended");
     }
 
-    fn export_path(&self, id: Uuid, rest: &str) -> String {
+    pub(super) fn export_path(&self, id: Uuid, rest: &str) -> String {
         api_path(&self.b, &format!("{OFFBOARDINGS}/{id}/export{rest}"))
     }
 

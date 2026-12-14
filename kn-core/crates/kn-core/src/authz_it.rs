@@ -3364,6 +3364,7 @@ pub(crate) mod node_settings;
 mod notify_seed;
 mod offboarding;
 mod offboarding_export;
+mod offboarding_purge;
 mod oidc_discovery;
 mod oidc_providers;
 mod org_assignments;

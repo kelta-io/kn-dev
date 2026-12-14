@@ -605,6 +605,8 @@
 /kn-core/crates/kn-core/migrations/0160_org_node_lifecycle.sql @cklinker
 # spec p9/12: the freeze trigger: which writes a frozen subtree refuses, and that only a purge deletes there
 /kn-core/crates/kn-core/migrations/0161_org_node_freeze.sql @cklinker
+# spec p9/12: the freeze trigger's one update exception: the purge's own reference clears, in its transaction only
+/kn-core/crates/kn-core/migrations/0162_org_node_purge_updates.sql @cklinker
 # spec p9/12: the flow tools' catalog: the org node tools act on the tree as the run's identity
 /kn-core/metadata/system/records/flow-tools.json @cklinker
 # spec p9/12: who writes the settings, seed records and admin profile every provisioned node starts with

@@ -40,6 +40,27 @@ pub async fn find(
     registry: &SystemCollectionRegistry,
     node: Uuid,
 ) -> Result<Vec<Value>, BoxError> {
+    find_in(tx, registry, node, None).await
+}
+
+/// R43's defect guard: the references from outside S to the rows `ids` of collection `target`
+/// (no domain is read).
+pub async fn into(
+    tx: &mut TenantTx<'_>,
+    registry: &SystemCollectionRegistry,
+    node: Uuid,
+    target: &str,
+    ids: &[Uuid],
+) -> Result<Vec<Value>, BoxError> {
+    find_in(tx, registry, node, Some((target, ids))).await
+}
+
+async fn find_in(
+    tx: &mut TenantTx<'_>,
+    registry: &SystemCollectionRegistry,
+    node: Uuid,
+    only: Option<(&str, &[Uuid])>,
+) -> Result<Vec<Value>, BoxError> {
     let tenant = tx.tenant().as_uuid();
     let mut found = Vec::new();
     let mut collections: Vec<Collection> = Vec::new();
@@ -64,6 +85,9 @@ pub async fn find(
                 node_scoped: true,
             });
         }
+    }
+    if let Some((name, _)) = only {
+        targets.retain(|t| t.name == name);
     }
     for source in &collections {
         let table = tx.user_table(source.table())?.quoted();
@@ -103,6 +127,9 @@ pub async fn find(
                     }
                 ));
                 qb.push_bind(tenant);
+                if let Some((_, ids)) = only {
+                    qb.push(" AND t.id = ANY(").push_bind(ids.to_vec()).push(")");
+                }
                 if let Some(column) = &type_column {
                     qb.push(format!(" AND r.{column} = ")).push_bind(target.name.clone());
                 }
@@ -128,6 +155,9 @@ pub async fn find(
                 }));
             }
         }
+    }
+    if only.is_some() {
+        return Ok(found);
     }
     let domains: Vec<Uuid> = sqlx::query_scalar(DOMAINS)
         .bind(tenant)

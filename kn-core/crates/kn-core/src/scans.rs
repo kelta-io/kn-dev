@@ -324,6 +324,7 @@ const ROOT_BINDINGS: &[(&str, &str)] = &[
     ("kn-core:org_lifecycle/export", BACKGROUND),
     ("kn-core:org_lifecycle/erase", BACKGROUND),
     ("offboarding-blockers", BACKGROUND),
+    ("org-node-purge", BACKGROUND),
     ("kn-core:federation", ROUTE),
     ("kn-core:federation/job", BACKGROUND),
     ("kn-core:federation/provision", INTERNAL),

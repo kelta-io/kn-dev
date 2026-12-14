@@ -1,8 +1,7 @@
 # Offboarding a node (kn-dev spec p9/12)
 
 An offboarding freezes a suspended node's subtree, exports it for the requester, and (after the
-requester confirms the manifest's digest) purges it. This runbook covers the export; the purge's
-entries come with it.
+requester confirms the manifest's digest) purges it. This runbook covers the export and the purge.
 
 ## An export that fails with `EXPORT_BUSY`
 
@@ -42,3 +41,39 @@ cancels offboardings left `EXPORTED` or `EXPORT_FAILED` past `org-tree.offboardi
 `org_node_purged_record` ledger of every erased export with `records.erased` events (kn-files
 deletes those records' attachments). A drain stopped by a failure resumes at the next run: an
 erased export whose ledger still has rows is drained again.
+
+## The confirm and the grace period
+
+Only the requester confirms, in a signed-in session (a PAT is `403 OFFBOARDING_NEEDS_SESSION`):
+`PATCH /api/org-node-offboardings/{id}` with `status: PURGE_SCHEDULED` and
+`confirmExportSha256`, the manifest's SHA-256. A wrong digest is `400 exportNotConfirmed`; an
+export with a gap (rows not stored, hidden fields) is `409 EXPORT_INCOMPLETE` with `meta.gaps`; a
+reference into the subtree from outside, or a custom domain or host at a node of it, is
+`409 ORG_NODE_PURGE_BLOCKED` with `meta.blockers`. The purge waits
+`max(org-tree.offboarding.purge-delay-hours, org-tree.offboarding.min-purge-delay-hours)` hours
+(at most 720), fixed on the row as `notBefore`; a later setting change moves no scheduled purge.
+Until it starts, the requester can cancel it.
+
+## A purge that is `PURGE_BLOCKED`
+
+The job checks the blockers again when it starts and before each page of records. A block at the
+start erases nothing. A block partway (a reference written past the freeze, which only a defect
+does) stops the purge where it is: `meta.blockers` names what blocks. Remove the reference, then
+the requester resumes it in a session with `status: PURGING`; the job checks again first. A
+blocked purge is never cancelled: part of it may be gone.
+
+## What a purge erases and keeps
+
+In order, each step resumable from `phase` and `cursor`: the subtree's work (runs end with
+`node-purged`, queued jobs and dead letters go), its runs, bulk jobs, approvals, documents,
+invitations and node settings, its records (with their history, search rows and a ledger row per
+record; `records.purged` events), the history of records deleted there earlier, its assignments
+(their PATs revoked), the accounts that held nothing else (`ANONYMIZED`: personal fields
+nulled; a platform admin, the requester and service users are kept), and its nodes (a tombstone
+each: id, parent, type and `externalKey`, never the name; the `externalKey` is free again). The
+offboarding row, the audit log, the outbox and config history are kept. The export stays the
+requester's until `exportExpiresAt` (`org-tree.offboarding.export-retention-days` after the purge).
+
+A job that fails a step retries it from its cursor; a purge stuck in `PURGING` shows the step in
+`phase` and the error in the job's dead letter. Never edit the row by hand: re-enqueue the job
+(`core.org-node.purge`, payload `{"offboardingId": …}`) and it resumes.

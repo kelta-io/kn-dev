@@ -1188,6 +1188,7 @@ impl Pipeline {
         bulk_jobs_scope(request.actor, collection)?;
         org_invitations_scope(request.actor, collection)?;
         org_node_provision_scope(request.actor, collection, matches!(write, Some(Write::Create)))?;
+        org_node_purge_scope(request.actor, collection, matches!(write, Some(Write::Update)))?;
         if !request.actor.is_api_caller() {
             return Ok(());
         }
@@ -2645,6 +2646,17 @@ fn bulk_jobs_scope(actor: &Actor, collection: &Collection) -> Result<(), WriteEr
     }
     Err(WriteError::Forbidden(format!(
         "The bulk jobs writer does not write {}",
+        collection.name()
+    )))
+}
+
+/// Kn-dev spec p9/12 R49: `ORG_NODE_PURGE`'s scope is closed: `users` updates only.
+fn org_node_purge_scope(actor: &Actor, collection: &Collection, update: bool) -> Result<(), WriteError> {
+    if *actor != Actor::Platform(PlatformWriter::ORG_NODE_PURGE) || (update && collection.name() == "users") {
+        return Ok(());
+    }
+    Err(WriteError::Forbidden(format!(
+        "The purge writer does not write {}",
         collection.name()
     )))
 }

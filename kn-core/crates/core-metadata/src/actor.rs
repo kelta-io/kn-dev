@@ -99,6 +99,7 @@ enum Purpose {
     BulkJobs,
     OrgInvitations,
     OrgNodeProvision,
+    OrgNodePurge,
     #[cfg(any(test, feature = "testing"))]
     Testing,
 }
@@ -306,6 +307,10 @@ impl PlatformWriter {
     /// was checked at save, R3), so the provisioning caller's own is not asked. Only creates of
     /// `setting-values`; every value check of the collection runs.
     pub const ORG_NODE_PROVISION: Self = Self(Purpose::OrgNodeProvision);
+    /// A purge's anonymization of the accounts only the purged subtree held (kn-dev spec p9/12
+    /// R49; kn-core's `org_lifecycle::purge`): `users` updates only, setting `status`
+    /// `ANONYMIZED` and nulling the personal fields. Every other stage of the `users` pipeline runs.
+    pub const ORG_NODE_PURGE: Self = Self(Purpose::OrgNodePurge);
     /// A test's platform writes.
     #[cfg(any(test, feature = "testing"))]
     pub const TESTING: Self = Self(Purpose::Testing);
@@ -335,6 +340,7 @@ impl PlatformWriter {
             Purpose::BulkJobs => "bulk-jobs",
             Purpose::OrgInvitations => "org-invitations",
             Purpose::OrgNodeProvision => "org-node-provision",
+            Purpose::OrgNodePurge => "org-node-purge",
             #[cfg(any(test, feature = "testing"))]
             Purpose::Testing => "testing",
         }
@@ -365,6 +371,7 @@ impl PlatformWriter {
             Purpose::BulkJobs => &Actor::Platform(Self::BULK_JOBS),
             Purpose::OrgInvitations => &Actor::Platform(Self::ORG_INVITATIONS),
             Purpose::OrgNodeProvision => &Actor::Platform(Self::ORG_NODE_PROVISION),
+            Purpose::OrgNodePurge => &Actor::Platform(Self::ORG_NODE_PURGE),
             #[cfg(any(test, feature = "testing"))]
             Purpose::Testing => &Actor::Platform(Self::TESTING),
         }
@@ -395,6 +402,7 @@ impl PlatformWriter {
             Self::BULK_JOBS,
             Self::ORG_INVITATIONS,
             Self::ORG_NODE_PROVISION,
+            Self::ORG_NODE_PURGE,
             #[cfg(any(test, feature = "testing"))]
             Self::TESTING,
         ]
@@ -426,7 +434,8 @@ impl PlatformWriter {
             | Purpose::ApiTools
             | Purpose::BulkJobs
             | Purpose::OrgInvitations
-            | Purpose::OrgNodeProvision => false,
+            | Purpose::OrgNodeProvision
+            | Purpose::OrgNodePurge => false,
             #[cfg(any(test, feature = "testing"))]
             Purpose::Testing => false,
         }
@@ -457,7 +466,8 @@ impl PlatformWriter {
             | Purpose::SandboxLifecycle
             | Purpose::ApiTools
             | Purpose::BulkJobs
-            | Purpose::OrgNodeProvision => false,
+            | Purpose::OrgNodeProvision
+            | Purpose::OrgNodePurge => false,
             #[cfg(any(test, feature = "testing"))]
             Purpose::Testing => false,
         }
@@ -490,6 +500,8 @@ impl PlatformWriter {
             Purpose::OrgInvitations => &[],
             // A node value has no system-maintained field.
             Purpose::OrgNodeProvision => &[],
+            // It writes only fields an admin writes too.
+            Purpose::OrgNodePurge => &[],
             // The converter's own validated set lands with it (Phase 7).
             Purpose::Converter => &[],
             #[cfg(any(test, feature = "testing"))]

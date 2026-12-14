@@ -115,6 +115,111 @@ pub const UNFROZEN: [(&str, &str); 19] = [
     ),
 ];
 
+/// The purge's phases, in order (R40–R51). The row's `phase` names the one it is in.
+pub mod phase {
+    /// R41: unfinished work ended; the queues' rows at S deleted.
+    pub const WORK: &str = "work";
+    /// R42: the subtree's other rows.
+    pub const OTHER: &str = "other";
+    /// R43: the records, page by page.
+    pub const RECORDS: &str = "records";
+    /// R44: the history of records deleted before.
+    pub const HISTORY: &str = "history";
+    /// R48: assignments and their tokens.
+    pub const ASSIGNMENTS: &str = "assignments";
+    /// R49: the accounts only S held.
+    pub const USERS: &str = "users";
+    /// R51: the nodes, their closure and the tombstones.
+    pub const NODES: &str = "nodes";
+    /// Every phase, in order.
+    pub const ALL: [&str; 7] = [WORK, OTHER, RECORDS, HISTORY, ASSIGNMENTS, USERS, NODES];
+}
+
+/// R46: each kn-core table with an `org_node_id` column whose rows at S the purge deletes, with
+/// the phase that deletes them. R51's last probe reads every one.
+pub const PURGED: [(&str, &str); 18] = [
+    ("job_queue", phase::WORK),
+    ("job_queue_dead", phase::WORK),
+    ("outbox_dead", phase::WORK),
+    ("flow_run", phase::OTHER),
+    ("flow_run_step", phase::OTHER),
+    ("flow_signal", phase::OTHER),
+    ("bulk_job", phase::OTHER),
+    ("bulk_job_row", phase::OTHER),
+    ("bulk_job_result", phase::OTHER),
+    ("approval_request", phase::OTHER),
+    ("approval_assignment", phase::OTHER),
+    ("document", phase::OTHER),
+    ("org_node_invitation", phase::OTHER),
+    ("setting_value", phase::OTHER),
+    ("org_assignment", phase::ASSIGNMENTS),
+    ("personal_access_token", phase::ASSIGNMENTS),
+    ("org_node_usage", phase::NODES),
+    ("org_node_period_usage", phase::NODES),
+];
+
+/// R46: the tables with an `org_node_id` column whose rows at S block the purge instead (R39):
+/// the provider removes them first.
+pub const BLOCKING: [(&str, &str); 2] = [
+    ("org_node_domain", "a custom domain at S (10 R7): the provider removes it (R39)"),
+    (
+        "custom_host",
+        "a domain's host, held only while its domain exists (10 R12): it goes with the domain",
+    ),
+];
+
+/// R46, R52: the tables with an `org_node_id` column the purge keeps, each with its reason.
+pub const KEPT: [(&str, &str); 4] = [
+    (
+        "org_node_offboarding",
+        "the offboarding itself, kept forever with its counts (R29, R53)",
+    ),
+    (
+        "outbox",
+        "the purge's own `records.purged` and `org-node.purged` events, published and removed by the relay (rule 8)",
+    ),
+    (
+        "audit_queue.outbox",
+        "audit events, ids and counts only, kept by the audit log's retention (R52)",
+    ),
+    (
+        "audit_queue.outbox_dead",
+        "the audit queue's dead letters, kept by its retention (R52)",
+    ),
+];
+
+/// R46: the tables with a typed record-id column (`record_id` beside a collection column), and
+/// what the purge does with a row naming a record of S: the phase that deletes it, or why it stays.
+pub const RECORD_IDS: [(&str, &str); 9] = [
+    ("data_record_version", "deleted: R43 for a purged record, R44 for one deleted before"),
+    ("kn_data.search_document", "deleted with its record (R43)"),
+    ("search_retry", "deleted with its record (R43)"),
+    (
+        "bulk_job_result",
+        "deleted at S (R42), and outside S when it names a purged record (R42)",
+    ),
+    (
+        "approval_request",
+        "deleted at S (R42); a request bound outside S is work outside S, kept by its retention (R52)",
+    ),
+    (
+        "approval_assignment",
+        "deleted at S (R42); outside S, as its request (R52)",
+    ),
+    (
+        "flow_run",
+        "deleted at S (R42); a run bound outside S is kept by flow-run retention (R52)",
+    ),
+    (
+        "record_version",
+        "configuration history: config records are never at a node (05 R12), so it names none of S",
+    ),
+    (
+        "org_node_purged_record",
+        "the purge's ledger (R36), deleted with the export (R37)",
+    ),
+];
+
 /// A refusal of [`start`] or [`cancel`], with what its answer carries.
 #[derive(Debug, thiserror::Error)]
 pub enum Refusal {
@@ -338,6 +443,22 @@ mod tests {
     fn lists_are_disjoint() {
         for table in FROZEN {
             assert!(UNFROZEN.iter().all(|(t, _)| *t != table), "{table} is in both lists");
+        }
+    }
+
+    #[test]
+    fn purge_lists_are_disjoint() {
+        let mut seen = std::collections::BTreeSet::new();
+        for table in PURGED
+            .iter()
+            .map(|(t, _)| *t)
+            .chain(BLOCKING.iter().map(|(t, _)| *t))
+            .chain(KEPT.iter().map(|(t, _)| *t))
+        {
+            assert!(seen.insert(table), "{table} is in two purge lists");
+        }
+        for (_, phase) in PURGED {
+            assert!(phase::ALL.contains(&phase), "{phase}");
         }
     }
 

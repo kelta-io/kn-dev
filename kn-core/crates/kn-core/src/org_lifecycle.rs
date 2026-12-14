@@ -7,6 +7,7 @@
 //!   its early erasure below an offboarding (`/{slug}/api/org-node-offboardings/{id}/export/…`,
 //!   R35, R37, R58), [`erase`]: the erasure, the ledger's `records.erased` and the expiry job
 //!   (R37, R54).
+//! - [`purge`]: the purge job (R40–R51) the confirm and a resume enqueue.
 
 use core_api::records::RecordsState;
 use core_authz::records::RecordGate;
@@ -19,6 +20,7 @@ pub mod erase;
 pub mod export;
 pub mod offboardings;
 pub mod provision;
+pub mod purge;
 pub mod tools;
 
 /// The offboardings' collection, whose export routes these are.

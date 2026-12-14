@@ -42,7 +42,7 @@ fn not_found() -> ApiError {
 }
 
 /// R58: a credential whose `amr` is `oidc`, not delegated.
-fn session(identity: &core_authz::records::Identity) -> Result<(), ApiError> {
+pub(super) fn session(identity: &core_authz::records::Identity) -> Result<(), ApiError> {
     if identity.assertion_amr() != Some(kn_service::assertion::Amr::Oidc) || identity.is_delegated() {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,

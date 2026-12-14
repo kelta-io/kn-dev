@@ -433,7 +433,7 @@ pub(crate) async fn update(
     bytes: Bytes,
 ) -> Result<Response, ApiError> {
     let id = Uuid::parse_str(&id).map_err(|_| ApiError::not_found("No such resource"))?;
-    let (to, _) = parse_update(&bytes, id)?;
+    let (to, attributes) = parse_update(&bytes, id)?;
     let identity = records.gate().identify(&head).await.map_err(api)?;
     let correlation = request_id.to_string();
     let (mut tx, actor, user, bound) = admitted(&records, &identity, Operation::Update).await?;
@@ -447,6 +447,27 @@ pub(crate) async fn update(
             .commit(tx, Vec::new())
             .await
             .map_err(database)?;
+        wake(&core_jobs::engine::queue());
+        return Ok(read(records, request_id, head, slug, id, StatusCode::OK).await);
+    }
+    if to == status::PURGE_SCHEDULED || to == status::PURGING {
+        // R58: a confirm or a resume needs the requester's signed-in session.
+        super::download::session(&identity)?;
+        let pending = if to == status::PURGE_SCHEDULED {
+            let digest = parse_digest(&attributes)?;
+            confirm(&records, &mut tx, &actor, &correlation, id, user, bound, &digest).await?
+        } else {
+            resume(&records, &mut tx, &actor, &correlation, id, user, bound).await?
+        };
+        let receipts = records
+            .engine()
+            .pipeline()
+            .emitter()
+            .outbox()
+            .commit(tx, pending)
+            .await
+            .map_err(database)?;
+        authz.echo(&receipts).await;
         wake(&core_jobs::engine::queue());
         return Ok(read(records, request_id, head, slug, id, StatusCode::OK).await);
     }
@@ -491,6 +512,243 @@ pub(crate) async fn update(
         .map_err(database)?;
     authz.echo(&receipts).await;
     Ok(read(records, request_id, head, slug, id, StatusCode::OK).await)
+}
+
+/// R39's `confirmExportSha256`: 64 lower-case hex.
+fn parse_digest(attributes: &Map<String, Value>) -> Result<String, ApiError> {
+    attributes
+        .get("confirmExportSha256")
+        .and_then(Value::as_str)
+        .filter(|d| d.len() == 64 && d.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+        .map(str::to_owned)
+        .ok_or_else(not_confirmed)
+}
+
+fn not_confirmed() -> ApiError {
+    ApiError::at(
+        StatusCode::BAD_REQUEST,
+        EXPORT_NOT_CONFIRMED,
+        "The digest is not the export manifest's",
+        "/data/attributes/confirmExportSha256",
+    )
+}
+
+fn not_requester(what: &str) -> ApiError {
+    ApiError::forbidden(&format!("Only the requester {what}")).with_meta(meta("reason", json!("requester")))
+}
+
+/// R39's constraint code of a wrong digest.
+pub const EXPORT_NOT_CONFIRMED: &str = "exportNotConfirmed";
+/// R39: an incomplete export is never purged.
+pub const EXPORT_INCOMPLETE: &str = "EXPORT_INCOMPLETE";
+/// R39: what blocks a purge.
+pub const ORG_NODE_PURGE_BLOCKED: &str = "ORG_NODE_PURGE_BLOCKED";
+/// R39's audit.
+pub const PURGE_SCHEDULED: &str = "org-node.purge-scheduled";
+
+const CONFIRM_ROW: &str = "SELECT o.status, o.requested_by, o.requested_assignment_id, o.org_node_id, \
+     p.sha256, p.bytes FROM org_node_offboarding o LEFT JOIN org_node_export_part p \
+     ON p.tenant_id = o.tenant_id AND p.offboarding_id = o.id AND p.n = 0 \
+     WHERE o.tenant_id = $1 AND o.id = $2 FOR UPDATE OF o";
+const SCHEDULE: &str = "UPDATE org_node_offboarding SET status = 'PURGE_SCHEDULED', \
+     not_before = now() + make_interval(hours => $3::int), confirmed_by = $4, confirmed_at = now(), \
+     updated_at = now(), updated_by = $4 \
+     WHERE tenant_id = $1 AND id = $2 AND status = 'EXPORTED' RETURNING to_char(not_before AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')";
+
+type ConfirmRow = (String, Uuid, Uuid, Uuid, Option<String>, Option<Vec<u8>>);
+
+/// The contents of `manifest` whose counts or fields differ (R33): `[]` when it is complete.
+pub(super) fn gaps(manifest: &Value) -> Vec<Value> {
+    if manifest.get("complete") == Some(&Value::Bool(true)) {
+        return Vec::new();
+    }
+    let found: Vec<Value> = manifest
+        .get("contents")
+        .and_then(Value::as_array)
+        .map(|contents| {
+            contents
+                .iter()
+                .filter(|c| {
+                    c.get("rows") != c.get("stored")
+                        || c.get("hiddenFields").and_then(Value::as_array).is_some_and(|h| !h.is_empty())
+                })
+                .take(100)
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default();
+    if found.is_empty() { vec![json!({"part": "manifest"})] } else { found }
+}
+
+/// R39: the requester confirms the purge with the manifest's digest: `EXPORTED → PURGE_SCHEDULED`
+/// with `notBefore` fixed, audited, and the purge's job enqueued to run then.
+#[allow(clippy::too_many_arguments)]
+async fn confirm(
+    records: &RecordsState<RecordGate>,
+    tx: &mut TenantTx<'_>,
+    actor: &core_metadata::Actor,
+    correlation: &str,
+    id: Uuid,
+    user: Uuid,
+    bound: Option<Uuid>,
+    digest: &str,
+) -> Result<Vec<kn_outbox::PendingReceipt>, ApiError> {
+    let tenant = tx.tenant().as_uuid();
+    let row: Option<ConfirmRow> = sqlx::query_as(CONFIRM_ROW)
+        .bind(tenant)
+        .bind(id)
+        .fetch_optional(tx.conn())
+        .await
+        .map_err(database)?;
+    let (from, requester, assignment, node, sha256, bytes) = row.ok_or_else(|| ApiError::not_found("No such resource"))?;
+    if from != status::EXPORTED {
+        return Err(refused(
+            Refusal::Transition {
+                from,
+                to: status::PURGE_SCHEDULED.to_owned(),
+            },
+            "/data/attributes/status",
+        ));
+    }
+    if requester != user || bound.is_some_and(|bound| bound != assignment) {
+        return Err(not_requester("confirms the purge: only the requester could fetch the manifest"));
+    }
+    let (Some(sha256), Some(bytes)) = (sha256, bytes) else {
+        return Err(not_confirmed());
+    };
+    if sha256 != digest {
+        return Err(not_confirmed());
+    }
+    let manifest: Value = serde_json::from_slice(&bytes).map_err(database)?;
+    let gaps = gaps(&manifest);
+    if !gaps.is_empty() {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            EXPORT_INCOMPLETE,
+            "The export misses rows or fields the requester could not read",
+        )
+        .with_meta(meta("gaps", Value::Array(gaps))));
+    }
+    // R39: the blockers, read through a root binding so no read rule hides one.
+    let found = {
+        let mut read = records
+            .db()
+            .begin_tenant_read(tx.scope(), kn_db::NodeBinding::root(super::blockers::LABEL))
+            .await
+            .map_err(database)?;
+        let found = super::blockers::find(&mut read, records.engine().pipeline().registry(), node)
+            .await
+            .map_err(database)?;
+        read.commit().await.map_err(database)?;
+        found
+    };
+    if !found.is_empty() {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            ORG_NODE_PURGE_BLOCKED,
+            "Records outside the subtree or domains at it block the purge",
+        )
+        .with_meta(meta("blockers", Value::Array(found))));
+    }
+    let view = records.settings().tenant(tx.tenant()).await.map_err(database)?;
+    let hours = view
+        .u64_or(super::purge::DELAY_KEY, 24)
+        .max(view.u64_or(super::purge::MIN_DELAY_KEY, 0))
+        .min(720);
+    let hours_i32 = i32::try_from(hours).unwrap_or(720);
+    let not_before: Option<String> = sqlx::query_scalar(SCHEDULE)
+        .bind(tenant)
+        .bind(id)
+        .bind(hours_i32)
+        .bind(user)
+        .fetch_optional(tx.conn())
+        .await
+        .map_err(database)?;
+    let not_before = not_before.ok_or_else(|| {
+        refused(
+            Refusal::Transition {
+                from: status::EXPORTED.to_owned(),
+                to: status::PURGE_SCHEDULED.to_owned(),
+            },
+            "/data/attributes/status",
+        )
+    })?;
+    let audit = records
+        .engine()
+        .pipeline()
+        .emitter()
+        .audit()
+        .ok_or_else(|| ApiError::internal(&"an offboarding needs the audit queue"))?;
+    let event = core_metadata::audit::builder(PURGE_SCHEDULED, actor, Some(correlation), None)
+        .target(Some(AuditTarget::new(OFFBOARDINGS, id.to_string(), None)))
+        .details(&kn_audit::details::OrgNodePurgeScheduled {
+            org_node: node,
+            not_before,
+        })
+        .build()
+        .map_err(database)?;
+    let pending = vec![
+        core_metadata::audit::record(audit, &mut Tx::Tenant(tx), event)
+            .await
+            .map_err(ApiError::from)?,
+    ];
+    super::purge::enqueue(tx, id, Duration::from_secs(hours.saturating_mul(3600)))
+        .await
+        .map_err(database)?;
+    Ok(pending)
+}
+
+const RESUME: &str = "UPDATE org_node_offboarding SET status = 'PURGING', blockers = '[]'::jsonb, \
+     cursor = cursor - 'checked', updated_at = now(), updated_by = $3 \
+     WHERE tenant_id = $1 AND id = $2 AND status = 'PURGE_BLOCKED' RETURNING id";
+
+/// R45: the requester resumes a blocked purge: `PURGE_BLOCKED → PURGING`; the purge's job checks
+/// R40's blockers again and goes on at its stored phase and cursor.
+async fn resume(
+    records: &RecordsState<RecordGate>,
+    tx: &mut TenantTx<'_>,
+    actor: &core_metadata::Actor,
+    correlation: &str,
+    id: Uuid,
+    user: Uuid,
+    bound: Option<Uuid>,
+) -> Result<Vec<kn_outbox::PendingReceipt>, ApiError> {
+    let _ = (records, actor, correlation);
+    let tenant = tx.tenant().as_uuid();
+    let row: Option<ConfirmRow> = sqlx::query_as(CONFIRM_ROW)
+        .bind(tenant)
+        .bind(id)
+        .fetch_optional(tx.conn())
+        .await
+        .map_err(database)?;
+    let (from, requester, assignment, ..) = row.ok_or_else(|| ApiError::not_found("No such resource"))?;
+    let transition = || {
+        refused(
+            Refusal::Transition {
+                from: from.clone(),
+                to: status::PURGING.to_owned(),
+            },
+            "/data/attributes/status",
+        )
+    };
+    if from != status::PURGE_BLOCKED {
+        return Err(transition());
+    }
+    if requester != user || bound.is_some_and(|bound| bound != assignment) {
+        return Err(not_requester("resumes the purge"));
+    }
+    let moved: Option<Uuid> = sqlx::query_scalar(RESUME)
+        .bind(tenant)
+        .bind(id)
+        .bind(user)
+        .fetch_optional(tx.conn())
+        .await
+        .map_err(database)?;
+    if moved.is_none() {
+        return Err(transition());
+    }
+    super::purge::enqueue(tx, id, Duration::ZERO).await.map_err(database)?;
+    Ok(Vec::new())
 }
 
 const RETRY_ROW: &str = "SELECT status, requested_by, requested_assignment_id FROM org_node_offboarding \
