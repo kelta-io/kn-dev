@@ -803,3 +803,572 @@ async fn purge_covers_every_node_table(pool: PgPoolOptions, connect: PgConnectOp
         );
     }
 }
+
+impl Harness {
+    /// The row's `notBefore` minus its `confirmedAt`, in hours.
+    async fn grace_hours(&self, id: Uuid) -> f64 {
+        let mut admin = self.tdb.admin().await;
+        sqlx::query_scalar(
+            "SELECT (extract(epoch FROM not_before - confirmed_at) / 3600)::float8 \
+             FROM org_node_offboarding WHERE tenant_id = $1 AND id = $2",
+        )
+        .bind(self.b.uuid())
+        .bind(id)
+        .fetch_one(&mut admin)
+        .await
+        .unwrap()
+    }
+
+    /// The purge jobs of `id` still queued, by their due time in seconds from now.
+    async fn purge_jobs_due_in(&self, id: Uuid) -> Vec<f64> {
+        let mut admin = self.tdb.admin().await;
+        sqlx::query_scalar(
+            "SELECT extract(epoch FROM run_at - now())::float8 FROM job_queue WHERE tenant_id = $1 \
+             AND kind = 'core.org-node.purge' AND payload ->> 'offboardingId' = $2 ORDER BY run_at",
+        )
+        .bind(self.b.uuid())
+        .bind(id.to_string())
+        .fetch_all(&mut admin)
+        .await
+        .unwrap()
+    }
+
+    /// The offboarding's phase, polled until it is `phase` or 30 s pass.
+    async fn phase_becomes(&self, id: Uuid, phase: &str) -> Option<String> {
+        let mut now = None;
+        for _ in 0..600 {
+            let mut admin = self.tdb.admin().await;
+            now = sqlx::query_scalar("SELECT phase FROM org_node_offboarding WHERE tenant_id = $1 AND id = $2")
+                .bind(self.b.uuid())
+                .bind(id)
+                .fetch_one(&mut admin)
+                .await
+                .unwrap();
+            if now.as_deref() == Some(phase) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        now
+    }
+
+    /// The offboarding's `counts`.
+    async fn counts(&self, id: Uuid) -> Value {
+        let mut admin = self.tdb.admin().await;
+        sqlx::query_scalar("SELECT counts FROM org_node_offboarding WHERE tenant_id = $1 AND id = $2")
+            .bind(self.b.uuid())
+            .bind(id)
+            .fetch_one(&mut admin)
+            .await
+            .unwrap()
+    }
+}
+
+/// R39: the grace period is the larger of the tenant's delay and the platform's floor.
+#[sqlx::test(migrations = false)]
+async fn delay_floor_wins(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::with_settings(
+        pool,
+        connect,
+        &[
+            ("org-tree.offboarding.purge-delay-hours", "1"),
+            ("org-tree.offboarding.min-purge-delay-hours", "48"),
+        ],
+    )
+    .await;
+    let tree = Tree::new(&h).await;
+    let id = h.offboard(tree.north).await;
+    assert_eq!(h.exported(id).await.0, "EXPORTED");
+    let (status, body) = h.confirm(id).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let hours = h.grace_hours(id).await;
+    assert!((hours - 48.0).abs() < 0.01, "the floor wins: {hours} h");
+    // The job is due at `notBefore`, not before.
+    let due = h.purge_jobs_due_in(id).await;
+    assert_eq!(due.len(), 1, "{due:?}");
+    assert!(due[0] > 47.0 * 3600.0, "{due:?}");
+}
+
+/// R39: `notBefore` is fixed on the row; a later change of the delay moves no scheduled purge.
+#[sqlx::test(migrations = false)]
+async fn a_later_setting_moves_no_scheduled_purge(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let tree = Tree::new(&h).await;
+    let id = h.offboard(tree.north).await;
+    assert_eq!(h.exported(id).await.0, "EXPORTED");
+    let (status, body) = h.confirm(id).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let before = h.grace_hours(id).await;
+    assert!((before - 24.0).abs() < 0.01, "the default 24 h: {before}");
+    let value = json!({"data": {"type": "setting-values", "attributes": {
+        "scope": "tenant", "key": "org-tree.offboarding.purge-delay-hours", "value": 0}}});
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &format!("/{}/api/admin/setting-values", h.b.slug),
+            &h.b,
+            Some(h.b.admin),
+            Some(value),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(h.grace_hours(id).await, before);
+    assert_eq!(h.status_becomes(id, "PURGE_SCHEDULED").await, "PURGE_SCHEDULED");
+    let due = h.purge_jobs_due_in(id).await;
+    assert_eq!(due.len(), 1, "{due:?}");
+    assert!(due[0] > 23.0 * 3600.0, "{due:?}");
+}
+
+/// R40: a purge job that runs before `notBefore` erases nothing and waits for it; at
+/// `notBefore` the purge runs.
+#[sqlx::test(migrations = false)]
+async fn runs_at_not_before(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let w = world(&h).await;
+    let id = h.offboard(w.tree.north).await;
+    assert_eq!(h.exported(id).await.0, "EXPORTED");
+    let (status, body) = h.confirm(id).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    // The job forced due an hour early.
+    let mut admin = h.tdb.admin().await;
+    sqlx::query(
+        "UPDATE org_node_offboarding SET not_before = now() + interval '1 hour' WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(h.b.uuid())
+    .bind(id)
+    .execute(&mut admin)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE job_queue SET run_at = now() WHERE tenant_id = $1 AND kind = 'core.org-node.purge'")
+        .bind(h.b.uuid())
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    drop(admin);
+    // It runs, finds the row not due, and enqueues itself again at `notBefore`.
+    let mut due = Vec::new();
+    for _ in 0..600 {
+        due = h.purge_jobs_due_in(id).await;
+        if due.len() == 1 && due[0] > 3000.0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(due.len() == 1 && due[0] > 3000.0 && due[0] <= 3600.0, "{due:?}");
+    assert_eq!(h.status_becomes(id, "PURGE_SCHEDULED").await, "PURGE_SCHEDULED");
+    assert_eq!(
+        h.scalar_i64(
+            "SELECT count(*) FROM org_node_purged_record WHERE tenant_id = $1 AND offboarding_id = $2",
+            h.b.uuid(),
+            id
+        )
+        .await,
+        0
+    );
+    // At `notBefore` it runs.
+    let mut admin = h.tdb.admin().await;
+    sqlx::query("UPDATE org_node_offboarding SET not_before = now() WHERE tenant_id = $1 AND id = $2")
+        .bind(h.b.uuid())
+        .bind(id)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE job_queue SET run_at = now() WHERE tenant_id = $1 AND kind = 'core.org-node.purge'")
+        .bind(h.b.uuid())
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    drop(admin);
+    assert_eq!(h.status_becomes(id, "PURGED").await, "PURGED");
+}
+
+/// R39: a domain at a node of S blocks the confirm until it is removed.
+#[sqlx::test(migrations = false)]
+async fn a_domain_blocks_the_confirm(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::with_settings(pool, connect, &[NO_DELAY]).await;
+    let tree = Tree::new(&h).await;
+    let domain = Uuid::now_v7();
+    let mut admin = h.tdb.admin().await;
+    sqlx::query(
+        "INSERT INTO org_node_domain (id, tenant_id, host, org_node_id, status, token, record_name) \
+         VALUES ($1, $2, 'portal.tenant-b.example.com', $3, 'PENDING', repeat('a', 43), '_kn.portal.tenant-b.example.com')",
+    )
+    .bind(domain)
+    .bind(h.b.uuid())
+    .bind(tree.north_1)
+    .execute(&mut admin)
+    .await
+    .unwrap();
+    drop(admin);
+    let id = h.offboard(tree.north).await;
+    assert_eq!(h.exported(id).await.0, "EXPORTED");
+    let (status, body) = h.confirm(id).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["errors"][0]["code"], json!("ORG_NODE_PURGE_BLOCKED"), "{body}");
+    assert_eq!(
+        body["errors"][0]["meta"]["blockers"],
+        json!([{"kind": "domain", "id": domain}]),
+        "{body}"
+    );
+    assert_eq!(h.status_becomes(id, "EXPORTED").await, "EXPORTED");
+    // Removing a domain passes the freeze; then the confirm passes.
+    let mut admin = h.tdb.admin().await;
+    sqlx::query("DELETE FROM org_node_domain WHERE tenant_id = $1 AND id = $2")
+        .bind(h.b.uuid())
+        .bind(domain)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    drop(admin);
+    let (status, body) = h.confirm(id).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(h.status_becomes(id, "PURGED").await, "PURGED");
+}
+
+/// R40: a purge stopped right after any step's commit, at every phase, resumes from the row's
+/// phase and cursor in a fresh job, and ends exactly as an unstopped purge: nothing outside S
+/// changed, in either tenant.
+#[sqlx::test(migrations = false)]
+async fn resumes_after_a_crash_at_each_phase(pool: PgPoolOptions, connect: PgConnectOptions) {
+    crate::org_lifecycle::purge::STOP_AFTER_EACH_STEP.store(true, std::sync::atomic::Ordering::SeqCst);
+    let h = Harness::with_settings(pool, connect, &[NO_DELAY]).await;
+    let w = world(&h).await;
+    let nodes = vec![w.tree.north, w.tree.north_1];
+    let shared = vec![w.tree.lead, w.tree.member, w.owned];
+    let mut records = w.inside.clone();
+    records.push(w.deleted);
+    let before_b = h.fingerprint(h.b.uuid(), &nodes, &shared, &records).await;
+    let before_a = h.fingerprint(h.a.uuid(), &[], &[], &[]).await;
+
+    let id = h.offboard(w.tree.north).await;
+    assert_eq!(h.exported(id).await.0, "EXPORTED");
+    let (status, body) = h.confirm(id).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    // Every phase is seen on the row between two jobs.
+    let mut seen = std::collections::BTreeSet::new();
+    for _ in 0..1200 {
+        let mut admin = h.tdb.admin().await;
+        let (status, phase): (String, Option<String>) =
+            sqlx::query_as("SELECT status, phase FROM org_node_offboarding WHERE tenant_id = $1 AND id = $2")
+                .bind(h.b.uuid())
+                .bind(id)
+                .fetch_one(&mut admin)
+                .await
+                .unwrap();
+        if let Some(phase) = phase {
+            seen.insert(phase);
+        }
+        if status == "PURGED" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert_eq!(h.status_becomes(id, "PURGED").await, "PURGED");
+    assert!(seen.len() >= 3, "the purge stopped between phases: {seen:?}");
+
+    assert_eq!(h.fingerprint(h.b.uuid(), &nodes, &shared, &records).await, before_b);
+    assert_eq!(h.fingerprint(h.a.uuid(), &[], &[], &[]).await, before_a);
+    let mut admin = h.tdb.admin().await;
+    let ledger: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT record_id FROM org_node_purged_record WHERE tenant_id = $1 AND offboarding_id = $2 ORDER BY record_id",
+    )
+    .bind(h.b.uuid())
+    .bind(id)
+    .fetch_all(&mut admin)
+    .await
+    .unwrap();
+    let mut expected = w.inside.clone();
+    expected.sort();
+    assert_eq!(ledger, expected, "each record once in the ledger");
+    let counts = h.counts(id).await;
+    assert_eq!(counts["purgedNodes"], json!(2), "{counts}");
+    assert_eq!(counts["anonymizedUsers"], json!(1), "{counts}");
+    assert_eq!(h.events("org-node.purged").await.len(), 1);
+    assert_eq!(h.events("user.anonymized").await.len(), 1);
+    let left: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM org_node WHERE tenant_id = $1 AND id = ANY($2)) \
+              + (SELECT count(*) FROM data_record_version WHERE tenant_id = $1 AND record_id = ANY($3))",
+    )
+    .bind(h.b.uuid())
+    .bind(&nodes)
+    .bind(&records)
+    .fetch_one(&mut admin)
+    .await
+    .unwrap();
+    assert_eq!(left, 0);
+}
+
+/// R44: a record that was at S and moved out before the offboarding keeps its whole history.
+#[sqlx::test(migrations = false)]
+async fn a_record_moved_out_keeps_its_history(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::with_settings(pool, connect, &[NO_DELAY]).await;
+    let w = world(&h).await;
+    let t = &h.b;
+    let cases = h.collection_id(t, CASES).await;
+    let (status, body) = h
+        .patch(
+            t,
+            t.admin,
+            "collections",
+            &cases.to_string(),
+            json!({"trackHistory": true}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let kept = h.placed(t, CASES, w.tree.north_1, "kept", None).await;
+    let moved = h.placed(t, CASES, w.tree.north_1, "moved", None).await;
+    let body = json!({"data": {"type": CASES, "id": moved, "attributes": {"title": "moved out"},
+        "relationships": {"orgNode": {"data": {"type": "org-nodes", "id": w.tree.south}}}}});
+    let (status, answer) = h
+        .call(
+            Method::PATCH,
+            &api_path(t, &format!("{CASES}/{moved}")),
+            t,
+            Some(t.admin),
+            Some(body),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    let versions = "SELECT count(*) FROM data_record_version WHERE tenant_id = $1 AND record_id = $2";
+    let before = h.scalar_i64(versions, t.uuid(), moved).await;
+    assert!(before >= 1, "{before}");
+
+    let id = h.offboard(w.tree.north).await;
+    assert_eq!(h.exported(id).await.0, "EXPORTED");
+    let (status, body) = h.confirm(id).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(h.status_becomes(id, "PURGED").await, "PURGED");
+    assert_eq!(h.scalar_i64(versions, t.uuid(), moved).await, before);
+    assert_eq!(
+        h.scalar_i64(versions, t.uuid(), kept).await,
+        0,
+        "a record purged at S keeps none"
+    );
+    let (status, _) = h
+        .call(
+            Method::GET,
+            &api_path(t, &format!("{CASES}/{moved}")),
+            t,
+            Some(t.admin),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+/// R48, R49: S's tokens are revoked whoever holds them, and a user who held several
+/// assignments at S is anonymized once.
+#[sqlx::test(migrations = false)]
+async fn revokes_the_pats_and_enqueues_each_user_once(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::with_settings(pool, connect, &[NO_DELAY]).await;
+    let w = world(&h).await;
+    let t = &h.b;
+    // `owned` also holds an assignment at North: two in S.
+    let (status, body) = h.assign(t, t.admin, w.owned, w.tree.north, w.tree.member_profile).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    // A token bound at North-1 for the shared member, one for the owned user.
+    let mut tokens = Vec::new();
+    for (user, assignment) in [(w.tree.member, Some(w.tree.member_at_north_1)), (w.owned, None)] {
+        let assignment = match assignment {
+            Some(a) => a,
+            None => {
+                let mut admin = h.tdb.admin().await;
+                sqlx::query_scalar(
+                    "SELECT id FROM org_assignment WHERE tenant_id = $1 AND user_id = $2 AND org_node_id = $3",
+                )
+                .bind(t.uuid())
+                .bind(user)
+                .bind(w.tree.north_1)
+                .fetch_one(&mut admin)
+                .await
+                .unwrap()
+            }
+        };
+        let mint = json!({"data": {"type": "personal-access-tokens",
+            "attributes": {"name": "at-north-1",
+                "expiresAt": (jiff::Timestamp::now() + jiff::SignedDuration::from_hours(24)).to_string()},
+            "relationships": {"orgAssignment": {"data": {"type": "org-assignments", "id": assignment}}}}});
+        let (status, body) = h
+            .call(
+                Method::POST,
+                &format!("/{}/api/admin/users/{user}/tokens", t.slug),
+                t,
+                Some(t.admin),
+                Some(mint),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        tokens.push(Uuid::parse_str(body["data"]["id"].as_str().unwrap()).unwrap());
+    }
+    let id = h.offboard(w.tree.north).await;
+    assert_eq!(h.exported(id).await.0, "EXPORTED");
+    let (status, body) = h.confirm(id).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(h.status_becomes(id, "PURGED").await, "PURGED");
+    let live: i64 = {
+        let mut admin = h.tdb.admin().await;
+        sqlx::query_scalar(
+            "SELECT count(*) FROM personal_access_token WHERE tenant_id = $1 AND id = ANY($2) AND revoked_at IS NULL",
+        )
+        .bind(t.uuid())
+        .bind(&tokens)
+        .fetch_one(&mut admin)
+        .await
+        .unwrap()
+    };
+    assert_eq!(live, 0, "no token bound at S is left live");
+    let anonymized = h.events("user.anonymized").await;
+    assert_eq!(anonymized.len(), 1, "one user, once");
+    let counts = h.counts(id).await;
+    assert_eq!(counts["anonymizedUsers"], json!(1), "{counts}");
+    // The shared member keeps its account.
+    let mut admin = h.tdb.admin().await;
+    let status: String = sqlx::query_scalar("SELECT status FROM platform_user WHERE tenant_id = $1 AND id = $2")
+        .bind(t.uuid())
+        .bind(w.tree.member)
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+    assert_eq!(status, "ACTIVE");
+}
+
+/// R49: an assignment granted outside S while the purge runs is seen under the user's lock and
+/// keeps the account.
+#[sqlx::test(migrations = false)]
+async fn an_assignment_granted_elsewhere_meanwhile_keeps_the_account(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::with_settings(pool, connect, &[NO_DELAY]).await;
+    let w = world(&h).await;
+    let t = &h.b;
+    *crate::org_lifecycle::purge::HOLD_AT.lock().unwrap() = Some(core_org_tree::lifecycle::phase::USERS);
+    let id = h.offboard(w.tree.north).await;
+    assert_eq!(h.exported(id).await.0, "EXPORTED");
+    let (status, body) = h.confirm(id).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        h.phase_becomes(id, core_org_tree::lifecycle::phase::USERS)
+            .await
+            .as_deref(),
+        Some(core_org_tree::lifecycle::phase::USERS)
+    );
+    // S's assignments are gone; the owned user now has none, and gets one at South.
+    let (status, body) = h.assign(t, t.admin, w.owned, w.tree.south, w.tree.member_profile).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    *crate::org_lifecycle::purge::HOLD_AT.lock().unwrap() = None;
+    assert_eq!(h.status_becomes(id, "PURGED").await, "PURGED");
+    let mut admin = h.tdb.admin().await;
+    let (status, email): (String, Option<String>) =
+        sqlx::query_as("SELECT status, email FROM platform_user WHERE tenant_id = $1 AND id = $2")
+            .bind(t.uuid())
+            .bind(w.owned)
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+    assert_eq!(status, "ACTIVE");
+    assert!(email.is_some());
+    assert!(h.events("user.anonymized").await.is_empty());
+}
+
+/// R53: a purged node's `externalKey` is free again, and a type only tombstones name can be
+/// deleted.
+#[sqlx::test(migrations = false)]
+async fn tombstones_hold_no_key_or_type(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::with_settings(pool, connect, &[NO_DELAY]).await;
+    let tree = Tree::new(&h).await;
+    let t = &h.b;
+    let body = json!({"data": {"type": "org-nodes", "id": tree.north_1, "attributes": {"externalKey": "crm-42"}}});
+    let (status, answer) = h
+        .call(
+            Method::PATCH,
+            &api_path(t, &format!("org-nodes/{}", tree.north_1)),
+            t,
+            Some(t.admin),
+            Some(body),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    let id = h.offboard(tree.north).await;
+    assert_eq!(h.exported(id).await.0, "EXPORTED");
+    let (status, body) = h.confirm(id).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(h.status_becomes(id, "PURGED").await, "PURGED");
+    let (status, body) = h
+        .call(
+            Method::GET,
+            &api_path(t, &format!("org-node-tombstones/{}", tree.north_1)),
+            t,
+            Some(t.admin),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["attributes"]["externalKey"], json!("crm-42"), "{body}");
+    assert!(body["data"]["attributes"].get("name").is_none(), "{body}");
+    // The type `branch` only North-1 had: its tombstone holds no reference to it.
+    let (status, body) = h
+        .get(&api_path(t, "org-node-types?filter[name]=branch"), t, t.admin)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let branch = body["data"][0]["id"].as_str().unwrap().to_owned();
+    let (status, body) = h.delete(t, t.admin, "org-node-types", &branch).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    // The key is free: a new node takes it.
+    let node = json!({"data": {"type": "org-nodes",
+        "attributes": {"name": "North-1 again", "nodeType": "region", "externalKey": "crm-42"},
+        "relationships": {"parent": {"data": {"type": "org-nodes", "id": t.uuid()}}}}});
+    let (status, body) = h
+        .call(Method::POST, &api_path(t, "org-nodes"), t, Some(t.admin), Some(node))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+}
+
+/// R41: the purge first ends S's unfinished work with reason `node-purged` (here a run bound
+/// after the suspension's cutoff, which R17's ending left), then deletes it; work outside S runs on.
+#[sqlx::test(migrations = false)]
+async fn ends_unfinished_work_first(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::with_settings(pool, connect, &[NO_DELAY]).await;
+    let tree = Tree::new(&h).await;
+    let inside = h.run_bound(tree.north_1, tree.member_at_north_1, 3600).await;
+    let outsider_at_south: Uuid = {
+        let mut admin = h.tdb.admin().await;
+        sqlx::query_scalar("SELECT id FROM org_assignment WHERE tenant_id = $1 AND user_id = $2 AND org_node_id = $3")
+            .bind(h.b.uuid())
+            .bind(tree.outsider)
+            .bind(tree.south)
+            .fetch_one(&mut admin)
+            .await
+            .unwrap()
+    };
+    let outside = h.run_bound(tree.south, outsider_at_south, 0).await;
+    let id = h.offboard(tree.north).await;
+    assert_eq!(h.exported(id).await, ("EXPORTED".to_owned(), None));
+    assert_eq!(
+        h.run_status(inside).await.0,
+        "RUNNING",
+        "bound after the cutoff: R17 left it"
+    );
+    let (status, body) = h.confirm(id).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(h.status_becomes(id, "PURGED").await, "PURGED");
+    let ended = h.events("work.org-context-ended").await;
+    let purged: Vec<_> = ended
+        .iter()
+        .filter(|e| e.details["reason"] == json!("node-purged"))
+        .collect();
+    assert_eq!(
+        purged.len(),
+        1,
+        "{:?}",
+        ended.iter().map(|e| &e.details).collect::<Vec<_>>()
+    );
+    assert_eq!(purged[0].details["kind"], json!("flow-run"));
+    let left = h
+        .scalar_i64(
+            "SELECT count(*) FROM flow_run WHERE tenant_id = $1 AND id = $2",
+            h.b.uuid(),
+            inside,
+        )
+        .await;
+    assert_eq!(left, 0, "then deleted with S");
+    assert_eq!(h.run_status(outside).await.0, "RUNNING", "work outside S runs on");
+}

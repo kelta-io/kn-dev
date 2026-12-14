@@ -419,6 +419,13 @@ async fn ledger(
     if held.is_empty() {
         return Ok(body);
     }
+    apply_ledger(&mut body, &held, request.action, forwarded);
+    Ok(body)
+}
+
+/// R36 on an answer: each id of `held` (record, requester, requesting assignment) `exists`; it
+/// is `read` only by its requester at that assignment with no delegation, and never updated.
+fn apply_ledger(body: &mut Value, held: &[(Uuid, Uuid, Uuid)], action: Action, forwarded: &Forwarded) {
     let requester = |user: Uuid, assignment: Uuid| match forwarded.principal {
         Principal::User(principal) => {
             principal == user
@@ -445,12 +452,11 @@ async fn ledger(
             if row.get("exists").is_some() {
                 row["exists"] = Value::Bool(true);
             } else {
-                let allowed = request.action == Action::Read && requester(*user, *assignment);
+                let allowed = action == Action::Read && requester(*user, *assignment);
                 row["allowed"] = Value::Bool(allowed);
             }
         }
     }
-    Ok(body)
 }
 
 #[cfg(test)]

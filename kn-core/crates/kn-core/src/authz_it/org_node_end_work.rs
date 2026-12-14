@@ -12,7 +12,7 @@ const ENDED: &str = "work.org-context-ended";
 
 impl Harness {
     /// A root flow run at `node` acting through `assignment`, bound `seconds` from now, `RUNNING`.
-    async fn run_bound(&self, node: Uuid, assignment: Uuid, seconds: i64) -> Uuid {
+    pub(super) async fn run_bound(&self, node: Uuid, assignment: Uuid, seconds: i64) -> Uuid {
         let id = Uuid::now_v7();
         let mut admin = self.tdb.admin().await;
         sqlx::query(
@@ -53,7 +53,7 @@ impl Harness {
         id
     }
 
-    async fn run_status(&self, run: Uuid) -> (String, Value) {
+    pub(super) async fn run_status(&self, run: Uuid) -> (String, Value) {
         let mut admin = self.tdb.admin().await;
         sqlx::query_as("SELECT status, coalesce(error, 'null'::jsonb) FROM flow_run WHERE tenant_id = $1 AND id = $2")
             .bind(self.b.uuid())

@@ -2,6 +2,7 @@
 //! it, through its own job workers: what it holds (only the subtree, only the tenant), who
 //! fetches it, its audits, its failure and retry, its erasure and the ledger's `records.erased`.
 
+use futures::StreamExt;
 use std::io::Read as _;
 
 use super::apply_prereqs::pat;
@@ -311,6 +312,12 @@ async fn early_erase_only_after_the_purge(pool: PgPoolOptions, connect: PgConnec
         "{}",
         other.status
     );
+    let mut published = h
+        .nats
+        .client()
+        .subscribe(format!("kelta.record.erased.{}.>", h.b.uuid()))
+        .await
+        .unwrap();
     let erase = h
         .export_call(Method::DELETE, &h.export_path(id, ""), h.b.admin, None)
         .await;
@@ -336,6 +343,65 @@ async fn early_erase_only_after_the_purge(pool: PgPoolOptions, connect: PgConnec
     assert_eq!(erased.len(), 1);
     assert_eq!(erased[0].details["reason"], json!("requested"));
     assert_eq!(erased[0].details["records"], json!(4));
+
+    // R47, R54: each `records.erased` is what kn-files' consumer reads (`consumer::received`):
+    // the subject's tenant token, the `X-Tenant-Id` header and the envelope's `tenantId` agree,
+    // the message id is the event id, the payload's collection is the subject's, 1–500 ids.
+    let tenant = h.b.uuid().to_string();
+    let mut named = Vec::new();
+    let mut rows = Vec::new();
+    while named.len() < 4 {
+        let Ok(Some(message)) = tokio::time::timeout(Duration::from_secs(15), published.next()).await else {
+            break;
+        };
+        let subject = message.subject.to_string();
+        let envelope: Value = serde_json::from_slice(&message.payload).unwrap();
+        let header = |name: &str| -> Option<String> {
+            message
+                .headers
+                .as_ref()
+                .and_then(|headers| headers.get(name))
+                .map(|value| value.as_str().to_owned())
+        };
+        let rest = subject.strip_prefix("kelta.record.erased.").unwrap().to_owned();
+        let (token, collection) = rest.split_once('.').unwrap();
+        assert_eq!(token, tenant, "{subject}");
+        assert_eq!(
+            header(kn_nats::headers::TENANT_ID).as_deref(),
+            Some(tenant.as_str()),
+            "{subject}"
+        );
+        assert_eq!(
+            header(kn_nats::headers::ORG_NODE_ID).map(Value::String),
+            Some(envelope["orgNodeId"].clone()),
+            "{envelope}"
+        );
+        if let Some(message_id) = header(kn_nats::headers::MSG_ID) {
+            assert_eq!(json!(message_id), envelope["eventId"], "{envelope}");
+        }
+        assert_eq!(envelope["eventType"], json!("records.erased"), "{envelope}");
+        assert_eq!(envelope["tenantId"], json!(tenant), "{envelope}");
+        assert!(
+            envelope["eventId"].as_str().is_some_and(|e| Uuid::parse_str(e).is_ok()),
+            "{envelope}"
+        );
+        let payload = &envelope["payload"];
+        assert_eq!(payload["collection"], json!(collection), "{envelope}");
+        assert_eq!(payload["offboarding"], json!(id), "{envelope}");
+        let ids = payload["ids"].as_array().unwrap();
+        assert!((1..=500).contains(&ids.len()), "{envelope}");
+        for record in ids {
+            assert!(
+                record.as_str().is_some_and(|r| Uuid::parse_str(r).is_ok()),
+                "{envelope}"
+            );
+            named.push((collection.to_owned(), record.as_str().unwrap().to_owned()));
+        }
+        rows.push(envelope);
+    }
+    named.sort();
+    named.dedup();
+    assert_eq!(named.len(), 4, "each erased record named once: {rows:?}");
 }
 
 /// R34: a failed export restarts from nothing on the requester's `PATCH`.
@@ -369,4 +435,218 @@ async fn a_failed_export_restarts_from_nothing(pool: PgPoolOptions, connect: PgC
     assert_eq!(status, StatusCode::OK, "{answer}");
     assert_eq!(h.exported(id).await, ("EXPORTED".to_owned(), None));
     assert_eq!(h.events("org-node.export-ready").await.len(), 2);
+}
+
+impl Harness {
+    /// Runs the scheduled job `org-node-export-expiry` now in tenant `b`: its output.
+    async fn run_export_expiry(&self) -> Value {
+        let (status, body) = self
+            .get(
+                &format!(
+                    "/{}/api/scheduled-jobs?filter[name][eq]=org-node-export-expiry",
+                    self.b.slug
+                ),
+                &self.b,
+                self.b.admin,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let job = body["data"][0]["id"].as_str().unwrap().to_owned();
+        let run = json!({"data": {"type": "job-runs", "relationships": {
+            "scheduledJob": {"data": {"type": "scheduled-jobs", "id": job}}}}});
+        let (status, created) = self
+            .call(
+                Method::POST,
+                &format!("/{}/api/job-runs", self.b.slug),
+                &self.b,
+                Some(self.b.admin),
+                Some(run),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        let run: Uuid = created["data"]["id"].as_str().unwrap().parse().unwrap();
+        for _ in 0..600 {
+            let mut admin = self.tdb.admin().await;
+            let row: (String, Option<Value>) = sqlx::query_as("SELECT status, output FROM job_run WHERE id = $1")
+                .bind(run)
+                .fetch_one(&mut admin)
+                .await
+                .unwrap();
+            if matches!(row.0.as_str(), "SUCCEEDED" | "FAILED") {
+                assert_eq!(row.0, "SUCCEEDED", "{:?}", row.1);
+                return row.1.unwrap_or(Value::Null);
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        panic!("the export expiry never ended");
+    }
+
+    async fn parts_of(&self, id: Uuid) -> i64 {
+        let mut admin = self.tdb.admin().await;
+        sqlx::query_scalar("SELECT count(*) FROM org_node_export_part WHERE tenant_id = $1 AND offboarding_id = $2")
+            .bind(self.b.uuid())
+            .bind(id)
+            .fetch_one(&mut admin)
+            .await
+            .unwrap()
+    }
+
+    async fn offboarding_sql(&self, sql: &'static str, id: Uuid) {
+        let mut admin = self.tdb.admin().await;
+        sqlx::query(sql)
+            .bind(self.b.uuid())
+            .bind(id)
+            .execute(&mut admin)
+            .await
+            .unwrap();
+    }
+}
+
+/// R34: the tenant's held exports past `org-tree.exports.max-tenant-bytes` fail the export,
+/// which holds nothing.
+#[sqlx::test(migrations = false)]
+async fn tenant_cap_fails_the_export(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::with_settings(pool, connect, &[("org-tree.exports.max-tenant-bytes", "1048576")]).await;
+    let tree = Tree::new(&h).await;
+    // South's export, grown to the cap.
+    let held = h.offboard(tree.south).await;
+    assert_eq!(h.exported(held).await.0, "EXPORTED");
+    h.offboarding_sql(
+        "UPDATE org_node_export_part SET bytes = decode(repeat('00', 1048576), 'hex') \
+         WHERE tenant_id = $1 AND offboarding_id = $2 AND n = (SELECT max(n) FROM org_node_export_part \
+           WHERE tenant_id = $1 AND offboarding_id = $2)",
+        held,
+    )
+    .await;
+    let id = h.offboard(tree.north).await;
+    let (status, code) = h.exported(id).await;
+    assert_eq!(status, "EXPORT_FAILED");
+    assert_eq!(code.as_deref(), Some("EXPORT_TOO_LARGE"));
+    assert_eq!(h.parts_of(id).await, 0, "a failed export holds nothing");
+    let manifest = h
+        .export_call(Method::GET, &h.export_path(id, "/manifest"), h.b.admin, None)
+        .await;
+    assert_eq!(manifest.status, StatusCode::NOT_FOUND);
+}
+
+/// R37: an export left unconfirmed past `unconfirmed-days` is cancelled by the hourly job,
+/// `errorCode` `UNCONFIRMED`, its parts deleted and the cancel audited.
+#[sqlx::test(migrations = false)]
+async fn an_unconfirmed_export_is_cancelled(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let tree = Tree::new(&h).await;
+    let stale = h.offboard(tree.north).await;
+    assert_eq!(h.exported(stale).await.0, "EXPORTED");
+    let fresh = h.offboard(tree.south).await;
+    assert_eq!(h.exported(fresh).await.0, "EXPORTED");
+    h.offboarding_sql(
+        "UPDATE org_node_offboarding SET export_ready_at = now() - interval '31 days' WHERE tenant_id = $1 AND id = $2",
+        stale,
+    )
+    .await;
+    let output = h.run_export_expiry().await;
+    assert_eq!(output["cancelled"], json!(1), "{output}");
+    assert_eq!(
+        h.exported(stale).await,
+        ("CANCELLED".to_owned(), Some("UNCONFIRMED".to_owned()))
+    );
+    assert_eq!(h.parts_of(stale).await, 0);
+    assert_eq!(h.exported(fresh).await.0, "EXPORTED", "a fresh export stays");
+    assert!(h.parts_of(fresh).await > 0);
+    let cancelled = h.events("org-node.offboarding-cancelled").await;
+    assert_eq!(cancelled.len(), 1);
+    assert_eq!(cancelled[0].details["reason"], json!("unconfirmed"));
+    // The node stays suspended, its offboarding cleared.
+    let mut admin = h.tdb.admin().await;
+    let (status, offboarding): (String, Option<Uuid>) =
+        sqlx::query_as("SELECT status, offboarding_id FROM org_node WHERE tenant_id = $1 AND id = $2")
+            .bind(h.b.uuid())
+            .bind(tree.north)
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+    assert_eq!((status.as_str(), offboarding), ("SUSPENDED", None));
+}
+
+/// R37: the hourly job erases an export past its expiry, with no dry run, and drains its ledger;
+/// R40: it enqueues again a scheduled purge whose job is gone.
+#[sqlx::test(migrations = false)]
+async fn expiry_job_erases_without_dry_run(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let tree = Tree::new(&h).await;
+    let id = h.offboard(tree.north).await;
+    assert_eq!(h.exported(id).await.0, "EXPORTED");
+    // Stand in for a purge that ended 31 days ago, with a ledger.
+    h.offboarding_sql(
+        "UPDATE org_node_offboarding SET status = 'PURGED', purged_at = now() - interval '31 days', \
+         export_expires_at = now() - interval '1 day' WHERE tenant_id = $1 AND id = $2",
+        id,
+    )
+    .await;
+    let mut admin = h.tdb.admin().await;
+    for _ in 0..3 {
+        sqlx::query(
+            "INSERT INTO org_node_purged_record (tenant_id, offboarding_id, collection, record_id) VALUES ($1, $2, 'cases', $3)",
+        )
+        .bind(h.b.uuid())
+        .bind(id)
+        .bind(Uuid::now_v7())
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    }
+    drop(admin);
+    // A scheduled purge of South whose job is gone.
+    let south = h.offboard(tree.south).await;
+    assert_eq!(h.exported(south).await.0, "EXPORTED");
+    let manifest = h
+        .export_call(Method::GET, &h.export_path(south, "/manifest"), h.b.admin, None)
+        .await;
+    assert_eq!(manifest.status, StatusCode::OK);
+    let digest = crate::org_lifecycle::export::sha256(&manifest.bytes);
+    let confirm = json!({"data": {"type": OFFBOARDINGS, "id": south,
+        "attributes": {"status": "PURGE_SCHEDULED", "confirmExportSha256": digest}}});
+    let (status, body) = h
+        .call(
+            Method::PATCH,
+            &api_path(&h.b, &format!("{OFFBOARDINGS}/{south}")),
+            &h.b,
+            Some(h.b.admin),
+            Some(confirm),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    h.offboarding_sql(
+        "DELETE FROM job_queue WHERE tenant_id = $1 AND kind = 'core.org-node.purge' AND payload ->> 'offboardingId' = $2::text",
+        south,
+    )
+    .await;
+
+    let output = h.run_export_expiry().await;
+    assert_eq!(output["erased"], json!(1), "{output}");
+    assert_eq!(output["drained"], json!(3), "{output}");
+    assert_eq!(output["resumed"], json!(1), "{output}");
+    assert_eq!(
+        output.get("dryRun").cloned().unwrap_or(json!(false)),
+        json!(false),
+        "{output}"
+    );
+    assert_eq!(h.parts_of(id).await, 0);
+    let mut admin = h.tdb.admin().await;
+    let (erased, ledger, jobs): (bool, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT export_erased_at IS NOT NULL FROM org_node_offboarding WHERE tenant_id = $1 AND id = $2), \
+                (SELECT count(*) FROM org_node_purged_record WHERE tenant_id = $1 AND offboarding_id = $2), \
+                (SELECT count(*) FROM job_queue WHERE tenant_id = $1 AND kind = 'core.org-node.purge' \
+                   AND payload ->> 'offboardingId' = $3::text)",
+    )
+    .bind(h.b.uuid())
+    .bind(id)
+    .bind(south)
+    .fetch_one(&mut admin)
+    .await
+    .unwrap();
+    assert_eq!((erased, ledger, jobs), (true, 0, 1));
+    let events = h.events("org-node.export-erased").await;
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].details["reason"], json!("expired"));
 }

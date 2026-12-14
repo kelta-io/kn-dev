@@ -10,7 +10,8 @@
 //! - [`ExportExpiry`]: the job type `core.org-node.export-expiry` (hourly, no dry-run): it
 //!   cancels an offboarding left `EXPORTED` or `EXPORT_FAILED` past
 //!   `org-tree.offboarding.unconfirmed-days` (`errorCode` `UNCONFIRMED`), erases every export past
-//!   `exportExpiresAt`, and drains every erased export's ledger.
+//!   `exportExpiresAt`, drains every erased export's ledger, and enqueues again a scheduled or
+//!   running purge whose job is gone.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -86,6 +87,12 @@ const EXPIRED: &str = "SELECT id FROM org_node_offboarding WHERE tenant_id = $1 
 const ERASED_WITH_LEDGER: &str = "SELECT DISTINCT o.id FROM org_node_offboarding o \
      JOIN org_node_purged_record p ON p.tenant_id = o.tenant_id AND p.offboarding_id = o.id \
      WHERE o.tenant_id = $1 AND o.export_erased_at IS NOT NULL LIMIT 100";
+/// R40: a scheduled or running purge whose job is gone (its retries spent, or a stop between a
+/// step's commit and the next job's enqueue) is enqueued again; it resumes at its cursor.
+const STALLED: &str = "SELECT o.id FROM org_node_offboarding o WHERE o.tenant_id = $1 \
+     AND o.status IN ('PURGE_SCHEDULED', 'PURGING') AND NOT EXISTS (SELECT 1 FROM job_queue q \
+       WHERE q.tenant_id = o.tenant_id AND q.kind = 'core.org-node.purge' \
+         AND q.payload ->> 'offboardingId' = o.id::text) ORDER BY o.id LIMIT 100";
 const MARK_UNCONFIRMED: &str = "UPDATE org_node_offboarding SET error_code = 'UNCONFIRMED' \
      WHERE tenant_id = $1 AND id = $2 AND status = 'CANCELLED'";
 
@@ -339,8 +346,19 @@ impl ExportExpiry {
         for id in ids(ERASED_WITH_LEDGER, None).await? {
             drained += drain(records, tenant, id).await?;
         }
+        let mut resumed = 0_u64;
+        for id in ids(STALLED, None).await? {
+            let mut tx = records
+                .db()
+                .begin_tenant(tenant, NodeBinding::root("kn-core:org_lifecycle/erase"))
+                .await?;
+            super::purge::enqueue(&mut tx, id, std::time::Duration::ZERO).await?;
+            tx.commit().await?;
+            tracing::warn!(offboarding = %id, "org-node purge: its job was gone; enqueued again");
+            resumed += 1;
+        }
         Ok(TypeOutput {
-            output: json!({"cancelled": cancelled, "erased": erased, "drained": drained}),
+            output: json!({"cancelled": cancelled, "erased": erased, "drained": drained, "resumed": resumed}),
             dry_run: None,
         })
     }

@@ -74,6 +74,10 @@ each: id, parent, type and `externalKey`, never the name; the `externalKey` is f
 offboarding row, the audit log, the outbox and config history are kept. The export stays the
 requester's until `exportExpiresAt` (`org-tree.offboarding.export-retention-days` after the purge).
 
-A job that fails a step retries it from its cursor; a purge stuck in `PURGING` shows the step in
-`phase` and the error in the job's dead letter. Never edit the row by hand: re-enqueue the job
-(`core.org-node.purge`, payload `{"offboardingId": …}`) and it resumes.
+Every step commits its phase and cursor on the row. One job runs steps for at most two minutes,
+then hands the rest to a fresh job; a failed step is retried (10 attempts, from 15 s, doubling),
+each time from the row's cursor. A purge whose job is gone (its retries spent, or a stop between a
+step and the next job) is `PURGE_SCHEDULED` or `PURGING` with no `core.org-node.purge` job queued:
+the hourly `org-node-export-expiry` enqueues it again (its output's `resumed`), and it resumes. The
+step is in `phase`, the last error in the job's dead letter. Never edit the row by hand; to resume
+at once, run `org-node-export-expiry` now.

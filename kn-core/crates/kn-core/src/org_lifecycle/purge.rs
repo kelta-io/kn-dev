@@ -34,7 +34,7 @@ use futures::future::BoxFuture;
 use kn_audit::Target as AuditTarget;
 use kn_audit::details::{OrgNodePurgeBlocked, OrgNodePurged, UserAnonymized};
 use kn_db::{NodeBinding, TenantScope, TenantTx};
-use kn_jobs::{GiveUp, Handler, Job, NewJob, NodeContext, Outcome};
+use kn_jobs::{GiveUp, Handler, Job, JobPolicy, NewJob, NodeContext, Outcome};
 use kn_nats::EventContext;
 use kn_outbox::{PartitionKey, PendingReceipt, Subject};
 use serde_json::{Value, json};
@@ -63,9 +63,46 @@ const MAX_RESTARTS: i64 = 3;
 
 type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
+/// One attempt runs steps for at most this long, then hands the rest to a fresh job (R40: each
+/// step commits its phase and cursor, so the next job resumes there).
+const ATTEMPT_BUDGET: Duration = Duration::from_secs(120);
+
+/// A failed attempt is retried: a crash, a lock held by a running step, a lost connection. The
+/// row keeps its phase and cursor; past the last attempt the hourly export expiry enqueues the
+/// purge again (`erase::ExportExpiry`).
+const POLICY: JobPolicy = JobPolicy {
+    max_attempts: 10,
+    backoff: Duration::from_secs(15),
+    timeout: Duration::from_secs(600),
+};
+
+/// Test only: every attempt stops after one committed step and hands the rest to a fresh job,
+/// as a process stopped right after a step's commit would (`resumes_after_a_crash_at_each_phase`).
+#[cfg(test)]
+pub(crate) static STOP_AFTER_EACH_STEP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Test only: while it names a phase, a purge that reaches that phase waits there, a fresh job
+/// every 100 ms (`an_assignment_granted_elsewhere_meanwhile_keeps_the_account`).
+#[cfg(test)]
+pub(crate) static HOLD_AT: std::sync::Mutex<Option<&'static str>> = std::sync::Mutex::new(None);
+
+#[cfg(test)]
+fn held(phase: Option<&str>) -> bool {
+    let hold = *HOLD_AT.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    hold.is_some() && hold == phase
+}
+
+fn budget() -> Duration {
+    #[cfg(test)]
+    if STOP_AFTER_EACH_STEP.load(std::sync::atomic::Ordering::SeqCst) {
+        return Duration::ZERO;
+    }
+    ATTEMPT_BUDGET
+}
+
 /// The purge job of offboarding `id`.
 pub fn job(id: Uuid) -> NewJob {
-    NewJob::new(KIND, json!({ "offboardingId": id }))
+    NewJob::new(KIND, json!({ "offboardingId": id })).with_policy(POLICY)
 }
 
 /// Enqueues the purge of `id` in `tx`, to run after `delay` (R39, R45).
@@ -121,6 +158,9 @@ enum Step {
     More,
     /// The job is over.
     Done,
+    /// Test only: held at a phase (`HOLD_AT`).
+    #[cfg(test)]
+    Hold,
 }
 
 /// The purge's handler.
@@ -211,6 +251,11 @@ impl Purge {
         };
         match row.status.as_str() {
             status::PURGE_SCHEDULED => self.start(tx, id, &row).await,
+            #[cfg(test)]
+            status::PURGING if held(row.phase.as_deref()) => {
+                tx.commit().await?;
+                Ok(Step::Hold)
+            }
             status::PURGING => self.phase(tx, job, id, row, size).await,
             // Cancelled, blocked, purged, or not yet confirmed: nothing to do (R40, R57).
             _ => {
@@ -989,8 +1034,23 @@ impl Purge {
             .and_then(|s| Uuid::parse_str(s).ok())
             .ok_or("the purge job names no offboarding")?;
         let size = self.batch_size(&job.tenant).await;
-        while let Step::More = self.step(job, id, size).await? {}
+        let started = std::time::Instant::now();
+        let (more, wait) = loop {
+            let more = match self.step(job, id, size).await? {
+                Step::More => true,
+                Step::Done => false,
+                #[cfg(test)]
+                Step::Hold => break (true, Duration::from_millis(100)),
+            };
+            if !more || started.elapsed() >= budget() {
+                break (more, Duration::ZERO);
+            }
+        };
         let mut tx = self.begin(&job.tenant).await?;
+        if more {
+            // The budget is spent: a fresh job goes on from the row's phase and cursor.
+            enqueue(&mut tx, id, wait).await?;
+        }
         job.complete(&mut tx).await?;
         tx.commit().await?;
         Ok(())
