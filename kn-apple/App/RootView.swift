@@ -210,7 +210,10 @@ struct SignedInScreen: View {
         .onChange(of: model.bindings[workspace]) { _, _ in
             // A switch in place (kn-dev spec p9/13 R20): the session restarts under the new binding.
             assignments = nil
-            Task { try? await session?.restart() }
+            Task {
+                try? await session?.restart()
+                await readAssignments()
+            }
         }
         .sheet(isPresented: $showsAllPlaces) {
             if let assignments {
@@ -251,6 +254,7 @@ struct SignedInScreen: View {
                 if let link = model.takeLink(for: workspace) { made.open(link: link) }
                 // A read that fails leaves the panel; the next foreground tries again.
                 try? await made.start()
+                await readAssignments()
                 // A tapped push's route (R53), once the core can open it.
                 if made.runtime != nil, let route = model.takePushRoute(for: workspace) { made.navigate(route, replace: false) }
                 // The device's push registration for this workspace (R54).
@@ -339,7 +343,7 @@ struct SignedInScreen: View {
     /// `shell.switch-assignment` (kn-dev spec p9/13 R21): drawn only with more than one live
     /// assignment, as a picker of at most `ui.org-switcher.menu-items` rows in served order with
     /// the active one checked, then "All places…" when there are more. The list is read when the
-    /// menu opens.
+    /// session starts, after each switch, and again when the menu opens.
     @ViewBuilder
     private func assignmentRows(_ key: String, _ session: WorkspaceSession) -> some View {
         Group {
@@ -361,6 +365,21 @@ struct SignedInScreen: View {
         .onAppear {
             Task { assignments = await session.readAssignments() }
         }
+    }
+
+    /// Reads the switcher's list when the workspace's user menu offers `shell.switch-assignment`
+    /// (kn-dev spec p9/13 R21): once the session starts and after each switch, so the rows are
+    /// there when the menu opens. On macOS a `Menu` is an `NSMenu` built at the moment it opens,
+    /// so a list read only on open came too late for that open (`SignInTests.testSwitchInPlace`).
+    /// Opening the menu reads it again.
+    private func readAssignments() async {
+        guard let session, let manifest = session.manifest else { return }
+        let offered = manifest.userMenus.flatMap(\.items).contains { row in
+            if case let .action(_, _, _, action) = row { return action == "shell.switch-assignment" }
+            return false
+        }
+        guard offered else { return }
+        assignments = await session.readAssignments()
     }
 
     /// A switch to `id`, one the menu read from `GET /api/me/org-assignments` (p9/13 R23); a

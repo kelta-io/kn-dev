@@ -132,7 +132,7 @@ final class SignInTests: XCTestCase {
         let bound = app.staticTexts["debug-assignment"]
         XCTAssertTrue(bound.waitForExistence(timeout: 5))
         XCTAssertEqual(Flow.text(bound), "assignment-north")
-        // The menu reads the list when it opens; on macOS the first open may come before it.
+        // The session read the list when it started, so the first open draws the rows.
         Flow.menu(app, "assignment-assignment-south", title: "South · Member")
         let switched = NSPredicate(format: "label == %@ OR value == %@", "assignment-south", "assignment-south")
         expectation(for: switched, evaluatedWith: bound)
