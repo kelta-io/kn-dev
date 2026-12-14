@@ -223,7 +223,7 @@ fn api(error: core_api::ApiError) -> ApiError {
 /// ids, and `orgNode` the new node (R11).
 fn seed_document(node: Uuid, seed: &Seed) -> Value {
     let mut relationships = Map::new();
-    for (field, (collection, key)) in &seed.relationships {
+    for (field, (collection, key)) in &seed.references {
         relationships.insert(
             field.clone(),
             json!({"data": {"type": collection, "id": templates::seed_id(node, collection, key).to_string()}}),
@@ -553,7 +553,7 @@ mod tests {
             collection: "tasks".into(),
             key: "t".into(),
             attributes: json!({"name": "T"}).as_object().cloned().unwrap(),
-            relationships: [("project".to_owned(), ("projects".to_owned(), "p".to_owned()))].into(),
+            references: [("project".to_owned(), ("projects".to_owned(), "p".to_owned()))].into(),
         };
         let document = seed_document(node, &seed);
         assert_eq!(

@@ -241,9 +241,9 @@ test('the codes offboarding and provisioning answer (p9/12 R3–R5, R23, R33, R3
 test('a template seed names its collection and other seeds by key (p9/12 R4)', () => {
   const seed = ajv.compile(read('schemas/config/org-node-template-seed.v1.schema.json'))
   assert.ok(seed([]))
-  assert.ok(seed([{ collection: 'projects', key: 'p1', attributes: { name: 'Intro' } }, { collection: 'tasks', key: 't1', relationships: { project: { collection: 'projects', key: 'p1' } } }]))
+  assert.ok(seed([{ collection: 'projects', key: 'p1', attributes: { name: 'Intro' } }, { collection: 'tasks', key: 't1', references: { project: { collection: 'projects', key: 'p1' } } }]))
   assert.ok(!seed([{ collection: 'projects' }]), 'a key')
-  assert.ok(!seed([{ collection: 'projects', key: 'p1', relationships: { project: { id: '019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0601' } } }]), 'no ids')
+  assert.ok(!seed([{ collection: 'projects', key: 'p1', references: { project: { id: '019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0601' } } }]), 'no ids')
   assert.ok(!seed(Array.from({ length: 201 }, (_, i) => ({ collection: 'projects', key: `k${i}` }))), 'at most 200')
 })
 

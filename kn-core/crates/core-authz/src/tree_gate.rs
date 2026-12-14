@@ -249,6 +249,37 @@ pub async fn layer(State(gate): State<TreeGate>, request: Request, next: Next) -
     ADMITTED.scope(admitted, next.run(request)).await
 }
 
+/// Kn-dev spec p9/12 R20 (D18): runs `f`, a flow step's composed write as the run's identity,
+/// inside the admission this gate gives the run's binding on core's `method` `path` (a concrete
+/// `/{slug}/api/…` path), as it would for the same request over HTTP: so a run bound below the
+/// root reaches [`crate::node_admin`]'s collections exactly where its HTTP request would, and no
+/// further. A root binding (or none) runs `f` as is; a binding the table refuses on that
+/// operation, or a delegated run on a `subtree-admin` one, is `None` without running `f`.
+pub async fn within_core_request<F: std::future::Future>(
+    tenant: Uuid,
+    binding: Option<kn_service::assertion::Binding>,
+    delegated: bool,
+    method: &axum::http::Method,
+    path: &str,
+    f: F,
+) -> Option<F::Output> {
+    let Some(binding) = binding.filter(|binding| !binding.is_root(tenant)) else {
+        return Some(f.await);
+    };
+    let Verdict::Admitted(scope) = verdict(method, path, "") else {
+        return None;
+    };
+    if delegated && delegated_refused(scope, Some(kn_service::assertion::Amr::Delegated)) {
+        return None;
+    }
+    let admitted = Admitted {
+        tenant,
+        assignment: binding.assignment,
+        scope,
+    };
+    Some(ADMITTED.scope(admitted, f).await)
+}
+
 /// Runs `f` as the gate runs an admitted request: inside the admission of `assertion`'s binding.
 #[cfg(test)]
 pub(crate) async fn within_admission<F: std::future::Future>(assertion: &Assertion, f: F) -> F::Output {

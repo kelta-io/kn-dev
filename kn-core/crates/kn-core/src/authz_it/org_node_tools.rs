@@ -350,3 +350,77 @@ async fn busy_is_retryable(pool: PgPoolOptions, connect: PgConnectOptions) {
     assert_eq!(ended["status"], json!("SUCCEEDED"), "{ended}");
     assert_eq!(node_status(&h, north).await, json!("ACTIVE"));
 }
+
+/// R20, D18: a run bound below the root suspends and resumes a node below its own as its HTTP
+/// request would (the tree gate's `subtree-admin` admission of the run's binding), and a node
+/// outside its subtree reads as no node.
+#[sqlx::test(migrations = false)]
+async fn a_run_below_the_root_acts_within_its_subtree(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let north = h.region_node(&h.b, "North").await;
+    let south = h.region_node(&h.b, "South").await;
+    let kind = json!({"name": "branch", "displayName": "Branch", "allowedParents": ["region"]});
+    let (status, body) = h.post(&h.b, h.b.admin, "org-node-types", kind).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let node = json!({"data": {"type": "org-nodes", "attributes": {"name": "North 1", "nodeType": "branch"},
+        "relationships": {"parent": {"data": {"type": "org-nodes", "id": north}}}}});
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &api_path(&h.b, "org-nodes"),
+            &h.b,
+            Some(h.b.admin),
+            Some(node),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let below = Uuid::parse_str(body["data"]["id"].as_str().unwrap()).unwrap();
+    let root_run = parked_run(&h).await;
+    // The admin's own assignment at North, with its root profile: a node admin there (07).
+    let (_, profile, _) = h.assignment_at(&h.b, h.b.admin, h.b.uuid()).await.unwrap();
+    let assignment = json!({"data": {"type": "org-assignments", "relationships": {
+        "user": {"data": {"type": "users", "id": h.b.admin}},
+        "orgNode": {"data": {"type": "org-nodes", "id": north}},
+        "profile": {"data": {"type": "profiles", "id": profile}}}}});
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &api_path(&h.b, "org-assignments"),
+            &h.b,
+            Some(h.b.admin),
+            Some(assignment),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let at_north = {
+        let (assignment, _, _) = h.assignment_at(&h.b, h.b.admin, north).await.unwrap();
+        let mut tx =
+            h.db.begin_tenant(&h.scope(&h.b).await, kn_db::NodeBinding::root("test"))
+                .await
+                .unwrap();
+        let context = kn_jobs::NodeContext::narrowed(&mut tx, north, Some(assignment), jiff::Timestamp::now())
+            .await
+            .unwrap();
+        tx.rollback().await.unwrap();
+        context
+    };
+
+    let (suspend, scope) = tool_of(&h, tools::SUSPEND).await;
+    let output = call(&h, &suspend, &scope, at_north, root_run, json!({"node": below}), true)
+        .await
+        .unwrap();
+    assert_eq!(output["status"], json!("SUSPENDED"), "{output}");
+    assert_eq!(node_status(&h, below).await, json!("SUSPENDED"));
+    let (resume, _) = tool_of(&h, tools::RESUME).await;
+    call(&h, &resume, &scope, at_north, root_run, json!({"node": below}), true)
+        .await
+        .unwrap();
+    assert_eq!(node_status(&h, below).await, json!("ACTIVE"));
+
+    let refused = call(&h, &suspend, &scope, at_north, root_run, json!({"node": south}), true)
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(refused.name, NOT_FOUND, "{refused:?}");
+    assert_eq!(node_status(&h, south).await, json!("ACTIVE"));
+}

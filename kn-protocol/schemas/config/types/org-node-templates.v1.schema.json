@@ -2,7 +2,7 @@
   "$defs": {
     "org-node-template-seed.v1": {
       "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/org-node-template-seed.v1.schema.json",
-      "description": "The seed records a provision writes at the node it creates (kn-dev spec p9/12 R4, R11): spec p2/36 seed records, each with its collection. `collection` names a user collection with `treeScope: node` (`400 seedCollectionNotNodeScoped` at `/data/attributes/seed/<i>/collection`); `key` is unique per collection in the template (`400 uniqueItems` at `/data/attributes/seed/<i>/key`); a relationship names another seed of the same template by `{collection, key}` (`400 seedReference` at `/data/attributes/seed/<i>/relationships/<field>`: a template holds no ids); the seeds' references form no cycle (`400 seedCycle` at `/data/attributes/seed`). `attributes` are validated by the record pipeline at each provision, as the provisioning caller, since field rules change after a save. A seed's id is the UUIDv5 of the namespace `kn-org-node-seed` over `<node id>/<collection>/<key>`. A collection a template names cannot be deleted (`409 IN_USE`).",
+      "description": "The seed records a provision writes at the node it creates (kn-dev spec p9/12 R4, R11): spec p2/36 seed records, each with its collection. `collection` names a user collection with `treeScope: node` (`400 seedCollectionNotNodeScoped` at `/data/attributes/seed/<i>/collection`); `key` is unique per collection in the template (`400 uniqueItems` at `/data/attributes/seed/<i>/key`); a reference names another seed of the same template by `{collection, key}` (`400 seedReference` at `/data/attributes/seed/<i>/references/<field>`: a template holds no ids); the seeds' references form no cycle (`400 seedCycle` at `/data/attributes/seed`). `attributes` are validated by the record pipeline at each provision, as the provisioning caller, since field rules change after a save. A seed's id is the UUIDv5 of the namespace `kn-org-node-seed` over `<node id>/<collection>/<key>`. A collection a template names cannot be deleted (`409 IN_USE`).",
       "items": {
         "additionalProperties": false,
         "properties": {
@@ -29,7 +29,7 @@
             "minLength": 1,
             "type": "string"
           },
-          "relationships": {
+          "references": {
             "additionalProperties": {
               "additionalProperties": false,
               "properties": {
@@ -50,7 +50,7 @@
               ],
               "type": "object"
             },
-            "description": "Reference fields, each naming another seed of the template.",
+            "description": "Reference fields (a LOOKUP or MASTER_DETAIL field name to the seed it names), each naming another seed of the template. Not `relationships`: JSON:API 1.1 reserves that member name inside an attribute value.",
             "maxProperties": 100,
             "type": "object"
           }
@@ -141,7 +141,7 @@
     "seed": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/config/org-node-template-seed.v1.schema.json",
       "default": [],
-      "description": "Records written at the new node as the provisioning caller (kn-protocol org-node-template-seed.v1): 0-200 items, each a collection that is node-scoped (`400 seedCollectionNotNodeScoped`, R4) and a key unique in the template; a relationship names another seed by its key (`400 seedReference`, `400 seedCycle`).",
+      "description": "Records written at the new node as the provisioning caller (kn-protocol org-node-template-seed.v1): 0-200 items, each a collection that is node-scoped (`400 seedCollectionNotNodeScoped`, R4) and a key unique in the template; a `references` member names another seed by its key (`400 seedReference`, `400 seedCycle`).",
       "title": "seed",
       "x-kn-field-type": "JSON",
       "x-kn-order": 6

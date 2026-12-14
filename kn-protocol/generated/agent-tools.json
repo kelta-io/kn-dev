@@ -5833,7 +5833,7 @@
         "toolset": "admin"
       },
       "summary": "Provisions a node from a template in one transaction (`MANAGE_ORG_TREE`).",
-      "description": "R7–R15. The parent must be in reach and, below the root, strictly below the binding's node (`400 orgNodeNotInReach`); its type must take the template's `nodeType` (`400 parentTypeNotAllowed`). Each template value is written at the node, each seed record at the node as the caller (its references by key resolved among the seeds); a seed refused is the whole provision refused, its error at `/data/attributes/seed/<i>…` (`meta.template`). `admin` needs the template's `adminProfile` (`400 adminProfileMissing`) and the caller's ceiling (`403 PROFILE_NOT_ASSIGNABLE`). `externalKey` in use is `409 UNIQUE_VIOLATION` at `/data/attributes/externalKey`. Audited `org-node.provisioned` beside `org-node.created`.",
+      "description": "R7–R15. The parent must be in reach and, below the root, strictly below the binding's node (`400 orgNodeNotInReach`); its type must take the template's `nodeType` (`400 parentTypeNotAllowed`). Each template value is written at the node, each seed record at the node as the caller (its references by key resolved among the seeds); a seed refused is the whole provision refused, its error at `/data/attributes/seed/<i>…` (`meta.template`). `admin` needs the template's `adminProfile` (`400 adminProfileMissing`) and the caller's ceiling (`403 PROFILE_NOT_ASSIGNABLE`). `externalKey` in use is `400 unique` at `/data/attributes/externalKey`. Audited `org-node.provisioned` beside `org-node.created`.",
       "parameters": [],
       "body": {
         "mediaType": "application/vnd.api+json",

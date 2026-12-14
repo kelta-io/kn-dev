@@ -97,6 +97,13 @@ struct Ready<'a> {
     ready: ToolReady,
     parameters: Value,
     root_run: Uuid,
+    /// The run's tenant and its binding below the root, if any: the tree gate's admission a step
+    /// writes inside (D18).
+    tenant: Uuid,
+    binding: Option<kn_service::assertion::Binding>,
+    /// A delegated run (`actor_via`): refused a `subtree-admin` operation below the root, as its
+    /// HTTP request is (p9/07 R31).
+    delegated: bool,
 }
 
 impl StepTool for LifecycleTool {
@@ -136,6 +143,9 @@ impl StepTool for LifecycleTool {
                 ready,
                 parameters: call.parameters.clone(),
                 root_run: call.root_run_id,
+                tenant: call.tenant.id().as_uuid(),
+                binding,
+                delegated: call.actor_via.is_some(),
             });
             Ok(prepared)
         }
@@ -149,12 +159,30 @@ impl Prepared for Ready<'_> {
         Self: 't,
     {
         async move {
-            let answer = match self.key {
-                PROVISION => self.provision(tx).await,
-                SUSPEND => self.status(tx, "SUSPENDED").await,
-                RESUME => self.status(tx, "ACTIVE").await,
-                _ => self.offboard(tx).await,
+            // D18: a step's write runs inside the tree gate's admission of the run's binding
+            // on the request the tool stands for, as that request would over HTTP.
+            let slug = self.identity.slug().to_owned();
+            let (method, path) = match self.key {
+                PROVISION => (axum::http::Method::POST, format!("/{slug}/api/org-node-provisions")),
+                SUSPEND | RESUME => {
+                    let node = self.parameters.get("node").and_then(Value::as_str).unwrap_or_default();
+                    (axum::http::Method::PATCH, format!("/{slug}/api/{ORG_NODES}/{node}"))
+                }
+                _ => (axum::http::Method::POST, format!("/{slug}/api/org-node-offboardings")),
             };
+            let (tenant, binding, delegated) = (self.tenant, self.binding, self.delegated);
+            let key = self.key;
+            let run = async {
+                match key {
+                    PROVISION => self.provision(tx).await,
+                    SUSPEND => self.status(tx, "SUSPENDED").await,
+                    RESUME => self.status(tx, "ACTIVE").await,
+                    _ => self.offboard(tx).await,
+                }
+            };
+            let answer = core_authz::tree_gate::within_core_request(tenant, binding, delegated, &method, &path, run)
+                .await
+                .unwrap_or_else(|| Err(refusal(&ApiError::from(core_api::ApiError::org_node_not_enforced()))));
             // A tree lock not granted within `org-tree.lock-timeout-ms` leaves the step's
             // transaction to roll back whole (kn-db `lock_org_tree`), so the engine retries the
             // step's job; the answer is `OrgNode.Busy` whatever the entry made of it.

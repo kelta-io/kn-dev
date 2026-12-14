@@ -34,7 +34,7 @@ pub const CHECKS_HOOK: &str = "org-node-template-checks";
 pub const SETTING_NOT_NODE_SCOPED: &str = "settingNotNodeScoped";
 /// `400` at `/data/attributes/seed/<i>/collection`: a collection whose records do not sit at a node (R4).
 pub const SEED_COLLECTION_NOT_NODE_SCOPED: &str = "seedCollectionNotNodeScoped";
-/// `400` at `/data/attributes/seed/<i>/relationships/<field>`: a reference to no seed of the template (R4).
+/// `400` at `/data/attributes/seed/<i>/references/<field>`: a reference to no seed of the template (R4).
 pub const SEED_REFERENCE: &str = "seedReference";
 /// `400` at `/data/attributes/seed`: references that form a cycle (R4).
 pub const SEED_CYCLE: &str = "seedCycle";
@@ -66,7 +66,7 @@ pub struct Seed {
     /// The attributes, as a create's `data.attributes`.
     pub attributes: Map<String, Value>,
     /// Each reference field and the seed it names, `(collection, key)`.
-    pub relationships: BTreeMap<String, (String, String)>,
+    pub references: BTreeMap<String, (String, String)>,
 }
 
 impl Seed {
@@ -94,8 +94,8 @@ pub fn seeds(value: &Value) -> Vec<Seed> {
                             .and_then(Value::as_object)
                             .cloned()
                             .unwrap_or_default(),
-                        relationships: item
-                            .get("relationships")
+                        references: item
+                            .get("references")
                             .and_then(Value::as_object)
                             .map(|rels| {
                                 rels.iter()
@@ -117,7 +117,7 @@ fn at(field: String, code: &str, message: impl Into<String>) -> FieldError {
 }
 
 /// R4's checks of the seeds that need no database: a repeated key (`uniqueItems` at
-/// `seed/<i>/key`), a reference to no seed (`seedReference` at `seed/<i>/relationships/<field>`)
+/// `seed/<i>/key`), a reference to no seed (`seedReference` at `seed/<i>/references/<field>`)
 /// and, when both pass, a cycle (`seedCycle` at `seed`).
 pub fn seed_problems(seeds: &[Seed]) -> Vec<FieldError> {
     let mut problems = Vec::new();
@@ -132,10 +132,10 @@ pub fn seed_problems(seeds: &[Seed]) -> Vec<FieldError> {
         }
     }
     for (index, seed) in seeds.iter().enumerate() {
-        for (field, (collection, key)) in &seed.relationships {
+        for (field, (collection, key)) in &seed.references {
             if !seen.contains(&(collection.as_str(), key.as_str())) {
                 problems.push(at(
-                    format!("{SEED}/{index}/relationships/{field}"),
+                    format!("{SEED}/{index}/references/{field}"),
                     SEED_REFERENCE,
                     format!("No seed of the template is {collection} '{key}'"),
                 ));
@@ -158,7 +158,7 @@ pub fn seed_order(seeds: &[Seed]) -> Option<Vec<usize>> {
     while order.len() < seeds.len() {
         let next = seeds.iter().enumerate().find(|(i, seed)| {
             !placed[*i]
-                && seed.relationships.values().all(|(collection, key)| {
+                && seed.references.values().all(|(collection, key)| {
                     index
                         .get(&(collection.as_str(), key.as_str()))
                         .is_none_or(|target| placed[*target] || target == i)
@@ -167,7 +167,7 @@ pub fn seed_order(seeds: &[Seed]) -> Option<Vec<usize>> {
         let (i, seed) = next?;
         // A seed naming itself is a cycle of one.
         if seed
-            .relationships
+            .references
             .values()
             .any(|(collection, key)| index.get(&(collection.as_str(), key.as_str())) == Some(&i))
         {
@@ -353,7 +353,7 @@ mod tests {
             collection: collection.to_owned(),
             key: key.to_owned(),
             attributes: Map::new(),
-            relationships: refs
+            references: refs
                 .iter()
                 .map(|(f, c, k)| ((*f).to_owned(), ((*c).to_owned(), (*k).to_owned())))
                 .collect(),
@@ -396,7 +396,7 @@ mod tests {
         let dangling = [seed("a", "1", &[("r", "a", "missing")])];
         assert_eq!(
             codes(&seed_problems(&dangling)),
-            [("seed/0/relationships/r".to_owned(), SEED_REFERENCE.to_owned())]
+            [("seed/0/references/r".to_owned(), SEED_REFERENCE.to_owned())]
         );
         let repeated = [seed("a", "1", &[]), seed("b", "1", &[]), seed("a", "1", &[])];
         assert_eq!(

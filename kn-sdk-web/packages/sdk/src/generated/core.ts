@@ -25,7 +25,7 @@
  * metrics: 55dd91ca395862c1c660a998a69298494a42e9095ed14c81744b30ddada6b051
  * node-quotas: 6fddff336b3cb6df27431510f39e6edbf5910c5f1a16ea4882c639c1b71b20e4
  * oidc-providers: f4bc9500955b1a6eb97472979448dd74e72b54836b2bc5ef7e60a1acab3c497b
- * org-node-templates: 2860ec6d957e6b54a566e2c87cd2ce0969069291461de24b74baf2266a621798
+ * org-node-templates: e845b83b7d87a5c9f067f14d51203d116368b734e95029ab0793e2e6ac73561f
  * org-node-types: a4868477624f20568e6b8ff088e50f0e52868dd903e00d918be94c0fc2a455ce
  * permissions: 80173867c66cc679835fdcd7c0d9f742bf4cbd3c61b17a1c847d3c7d53aaa32f
  * profile-field-permissions: 400da7cd2aaec684a651543cf8cce18dd2128b10ed53e7792d4f3d14751a6e13
@@ -5263,7 +5263,7 @@ export interface OrgNodeTemplatesAttributes {
   readonly adminProfile: string | null;
   /**
    * seed
-   * Records written at the new node as the provisioning caller (kn-protocol org-node-template-seed.v1): 0-200 items, each a collection that is node-scoped (`400 seedCollectionNotNodeScoped`, R4) and a key unique in the template; a relationship names another seed by its key (`400 seedReference`, `400 seedCycle`).
+   * Records written at the new node as the provisioning caller (kn-protocol org-node-template-seed.v1): 0-200 items, each a collection that is node-scoped (`400 seedCollectionNotNodeScoped`, R4) and a key unique in the template; a `references` member names another seed by its key (`400 seedReference`, `400 seedCycle`).
    * @default []
    */
   readonly seed: NonNullable<JsonValue> | null;
@@ -5321,7 +5321,7 @@ export interface OrgNodeTemplatesCreate {
     readonly adminProfile?: string | null;
   /**
    * seed
-   * Records written at the new node as the provisioning caller (kn-protocol org-node-template-seed.v1): 0-200 items, each a collection that is node-scoped (`400 seedCollectionNotNodeScoped`, R4) and a key unique in the template; a relationship names another seed by its key (`400 seedReference`, `400 seedCycle`).
+   * Records written at the new node as the provisioning caller (kn-protocol org-node-template-seed.v1): 0-200 items, each a collection that is node-scoped (`400 seedCollectionNotNodeScoped`, R4) and a key unique in the template; a `references` member names another seed by its key (`400 seedReference`, `400 seedCycle`).
    * @default []
    */
     readonly seed?: NonNullable<JsonValue> | null;
@@ -5364,7 +5364,7 @@ export interface OrgNodeTemplatesUpdate {
     readonly adminProfile?: string | null;
   /**
    * seed
-   * Records written at the new node as the provisioning caller (kn-protocol org-node-template-seed.v1): 0-200 items, each a collection that is node-scoped (`400 seedCollectionNotNodeScoped`, R4) and a key unique in the template; a relationship names another seed by its key (`400 seedReference`, `400 seedCycle`).
+   * Records written at the new node as the provisioning caller (kn-protocol org-node-template-seed.v1): 0-200 items, each a collection that is node-scoped (`400 seedCollectionNotNodeScoped`, R4) and a key unique in the template; a `references` member names another seed by its key (`400 seedReference`, `400 seedCycle`).
    * @default []
    */
     readonly seed?: NonNullable<JsonValue> | null;

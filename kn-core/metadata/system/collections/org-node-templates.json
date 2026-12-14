@@ -92,7 +92,7 @@
       "required": true,
       "default": [],
       "schema": "https://schemas.kelta.io/kn-protocol/schemas/config/org-node-template-seed.v1.schema.json",
-      "description": "Records written at the new node as the provisioning caller (kn-protocol org-node-template-seed.v1): 0-200 items, each a collection that is node-scoped (`400 seedCollectionNotNodeScoped`, R4) and a key unique in the template; a relationship names another seed by its key (`400 seedReference`, `400 seedCycle`)."
+      "description": "Records written at the new node as the provisioning caller (kn-protocol org-node-template-seed.v1): 0-200 items, each a collection that is node-scoped (`400 seedCollectionNotNodeScoped`, R4) and a key unique in the template; a `references` member names another seed by its key (`400 seedReference`, `400 seedCycle`)."
     }
   ]
 }

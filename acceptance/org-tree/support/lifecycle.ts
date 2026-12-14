@@ -30,7 +30,7 @@ export interface Seed {
   readonly collection: string;
   readonly key: string;
   readonly attributes: Record<string, unknown>;
-  readonly relationships?: Record<string, { collection: string; key: string }>;
+  readonly references?: Record<string, { collection: string; key: string }>;
 }
 
 /** A seed of `collection` (support/reach.ts: `name` and a self-`ref`), optionally referencing another seed. */
@@ -39,7 +39,7 @@ export function seed(collection: Collection, key: string, name: string, refKey?:
     collection: collection.name,
     key,
     attributes: { name },
-    relationships: refKey === undefined ? undefined : { ref: { collection: collection.name, key: refKey } },
+    references: refKey === undefined ? undefined : { ref: { collection: collection.name, key: refKey } },
   };
 }
 

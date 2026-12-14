@@ -84,7 +84,7 @@ paths:
       x-kn-tree:
         scope: root-only
       summary: Creates a template, only at the root (`MANAGE_ORG_TREE`).
-      description: R1–R5. `400 rootTypeReserved` at `/data/attributes/nodeType`; `400 settingNotNodeScoped` at `/data/attributes/settings/<key>`; `400 seedCollectionNotNodeScoped` at `/data/attributes/seed/<i>/collection`; `400 seedReference` at `/data/attributes/seed/<i>/relationships/<name>`; `400 seedCycle` at `/data/attributes/seed`; `400 VALIDATION_FAILED` for a duplicate seed key at `/data/attributes/seed/<i>/key`; `409 UNIQUE_VIOLATION` for a name in use.
+      description: R1–R5. `400 rootTypeReserved` at `/data/attributes/nodeType`; `400 settingNotNodeScoped` at `/data/attributes/settings/<key>`; `400 seedCollectionNotNodeScoped` at `/data/attributes/seed/<i>/collection`; `400 seedReference` at `/data/attributes/seed/<i>/references/<name>`; `400 seedCycle` at `/data/attributes/seed`; `400 VALIDATION_FAILED` for a duplicate seed key at `/data/attributes/seed/<i>/key`; `409 UNIQUE_VIOLATION` for a name in use.
       requestBody:
         required: true
         content:
@@ -256,7 +256,7 @@ paths:
         scope: subtree-admin
       x-kn-no-location: "A provision is a command: its answer names the node it created, which `GET /api/org-nodes/{id}` serves."
       summary: Provisions a node from a template in one transaction (`MANAGE_ORG_TREE`).
-      description: R7–R15. The parent must be in reach and, below the root, strictly below the binding's node (`400 orgNodeNotInReach`); its type must take the template's `nodeType` (`400 parentTypeNotAllowed`). Each template value is written at the node, each seed record at the node as the caller (its references by key resolved among the seeds); a seed refused is the whole provision refused, its error at `/data/attributes/seed/<i>…` (`meta.template`). `admin` needs the template's `adminProfile` (`400 adminProfileMissing`) and the caller's ceiling (`403 PROFILE_NOT_ASSIGNABLE`). `externalKey` in use is `409 UNIQUE_VIOLATION` at `/data/attributes/externalKey`. Audited `org-node.provisioned` beside `org-node.created`.
+      description: R7–R15. The parent must be in reach and, below the root, strictly below the binding's node (`400 orgNodeNotInReach`); its type must take the template's `nodeType` (`400 parentTypeNotAllowed`). Each template value is written at the node, each seed record at the node as the caller (its references by key resolved among the seeds); a seed refused is the whole provision refused, its error at `/data/attributes/seed/<i>…` (`meta.template`). `admin` needs the template's `adminProfile` (`400 adminProfileMissing`) and the caller's ceiling (`403 PROFILE_NOT_ASSIGNABLE`). `externalKey` in use is `400 unique` at `/data/attributes/externalKey`. Audited `org-node.provisioned` beside `org-node.created`.
       requestBody:
         required: true
         content:

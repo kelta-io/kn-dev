@@ -812,7 +812,7 @@ Immutable: `name`.
 | `nodeType` | `STRING` | `node_type` | required, ≤ 63 chars | The type of a node made from it, an org-node-types name; never `root` (`400 rootTypeReserved`, R2). |
 | `settings` | `JSON` | `settings` | required, default `{}` | Node values written at the new node (kn-protocol org-node-template-settings.v1): 0-50 setting keys, each a definition whose `allowedScopes` take `org-node` (`400 settingNotNodeScoped`, R3), each value valid for it. |
 | `adminProfile` | `STRING` | `admin_profile` | ≤ 100 chars | The profile the first admin is invited with (R12): a profile a delegation or service principal cannot hold (`400 profileNotAssignable`, R5). Absent: a provision takes no `admin`. |
-| `seed` | `JSON` | `seed` | required, default `[]` | Records written at the new node as the provisioning caller (kn-protocol org-node-template-seed.v1): 0-200 items, each a collection that is node-scoped (`400 seedCollectionNotNodeScoped`, R4) and a key unique in the template; a relationship names another seed by its key (`400 seedReference`, `400 seedCycle`). |
+| `seed` | `JSON` | `seed` | required, default `[]` | Records written at the new node as the provisioning caller (kn-protocol org-node-template-seed.v1): 0-200 items, each a collection that is node-scoped (`400 seedCollectionNotNodeScoped`, R4) and a key unique in the template; a `references` member names another seed by its key (`400 seedReference`, `400 seedCycle`). |
 
 ## `org-node-offboardings`
 

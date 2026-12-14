@@ -2501,7 +2501,7 @@ constraints:
     description: "An `org-node-templates` seed whose `collection` is not a user collection with `treeScope: node` (kn-dev spec p9/12 R4): a seed record sits at the provisioned node. Pointer `/data/attributes/seed/<i>/collection`."
   - code: seedReference
     since: p9/12
-    description: "An `org-node-templates` seed relationship that names no other seed of the same template by `{collection, key}` (kn-dev spec p9/12 R4): a template holds no ids. Pointer `/data/attributes/seed/<i>/relationships/<field>`."
+    description: "An `org-node-templates` seed reference that names no other seed of the same template by `{collection, key}` (kn-dev spec p9/12 R4): a template holds no ids. Pointer `/data/attributes/seed/<i>/references/<field>`."
   - code: seedCycle
     since: p9/12
     description: "The seeds of an `org-node-templates` item reference each other in a cycle, so no order writes each after the seeds it names (kn-dev spec p9/12 R4). Pointer `/data/attributes/seed`."

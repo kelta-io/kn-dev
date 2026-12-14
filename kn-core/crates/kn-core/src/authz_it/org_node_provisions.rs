@@ -406,3 +406,54 @@ async fn audits_provisioned(pool: PgPoolOptions, connect: PgConnectOptions) {
         "{seed}"
     );
 }
+
+/// R4, D16: a seed's reference is `references` (JSON:API reserves `relationships` inside an
+/// attribute value), so a template with one is saved and served through the record routes, and
+/// its provision writes the reference to the derived id of the seed it names.
+#[sqlx::test(migrations = false)]
+async fn a_seed_reference_is_served_and_provisioned(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    h.region_node(&h.b, "North").await;
+    h.tasks().await;
+    let items = json!({"items": [
+        {"configType": "fields", "content": {"collectionId": "tasks", "name": "follows",
+            "fieldType": "LOOKUP", "referenceCollectionId": "tasks"}},
+    ]});
+    h.items_applied(&h.b, items).await;
+    let (status, saved) = h
+        .post(
+            &h.b,
+            h.b.admin,
+            "org-node-templates",
+            json!({"name": "linked", "displayName": "Linked", "nodeType": "region",
+            "seed": [
+                {"collection": "tasks", "key": "second", "attributes": {"title": "Second"},
+                    "references": {"follows": {"collection": "tasks", "key": "first"}}},
+                {"collection": "tasks", "key": "first", "attributes": {"title": "First"}},
+            ]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{saved}");
+    assert_eq!(
+        saved["data"]["attributes"]["seed"][0]["references"],
+        json!({"follows": {"collection": "tasks", "key": "first"}}),
+        "{saved}"
+    );
+    let template = Uuid::parse_str(saved["data"]["id"].as_str().unwrap()).unwrap();
+    let (status, answer) = h
+        .provision_as_admin(provision(template, h.b.uuid(), json!({"name": "Linked"})))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{answer}");
+    let node = Uuid::parse_str(answer["data"]["id"].as_str().unwrap()).unwrap();
+    let first = core_org_tree::templates::seed_id(node, "tasks", "first");
+    let second = core_org_tree::templates::seed_id(node, "tasks", "second");
+    let (status, record) = h
+        .get(&api_path(&h.b, &format!("tasks/{second}")), &h.b, h.b.admin)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{record}");
+    assert_eq!(
+        record["data"]["relationships"]["follows"]["data"]["id"],
+        json!(first.to_string()),
+        "{record}"
+    );
+}
