@@ -41,6 +41,27 @@ public final class FixtureWorkspace: @unchecked Sendable {
     private var log: [String] = []
     private var writes: [(path: String, ifMatch: String?, body: JSONValue)] = []
     private var offline = false
+    private var assignmentRows: [OrgAssignmentChoice] = []
+    private var active: String?
+
+    /// The caller's live assignments (kn-dev spec p9/13 R21), served by
+    /// `GET /api/me/org-assignments` in this order; with any, the manifest has a personal menu
+    /// with `shell.switch-assignment`. The first is active until a switch (the issuer moves it).
+    public var assignments: [OrgAssignmentChoice] {
+        get { lock.withLock { assignmentRows } }
+        set {
+            lock.withLock {
+                assignmentRows = newValue
+                active = newValue.first?.id
+            }
+        }
+    }
+
+    /// The assignment the caller's grant is bound to (`/api/me`'s `orgAssignment`).
+    public var activeAssignment: String? {
+        get { lock.withLock { active } }
+        set { lock.withLock { active = newValue } }
+    }
 
     /// - Parameters:
     ///   - items: the `items` records the list pages through (more than one page by default).
@@ -333,6 +354,49 @@ public final class FixtureWorkspace: @unchecked Sendable {
         }
     }
 
+    /// `GET /api/me`: the principal, bound to the active assignment (its permissions left out:
+    /// the app reads only `locale` and `orgAssignment`).
+    private func me() -> JSONValue {
+        let active = activeAssignment
+        return ["jsonapi": ["version": "1.1"], "data": [
+            "type": "principals", "id": "0190a0c0-0000-7000-8000-000000000001",
+            "attributes": ["email": "user@kelta.test", "displayName": "Fixture user", "locale": nil],
+            "relationships": [
+                "orgAssignment": ["data": active.map { ["type": "org-assignments", "id": .string($0)] } ?? .null],
+            ],
+            "links": ["self": .string(href("/api/me"))],
+        ]]
+    }
+
+    /// `GET /api/me/org-assignments?include=orgNode,profile`, in served order.
+    private func orgAssignments() -> JSONValue {
+        let rows = assignments
+        var included: [JSONValue] = []
+        let data: [JSONValue] = rows.enumerated().map { index, row in
+            let node = "node-\(index)", profile = "profile-\(index)"
+            included.append(["type": "org-nodes", "id": .string(node), "attributes": ["name": .string(row.node), "nodeType": .string(row.nodeType)]])
+            included.append(["type": "profiles", "id": .string(profile), "attributes": ["name": .string(row.profile)]])
+            return [
+                "type": "org-assignments", "id": .string(row.id), "attributes": [:],
+                "relationships": [
+                    "orgNode": ["data": ["type": "org-nodes", "id": .string(node)]],
+                    "profile": ["data": ["type": "profiles", "id": .string(profile)]],
+                ],
+            ]
+        }
+        return ["jsonapi": ["version": "1.1"], "data": .array(data), "included": .array(included),
+                "links": ["self": .string(href("/api/me/org-assignments"))]]
+    }
+
+    /// The personal menu, with assignments only (kn-dev spec p9/13 R21).
+    static let userMenuId = "0190a0c0-0000-7000-8000-00000000b002"
+    static let userMenuItems: JSONValue = [
+        ["key": "theme", "label": "Theme", "action": "shell.theme-mode"],
+        ["key": "where", "label": "Where you work", "action": "shell.switch-assignment"],
+        ["key": "switch", "label": "Switch workspace", "action": "shell.switch-workspace"],
+        ["key": "sign-out", "label": "Sign out", "action": "shell.sign-out"],
+    ]
+
     /// The `ui-hierarchies` row the tree reads (`ui-hierarchy-levels.v1` levels).
     static let hierarchy: JSONValue = [
         "type": "ui-hierarchies", "id": "0190a0c0-0000-7000-8000-00000000c001",
@@ -367,6 +431,10 @@ public final class FixtureWorkspace: @unchecked Sendable {
         switch (method, segments.count, at(1), at(2), at(3)) {
         case ("GET", 3, "ui", "manifest", _):
             return ok(manifest())
+        case ("GET", 2, "me", _, _):
+            return ok(me())
+        case ("GET", 3, "me", "org-assignments", _):
+            return ok(orgAssignments())
         case ("GET", 3, "me", "settings", _):
             return ok(["jsonapi": ["version": "1.1"], "data": [], "links": ["self": .string(href("/api/me/settings"))]])
         case ("POST", 3, "me", "setting-values", _):
@@ -436,6 +504,17 @@ public final class FixtureWorkspace: @unchecked Sendable {
             ],
             "links": ["self": .string(href("/api/ui-menus/\(Self.menuId)"))],
         ])
+        let personal = !assignments.isEmpty
+        if personal {
+            included.append([
+                "type": "ui-menus", "id": .string(Self.userMenuId),
+                "attributes": [
+                    "name": "me", "displayName": "Me", "description": nil, "icon": "user",
+                    "region": "user", "sortOrder": 1, "items": Self.userMenuItems,
+                ],
+                "links": ["self": .string(href("/api/ui-menus/\(Self.userMenuId)"))],
+            ])
+        }
         let attributes: JSONValue = [
             "home": .string(Names.home),
             "messagesVersion": .string(Self.sha256(Self.messages.text)),
@@ -445,7 +524,7 @@ public final class FixtureWorkspace: @unchecked Sendable {
         let relationships: JSONValue = [
             "routes": ["data": .array(Self.routes.map { ["type": "ui-routes", "id": .string($0.id)] })],
             "setupCategories": ["data": []],
-            "menus": ["data": [["type": "ui-menus", "id": .string(Self.menuId)]]],
+            "menus": ["data": .array([["type": "ui-menus", "id": .string(Self.menuId)]] + (personal ? [["type": "ui-menus", "id": .string(Self.userMenuId)]] : []))],
             "favorites": ["data": nil],
             "slotAssignments": ["data": .array(Self.slotAssignments.map { ["type": "ui-slot-assignments", "id": .string($0.id)] })],
             "theme": ["data": nil],
