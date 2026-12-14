@@ -150,6 +150,11 @@ impl Ceiling {
 
     /// `403 PROFILE_NOT_ASSIGNABLE` at `/data/relationships/<member>`.
     pub fn refusal(&self, member: &str) -> WriteError {
+        self.refusal_at(&format!("/data/relationships/{member}"))
+    }
+
+    /// `403 PROFILE_NOT_ASSIGNABLE` at `pointer`.
+    pub fn refusal_at(&self, pointer: &str) -> WriteError {
         let mut meta = Map::new();
         meta.insert("reason".into(), json!(self.reason()));
         match self {
@@ -164,7 +169,7 @@ impl Ceiling {
         refused_at(
             PROFILE_NOT_ASSIGNABLE,
             "The profile is outside what this binding may assign",
-            &format!("/data/relationships/{member}"),
+            pointer,
             meta,
         )
     }

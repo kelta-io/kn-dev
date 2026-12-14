@@ -870,6 +870,9 @@ paths:
   - path: /kn-core/crates/kn-core/src/org_lifecycle.rs
     spec: p9/12
     reason: "the offboarding export's routes: only the requester fetches or erases a node's exported data"
+  - path: /kn-core/crates/kn-core/src/org_lifecycle/
+    spec: p9/12
+    reason: "provision (a node, its values written with the template's authority, seeds as the caller, its first admin), the end of a suspended subtree's work, offboarding and purge"
   - path: /kn-core/crates/kn-core/migrations/0160_org_node_lifecycle.sql
     spec: p9/12
     reason: "the offboarding, its export and the purge ledger: what a purge erases and what it keeps"

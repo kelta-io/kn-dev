@@ -49,7 +49,7 @@ impl Harness {
         .await
     }
 
-    async fn items_applied(&self, tenant: &T, attributes: Value) -> Value {
+    pub(super) async fn items_applied(&self, tenant: &T, attributes: Value) -> Value {
         let (status, plan) = self.plan_items(tenant, attributes.clone()).await;
         assert_eq!(status, StatusCode::OK, "{plan}");
         let (status, applied) = self.apply_items(tenant, attributes, &plan).await;

@@ -191,6 +191,7 @@ GET /{slug}/api/metric-definitions
 GET /{slug}/api/metric-definitions/{name}
 GET /{slug}/api/metric-definitions/{name}/results
 GET /{slug}/api/metric-definitions/{name}/drivers
+POST /{slug}/api/org-node-provisions
 GET /{slug}/api/org-node-offboardings/{id}/export/manifest
 GET /{slug}/api/org-node-offboardings/{id}/export/parts/{n}
 DELETE /{slug}/api/org-node-offboardings/{id}/export

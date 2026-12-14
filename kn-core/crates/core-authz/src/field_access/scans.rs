@@ -192,6 +192,14 @@ fn platform_writers_are_used_only_by_their_owners() {
             concat!("PlatformWriter::", "ORG_INVITATIONS"),
             &["core-authz/src/org_invitations.rs", "core-metadata/src/pipeline.rs"],
         ),
+        // Kn-dev spec p9/12 R10: a provision's node values, and the guard closing its scope.
+        (
+            concat!("PlatformWriter::", "ORG_NODE_PROVISION"),
+            &[
+                "core-metadata/src/pipeline.rs",
+                "kn-core/src/org_lifecycle/provision.rs",
+            ],
+        ),
         // Kn-dev spec p6/09 C9: a bulk record job's progress, and the guard closing its scope.
         (
             concat!("PlatformWriter::", "BULK_JOBS"),
@@ -694,6 +702,12 @@ fn raw_sql_reads_are_the_checked_list() {
             // Kn-dev spec p8/06 R9–R12: the `operation_plan` table, which is no system collection
             // and serves no record field; its routes render the plan resource themselves.
             "kn-core/src/operation_plans/store.rs",
+            // Kn-dev spec p9/12 R17, R41: the subtree's unfinished runs and bulk jobs by id and
+            // node, and their contexts, read in the end-work batch's transaction.
+            "kn-core/src/org_lifecycle/end_work.rs",
+            // Kn-dev spec p9/12 R8, R12: the template row `FOR SHARE` and its admin profile's id,
+            // read in the provision's transaction.
+            "kn-core/src/org_lifecycle/provision.rs",
             "kn-core/src/protection.rs",
             "kn-core/src/quota.rs",
             // Kn-dev spec p3/11 C15: `approval.submit` resolves a process name to its id; the

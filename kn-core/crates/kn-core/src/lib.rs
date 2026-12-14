@@ -807,7 +807,12 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
                 ),
             ],
             handlers: vec![
-                (core_flow_runs::STEP_KIND, Arc::new(flow_engine)),
+                (core_flow_runs::STEP_KIND, Arc::new(flow_engine.clone())),
+                // Kn-dev spec p9/12 R17: a suspended subtree's unfinished work, in batches.
+                (
+                    core_org_tree::node_events::END_WORK_KIND,
+                    Arc::new(org_lifecycle::end_work::EndWork::new(records.clone(), flow_engine)),
+                ),
                 (config_git::PUSH_KIND, config_git.push_handler()),
                 (core_modules::installs::NOTICE_KIND, Arc::new(module_notices)),
                 (core_modules::health::PROBE_KIND, Arc::new(module_probes)),

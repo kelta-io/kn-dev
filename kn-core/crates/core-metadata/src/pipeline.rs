@@ -1183,6 +1183,7 @@ impl Pipeline {
         api_tools_scope(request.actor, collection)?;
         bulk_jobs_scope(request.actor, collection)?;
         org_invitations_scope(request.actor, collection)?;
+        org_node_provision_scope(request.actor, collection, matches!(write, Some(Write::Create)))?;
         if !request.actor.is_api_caller() {
             return Ok(());
         }
@@ -2638,6 +2639,20 @@ fn bulk_jobs_scope(actor: &Actor, collection: &Collection) -> Result<(), WriteEr
     }
     Err(WriteError::Forbidden(format!(
         "The bulk jobs writer does not write {}",
+        collection.name()
+    )))
+}
+
+/// Kn-dev spec p9/12 R10: `ORG_NODE_PROVISION`'s scope is closed: a provision's `setting-values`
+/// rows only, never an update or a delete.
+fn org_node_provision_scope(actor: &Actor, collection: &Collection, create: bool) -> Result<(), WriteError> {
+    if *actor != Actor::Platform(PlatformWriter::ORG_NODE_PROVISION)
+        || (create && collection.name() == "setting-values")
+    {
+        return Ok(());
+    }
+    Err(WriteError::Forbidden(format!(
+        "The provision writer does not write {}",
         collection.name()
     )))
 }

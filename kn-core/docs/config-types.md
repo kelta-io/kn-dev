@@ -361,6 +361,32 @@ A narrowed list judges only later node writes: nodes already placed stay (R4). T
 themselves, `org-nodes`, are data, not config: in no tree, export, plan or bundle
 (`docs/schema.md` → Org tree).
 
+## Org node templates (kn-dev spec p9/12)
+
+`org-node-templates` (table `org_node_template`, migration `0160`) is a config type keyed by
+`name`: a node type (not `root`), node settings, an optional first-admin profile and seed records
+in p2/36's seed shape (`org-node-template-seed.v1`). The validator `org-node-template-checks`
+(`core_org_tree::templates`) refuses `rootTypeReserved`, `settingNotNodeScoped` (a key whose
+definition has no `org-node` scope or is `protected`) and each value's schema failure at
+`/data/attributes/settings/<key>`, `profileNotAssignable` (a service or delegation profile),
+`seedCollectionNotNodeScoped`, `seedReference`, a duplicate key and `seedCycle`. The writer must
+be allowed to write each value (R3): core-authz's `SettingAccess` is also bound on the type and
+answers `403 FORBIDDEN` at `/data/attributes/settings/<key>`, and a plan marks such a step
+unwritable with `reason: setting` (`config_plan`). Writes are `root-only` with `MANAGE_ORG_TREE`;
+a node admin with `MANAGE_ORG_TREE` reads them (`node_admin::COLLECTIONS`).
+
+`POST /{slug}/api/org-node-provisions` (`kn_core::org_lifecycle::provision`, `subtree-admin`)
+makes a node from one, in one `TenantTx` at the caller's binding: the node through the record entry
+as the caller (`core_api::records::composed_call`, `Origin::Composed`: every 01 and 07 check, the
+tree lock held to the commit), the template's values at the node as
+`PlatformWriter::ORG_NODE_PROVISION` (closed to `setting-values` creates: the template is their
+authority, R10), the seeds through the record entry as the caller with UUIDv5 ids
+(`templates::seed_id`) in reference order, and with `admin` the first admin through 07's invitation
+(`core_authz::org_invitations::send`, pointers at `/data/attributes/admin`). A refusal of the
+template's part carries `meta.template.member` (`/settings/<key>`, `/seed/<i>`) and the pipeline's
+own pointer in `meta.pointer`; nothing is left. `201`, no `Location`; audited
+`org-node.provisioned`.
+
 ## Assignable profiles (kn-dev spec p9/07)
 
 `profiles.assignableProfiles` (`assignable-profiles.v1`: profile names, sorted on write, each an

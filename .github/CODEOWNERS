@@ -579,6 +579,8 @@
 /compose/pebble/ @cklinker
 # spec p9/12: the offboarding export's routes: only the requester fetches or erases a node's exported data
 /kn-core/crates/kn-core/src/org_lifecycle.rs @cklinker
+# spec p9/12: provision (a node, its values written with the template's authority, seeds as the caller, its first admin), the end of a suspended subtree's work, offboarding and purge
+/kn-core/crates/kn-core/src/org_lifecycle/ @cklinker
 # spec p9/12: the offboarding, its export and the purge ledger: what a purge erases and what it keeps
 /kn-core/crates/kn-core/migrations/0160_org_node_lifecycle.sql @cklinker
 # spec p9/12: who writes the settings, seed records and admin profile every provisioned node starts with

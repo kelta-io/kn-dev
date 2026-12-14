@@ -1,5 +1,7 @@
 //! Node lifecycle (kn-dev spec p9/12): the routes the generic record routes do not serve.
 //!
+//! - [`provision`]: `POST /{slug}/api/org-node-provisions` (R7–R15).
+//!
 //! The export's files and its early erasure live below an offboarding
 //! (`/{slug}/api/org-node-offboardings/{id}/export/…`), where no generic route reaches. Until the
 //! export lands they are registered here and answer `404 NOT_FOUND`, as a missing export does
@@ -11,6 +13,9 @@ use core_api::records::RecordsState;
 use core_authz::records::RecordGate;
 use core_settings::api::RequestHead;
 use kn_service::{RequestId, Routes};
+
+pub mod end_work;
+pub mod provision;
 
 /// The offboardings' collection, whose export routes these are.
 pub const OFFBOARDINGS: &str = "org-node-offboardings";
@@ -27,8 +32,11 @@ pub fn add<S>(routes: Routes<S>) -> Routes<S>
 where
     S: Clone + Send + Sync + 'static,
     RecordsState<RecordGate>: axum::extract::FromRef<S>,
+    core_authz::AuthzState: axum::extract::FromRef<S>,
 {
     routes
+        // R7: a command with no read route; the node is read at `/api/org-nodes/{id}` (R14).
+        .post_api(provision::PATH, &provision::POLICY, provision::provision)
         .get(MANIFEST_PATH, not_yet)
         .get(PART_PATH, not_yet)
         .delete(EXPORT_PATH, not_yet)

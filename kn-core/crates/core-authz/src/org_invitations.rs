@@ -101,6 +101,15 @@ async fn open(state: &AuthzState, head: &RequestHead) -> Result<Caller, ApiError
     Ok(caller)
 }
 
+/// The signed-in caller of `head`, for a command that invites (kn-dev spec p9/12 R12). The command
+/// checks R1, R2 and R31 itself, at its own pointer.
+///
+/// # Errors
+/// `401` without a signed-in user.
+pub async fn inviter(state: &AuthzState, head: &RequestHead) -> Result<Caller, ApiError> {
+    Ok(state.auth.signed_in(head).await?)
+}
+
 /// The caller's transaction: bound to its node and user, so its own assignment is readable below
 /// the root (kn-dev spec p9/07 R14's self branch).
 async fn begin<'d>(state: &'d AuthzState, caller: &Caller) -> Result<TenantTx<'d>, ApiError> {
@@ -240,6 +249,83 @@ fn relationship(relationships: &Map<String, Value>, name: &str, kind: &str) -> R
         .ok_or_else(|| payload(format!("{name} names no id"), &pointer))
 }
 
+/// Who an invitation is for: `email`, `userType` and the attributes a created user takes.
+#[derive(Clone, Debug)]
+pub struct Invitee {
+    /// The email, trimmed and lower-cased.
+    pub email: String,
+    /// `firstName`, `lastName`, `locale`, `timezone`.
+    pub given: Map<String, Value>,
+    /// `INTERNAL` or `PORTAL`.
+    pub user_type: String,
+}
+
+/// The invitee's attributes, each refusal at `<base>/<member>` (`/data/attributes` for an
+/// invitation; a provision's `admin` object for kn-dev spec p9/12 R12).
+///
+/// # Errors
+/// `400` at the first member that is unknown or not valid.
+pub fn invitee(attributes: &Map<String, Value>, base: &str) -> Result<Invitee, ApiError> {
+    if let Some(name) = attributes
+        .keys()
+        .find(|name| name.as_str() != "email" && name.as_str() != "userType" && !GIVEN.contains(&name.as_str()))
+    {
+        return Err(ApiError::at(
+            StatusCode::BAD_REQUEST,
+            core_metadata::pipeline::UNKNOWN_ATTRIBUTE,
+            format!("An invitation has no attribute {name}"),
+            &format!("{base}/{name}"),
+        ));
+    }
+    let email = attributes
+        .get("email")
+        .and_then(Value::as_str)
+        .map(|e| e.trim().to_lowercase())
+        .filter(|e| !e.is_empty() && e.len() <= 255 && e.contains('@'))
+        .ok_or_else(|| {
+            ApiError::at(
+                StatusCode::BAD_REQUEST,
+                "VALIDATION_FAILED",
+                "The invitation names an email",
+                &format!("{base}/email"),
+            )
+        })?;
+    let user_type = match attributes.get("userType") {
+        None | Some(Value::Null) => "INTERNAL".to_owned(),
+        Some(Value::String(kind)) if kind == "INTERNAL" || kind == "PORTAL" => kind.clone(),
+        Some(_) => {
+            return Err(ApiError::at(
+                StatusCode::BAD_REQUEST,
+                "VALIDATION_FAILED",
+                "userType is INTERNAL or PORTAL",
+                &format!("{base}/userType"),
+            ));
+        }
+    };
+    let mut given = Map::new();
+    for name in GIVEN {
+        match attributes.get(name) {
+            None | Some(Value::Null) => {}
+            Some(Value::String(value)) => {
+                given.insert(name.to_owned(), Value::String(value.clone()));
+            }
+            Some(_) => {
+                return Err(ApiError::at(
+                    StatusCode::BAD_REQUEST,
+                    "VALIDATION_FAILED",
+                    format!("{name} is a string"),
+                    &format!("{base}/{name}"),
+                ));
+            }
+        }
+    }
+    Ok(Invitee {
+        email,
+        given,
+        user_type,
+    })
+}
+
 /// The body of `POST /{slug}/api/org-node-invitations` (kn-protocol `org-node-invitation.v1`'s
 /// `create`): every other member is refused.
 pub fn parse(bytes: &[u8]) -> Result<Invitation, ApiError> {
@@ -272,59 +358,7 @@ pub fn parse(bytes: &[u8]) -> Result<Invitation, ApiError> {
         Some(Value::Object(attributes)) => attributes,
         Some(_) => return Err(payload("The attributes are an object", "/data/attributes")),
     };
-    if let Some(name) = attributes
-        .keys()
-        .find(|name| name.as_str() != "email" && name.as_str() != "userType" && !GIVEN.contains(&name.as_str()))
-    {
-        return Err(ApiError::at(
-            StatusCode::BAD_REQUEST,
-            core_metadata::pipeline::UNKNOWN_ATTRIBUTE,
-            format!("An invitation has no attribute {name}"),
-            &format!("/data/attributes/{name}"),
-        ));
-    }
-    let email = attributes
-        .get("email")
-        .and_then(Value::as_str)
-        .map(|e| e.trim().to_lowercase())
-        .filter(|e| !e.is_empty() && e.len() <= 255 && e.contains('@'))
-        .ok_or_else(|| {
-            ApiError::at(
-                StatusCode::BAD_REQUEST,
-                "VALIDATION_FAILED",
-                "The invitation names an email",
-                "/data/attributes/email",
-            )
-        })?;
-    let user_type = match attributes.get("userType") {
-        None | Some(Value::Null) => "INTERNAL".to_owned(),
-        Some(Value::String(kind)) if kind == "INTERNAL" || kind == "PORTAL" => kind.clone(),
-        Some(_) => {
-            return Err(ApiError::at(
-                StatusCode::BAD_REQUEST,
-                "VALIDATION_FAILED",
-                "userType is INTERNAL or PORTAL",
-                "/data/attributes/userType",
-            ));
-        }
-    };
-    let mut given = Map::new();
-    for name in GIVEN {
-        match attributes.get(name) {
-            None | Some(Value::Null) => {}
-            Some(Value::String(value)) => {
-                given.insert(name.to_owned(), Value::String(value.clone()));
-            }
-            Some(_) => {
-                return Err(ApiError::at(
-                    StatusCode::BAD_REQUEST,
-                    "VALIDATION_FAILED",
-                    format!("{name} is a string"),
-                    &format!("/data/attributes/{name}"),
-                ));
-            }
-        }
-    }
+    let invitee = invitee(attributes, "/data/attributes")?;
     let relationships = match data.get("relationships") {
         Some(Value::Object(relationships)) => relationships,
         _ => {
@@ -344,9 +378,9 @@ pub fn parse(bytes: &[u8]) -> Result<Invitation, ApiError> {
         ));
     }
     Ok(Invitation {
-        email,
-        given,
-        user_type,
+        email: invitee.email,
+        given: invitee.given,
+        user_type: invitee.user_type,
         org_node: relationship(relationships, "orgNode", "org-nodes")?,
         profile: relationship(relationships, "profile", "profiles")?,
     })
@@ -407,12 +441,17 @@ fn refused(error: core_metadata::WriteError) -> ApiError {
 
 /// R20 (1): a node admin's node strictly below its binding node and its profile within the
 /// ceiling; a root binding names any node of the tenant.
-async fn judge_binding(tx: &mut TenantTx<'_>, caller: &Caller, invitation: &Invitation) -> Result<(), ApiError> {
+async fn judge_binding(
+    tx: &mut TenantTx<'_>,
+    caller: &Caller,
+    invitation: &Invitation,
+    at: &Pointers<'_>,
+) -> Result<(), ApiError> {
     if tx.is_root() {
         return Ok(());
     }
     let node = tx.node();
-    let pointer = "/data/relationships/orgNode";
+    let pointer = at.org_node;
     if invitation.org_node == node {
         return Err(ApiError::at(
             StatusCode::FORBIDDEN,
@@ -436,7 +475,7 @@ async fn judge_binding(tx: &mut TenantTx<'_>, caller: &Caller, invitation: &Invi
         .await
         .map_err(database)?
     {
-        return Err(refused.refusal("profile").into());
+        return Err(refused.refusal_at(at.profile).into());
     }
     Ok(())
 }
@@ -451,6 +490,78 @@ pub(crate) async fn create(
 ) -> Result<Response, ApiError> {
     let caller = open(&state, &head).await?;
     let invitation = parse(&bytes)?;
+    let correlation = request_id.to_string();
+    let mut tx = begin(&state, &caller).await?;
+    let (sent, pending) = send(
+        &state,
+        &caller,
+        &mut tx,
+        &invitation,
+        &Pointers::INVITATION,
+        &correlation,
+    )
+    .await?;
+    let receipts = state
+        .pipeline
+        .emitter()
+        .outbox()
+        .commit(tx, pending)
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    state.echo(&receipts).await;
+    Ok(document(
+        StatusCode::ACCEPTED,
+        answer(sent.id, sent.user, sent.assignment),
+    ))
+}
+
+/// Where an invitation's refusals point.
+#[derive(Clone, Copy, Debug)]
+pub struct Pointers<'a> {
+    /// The node's (reach, existence).
+    pub org_node: &'a str,
+    /// The profile's (R6's ceiling).
+    pub profile: &'a str,
+    /// The email's (R4: a node admin's own).
+    pub email: &'a str,
+}
+
+impl Pointers<'static> {
+    /// `POST /{slug}/api/org-node-invitations`' own.
+    pub const INVITATION: Self = Self {
+        org_node: "/data/relationships/orgNode",
+        profile: "/data/relationships/profile",
+        email: "/data/attributes/email",
+    };
+}
+
+/// What an invitation wrote.
+#[derive(Clone, Copy, Debug)]
+pub struct Sent {
+    /// The `org_node_invitation` row.
+    pub id: Uuid,
+    /// The user, found or created.
+    pub user: Uuid,
+    /// The assignment.
+    pub assignment: Uuid,
+}
+
+/// **An invitation in `tx`** (R20–R23, R36), the caller's transaction bound to its node: the rate
+/// limit, the binding's judgement (node and ceiling), the user, the assignment, the row, its audit
+/// and its event, nothing committed. The caller has passed R1, R2 and R31 (`MANAGE_USERS`, no
+/// delegation). Kn-dev spec p9/12 R12 sends a provision's first admin through it, with its own
+/// pointers.
+///
+/// # Errors
+/// R20–R23's refusals at `at`'s pointers.
+pub async fn send(
+    state: &AuthzState,
+    caller: &Caller,
+    tx: &mut TenantTx<'_>,
+    invitation: &Invitation,
+    at: &Pointers<'_>,
+    correlation: &str,
+) -> Result<(Sent, Vec<kn_outbox::PendingReceipt>), ApiError> {
     let max = state
         .settings
         .tenant(caller.tenant.id)
@@ -469,13 +580,12 @@ pub(crate) async fn create(
         .clone();
     let inviter = caller.principal.user_id;
     let tenant = caller.tenant.id.as_uuid();
-    let correlation = request_id.to_string();
-    let mut tx = begin(&state, &caller).await?;
+    let correlation = correlation.to_owned();
     // R22: the user's generation is read under the tenant's metadata fence, as a users write
     // takes it, before any lock or row.
-    Tx::Tenant(&mut tx).security_fence(&users).await.map_err(refused)?;
-    rate_limit(&mut tx, inviter, max).await?;
-    judge_binding(&mut tx, &caller, &invitation).await?;
+    Tx::Tenant(tx).security_fence(&users).await.map_err(refused)?;
+    rate_limit(tx, inviter, max).await?;
+    judge_binding(tx, caller, invitation, at).await?;
     if tx.is_root() {
         let exists: bool = sqlx::query_scalar(NODE_EXISTS)
             .bind(tenant)
@@ -488,7 +598,7 @@ pub(crate) async fn create(
                 StatusCode::BAD_REQUEST,
                 core_metadata::guards::references::REFERENCE,
                 "No such org node",
-                "/data/relationships/orgNode",
+                at.org_node,
             ));
         }
     }
@@ -503,7 +613,7 @@ pub(crate) async fn create(
             StatusCode::FORBIDDEN,
             node_admin::NODE_ADMIN_SELF,
             "A node admin does not invite itself",
-            "/data/attributes/email",
+            at.email,
         ));
     }
     let request = Request::platform(
@@ -521,7 +631,7 @@ pub(crate) async fn create(
             record.insert("userType".into(), json!(invitation.user_type));
             record.insert("status".into(), json!("PENDING_ACTIVATION"));
             let written = pipeline
-                .create(&mut Tx::Tenant(&mut tx), &request, &users, record)
+                .create(&mut Tx::Tenant(tx), &request, &users, record)
                 .await
                 .map_err(refused)?;
             pending.extend(written.pending);
@@ -533,7 +643,7 @@ pub(crate) async fn create(
     assignment.insert("orgNode".into(), json!(invitation.org_node.to_string()));
     assignment.insert("profile".into(), json!(invitation.profile.to_string()));
     let written = pipeline
-        .create(&mut Tx::Tenant(&mut tx), &request, &assignments, assignment)
+        .create(&mut Tx::Tenant(tx), &request, &assignments, assignment)
         .await
         .map_err(refused)?;
     pending.extend(written.pending);
@@ -542,7 +652,7 @@ pub(crate) async fn create(
     let binding_node = tx.node();
     // R22: the delivery trigger's receipt is this row: the user's generation now, and the
     // inviter's credential (only a session's is issuance authority; any other is held as a PAT).
-    let generation = core_identity_data::security::target(&mut tx, user)
+    let generation = core_identity_data::security::target(tx, user)
         .await
         .map_err(database)?
         .ok_or_else(|| ApiError::internal(&"the invited user has no generation"))?
@@ -596,7 +706,7 @@ pub(crate) async fn create(
         })
         .build()
         .map_err(|e| ApiError::internal(&e))?;
-    pending.push(core_metadata::audit::record(audit, &mut Tx::Tenant(&mut tx), event).await?);
+    pending.push(core_metadata::audit::record(audit, &mut Tx::Tenant(tx), event).await?);
     // Kn-dev spec p9/06 R36: an event about a node names it; the invited node is in the
     // transaction's reach (`judge_binding`), which the emitter probes (R38).
     let context = kn_nats::EventContext {
@@ -609,18 +719,11 @@ pub(crate) async fn create(
         subject_generation: generation,
     };
     pending.push(
-        core_events::invitations::emit_node_invitation(pipeline.emitter(), &mut tx, &context, user, &work, &initiator)
+        core_events::invitations::emit_node_invitation(pipeline.emitter(), tx, &context, user, &work, &initiator)
             .await
             .map_err(|e| ApiError::internal(&e))?,
     );
-    let receipts = pipeline
-        .emitter()
-        .outbox()
-        .commit(tx, pending)
-        .await
-        .map_err(|e| ApiError::internal(&e))?;
-    state.echo(&receipts).await;
-    Ok(document(StatusCode::ACCEPTED, answer(id, user, assignment)))
+    Ok((Sent { id, user, assignment }, pending))
 }
 
 /// R20, R21: the `202` body, the same shape whether the email had a user.
