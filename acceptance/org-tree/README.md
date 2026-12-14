@@ -180,7 +180,7 @@ The quota case needs `PLATFORM_TOKEN` and `ALLOW_MUTATION=1`; the takeover case 
 The overlay's fixtures set tenant A's own quota values to `null` and the takeover confirmation to
 5 s.
 
-Slice p9/09's cases (specified, not built yet) need the `domains` overlay's DNS stand-in for the
+Slice p9/09's cases (built; add `p9/09` to `KN_SLICES`) need the `domains` overlay's DNS stand-in for the
 proof, as p9/10's do, and the Phase 5 test overlay's Keycloak for the federation cases
 ([`support/node-identity.ts`](support/node-identity.ts)):
 
@@ -197,7 +197,7 @@ DNS stand-in. Tenant A must allow them: both files check in `beforeAll` that
 none, the tier above 20 adds a day, fewer than one run makes), and fail at once with the reason:
 raise both tenant values for the run, or set them to `null`. The custom-host case also needs p9/10's
 `quota.max-custom-domains` room. Every case deletes its email domains, node values, providers,
-methods, credentials, realms and people. Add `p9/09` to `KN_SLICES` once the slice is built.
+methods, credentials, realms and people.
 
 Slice p9/06's cases run on p9/03's fixture (`support/reach.ts`) with
 the same `OIDC_*` client. `ADMIN_TOKEN` also writes flows, scheduled jobs, an approval process and

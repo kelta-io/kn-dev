@@ -894,3 +894,42 @@ paths:
   - path: /kn-protocol/openapi/core/org-node-email-domains.yaml
     spec: p9/09
     reason: "the contract of the API that adds email domains"
+  - path: /kn-protocol/schemas/core/org-node-email-domain.v1.schema.json
+    spec: p9/09
+    reason: "the email domain resource: which fields a client writes and which only the check writes"
+  - path: /kn-protocol/schemas/core/org-node-email-domain-check.v1.schema.json
+    spec: p9/09
+    reason: "the check resource that activates an email domain"
+  - path: /kn-protocol/schemas/internal/user-lookup.v1.schema.json
+    spec: p9/09
+    reason: "each assignment's node path and sign-in policy, on which kn-identity decides a method and MFA"
+  - path: /kn-protocol/schemas/internal/sign-in-data.v1.schema.json
+    spec: p9/09
+    reason: "each method's id and node, a node-bound method's verified domains, and home-realm discovery: what kn-identity offers and accepts"
+  - path: /kn-protocol/openapi/internal/identity-sign-in.yaml
+    spec: p9/09
+    reason: "the discovery node and home-realm parameters of the sign-in data"
+  - path: /kn-protocol/schemas/identity/oidc-provider-provisioning.v1.schema.json
+    spec: p9/09
+    reason: "the profile ceiling of a node-bound provider's provisioning"
+  - path: /kn-protocol/modules/kn-identity/package/platform/setting-definitions.json
+    spec: p9/09
+    reason: "the sign-in policy keys' scopes, write permission and combine: a user scope would let a person switch off their node's MFA"
+  - path: /kn-protocol/packages/core/collections/oidc-providers.json
+    spec: p9/09
+    reason: "the orgNodeId access attribute that binds a provider to a node"
+  - path: /kn-protocol/packages/core/collections/auth-methods.json
+    spec: p9/09
+    reason: "the orgNodeId access attribute that binds a method to a node"
+  - path: /kn-protocol/schemas/internal/federated-user.v1.schema.json
+    spec: p9/09
+    reason: "the node create and its refusals"
+  - path: /kn-protocol/openapi/internal/federated-users.yaml
+    spec: p9/09
+    reason: "the node create and its refusals"
+  - path: /kn-protocol/openapi/identity/oidc.yaml
+    spec: p9/09
+    reason: "kn-identity's page routes, home-realm discovery and the picker's other-method link among them"
+  - path: /kn-protocol/schemas/settings/setting-definition.v1.schema.json
+    spec: p9/09
+    reason: "combine: how node values of a security setting fold along the path, so a child only tightens"

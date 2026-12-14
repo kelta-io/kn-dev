@@ -11,6 +11,7 @@
 > **Extractor session:** p5/06 extraction, 2026-11-17 · **Implementer session:** p5/06 build, 2026-11-17
 > **Reference:** `kelta-io/kelta` at `2a24658cc26eb65b38fe1402272005c6bada4a5e` — trust the code at
 > that SHA over any doc.
+> **Extended by** [p9/09](../p9/09-customer-identity.md): R12–R15, R18–R22, R35: a provider and its `oidc` method may be bound to an org node; such a provider speaks only for the verified email domains of its subtree, its links carry its node, and the sign-in page adds home-realm discovery.
 
 Reference prefixes: A = `kelta-auth/src/main/java/io/kelta/auth`, W =
 `kelta-worker/src/main/java/io/kelta/worker`, M = `kelta-worker/src/main/resources/db`. Kelta Next

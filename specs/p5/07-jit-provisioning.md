@@ -12,6 +12,7 @@
 > **Extractor session:** p5/07 extraction, 2026-11-17 · **Implementer session:** p5/07 build, 2026-11-17
 > **Reference:** `kelta-io/kelta` at `2a24658cc26eb65b38fe1402272005c6bada4a5e` — trust the code at
 > that SHA over any doc.
+> **Extended by** [p9/09](../p9/09-customer-identity.md): R14, R16, R17: a node-bound provider provisions at the email domain's node under `provisioning.ceiling`; its `emailDomains` is refused, its verified domains are the list.
 
 Reference prefixes: A = `kelta-auth/src/main/java/io/kelta/auth`, W =
 `kelta-worker/src/main/java/io/kelta/worker`, M = `kelta-worker/src/main/resources/db`. Kelta Next
