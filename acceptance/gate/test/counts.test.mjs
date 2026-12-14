@@ -6,7 +6,7 @@ import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { countsOf, countsReport, listWithPlaywright } from "../lib/counts.mjs";
+import { countsOf, countsReport, listWithPlaywright, wholePhaseProblems } from "../lib/counts.mjs";
 import { InputError } from "../lib/list.mjs";
 import { FIXTURES, fixtureList, ROOT, tempDir } from "./helpers.mjs";
 
@@ -118,5 +118,62 @@ describe("the case counts", () => {
     assert.equal(run.status, 1, run.stderr);
     assert.match(run.stderr, /counts: set `cases: 1` on demo in gate\.yaml \(it says 5\)/);
     assert.match(run.stderr, /counts: set `cases: 1` on contract in gate\.yaml \(it says 2\)/);
+  });
+});
+
+// Spec p9/14 C2: a wholePhase list is checked against every Phase <n> case of every suite folder.
+describe("wholePhase", () => {
+  /** The fixture list as a wholePhase list, its demo cases tagged @p1-01 (all of them) . */
+  const tagged = (id, r) => {
+    if (id !== "demo") return;
+    const walk = (s) => { for (const spec of s.specs ?? []) spec.tags = ["p1-01"]; for (const c of s.suites ?? []) walk(c); };
+    for (const file of r.suites) walk(file);
+  };
+  const whole = () => {
+    const loaded = fixtureList();
+    loaded.list = { ...loaded.list, wholePhase: true };
+    return loaded;
+  };
+  /** The folder scan answers the demo folder's report, tagged; `extra` adds a case to it. */
+  const scan = (extra) => (_root, suite) => {
+    const r = report("demo");
+    tagged("demo", r);
+    if (extra) extra(r);
+    assert.equal(suite.grep, "@p1-");
+    return r;
+  };
+
+  test("wholePhase refuses a phase case no entry selects", () => {
+    const loaded = whole();
+    const rows = countsOf(loaded, ROOT, fixtureLister(tagged));
+    assert.deepEqual(wholePhaseProblems(loaded, ROOT, rows, scan(), ["kn/demo"]), []);
+    const added = (r) => {
+      const file = r.suites.find((s) => s.title === "a.spec.ts");
+      file.specs.push({ ...structuredClone(file.specs[0]), title: "unselected" });
+    };
+    const problems = wholePhaseProblems(loaded, ROOT, rows, scan(added), ["kn/demo"]);
+    assert.deepEqual(problems, ["kn/demo/tests/a.spec.ts › unselected: a Phase 1 case no entry of gate.yaml selects (wholePhase)"]);
+    const { fixes } = countsReport(loaded, rows, problems);
+    assert.ok(fixes.includes(problems[0]), "the counts report fails on it");
+  });
+
+  test("wholePhase refuses a case two entries select", () => {
+    const loaded = whole();
+    const rows = countsOf(loaded, ROOT, fixtureLister(tagged));
+    const demo = rows.find((r) => r.id === "demo");
+    rows.push({ ...demo, id: "demo-again" });
+    const problems = wholePhaseProblems(loaded, ROOT, rows, scan(), ["kn/demo"]);
+    assert.ok(problems.length > 0);
+    assert.match(problems[0], /: selected by 2 entries \(demo, demo-again\); one entry selects each case \(wholePhase\)$/);
+  });
+
+  test("lists without wholePhase are unchanged", () => {
+    const loaded = fixtureList();
+    const rows = countsOf(loaded, ROOT, fixtureLister(tagged));
+    let called = false;
+    const problems = wholePhaseProblems(loaded, ROOT, rows, () => { called = true; return report("demo"); }, ["kn/demo"]);
+    assert.deepEqual(problems, []);
+    assert.equal(called, false, "no folder is scanned");
+    assert.deepEqual(countsReport(loaded, rows).fixes, []);
   });
 });

@@ -68,6 +68,25 @@ p8/10, p8/11, p8/17) and `mcp-transport` (p8/12), all `acceptance/platform-modul
 p8/05–p8/07 and p8/09 are `notGated:`. It cannot run as a gate above `distribution.yaml`'s phase,
 so until the platform reaches Phase 8 `acceptance.yml` validates and counts it, and its cases run on
 a local test stack (`acceptance/gate/README.md` → The Phase 8 list).
+Phase 9's is `acceptance/gate/p9.yaml` (spec p9/14): one ungrouped list with `wholePhase: true`, so
+`verdict.mjs counts` lists every suite folder of `acceptance/` for `@p9-` and refuses a case no
+entry selects or two entries select; every exclusion states its `status` (`proposed` until Craig
+approves it, then `accepted` with its `approved` date). Its nine entries are `acceptance/org-tree`
+by slice family, fixture `kn-org-tree` (`env.sh`: tenant A's admin, member, tenant B, the platform
+admin, the gate token client for every sign-in, Keycloak, the DNS stand-in, the edge's TLS listener,
+Pebble's issuing root, the module fixture's origin and `KN_BILLING_URL`), run budget 360 minutes.
+From phase 9 the gate stacks add `compose/overlays/p9.test.yaml` / `split.p9.test.yaml` (Pebble,
+the DNS stand-in, the edge's TLS listener behind `edge-tls-front`) and `p9.gate.yaml` /
+`split.p9.gate.yaml` (no port; Pebble's CA by content, `KN_GATE_PEBBLE_CA`, which `gate.sh`
+reads from `compose/pebble/pebble-minica-root.test-only.pem`), and from phase 8 `p8.gate.yaml`,
+which keeps `client-docs` out (`stacks.md`). `fixtures.sh` waits for Pebble and the stand-in, then
+(step 13) points the `domains.*` settings at them and lifts tenant A's domain quotas and its
+`quota.max-org-nodes` / `quota.max-tree-depth` through the platform API. The exit needs a Phase 5
+pass on the same phase-5 platform hash (`parity.py`; a pass kept as
+`reports/p5-gate-<hash12>.json`, C18), and `reports/org-tree-isolation.md` is generated from the
+pair's evidence by `inventory/gen/isolation.py` (`inventory/README.md`). The list cannot run as a
+gate until `distribution.yaml` pins phase 9 (`distribution.md` → `pin --phase 9`); until then
+`acceptance.yml` validates and counts it.
 `gate.yml`'s `plan` job takes the manual `phase` (any phase whose list is committed) or, on a push
 that changes `distribution.yaml`, the phase `distribution.py get phase` reports, with a tracked
 `distribution.yaml` inside the checkout; it outputs the run budget (the list's `timeouts.run`,

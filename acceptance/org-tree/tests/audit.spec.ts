@@ -9,7 +9,25 @@
 import { expect, test } from '@playwright/test';
 
 import { ANCESTOR_READ, auditEvent, auditEvents, poll, relatedId, show } from '../support/async';
-import { admin, adminSetting, call, checkHeadroom, expectError, expectStatus, isRecord, resourceOf, resourcesOf, RUN, sleep } from '../support/org-tree';
+import {
+  admin,
+  adminSetting,
+  ALLOW_MUTATION,
+  call,
+  checkHeadroom,
+  expectError,
+  expectStatus,
+  isRecord,
+  ownTenantId,
+  platform,
+  resourceOf,
+  resourcesOf,
+  restoreTenantValue,
+  RUN,
+  setTenantValue,
+  sleep,
+  tenantValue,
+} from '../support/org-tree';
 import { buildWorld, recordAt, tearDown, type World } from '../support/reach';
 import { issuer, oidcClient, SIGN_IN_WAIT } from '../support/sign-in';
 import { forSlice } from '../support/slices';
@@ -108,9 +126,14 @@ test.describe('P9.06 the audit log at a node', forSlice('p9/06'), () => {
   });
 
   test('the tenant can turn ancestor-read audits off', async ({ request }) => {
-    // R59, §5 Q3: `audit.ancestor-reads` off skips R57
-    const valueId = await putTenantValue(request, 'off');
+    // R59, §5 Q3: `audit.ancestor-reads` off skips R57. The setting is protected, so the platform
+    // admin writes tenant A's value (spec p2/06 → Another tenant's settings).
+    test.skip(platform === null || !ALLOW_MUTATION, 'needs PLATFORM_TOKEN and ALLOW_MUTATION=1');
+    const operator = platform!;
+    const tenant = await ownTenantId(request, admin);
+    const saved = await tenantValue(request, operator, tenant, SETTING);
     try {
+      await setTenantValue(request, operator, tenant, SETTING, 'off');
       // the value reaches readers through ConfigChanged (rule 3): wait until it is served
       await poll(
         async () => (await adminSetting(request, admin, SETTING)).resource.attributes.value,
@@ -122,28 +145,9 @@ test.describe('P9.06 the audit log at a node', forSlice('p9/06'), () => {
       const events = (await auditEvents(request, ANCESTOR_READ, since)).filter((event) => relatedId(event, 'actor') === w().person.id);
       expect(events).toEqual([]);
     } finally {
-      await call(request, admin, 'DELETE', `/api/admin/setting-values/${valueId}`);
+      await restoreTenantValue(request, operator, tenant, SETTING, saved);
     }
   });
-
-  /** Stores the tenant value of the setting (PATCH a leftover value, else POST); returns its id. */
-  async function putTenantValue(request: Parameters<typeof call>[0], value: string): Promise<string> {
-    const listed = await call(request, admin, 'GET', `/api/admin/setting-values?filter%5Bkey%5D=${encodeURIComponent(SETTING)}`);
-    expectStatus(listed, 200);
-    const stored = resourcesOf(listed).find((row) => row.attributes.key === SETTING && row.attributes.scope === 'tenant');
-    if (stored !== undefined) {
-      const patched = await call(request, admin, 'PATCH', `/api/admin/setting-values/${stored.id}`, {
-        data: { type: 'setting-values', id: stored.id, attributes: { value } },
-      });
-      expect(patched.status, show(patched)).toBe(200);
-      return stored.id;
-    }
-    const created = await call(request, admin, 'POST', '/api/admin/setting-values', {
-      data: { type: 'setting-values', attributes: { key: SETTING, scope: 'tenant', value } },
-    });
-    expect(created.status, show(created)).toBe(201);
-    return resourceOf(created).id;
-  }
 
   test('audit events stay at the root', async ({ request }) => {
     // R60: audit-events is a root collection, refused off the root

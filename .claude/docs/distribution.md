@@ -54,8 +54,10 @@ kn-dev root; every command takes `--file` (default `distribution.yaml`).
   commit of `main` whose `:<commit>` exists for every image (CI pushes a complete set on every main
   push). `--phase N` (spec p3/16 C5) writes `phase: N` and `name: phase-N` (unless `--name`) and
   takes the infrastructure and module images from phase N's compose files (`--phase 6`: the
-  Phase 6 overlays' kn-alerting, kn-alerting-previous and kn-support, and MinIO); without it the
-  file keeps its phase. A module's tag is `--module NAME=TAG`, else the current file's. `--version`
+  Phase 6 overlays' kn-alerting, kn-alerting-previous and kn-support, and MinIO; `--phase 9`: Pebble
+  and `pebble-challtestsrv` as `pebble` and `dns-stand-in` from `compose/pebble.yaml`, kn-billing's
+  node-plans tag, and every Phase 6 module's tag, which it refuses to leave out unless a Phase 6 pin
+  came first, spec p9/14 C6); without it the file keeps its phase. A module's tag is `--module NAME=TAG`, else the current file's. `--version`
   writes `platform.version` (`release.yml` does).
 - `python3 scripts/distribution.py check` fails when:
   - the file breaks the schema, or an image is missing from or unknown to `affects.toml`;
@@ -68,7 +70,8 @@ kn-dev root; every command takes `--file` (default `distribution.yaml`).
     kn-sdk-rust other than by a released mirror tag;
   - a compose file's literal image differs from `infrastructure`, or it reads an image variable
     `env` does not export; a service of `SHARED_IMAGES` (`oidf-front`, the TLS front of spec p5/23
-    D2) has no entry of its own and must run its owner's image (`oidf-nginx`);
+    D2; `client-docs`, spec p8/07; `edge-tls-front`, the Phase 9 edge TLS pass-through of spec
+    p9/14 C5) has no entry of its own and must run its owner's image (`oidf-nginx`);
   - the Playwright image differs from `@playwright/test` in a suite of `acceptance/`;
   - the conformance probe's copy of kn-notify's manifest differs in version from
     `kn-protocol/modules/kn-notify/`;
@@ -130,6 +133,11 @@ kn-dev root; every command takes `--file` (default `distribution.yaml`).
   platform tag yet. It tags `platform/v<YYYY>.<M>.<n>` (CalVer: the n-th platform of the month),
   adds `:platform-v<version>` to every pinned image by digest, and opens the PR that writes
   `platform.version` (`distribution.py pin --version`). The `phase-N` tags stay as they are.
+  From Phase 9's exit on (`reports/p9-gate.json` exists at the commit; spec p9/14 R37), it also
+  needs a passing Phase 9 pair on that commit: a `gate.yml` dispatch whose report artifact holds a
+  merged result of phase 9 with the commit's `distribution.yaml` sha256. The release PR then
+  commits that result and the org-tree isolation report generated from it
+  (`inventory/gen/isolation.py`) under `reports/releases/<version>/`.
 - **The release PRs are opened as the GitHub App `kelta-release`** (Craig, 2026-11-23). GitHub
   refuses a PR from `GITHUB_TOKEN` in kn-dev ("not permitted to create or approve pull
   requests"), and a PR it opened would start no CI. The App has contents and pull-requests write

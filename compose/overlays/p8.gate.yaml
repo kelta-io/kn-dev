@@ -1,0 +1,16 @@
+# Phase 8 gate overlay (kn-dev spec p9/14 C5), layered last at phase 8 on both topologies' gate
+# stacks, and so under every later phase's (scripts/distribution.py stack-files).
+#
+# The all-in-one gate stack layers compose/overlays/p8.test.yaml from phase 8 on, whose client
+# document host `client-docs` (compose/client-docs.yaml) reads its config files and a volume from
+# the checkout: a gate's Docker daemon cannot see the runner's checkout (spec p5/23 R6). No gated
+# case reads it: p8/07 is `notGated` in acceptance/gate/p8.yaml, and no other list names its cases.
+# So the gate puts it under a profile no gate run enables, and it never starts. The PR that gates
+# p8/07 passes its files by content instead and drops this profile.
+#
+# On split no overlay runs `client-docs`; the profile alone defines nothing that starts.
+x-kn-phase: 8
+
+services:
+  client-docs:
+    profiles: [client-docs-not-gated]

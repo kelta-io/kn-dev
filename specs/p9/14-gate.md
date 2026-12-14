@@ -1,8 +1,13 @@
 # P9.14 — The gate: `acceptance/gate/p9.yaml`, the fixture tree, the isolation report
 
-> **Status:** 🟡 Spec reviewed. §5 Q1–Q5 are decided as recommended (Craig's standing approval,
-> 2026-12-13, "approve all recommendations and PR's"), and every reviewer bot finding is answered
-> (§9). No code, no contract and no passing test exists.
+> **Status:** 🔵 Built 2026-12-14, pending the gate run. §5 Q1–Q5 were decided as recommended
+> (Craig's standing approval, 2026-12-13, "approve all recommendations and PR's"), and every
+> reviewer bot finding is answered (§9). The list, the fixture, the Phase 9 overlays, the gate's
+> four case files, the claims catalog with its generator, and the parity and release rules are
+> built and tested. `acceptance/gate/p9.yaml` counts 355 cases, and the suite passes on a local
+> stack apart from the cases that need the domains stand-ins. What remains is C6's pin, which the
+> orchestrator does after this merges (kn-billing v0.5.0 is the node-plans tag; the Phase 6 modules'
+> tags are still to choose), then the phase 9 pair on both topologies and the report it generates.
 > **Security:** the build is a security PR. It changes `.github/workflows/release.yml` and
 > `parity.yml` (CODEOWNERS always covers `/.github/`), and adds entries to
 > [`.github/security-paths.yaml`](../../.github/security-paths.yaml) (§8): the claims catalog and
@@ -321,7 +326,7 @@ cases have these tests.
 | Rule | Test | Where |
 |---|---|---|
 | R1, C1 | `acceptance.yml`: `verdict.mjs validate` and `counts` on `p9.yaml` at `KN_PHASE=9`; `list.test.mjs › every committed list validates at its own phase` | kn-dev |
-| R2, C2 | `counts.test.mjs › wholePhase refuses a phase case no entry selects`, `› wholePhase refuses a case two entries select`, `› lists without wholePhase are unchanged`; `run.test.mjs › resolve does not scan other folders`; `list.test.mjs › a p9 exclusion without status: proposed is refused until approved` | kn-dev |
+| R2, C2 | `counts.test.mjs › wholePhase refuses a phase case no entry selects`, `› wholePhase refuses a case two entries select`, `› lists without wholePhase are unchanged`; `verdict.test.mjs › resolve does not scan other folders`; `list.test.mjs › a p9 exclusion without status: proposed is refused until approved` | kn-dev |
 | R3, C3 | `env.test.mjs › kn-org-tree receives every variable of the suite's README and no other suite's`, `› no kn-org-tree case reads an unset optional variable` (the README's variables against `support/*.ts`'s reads), `› kn-org-tree's OIDC_CLIENT_ID is the gate token client` | kn-dev |
 | R4, C13, C18 | `merge.test.mjs › an ungrouped phase 9 list merges into p9-gate.json`; `test_parity.py › phase 9 exit needs a Phase 5 report of the same phase-5 platform hash`, `› the Phase 5 lookup finds a per-hash report for Phase 9 and p5-gate.json for Phase 6`; `test_distribution.py › platform-hash --phase 5 ignores Phase 9 additions` | kn-dev |
 | R5, R6, C5 | `kn/tests/compose.rs › the_phase_nine_gate_overlays_publish_no_port_build_nothing_and_pin_by_digest`, `› pebble_and_the_dns_stand_in_join_both_topologies`, `› the_phase_nine_gate_stack_reads_no_checkout_file` (no checkout-relative `file:` config or bind mount on either topology; `client-docs` is out of it), `› kn_core_trusts_pebbles_directory_ca_by_content`; `gate_test.sh › KN_GATE_PEBBLE_CA reaches the stack` | kn-dev |

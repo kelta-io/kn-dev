@@ -469,8 +469,9 @@ def _compose_phase(root: Path, file: str) -> int:
 # Compose services that run another infrastructure entry's image and have no entry of their own:
 # each is checked against its owner's image instead. compose/oidf.yaml's TLS front is the suite's
 # pinned nginx with its own config (spec p5/23 D2), and so is compose/client-docs.yaml's client
-# document host (spec p8/07 §6).
-SHARED_IMAGES = {"oidf-front": "oidf-nginx", "client-docs": "oidf-nginx"}
+# document host (spec p8/07 §6), and so is the Phase 9 test overlays' TLS front of the edge, a TCP
+# pass-through (spec p9/14 C5).
+SHARED_IMAGES = {"oidf-front": "oidf-nginx", "client-docs": "oidf-nginx", "edge-tls-front": "oidf-nginx"}
 
 
 def compose_infrastructure(root: Path, phase: int = 1) -> tuple[dict[str, str], list[str]]:

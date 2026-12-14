@@ -1,0 +1,79 @@
+# Phase 9 all-in-one test additions (kn-dev spec p9/14 C5), layered after the Phase 8 test overlay
+# in the all-in-one test and gate stacks: the custom domains stand-ins of compose/pebble.yaml
+# (Pebble and the DNS stand-in, the one definition compose/overlays/domains.yaml includes too) and
+# the edge's TLS listener (KN_EDGE_TLS_PORT, spec p9/10 R22) on every `kn` replica.
+#
+#   docker compose -f compose.yaml -f compose/overlays/test.yaml -f compose/overlays/p2.yaml -f compose/overlays/p3.test.yaml \
+#     -f compose/overlays/p4.test.yaml -f compose/overlays/p5.yaml -f compose/overlays/p5.test.yaml \
+#     -f compose/overlays/p6.test.yaml -f compose/overlays/p8.test.yaml -f compose/overlays/p9.test.yaml up --build --wait
+#
+# `kn` runs more than one replica in the gate (compose/overlays/gate.yaml), so no replica can hold
+# the edge's fixed address 10.254.53.10 on the `domains` network, which the DNS stand-in answers for
+# every host. `edge-tls-front` holds it instead: the pinned `oidf-nginx` image
+# (scripts/distribution.py SHARED_IMAGES) as a TCP pass-through to kn:8443, re-resolved every few
+# seconds, so each tls-alpn-01 validation and each custom-host request reaches a `kn` replica with
+# its ClientHello (SNI, ALPN) untouched. Every replica joins `domains` too: core asks the stand-in
+# (10.254.53.53:8053) for proofs. Core trusts Pebble's directory through KN_DOMAINS_ACME_CA_FILE,
+# compose/pebble.yaml's `pebble-minica` (the gate passes it by content, compose/overlays/p9.gate.yaml).
+#
+# acceptance/gate/fixtures.sh with KN_PHASE=9 points the platform's domains.* settings at them; the
+# org-tree suite reaches them as DNS_STAND_IN_URL http://dns-stand-in:8055 and EDGE_TLS_URL
+# https://kn:8443 in the gate (acceptance/gate/env.sh kn-org-tree), and on the published loopback
+# ports from the host.
+#
+# TEST ONLY (kn/tests/compose.rs).
+x-kn-phase: 9
+include: [compose/pebble.yaml]
+
+services:
+  kn:
+    environment:
+      KN_EDGE_TLS_PORT: "8443"
+      KN_DOMAINS_ACME_CA_FILE: /etc/kn/pebble-minica-root.test-only.pem
+    configs:
+      - source: pebble-minica
+        target: /etc/kn/pebble-minica-root.test-only.pem
+        mode: 0444
+    ports:
+      - 127.0.0.1:${KN_DEV_EDGE_TLS_PORT:-8443}:8443
+    networks:
+      default: {}
+      domains: {}
+    depends_on:
+      pebble:
+        condition: service_started
+      dns-stand-in:
+        condition: service_started
+
+  edge-tls-front:
+    image: registry.gitlab.com/openid/conformance-suite/nginx:release-v5.3.4@sha256:9a7850826fcc8690cd43373528f50e9551ba33bf8e4a40b67b13267b0aca3675
+    configs:
+      - source: edge-tls-front-conf
+        target: /etc/nginx/nginx.conf
+        mode: 0444
+    networks:
+      default: {}
+      domains:
+        ipv4_address: 10.254.53.10
+    healthcheck:
+      test: [CMD-SHELL, "nginx -t -q && kill -0 $$(cat /var/run/nginx.pid)"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+configs:
+  edge-tls-front-conf:
+    content: |
+      worker_processes 1;
+      pid /var/run/nginx.pid;
+      error_log /dev/stderr warn;
+      events { worker_connections 256; }
+      stream {
+        resolver 127.0.0.11 valid=5s ipv6=off;
+        map $$server_port $$edge { default kn:8443; }
+        server {
+          listen 8443;
+          proxy_pass $$edge;
+          proxy_connect_timeout 5s;
+        }
+      }

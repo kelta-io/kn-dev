@@ -16,7 +16,7 @@ while (($#)); do
     -o) out="$2"; shift 2 ;;
     -w) status=1; shift 2 ;;
     -H) headers+=("$2"); shift 2 ;;
-    --max-time | --data | --data-binary) shift 2 ;;
+    --max-time | --data | --data-binary | --cacert) shift 2 ;;
     -*) shift ;;
     *) url="$1"; shift ;;
   esac
@@ -33,6 +33,12 @@ if [[ "$method" == POST && "$url" == */tokens ]]; then
   fi
   printf '%s' '{"data":{"type":"personal-access-tokens","id":"t1","attributes":{"token":"stub-pat-1"}}}' >"$out"
   if ((status)); then printf '201'; fi
+  exit 0
+fi
+# Pebble's management API (env.sh kn-org-tree): its issuing root.
+if [[ "$method" == GET && "$url" == */roots/0 ]]; then
+  printf -- '-----BEGIN CERTIFICATE-----\nstub-pebble-root\n-----END CERTIFICATE-----\n' >"$out"
+  if ((status)); then printf '200'; fi
   exit 0
 fi
 log="${STUB_CURL_LOG:?stub curl: set STUB_CURL_LOG}"

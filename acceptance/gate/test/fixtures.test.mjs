@@ -224,6 +224,28 @@ function stack(log) {
         state.sweepWrites = (state.sweepWrites ?? 0) + 1;
         return send(200, { data: { type: "scheduled-jobs", id: "job-sweep", attributes: state.sweep } });
       }
+      // A tenant's own values, as the platform admin writes them (spec p2/06; Phase 9, spec p9/14 C4).
+      if ((m = /^\/dev\/api\/admin\/tenants\/([a-z0-9-]+)\/setting-values(?:\/(tv-[a-z.-]+))?$/.exec(p))) {
+        state.tenantValues ??= {};
+        const values = (state.tenantValues[m[1]] ??= {});
+        const resource = (key) => ({ type: "setting-values", id: `tv-${key}`, attributes: { key, scope: "tenant", value: values[key] } });
+        if (req.method === "GET" && !m[2]) return send(200, { data: Object.keys(values).map(resource) });
+        const { data } = JSON.parse(body || "{}");
+        if (req.method === "POST" && !m[2]) {
+          if (data.attributes.scope !== "tenant") return send(400, { errors: [{ code: "enum" }] });
+          if (data.attributes.key in values) return send(409, { errors: [{ code: "CONFLICT" }] });
+          values[data.attributes.key] = data.attributes.value;
+          state.tenantWrites = [...(state.tenantWrites ?? []), `POST ${m[1]} ${data.attributes.key}`];
+          return send(201, { data: resource(data.attributes.key) });
+        }
+        if (req.method === "PATCH" && m[2]) {
+          const key = m[2].slice(3);
+          if (!(key in values) || data.id !== m[2]) return send(404, { errors: [{ code: "NOT_FOUND" }] });
+          values[key] = data.attributes.value;
+          state.tenantWrites = [...(state.tenantWrites ?? []), `PATCH ${m[1]} ${key}`];
+          return send(200, { data: resource(key) });
+        }
+      }
       if (req.method === "GET" && p === "/dev/api/admin/tenants") {
         return send(200, { data: ["dev", "gate-b", "gate-a"].map((slug) => ({ type: "tenants", id: `tenant-${slug}`, attributes: { slug } })) });
       }
@@ -890,5 +912,107 @@ if [[ "$1" == cp ]]; then c="\${2%%:*}"; printf 'oidf-secret-%s-%s\\n' "\${c##*-
     assert.match(failed.stderr, /^fixtures: tenant gate-a has no scheduled job kn-files-sweep/m);
     assert.equal(readdirSync(path.dirname(secrets)).includes("gate.env"), false);
     rmSync(path.dirname(secrets), { recursive: true, force: true });
+  });
+});
+
+describe("fixtures.sh with KN_PHASE=9", { skip: skipReason }, () => {
+  const fake = { stack: null, dir: "", log: "", bin: "" };
+  let result;
+  let again;
+  const stubs = (dir) => {
+    const bin = path.join(dir, "bin");
+    execFileSync("mkdir", ["-p", bin]);
+    writeFileSync(path.join(bin, "compose"), "#!/usr/bin/env bash\n");
+    writeFileSync(path.join(bin, "docker"), `#!/usr/bin/env bash
+if [[ "$1" == cp ]]; then c="\${2%%:*}"; printf 'oidf-secret-%s-%s\\n' "\${c##*-}" 0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJ > "$3"; fi
+`);
+    chmodSync(path.join(bin, "compose"), 0o755);
+    chmodSync(path.join(bin, "docker"), 0o755);
+    return psqlStub(bin, path.join(dir, "psql.log"));
+  };
+  const phaseEnv = (secrets, extra = {}) => ({
+    KN_PHASE: "9",
+    KN_GATE_TOPOLOGY: "split",
+    KN_GATE_ORIGIN: fake.stack.origin,
+    KN_GATE_ISSUER_BASE: `${fake.stack.origin}/auth`,
+    KN_GATE_COMPOSE: `${path.join(fake.bin, "compose")} -p kn-gate-p9-test -f compose.split.yaml`,
+    KN_GATE_STACK_ORIGIN: path.join(STUBS, "stack-origin.sh"),
+    KN_GATE_PG_PASSWORD: "pg-dev-value-not-secret-here",
+    KN_GATE_PLATFORM_DIR: STUBS,
+    KN_GATE_SETTLE_SECONDS: "3",
+    KN_GATE_SECRETS: secrets,
+    KN_GATE_MODULE_READY: "",
+    KN_GATE_STAND_IN_READY: `${fake.stack.origin}/readyz/keycloak`,
+    KN_GATE_STAND_IN_READY_SECONDS: "20",
+    KN_GATE_FILES_READY: `${fake.stack.origin}/readyz/minio`,
+    // Any HTTP answer is ready: the stand-in's 503 counts, Pebble's comes after one failure.
+    KN_GATE_DOMAINS_READY: `${fake.stack.origin}/readyz/pebble ${fake.stack.origin}/readyz/dns-stand-in`,
+    KN_GATE_FILES_STORE_SECRET_KEY: "files-store-secret-for-the-stub-0123456789",
+    STUB_ISSUER_BASE: `${fake.stack.origin}/auth`,
+    STUB_LOG: fake.log,
+    PATH: `${fake.bin}:${process.env.PATH}`,
+    ...extra,
+  });
+
+  before(async () => {
+    fake.dir = mkdtempSync(path.join(SHM, "kn-gate-fixtures-"));
+    fake.bin = stubs(fake.dir);
+    fake.log = path.join(fake.dir, "stub.log");
+    writeFileSync(fake.log, "");
+    fake.stack = stack(fake.log);
+    await fake.stack.start();
+    fake.stack.state.ready = { keycloak: 0, minio: 0, pebble: 0, "dns-stand-in": 0 };
+    fake.stack.state.sweep = { name: "kn-files-sweep", jobType: "kn-files.sweep", cron: "*/15 * * * *", active: true };
+    result = await fixtures(phaseEnv(path.join(fake.dir, "gate.env")));
+    again = await fixtures(phaseEnv(path.join(fake.dir, "again.env")));
+  });
+
+  after(async () => {
+    await fake.stack.stop();
+    rmSync(fake.dir, { recursive: true, force: true });
+  });
+
+  test("phase 9 waits for Pebble and the DNS stand-in before any fixture (spec p9/14 C4)", () => {
+    assert.equal(result.code, 0, result.stderr);
+    assert.ok(fake.stack.state.readyCalls.pebble >= 1 && fake.stack.state.readyCalls["dns-stand-in"] >= 1);
+    const steps = result.stderr.trim().split("\n");
+    const wait = steps.findIndex((line) => line.startsWith("fixtures: the Phase 9 stand-ins' readiness: "));
+    assert.ok(wait >= 0 && wait < steps.findIndex((line) => line === "fixtures: first access: the platform admin"), "the wait comes before any fixture");
+  });
+
+  test("phase 9 points domains at Pebble and the stand-in", () => {
+    assert.equal(result.code, 0, result.stderr);
+    const settings = fake.stack.state.settings;
+    assert.deepEqual(settings["domains.dns.resolvers"], ["10.254.53.53:8053"]);
+    assert.equal(settings["domains.acme.directory-url"], "https://pebble:14000/dir");
+    assert.equal(settings["domains.acme.terms-of-service-agreed"], true);
+    assert.equal(settings["domains.takeover.confirm-seconds"], 5);
+    assert.ok(settings["net.egress.allowed-hosts"].includes("pebble:14000"), "core reaches Pebble's private address");
+    const compose = readFileSync(path.join(GATE_DIR, "..", "..", "compose", "pebble.yaml"), "utf8");
+    assert.match(compose, /ipv4_address: 10\.254\.53\.53$/m, "the resolver is the stand-in's fixed address");
+  });
+
+  test("phase 9 lifts tenant A's domain quotas through the API", () => {
+    assert.equal(result.code, 0, result.stderr);
+    assert.deepEqual(fake.stack.state.tenantValues["tenant-gate-a"], {
+      "quota.max-custom-domains": null,
+      "quota.custom-domain-adds-per-day": null,
+      "quota.max-email-domains": null,
+      "quota.email-domain-adds-per-day": null,
+      "quota.max-org-nodes": 1000,
+      "quota.max-tree-depth": 8,
+    });
+    assert.deepEqual(Object.keys(fake.stack.state.tenantValues), ["tenant-gate-a"], "no other tenant's values");
+    assert.equal(again.code, 0, again.stderr);
+    assert.equal(fake.stack.state.tenantWrites.filter((w) => w.startsWith("PATCH")).length, 6, "a second run PATCHes the stored values");
+    const psql = readFileSync(path.join(fake.dir, "psql.log"), "utf8");
+    assert.ok(!/setting_value|quota\./.test(psql), "no setting is written in SQL");
+  });
+
+  test("an earlier phase writes no domain setting or tenant value", () => {
+    const text = readFileSync(path.join(GATE_DIR, "fixtures.sh"), "utf8");
+    const step = text.slice(text.indexOf("# --- 13."), text.indexOf("# --- the file"));
+    assert.match(step, /^if \(\(KN_PHASE >= 9\)\); then$/m);
+    assert.equal((text.match(/put_tenant_setting "/g) ?? []).length, 1, "tenant values are written in step 13 only");
   });
 });

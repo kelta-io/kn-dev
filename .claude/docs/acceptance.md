@@ -17,7 +17,11 @@ declares it with `forSlice('p2/05')` from its suite's `support/slices.ts`. The P
 earlier gate list names them. `tenant-modules` (Phase 6, one folder per tenant module:
 `kn-alerting/`, `kn-support/`, `kn-campaigns/`) runs each module's cases against the real module
 beside the stack; `acceptance/gate/p6.yaml` gates it (entries `kn-alerting`, `kn-support` and
-`kn-campaigns`, fixture `kn-tenant-modules`, spec p6/11). `platform-modules`' kn-files cases (`tests/files.spec.ts`,
+`kn-campaigns`, fixture `kn-tenant-modules`, spec p6/11). `org-tree` (Phase 9) is the gate suite
+of `acceptance/gate/p9.yaml` (spec p9/14: nine entries by slice family, fixture `kn-org-tree`,
+`wholePhase`, so every `@p9-` case of any folder must be selected once); its claims catalog
+`isolation.yaml` is linted against the suite's listing in CI (`inventory/gen/isolation.py lint`), and
+its secrets go through `support/run-secrets.ts` into the run's dynamic-secret inventory. `platform-modules`' kn-files cases (`tests/files.spec.ts`,
 `forSlice('p6/04')`) run on a Phase 6 test stack, whose store is MinIO, after
 `acceptance/gate/fixtures.sh` with `KN_PHASE=6` (`stacks.md` → Phase 6 overlays); they change
 platform settings, so run that file alone (`--workers=1`). The p8/07 cases (`auth`'s

@@ -46,6 +46,13 @@
 #                          (gate.sh from phase 5); default compose/mailpit-relay/auth.test-only.txt.
 #   KN_GATE_CLI_PINNED_FILES  kn-platform-modules: `distribution.py get images.kn-cli.files` (gate.sh
 #                          from phase 5); KN_CLI_PINNED_FILES keeps any value already set.
+#   KN_GATE_PEBBLE_CA      kn-org-tree: Pebble's published test root, by content (gate.sh from phase
+#                          9); default compose/pebble/pebble-minica-root.test-only.pem. With it the
+#                          suite's CUSTOM_HOST_CA_FILE is fetched from Pebble's management API.
+#   PEBBLE_MANAGEMENT_URL  kn-org-tree: Pebble's management API (default https://pebble:15000, the
+#                          stack's network); DNS_STAND_IN_URL and EDGE_TLS_URL keep a value already
+#                          set (defaults http://dns-stand-in:8055 and the edge's TLS listener,
+#                          https://kn:8443 all-in-one, https://kn-edge:8443 split).
 #
 # Exit codes: the command's; 2 for a usage error or an unknown suite; 1 when the fixtures file
 # is missing or unsafe, or an account cannot sign in. Needs bash 4.4+, curl, jq, openssl and, for
@@ -83,7 +90,7 @@ fi
 
 # The suites and probe scripts this file maps; keep in step with p1.yaml (test/env.test.mjs).
 case "$suite" in
-  kn-api | kn-edge | kn-identity | kn-identity-direct-login-off | kn-platform | kn-ui | kn-authz | kn-authz-runtime | kn-metadata-contract | kn-config | kn-ui-runtime | kn-automation | kn-modules | kn-auth | kn-platform-modules | kn-tenant-modules)
+  kn-api | kn-edge | kn-identity | kn-identity-direct-login-off | kn-platform | kn-ui | kn-authz | kn-authz-runtime | kn-metadata-contract | kn-config | kn-ui-runtime | kn-automation | kn-modules | kn-auth | kn-platform-modules | kn-tenant-modules | kn-org-tree)
     [[ -z "$script" ]] || usage ;;
   kn-sdk-node) [[ "$script" == sdk-node.sh ]] || usage ;;
   kn-probes)
@@ -445,6 +452,43 @@ case "$suite" in
     export UI_USERNAME="$GATE_A_USERNAME" UI_PASSWORD="$GATE_A_PASSWORD"
     [[ -n "${GATE_PORTAL_USER_ID:-}" ]] || die "$suite needs the PORTAL user (fixtures.sh with KN_PHASE=2)"
     export UI_PORTAL_USER_ID="$GATE_PORTAL_USER_ID" ;;
+  kn-org-tree)
+    # acceptance/org-tree (Phase 9, spec p9/14 C3; its README → Environment): every variable a
+    # case reads, so none skips (R3). Tenant A's admin as ADMIN_TOKEN (an OIDC access token of the
+    # gate token client, 7200 s: claim links admit `amr` oidc only, R7), its member, tenant B and
+    # the platform admin; the sign-in clients: the gate token client for the cases' own sign-ins
+    # (as long-lived as ADMIN_TOKEN), the seeded CLI client for the switch (a refresh), the body-
+    # refresh client (not first-party) and the platform SPA; Keycloak (compose/keycloak.yaml's
+    # admin literals); the custom domains stand-ins and the edge's TLS listener on the stack's
+    # network, and Pebble's issuing root, fetched now (Pebble makes a new one at each start); the
+    # module fixture (the suite's worker runs it as `module-fixture`) and kn-billing behind its
+    # proxy (C17). AUTH_BASE_URL stays unset: the runner reaches each issuer at its own origin.
+    unset AUTH_BASE_URL
+    export API_BASE_URL="$A_BASE" EDGE_URL="$ORIGIN" ALLOW_MUTATION=1
+    admin_a
+    export ADMIN_TOKEN="$API_TOKEN"
+    member; platform; tenant_b
+    export OIDC_ISSUER="$GATE_A_ISSUER" OIDC_CLIENT_ID="$GATE_TOKEN_CLIENT" OIDC_REDIRECT_URI="$GATE_A_REDIRECT_URI"
+    export OIDC_SWITCH_CLIENT_ID=kelta-cli OIDC_SWITCH_REDIRECT_URI="$GATE_A_REDIRECT_URI"
+    export OIDC_REFRESH_CLIENT_ID="$GATE_REFRESH_CLIENT" OIDC_REFRESH_REDIRECT_URI="$GATE_REFRESH_REDIRECT_URI"
+    export OIDC_SPA_CLIENT_ID=kelta-platform
+    export KEYCLOAK_URL="${KEYCLOAK_URL:-https://localhost:${KN_DEV_KEYCLOAK_PORT:-8443}}" KEYCLOAK_ISSUER_ORIGIN=https://keycloak:8443
+    # compose/keycloak.yaml's master-realm admin: test-only literals (test/env.test.mjs compares them).
+    export KEYCLOAK_ADMIN=admin KEYCLOAK_ADMIN_PASSWORD=keycloak-test-only
+    if [[ "$GATE_TOPOLOGY" == split ]]; then edge_tls=https://kn-edge:8443; else edge_tls=https://kn:8443; fi
+    export DNS_STAND_IN_URL="${DNS_STAND_IN_URL:-http://dns-stand-in:8055}" EDGE_TLS_URL="${EDGE_TLS_URL:-$edge_tls}"
+    pebble_ca="${KN_GATE_PEBBLE_CA:-}"
+    if [[ -z "$pebble_ca" ]]; then
+      pebble_ca="$(cat "$HERE/../../compose/pebble/pebble-minica-root.test-only.pem" 2>/dev/null)" || die "no Pebble test root: set KN_GATE_PEBBLE_CA"
+    fi
+    (umask 077 && printf '%s\n' "$pebble_ca" >"$(dirname "$file")/pebble-minica.pem")
+    CUSTOM_HOST_CA_FILE="$(dirname "$file")/pebble-issuing-root.pem"
+    curl -sS --max-time 30 --cacert "$(dirname "$file")/pebble-minica.pem" -o "$CUSTOM_HOST_CA_FILE" \
+      "${PEBBLE_MANAGEMENT_URL:-https://pebble:15000}/roots/0" || die "fetching Pebble's issuing root failed"
+    grep -q 'BEGIN CERTIFICATE' "$CUSTOM_HOST_CA_FILE" || die "Pebble's /roots/0 holds no certificate"
+    export CUSTOM_HOST_CA_FILE
+    export MODULE_FIXTURE_ORIGIN=https://module-fixture:8443 KN_BILLING_URL=http://kn-billing:8080
+    test_cas ;;
   kn-auth)
     # acceptance/auth (Phase 5, spec p5/23 C3): tenant A's issuer, API base and admin (also the
     # code-flow user, with the shell's platform client: its ID token has the claims the suite's

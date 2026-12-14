@@ -232,6 +232,7 @@ KN_GATE_SECRETS=/run/gate/fixtures.env acceptance/gate/env.sh kn-probes reconcil
 | the body-refresh client `kn-gate-refresh` | `../platform/identity-refresh-client.sh` | `acceptance/identity` |
 | tenant A's admin's username `gate-a-admin`; a member (Standard User), a user without `API_ACCESS` (Minimum Access) and a second admin, each with a password set through a claim link | core's users API and claim links | `acceptance/api`, `edge`, `identity`, `platform`, `ui` |
 | the forced-change accounts | `../platform/identity-sessions.sh` with `FORCED_PASSWORD` | `acceptance/identity` password change |
+| from `KN_PHASE=9`: custom domains pointed at the stand-ins, and tenant A's room (step 13) | after waiting for `https://pebble:14000/dir` and `http://dns-stand-in:8055/` (`KN_GATE_DOMAINS_READY`): platform values `domains.dns.resolvers` (`["10.254.53.53:8053"]`), `domains.acme.directory-url`, `domains.acme.terms-of-service-agreed`, `domains.takeover.confirm-seconds` (5), `pebble:14000` in `net.egress.allowed-hosts`; tenant A's own values of the four domain quotas (`null`), `quota.max-org-nodes` (1000) and `quota.max-tree-depth` (8), through `/api/admin/tenants/{id}/setting-values` | `acceptance/org-tree` (spec p9/14 C4) |
 
 Every password is random (16 bytes of `/dev/urandom`). The file is written once, at the end, mode `0600`, as
 `GATE_<NAME>=<value>` lines; `fixtures.sh` refuses a directory that is not a tmpfs and a file
@@ -562,6 +563,33 @@ only its own build's kn-mcp version, so the case always skips. The gate phase ma
 `distribution.yaml`'s, so the list runs as a gate only once the platform reaches Phase 8; until
 then `acceptance.yml` validates and counts it, and its cases run on a local Phase 5 test stack plus
 `compose/overlays/p8.test.yaml` (`.claude/docs/stacks.md` → Phase 8 test overlay).
+
+### The Phase 9 list
+
+[`p9.yaml`](p9.yaml) (spec p9/14) is ungrouped and `wholePhase: true`: `verdict.mjs counts` lists
+every suite folder of `acceptance/` with `--grep @p9-` and refuses a Phase 9 case no entry selects
+or two entries select, so a Phase 9 case added to any suite cannot fall outside the gate. Every
+exclusion states its `status`: `proposed` until Craig approves it, then `accepted` with the
+`approved` date (it has none). Its nine entries are all `acceptance/org-tree`, fixture
+`kn-org-tree`, by slice family (the tree and sign-in, reach, surfaces, audit and work, node
+administration, identity, domains, quotas and billing, lifecycle and the shell, and the gate's
+own four files), 355 cases; each entry's timeout stays under the gate token's 7200 s
+(`list.test.mjs`). The run budget is 360 minutes, Phase 6's.
+
+`kn-org-tree`'s variables (`env.sh`, C3): tenant A's API base, admin and member, tenant B, the
+platform admin with `ALLOW_MUTATION=1`; `OIDC_ISSUER` with the gate token client
+(`kn-gate-tokens`) and its redirect URI, so every sign-in of a case lasts as long as `ADMIN_TOKEN`;
+`OIDC_SWITCH_CLIENT_ID=kelta-cli`, the refresh client and `OIDC_SPA_CLIENT_ID=kelta-platform`;
+Keycloak's URL, issuer origin and test-only admin; `DNS_STAND_IN_URL=http://dns-stand-in:8055`;
+`EDGE_URL` and `EDGE_TLS_URL` (`kn:8443`, or `kn-edge:8443` on split); `CUSTOM_HOST_CA_FILE`,
+Pebble's issuing root, fetched from `https://pebble:15000/roots/0` (trusting
+`KN_GATE_PEBBLE_CA`) into a file beside the fixtures file; `MODULE_FIXTURE_ORIGIN`;
+`KN_BILLING_URL=http://kn-billing:8080` (the node-billing cases start the module fixture's
+`/kn-billing` proxy themselves, C17); and the test CA bundle. `AUTH_BASE_URL` stays unset. The
+stack adds `compose/overlays/p9.test.yaml` and `p9.gate.yaml` (split: `split.p9.*`), and
+`p8.gate.yaml` keeps `client-docs` out (`.claude/docs/stacks.md` → Custom domains stand-ins). The
+list runs as a gate once `distribution.yaml` pins phase 9; until then `acceptance.yml` validates
+and counts it.
 
 ### Phase-aware stack resolution
 

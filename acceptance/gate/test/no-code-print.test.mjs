@@ -21,15 +21,31 @@ function specs(dir) {
   });
 }
 
-test("no suite prints a sign-in redirect through expect(...).toBeNull()", () => {
+/** The lines of `suites` that print a redirect. */
+function printing(suites) {
   const found = [];
-  for (const suite of ["auth", "identity"]) {
+  for (const suite of suites) {
     for (const file of specs(path.join(REPO_ROOT, "acceptance", suite))) {
       readFileSync(file, "utf8").split("\n").forEach((line, index) => {
         if (PRINTS_REDIRECT.test(line)) found.push(`${path.relative(REPO_ROOT, file)}:${index + 1}`);
       });
     }
   }
+  return found;
+}
+
+test("no suite prints a sign-in redirect through expect(...).toBeNull()", () => {
+  assert.deepEqual(printing(["auth", "identity"]), [], "use expectNoCode (acceptance/support/no-code.ts)");
+});
+
+// Spec p9/14 C8: the org-tree suite signs in through redirects too; a printed code fails the scan.
+// A message argument does not hide one: `expect(x.callback, '…').toBeNull()` prints the URL as well.
+test("org-tree", () => {
+  assert.deepEqual(printing(["org-tree"]), [], "use expectNoCode (acceptance/support/no-code.ts)");
+  const withMessage = /expect\([^;\n]*\b(?:code|callback)\b[^;\n]*\)\.toBeNull\(\)/;
+  const found = specs(path.join(REPO_ROOT, "acceptance", "org-tree")).flatMap((file) =>
+    readFileSync(file, "utf8").split("\n").flatMap((line, index) => (withMessage.test(line) ? [`${path.relative(REPO_ROOT, file)}:${index + 1}`] : [])),
+  );
   assert.deepEqual(found, [], "use expectNoCode (acceptance/support/no-code.ts)");
 });
 

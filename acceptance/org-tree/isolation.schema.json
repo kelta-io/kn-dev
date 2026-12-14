@@ -1,0 +1,114 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/kelta-io/kn-dev/acceptance/org-tree/isolation.schema.json",
+  "title": "Org-tree isolation claims catalog",
+  "description": "The claims the provider's isolation evidence makes (kn-dev spec p9/14 C10, R32): acceptance/org-tree/isolation.yaml. Written and reviewed by hand like spec text; inventory/gen/isolation.py decides whether a Phase 9 gate run proves each claim and writes reports/org-tree-isolation.md. Its closed lists (surface, attempt, session, mechanism) are the items that must each have a claim: a new surface is a new list item and claim, not code (CLAUDE.md rule 1). A security path (.github/security-paths.yaml).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "preamble", "mechanisms", "claims", "notClaimed"],
+  "properties": {
+    "schema": { "const": 1 },
+    "preamble": {
+      "description": "The model in brief: the report's section 'The model in brief'.",
+      "type": "string",
+      "minLength": 40
+    },
+    "mechanisms": {
+      "description": "Each mechanism in one paragraph: the report's section 'How'. Every mechanism of the closed list is described.",
+      "type": "object",
+      "additionalProperties": { "type": "string", "minLength": 40 },
+      "required": ["rls", "read-scope", "cedar", "tree-gate", "edge-guard", "operation-lint", "binding", "revocation", "ceiling", "placement"],
+      "propertyNames": { "$ref": "#/$defs/mechanism" }
+    },
+    "claims": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/claim" }
+    },
+    "notClaimed": {
+      "description": "What the report says it does not prove (spec p9/14 §5 Q5), each with its reason and the operations it covers, if any.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "statement", "reason"],
+        "properties": {
+          "id": { "$ref": "#/$defs/id" },
+          "statement": { "type": "string", "minLength": 10 },
+          "reason": { "type": "string", "minLength": 10 },
+          "operations": { "type": "array", "items": { "$ref": "#/$defs/operation" } }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+    "surface": {
+      "description": "The surfaces of spec p9/14 §1 → Coverage.",
+      "enum": ["records", "include", "aggregate", "metrics", "search", "history", "realtime", "files", "documents", "flows", "jobs", "approvals", "exports", "module-events", "mcp", "audit", "settings", "identity", "domains", "quotas-usage", "lifecycle", "directory-console", "other-operations"]
+    },
+    "attempt": {
+      "description": "The escalation attempts of spec p9/14 R28 (the README's included: E11 the forged assertion, E12 the out-of-reach filter).",
+      "enum": ["E1", "E2", "E3", "E4", "E5", "E6", "E7", "E8", "E9", "E10", "E11", "E12", "E13", "E14", "E15"]
+    },
+    "session": {
+      "description": "The session items of spec p9/14 R29–R31.",
+      "enum": ["switch", "assignment-removal", "suspended-subtree"]
+    },
+    "mechanism": {
+      "enum": ["rls", "read-scope", "cedar", "tree-gate", "edge-guard", "operation-lint", "binding", "revocation", "ceiling", "placement"]
+    },
+    "role": {
+      "description": "What a case shows for its claim: a sibling or cousin sees nothing (sibling-blind), an ancestor sees its whole subtree (ancestor-sees), an attempt is refused (refused), the state is unchanged after it (unchanged), access follows a change (follows).",
+      "enum": ["sibling-blind", "ancestor-sees", "refused", "unchanged", "follows"]
+    },
+    "operation": {
+      "description": "An operation id of kn-protocol/generated/tree-operations.json, or its `file` path (every operation of that file).",
+      "type": "string",
+      "pattern": "^(?:[a-z][A-Za-z0-9]*|(?:openapi|asyncapi)/[a-z0-9/._-]+\\.yaml)$"
+    },
+    "case": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "role"],
+      "properties": {
+        "id": {
+          "description": "A gate case id: '<dir>/<testDir>/<file> › <describe…> › <title>'.",
+          "type": "string",
+          "pattern": "^acceptance/[a-z][a-z0-9-]*/[a-z0-9/._-]+\\.spec\\.ts › .+$"
+        },
+        "role": { "$ref": "#/$defs/role" }
+      }
+    },
+    "claim": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "item", "statement", "mechanisms", "rules", "cases"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "kind": { "enum": ["surface", "attempt", "session"] },
+        "item": { "type": "string" },
+        "statement": { "type": "string", "minLength": 10 },
+        "mechanisms": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/mechanism" } },
+        "rules": {
+          "description": "Spec references: 'p9/03 R19', 'p9/07 R4', 'p9/12'.",
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "pattern": "^p[1-9][0-9]*/[0-9]{2}(?: [A-Z][0-9]+(?:[–-][A-Z]?[0-9]+)?)?$" }
+        },
+        "operations": { "type": "array", "items": { "$ref": "#/$defs/operation" } },
+        "cases": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/case" } },
+        "rootOnly": {
+          "description": "Why no node reads the surface (the audit log): the claim then needs a `refused` case in place of a sibling-blind and an ancestor-sees one.",
+          "type": "string",
+          "minLength": 10
+        }
+      },
+      "allOf": [
+        { "if": { "properties": { "kind": { "const": "surface" } } }, "then": { "required": ["operations"], "properties": { "item": { "$ref": "#/$defs/surface" } } } },
+        { "if": { "properties": { "kind": { "const": "attempt" } } }, "then": { "not": { "anyOf": [{ "required": ["rootOnly"] }, { "required": ["operations"] }] }, "properties": { "item": { "$ref": "#/$defs/attempt" } } } },
+        { "if": { "properties": { "kind": { "const": "session" } } }, "then": { "not": { "anyOf": [{ "required": ["rootOnly"] }, { "required": ["operations"] }] }, "properties": { "item": { "$ref": "#/$defs/session" } } } }
+      ]
+    }
+  }
+}

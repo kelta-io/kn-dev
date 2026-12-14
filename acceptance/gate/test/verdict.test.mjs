@@ -183,6 +183,18 @@ describe("probes", () => {
 });
 
 describe("resolve", () => {
+  test("resolve does not scan other folders", () => {
+    // Spec p9/14 C2: wholePhase is a check of the list (verdict.mjs counts), never of a run: a run
+    // resolves its entries' own list.json files and nothing else, so a run's verdict is the same.
+    const plain = resolve(fixtureList(), runDir(), { persist: false });
+    const loaded = fixtureList();
+    loaded.list = { ...loaded.list, wholePhase: true };
+    const whole = resolve(loaded, runDir(), { persist: false });
+    assert.deepEqual(whole, plain);
+    const source = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "lib", "run.mjs"), "utf-8");
+    assert.doesNotMatch(source, /listWithPlaywright|suiteFolders|wholePhase/, "run.mjs lists no folder");
+  });
+
   test("writes cases.json with the gate and excluded cases of the topology", () => {
     const dir = runDir();
     const resolved = resolve(fixtureList(), dir);

@@ -52,6 +52,13 @@
 #      (acceptance/modules RETIRED_MODULE_VERSION_ID; its plan is `MODULE_UI_RETIRED` at `/ui`).
 #      Written with psql as the database superuser, in one transaction: since the slice the fetch
 #      refuses a `ui` member (C1), so no API stores one. A rerun keeps the row it finds.
+#  13. Phase 9 (spec p9/14 C4): the platform's custom domains settings (domains.dns.resolvers to the
+#      DNS stand-in, domains.acme.* to Pebble, a 5 s takeover confirmation, `pebble:14000` in
+#      net.egress.allowed-hosts) and tenant A's own quota values: the four domain quotas null
+#      (unlimited), quota.max-org-nodes 1000 and quota.max-tree-depth 8 (acceptance/org-tree's
+#      headroom), through /api/admin/tenants/{id}/setting-values as the platform admin. Before
+#      step 1 it waits for Pebble's directory and the DNS stand-in (KN_GATE_DOMAINS_READY). The
+#      gate tree itself is the cases' (spec D3).
 #
 # KN_PHASE (default 1) adds later phases' fixtures; each phase keeps every earlier phase's. Phase
 # 2: tenant C (empty), Mailpit as the notification sink, short audit windows, tenant A's limited
@@ -162,6 +169,10 @@ KEYCLOAK_HOST=keycloak:8443
 # Spec p8/07 §6: the client document host as kn-identity fetches a URL client's document
 # (compose/client-docs.yaml, which compose/overlays/p8.test.yaml runs).
 CLIENT_DOCS_HOST=client-docs.test:443
+# Phase 9 (spec p9/14 C4, compose/pebble.yaml): Pebble's ACME directory as core reaches it, and the
+# DNS stand-in's fixed address on the domains network (core's resolver for domain proofs).
+PEBBLE_HOST=pebble:14000
+DNS_STAND_IN_RESOLVER=10.254.53.53:8053
 A_LOGIN_NAME=gate-a-admin
 MEMBER_EMAIL=gate-member@example.test
 MINIMUM_EMAIL=gate-minimum@example.test
@@ -337,6 +348,26 @@ put_setting() {
     status="$(api platform "$WORK/setting" POST "$PLATFORM_BASE" /api/admin/setting-values \
       "$(jq -cn --arg k "$1" --argjson v "$2" '{data: {type: "setting-values", attributes: {key: $k, scope: "platform", value: $v}}}')")"
     [[ "$status" == 201 ]] || die "POST the platform value of $1 answered $status $(errors_of "$WORK/setting")"
+  fi
+}
+
+# put_tenant_setting <tenant id> <key> <json value>: the tenant's own value, as the platform admin
+# (kn-dev spec p2/06: /api/admin/tenants/{id}/setting-values, scope tenant), PATCHed when one is
+# stored, else POSTed. Protected quotas are written this way, never by the tenant's admin.
+put_tenant_setting() {
+  local status id values="/api/admin/tenants/$1/setting-values"
+  step "tenant setting value $2"
+  status="$(api platform "$WORK/values" GET "$PLATFORM_BASE" "$values")"
+  [[ "$status" == 200 ]] || die "GET the tenant values answered $status $(errors_of "$WORK/values")"
+  id="$(jq -r --arg k "$2" '[.data[]? | select(.attributes.key == $k and .attributes.scope == "tenant")][0].id // empty' "$WORK/values")"
+  if [[ -n "$id" ]]; then
+    status="$(api platform "$WORK/setting" PATCH "$PLATFORM_BASE" "$values/$id" \
+      "$(jq -cn --arg id "$id" --argjson v "$3" '{data: {type: "setting-values", id: $id, attributes: {value: $v}}}')")"
+    [[ "$status" == 200 ]] || die "PATCH the tenant value of $2 answered $status $(errors_of "$WORK/setting")"
+  else
+    status="$(api platform "$WORK/setting" POST "$PLATFORM_BASE" "$values" \
+      "$(jq -cn --arg k "$2" --argjson v "$3" '{data: {type: "setting-values", attributes: {key: $k, scope: "tenant", value: $v}}}')")"
+    [[ "$status" == 201 ]] || die "POST the tenant value of $2 answered $status $(errors_of "$WORK/setting")"
   fi
 }
 
@@ -521,6 +552,22 @@ if ((KN_PHASE >= 6)); then
   read -r -a phase6_ready <<<"${KN_GATE_FILES_READY-$files_ready}"
   step "the Phase 6 store's readiness: ${phase6_ready[*]}"
   wait_ready "${KN_GATE_STAND_IN_READY_SECONDS:-300}" "${phase6_ready[@]}"
+fi
+
+if ((KN_PHASE >= 9)); then
+  # Spec p9/14 C4: Pebble's directory and the DNS stand-in's management API answer before any
+  # fixture (the stand-in wait's deadline). Any HTTP answer is ready: the stand-in answers its GETs
+  # 404, and this is readiness only, so Pebble's test certificate is not checked here (core checks it
+  # against Pebble's root, compose/overlays/p9.gate.yaml).
+  read -r -a phase9_ready <<<"${KN_GATE_DOMAINS_READY-https://pebble:14000/dir http://dns-stand-in:8055/}"
+  step "the Phase 9 stand-ins' readiness: ${phase9_ready[*]}"
+  deadline=$((SECONDS + ${KN_GATE_STAND_IN_READY_SECONDS:-300}))
+  for url in "${phase9_ready[@]}"; do
+    until status="$(curl -sS -k -o /dev/null -w '%{http_code}' --max-time 5 "$url" 2>/dev/null)" && [[ "$status" =~ ^[1-5][0-9][0-9]$ ]]; do
+      ((SECONDS < deadline)) || die "$url gives no HTTP answer: is the custom domains stand-in up?"
+      sleep 2
+    done
+  done
 fi
 
 # --- 1. the platform admin ---------------------------------------------------------------------
@@ -920,6 +967,30 @@ SQL
   )" || die "storing the retired module version failed: $(grep -m1 -E 'ERROR|FATAL|no rows' "$WORK/retired.err" || tail -n 1 "$WORK/retired.err")"
   [[ "$RETIRED_MODULE_VERSION_ID" =~ ^[0-9a-f-]{36}$ ]] \
     || die "tenant $TENANT_A holds $RETIRED_MODULE $RETIRED_MODULE_VERSION without a ui member: delete that row and run fixtures again"
+fi
+
+# --- 13. custom domains and tenant A's room (Phase 9) -----------------------------------------
+
+# Spec p9/14 C4 (spec p9/10 §8, the org-tree suite's README → headroom): the platform's custom
+# domains settings point at the stack's DNS stand-in for proofs and its Pebble for certificates,
+# and a takeover confirms within a few seconds; Pebble's address is private, so it is listed in
+# net.egress.allowed-hosts. Tenant A's own domain quotas are null (unlimited) and its node quotas
+# leave the suite's room (checkHeadroom: 20 more nodes, depth 3). Every write is the platform
+# admin's, through the platform API; the gate tree itself is built by the cases (spec D3).
+if ((KN_PHASE >= 9)); then
+  # A token of the gate's own client, which keeps no refresh token (step 4 ended the first one).
+  token platform "$PLATFORM_ISSUER" "$PLATFORM_USERNAME" PLATFORM_PASSWORD "$TOKEN_CLIENT"
+  step "custom domains: the DNS stand-in and Pebble"
+  allow_egress_host "$PEBBLE_HOST"
+  put_setting domains.dns.resolvers "$(jq -cn --arg r "$DNS_STAND_IN_RESOLVER" '[$r]')"
+  put_setting domains.acme.directory-url "$(jq -cn --arg u "https://$PEBBLE_HOST/dir" '$u')"
+  put_setting domains.acme.terms-of-service-agreed true
+  put_setting domains.takeover.confirm-seconds 5
+  step "tenant $TENANT_A's quotas: unlimited domains, room for the org tree"
+  for pair in quota.max-custom-domains=null quota.custom-domain-adds-per-day=null quota.max-email-domains=null \
+      quota.email-domain-adds-per-day=null quota.max-org-nodes=1000 quota.max-tree-depth=8; do
+    put_tenant_setting "$A_TENANT_ID" "${pair%%=*}" "${pair#*=}"
+  done
 fi
 
 # --- the file ----------------------------------------------------------------------------------

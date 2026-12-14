@@ -11,6 +11,8 @@ parity report counts green inventory rows, not only passing tests. Background:
 | `features.yaml` | the inventory: one row per feature, owning source items of today's Kelta by id or pattern | curated |
 | `gen/extract_acceptance.py` | reads each `../acceptance/<suite>/README.md`'s `## Inventory rows` table (`Test`, `Inventory rows`, optional `Tags`) into `sources/acceptance-tests.json` (`kn-dev:acceptance/<suite>/<test>` ids with their tags; see Acceptance suites); `--sync-features` adds them to rows' `tests` | generated |
 | `gen/parity.py` | the parity report of a phase gate: `../reports/p1-parity.md` from `features.yaml`, the frozen Phase 1 row mapping `../reports/p1-acceptance-tests.json`, `../reports/p1-gate.json` and the Phase 1 specs' §3 tables (see Parity report); `--phase n` for a later phase, per gate group from Phase 6; `--check` compares instead of writing | generated, never hand-edited output |
+| `gen/isolation.py` | the org-tree isolation report (spec p9/14 C11, R32–R37): `generate` writes `../reports/org-tree-isolation.md` from `../reports/p9-gate.json`, `generate --release <version>` writes `../reports/releases/<version>/org-tree-isolation.md` from that folder's `p9-gate.json`; `--check` regenerates every committed one; `lint --listing <file>…` checks the claims catalog `../acceptance/org-tree/isolation.yaml` (see Isolation report) | generated, never hand-edited output |
+| `gen/test_isolation.py` | `isolation.py`'s tests | — |
 | `gen/official_execution.py` | stdlib-only verification of a gate run's official execution receipt (Phase 2+), used by `acceptance/gate` | — |
 | `gen/test_parity.py` | `parity.py`'s tests (`python3 -m unittest discover -s inventory/gen -p 'test_*.py'`) | — |
 
@@ -132,6 +134,64 @@ report, red when an exited group's case did not pass, green when every group exi
 python3 inventory/gen/parity.py --phase 6                       # writes reports/p6-parity.md
 python3 inventory/gen/parity.py --phase 6 --check --exit-groups # what CI runs once a group exited
 python3 inventory/gen/parity.py --phase 6 --check --exit        # Phase 6 closes
+```
+
+**Phase 5 evidence per platform hash** (spec p9/14 C18). A Phase 5 pass is `reports/p5-gate.json`
+or, for a later platform's pass beside it, `reports/p5-gate-<the first 12 hex of its phase-5
+platform hash>.json` (a name that is not its own hash is bad input). Each exit that needs Phase 5,
+a Phase 6 group's and Phase 9's, finds the committed passing report of its own phase-5 platform
+hash, so the two never compete for one file. CI's orphan check accepts only that one suffixed form.
+
+**Parity v9** (`--phase 9`, spec p9/14 R10, C12) is not cumulative and not grouped: Phase 9's list
+is one list. It reports the 12 `target.phase: 9` rows and the visible changes of `specs/p9/` only,
+links `reports/p5-parity.md` for the rows through Phase 5, and reads `reports/p9-gate.json` (a
+group result is bad input) with the mapping `reports/p9-acceptance-tests.json` /
+`p9-acceptance-meta.json`, frozen at the exit. It reads `acceptance/gate/p9.yaml` as the evidence's
+tests commit holds it (`git show <commits.knDev>:…`), never the working tree's, and refuses runs of
+a list of another hash, so a later count change does not invalidate the exit. It never reads
+`reports/releases/`. `--exit` also needs a committed passing Phase 5 report of the same phase-5
+platform hash (R4); `--exit-groups` is refused.
+
+```bash
+python3 inventory/gen/parity.py --phase 9                       # writes reports/p9-parity.md
+python3 inventory/gen/parity.py --phase 9 --check --exit        # Phase 9 exits
+```
+
+## Isolation report
+
+`isolation.py` (spec p9/14 C11) turns Phase 9's gate evidence into `reports/org-tree-isolation.md`,
+the report a customer reads: what is isolated, the escalation attempts, sessions, how, and what is
+not claimed, each claim with the cases that prove it on both topologies. The claims are data, the
+catalog `acceptance/org-tree/isolation.yaml` with its schema `isolation.schema.json` (C10): a new
+surface is a new list item and claim, not code.
+
+- **`lint --listing <file>…`** (R33, the `acceptance` workflow's `isolation claims` job): the working
+  catalog against its schema and closed lists (every surface, attempt and session item has one
+  claim; a surface claim has a `sibling-blind` and an `ancestor-sees` case, or `rootOnly` and a
+  `refused` case), every case id against the `playwright test --list --reporter=json` listing at
+  `KN_PHASE=9` and against `acceptance/gate/p9.yaml` (an entry selects it and no exclusion drops
+  it), and every `reach`, `self` or `subtree-admin` operation of
+  `kn-protocol/generated/tree-operations.json` named by a claim or a `notClaimed` entry.
+- **`generate [--release <version>]`** (R34, R35) refuses a result that is not a passed, ungrouped
+  Phase 9 gate. It reads the list, the catalog and its schema at the evidence's tests commit and
+  `tree-operations.json` at its platform commit (found from the result's `distribution.sha256`),
+  refuses the operations file when the two commits' copies differ, and refuses a list hash other
+  than the bound runs'. Every claim's case must be a passed gate case of each bound run (the pair
+  `gate_runs` binds, not a failed attempt of the same workflow run). The report names no id, host or
+  email of the run: only case ids, outcomes, commits and the workflow runs. The same inputs give
+  the same bytes.
+- **`--check`** (R36, the `parity` workflow) regenerates the exit's report and every
+  `reports/releases/<version>/` report from its own committed `p9-gate.json`, and fails on a
+  difference, a report without its evidence or evidence without its report. A catalog edit after a
+  run leaves it green: each report reads the catalog at its own tests commit.
+- **Releases** (R37): from Phase 9's exit on, `release.yml` needs a passing Phase 9 pair on the
+  release commit and commits its result and report under `reports/releases/<version>/`. The exit's
+  files do not change.
+
+```bash
+python3 inventory/gen/isolation.py lint --listing org-tree-list.json   # the catalog
+python3 inventory/gen/isolation.py generate                            # reports/org-tree-isolation.md
+python3 inventory/gen/isolation.py --check                             # what CI runs
 ```
 
 A phase ends with a parity report (spec p1/12 → Parity report v1), committed with the gate result

@@ -8,6 +8,7 @@
  * sends every custom-host request through the TLS listener; OIDC_* with OIDC_SPA_CLIENT_ID open
  * the sign-in cases; tenant B opens one case.
  */
+import { expectNoCode } from '../../support/no-code';
 import { test, expect, type APIRequestContext } from '@playwright/test';
 
 import {
@@ -385,7 +386,7 @@ test.describe('P9.10 custom hosts', forSlice('p9/10'), () => {
           ];
           for (const [label, client] of refusals) {
             const stop = await firstStop(playwright, request, client);
-            expect(stop.callback, `${label}: no redirect to the client`).toBeNull();
+            expectNoCode(stop.callback, `${label}: no redirect to the client`);
             expect(stop.page.status, `${label}: ${stop.page.text.slice(0, 200)}`).toBe(400);
           }
         } finally {

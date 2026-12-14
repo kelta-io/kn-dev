@@ -22,6 +22,13 @@
  *   SETTLE_MS          optional. How long a settings change may take to reach every replica
  *                      (default 2000).
  *
+ * Other files read their own variables, listed in README.md → Environment: the sign-in ones
+ * (OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_REDIRECT_URI, OIDC_SWITCH_*, OIDC_REFRESH_*, AUTH_BASE_URL)
+ * in support/sign-in.ts; DNS_STAND_IN_URL and EDGE_TLS_URL (p9/10); OFFBOARDING_WAIT_MS (p9/12);
+ * KN_BILLING_URL or KN_BILLING_INSTALLED (support/billing-node.ts, p9/11); MODULE_FIXTURE_ORIGIN
+ * (support/module-node.ts and billing-node.ts, the module fixture's origin, default
+ * https://module-fixture:8443); and QUIET_MS (gate-matrix.spec.ts, default 5000).
+ *
  * Every case builds its own subtree under tenant A's root with names that carry a per-run
  * suffix, and deletes it leaves first. Node types carry the suffix too.
  */

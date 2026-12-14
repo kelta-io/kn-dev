@@ -1,5 +1,9 @@
-"""Execute the official workflow's plan job before credentials or stack work (spec p3/16 C3, C5, C6)."""
+"""Execute the official workflow's plan job before credentials or stack work (spec p3/16 C3, C5, C6),
+and release.yml's Phase 9 pair (spec p9/14 R37)."""
+import hashlib
+import json
 import os
+import sys
 from pathlib import Path
 import shutil
 import subprocess
@@ -162,6 +166,191 @@ class GateReportCheckoutTest(unittest.TestCase):
         for name in ('topology', 'report'):
             checkout = next(s for s in jobs[name]['steps'] if str(s.get('uses', '')).startswith('actions/checkout@'))
             self.assertEqual(checkout.get('with', {}).get('fetch-depth'), 0, name)
+
+# A stand-in for gh (spec p9/14 R37): `run list`, `api .../artifacts` and `run download` read FAKE_GH,
+# {"runs": [id, ...], "artifacts": {id: {name: gate result or null}}}; `pr create` records its call.
+FAKE_GH = """#!/usr/bin/env python3
+import json, os, sys
+fake = json.load(open(os.environ["FAKE_GH"]))
+args = sys.argv[1:]
+with open(os.environ["FAKE_GH"] + ".calls", "a") as calls:
+    calls.write(" ".join(args) + "\\n")
+if args[:2] == ["run", "list"]:
+    print("\\n".join(str(i) for i in fake["runs"]))
+elif args[0] == "api":
+    run = args[[a for a in args if a.startswith("repos/")] and args.index([a for a in args if a.startswith("repos/")][0])].split("/")[-2]
+    for name in fake["artifacts"].get(run, {}):
+        print(name)
+elif args[:2] == ["run", "download"]:
+    run, name, out = args[2], args[args.index("-n") + 1], args[args.index("-D") + 1]
+    result = fake["artifacts"].get(run, {}).get(name)
+    os.makedirs(os.path.join(out, "report"), exist_ok=True)
+    if result is not None:
+        json.dump(result, open(os.path.join(out, "report", "gate.json"), "w"))
+elif args[:2] == ["pr", "create"]:
+    pass
+else:
+    sys.exit("fake gh: unexpected " + " ".join(args))
+"""
+
+# A stand-in for python in the PR step: distribution.py's pin writes platform.version; isolation.py's
+# generate writes the release report, naming the result it read; anything else is the real one.
+FAKE_PYTHON = """#!/bin/sh
+case "$1" in
+  scripts/distribution.py) printf 'version: %s\\n' "$VERSION" >> distribution.yaml ;;
+  inventory/gen/isolation.py)
+    [ "$2 $3" = "generate --release" ] || exit 9
+    printf '# report of %s\\n' "$(cat "reports/releases/$4/p9-gate.json")" > "reports/releases/$4/org-tree-isolation.md" ;;
+  *) exec "$REAL_PYTHON" "$@" ;;
+esac
+"""
+
+DISTRIBUTION = 'schema: 2\nphase: 9\nname: phase-9\nplatform: { commit: ' + 'a' * 40 + ' }\n'
+
+
+class ReleasePhase9PairTest(unittest.TestCase):
+    """Spec p9/14 R37, C14: release.yml's Phase 9 pair and its release PR."""
+
+    def setUp(self):
+        workflow = yaml.safe_load((ROOT / '.github/workflows/release.yml').read_text())
+        self.steps = workflow['jobs']['release']['steps']
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.base = Path(self.tmp.name)
+        self.bin = self.base / 'bin'
+        self.bin.mkdir()
+        (self.bin / 'gh').write_text(FAKE_GH)
+        (self.bin / 'gh').chmod(0o755)
+        self.runner = self.base / 'runner'
+        self.runner.mkdir()
+        # origin: a bare repository whose main holds distribution.yaml (and, after the exit, p9-gate.json).
+        self.origin = self.base / 'origin.git'
+        subprocess.run(['git', 'init', '-q', '--bare', '-b', 'main', str(self.origin)], check=True)
+        self.root = self.base / 'kn-dev'
+        subprocess.run(['git', 'clone', '-q', str(self.origin), str(self.root)], check=True, capture_output=True)
+        self.git('checkout', '-q', '-b', 'main')
+        self.commit_file('distribution.yaml', DISTRIBUTION)
+        self.want = hashlib.sha256(DISTRIBUTION.encode()).hexdigest()
+
+    def git(self, *args):
+        return subprocess.run(['git', '-C', str(self.root), '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', *args],
+                              check=True, capture_output=True, text=True).stdout.strip()
+
+    def commit_file(self, path, text):
+        (self.root / path).parent.mkdir(parents=True, exist_ok=True)
+        (self.root / path).write_text(text)
+        self.git('add', path)
+        self.git('commit', '-q', '-m', f'add {path}')
+        self.git('push', '-q', 'origin', 'main')
+        self.commit = self.git('rev-parse', 'HEAD')
+
+    def exit_phase_9(self):
+        self.commit_file('reports/p9-gate.json', '{"phase": 9, "passed": true}\n')
+
+    def result(self, **change):
+        gate = {'schema': 1, 'kind': 'gate', 'phase': 9, 'passed': True, 'reasons': [],
+                'distribution': {'name': 'phase-9', 'sha256': self.want}, 'commits': {'knDev': 'c' * 40}, 'runs': []}
+        gate.update(change)
+        return gate
+
+    def step(self, name=None, id=None):
+        return next(s for s in self.steps if (id and s.get('id') == id) or (name and s.get('name') == name))
+
+    def env(self, fake):
+        (self.base / 'fake.json').write_text(json.dumps(fake))
+        output = self.runner / 'output'
+        output.write_text('')
+        return {**os.environ, 'PATH': f'{self.bin}{os.pathsep}{Path(sys.executable).parent}{os.pathsep}{os.environ["PATH"]}',
+                'FAKE_GH': str(self.base / 'fake.json'), 'GITHUB_OUTPUT': str(output), 'GITHUB_REPOSITORY': 'example/kn-dev',
+                'GITHUB_STEP_SUMMARY': str(self.runner / 'summary'), 'RUNNER_TEMP': str(self.runner),
+                'COMMIT': self.commit, 'GH_TOKEN': 'unused', 'GITHUB_RUN_ID': '1'}
+
+    def pair(self, fake):
+        env = self.env(fake)
+        result = subprocess.run(['bash', '-c', self.step(id='p9')['run']], cwd=self.root, env=env,
+                                capture_output=True, text=True)
+        outputs = dict(line.split('=', 1) for line in Path(env['GITHUB_OUTPUT']).read_text().splitlines() if '=' in line)
+        return result, outputs
+
+    def test_release_refuses_a_commit_without_a_passing_phase_9_pair_once_p9_gate_json_exists(self):
+        self.exit_phase_9()
+        for fake in (
+            {'runs': [], 'artifacts': {}},
+            {'runs': [7], 'artifacts': {'7': {'p9-gate-7-1': self.result(passed=False)}}},
+            {'runs': [7], 'artifacts': {'7': {'p9-gate-7-1': self.result(phase=8)}}},
+            {'runs': [7], 'artifacts': {'7': {'p9-gate-7-1': self.result(group={'name': 'x'})}}},
+            # A topology's artifact, or another run's, is not the pair's report.
+            {'runs': [7], 'artifacts': {'7': {'p9-gate-7-1-split': self.result(), 'p9-gate-8-1': self.result()}}},
+            {'runs': [7], 'artifacts': {'7': {'p9-gate-7-1': None}}},
+        ):
+            with self.subTest(fake=fake):
+                result, outputs = self.pair(fake)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('has no passing Phase 9 pair', result.stdout + result.stderr)
+                self.assertNotIn('required', outputs)
+        # A passing pair, even after a failed attempt of the same run, is taken.
+        result, outputs = self.pair({'runs': [7, 9], 'artifacts': {
+            '7': {'p9-gate-7-1': self.result()},
+            '9': {'p9-gate-9-1': self.result(passed=False), 'p9-gate-9-2': self.result()},
+        }})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(outputs, {'required': '1'})
+        self.assertIn('run 9, artifact p9-gate-9-2', (self.runner / 'summary').read_text())
+        self.assertEqual(json.loads((self.runner / 'p9-gate.json').read_text()), self.result())
+        # Only workflow_dispatch runs of gate.yml on the commit are asked for.
+        calls = (self.base / 'fake.json.calls').read_text()
+        self.assertIn(f'run list --repo example/kn-dev --workflow gate.yml --commit {self.commit} --event workflow_dispatch', calls)
+        # The check runs before any tag is made.
+        names = [s.get('id') or s.get('name') for s in self.steps]
+        self.assertLess(names.index('p9'), names.index('Tag every image :platform-v<version>'))
+        self.assertLess(names.index('p9'), names.index('Tag platform/v<version>'))
+
+    def test_the_pair_must_carry_the_commits_distribution_sha256(self):
+        self.exit_phase_9()
+        other = self.result(distribution={'name': 'phase-9', 'sha256': 'f' * 64})
+        result, _ = self.pair({'runs': [7], 'artifacts': {'7': {'p9-gate-7-1': other}}})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(f'distribution.yaml sha256 {self.want}', result.stdout + result.stderr)
+        result, outputs = self.pair({'runs': [7], 'artifacts': {'7': {'p9-gate-7-1': self.result()}}})
+        self.assertEqual((result.returncode, outputs), (0, {'required': '1'}), result.stderr)
+
+    def test_before_phase_9s_exit_the_rule_does_not_apply(self):
+        result, outputs = self.pair({'runs': [], 'artifacts': {}})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(outputs, {'required': '0'})
+        self.assertFalse((self.base / 'fake.json.calls').exists(), 'no gate run is looked up')
+
+    def open_pr(self, required):
+        (self.bin / 'python').write_text(FAKE_PYTHON)
+        (self.bin / 'python').chmod(0o755)
+        env = {**self.env({'runs': [], 'artifacts': {}}), 'VERSION': '2027.1.1', 'PLATFORM': 'a' * 40,
+               'P9_REQUIRED': required, 'REAL_PYTHON': sys.executable, 'GIT_AUTHOR_NAME': 't',
+               'GIT_AUTHOR_EMAIL': 't@example.invalid', 'GIT_COMMITTER_NAME': 't', 'GIT_COMMITTER_EMAIL': 't@example.invalid'}
+        self.git('fetch', '-q', 'origin')
+        step = self.step(name='Open the PR that writes platform.version')
+        self.assertEqual(step['env']['P9_REQUIRED'], '${{ steps.p9.outputs.required }}')
+        return subprocess.run(['bash', '-c', step['run']], cwd=self.root, env=env, capture_output=True, text=True)
+
+    def test_the_release_pr_commits_the_pairs_result_and_report_under_reports_releases_version(self):
+        self.exit_phase_9()
+        (self.runner / 'p9-gate.json').write_text('{"the": "pair"}\n')
+        result = self.open_pr('1')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        files = self.git('show', '--name-only', '--format=', 'HEAD').splitlines()
+        self.assertEqual(sorted(files), ['distribution.yaml', 'reports/releases/2027.1.1/org-tree-isolation.md',
+                                         'reports/releases/2027.1.1/p9-gate.json'])
+        self.assertEqual(self.git('show', 'HEAD:reports/releases/2027.1.1/p9-gate.json'), '{"the": "pair"}')
+        self.assertEqual(self.git('show', 'HEAD:reports/releases/2027.1.1/org-tree-isolation.md'), '# report of {"the": "pair"}')
+        # The exit's evidence is not touched.
+        self.assertNotIn('reports/p9-gate.json', files)
+        self.assertEqual(self.git('ls-remote', '--heads', 'origin', 'chore/platform-v2027.1.1').split()[1],
+                         'refs/heads/chore/platform-v2027.1.1')
+
+    def test_before_the_exit_the_release_pr_holds_distribution_yaml_only(self):
+        result = self.open_pr('0')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.git('show', '--name-only', '--format=', 'HEAD').splitlines(), ['distribution.yaml'])
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -595,6 +595,40 @@ EXTRA='KN_GATE_PHASE=5' gate run all-in-one 1
 check "phase five all-in-one: its test overlay comes before its gate overlay" \
   has "-f $phase_root/compose/overlays/p5.test.yaml -f $phase_root/compose/overlays/p5.gate.yaml up"
 check "  the runner is sns-fixture on the stack's network" has "--network-alias sns-fixture"
+check "  phase five passes no Pebble CA" lacks "KN_GATE_PEBBLE_CA"
+
+# Phase 9 (spec p9/14 C5): Pebble's test root reaches compose and the runner by content
+# (KN_GATE_PEBBLE_CA), and the Phase 9 test and gate overlays come last on each topology.
+for file in compose/overlays/p9.test.yaml compose/overlays/p9.gate.yaml compose/overlays/split.p9.test.yaml compose/overlays/split.p9.gate.yaml; do
+  printf 'x-kn-phase: 9\nservices: {}\n' > "$phase_root/$file"
+done
+PEBBLE_CA=compose/pebble/pebble-minica-root.test-only.pem
+mkdir -p "$phase_root/${PEBBLE_CA%/*}"
+cp "$ROOT/$PEBBLE_CA" "$phase_root/$PEBBLE_CA"
+"$REAL_PY" - "$ROOT/acceptance/gate/p1.yaml" "$phase_root/acceptance/gate/p9.yaml" <<'PY'
+import sys, yaml
+doc = yaml.safe_load(open(sys.argv[1]))
+doc["phase"] = 9
+doc["env"]["KN_PHASE"] = "9"
+with open(sys.argv[2], "w") as f:
+    yaml.safe_dump(doc, f)
+PY
+"$REAL_PY" - "$T/distribution.yaml" <<'PYTHON'
+import sys, yaml
+from pathlib import Path
+data = yaml.safe_load(Path(sys.argv[1]).read_text())
+data['phase'] = 9
+Path(sys.argv[1]).write_text(yaml.safe_dump(data))
+PYTHON
+EXTRA='KN_GATE_PHASE=9' gate run split 1
+check "phase nine split run passes" code_is 0
+check "  the split gate overlay of phase nine comes last" \
+  has "-f $phase_root/compose/overlays/split.p9.test.yaml -f $phase_root/compose/overlays/split.p9.gate.yaml up"
+check "  KN_GATE_PEBBLE_CA reaches the runner by content" has "-e KN_GATE_PEBBLE_CA"
+EXTRA='KN_GATE_PHASE=9' gate run all-in-one 1
+check "phase nine all-in-one: its test overlay comes before its gate overlay" \
+  has "-f $phase_root/compose/overlays/p9.test.yaml -f $phase_root/compose/overlays/p9.gate.yaml up"
+check "  KN_GATE_PEBBLE_CA reaches the stack" has "-e KN_GATE_PEBBLE_CA"
 cp "$T/distribution.p1.yaml" "$T/distribution.yaml"
 GATE="$original_gate"
 

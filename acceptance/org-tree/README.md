@@ -4,7 +4,8 @@ Playwright `request` specs for Phase 9, the org tree inside a tenant
 ([`specs/p9/README.md`](../../specs/p9/README.md)). Kelta Next only. Every case is tagged with its
 slice (`forSlice('p9/NN')`, [`support/slices.ts`](support/slices.ts)) and skips until the stack
 under test has built it, so the Phase 1–8 gate lists ignore them (README → Definition of done).
-Phase 9's gate (slice 14) adds this suite to `acceptance/gate/p9.yaml`; no gate list names it yet.
+Phase 9's gate list, `acceptance/gate/p9.yaml` (spec p9/14), names this suite: every file, with
+`KN_PHASE=9` and every Phase 9 slice built.
 
 **Status (2026-12-13, slices p9/01 to p9/06 built): with `KN_PHASE=9
 KN_SLICES=p9/01,p9/02,p9/03,p9/04,p9/05,p9/06`, 133 cases pass and none fail** on a fresh local
@@ -17,6 +18,27 @@ link is in `data.meta.upload`, not the top-level `meta`; "a read of one's own no
 picked up the previous case's read, and now counts only events at A1. The server: a flow's record
 tool below the root read a `root` collection, because the record entry's tool path skipped
 `refused_off_root` (fixed in core-api).
+
+**p9/14's run (2026-12-14): with `KN_PHASE=9` (`KN_SLICES` unset: every Phase 9 slice built) and
+`KN_BILLING_URL`, 321 cases passed, 1 failed, 32 were skipped and 1 did not run** in the last full
+run, on a local all-in-one test stack built from the branch (`compose.yaml`,
+`compose/overlays/test.yaml`, `compose/overlays/p2.yaml`, `compose/minio.yaml`,
+`compose/overlays/p4.test.yaml`, Keycloak, and kn-billing v0.5.0 with stripe-mock from the
+`modules` profile), with the accounts, tenants and tokens of `acceptance/gate/fixtures.sh` run in
+the gate runner, a fresh `ADMIN_TOKEN` per file, and tenant A's four domain quotas set to `null`. All
+36 `@p9-14` cases pass (`gate-matrix` 12, `gate-escalation` 16, `gate-modules` 5, `gate-sessions` 3,
+the last three times in a row), and `node-billing.spec.ts` passes 5 of 5 against kn-billing. The
+failure was `audit.spec.ts`'s protected `audit.ancestor-reads` write, fixed in the suite during the
+run (the file then passed 6 of 6). The 33 not run need the `domains` overlay (the DNS stand-in,
+Pebble and the edge's TLS port: its images could not be pulled from ghcr.io) or depend on a case
+that does. The runs found no fault in the server. They found eight in the suite: kn-mcp's `list_records` takes `page.size`; an approver must read the
+collection and is not the submitter (06 R28), so the work case makes a root System Administrator one;
+a user's tokens and the setting values take no `page[size]`; a node admin needs
+`VIEW_SETUP` to reach a settings write before 07 R29 judges the key; the escalation snapshot now
+leaves out use stamps (`lastUsedAt`), which a read moves; a delivery's previous node is at
+`previous.references.orgNode`; R31's re-sign-in waits out the suspension's second (p9/02 R34
+compares cutoffs in whole seconds and fails closed); and the claim retries kn-identity's
+`503 Retry-After: 1`, which it answers for a moment after the gate tree's metadata is built.
 
 **p9/12's run (2026-12-14): with `KN_PHASE=9
 KN_SLICES=p9/01,p9/02,p9/03,p9/04,p9/05,p9/06,p9/07,p9/08,p9/10,p9/11,p9/12,p9/13`, 249 cases passed,
@@ -110,6 +132,12 @@ needs `filter[user]`. In the server: R1's conflict had no `source.pointer`; R27'
 `TENANT_B_BASE_URL` with `TENANT_B_TOKEN`, and `PLATFORM_TOKEN` with `ALLOW_MUTATION=1` each open
 more cases. `KN_PHASE` and `KN_SLICES` say what the stack has built (`KN_PHASE=9
 KN_SLICES=p9/01,p9/02`).
+
+The gate (slice p9/14) runs every file with every Phase 9 slice built and adds: `KN_BILLING_URL`
+(kn-billing's own address, which `node-billing.spec.ts` installs through the module fixture) or
+`KN_BILLING_INSTALLED=1`; `MODULE_FIXTURE_ORIGIN`, the origin the stack reaches the module fixture
+at (default `https://module-fixture:8443`); and `QUIET_MS`, how long `gate-matrix.spec.ts`'s
+realtime case listens for a message it must not get (default 5000).
 
 Slice p9/02's sign-in and revocation cases also need tenant A's issuer and a public PKCE client
 ([`support/sign-in.ts`](support/sign-in.ts)): `OIDC_ISSUER`, `OIDC_CLIENT_ID` and
@@ -277,8 +305,12 @@ its permission case needs `MEMBER_TOKEN`. `node-rate-shares.spec.ts`'s admission
 puts it back), and a stack with rate admission installed (`compose/overlays/p2.yaml`: the clock
 provider and `kn rate-admission install`): without it a finite budget answers `503
 RATE_LIMIT_UNAVAILABLE` to every call of the tenant, the put-back included. `node-billing.spec.ts`
-skips unless `KN_BILLING_INSTALLED=1`: kn-billing, at the
-version with node plans, installed in tenant A. Run them with `p9/11` in `KN_SLICES`.
+needs kn-billing, at the version with node plans, in tenant A (`support/billing-node.ts`, spec
+p9/14 C17): with `KN_BILLING_URL` (kn-billing's own plain-HTTP address) the file starts the module
+fixture, proxies `/kn-billing` to it, registers its manifest with `PLATFORM_TOKEN` and installs it
+in tenant A with a fresh `stripe` credential unless kn-billing is already there, and removes what
+it installed in `afterAll`; with `KN_BILLING_INSTALLED=1` it takes the install as it is. Without
+either its cases skip. Run them with `p9/11` in `KN_SLICES`.
 
 Slice p9/12's cases (built) need nothing new. `provisioning.spec.ts` builds
 p9/07's node-admin fixture and p9/03's person at A and A1 with the `OIDC_*` variables p9/02 uses;
@@ -308,6 +340,36 @@ It found one fault in the suite (the route row's name must start `tenant.`), one
 (p9/07 R33's profile `meta.label` was not built; p9/13 builds it), and two p9/05 cases that p9/13
 R4 changes: `read-surfaces.spec.ts` names `profiles`, since `users` and `org-nodes` are now served
 to a node admin.
+
+Slice p9/14's cases are the gate's own ([spec](../../specs/p9/14-gate.md) R11–R31, C9). Each of
+the four files builds its own gate tree (`support/gate-tree.ts`): root → A → {A1, A2 → A2-dept},
+root → B → B1, three node types of the run, two collections (`gateCol`, one record per node, and
+`workCol` for bulk jobs) and five people signed in through `OIDC_CLIENT_ID`: `pA`, `pA2`, `pDept`,
+`pB` and `pDual` (A1 and B1), all System Administrator; `gate-matrix`, `gate-modules` and
+`gate-escalation` also build `nodeAdminA`, a node admin at A whose ceiling is the run's reader
+profile. Every expectation is computed from the tree's parent map and its live map of what sits
+where (R13), never written by hand. The files need:
+
+- `gate-matrix.spec.ts`: kn-files and kn-mcp installed in tenant A (its attachment and kn-mcp
+  cases fail without them, they do not skip: the gate needs both). `QUIET_MS` (default 5000) is how
+  long the realtime case listens, after the last message it expects, for one it must not get.
+- `gate-modules.spec.ts`: the module fixture (`acceptance/modules/support/module-fixture.mjs`),
+  which the stack reaches at `MODULE_FIXTURE_ORIGIN` (default `https://module-fixture:8443`): the
+  p4 test overlay's `extra_hosts`, `KN_TLS_EXTRA_CA_FILE` with the test CA and the host in
+  `net.egress.allowed-hosts`.
+- `gate-escalation.spec.ts`: E10 also the switch client (`OIDC_SWITCH_*`), and skips without it.
+- `gate-sessions.spec.ts`: the switch client (`OIDC_SWITCH_*`); every case skips without it.
+
+`gate-modules`, `gate-escalation` and `gate-sessions` run in order (`test.describe.serial`), and
+so does `gate-matrix`, in the spec's order (C9). The OIDC token client should issue tokens that
+outlive a file's run (the gate's `kn-gate-tokens` client issues 7200 s ones): the matrix signs its
+vantages in once, in `beforeAll`.
+
+The isolation catalog, [`isolation.yaml`](isolation.yaml) (its schema
+[`isolation.schema.json`](isolation.schema.json)), lists every surface that serves tenant data and
+the case ids that prove each one isolates by node; `inventory/gen/isolation.py` checks that every
+id it cites is a case of this suite, so a renamed case fails the check rather than leaving a claim
+with no test.
 
 Tenant A must give the suite room, and every file checks this in `beforeAll`
 (`checkHeadroom`, spec §9 S9), failing at once with the reason:
@@ -368,11 +430,20 @@ with node type names that carry a per-run suffix, and deletes what it built, lea
 | `tests/node-quotas.spec.ts` | Playwright `request` spec, slice p9/11; needs `OIDC_*` | p9/11 R1–R8, R11, R13, R14, R29 |
 | `tests/node-usage.spec.ts` | Playwright `request` spec, slice p9/11; needs `OIDC_*`; the permission case `MEMBER_TOKEN` | p9/11 R2, R11, R23–R26 |
 | `tests/node-rate-shares.spec.ts` | Playwright `request` spec, slice p9/11; needs `OIDC_*`; the platform case `PLATFORM_TOKEN`, the admission case also `ALLOW_MUTATION=1` | p9/11 R17, R18, R20–R22 |
-| `tests/node-billing.spec.ts` | Playwright `request` spec, slice p9/11; needs `OIDC_*` and `KN_BILLING_INSTALLED=1` | p9/11 R40, R42, R47 |
+| `support/billing-node.ts` | kn-billing in tenant A for the node-plan cases: by `KN_BILLING_URL` through the module fixture, or `KN_BILLING_INSTALLED=1` (spec p9/14 C17) | — |
+| `tests/node-billing.spec.ts` | Playwright `request` spec, slice p9/11; needs `OIDC_*` and `KN_BILLING_URL` (with `PLATFORM_TOKEN`) or `KN_BILLING_INSTALLED=1` | p9/11 R40, R42, R47 |
 | `support/lifecycle.ts` | templates, provisions, offboardings, their export files (raw bytes, gzip JSON Lines) and tombstones (slice p9/12) | — |
 | `tests/provisioning.spec.ts` | Playwright `request` spec, slice p9/12; needs `OIDC_*`; the member case `MEMBER_TOKEN` | p9/12 R1–R4, R6–R14, R16–R18, R20–R22, R56 |
 | `tests/offboarding.spec.ts` | Playwright `request` spec, slice p9/12; `ADMIN_TOKEN` a signed-in session; the second-admin cases `OIDC_*`; the member and tenant B cases those tokens; the attachment case kn-files | p9/12 R22–R26, R28, R29, R31–R33, R35–R37, R39, R40, R43, R44, R48, R49, R51–R53, R56, R57 |
 | `tests/console.spec.ts` | Playwright `request` spec, slice p9/13; needs `OIDC_*` | p9/13 R1–R7, R9, R10, R13–R15, R25, R26 |
+| `support/run-secrets.ts` | registers the run's generated secrets (client secrets, presigned links, delegated and principal tokens) with the gate's secret inventory | p9/14 C8 |
+| `support/gate-tree.ts` | slice p9/14's gate tree: seven nodes, two collections, five people and a node admin, the live map and the reach computed from the parent map | p9/14 R11–R13 |
+| `support/module-node.ts` | slice p9/14's fixture module: a record subscription, a `self` acting route, a route with no `tree`, and an event a flow starts on | p9/14 R23–R27 |
+| `tests/gate-matrix.spec.ts` | Playwright `request` spec (and WebSocket), slice p9/14; needs `OIDC_*`, kn-files and kn-mcp | p9/14 R14–R22 |
+| `tests/gate-modules.spec.ts` | Playwright `request` spec, slice p9/14; needs `OIDC_*` and the module fixture | p9/14 R23–R27 |
+| `tests/gate-escalation.spec.ts` | Playwright `request` spec, slice p9/14; needs `OIDC_*`; E10 `OIDC_SWITCH_*` | p9/14 R28 |
+| `tests/gate-sessions.spec.ts` | Playwright `request` spec (and WebSocket), slice p9/14; needs `OIDC_*` and `OIDC_SWITCH_*` | p9/14 R29–R31 |
+| `isolation.yaml`, `isolation.schema.json` | the isolation catalog and its schema | p9/14 |
 
 ## Inventory rows
 
@@ -413,3 +484,7 @@ with node type names that carry a per-run suffix, and deletes what it built, lea
 | `tests/provisioning.spec.ts` | `core.tenancy.org-node-lifecycle` | `@p9-12` |
 | `tests/offboarding.spec.ts` | `core.tenancy.org-node-lifecycle` | `@p9-12` |
 | `tests/console.spec.ts` | `shell.org-console` | `@p9-13` |
+| `tests/gate-matrix.spec.ts` | `core.authz.org-reach` | `@p9-14` |
+| `tests/gate-modules.spec.ts` | `core.authz.org-reach` | `@p9-14` |
+| `tests/gate-escalation.spec.ts` | `core.authz.delegated-node-admin`, `core.authz.org-reach` | `@p9-14` |
+| `tests/gate-sessions.spec.ts` | `core.authz.org-assignments` | `@p9-14` |

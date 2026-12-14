@@ -71,6 +71,7 @@ const CLIENT_DOCS_CA: &str = "compose/client-docs/certs/ca.test-only.pem";
 const CLIENT_DOCS: &str = "client-docs";
 const CLIENT_DOCS_HOST: &str = "client-docs.test";
 const CLIENT_DOCS_OVERLAY: &str = "compose/overlays/p8.test.yaml";
+const CLIENT_DOCS_GATE_OVERLAY: &str = "compose/overlays/p8.gate.yaml";
 /// The Phase 5 test overlays that run Keycloak, with the services each gives the bundle (the split
 /// stack's kn-core replicas have it from compose/overlays/split.p4.test.yaml).
 const PHASE_FIVE_TEST_OVERLAYS: [(&str, &[&str]); 2] = [
@@ -2053,6 +2054,15 @@ fn only_the_phase_eight_test_overlay_runs_the_client_document_host() {
             name == CLIENT_DOCS_OVERLAY,
             "{name}: only {CLIENT_DOCS_OVERLAY} includes {CLIENT_DOCS_FILE}"
         );
+        if name == CLIENT_DOCS_GATE_OVERLAY {
+            // Kn-dev spec p9/14 C5: the gate keeps the host out under a profile no run enables.
+            assert_eq!(
+                file["services"][CLIENT_DOCS],
+                serde_json::json!({ "profiles": ["client-docs-not-gated"] }),
+                "{name}: {CLIENT_DOCS} only under a profile"
+            );
+            continue;
+        }
         assert!(
             file["services"].get(CLIENT_DOCS).is_none(),
             "{name} defines {CLIENT_DOCS}: {CLIENT_DOCS_FILE} is its one definition"
@@ -3221,4 +3231,334 @@ fn the_phase_6_conformance_twins_name_no_stack_service() {
         let named = mentions_of(definition, stack);
         assert!(named.is_empty(), "{twin} names {stack}: {named:?}");
     }
+}
+
+// --- Phase 9: Pebble, the DNS stand-in and the edge's TLS listener in the gate (kn-dev spec p9/14 C5)
+
+const PEBBLE_FILE: &str = "compose/pebble.yaml";
+const PEBBLE_CA: &str = "compose/pebble/pebble-minica-root.test-only.pem";
+const PEBBLE_CA_CONTENT: &str = "KN_GATE_PEBBLE_CA";
+const DOMAINS_OVERLAY: &str = "compose/overlays/domains.yaml";
+const EDGE_TLS_FRONT: &str = "edge-tls-front";
+/// The phase 9 test overlay of each topology, its core service (which trusts Pebble's directory
+/// CA) and the service whose TLS listener the front passes to.
+const PHASE_NINE_TEST_OVERLAYS: [(&str, &str, &str); 2] = [
+    ("compose/overlays/p9.test.yaml", "kn", "kn"),
+    ("compose/overlays/split.p9.test.yaml", "kn-core", "kn-edge"),
+];
+/// Each topology's phase 9 gate overlay and the edge service whose port it resets.
+const PHASE_NINE_GATE_OVERLAYS: [(&str, &str); 2] = [
+    ("compose/overlays/p9.gate.yaml", "kn"),
+    ("compose/overlays/split.p9.gate.yaml", "kn-edge"),
+];
+
+/// `scripts/distribution.py`'s `gate_stack_files`: one topology's gate stack at `phase`, in order.
+fn gate_stack(topology: &str, phase: u32) -> Vec<String> {
+    let (base, prefix) = if topology == "all-in-one" {
+        ("compose.yaml", "")
+    } else {
+        ("compose.split.yaml", "split.")
+    };
+    let overlays = "compose/overlays";
+    let mut files = vec![
+        base.to_owned(),
+        format!("{overlays}/{prefix}test.yaml"),
+        format!("{overlays}/{prefix}gate.yaml"),
+    ];
+    for m in 2..=phase {
+        let mut names = vec![format!("{overlays}/p{m}.yaml")];
+        if topology == "split" {
+            names.push(format!("{overlays}/split.p{m}.yaml"));
+        }
+        if m >= 3 {
+            names.push(format!("{overlays}/{prefix}p{m}.test.yaml"));
+        }
+        let split_gate = format!("{overlays}/split.p{m}.gate.yaml");
+        names.push(if topology == "split" && m >= 3 && root().join(&split_gate).is_file() {
+            split_gate
+        } else {
+            format!("{overlays}/p{m}.gate.yaml")
+        });
+        files.extend(names.into_iter().filter(|name| root().join(name).is_file()));
+    }
+    files
+}
+
+/// A stack's files with their includes, each include before the file that names it, as
+/// `(path, its directory)`: a `file:` source resolves against the directory of the file it is in.
+fn with_includes(files: &[String]) -> Vec<(String, Value)> {
+    let mut out = Vec::new();
+    for name in files {
+        let file = load(name);
+        for include in includes(&file) {
+            out.extend(with_includes(&[include]));
+        }
+        out.push((name.clone(), file));
+    }
+    out
+}
+
+/// Kn-dev spec p9/14 C5, R5: each topology's Phase 9 gate overlay publishes no port of what the
+/// Phase 9 test overlays add (Pebble, the DNS stand-in, the edge's TLS listener), builds nothing,
+/// and hands core Pebble's directory CA by content from `KN_GATE_PEBBLE_CA`. Pebble, the stand-in
+/// and the TLS front run their images by digest.
+#[test]
+fn the_phase_nine_gate_overlays_publish_no_port_build_nothing_and_pin_by_digest() {
+    let pebble = load(PEBBLE_FILE);
+    assert_eq!(pebble["x-kn-phase"], serde_json::json!(9), "{PEBBLE_FILE}");
+    for ((test_name, _, _), (gate_name, edge)) in PHASE_NINE_TEST_OVERLAYS.iter().zip(PHASE_NINE_GATE_OVERLAYS) {
+        let test = load(test_name);
+        let gate = load(gate_name);
+        assert_eq!(gate["x-kn-phase"], serde_json::json!(9), "{gate_name}");
+        assert!(includes(&gate).is_empty(), "{gate_name} includes nothing");
+        // Every service of the phase that publishes a port, and the edge's TLS port, is reset.
+        let mut published: Vec<String> = Vec::new();
+        for file in [&pebble, &test] {
+            for service in services(file) {
+                let definition = &file["services"][&service];
+                assert!(definition.get("build").is_none(), "{service} builds");
+                if definition.get("ports").is_some() {
+                    published.push(service);
+                }
+            }
+        }
+        published.sort();
+        published.dedup();
+        assert!(
+            published.contains(&edge.to_owned()),
+            "{test_name} publishes {edge}'s TLS port"
+        );
+        for service in &published {
+            assert_eq!(
+                gate["services"][service]["ports"],
+                serde_json::json!([]),
+                "{gate_name}: {service} publishes no port"
+            );
+        }
+        for service in services(&gate) {
+            let definition = &gate["services"][&service];
+            assert_eq!(
+                definition.as_object().map(|o| o.keys().cloned().collect::<Vec<_>>()),
+                Some(vec!["ports".to_owned()]),
+                "{gate_name}: {service} changes only its ports"
+            );
+        }
+        assert_eq!(
+            gate["configs"],
+            serde_json::json!({ "pebble-minica": { "environment": PEBBLE_CA_CONTENT } }),
+            "{gate_name}: Pebble's CA by content, and nothing else"
+        );
+        for key in ["volumes", "networks", "secrets"] {
+            assert!(gate.get(key).is_none(), "{gate_name} has {key}");
+        }
+        let front = &test["services"][EDGE_TLS_FRONT]["image"];
+        let nginx = &load("compose/oidf.yaml")["services"]["oidf-nginx"]["image"];
+        assert_eq!(
+            front, nginx,
+            "{test_name}: the front is the pinned nginx (SHARED_IMAGES)"
+        );
+    }
+    for service in services(&pebble) {
+        let image = pebble["services"][&service]["image"].as_str().unwrap_or_default();
+        assert!(
+            image.contains("@sha256:") && image.rsplit('@').next().is_some_and(|d| d.len() == 71),
+            "{PEBBLE_FILE}: {service}'s {image} is not pinned by digest"
+        );
+    }
+}
+
+/// Kn-dev spec p9/14 C5, R6: both topologies' test stacks run Pebble and the DNS stand-in from one
+/// definition (`compose/pebble.yaml`, which the local domains overlay includes as well), core joins
+/// the domains network, and the edge's TLS listener is reached at the fixed address the stand-in
+/// answers for every name, through a pass-through front (two replicas hold no one address).
+#[test]
+fn pebble_and_the_dns_stand_in_join_both_topologies() {
+    let pebble = load(PEBBLE_FILE);
+    assert_eq!(services(&pebble), ["dns-stand-in", "pebble"]);
+    assert_eq!(
+        pebble["services"]["dns-stand-in"]["networks"]["domains"]["ipv4_address"],
+        serde_json::json!("10.254.53.53")
+    );
+    assert_eq!(
+        pebble["networks"]["domains"]["ipam"]["config"][0]["subnet"],
+        serde_json::json!("10.254.53.0/24")
+    );
+    assert_eq!(includes(&load(DOMAINS_OVERLAY)), [PEBBLE_FILE], "{DOMAINS_OVERLAY}");
+    for (name, core, edge) in PHASE_NINE_TEST_OVERLAYS {
+        let test = load(name);
+        assert_eq!(test["x-kn-phase"], serde_json::json!(9), "{name}");
+        assert_eq!(includes(&test), [PEBBLE_FILE], "{name}");
+        let networks = test["services"][core]["networks"].as_object().map(|n| {
+            let mut keys: Vec<_> = n.keys().cloned().collect();
+            keys.sort();
+            keys
+        });
+        assert_eq!(
+            networks,
+            Some(vec!["default".to_owned(), "domains".to_owned()]),
+            "{name}: {core} on both networks"
+        );
+        assert!(
+            test["services"][core]["networks"]["domains"]
+                .get("ipv4_address")
+                .is_none(),
+            "{name}: {core} holds no fixed address"
+        );
+        assert_eq!(
+            env(&test, edge, "KN_EDGE_TLS_PORT"),
+            "8443",
+            "{name}: {edge}'s TLS listener"
+        );
+        let front = &test["services"][EDGE_TLS_FRONT];
+        assert_eq!(
+            front["networks"]["domains"]["ipv4_address"],
+            serde_json::json!("10.254.53.10"),
+            "{name}"
+        );
+        let conf = test["configs"]["edge-tls-front-conf"]["content"]
+            .as_str()
+            .unwrap_or_default();
+        assert!(
+            conf.contains("stream {") && conf.contains(&format!("default {edge}:8443;")),
+            "{name}: the front passes TCP to {edge}:8443: {conf}"
+        );
+        assert!(!conf.contains("ssl_certificate"), "{name}: the front terminates no TLS");
+    }
+}
+
+/// Kn-dev spec p9/14 C5, R5: a gate stack's daemon cannot see the runner's checkout, so no
+/// service the Phase 9 gate stack starts, on either topology, reads a checkout file: no `file:`
+/// config and no bind mount. `client-docs` (spec p8/07, not gated) is out of it: the gate keeps it
+/// under a profile no run enables.
+#[test]
+fn the_phase_nine_gate_stack_reads_no_checkout_file() {
+    for topology in ["all-in-one", "split"] {
+        let stack = gate_stack(topology, 9);
+        for name in [
+            "compose/overlays/p8.gate.yaml",
+            PHASE_NINE_GATE_OVERLAYS[usize::from(topology == "split")].0,
+        ] {
+            assert!(
+                stack.iter().any(|f| f == name),
+                "{topology}: the stack layers {name}: {stack:?}"
+            );
+        }
+        let mut configs = serde_json::Map::new();
+        let mut started: std::collections::BTreeMap<String, Vec<Value>> = std::collections::BTreeMap::new();
+        let mut profiles: std::collections::BTreeMap<String, Value> = std::collections::BTreeMap::new();
+        for (name, file) in with_includes(&stack) {
+            if let Some(defined) = file["configs"].as_object() {
+                for (key, definition) in defined {
+                    configs.insert(
+                        key.clone(),
+                        serde_json::json!({ "from": name, "definition": definition }),
+                    );
+                }
+            }
+            for service in services(&file) {
+                let definition = &file["services"][&service];
+                let uses = started.entry(service.clone()).or_default();
+                for list in ["configs", "volumes"] {
+                    if let Some(items) = definition[list].as_array() {
+                        uses.extend(items.iter().map(|item| serde_json::json!({ list: item, "from": name })));
+                    }
+                }
+                if let Some(p) = definition.get("profiles") {
+                    profiles.insert(service.clone(), p.clone());
+                }
+            }
+        }
+        let mut reads = Vec::new();
+        for (service, uses) in &started {
+            if profiles
+                .get(service)
+                .and_then(Value::as_array)
+                .is_some_and(|p| !p.is_empty())
+            {
+                continue;
+            }
+            for used in uses {
+                if let Some(config) = used.get("configs") {
+                    let source = config
+                        .as_str()
+                        .or_else(|| config["source"].as_str())
+                        .unwrap_or_default();
+                    if configs[source]["definition"].get("file").is_some() {
+                        reads.push(format!("{service}: config {source} from {}", configs[source]["from"]));
+                    }
+                }
+                if let Some(volume) = used.get("volumes") {
+                    let bind = volume
+                        .as_str()
+                        .is_some_and(|v| v.starts_with('.') || v.starts_with('/'))
+                        || volume["type"] == serde_json::json!("bind");
+                    if bind {
+                        reads.push(format!("{service}: bind mount {volume} from {}", used["from"]));
+                    }
+                }
+            }
+        }
+        assert!(
+            reads.is_empty(),
+            "{topology}: the phase 9 gate stack reads checkout files: {reads:#?}"
+        );
+        assert!(
+            profiles
+                .get(CLIENT_DOCS)
+                .and_then(Value::as_array)
+                .is_some_and(|p| !p.is_empty())
+                || !started.contains_key(CLIENT_DOCS),
+            "{topology}: {CLIENT_DOCS} is not started"
+        );
+    }
+}
+
+/// Kn-dev spec p9/14 C5 (spec p9/10 §8): core trusts Pebble's directory CA, the committed test
+/// root, by content: a compose config mounted read-only where `KN_DOMAINS_ACME_CA_FILE` names it,
+/// on both topologies' core and on the local domains overlay alike. The gate hands the same root
+/// over from `KN_GATE_PEBBLE_CA` (scripts/gate.sh reads it from the file).
+#[test]
+fn kn_core_trusts_pebbles_directory_ca_by_content() {
+    let pebble = load(PEBBLE_FILE);
+    assert_eq!(
+        pebble["configs"]["pebble-minica"]["file"],
+        serde_json::json!("./pebble/pebble-minica-root.test-only.pem")
+    );
+    let ca = std::fs::read_to_string(root().join(PEBBLE_CA)).unwrap();
+    assert!(
+        ca.contains("BEGIN CERTIFICATE") && !ca.contains("PRIVATE KEY"),
+        "{PEBBLE_CA}: a certificate, no key"
+    );
+    let check = |name: &str, file: &Value, core: &str| {
+        let target = env(file, core, "KN_DOMAINS_ACME_CA_FILE");
+        let mounted = file["services"][core]["configs"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{name}: {core} mounts no config"))
+            .iter()
+            .find(|c| c["source"] == serde_json::json!("pebble-minica"))
+            .unwrap_or_else(|| panic!("{name}: {core} does not mount pebble-minica"));
+        assert_eq!(mounted["target"], serde_json::json!(target), "{name}: {core}");
+        // `0444` as the files write it: compose reads it as octal, this parser as a number.
+        assert_eq!(
+            mounted["mode"].as_f64(),
+            Some(444.0),
+            "{name}: {core} mounts it read-only (0444)"
+        );
+    };
+    for (name, core, _) in PHASE_NINE_TEST_OVERLAYS {
+        check(name, &load(name), core);
+    }
+    check(DOMAINS_OVERLAY, &load(DOMAINS_OVERLAY), "kn");
+    for (gate_name, _) in PHASE_NINE_GATE_OVERLAYS {
+        assert_eq!(
+            load(gate_name)["configs"]["pebble-minica"],
+            serde_json::json!({ "environment": PEBBLE_CA_CONTENT }),
+            "{gate_name}"
+        );
+    }
+    let gate_sh = std::fs::read_to_string(root().join("scripts/gate.sh")).unwrap();
+    assert!(
+        gate_sh.contains(&format!("{PEBBLE_CA_CONTENT}=\"$(cat \"$ROOT/{PEBBLE_CA}\")\"")),
+        "scripts/gate.sh reads {PEBBLE_CA_CONTENT} from {PEBBLE_CA}"
+    );
 }

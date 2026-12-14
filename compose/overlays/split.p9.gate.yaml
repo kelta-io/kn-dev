@@ -1,0 +1,22 @@
+# Phase 9 split gate overlay (kn-dev spec p9/14 C5), layered last, after
+# compose/overlays/split.p9.test.yaml, in place of compose/overlays/p9.gate.yaml:
+#
+#   python3 scripts/distribution.py --file <phase 9 file> stack-files split --phase 9
+#
+# The split counterpart of compose/overlays/p9.gate.yaml: Pebble, the DNS stand-in and the edge's
+# TLS front by digest, no port published (EDGE_TLS_URL https://kn-edge:8443 on the stack's
+# network), and both kn-core replicas' copy of Pebble's directory CA by content from
+# KN_GATE_PEBBLE_CA (scripts/gate.sh).
+x-kn-phase: 9
+
+services:
+  kn-edge:
+    ports: !reset []
+  dns-stand-in:
+    ports: !reset []
+  pebble:
+    ports: !reset []
+
+configs:
+  pebble-minica: !override
+    environment: KN_GATE_PEBBLE_CA

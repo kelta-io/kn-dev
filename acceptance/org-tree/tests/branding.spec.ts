@@ -7,6 +7,7 @@
  * Mail (R17–R21) has no black-box case: kn-identity's, kn-core's and kn-notify's DB tests cover it
  * (spec §6).
  */
+import { expectNoCode } from '../../support/no-code';
 import { randomUUID } from 'node:crypto';
 
 import { test, expect, type APIRequestContext, type PlaywrightWorkerArgs } from '@playwright/test';
@@ -106,7 +107,7 @@ async function oneSignInPage(playwright: PlaywrightWorkerArgs['playwright'], req
   try {
     const { url } = await authorizeUrl(request, signInClient(), extra);
     const stop = await follow(browser, url, signInClient(), null);
-    expect(stop.callback, 'an unauthenticated request stops at the sign-in page').toBeNull();
+    expectNoCode(stop.callback, 'an unauthenticated request stops at the sign-in page');
     expect(stop.page.status, stop.page.text.slice(0, 300)).toBe(200);
     return stop.page;
   } finally {

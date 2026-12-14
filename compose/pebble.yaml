@@ -1,0 +1,112 @@
+# The custom domains stand-ins (kn-dev spec p9/10 §6, spec p9/14 C5): Pebble as the test ACME CA
+# and pebble-challtestsrv as the DNS the platform asks for proofs. One definition, which the
+# custom domains overlay (compose/overlays/domains.yaml, a local single-`kn` stack) and the Phase
+# 9 test overlays (compose/overlays/p9.test.yaml, compose/overlays/split.p9.test.yaml, which the
+# gate stacks layer) include.
+#
+# The network `domains` has fixed addresses, because core's domains.dns.resolvers takes `ip:port`:
+#
+#   10.254.53.10  the edge's TLS listener (KN_EDGE_TLS_PORT 8443, spec p9/10 R22): `kn` itself in
+#                 domains.yaml; the TLS front `edge-tls-front` in the Phase 9 test overlays, whose
+#                 edge runs more than one replica
+#   10.254.53.53  dns-stand-in: DNS on 8053 (UDP and TCP); every A query answers 10.254.53.10 and
+#                 no AAAA, so Pebble's tls-alpn-01 validation of any host reaches the edge's TLS
+#                 listener; TXT records come from its management API on 8055
+#   (dynamic)     pebble: the ACME directory https://pebble:14000/dir, resolving through
+#                 dns-stand-in and validating tls-alpn-01 on port 8443; its management API on 15000
+#                 serves `/roots/0`, the root of the certificates it issues, made anew at each start
+#
+# Both stand-ins are also on the stack's default network, where the gate's runner container (and
+# so the suite: DNS_STAND_IN_URL http://dns-stand-in:8055, Pebble's management API) reaches them.
+# Published on loopback for a suite on the host (the gate overlays reset these):
+#
+#   DNS_STAND_IN_URL    http://localhost:${KN_DEV_DNS_STAND_IN_PORT:-8055}  (/set-txt, /clear-txt)
+#   Pebble management   https://localhost:${KN_DEV_PEBBLE_MANAGEMENT_PORT:-15000}
+#
+# Core trusts Pebble's own HTTPS (its directory) through KN_DOMAINS_ACME_CA_FILE: Pebble's
+# published test root, compose/pebble/pebble-minica-root.test-only.pem (the image's
+# test/certs/pebble.minica.pem; its key is public in Pebble's repository), the config
+# `pebble-minica`; the gate overlays pass it by content (KN_GATE_PEBBLE_CA). Pebble's server
+# certificate names `localhost` and `pebble` and expires 2027-10-03: a newer image brings a new one.
+# Pebble's config is inline (`pebble-config`), so no stack reads a checkout file for it.
+#
+# TEST ONLY. No dev or install stack includes this file; distribution.py takes both images into
+# `infrastructure` when it pins phase 9.
+x-kn-phase: 9
+
+services:
+  dns-stand-in:
+    image: ghcr.io/letsencrypt/pebble-challtestsrv:2.10.3@sha256:0152c8cb506e2ecba2900ed47d23932e27e3e6575a7d2c8ef93c7719ee3dea4c
+    command:
+      - -defaultIPv4
+      - 10.254.53.10
+      - -defaultIPv6
+      - ""
+      - -dns01
+      - :8053
+      - -management
+      - :8055
+      - -http01
+      - ""
+      - -https01
+      - ""
+      - -tlsalpn01
+      - ""
+      - -doh
+      - ""
+    ports:
+      - 127.0.0.1:${KN_DEV_DNS_STAND_IN_PORT:-8055}:8055
+    networks:
+      default: {}
+      domains:
+        ipv4_address: 10.254.53.53
+
+  pebble:
+    image: ghcr.io/letsencrypt/pebble:2.10.3@sha256:0c81f05db371f436c97fb894bd6d2ab8fc9c8e2ce40f8bef8a8e15941bcd75ef
+    command: [-config, /etc/pebble/pebble-config.json, -dnsserver, "10.254.53.53:8053"]
+    environment:
+      # Validate at once, never reject a good nonce at random, and validate every order anew.
+      PEBBLE_VA_NOSLEEP: "1"
+      PEBBLE_WFE_NONCEREJECT: "0"
+      PEBBLE_AUTHZREUSE: "0"
+    configs:
+      - source: pebble-config
+        target: /etc/pebble/pebble-config.json
+    ports:
+      - 127.0.0.1:${KN_DEV_PEBBLE_MANAGEMENT_PORT:-15000}:15000
+    networks:
+      default: {}
+      domains: {}
+    depends_on:
+      dns-stand-in:
+        condition: service_started
+
+networks:
+  domains:
+    ipam:
+      config:
+        - subnet: 10.254.53.0/24
+
+configs:
+  pebble-minica:
+    file: ./pebble/pebble-minica-root.test-only.pem
+  # Pebble's own test certificate for its
+  # listeners, the tls-alpn-01 port 8443, one-second retries, ECDSA keys, 90-day certificates.
+  pebble-config:
+    content: |
+      {
+        "pebble": {
+          "listenAddress": "0.0.0.0:14000",
+          "managementListenAddress": "0.0.0.0:15000",
+          "certificate": "test/certs/localhost/cert.pem",
+          "privateKey": "test/certs/localhost/key.pem",
+          "httpPort": 5002,
+          "tlsPort": 8443,
+          "ocspResponderURL": "",
+          "externalAccountBindingRequired": false,
+          "domainBlocklist": [],
+          "retryAfter": { "authz": 1, "order": 1 },
+          "keyAlgorithm": "ecdsa",
+          "profiles": { "default": { "description": "Pebble's default profile", "validityPeriod": 7776000 } }
+        }
+      }

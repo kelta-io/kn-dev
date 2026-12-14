@@ -46,6 +46,7 @@ import {
   type OidcClient,
 } from '../support/sign-in';
 import { forSlice } from '../support/slices';
+import { expectNoCode } from '../../support/no-code';
 
 interface Place {
   readonly root: string;
@@ -184,7 +185,7 @@ test.describe('P9.02 sign-in', forSlice('p9/02'), () => {
       const [othersRoot] = await assignmentsOf(request, other.id);
       const { stop: picker, flow } = await signIn(browser, client(), person);
       const refused = await choose(browser, picker.page, client(), othersRoot.id);
-      expect(refused.callback, 'no code for a foreign assignment').toBeNull();
+      expectNoCode(refused.callback, 'no code for a foreign assignment');
       expect(refused.page.status).toBe(400);
       const accepted = await choose(browser, picker.page, client(), root.id);
       expect(claimsOf((await redeem(request, accepted, flow)).accessToken).org_assignment).toBe(root.id);
@@ -205,7 +206,7 @@ test.describe('P9.02 sign-in', forSlice('p9/02'), () => {
       const { stop } = await signIn(browser, client(), person);
       expect(stop.callback, `a redirect to the client: ${stop.page.text.slice(0, 300)}`).not.toBeNull();
       expect(stop.callback!.searchParams.get('error')).toBe('access_denied');
-      expect(stop.callback!.searchParams.get('code')).toBeNull();
+      expectNoCode(stop.callback!.searchParams.get('code') === null ? null : stop.callback, 'access_denied carries no code');
     } finally {
       await browser.dispose();
       await retire(request, [person.id]);
