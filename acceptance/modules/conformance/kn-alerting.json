@@ -1,7 +1,7 @@
 {
   "target": "kn-alerting",
-  "moduleVersion": "0.2.0",
-  "description": "kn-alerting (kn-dev spec p6/01, p6/02), an http module, against kn-alerting-conformance (kn-dev spec p6/11 C6): no UI, wasm component, action, subscription, port, sse or ws route. The outcomes are its own conformance.yml report at v0.2.0 (run 44792758692, kit 0.42.0).",
+  "moduleVersion": "0.2.3",
+  "description": "kn-alerting (kn-dev spec p6/01, p6/02), an http module, against kn-alerting-conformance (kn-dev spec p6/11 C6): no UI, wasm component, action, subscription, port, sse or ws route. The outcomes are its own conformance.yml report at v0.2.3 (run 49148761427, kit 0.42.0), with version.ui become version.no-ui, as the gate's kit reports a version that ships no UI code (kn-dev spec p4/16 C11).",
   "checks": {
     "version.manifest-schema": "passed",
     "version.digests": "passed",
