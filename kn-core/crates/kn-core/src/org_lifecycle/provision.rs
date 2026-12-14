@@ -59,12 +59,12 @@ const PROFILE: &str = "SELECT id FROM profile WHERE tenant_id = $1 AND name = $2
 
 /// The parsed body.
 #[derive(Debug)]
-struct Body {
+pub(crate) struct Body {
     /// The node's own attributes: `name`, `description`, `externalKey` as sent.
-    node: Map<String, Value>,
-    admin: Option<Map<String, Value>>,
-    template: Uuid,
-    parent: Uuid,
+    pub(crate) node: Map<String, Value>,
+    pub(crate) admin: Option<Map<String, Value>>,
+    pub(crate) template: Uuid,
+    pub(crate) parent: Uuid,
 }
 
 /// The template as R8 reads it.
@@ -236,49 +236,50 @@ fn seed_document(node: Uuid, seed: &Seed) -> Value {
     json!({"data": {"type": seed.collection, "attributes": seed.attributes, "relationships": relationships}})
 }
 
-/// `POST /{slug}/api/org-node-provisions` (R7–R15).
-pub(crate) async fn provision(
-    State(records): State<RecordsState<RecordGate>>,
-    State(authz): State<AuthzState>,
-    request_id: RequestId,
-    head: RequestHead,
-    Path(slug): Path<String>,
-    bytes: Bytes,
-) -> Result<Response, ApiError> {
-    let body = parse(&bytes)?;
+/// What a provision made (R14's answer).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Provisioned {
+    /// The node.
+    pub(crate) node: Uuid,
+    /// The template.
+    pub(crate) template: Uuid,
+    /// The seeds written.
+    pub(crate) seeds: u64,
+    /// The values written.
+    pub(crate) settings: u64,
+    /// The first admin's invitation.
+    pub(crate) invitation: Option<Uuid>,
+}
+
+impl Provisioned {
+    /// R14's document.
+    pub(crate) fn answer(&self) -> Value {
+        answer(self.node, self.template, self.seeds, self.settings, self.invitation)
+    }
+}
+
+/// R8–R13, R15 in `tx` as `identity`: everything a provision writes, nothing committed. The
+/// route and the flow tool `org-node.provision` (R20) share it; `inviter` is the signed-in caller
+/// that R12's invitation needs (`None` in a run, which then refuses `admin`).
+pub(crate) async fn provision_in(
+    records: &RecordsState<RecordGate>,
+    identity: &core_authz::records::Identity,
+    ready: &entry::ToolReady,
+    tx: &mut TenantTx<'_>,
+    slug: &str,
+    body: &Body,
+    request: Uuid,
+    inviter: Option<(&AuthzState, &core_authz::caller::Caller)>,
+) -> Result<(Provisioned, Vec<kn_outbox::PendingReceipt>), ApiError> {
     let gate = records.gate();
-    let identity = gate.identify(&head).await.map_err(api)?;
-    let request = Uuid::parse_str(request_id.as_str()).unwrap_or_else(|_| Uuid::now_v7());
-    let correlation = request_id.to_string();
-    // R12 (07 R1, R2, R31): with `admin`, a signed-in caller holding `MANAGE_USERS`, not delegated.
-    let inviter = match &body.admin {
-        None => None,
-        Some(_) => {
-            let caller = org_invitations::inviter(&authz, &head).await?;
-            if caller.principal.delegation.is_some() || !caller.principal.has_write(MANAGE_USERS) {
-                return Err(ApiError::at(
-                    StatusCode::FORBIDDEN,
-                    "FORBIDDEN",
-                    "Inviting the node's first admin needs MANAGE_USERS",
-                    ADMIN,
-                ));
-            }
-            Some(caller)
-        }
-    };
-    let ready = entry::tool_ready(&records, &identity).await.map_err(api)?;
-    let scope = gate.scope(&identity);
-    let (mut tx, _) = gate
-        .begin_write(records.db(), &identity, scope, ORG_NODES, None, Operation::Create)
-        .await
-        .map_err(api)?;
-    let caller = gate.caller(&identity, &mut tx).await.map_err(api)?;
+    let correlation = request.to_string();
+    let caller = gate.caller(identity, tx).await.map_err(api)?;
     // R8: the node create's authority, asked before the template is read.
     if !gate.permission_result(&caller, MANAGE_ORG_TREE).map_err(api)? {
         return Err(api(core_api::ApiError::forbidden("create", ORG_NODES)));
     }
     let actor = gate.actor(&caller).ok_or_else(ApiError::unauthorized)?;
-    let template = template(&mut tx, body.template).await?;
+    let template = template(tx, body.template).await?;
     // R12: `admin` needs the template's `adminProfile`.
     if body.admin.is_some() && template.admin_profile.is_none() {
         return Err(ApiError::at(
@@ -298,12 +299,12 @@ pub(crate) async fn provision(
     let node_document = json!({"data": {"type": ORG_NODES, "attributes": attributes,
         "relationships": {"parent": {"data": {"type": ORG_NODES, "id": body.parent.to_string()}}}}});
     let created = entry::composed_call(
-        &records,
-        &identity,
-        &ready,
-        &mut tx,
+        records,
+        identity,
+        ready,
+        tx,
         &ComposedCall {
-            slug: &slug,
+            slug,
             collection: ORG_NODES,
             id: None,
             body: Bytes::from(node_document.to_string()),
@@ -338,7 +339,7 @@ pub(crate) async fn provision(
         row.insert("key".into(), json!(key));
         row.insert("value".into(), (*value).clone());
         let written = pipeline
-            .create(&mut Tx::Tenant(&mut tx), &writer, &values, row)
+            .create(&mut Tx::Tenant(tx), &writer, &values, row)
             .await
             .map_err(|e| of_template(core_api::ApiError::from(e), &format!("/settings/{key}")))?;
         pending.extend(written.pending);
@@ -348,12 +349,12 @@ pub(crate) async fn provision(
     for index in order {
         let seed = &template.seeds[index];
         let written = entry::composed_call(
-            &records,
-            &identity,
-            &ready,
-            &mut tx,
+            records,
+            identity,
+            ready,
+            tx,
             &ComposedCall {
-                slug: &slug,
+                slug,
                 collection: &seed.collection,
                 id: Some(templates::seed_id(node, &seed.collection, &seed.key)),
                 body: Bytes::from(seed_document(node, seed).to_string()),
@@ -367,7 +368,15 @@ pub(crate) async fn provision(
 
     // R12: the first admin, 07's invitation at the new node with the template's profile.
     let mut invited = None;
-    if let (Some(admin), Some(inviter)) = (&body.admin, &inviter) {
+    if let Some(admin) = &body.admin {
+        let Some((authz, inviter)) = inviter else {
+            return Err(ApiError::at(
+                StatusCode::FORBIDDEN,
+                "FORBIDDEN",
+                "Inviting the node's first admin needs a signed-in caller",
+                ADMIN,
+            ));
+        };
         let invitee = org_invitations::invitee(admin, ADMIN)?;
         let profile_name = template.admin_profile.as_deref().unwrap_or_default();
         let profile: Option<Uuid> = sqlx::query_scalar(PROFILE)
@@ -396,7 +405,7 @@ pub(crate) async fn provision(
             profile: ADMIN,
             email: ADMIN,
         };
-        let (sent, more) = org_invitations::send(&authz, inviter, &mut tx, &invitation, &at, &correlation).await?;
+        let (sent, more) = org_invitations::send(authz, inviter, tx, &invitation, &at, &correlation).await?;
         pending.extend(more);
         invited = Some(sent.id);
     }
@@ -420,23 +429,79 @@ pub(crate) async fn provision(
         .build()
         .map_err(database)?;
     pending.push(
-        core_metadata::audit::record(audit, &mut Tx::Tenant(&mut tx), event)
+        core_metadata::audit::record(audit, &mut Tx::Tenant(tx), event)
             .await
             .map_err(ApiError::from)?,
     );
+    Ok((
+        Provisioned {
+            node,
+            template: body.template,
+            seeds: seed_count,
+            settings: setting_count,
+            invitation: invited,
+        },
+        pending,
+    ))
+}
 
+/// `POST /{slug}/api/org-node-provisions` (R7–R15).
+pub(crate) async fn provision(
+    State(records): State<RecordsState<RecordGate>>,
+    State(authz): State<AuthzState>,
+    request_id: RequestId,
+    head: RequestHead,
+    Path(slug): Path<String>,
+    bytes: Bytes,
+) -> Result<Response, ApiError> {
+    let body = parse(&bytes)?;
+    let gate = records.gate();
+    let identity = gate.identify(&head).await.map_err(api)?;
+    let request = Uuid::parse_str(request_id.as_str()).unwrap_or_else(|_| Uuid::now_v7());
+    // R12 (07 R1, R2, R31): with `admin`, a signed-in caller holding `MANAGE_USERS`, not delegated.
+    let inviter = match &body.admin {
+        None => None,
+        Some(_) => {
+            let caller = org_invitations::inviter(&authz, &head).await?;
+            if caller.principal.delegation.is_some() || !caller.principal.has_write(MANAGE_USERS) {
+                return Err(ApiError::at(
+                    StatusCode::FORBIDDEN,
+                    "FORBIDDEN",
+                    "Inviting the node's first admin needs MANAGE_USERS",
+                    ADMIN,
+                ));
+            }
+            Some(caller)
+        }
+    };
+    let ready = entry::tool_ready(&records, &identity).await.map_err(api)?;
+    let scope = gate.scope(&identity);
+    let (mut tx, _) = gate
+        .begin_write(records.db(), &identity, scope, ORG_NODES, None, Operation::Create)
+        .await
+        .map_err(api)?;
+    let (provisioned, pending) = provision_in(
+        &records,
+        &identity,
+        &ready,
+        &mut tx,
+        &slug,
+        &body,
+        request,
+        inviter.as_ref().map(|caller| (&authz, caller)),
+    )
+    .await?;
     // R13: all of it, or nothing.
-    let receipts = pipeline
+    let receipts = records
+        .engine()
+        .pipeline()
         .emitter()
         .outbox()
         .commit(tx, pending)
         .await
         .map_err(database)?;
     authz.echo(&receipts).await;
-    Ok(document(
-        StatusCode::CREATED,
-        answer(node, body.template, seed_count, setting_count, invited),
-    ))
+    Ok(document(StatusCode::CREATED, provisioned.answer()))
 }
 
 /// R14: the answer, with no `Location`.
