@@ -85,21 +85,7 @@ pub(crate) const FILE_INPUT: InputAttribute = InputAttribute {
     display_name: "File",
     description: "The rows to write: the file's name, media type and bytes in standard base64 (C5).",
     required: true,
-    schema: file_schema,
 };
-
-fn file_schema() -> Value {
-    json!({
-        "type": "object",
-        "required": ["name", "mediaType", "content"],
-        "additionalProperties": false,
-        "properties": {
-            "name": {"type": "string", "minLength": 1},
-            "mediaType": {"type": "string"},
-            "content": {"type": "string", "contentEncoding": "base64"}
-        }
-    })
-}
 
 /// `bulk-jobs`: `fileName` and `columns`.
 pub(crate) struct JobsExtension;
@@ -222,8 +208,9 @@ impl RecordExtension for ResultsExtension {
 mod tests {
     use super::*;
 
-    /// C18: the served definition of `bulk-jobs` lists `file` as a write-only input of the shape
-    /// `kn.file-input` writes; the create route reads it, so the record entry takes nothing out.
+    /// C18: the served definition of `bulk-jobs` lists `file` as a write-only `JSON` input, which
+    /// `kn.file-input` writes; the create route reads and checks it (C5), so the record entry
+    /// takes nothing out.
     #[test]
     fn jobs_serve_file_as_a_write_only_input() {
         let jobs = JobsExtension;
@@ -239,8 +226,8 @@ mod tests {
         assert_eq!(attributes["fields"][0]["type"], "JSON");
         let property = &attributes["schema"]["properties"]["file"];
         assert_eq!(property["writeOnly"], true);
-        assert_eq!(property["required"], json!(["name", "mediaType", "content"]));
-        assert_eq!(property["additionalProperties"], false);
+        assert_eq!(property["x-kn-field-type"], "JSON");
+        assert_eq!(property["x-kn-order"], 0);
         assert!(attributes["schema"].get("required").is_none());
         assert!(ResultsExtension.served_inputs().is_empty());
     }

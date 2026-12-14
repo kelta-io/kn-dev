@@ -38,9 +38,10 @@ Two more purposes share the machinery: `PASSWORD_RESET` and `EMAIL_VERIFICATION`
 sealed intent (`delivery`).
 
 - **Two classes of open link.** One open credential link per user (`FIRST_PASSWORD`,
-  `ADMIN_RESET`, `PASSWORD_RESET`) and one open verification link. A reset request supersedes only
-  an earlier `PASSWORD_RESET`; an open invite or admin reset answers `link-open` and mints
-  nothing. `delivery::store::cancel_links` never revokes an `EMAIL_VERIFICATION` link.
+  `ADMIN_RESET`, `PASSWORD_RESET`) and one open verification link. A reset request supersedes an
+  earlier `PASSWORD_RESET` and an open invite of a user without a password (a lost invite mail,
+  spec p6/03 C2); an open admin reset, or an invite of a user with a password, answers `link-open`
+  and mints nothing (`recovery::decide`). `delivery::store::cancel_links` never revokes an `EMAIL_VERIFICATION` link.
 - **Who redeems what.** `I/claim` redeems only the credential purposes; `I/verify-email` only
   `EMAIL_VERIFICATION`. Any other purpose answers the expired page, unspent.
 - **The stamp.** After a mailed link (its intent `ACCEPTED`) is redeemed, kn-identity calls core's

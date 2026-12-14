@@ -79,6 +79,10 @@ pub struct OwnerRule {
     /// Whether a row with no owner is readable by every reader of the collection (kn-dev spec
     /// p4/13 C1: the one named exception to spec p2/25 R7, core's package only).
     pub ownerless_readable: bool,
+    /// The profiles the scope does not narrow: the install principals of the module whose package
+    /// created the collection (kn-dev spec p6/02 C7b). Its consented object grants still decide
+    /// each action; the owner scope stays on every other caller, a delegated side included.
+    pub custodians: BTreeSet<Uuid>,
 }
 
 /// One authorization-relevant resolved collection identity and metadata.
@@ -516,10 +520,18 @@ fn fingerprint(
         .iter()
         .map(|c| {
             json!({"id": c.id, "name": c.access.name,
-        "system": c.access.system, "readOnly": c.access.read_only,
-        "readPermission": c.access.read_permission, "writePermission": c.access.write_permission,
-        "config": c.config, "closed": c.closed, "writers": c.writers,
-        "owner": c.owner.as_ref().map(|o| json!({"field": o.field, "scope": format!("{:?}", o.scope), "reads": o.reads}))})
+            "system": c.access.system, "readOnly": c.access.read_only,
+            "readPermission": c.access.read_permission, "writePermission": c.access.write_permission,
+            "config": c.config, "closed": c.closed, "writers": c.writers,
+            "owner": c.owner.as_ref().map(|o| {
+                let mut owner = json!({"field": o.field, "scope": format!("{:?}", o.scope), "reads": o.reads});
+                // Kn-dev spec p6/02 C7b: only on a rule that has custodians, so every other bundle's
+                // hash stays.
+                if !o.custodians.is_empty() {
+                    owner["custodians"] = json!(o.custodians);
+                }
+                owner
+            })})
         })
         .collect();
     let catalog: Vec<Value> = catalog
@@ -575,15 +587,24 @@ fn field_policies(policies: &mut PolicySet, input: &Input) -> Result<(), Refused
 }
 
 /// The `when` of an owner forbid (spec p2/25 → Owner template): `PORTAL` callers always, and under
-/// `ALL` any other caller without the action's exemption (R2, R16).
-fn owner_scoped(scope: OwnerScope, action: Action) -> Value {
+/// `ALL` any other caller without the action's exemption (R2, R16) that is not one of the
+/// collection's custodians (kn-dev spec p6/02 C7b).
+fn owner_scoped(rule: &OwnerRule, action: Action) -> Value {
     let principal = json!({"Var": "principal"});
     let portal = eq(attr(principal.clone(), "callerType"), json!({"Value": PORTAL}));
-    match scope {
+    match rule.scope {
         OwnerScope::Portal => portal,
         OwnerScope::All => {
-            let exempt = attr(attr(principal, "profile"), exempt_attribute(action));
-            json!({"||": {"left": portal, "right": {"!": {"arg": exempt}}}})
+            let profile = attr(principal, "profile");
+            let mut scoped = json!({"!": {"arg": attr(profile.clone(), exempt_attribute(action))}});
+            for custodian in &rule.custodians {
+                let custodian = eq(
+                    profile.clone(),
+                    json!({"Value": {"__entity": entity_ref("Profile", custodian)}}),
+                );
+                scoped = and(scoped, json!({"!": {"arg": custodian}}));
+            }
+            json!({"||": {"left": portal, "right": scoped}})
         }
     }
 }
@@ -637,7 +658,7 @@ fn owner_policies(policies: &mut PolicySet, collection: &CollectionInput, kind: 
                 "effect": "forbid", "principal": {"op": "is", "entity_type": "User"},
                 "action": action_is(action), "resource": resource,
                 "conditions": [
-                    {"kind": "when", "body": owner_scoped(owner.scope, action)},
+                    {"kind": "when", "body": owner_scoped(owner, action)},
                     {"kind": "unless", "body": allowed},
                 ],
             }),
@@ -1289,6 +1310,19 @@ impl Compiled {
         }
     }
 
+    /// Whether `subject` is a custodian of `collection` (kn-dev spec p6/02 C7b): an install
+    /// principal of the module whose package created it, whom its owner scope does not narrow.
+    pub fn custodian_of(&self, subject: Subject<'_>, collection: Uuid) -> bool {
+        let Subject::User(principal) = subject else {
+            return false;
+        };
+        principal.profile_id.is_some_and(|id| {
+            self.owners
+                .get(&collection)
+                .is_some_and(|rule| rule.custodians.contains(&id))
+        })
+    }
+
     /// Whether `subject`'s profile is owner-exempt for `action` (spec p2/25 R2): a catalog
     /// permission with that data action. A guest never is.
     pub fn owner_exempt(&self, subject: Subject<'_>, action: Action) -> bool {
@@ -1321,7 +1355,9 @@ impl Compiled {
             return CreateScope::Free;
         };
         let portal = principal.user_type == PORTAL;
-        let exempt = principal.profile_id.is_some_and(|id| self.create_exempt.contains(&id));
+        let exempt = principal
+            .profile_id
+            .is_some_and(|id| self.create_exempt.contains(&id) || rule.custodians.contains(&id));
         match rule.scope {
             OwnerScope::Portal if portal => CreateScope::Owned,
             OwnerScope::All if portal || !exempt => CreateScope::Owned,
@@ -1679,6 +1715,7 @@ mod tests {
             scope,
             reads,
             ownerless_readable: false,
+            custodians: BTreeSet::new(),
         });
         input.catalog = vec![
             CatalogEntry {
@@ -1851,6 +1888,38 @@ mod tests {
         }
     }
 
+    /// Kn-dev spec p6/02 C7b: a custodian of an `ALL`-scoped collection (the install principal of
+    /// the module whose package created it) reads, edits and creates every member's rows under its
+    /// grants; another `SERVICE` profile with the same grants stays scoped.
+    #[test]
+    fn a_custodian_is_not_owner_scoped() {
+        let (mut input, id) = owned(OwnerScope::All, true, false);
+        let custodian = Uuid::now_v7();
+        let other = Uuid::now_v7();
+        input.collections[0].owner.as_mut().unwrap().custodians = BTreeSet::from([custodian]);
+        input.profiles.insert(custodian, profile(id, true, &[]));
+        input.profiles.insert(other, profile(id, true, &[]));
+        let compiled = Compiled::compile(&input).unwrap();
+        let member = Some(Uuid::now_v7());
+        for (profile, scoped) in [(custodian, false), (other, true)] {
+            let caller = typed(principal(input.tenant, Some(profile)), "SERVICE");
+            for action in [Action::Read, Action::Edit, Action::Delete] {
+                assert_eq!(
+                    compiled
+                        .row_allowed(Subject::User(&caller), id, action, member)
+                        .unwrap(),
+                    !scoped,
+                    "{action:?} of a member's row, scoped {scoped}"
+                );
+            }
+            let create = if scoped { CreateScope::Owned } else { CreateScope::Free };
+            assert_eq!(
+                compiled.decide(Subject::User(&caller), id, Action::Create).unwrap(),
+                Decision::All(create)
+            );
+        }
+    }
+
     /// C1: with no grant the run gives a deny with the owner forbid still a residual.
     #[test]
     fn no_grant_with_an_owner_residual_denies() {
@@ -1997,6 +2066,7 @@ mod tests {
                 scope: OwnerScope::Portal,
                 reads,
                 ownerless_readable: false,
+                custodians: BTreeSet::new(),
             });
         }
         let guest = Uuid::now_v7();

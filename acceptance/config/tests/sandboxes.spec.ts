@@ -7,9 +7,9 @@
  * `quota.max-sandboxes` (default 3), but its name and slug stay taken, so names are unique per run.
  */
 import { expect, test } from '@playwright/test';
-import { admin, anonymous, attributesOf, call, errorWithCode, isRecord, member, patClient, platformAdmin, show, type ApiResult } from '../support/api';
+import { admin, anonymous, attributesOf, call, errorWithCode, isRecord, member, patClient, show, type ApiResult } from '../support/api';
 import { createCollection, dropCollection, type Built } from '../support/fixtures';
-import { tenantSlug } from '../support/platform';
+import { platformAdmin, tenantSlug } from '../support/platform';
 import {
   SANDBOXES,
   activeSandbox,
@@ -112,7 +112,13 @@ test.describe('P6.03 sandboxes', forSlice('p6/03'), () => {
       const planned = await refreshPlan(request, created.id);
       expect(planned.empty, JSON.stringify(planned.steps.map((s) => [s.action, s.type, s.key]))).toBe(true);
       expect(planned.attributes.excludedTypes).toEqual(['auth-methods']);
-      expect(planned.attributes.excludedSettings).toEqual(['config.managed-by-git']);
+      // The configured list plus every `sandboxInherit` key (C4, C10): the platform writes those, so
+      // a refresh neither compares nor binds them. Seeded on the two protected collection limits.
+      expect(planned.attributes.excludedSettings).toEqual([
+        'config.managed-by-git',
+        'quota.max-collections',
+        'quota.max-fields-per-collection',
+      ]);
     });
 
     test("the sandbox row is not in the parent's export", async ({ request }) => {
@@ -157,7 +163,7 @@ test.describe('P6.03 sandboxes', forSlice('p6/03'), () => {
       test.skip(platformAdmin === null, 'needs PLATFORM_TOKEN');
       const slug = `${tenantSlug()}--${sandboxName()}`;
       const result = await call(request, 'POST', '/api/admin/tenants', {
-        data: { type: 'tenants', attributes: { slug, name: 'Sandbox slug', edition: 'PROFESSIONAL' } },
+        data: { type: 'tenants', attributes: { slug, name: 'Sandbox slug', edition: 'PROFESSIONAL', adminEmail: `acc-p603-${Date.now()}@example.com` } },
       }, platformAdmin ?? admin);
       const error = errorWithCode(result, 400, 'reserved');
       expect(error.source?.pointer).toBe('/data/attributes/slug');

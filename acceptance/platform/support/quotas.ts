@@ -52,7 +52,16 @@ export const CORE_QUOTAS = {
  * Guest budgets (spec p2/25 → Budget): `quota.` settings the edge debits at admission, with no
  * counter (their definitions' `quota` is null), so their reads carry no `meta.usage`.
  */
-export const GUEST_BUDGETS = ['quota.guest-api-calls-per-day', 'quota.guest-records-per-day', 'quota.guest-max-concurrent'] as const;
+/**
+ * Quota-category settings with no counter, so no `meta.usage`: the guest budgets (spec p2/25) and
+ * the org tree's depth bound (kn-dev spec p9/01 R23, C8).
+ */
+export const COUNTERLESS_QUOTAS = [
+  'quota.guest-api-calls-per-day',
+  'quota.guest-records-per-day',
+  'quota.guest-max-concurrent',
+  'quota.max-tree-depth',
+] as const;
 
 export type QuotaKey = keyof typeof CORE_QUOTAS;
 export const QUOTA_KEYS = Object.keys(CORE_QUOTAS) as QuotaKey[];

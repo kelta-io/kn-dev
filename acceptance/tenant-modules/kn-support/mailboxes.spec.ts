@@ -246,7 +246,7 @@ test.describe('kn-support: mailboxes (spec p6/05)', forSlice('p6/05'), () => {
     await page.goto(uiPath('/m/kn-support/setup'));
     await page.getByRole('tab', { name: /deliveries/i }).click();
     await expect(page.getByRole('tabpanel')).toBeVisible();
-    const deliveries = page.getByRole('table', { name: /inbound deliveries/i });
+    const deliveries = page.getByRole('tabpanel').getByRole('table', { name: /deliveries/i });
     await expect(deliveries.getByRole('cell', { name: /^routed$/i }).first()).toBeVisible();
   });
 

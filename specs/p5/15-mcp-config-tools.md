@@ -185,7 +185,7 @@ integration tests are in the named directory.
 | C2, C3 | `› an admin lists the eight config tools whose type enums name the tenant's types` | acceptance |
 | C2 | `› as a Standard User › a member without VIEW_SETUP lists no config tool` | acceptance (member) |
 | C2, C6 | `› a type the caller cannot write is in no write enum, and one it cannot read is in no read enum` | acceptance |
-| C6 | `› the grant rows are not readable through kn-mcp` (`list_config_items {type: 'profile-system-permissions'}` is a `403` tool error, or a schema error when the enum leaves it out) | acceptance |
+| C6 | `› the grant rows are readable through kn-mcp and never writable` (since spec p8/06 R3, R4 the meet holds `MANAGE_USERS` read-only, which meets the grant rows' `readPermission` for a read: `list_config_items {type: 'profile-system-permissions'}` answers them, and `plan_config`'s write enum leaves the type out) | acceptance |
 | R1, C3 | `› list_config_types and describe_config_type answer the types and a schema` | acceptance |
 | C3, C15 | `› list_config_items and get_config_item read an item by natural key, and a missing key is CONFIG_ITEM_NOT_FOUND` | acceptance |
 | R2, R3, R4, C4, C5, C9 | `› plan_config of a collection, a field and a picklist writes nothing, and apply_config of its digest creates them via kn-mcp` | acceptance |

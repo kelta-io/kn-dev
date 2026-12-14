@@ -386,13 +386,15 @@ export interface XknRef {
   readonly by: 'id' | 'key';
   readonly scope: 'tenant' | 'platform';
   readonly onDelete: 'restrict' | 'cascade';
-  readonly within?: 'self' | { readonly attribute: string };
+  readonly within?: 'self' | { readonly attribute: string } | { readonly member: string };
 }
 
 export interface FoundRef {
   readonly path: string;
   readonly ref: XknRef;
   readonly value: string;
+  /** The object that holds the reference (for an array item, the object that holds the array). */
+  readonly holder: JsonObject;
 }
 
 export interface WalkResult {
@@ -438,7 +440,7 @@ export function walker(schema: JsonObject): (content: Json) => WalkResult {
   let refs: FoundRef[] = [];
   let schemaFrom: string[] = [];
 
-  const visit = (node: Json, baseId: string, pointer: string, value: Json, path: string): void => {
+  const visit = (node: Json, baseId: string, pointer: string, value: Json, path: string, holder: JsonObject): void => {
     if (!isRecord(node)) return;
     const s = node as JsonObject;
     if (typeof s.$ref === 'string') {
@@ -448,43 +450,44 @@ export function walker(schema: JsonObject): (content: Json) => WalkResult {
       if (doc === undefined) throw new Error(`unresolved $ref ${s.$ref}`);
       let sub: Json = doc;
       for (const seg of fragment.split('/').slice(1)) sub = isRecord(sub) ? (sub as JsonObject)[unescapePointer(seg)] : null;
-      visit(sub, target, fragment, value, path);
+      visit(sub, target, fragment, value, path, holder);
     }
-    if (isRecord(s['x-kn-ref']) && typeof value === 'string') refs.push({ path, ref: s['x-kn-ref'] as unknown as XknRef, value });
+    if (isRecord(s['x-kn-ref']) && typeof value === 'string') refs.push({ path, ref: s['x-kn-ref'] as unknown as XknRef, value, holder });
     if (isRecord(s['x-kn-schema-from'])) schemaFrom.push(path);
     if (isRecord(value)) {
       const props = isRecord(s.properties) ? (s.properties as JsonObject) : {};
       for (const [k, v] of Object.entries(value as JsonObject)) {
         const childPath = `${path}/${escapePointer(k)}`;
-        if (k in props) visit(props[k], baseId, `${pointer}/properties/${escapePointer(k)}`, v, childPath);
-        else if (isRecord(s.additionalProperties)) visit(s.additionalProperties, baseId, `${pointer}/additionalProperties`, v, childPath);
+        const own = value as JsonObject;
+        if (k in props) visit(props[k], baseId, `${pointer}/properties/${escapePointer(k)}`, v, childPath, own);
+        else if (isRecord(s.additionalProperties)) visit(s.additionalProperties, baseId, `${pointer}/additionalProperties`, v, childPath, own);
       }
     }
     if (Array.isArray(value)) {
       const prefix = Array.isArray(s.prefixItems) ? s.prefixItems : [];
       value.forEach((v, i) => {
-        if (i < prefix.length) visit(prefix[i], baseId, `${pointer}/prefixItems/${i}`, v, `${path}/${i}`);
-        else if (isRecord(s.items)) visit(s.items, baseId, `${pointer}/items`, v, `${path}/${i}`);
+        if (i < prefix.length) visit(prefix[i], baseId, `${pointer}/prefixItems/${i}`, v, `${path}/${i}`, holder);
+        else if (isRecord(s.items)) visit(s.items, baseId, `${pointer}/items`, v, `${path}/${i}`, holder);
       });
     }
-    if (Array.isArray(s.allOf)) s.allOf.forEach((sub, i) => visit(sub, baseId, `${pointer}/allOf/${i}`, value, path));
+    if (Array.isArray(s.allOf)) s.allOf.forEach((sub, i) => visit(sub, baseId, `${pointer}/allOf/${i}`, value, path, holder));
     for (const keyword of ['anyOf', 'oneOf'] as const) {
       const branches = s[keyword];
       if (Array.isArray(branches)) {
         branches.forEach((sub, i) => {
-          if (matches(baseId, `${pointer}/${keyword}/${i}`, value)) visit(sub, baseId, `${pointer}/${keyword}/${i}`, value, path);
+          if (matches(baseId, `${pointer}/${keyword}/${i}`, value)) visit(sub, baseId, `${pointer}/${keyword}/${i}`, value, path, holder);
         });
       }
     }
     if (s.if !== undefined) {
-      if (matches(baseId, `${pointer}/if`, value)) visit(s.then ?? null, baseId, `${pointer}/then`, value, path);
-      else visit(s.else ?? null, baseId, `${pointer}/else`, value, path);
+      if (matches(baseId, `${pointer}/if`, value)) visit(s.then ?? null, baseId, `${pointer}/then`, value, path, holder);
+      else visit(s.else ?? null, baseId, `${pointer}/else`, value, path, holder);
     }
   };
   return (content) => {
     refs = [];
     schemaFrom = [];
-    visit(schema, schema.$id as string, '', content, '');
+    visit(schema, schema.$id as string, '', content, '', isRecord(content) ? (content as JsonObject) : {});
     return { refs, schemaFrom };
   };
 }
@@ -492,7 +495,9 @@ export function walker(schema: JsonObject): (content: Json) => WalkResult {
 /**
  * The key of the item a reference names (spec p2/08 → x-kn-ref): `within: "self"` prefixes the
  * referencing item's key, `within: {attribute}` the value of that attribute of the item form (the
- * owner's key, as a list view's columns name fields of its `collectionId`).
+ * owner's key, as a list view's columns name fields of its `collectionId`), `within: {member}` the
+ * value of that sibling member of the object that holds the reference (kn-dev spec p3/07 C2: a
+ * rollup's `field` and `relationshipField` name fields of its `childCollection`).
  */
 export function targetKey(
   found: FoundRef,
@@ -503,7 +508,8 @@ export function targetKey(
   const within = found.ref.within;
   const separator = separators.get(found.ref.type) ?? ':';
   if (within === 'self') return `${fromKey}${separator}${found.value}`;
-  if (isRecord(within)) return `${String(content[within.attribute])}${separator}${found.value}`;
+  if (isRecord(within) && 'member' in within) return `${String(found.holder[within.member])}${separator}${found.value}`;
+  if (isRecord(within) && 'attribute' in within) return `${String(content[within.attribute])}${separator}${found.value}`;
   return found.value;
 }
 

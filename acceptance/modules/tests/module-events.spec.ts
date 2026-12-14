@@ -362,8 +362,12 @@ test.describe('P4.05 deliveries', forSlice('p4/05'), () => {
       const attempts = await awaitDeliveries(() => deliveriesLabelled(space, 'changes', name), 2);
       expect(attempts).toHaveLength(2);
       expect(attempts[1].headers['idempotency-key']).toBe(attempts[0].headers['idempotency-key']);
-      expect(bodyOf(attempts[0]).attempt).toBe(1);
-      expect(bodyOf(attempts[1]).attempt).toBe(2);
+      // `attempt` is the broker's delivery number (spec p4/05 C11), so an attempt that fails in core
+      // before the call (authorization still converging just after the install) counts too: the
+      // module's first call may be attempt 2. The retry is the next number either way.
+      const firstAttempt = bodyOf(attempts[0]).attempt;
+      expect(typeof firstAttempt === 'number' && firstAttempt >= 1, String(firstAttempt)).toBe(true);
+      expect(bodyOf(attempts[1]).attempt).toBe((firstAttempt as number) + 1);
       expect(eventOf(attempts[1]).id).toBe(eventOf(attempts[0]).id);
       const first = await claimsOf(request, moduleFixture, space, attempts[0]);
       const second = await claimsOf(request, moduleFixture, space, attempts[1]);

@@ -411,20 +411,24 @@ test.describe("P5.16 kn-mcp automation", forSlice("p5/16"), () => {
     ).toContain("/data/attributes/input");
   });
 
-  test("an inactive flow is a FLOW_INACTIVE tool error, and run_flow takes no test argument", async ({
+  test("an inactive flow is not among run_flow's flows, and run_flow takes no test argument", async ({
     request,
   }) => {
     const inactive = await createFlow(request, SUCCEED, { active: false });
     try {
-      expectToolError(
+      // The flow enum is the caller's launchable flows, active ones only even for a
+      // MANAGE_WORKFLOWS holder (spec p8/19 R14, R21), so the argument is refused before a launch.
+      const refused = expectToolError(
         await callTool(request, admin, "run_flow", { flow: inactive.name }),
-        409,
-        "FLOW_INACTIVE",
+        400,
+        "INVALID_ARGUMENT",
       );
-      // A delegated test run would run a flow no person activated (spec p5/16 C8).
+      expect((refused.source as Record<string, unknown> | undefined)?.pointer).toBe("/flow");
+      // A delegated test run would run a flow no person activated (spec p5/16 C8): no `test`
+      // argument, even on an active flow.
       expectToolError(
         await callTool(request, admin, "run_flow", {
-          flow: inactive.name,
+          flow: fl().name,
           test: true,
         }),
         400,

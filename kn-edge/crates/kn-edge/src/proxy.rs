@@ -65,6 +65,8 @@ pub(crate) struct Connection {
     pub(crate) head_read: Arc<AtomicBool>,
     /// `edge.upstream.idle-timeout-ms`, read when the connection was accepted.
     pub(crate) upstream_idle: Duration,
+    /// `edge.downstream.linger-ms`, read when the connection was accepted.
+    pub(crate) linger: Duration,
     /// The normalized SNI of a connection on the TLS listener (kn-dev spec p9/10 R22).
     pub(crate) tls_sni: Option<String>,
 }
@@ -75,6 +77,8 @@ pub(crate) struct RequestCtx {
     peer: Option<SocketAddr>,
     proxy_source: Option<SocketAddr>,
     upstream_idle: Option<Duration>,
+    /// `edge.downstream.linger-ms`: zero until the connection's context is read.
+    linger: Duration,
     tls_sni: Option<String>,
     head_request: bool,
     plan: Option<Box<ForwardPlan>>,
@@ -190,7 +194,7 @@ impl EdgeProxy {
             close: false,
             stamp: Box::default(),
         };
-        write_reply(session, &reply, head_request).await
+        write_reply(session, &reply, head_request, Duration::ZERO).await
     }
 }
 
@@ -247,10 +251,12 @@ fn response_header(reply: &Reply) -> Result<ResponseHeader> {
 
 /// Writes one answer the edge made: a [`Reply`] of the core, a failure reply or the health
 /// router's answer. The connection closes after it when the reply says so, and when the request's
-/// body was not read (the next request could not be framed).
-async fn write_reply(session: &mut Session, reply: &Reply, head_request: bool) -> Result<()> {
+/// body was not read (the next request could not be framed). A body left unread is read and
+/// dropped for at most `linger` first ([`linger`]).
+async fn write_reply(session: &mut Session, reply: &Reply, head_request: bool, linger: Duration) -> Result<()> {
     let response = response_header(reply)?;
-    if reply.close || !session.is_body_empty() {
+    let unread = !session.is_body_empty();
+    if reply.close || unread {
         session.set_keepalive(None);
     }
     let send_body = !head_request && !is_bodyless(reply.status) && !reply.body.is_empty();
@@ -258,7 +264,23 @@ async fn write_reply(session: &mut Session, reply: &Reply, head_request: bool) -
     if send_body {
         session.write_response_body(Some(reply.body.clone()), true).await?;
     }
+    if unread {
+        self::linger(session, linger).await;
+    }
     Ok(())
+}
+
+/// Lingering close (RFC 9112 §9.6): after an answer to a request whose body the edge did not
+/// read (a `413` on its declared length, a refusal before the body), reads and drops what the
+/// client still sends, for at most `budget` (`edge.downstream.linger-ms`), each read bounded by
+/// the body-read idle timeout. A socket closed with unread bytes makes the kernel send a reset,
+/// which can discard the answer before the client reads it; after the drain it closes with a FIN.
+async fn linger(session: &mut Session, budget: Duration) {
+    if budget.is_zero() {
+        return;
+    }
+    let deadline = tokio::time::Instant::now() + budget;
+    while let Ok(Ok(Some(_))) = tokio::time::timeout_at(deadline, session.read_request_body()).await {}
 }
 
 /// What Pingora refused before any other hook ran. `error` is `None` only for `CONNECT` (the
@@ -336,6 +358,7 @@ impl ProxyHttp for EdgeProxy {
             ctx.peer = Some(connection.peer);
             ctx.proxy_source = connection.proxy_source;
             ctx.upstream_idle = Some(connection.upstream_idle);
+            ctx.linger = connection.linger;
             ctx.tls_sni.clone_from(&connection.tls_sni);
         }
     }
@@ -379,7 +402,7 @@ impl ProxyHttp for EdgeProxy {
                 trace::status(&span, reply.status.as_u16());
                 ctx.label = Some(reply.stamp.label.clone());
                 ctx.span = Some(span);
-                write_reply(session, &reply, ctx.head_request).await?;
+                write_reply(session, &reply, ctx.head_request, ctx.linger).await?;
                 Ok(true)
             }
             Decision::Forward(plan) => {
@@ -699,7 +722,7 @@ impl ProxyHttp for EdgeProxy {
         // The failure reply is counted where it is made.
         ctx.counted = true;
         ctx.handled = true;
-        let error_code = match write_reply(session, &reply, ctx.head_request).await {
+        let error_code = match write_reply(session, &reply, ctx.head_request, ctx.linger).await {
             Ok(()) => reply.status.as_u16(),
             Err(_) => 0,
         };

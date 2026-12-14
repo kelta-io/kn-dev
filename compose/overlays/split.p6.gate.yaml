@@ -13,7 +13,7 @@
 # KN_GATE_TEST_CA_BUNDLE (scripts/gate.sh): a CI runner's Docker daemon cannot see the runner's
 # checkout. MinIO and its one-shot publish no port. The conformance twins of kn-alerting,
 # kn-support and kn-campaigns (profile `conformance`, spec C6, C9) run from the same images.
-# kn-files runs from compose/overlays/split.p6.yaml's pinned image already and builds nothing.
+# kn-files runs from compose/overlays/split.p5.yaml's pinned image already and builds nothing.
 #
 # kn-files' conformance twin (spec C6; profile `conformance`, which acceptance/modules/
 # conformance-files.sh starts with `up --force-recreate` before its run), split only, as

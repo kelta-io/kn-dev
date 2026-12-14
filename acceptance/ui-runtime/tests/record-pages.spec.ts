@@ -183,7 +183,8 @@ test.describe('P2.34 record pages and slots', forSlice('p2/34'), () => {
     await expect(page.getByRole('heading', { name: 'Fill in' })).toBeVisible();
     await page.getByLabel('Subject').fill('Edited in a view');
     await page.getByRole('button', { name: 'Save' }).click();
-    await expect(page.getByText('Edited in a view')).toBeVisible();
+    // The saved value shows in the field and, as the record's title, in the header's highlights.
+    await expect(page.getByText('Edited in a view').first()).toBeVisible();
   });
 
   test('a lost view falls back to the default page', async ({ page, request }) => {

@@ -62,7 +62,14 @@ export async function makeSlot(request: APIRequestContext, owned: Owned, values:
 }
 
 export async function manifest(request: APIRequestContext, token?: string): Promise<{ version: string; included: Json[] }> {
-  const reply = await api(request, 'GET', '/api/ui/manifest', undefined, { token });
+  // Right after a metadata write the manifest answers `503` while authorization converges (view
+  // admission); a read is sent again until the converged answer, as a client would.
+  const deadline = Date.now() + 30_000;
+  let reply = await api(request, 'GET', '/api/ui/manifest', undefined, { token });
+  while (reply.status === 503 && Date.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, 500));
+    reply = await api(request, 'GET', '/api/ui/manifest', undefined, { token });
+  }
   expect(reply.status).toBe(200);
   return { version: String(attributes(reply.body).version), included: Array.isArray(reply.body.included) ? reply.body.included.filter(object) : [] };
 }

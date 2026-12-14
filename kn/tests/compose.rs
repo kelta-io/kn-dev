@@ -1052,11 +1052,11 @@ fn phase_four_split_stack_reaches_notify_natively_and_sets_no_notify_internal_ur
         );
         if !matches!(
             name.as_str(),
-            "compose/overlays/split.p4.yaml" | "compose/overlays/split.p5.yaml" | "compose/overlays/split.p6.yaml"
+            "compose/overlays/split.p4.yaml" | "compose/overlays/split.p5.yaml"
         ) {
             assert!(
                 settings_of(&load(&name), NATIVE_MODULE_URLS).is_empty(),
-                "{name}: only the Phase 4, 5 and 6 split overlays set {NATIVE_MODULE_URLS}; kn serve \
+                "{name}: only the Phase 4 and 5 split overlays set {NATIVE_MODULE_URLS}; kn serve \
                  refuses it"
             );
         }
@@ -1119,13 +1119,14 @@ fn the_phase_five_split_stack_serves_kn_mcp_and_kn_observability_by_image() {
 }
 
 /// Kn-dev spec p5/23 C5, p6/04 C17: the split stack's kn-core replicas serve the same native
-/// modules as `kn` (`kn/src/serve.rs`), each under the same base path, each phase's value extends
-/// the one before, and no Phase 5 or 6 file sets `KN_NOTIFY_INTERNAL_URL`.
+/// modules as `kn` (`kn/src/serve.rs`), each under the same base path, from Phase 5 (kn-mcp's
+/// consent names kn-files' permission and routes, spec p8/05 C10, so both topologies run every
+/// native module from there), Phase 5's value extends Phase 4's, and no Phase 5 or 6 file sets
+/// `KN_NOTIFY_INTERNAL_URL`.
 #[test]
 fn both_topologies_serve_the_same_native_modules() {
     let five = load("compose/overlays/split.p5.yaml");
-    let six = load("compose/overlays/split.p6.yaml");
-    let value = env(&six, "kn-core", "KN_NATIVE_MODULE_URLS");
+    let value = env(&five, "kn-core", "KN_NATIVE_MODULE_URLS");
     let split: Vec<(String, String)> = value
         .split(',')
         .map(|entry| {
@@ -1152,19 +1153,14 @@ fn both_topologies_serve_the_same_native_modules() {
     // Each one is a service of the split stack, on the port it serves module calls on.
     let four = load("compose/overlays/split.p4.yaml");
     let four_value = env(&four, "kn-core", "KN_NATIVE_MODULE_URLS");
-    let five_value = env(&five, "kn-core", "KN_NATIVE_MODULE_URLS");
     assert!(
-        five_value.starts_with(&format!("{four_value},")),
+        value.starts_with(&format!("{four_value},")),
         "Phase 5 extends Phase 4's value"
-    );
-    assert!(
-        value.starts_with(&format!("{five_value},")),
-        "Phase 6 extends Phase 5's value"
     );
     for (id, port, file, name) in [
         ("kn-observability", 8080, &five, "compose/overlays/split.p5.yaml"),
         ("kn-mcp", 8080, &five, "compose/overlays/split.p5.yaml"),
-        ("kn-files", 8080, &six, "compose/overlays/split.p6.yaml"),
+        ("kn-files", 8080, &five, "compose/overlays/split.p5.yaml"),
     ] {
         assert!(value.contains(&format!("{id}=http://{id}:{port}/modules/{id}")), "{id}");
         assert!(file["services"].get(id).is_some(), "{id} runs in {name}");
@@ -1180,14 +1176,15 @@ fn both_topologies_serve_the_same_native_modules() {
     }
 }
 
-/// Kn-dev spec p6/04 C1, C17: the Phase 6 split stack runs kn-files from its pinned image, with a
-/// migrate one-shot after kn-mcp's (as `kn migrate` orders them), before core and the bootstrap
-/// start; it serves module calls on 8080 and health on the probe listener 8081. Only the Phase 6
-/// test overlays run the store, MinIO, and only by digest.
+/// Kn-dev spec p6/04 C1, C17: the split stack runs kn-files from its pinned image from Phase 5, as
+/// `kn serve` composes it at every phase (kn-mcp's consent names its permission, spec p8/05 C10),
+/// with a migrate one-shot after kn-mcp's (as `kn migrate` orders them), before core and the
+/// bootstrap start; it serves module calls on 8080 and health on the probe listener 8081. Only the
+/// Phase 6 test overlays run the store, MinIO, and only by digest.
 #[test]
-fn the_phase_six_split_stack_serves_kn_files_by_image() {
-    let six = load("compose/overlays/split.p6.yaml");
-    assert_eq!(six["x-kn-phase"], serde_json::json!(6));
+fn the_split_stack_serves_kn_files_by_image() {
+    let six = load("compose/overlays/split.p5.yaml");
+    assert_eq!(six["x-kn-phase"], serde_json::json!(5));
     for name in ["kn-files", "kn-files-migrate"] {
         let image = six["services"][name]["image"].as_str().unwrap();
         assert!(image.starts_with("${KN_FILES_IMAGE:?"), "{name}: {image}");

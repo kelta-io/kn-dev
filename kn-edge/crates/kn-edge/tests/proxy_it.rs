@@ -8,7 +8,7 @@ mod common;
 use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
-use common::{Action, Client, PATIENCE, Running, Upstream, ok, public_route, request, test_routes};
+use common::{Action, Client, PATIENCE, Running, Upstream, ok, public_route, read_response, request, test_routes};
 use kn_edge_core::testing::EdgeBuilder;
 use serde_json::json;
 use tokio::io::AsyncWriteExt;
@@ -1001,6 +1001,44 @@ async fn over_limit_chunked_body_closes_both_connections() {
     assert!(client.closed_within(PATIENCE).await);
     assert_eq!(edge.get("/acme/api/public/next", &[]).await.status, 200);
     assert_eq!(upstream.connections(), 2, "the upstream connection was pooled");
+}
+
+/// Limits, lingering close (RFC 9112 §9.6): a declared length over the route's limit is `413`
+/// before the body, and the edge reads and drops the body the client still sends, so the client
+/// finishes writing, reads the `413` and then a clean end of stream, never a reset.
+#[tokio::test]
+async fn over_limit_declared_body_is_drained_before_the_close() {
+    let upstream = Upstream::ok().await;
+    let edge = Running::start(upstream.addr, &[]).await;
+    let Client { mut reader, mut writer } = edge.connect().await;
+    const CHUNK: usize = 65_536;
+    const CHUNKS: usize = 64;
+    let head = format!(
+        "POST /acme/api/small/x HTTP/1.1\r\nHost: app.example.test\r\nContent-Length: {}\r\n\r\n",
+        CHUNK * CHUNKS
+    );
+    writer.write_all(head.as_bytes()).await.unwrap();
+    let body = tokio::spawn(async move {
+        let chunk = vec![b'x'; CHUNK];
+        for _ in 0..CHUNKS {
+            writer.write_all(&chunk).await?;
+        }
+        Ok::<_, std::io::Error>(writer)
+    });
+    let response = tokio::time::timeout(PATIENCE, read_response(&mut reader, false))
+        .await
+        .expect("an answer in time")
+        .expect("no reset before the answer")
+        .expect("a 413");
+    assert_eq!(response.status, 413);
+    assert!(response.closes());
+    let _writer = body.await.unwrap().expect("the whole body was written");
+    let rest = tokio::time::timeout(PATIENCE, reader.read_to_end())
+        .await
+        .expect("the edge closed")
+        .expect("a clean close, not a reset");
+    assert!(rest.is_empty());
+    assert!(upstream.seen().is_empty());
 }
 
 /// Strip: a `Connection` header that nominates a header the edge sets is `400`.

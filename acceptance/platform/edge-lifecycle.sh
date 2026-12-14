@@ -110,11 +110,14 @@ container_state() {
   docker inspect -f '{{.State.Status}} {{.RestartCount}}' "$id"
 }
 
-# Brings the stack back whatever happened: NATS and core started, the edge up.
+# Brings the stack back whatever happened: NATS and core started, the edge up. `--no-deps`, as the
+# lifecycle's own `up`: without it compose may recreate every dependency it finds changed (the
+# database too), and the 90 s bound kills that recreate halfway, leaving the stack down for every
+# suite after this one.
 # shellcheck disable=SC2317  # runs from the EXIT trap set in lifecycle
 restore() {
   timeout 90 "${COMPOSE_CMD[@]}" start "$NATS_SERVICE" "$CORE_SERVICE" >/dev/null 2>&1 || true
-  timeout 90 "${COMPOSE_CMD[@]}" up -d "$EDGE_SERVICE" >/dev/null 2>&1 || true
+  timeout 90 "${COMPOSE_CMD[@]}" up -d --no-deps "$EDGE_SERVICE" >/dev/null 2>&1 || true
 }
 
 # --- lifecycle ------------------------------------------------------------------------------

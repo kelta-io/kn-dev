@@ -663,7 +663,8 @@ if ((KN_PHASE >= 5)); then
     container="kn-gate-oidf-secret-$$-$i"
     timeout 180 "${compose_cmd[@]}" run --name "$container" --no-deps -T kn-bootstrap \
       identity-client-secret "$id" --out /tmp/kn-gate-oidf-secret </dev/null >"$WORK/oidf-secret.out" 2>&1 \
-      || { docker rm -f "$container" >/dev/null 2>&1; die "kn identity-client-secret $id failed"; }
+      || { docker rm -f "$container" >/dev/null 2>&1; tail -n 20 "$WORK/oidf-secret.out" >&2
+           die "kn identity-client-secret $id failed"; }
     docker cp "$container:/tmp/kn-gate-oidf-secret" "$WORK/oidf-secret" >/dev/null 2>&1 \
       || { docker rm -f "$container" >/dev/null 2>&1; die "kn identity-client-secret $id wrote no --out file"; }
     docker rm -f "$container" >/dev/null 2>&1 || true

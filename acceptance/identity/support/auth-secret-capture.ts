@@ -208,7 +208,8 @@ export async function captureAuthSecrets(context: CapturedContext): Promise<Auth
           await context.close();
           while (pending.size) await Promise.all([...pending]);
         })(),
-        new Promise<void>(resolve => { timeout = setTimeout(() => { fail('teardown-timeout'); resolve(); }, 5000); }),
+        // 15 s: a page with many reads still has scans pending at teardown on a loaded gate stack.
+        new Promise<void>(resolve => { timeout = setTimeout(() => { fail('teardown-timeout'); resolve(); }, 15_000); }),
       ]);
     } catch { fail('teardown'); }
     finally {

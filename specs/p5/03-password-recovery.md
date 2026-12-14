@@ -124,9 +124,12 @@ admission like a password post (the client address's permit, its `Retry-After`):
      `identity.password-reset.window-seconds` number `identity.password-reset.max-requests` or
      more, or the tenant's `PASSWORD_RESET` links created in the last hour number
      `identity.password-reset.tenant-max-per-hour` or more: reason `throttled` (review finding 15);
-   - the user has an open `FIRST_PASSWORD` or `ADMIN_RESET` link, which a manager, an invite or an
-     operator minted: reason `link-open`. A self-service request never supersedes it, so someone who
-     knows only the address cannot cancel an invite or an admin reset (review finding 7);
+   - the user has an open `ADMIN_RESET` link, or an open `FIRST_PASSWORD` link while the user has a
+     password: reason `link-open`. A self-service request never supersedes an admin reset, so
+     someone who knows only the address cannot cancel it (review finding 7). An open invite of a
+     user without a password is superseded like an earlier reset link: the new link goes to the
+     same address, so the request takes nothing from its owner, and a lost invite mail is
+     recovered (spec p6/03 C2; Craig, 2026-12-12);
    - otherwise, still under that lock, a `PASSWORD_RESET` link is minted (09a `claim::mint`, the
      purpose and TTL fixed by the route) with the user's current subject generation and
      credential/reset epoch (p2/17), the pending request's id and `sha256(binding)` when the post
@@ -400,7 +403,7 @@ Packaged `ui-messages` rows of area `identity` (p5/02 → Copy), `en` text:
 | C3 | **The tenant is the issuer path's**: the request looks up one tenant's user, and the link is under that tenant's issuer. Today one request mails a link for every tenant where the address has an account, on the request's `Host` when trusted. | yes | 09a Topology 3: every page knows its tenant. R10's host check becomes unnecessary: the URL is built from the configured issuer, never from a request header (p2/17 R4). |
 | C4 | **Equal answer in equal time**: the mail is an intent committed in the request's transaction and sent by kn-identity's delivery worker, and the answer waits for the failure floor. Today the mail is queued on a virtual thread, and the lookup's work still differs. | no | Account enumeration by timing (ASVS V6.3.1). |
 | C5 | **The same browser resumes its request** by the link's stored `sha256(binding)` (p5/10 D4); any other browser gets the shell's sign-in. Today the saved request lives in the HTTP session. | yes (R8 kept) | One rule for every mailed link. |
-| C6 | **One open credential link and one open verification link per user**; a reset request supersedes only an earlier reset link, never an open invite or admin reset (`link-open`). Today the reset and the invite share one column, so a reset request replaces an invite, and the verification token is a second column. | no | p2/17 R3, extended by class so that a verification mail never kills a pending reset, and an anonymous request cannot cancel an admin's link (review finding 7). |
+| C6 | **One open credential link and one open verification link per user**; a reset request supersedes an earlier reset link and an open invite of a user without a password, never an open admin reset (`link-open`; Craig, 2026-12-12: a lost invite mail is recovered, spec p6/03 C2). Today the reset and the invite share one column, so a reset request replaces an invite, and the verification token is a second column. | no | p2/17 R3, extended by class so that a verification mail never kills a pending reset, and an anonymous request cannot cancel an admin reset (review finding 7); an invite it supersedes is replaced by a link to the same address. |
 | C7 | **A reset clears the lock** (R6 kept) and records `account.unlocked`. | yes (audit) | p5/04 C14: every unlock is an audit entry. |
 | C8 | **The expired page offers a new link** (`I/forgot-password`). | yes | R9 kept; one step back to recovery. |
 | C9 | **Verification is core's `users.emailVerifiedAt`**, cleared by a trigger when the email changes, and stamped by every mailed link's redemption and by JIT creation. Today `email_verified` is a column nothing reads (only anonymization clears it), set only by the verification link, and kept when the email changes. | yes | A verification is a fact about an address: a new address is unverified. One user resource carries it for views, flows and slice 11. |
@@ -467,7 +470,7 @@ against a stack.
 | R1, R12, C4 | `recovery › reset › the request answers the same page for every address` (known, unknown and inactive: one body, one header set); `recovery › reset › a malformed email answers the invalid notice`; `kn_identity::it::recovery::request_answers_after_the_floor_whatever_the_outcome` (a contended known address included), `::no_reason_reaches_the_answer_or_a_log_line`, `::a_tenant_over_its_hourly_budget_mints_nothing` | black-box; kn-identity |
 | R2 | `recovery › reset › only a recoverable user gets a link` (inactive, portal); `kn_identity::it::recovery::a_user_without_the_password_method_gets_no_link`, `::a_federated_user_without_a_password_gets_no_link` | black-box; kn-identity |
 | R2, R10, C3, C17 | `recovery › reset › the mailed link is the claim page of this tenant's issuer` | black-box |
-| R3, C6 | `recovery › reset › a link works once`; `recovery › reset › a new request supersedes the earlier link`; `recovery › reset › an open invite is not superseded by a request`; `recovery › reset › the fourth request in the window sends nothing`; `kn_identity::it::recovery::parallel_requests_mint_at_most_the_window` | black-box; kn-identity |
+| R3, C6 | `recovery › reset › a link works once`; `recovery › reset › a new request supersedes the earlier link`; `recovery › reset › a request supersedes an open invite`; `recovery › reset › an open admin reset is not superseded by a request`; `kn_identity::it::recovery::{a_request_supersedes_an_open_invite, a_request_never_supersedes_an_admin_reset}`; `recovery › reset › the fourth request in the window sends nothing`; `kn_identity::it::recovery::parallel_requests_mint_at_most_the_window` | black-box; kn-identity |
 | R3 | `kn_identity::it::recovery::an_expired_reset_link_is_refused` (clock) | kn-identity |
 | R4 | `recovery › reset › a password the policy refuses leaves the link usable` | black-box |
 | R5 | `recovery › reset › a user without a password sets a first one` | black-box |
@@ -551,7 +554,7 @@ changed:
 | 4. A sign-in that verified the old password before the reset commits | Reset step 4: the sign-in's `Proven` transaction re-reads the hash under the same user lock (09a's guard), so it fails after a reset; `a_sign_in_proven_before_a_reset_commits_no_session`. |
 | 5. A federated user without a password would get one from the mailbox | Terms (recoverable): such a user is not recoverable; `a_federated_user_without_a_password_gets_no_link`. No tenant opt-in until a tenant needs one. |
 | 6. `emailTrust: asserted` would mark an unverified address verified | Which links verify: JIT stamps only on the ID token's `email_verified: true`; the core test renamed. |
-| 7. An anonymous request supersedes an admin's invite or reset link | Request step 4: an open `FIRST_PASSWORD` or `ADMIN_RESET` link answers `link-open` and mints nothing; C6; case `an open invite is not superseded by a request`. |
+| 7. An anonymous request supersedes an admin's invite or reset link | Request step 4: an open `ADMIN_RESET` link (or `FIRST_PASSWORD` link of a user with a password) answers `link-open` and mints nothing; C6; case `an open admin reset is not superseded by a request`. Revised 2026-12-12 (Craig): an invite of a user without a password is superseded, since the new link goes to the same address; case `a request supersedes an open invite`. |
 | 8. "Mailed" defined by purpose; a cancelled intent would stamp | Terms (mailed link): an intent in state `ACCEPTED`; the verification link is revoked only after a `204` stamp; `only_an_accepted_intent_stamps`. |
 | 9. Integrity cases missing: email change, another tenant | Cases `a reset link is refused after an email change`, `a verification link is refused after an email change`, `another tenant's issuer refuses the link`, `another tenant's user cannot be asked for`. |
 | 10. `email.verified` with `via: PASSWORD_RESET` was not in the contract | Which links verify: every stamp records `email.verified` with `via` the purpose; §7 lists the values. |

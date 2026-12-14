@@ -198,7 +198,10 @@ services:
       KN_MODULE_API_BASE: ${KN_DEV_MODULES_EDGE_URL:-http://kn:8080}
       KN_ALERTING_STATE_DIR: /var/lib/kn-alerting
     volumes:
-      - kn-alerting-previous-state:/var/lib/kn-alerting
+      # kn-alerting's own install store: the two containers are one module across an upgrade, so
+      # the current version knows an install the previous one took (kn-module's file store reads
+      # each install's document on every call; one file per install, written by rename).
+      - kn-alerting-state:/var/lib/kn-alerting
     ports:
       - 127.0.0.1:${KN_DEV_ALERTING_PREVIOUS_PORT:-8095}:8080
     healthcheck:
@@ -372,7 +375,6 @@ volumes:
   # kn-module's install stores (spec p4/10 C21, p4/12 C22).
   kn-billing-state:
   kn-alerting-state:
-  kn-alerting-previous-state:
   kn-support-state:
   kn-campaigns-state:
   kn-module-stub-state:

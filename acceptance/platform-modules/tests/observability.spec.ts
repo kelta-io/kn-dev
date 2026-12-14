@@ -250,10 +250,17 @@ test.describe('P5.17 request detail', forSlice('p5/17'), () => {
   test("the detail holds the request's spans as one tree", async ({ request }) => {
     const { requestId } = await traced(request, admin, PROBE);
     const row = await waitForRequest(request, admin, requestId);
-    // The core span is exported after the edge's; wait until the trace holds more than the entry span.
+    // The core span is exported after the edge's, and a span only when it ends, so after its
+    // children: until its parent is exported a child is listed with `parentSpanId` null (spec p5/17
+    // C13). Wait until the trace holds more than the entry span and every span hangs from it.
     const detail = await until(
       () => requestDetail(request, admin, String(row.attributes.traceId)),
-      (result) => result.status === 200 && spansOf(resourceOf(result)).length > 1,
+      (result) => {
+        if (result.status !== 200) return false;
+        const listed = spansOf(resourceOf(result));
+        const roots = listed.filter((span) => span.parentSpanId === null);
+        return listed.length > 1 && roots.length === 1 && roots[0].spanId === row.id;
+      },
       TELEMETRY_WAIT_MS,
     );
     expect(detail.status, show(detail)).toBe(200);

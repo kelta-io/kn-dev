@@ -1873,8 +1873,8 @@ codes:
     since: p6/04
     description: "A write of a `files.store.*` setting or of the store credential after which kn-files' self-test fails (kn-dev spec p6/04 C3): the store accepted a wrong `x-amz-checksum-sha256` or a second conditional `PUT`, its `HEAD` with checksum mode did not return the checksum, or a missing key did not answer `404`. Nothing is written."
   - code: FILES_TYPE_NEVER_ALLOWED
-    status: 422
-    title: Unprocessable Content
+    status: 400
+    title: Validation Error
     detail: "This type can never be allowed for attachments"
     source: pointer
     since: p6/04
