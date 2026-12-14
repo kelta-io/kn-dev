@@ -23,7 +23,7 @@ use kn_outbox::PendingReceipt;
 use serde_json::Value;
 use std::sync::Arc;
 
-use crate::contributors::permissions::{self, ENTITLEMENTS};
+use crate::contributors::permissions;
 use crate::contributors::{Contributor, Lifecycle, Planned, Target};
 use crate::installs::grants;
 
@@ -31,8 +31,11 @@ use crate::installs::grants;
 pub const PROVIDER: &str = "provider";
 
 const MODULE_OF_PRINCIPAL: &str = "SELECT module_id FROM tenant_module WHERE tenant_id = $1 AND principal_id = $2";
-const COUNT: &str = "SELECT count(*) FROM user_entitlement WHERE tenant_id = $1 AND provider = $2";
-const DELETE: &str = "DELETE FROM user_entitlement WHERE tenant_id = $1 AND provider = $2";
+// Kn-dev spec p9/11 R15: a writer's rows of both collections, counted and deleted together.
+const COUNT: &str = "SELECT (SELECT count(*) FROM user_entitlement WHERE tenant_id = $1 AND provider = $2) \
+     + (SELECT count(*) FROM node_entitlement WHERE tenant_id = $1 AND provider = $2)";
+const DELETE_MEMBERS: &str = "DELETE FROM user_entitlement WHERE tenant_id = $1 AND provider = $2";
+const DELETE_NODES: &str = "DELETE FROM node_entitlement WHERE tenant_id = $1 AND provider = $2";
 
 /// The rows of `user-entitlements` module `module_id` wrote.
 ///
@@ -73,7 +76,7 @@ pub fn judge(
     let module = match verdict {
         Verdict::Core => return Ok(None),
         Verdict::Refused => {
-            return Err("Only the module that holds the write grant writes user-entitlements".to_owned());
+            return Err("Only the module that holds the write grant writes the entitlements".to_owned());
         }
         Verdict::Module(module) => module,
     };
@@ -91,9 +94,7 @@ pub fn judge(
                 }
                 Ok(None)
             } else {
-                Err(format!(
-                    "A row of {ENTITLEMENTS} is changed only by the module that wrote it"
-                ))
+                Err("An entitlements row is changed only by the module that wrote it".to_owned())
             }
         }
     }
@@ -144,10 +145,11 @@ impl AccessHook for Provider {
         .boxed()
     }
 
-    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+    fn reads(&self, collection: &Collection) -> Vec<StoredRead> {
+        let name = collection.name();
         vec![
-            StoredRead::new(Trigger::AnyUpdate, ENTITLEMENTS, PROVIDER),
-            StoredRead::new(Trigger::Delete, ENTITLEMENTS, PROVIDER),
+            StoredRead::new(Trigger::AnyUpdate, name, PROVIDER),
+            StoredRead::new(Trigger::Delete, name, PROVIDER),
         ]
     }
 }
@@ -174,12 +176,17 @@ impl DefaultsHook for Provider {
     }
 }
 
-/// Binds [`Provider`] to `user-entitlements`.
+/// Binds [`Provider`] to `user-entitlements` and (kn-dev spec p9/11 R15) `node-entitlements`.
 pub fn bind(builder: HooksBuilder) -> HooksBuilder {
     let provider = Arc::new(Provider);
+    let mut builder = builder;
+    for collection in permissions::ENTITLEMENT_COLLECTIONS {
+        builder =
+            builder
+                .access(collection, "provider", provider.clone())
+                .defaults(collection, "provider", provider.clone());
+    }
     builder
-        .access(ENTITLEMENTS, "provider", provider.clone())
-        .defaults(ENTITLEMENTS, "provider", provider)
 }
 
 /// The contributor that deletes a module's rows when it loses the write grant.
@@ -209,12 +216,14 @@ impl Contributor for Entitlements {
                 _ => false,
             };
             if drop {
-                sqlx::query(DELETE)
-                    .bind(tx.tenant().as_uuid())
-                    .bind(target.module_id)
-                    .execute(tx.conn())
-                    .await
-                    .map_err(|e| e.to_string())?;
+                for delete in [DELETE_MEMBERS, DELETE_NODES] {
+                    sqlx::query(delete)
+                        .bind(tx.tenant().as_uuid())
+                        .bind(target.module_id)
+                        .execute(tx.conn())
+                        .await
+                        .map_err(|e| e.to_string())?;
+                }
             }
             Ok(Vec::new())
         }
@@ -229,6 +238,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::contributors::permissions::{ENTITLEMENTS, NODE_ENTITLEMENTS};
 
     fn stored(provider: Option<&str>) -> Record {
         let mut record = Record::new();
@@ -278,6 +288,11 @@ mod tests {
         assert!(drops_writer(&writes, Some(&manifest(&reads))));
         assert!(!drops_writer(&writes, Some(&manifest(&writes))));
         assert!(!drops_writer(&reads, None));
+        // Kn-dev spec p9/11 R15: a write on node-entitlements is the writer's grant too.
+        let nodes =
+            json!({"system": [], "objects": [{"collection": NODE_ENTITLEMENTS, "actions": ["create"]}], "fields": []});
+        assert!(drops_writer(&nodes, None));
+        assert!(drops_writer(&nodes, Some(&manifest(&reads))));
         assert!(!drops_writer(&reads, Some(&manifest(&reads))));
     }
 }

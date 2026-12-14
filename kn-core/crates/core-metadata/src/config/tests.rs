@@ -42,6 +42,7 @@ fn phase1_types() {
             "member-quotas",
             "message-templates",
             "metrics",
+            "node-quotas",
             "oidc-providers",
             "org-node-types",
             "permissions",

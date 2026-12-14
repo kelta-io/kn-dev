@@ -1,0 +1,111 @@
+{
+  "name": "node-quotas",
+  "displayName": "Node quotas",
+  "description": "A cap per org node (kn-dev spec p9/11 R1): how many rows of a collection, seats, portal seats or child nodes a node of a listed type and everything below it may hold. The cap comes from the node's override, its node-entitlements row or the quota's default, in that order (R3); core checks it inside every write that adds under a capped node.",
+  "table": "node_quota",
+  "displayField": "label",
+  "naturalKey": [
+    "name"
+  ],
+  "immutableFields": [
+    "name",
+    "meter"
+  ],
+  "readPermission": [
+    "VIEW_SETUP"
+  ],
+  "writePermission": [
+    "CUSTOMIZE_APPLICATION"
+  ],
+  "agent": {
+    "read": true,
+    "write": "direct",
+    "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15)."
+  },
+  "fields": [
+    {
+      "name": "name",
+      "type": "STRING",
+      "required": true,
+      "unique": true,
+      "validation": {
+        "maxLength": 63,
+        "pattern": "^[a-z][a-z0-9-]{0,62}$"
+      },
+      "description": "The quota's key."
+    },
+    {
+      "name": "label",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 200
+      },
+      "description": "What the quota counts, for the refusal's detail and the usage read."
+    },
+    {
+      "name": "meter",
+      "type": "STRING",
+      "required": true,
+      "enum": [
+        "records",
+        "seats",
+        "portal-seats",
+        "nodes"
+      ],
+      "description": "What is counted: rows of a collection, seats, portal seats or child nodes. Never changes."
+    },
+    {
+      "name": "collection",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 100
+      },
+      "description": "The node-scoped tenant data collection a records quota counts; only for records."
+    },
+    {
+      "name": "where",
+      "type": "JSON",
+      "column": "where_filter",
+      "description": "Which rows count, for records only: field name to a non-empty array of values (spec p2/06's where)."
+    },
+    {
+      "name": "nodeTypes",
+      "type": "JSON",
+      "column": "node_types",
+      "required": true,
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/quotas/node-quota-node-types.v1.schema.json",
+      "description": "The org node types capped: 1-20 names, never the root type."
+    },
+    {
+      "name": "entitlement",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 255,
+        "pattern": "^[a-z][a-z0-9-]{0,62}(\\.[a-z][a-z0-9-]{0,62}){0,3}$"
+      },
+      "description": "The entitlement key whose value is the cap."
+    },
+    {
+      "name": "default",
+      "type": "JSON",
+      "column": "default_limit",
+      "description": "The cap of a node with no override and no bought value: an integer from 0 to 1000000000, or null for no limit."
+    },
+    {
+      "name": "message",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 500
+      },
+      "description": "The refusal's detail; empty uses the standard text."
+    },
+    {
+      "name": "active",
+      "type": "BOOLEAN",
+      "default": true,
+      "description": "An inactive quota is not enforced and keeps no counter."
+    }
+  ]
+}

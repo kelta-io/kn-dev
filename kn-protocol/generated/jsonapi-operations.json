@@ -4528,6 +4528,35 @@
     {
       "server": "/{tenantSlug}",
       "method": "GET",
+      "path": "/api/org-node-usage",
+      "operationId": "listOrgNodeUsage",
+      "caller": "admin",
+      "body": false,
+      "families": [
+        "filter",
+        "page"
+      ],
+      "familyParameters": [
+        "filter[orgNode][eq]",
+        "filter[parent][eq]",
+        "page[number]",
+        "page[size]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/org-node-usage.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_NODE_USAGE"
+        },
+        "toolset": "admin"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
       "path": "/api/org-nodes",
       "operationId": "listOrgNodesAsNodeAdmin",
       "caller": "admin",

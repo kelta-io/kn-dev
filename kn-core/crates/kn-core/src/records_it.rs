@@ -67,6 +67,8 @@ mod aggregate;
 mod tree;
 mod tree_scope;
 mod unique;
+// Kn-dev spec p9/11.
+mod node_quotas;
 
 const PROVISIONING: Actor = Actor::Platform(core_metadata::PlatformWriter::TESTING);
 const SLUG: &str = "tenant-a";
@@ -331,6 +333,8 @@ impl Server {
         let too_large_settings = settings.clone();
         // Kn-dev spec p8/09: the metric routes over the same gate, ahead of the record routes.
         let routes = crate::metric_definitions::add::<RecordsState<TestGate>, TestGate>(Routes::new());
+        // Kn-dev spec p9/11 R23–R25: a node's usage, over the same gate.
+        let routes = crate::node_usage::api::add::<RecordsState<TestGate>, TestGate>(routes);
         let routes = core_api::routes::add::<RecordsState<TestGate>, TestGate>(routes)
             .method_not_allowed_fallback(move |id: kn_service::RequestId, head: RequestHead| {
                 core_api::routes::method_not_allowed(method_settings.clone(), id, head)

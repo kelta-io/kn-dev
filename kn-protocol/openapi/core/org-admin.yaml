@@ -136,11 +136,17 @@ paths:
       x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root.'}
       x-kn-caller: admin
       x-kn-tree: {scope: subtree-admin}
-      summary: Renames, moves, suspends or resumes a node below the binding node.
+      summary: Renames, moves, suspends, resumes or lowers the caps of a node below the binding node.
       description: |
         R11, R12: the binding node is `403 ORG_NODE_NOT_BELOW`; a new `parent` out of reach `400
         orgNodeNotInReach`; a resume of a suspension made above `403 SUSPENDED_ABOVE` at
         `/data/attributes/status`; a move out from under a suspended node `409 ORG_NODE_SUSPENDED`.
+        Kn-dev spec p9/11 R13: `entitlementOverrides` (an `ENTITLEMENTS` object) sets a key only to
+        an integer or `false` no higher than the cap the node has without it, and never removes a
+        key whose value is below that cap, else `403 ORG_NODE_OVERRIDE_EXCEEDS` at
+        `/data/attributes/entitlementOverrides/<key>`. R6, R32: a move or retype that would put a
+        capped ancestor over its cap is `409 QUOTA_EXCEEDED`; a retype out of a capped type is
+        `403 NODE_QUOTA_RETYPE`.
       requestBody:
         required: true
         content:

@@ -2903,6 +2903,22 @@
     {
       "server": "/{tenantSlug}",
       "method": "GET",
+      "path": "/api/org-node-usage",
+      "operationId": "listOrgNodeUsage",
+      "caller": "admin",
+      "file": "openapi/core/org-node-usage.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_NODE_USAGE"
+        },
+        "toolset": "admin"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
       "path": "/api/org-nodes",
       "operationId": "listOrgNodesAsNodeAdmin",
       "caller": "admin",

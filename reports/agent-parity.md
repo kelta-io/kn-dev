@@ -10,11 +10,11 @@ where kn-mcp generates the operation's tool (spec [p8/05](../specs/p8/05-mcp-ope
 C7); a `tool`, `records` or `config` operation with none is not generated, unless a hand-written
 tool serves it.
 
-301 operations, 67 system collections.
+302 operations, 69 system collections.
 
 | Agent path | Operations |
 |---|---|
-| tool read | 89 |
+| tool read | 90 |
 | never (platform) | 41 |
 | never (refused) | 33 |
 | tool plan | 29 |
@@ -302,6 +302,12 @@ tool serves it.
 | GET | `/api/org-node-domains/{id}` | getOrgNodeDomain | tool read | admin |  |
 | PATCH | `/api/org-node-domains/{id}` | updateOrgNodeDomain | tool plan | admin | Moves a host's traffic to another node; a person approves. |
 | DELETE | `/api/org-node-domains/{id}` | deleteOrgNodeDomain | tool plan | admin | Stops a host routing and revokes its certificate; a person approves. |
+
+### core/org-node-usage
+
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/api/org-node-usage` | listOrgNodeUsage | tool read | admin |  |
 
 ### core/platform-admin
 
@@ -651,6 +657,8 @@ User collections are not listed: an agent reads and writes them directly, as the
 | message-templates | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
 | metrics | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
 | module-tasks (read-only) | log | yes | never | module-principal | The module host writes it for a module's task calls. |
+| node-entitlements | data | yes | never | module-principal | writableBy: modules; only a module install's principal writes it. |
+| node-quotas | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
 | oidc-providers | config | yes | plan |  | A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A). |
 | org-assignments | data | yes | plan |  | An assignment gives a user a profile at a node, as users.profileId does at the root: written only through a plan a person approves, as users is. |
 | org-node-domain-checks (read-only) | log | yes | never | platform | The check route records it; the check itself is a tool write. |

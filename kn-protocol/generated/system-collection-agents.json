@@ -521,6 +521,33 @@
     },
     {
       "agent": {
+        "detail": "writableBy: modules; only a module install's principal writes it.",
+        "read": true,
+        "reason": "module-principal",
+        "write": "never"
+      },
+      "kind": "data",
+      "name": "node-entitlements",
+      "readOnly": false,
+      "readPermission": null,
+      "source": "collections/node-entitlements.json"
+    },
+    {
+      "agent": {
+        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "read": true,
+        "write": "direct"
+      },
+      "kind": "config",
+      "name": "node-quotas",
+      "readOnly": false,
+      "readPermission": [
+        "VIEW_SETUP"
+      ],
+      "source": "collections/node-quotas.json"
+    },
+    {
+      "agent": {
         "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A).",
         "read": true,
         "write": "plan"

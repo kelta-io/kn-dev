@@ -169,8 +169,10 @@ limit is the effective value (`null` = unlimited); tier values are core seed con
   actor but `Platform`: `store::member_quotas` (one indexed read on `(tenant_id, collection)
   WHERE active`, in the write's transaction, no cache), the owner (`ownerField`, else `createdBy`;
   a null `LOOKUP` owner or a `createdBy` of a create is the actor), the owner's `userType` against
-  `appliesTo`, the lock `kn.member-quota:{tenant}:{name}:{owner}`, the count as core
-  (`count_matching`, no read scope) and `409 QUOTA_EXCEEDED` with `meta.kind: "member"`, `quota`,
+  `appliesTo`, the lock `kn.member-quota:{tenant}:{name}:{owner}`, the count (kn-dev
+  spec p9/11 R34, Craig 2026-12-13: the trigger-kept tenant-wide counter `member_quota_usage`,
+  read by `store::member_quota_used`, so a caller bound below the root still counts the owner's
+  rows at every node) and `409 QUOTA_EXCEEDED` with `meta.kind: "member"`, `quota`,
   `entitlement`, `limit`, `used`, `owner`. Spec p2/06's own refusals carry `meta.kind: "tenant"`.
   The write checks of `member-quotas` (`member::bind`): `MEMBER_QUOTA_COLLECTION_INVALID` (not a
   tenant data collection, a `writableBy` one, or `meta.reason: "owner-scope"`),
@@ -184,6 +186,22 @@ limit is the effective value (`null` = unlimited); tier values are core seed con
   `nullOwnerReadable`: the one named exception to spec p2/25 R7, a row with no owner is readable
   by every reader of the collection (the `OwnerRule.ownerless_readable` policy and the
   `Condition::Any` of `read_scope::owner_condition`; security path `crates/core-authz/`).
+- **Node quotas** (kn-dev spec p9/11, `core_metadata::quota::node`): `node-quotas` (table
+  `node_quota`, a root config type) caps a meter (`records` of one node-scoped collection with an
+  optional `where`, `seats`, `portal-seats`, `nodes`) for the nodes of chosen `nodeTypes`. A node's
+  cap is its `org-nodes.entitlementOverrides[entitlement]`, else its `node-entitlements` row's
+  value, else the quota's `default` (R3; `false` 0, `true`/`null` no limit). The counters
+  (`org_node_usage`, direct per node, none at the root) are kept by `kn_node_meter()` statement
+  triggers on each capped table (`DdlOp::AddNodeMeter`, built when the quota is saved) and by the
+  seat triggers on `org_assignment` and `platform_user`. Stage 8c runs after 8b for every actor
+  but `Platform`: for each capped node at or above the written row's node, the lock
+  `kn.node-quota:{tenant}:{quota}:{node}`, the subtree's sum and `409 QUOTA_EXCEEDED`
+  `meta.kind: "node"`; a cap above the caller's binding answers `meta.scope: "ancestor"` with no
+  node, limit or used (R7). `quotas.node.max-active` (platform, 1–200, default 50) bounds the
+  active quotas. Repairs: `kn-core org-tree recount-usage --tenant <id>`; the migrate step
+  `build-quota-meters`; `reconcile-collection-tables` reports a trigger without a quota and the
+  reverse as `ORPHANED` items. `rate.node-share` (an `org-node` setting) is the node's share of the
+  tenant's rate budget (Rate admission → Node key).
 - **Usage**: `/{slug}/api/admin/settings` adds the quota spec to a quota's definition and
   `meta.usage` (`core_settings::quota::usage`: `count` from the store, `period` from
   `quota_usage`), read in one `TenantTx`; a failed read omits the usage and logs a warning.

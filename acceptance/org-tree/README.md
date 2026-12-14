@@ -18,6 +18,20 @@ picked up the previous case's read, and now counts only events at A1. The server
 tool below the root read a `root` collection, because the record entry's tool path skipped
 `refused_off_root` (fixed in core-api).
 
+**p9/11's run (2026-12-14): with `KN_PHASE=9
+KN_SLICES=p9/01,p9/02,p9/03,p9/04,p9/05,p9/06,p9/07,p9/08,p9/10,p9/11`, 206 cases passed, 3 failed and
+110 were skipped or not run,** on a local all-in-one test stack with rate admission
+(`compose.yaml`, `compose/overlays/test.yaml`, `compose/overlays/p2.yaml`), `ADMIN_TOKEN` (a fresh
+one per spec file, also `PLATFORM_TOKEN`), `ALLOW_MUTATION=1`, a Standard User's PAT as
+`MEMBER_TOKEN` and the sign-in variables; no tenant B. All 24 runnable `@p9-11` cases pass;
+`node-billing.spec.ts` skips (no kn-billing). The three failures are not this slice's: the branding
+case of `node-admin.spec.ts` (p9/10's run, below), `domains.spec.ts` (no domains overlay or its
+quota fixture) and `files-mcp.spec.ts` (no kn-files store). The first run found one fault in the
+suite: R17's case expected kn-edge's owner and category, and core owns `rate.node-share` (spec
+p9/11 §10 D1). It found one in the stack: `kn-postgres-clock`'s init script grants `kn_infra` to
+`kn_app` but not to `kn_org_root`, so `kn-bootstrap` refuses the database on the p2 overlay since
+p9/03's role contract (R6); the run granted both by hand before bootstrap.
+
 **p9/07's run (2026-12-13): with `KN_PHASE=9 KN_SLICES=p9/01,p9/02,p9/03,p9/04,p9/05,p9/07`, 131 cases passed and none failed, twice in a row,** on a local all-in-one test stack with `ADMIN_TOKEN` (a fresh one per spec file) and the sign-in variables only (188 skip: unbuilt slices and the cases that need `MEMBER_TOKEN`, tenant B, `PLATFORM_TOKEN` or `OIDC_REFRESH_CLIENT_ID`). All 26 runnable `@p9-07` cases pass; the branding case waits for p9/08. The first run found one fault in the server, fixed in the slice: a node admin's update of a node out of reach was admitted and a write to a user outside its directory answered `USER_NOT_OWNED`, not `404` (spec p9/07 R10's note). It found four in the suite: a hidden-field sort is `403` (p2/24), a user's token list takes no `page[size]`, `surface.spec.ts` now opens the directory and the subtree to a node admin, and an assignment's unknown `orgNode` is `orgNodeNotInReach` once `org_assignment` is tree-scoped (p9/07 R15).
 
 **p9/07's follow-up run (2026-12-13): with `KN_PHASE=9 KN_SLICES=p9/01,p9/02,p9/03,p9/04,p9/05,p9/06,p9/07,p9/08`, 176 cases passed and 1 failed** (139 skipped) on a local all-in-one test stack without MinIO, with `ADMIN_TOKEN` (a fresh one per spec file) and the sign-in variables only. The failure is `files-mcp.spec.ts › attachments follow their record's reach`, which answers `424 FILES_STORE_UNAVAILABLE` because that stack had no file store; it is an environment gap, not a server fault. All 21 `node-admin.spec.ts` cases pass, including `brands its own node and below, marked keys only` (spec p9/07 R6, R28–R30). So do all 8 `branding.spec.ts` cases, including `an administrator bound at a node writes no value above it`, which replaces `… cannot write a node value`, and all 6 `node-invitations.spec.ts` cases.
@@ -210,14 +224,17 @@ and the kn-mcp cases skip unless kn-mcp is installed in tenant A and slice p9/05
 wait for a run, a job run or a bulk job. The kn-files cases need kn-files' store configured (a
 platform credential `kn-files-store` and the `files.store.*` settings; `compose/minio.yaml` serves one).
 
-Slice p9/11's cases (specified, not built yet) run on p9/03's fixture (`support/reach.ts`) with
+Slice p9/11's cases (built) run on p9/03's fixture (`support/reach.ts`) with
 the same `OIDC_*` client. `ADMIN_TOKEN` writes `node-quotas` rows (`CUSTOMIZE_APPLICATION`), node
-`entitlementOverrides` (`MANAGE_ORG_TREE`) and node values of `edge.rate-limit.node-share`, and
+`entitlementOverrides` (`MANAGE_ORG_TREE`) and node values of `rate.node-share`, and
 deletes them. `node-usage.spec.ts` waits up to `USAGE_WAIT_MS` (60000) for the edge's usage report;
 its permission case needs `MEMBER_TOKEN`. `node-rate-shares.spec.ts`'s admission case needs
 `PLATFORM_TOKEN` and `ALLOW_MUTATION=1` (it gives tenant A a finite `quota.api-calls-per-day` and
-puts it back). `node-billing.spec.ts` skips unless `KN_BILLING_INSTALLED=1`: kn-billing, at the
-version with node plans, installed in tenant A. Add `p9/11` to `KN_SLICES` once the slice is built.
+puts it back), and a stack with rate admission installed (`compose/overlays/p2.yaml`: the clock
+provider and `kn rate-admission install`): without it a finite budget answers `503
+RATE_LIMIT_UNAVAILABLE` to every call of the tenant, the put-back included. `node-billing.spec.ts`
+skips unless `KN_BILLING_INSTALLED=1`: kn-billing, at the
+version with node plans, installed in tenant A. Run them with `p9/11` in `KN_SLICES`.
 
 Slice p9/12's cases (specified, not built yet) need nothing new. `provisioning.spec.ts` builds
 p9/07's node-admin fixture and p9/03's person at A and A1 with the `OIDC_*` variables p9/02 uses;

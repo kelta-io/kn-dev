@@ -38,6 +38,7 @@ pub mod module_fanout;
 pub mod module_routes;
 pub mod module_seed;
 pub mod module_signing;
+pub mod node_usage;
 pub mod oauth_resources;
 pub mod operation_plans;
 pub mod protection;

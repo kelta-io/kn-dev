@@ -1110,6 +1110,8 @@ pub async fn advisory_lock(tx: &mut Tx<'_, '_>, key: &str) -> Result<(), WriteEr
 
 /// One active member quota row (kn-dev spec p4/13 C5), as the quota stage reads it.
 pub struct MemberQuotaRow {
+    /// The row's id: its counter's key (kn-dev spec p9/11 R34).
+    pub id: Uuid,
     /// `name`.
     pub name: String,
     /// `label`.
@@ -1132,6 +1134,7 @@ pub async fn member_quotas(tx: &mut Tx<'_, '_>, collection: &str) -> Result<Vec<
     let query = sqlx::query_as::<
         _,
         (
+            Uuid,
             String,
             String,
             String,
@@ -1141,7 +1144,7 @@ pub async fn member_quotas(tx: &mut Tx<'_, '_>, collection: &str) -> Result<Vec<
             Option<String>,
         ),
     >(
-        "SELECT name, label, entitlement, where_filter, applies_to, default_limit, message \
+        "SELECT id, name, label, entitlement, where_filter, applies_to, default_limit, message \
          FROM member_quota WHERE collection = $1 AND active ORDER BY name",
     )
     .bind(collection);
@@ -1149,7 +1152,8 @@ pub async fn member_quotas(tx: &mut Tx<'_, '_>, collection: &str) -> Result<Vec<
     Ok(rows
         .into_iter()
         .map(
-            |(name, label, entitlement, matching, applies_to, default_limit, message)| MemberQuotaRow {
+            |(id, name, label, entitlement, matching, applies_to, default_limit, message)| MemberQuotaRow {
+                id,
                 name,
                 label,
                 entitlement,
@@ -1171,6 +1175,18 @@ pub async fn entitlement_values(tx: &mut Tx<'_, '_>, user: Uuid) -> Result<Optio
     }
     let default = sqlx::query_scalar::<_, Value>("SELECT \"values\" FROM user_entitlement WHERE user_id IS NULL");
     Ok(on_conn!(tx, |conn| default.fetch_optional(conn).await)?)
+}
+
+/// Kn-dev spec p9/11 R34: how many rows member quota `quota` counts for `owner`, tenant-wide,
+/// from the counter the collection's meter trigger keeps (`0` with no row). The counter is a root
+/// table with no node, so the answer is the same from every binding.
+pub async fn member_quota_used(tx: &mut Tx<'_, '_>, quota: Uuid, owner: Uuid) -> Result<i64, WriteError> {
+    let query = sqlx::query_scalar::<_, i64>(
+        "SELECT COALESCE((SELECT used FROM member_quota_usage WHERE member_quota_id = $1 AND owner_id = $2), 0)",
+    )
+    .bind(quota)
+    .bind(owner);
+    Ok(on_conn!(tx, |conn| query.fetch_one(conn).await)?)
 }
 
 /// `user`'s `userType` (`None`: no such user in this tenant).

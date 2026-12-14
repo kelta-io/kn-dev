@@ -180,6 +180,7 @@ mod tests {
                 "MANAGE_WORKFLOWS",
                 "GENERATE_DOCUMENTS",
                 "VIEW_CREDENTIALS",
+                "VIEW_NODE_USAGE",
                 "VIEW_EMAIL_LOG",
                 "SEND_EMAIL",
                 "KN_FILES__USE",

@@ -2421,6 +2421,18 @@
       "owner": "core",
       "base": "root",
       "tenant": true,
+      "pattern": "/api/org-node-usage",
+      "method": "GET",
+      "operationId": "listOrgNodeUsage",
+      "file": "openapi/core/org-node-usage.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
       "pattern": "/api/org-nodes",
       "method": "GET",
       "operationId": "listOrgNodesAsNodeAdmin",

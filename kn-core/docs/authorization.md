@@ -356,8 +356,9 @@ such a collection (`cascade_unclamped`, and `module_written` for `writableBy: mo
 deleting a user deletes their rows though no caller may.
 
 **One writer per tenant** (C3, `core_modules::contributors::permissions`). An install's consent
-may hold `create`, `edit` or `delete` on `user-entitlements` only when no other install's consent
-does, enabled or not. The plan reads every install in its own transaction (`store::all`), which is
+may hold `create`, `edit` or `delete` on `user-entitlements` or `node-entitlements` (kn-dev spec
+p9/11 R15: one writer for both kinds) only when no other install's consent holds such a write on
+either, enabled or not. The plan reads every install in its own transaction (`store::all`), which is
 the apply's, under the tenant guard, so two applies cannot both pass; otherwise the blocker
 `ENTITLEMENTS_WRITER_CONFLICT` at `/permissions/objects/<n>` with `meta.writer`.
 
@@ -371,6 +372,14 @@ so this is the second lock). The `Entitlements` contributor deletes the rows `pr
 in the apply's transaction when the module is uninstalled, or upgraded to a consent that holds no
 write on the collection; the plan counts them in `destructive` as `{type: "user-entitlements", key:
 <module id>, count}`, so the apply needs the admin's allowance. Disabling keeps the rows.
+
+**Node entitlements** (kn-dev spec p9/11 R13–R16). `node-entitlements` (table `node_entitlement`,
+a root collection: one row per org node, `values` of type `ENTITLEMENTS`) is written the same way
+by the same one module, with the same `provider` stamp and uninstall delete. A node quota reads
+its cap from the node's own row (R3). A tenant admin overrides a value per node through
+`org-nodes.entitlementOverrides`; a writer below the root may set an override only within its
+own node's cap (`core_authz::node_admin::overrides_within`, `403 ORG_NODE_OVERRIDE_EXCEEDS`).
+`VIEW_NODE_USAGE` (not setup grade, delegation grantable and readable) reads `GET /api/org-node-usage`.
 
 ## Setup grade and author limits (spec p2/41)
 
