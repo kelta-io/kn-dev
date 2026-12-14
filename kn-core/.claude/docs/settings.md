@@ -224,6 +224,18 @@ limit is the effective value (`null` = unlimited); tier values are core seed con
   `tenancy.request-concurrency-wait-ms`, then answers `503 TENANT_CONCURRENCY_LIMIT`
   (`kn-core/CLAUDE.md` → Tenant request concurrency).
 
+## The offboarding settings (kn-dev spec p9/12 R30, R34, R37, R39)
+
+| Key | Scopes | Default | Read by |
+|---|---|---|---|
+| `org-tree.offboarding.quiesce-timeout-ms` | platform, tier | 60000 (1000–600000) | the export's quiesce (R30): past it `EXPORT_BUSY` |
+| `org-tree.exports.max-tenant-bytes` | platform, tier, tenant (`protected`) | 2147483648 | the export, under the tenant's advisory lock before each part commits (R34): past it `EXPORT_TOO_LARGE` |
+| `org-tree.offboarding.unconfirmed-days` | platform, tier, tenant | 30 (1–90) | `core.org-node.export-expiry`: an `EXPORTED` or `EXPORT_FAILED` row older is cancelled, `errorCode` `UNCONFIRMED` (R37) |
+| `org-tree.offboarding.export-retention-days` | platform, tier, tenant | 30 (1–90) | the expiry: a purged node's export is erased past `purgedAt` plus this (R37) |
+| `org-tree.offboarding.purge-delay-hours`, `org-tree.offboarding.min-purge-delay-hours` | see R39 | 24, 0 | the confirm (R39; not built yet) |
+
+The ledger drain reads `retention.batch-size` (each `records.erased` event names at most 500 ids).
+
 ## Tests
 
 - Unit: `core-settings` (`schema`, `definitions`, `value`, `authz`, `tier`, `seed`, `quota`,
