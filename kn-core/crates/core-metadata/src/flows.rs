@@ -101,6 +101,97 @@ static LAYOUT_SCHEMA: LazyLock<Value> = LazyLock::new(|| {
     .unwrap_or(Value::Bool(true))
 });
 
+/// The profiles of every assignment `user` holds, at any node and in any status (kn-dev spec p9/06
+/// R15: `runAs` may act through any of them, so its writer must cover each).
+///
+/// # Errors
+/// A database error.
+pub async fn assignment_profiles(tx: &mut Tx<'_, '_>, user: uuid::Uuid) -> Result<Vec<uuid::Uuid>, WriteError> {
+    const SQL: &str =
+        "SELECT DISTINCT profile_id FROM org_assignment WHERE tenant_id = $1 AND user_id = $2 ORDER BY profile_id";
+    let tenant = tenant_of(tx)?.as_uuid();
+    let query = sqlx::query_scalar::<_, uuid::Uuid>(SQL).bind(tenant).bind(user);
+    let found = match tx {
+        Tx::Tenant(t) => query.fetch_all(t.conn()).await,
+        Tx::PlatformFor(t, _) | Tx::Platform(t) => query.fetch_all(t.conn()).await,
+    };
+    found.map_err(|e| WriteError::Internal(format!("runAs assignment profiles: {e}")))
+}
+
+/// The profile of assignment `id` (kn-dev spec p9/06 R5: a retry is compared with the profile of
+/// the run's stored assignment). `None` when it no longer exists.
+///
+/// # Errors
+/// A database error.
+pub async fn assignment_profile(tx: &mut Tx<'_, '_>, id: uuid::Uuid) -> Result<Option<uuid::Uuid>, WriteError> {
+    const SQL: &str = "SELECT profile_id FROM org_assignment WHERE tenant_id = $1 AND id = $2";
+    let tenant = tenant_of(tx)?.as_uuid();
+    let query = sqlx::query_scalar::<_, uuid::Uuid>(SQL).bind(tenant).bind(id);
+    let found = match tx {
+        Tx::Tenant(t) => query.fetch_optional(t.conn()).await,
+        Tx::PlatformFor(t, _) | Tx::Platform(t) => query.fetch_optional(t.conn()).await,
+    };
+    found.map_err(|e| WriteError::Internal(format!("run assignment profile: {e}")))
+}
+
+/// Whether `email` names an active user with a live assignment at the tenant's root (kn-dev spec
+/// p9/06 R16, R21): an `ACTIVE` assignment at the root node (whose id is the tenant's), an `ACTIVE`
+/// user, and no access cutoff in the past.
+///
+/// # Errors
+/// A database error.
+pub async fn has_root_assignment(tx: &mut Tx<'_, '_>, email: &str) -> Result<bool, WriteError> {
+    const SQL: &str = "SELECT EXISTS (SELECT 1 FROM org_assignment a \
+           JOIN platform_user u ON u.tenant_id = a.tenant_id AND u.id = a.user_id \
+           JOIN org_node n ON n.tenant_id = a.tenant_id AND n.id = a.org_node_id \
+           WHERE a.tenant_id = $1 AND a.org_node_id = $1 AND lower(u.email) = lower($2) \
+             AND a.status = 'ACTIVE' AND u.status = 'ACTIVE' AND n.status <> 'SUSPENDED' \
+             AND (a.access_cutoff_at IS NULL OR a.access_cutoff_at > now()))";
+    let tenant = tenant_of(tx)?.as_uuid();
+    let query = sqlx::query_scalar::<_, bool>(SQL).bind(tenant).bind(email);
+    let found = match tx {
+        Tx::Tenant(t) => query.fetch_one(t.conn()).await,
+        Tx::PlatformFor(t, _) | Tx::Platform(t) => query.fetch_one(t.conn()).await,
+    };
+    found.map_err(|e| WriteError::Internal(format!("runAs root assignment: {e}")))
+}
+
+/// Kn-dev spec p9/06 R16: `runAt: root` is for a record, event or schedule flow, and needs a
+/// `runAs` with a live root assignment.
+async fn run_at_problems(tx: &mut Tx<'_, '_>, trigger: &Value, after: &Record) -> Result<Vec<FieldError>, WriteError> {
+    if text(after, "runAt") != Some("root") {
+        return Ok(Vec::new());
+    }
+    let kind = trigger.get("type").and_then(Value::as_str);
+    if matches!(kind, None | Some("manual" | "webhook")) {
+        return Ok(vec![FieldError::new(
+            "runAt",
+            NOT_APPLICABLE,
+            "A launch runs at the caller's binding and a webhook run at the root: runAt is for a record, event or schedule flow",
+        )]);
+    }
+    Ok(match text(after, "runAs") {
+        None => vec![FieldError::new(
+            "runAs",
+            RUN_AS_REQUIRED,
+            "A flow that runs at the root acts as its run-as user",
+        )],
+        Some(email) if !has_root_assignment(tx, email).await? => vec![FieldError::new(
+            "runAs",
+            RUN_AS_NOT_AT_ROOT,
+            "The run-as user holds no live assignment at the root",
+        )],
+        Some(_) => Vec::new(),
+    })
+}
+
+/// `runAt` on a trigger that does not take it (kn-dev spec p9/06 R16).
+pub const NOT_APPLICABLE: &str = "notApplicable";
+/// A root run without `runAs` (R16).
+pub const RUN_AS_REQUIRED: &str = "runAsRequired";
+/// A `runAs` without a live root assignment where a root run needs one (R16, R21).
+pub const RUN_AS_NOT_AT_ROOT: &str = "runAsNotAtRoot";
+
 fn text<'a>(row: &'a Record, field: &str) -> Option<&'a str> {
     row.get(field).and_then(Value::as_str).filter(|value| !value.is_empty())
 }
@@ -491,6 +582,7 @@ impl Rules {
                 }
             }
         }
+        errors.extend(run_at_problems(tx, &trigger, after).await?);
         Ok((errors, trigger_type, signals))
     }
 

@@ -49,14 +49,16 @@ pub struct Caller {
 
 impl Caller {
     /// The binding a transaction of this caller's request opens with (kn-dev spec p9/03 R39):
-    /// the caller's own node.
+    /// the caller's own node, and its assignment for the request's audit events (kn-dev spec
+    /// p9/06 R56).
     pub fn node_binding(&self) -> kn_db::NodeBinding {
+        let bound = kn_db::NodeBinding::assigned(self.binding.node, self.binding.assignment);
         // Kn-dev spec p9/07 R14: below the root, with the bound user, whose own assignments it
         // reads at every node.
         if self.binding.is_root(self.tenant.id.as_uuid()) {
-            kn_db::NodeBinding::node(self.binding.node)
+            bound
         } else {
-            kn_db::NodeBinding::node_of_user(self.binding.node, self.principal.user_id)
+            bound.with_user(self.principal.user_id)
         }
     }
 }

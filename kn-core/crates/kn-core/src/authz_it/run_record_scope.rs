@@ -191,9 +191,11 @@ impl World {
             .tdb
             .run_as_platform(&format!(
                 "INSERT INTO flow_run (id, tenant_id, flow_id, flow_name, flow_display_name, flow_version, status, \
-                 trigger, actor_source, queued_at, parent_run_id, root_run_id, record_collection, record_id) \
+                 trigger, actor_source, queued_at, parent_run_id, root_run_id, record_collection, record_id, \
+                 org_node_id, org_assignment_id, bound_at) \
                  SELECT '{child}', tenant_id, flow_id, flow_name, flow_display_name, flow_version, 'QUEUED', \
-                 '{{\"type\": \"subflow\"}}', 'CALLER', now(), id, id, record_collection, '{record}' \
+                 '{{\"type\": \"subflow\"}}', 'CALLER', now(), id, id, record_collection, '{record}', \
+                 org_node_id, org_assignment_id, bound_at \
                  FROM flow_run WHERE tenant_id = '{tenant}' AND id = '{stamped}'"
             ))
             .await;

@@ -70,12 +70,17 @@ pub const NOT_ACTIVE: &str = "MODULE_NOT_ACTIVE";
 /// The run relationship's resource type.
 pub const RUNS: &str = "flow-runs";
 
+/// The `orgNode` relationship's resource type (kn-dev spec p9/06 R48).
+pub const NODES: &str = "org-nodes";
+
 /// A pattern's backtracking budget, as the catalogs check their own schemas.
 const BACKTRACK_LIMIT: usize = 1_000_000;
 
 const ENTRY: &str = "SELECT owner, input_schema FROM event_type WHERE tenant_id = $1 AND name = $2";
 
 const ROOT: &str = "SELECT COALESCE(root_run_id, id) FROM flow_run WHERE tenant_id = $1 AND id = $2";
+
+const NODE: &str = "SELECT EXISTS (SELECT 1 FROM org_node WHERE tenant_id = $1 AND id = $2)";
 
 /// Adds the route.
 pub fn add<S>(routes: Routes<S>) -> Routes<S>
@@ -99,6 +104,8 @@ pub struct Raw {
     pub occurred_at: Option<Value>,
     /// The `run` relationship's id, as given.
     pub run: Option<Value>,
+    /// The `orgNode` relationship's id, as given (kn-dev spec p9/06 R48).
+    pub org_node: Option<Value>,
 }
 
 /// The body once step (4) passed, without the run (read in the transaction).
@@ -110,6 +117,8 @@ pub struct Checked {
     pub occurred_at: Timestamp,
     /// The named run, not yet looked up.
     pub run: Option<Uuid>,
+    /// The named node, not yet looked up (kn-dev spec p9/06 R48); `None` is the root.
+    pub org_node: Option<Uuid>,
 }
 
 /// What the catalog says of `eventType`.
@@ -186,31 +195,19 @@ pub fn parse(bytes: &[u8]) -> Result<Raw, ApiError> {
     let payload = attributes
         .get("payload")
         .ok_or_else(|| invalid("A module event needs a payload", "/data/attributes/payload"))?;
-    let run = match data.get("relationships") {
-        None => None,
+    let (run, org_node) = match data.get("relationships") {
+        None => (None, None),
         Some(Value::Object(relationships)) => {
-            if let Some(member) = unknown(relationships, &["run"]) {
+            if let Some(member) = unknown(relationships, &["run", "orgNode"]) {
                 return Err(invalid(
-                    "A module event takes the run relationship only",
+                    "A module event takes the run and orgNode relationships only",
                     &format!("/data/relationships/{}", token(member)),
                 ));
             }
-            match relationships.get("run") {
-                None => None,
-                Some(run) => {
-                    let linkage = run
-                        .get("data")
-                        .and_then(Value::as_object)
-                        .filter(|d| d.get("type").and_then(Value::as_str) == Some(RUNS))
-                        .ok_or_else(|| {
-                            invalid(
-                                &format!("run is a {RUNS} resource identifier"),
-                                "/data/relationships/run",
-                            )
-                        })?;
-                    Some(linkage.get("id").cloned().unwrap_or(Value::Null))
-                }
-            }
+            (
+                linkage(relationships, "run", RUNS)?,
+                linkage(relationships, "orgNode", NODES)?,
+            )
         }
         Some(_) => return Err(invalid("relationships is an object", "/data/relationships")),
     };
@@ -220,7 +217,26 @@ pub fn parse(bytes: &[u8]) -> Result<Raw, ApiError> {
         payload: payload.clone(),
         occurred_at: attributes.get("occurredAt").cloned(),
         run,
+        org_node,
     })
+}
+
+/// The id of the to-one relationship `name` of resource type `kind`, as given; absent is `None`.
+fn linkage(relationships: &Map<String, Value>, name: &str, kind: &str) -> Result<Option<Value>, ApiError> {
+    let Some(relationship) = relationships.get(name) else {
+        return Ok(None);
+    };
+    let linkage = relationship
+        .get("data")
+        .and_then(Value::as_object)
+        .filter(|d| d.get("type").and_then(Value::as_str) == Some(kind))
+        .ok_or_else(|| {
+            invalid(
+                &format!("{name} is a {kind} resource identifier"),
+                &format!("/data/relationships/{name}"),
+            )
+        })?;
+    Ok(Some(linkage.get("id").cloned().unwrap_or(Value::Null)))
 }
 
 /// Step (3): whether the entry is the install's module's own. An unknown name and another
@@ -285,6 +301,15 @@ pub fn checked(raw: &Raw, entry: &Entry, max_bytes: u64, now: Timestamp) -> Resu
                 .ok_or_else(reference)?,
         ),
     };
+    let org_node = match &raw.org_node {
+        None => None,
+        Some(value) => Some(
+            value
+                .as_str()
+                .and_then(|text| Uuid::try_parse(text).ok())
+                .ok_or_else(node_reference)?,
+        ),
+    };
     let size = serde_json::to_vec(&raw.payload).map_or(usize::MAX, |bytes| bytes.len());
     if u64::try_from(size).unwrap_or(u64::MAX) > max_bytes {
         return Err(
@@ -305,7 +330,20 @@ pub fn checked(raw: &Raw, entry: &Entry, max_bytes: u64, now: Timestamp) -> Resu
         )
         .with_meta(core_authz::error::meta(&[("constraint", json!(violation.code))])));
     }
-    Ok(Checked { id, occurred_at, run })
+    Ok(Checked {
+        id,
+        occurred_at,
+        run,
+        org_node,
+    })
+}
+
+fn node_reference() -> ApiError {
+    constraint(
+        "reference",
+        "orgNode is one of the tenant's org nodes",
+        "/data/relationships/orgNode",
+    )
 }
 
 fn reference() -> ApiError {
@@ -322,7 +360,7 @@ fn correlation(root: Option<Uuid>, request_id: &RequestId) -> String {
 }
 
 /// The outbox message of `event` for `tenant`: on `kelta.event.<tenantId>.<eventType>`, its
-/// `Nats-Msg-Id` the event id.
+/// `Nats-Msg-Id` the event id, its row's org node the envelope's (kn-dev spec p9/06 R37).
 ///
 /// # Errors
 /// A subject or an envelope the outbox refuses.
@@ -330,7 +368,9 @@ pub fn message(tenant: Uuid, event: &PlatformEvent<Value>) -> Result<OutboxMessa
     let subject = Subject::new(format!("kelta.event.{tenant}.{}", event.event_type)).map_err(|e| e.to_string())?;
     let bytes = event.to_bytes().map_err(|e| e.to_string())?;
     let key = PartitionKey::new([tenant.as_bytes().as_slice(), event.event_type.as_bytes()]);
-    Ok(OutboxMessage::new(subject, bytes, key).with_id(event.event_id))
+    Ok(OutboxMessage::new(subject, bytes, key)
+        .with_id(event.event_id)
+        .with_org_node(event.org_node_id))
 }
 
 fn forbidden(detail: &str) -> ApiError {
@@ -407,6 +447,23 @@ async fn publish_route(
             Some(root.ok_or_else(reference)?)
         }
     };
+    // Kn-dev spec p9/06 R48: the node the event names, one of the tenant's, else the root. The
+    // install's principal holds a root assignment, so any node passes.
+    let node = match body.org_node {
+        None => tenant,
+        Some(node) => {
+            let known: bool = sqlx::query_scalar(NODE)
+                .bind(tenant)
+                .bind(node)
+                .fetch_one(tx.conn())
+                .await
+                .map_err(|e| versions::internal(&e))?;
+            if !known {
+                return Err(node_reference());
+            }
+            node
+        }
+    };
 
     // (5) The install's publish rate. A spent rate keeps its count.
     if let Err(left) = store::take_budget(&mut tx, install.id, Budget::EventPublish, max).await? {
@@ -419,10 +476,12 @@ async fn publish_route(
         .with_retry_after(left));
     }
 
+    // Kn-dev spec p9/06 R36, R48: the envelope's `orgNodeId` is `node`, and so is the row's.
     let event = PlatformEvent {
         event_id: body.id,
         event_type: raw.event_type.clone(),
         tenant_id: Some(tenant),
+        org_node_id: Some(node),
         correlation_id: Some(correlation(root, &request_id)),
         user_id: Some(principal),
         timestamp: body.occurred_at,
@@ -442,6 +501,7 @@ async fn publish_route(
             "type": EVENTS,
             "id": event.event_id,
             "attributes": {"eventType": event.event_type, "occurredAt": event.timestamp},
+            "relationships": {"orgNode": {"data": {"type": NODES, "id": node}}},
         }}),
     ))
 }
@@ -562,10 +622,12 @@ mod tests {
         let body = json!({"data": {"type": EVENTS, "id": id.to_string(), "attributes": {"eventType": "acc-billing.paid", "payload": {"amount": 1}}}});
         let ok = checked(&raw(&body), &schema(), 1024, now()).unwrap();
         assert_eq!((ok.id, ok.occurred_at, ok.run), (id, now(), None));
+        let node = Uuid::now_v7();
         let event = PlatformEvent {
             event_id: ok.id,
             event_type: "acc-billing.paid".to_owned(),
             tenant_id: Some(tenant),
+            org_node_id: Some(node),
             correlation_id: Some("req-1".to_owned()),
             user_id: Some(Uuid::now_v7()),
             timestamp: ok.occurred_at,
@@ -579,6 +641,8 @@ mod tests {
         let envelope: Value = serde_json::from_slice(&one.payload).unwrap();
         assert_eq!(envelope["eventId"], id.to_string());
         assert_eq!(envelope["tenantId"], tenant.to_string());
+        assert_eq!(envelope["orgNodeId"], node.to_string());
+        assert_eq!(one.org_node, Some(node), "the row names the envelope's node");
         assert_eq!(envelope["timestamp"], "2026-11-12T10:00:00Z");
         let fresh = checked(
             &raw(&json!({"data": {"type": EVENTS, "attributes": {"eventType": "acc-billing.paid", "payload": {"amount": 1}}}})),

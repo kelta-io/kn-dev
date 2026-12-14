@@ -204,6 +204,84 @@ fn module_routes_are_checked_and_kept_aside() {
     assert!(checked.routes.is_none());
 }
 
+/// Kn-dev spec p9/06 R44: a fetched or registered version may not declare `reach`; `self`,
+/// `root-only` and `public` pass.
+#[test]
+fn out_of_tree_reach_is_refused() {
+    let route = |tree: &str| {
+        json!([{"key": "mine", "path": "/mine", "methods": ["GET"], "auth": "required",
+            "permission": "API_ACCESS", "actsFor": "caller", "tree": tree}])
+    };
+    for source in [Source::Fetched, Source::Registered] {
+        let problem = check(
+            &routes_document(route("reach")),
+            "acme-example",
+            "1.0.0",
+            Tier::Tenant,
+            source,
+            10,
+        )
+        .unwrap_err();
+        assert_eq!(problem.code(), "ROUTES");
+        assert_eq!(problem.constraint(), Some("treeReachNotEnforced"));
+        assert_eq!(problem.pointer(), Some("/routes/0/tree"));
+        for tree in ["self", "root-only"] {
+            check(
+                &routes_document(route(tree)),
+                "acme-example",
+                "1.0.0",
+                Tier::Tenant,
+                source,
+                10,
+            )
+            .unwrap();
+        }
+        let public = json!([{"key": "hook", "path": "/hook", "methods": ["POST"], "auth": "public", "tree": "public"}]);
+        check(
+            &routes_document(public),
+            "acme-example",
+            "1.0.0",
+            Tier::Tenant,
+            source,
+            10,
+        )
+        .unwrap();
+    }
+}
+
+/// Kn-dev spec p9/06 R46: a fetched or registered version's `self` route needs `actsFor: caller`.
+#[test]
+fn tree_needs_acts_for() {
+    let own = json!([{"key": "mine", "path": "/mine", "methods": ["GET"], "auth": "required",
+        "permission": "API_ACCESS", "tree": "self"}]);
+    for source in [Source::Fetched, Source::Registered] {
+        let problem = check(
+            &routes_document(own.clone()),
+            "acme-example",
+            "1.0.0",
+            Tier::Tenant,
+            source,
+            10,
+        )
+        .unwrap_err();
+        assert_eq!(problem.code(), "ROUTES");
+        assert_eq!(problem.constraint(), Some("treeNeedsActsFor"));
+        assert_eq!(problem.pointer(), Some("/routes/0/tree"));
+    }
+    // Without `tree` (root-only) a route needs no `actsFor`.
+    let plain = json!([{"key": "mine", "path": "/mine", "methods": ["GET"], "auth": "required",
+        "permission": "API_ACCESS", "tree": "root-only"}]);
+    check(
+        &routes_document(plain),
+        "acme-example",
+        "1.0.0",
+        Tier::Tenant,
+        Source::Fetched,
+        10,
+    )
+    .unwrap();
+}
+
 fn core_types() -> core_metadata::config::ConfigTypes {
     use core_model::package::{CORE_FILES, CORE_VERSION};
     let files: Vec<(&str, &str)> = CORE_FILES

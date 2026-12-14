@@ -125,6 +125,11 @@ impl WebhookStart {
         let Some(actor) = store::active_user(&mut tx, email).await? else {
             return Ok(Started::RunAsInactive);
         };
+        // Kn-dev spec p9/06 R13: a webhook run binds the root, as runAs's root assignment.
+        let root = tx.tenant().as_uuid();
+        let Some((assignment, _)) = core_org_tree::hop::covering(&mut tx, actor, root).await? else {
+            return Ok(Started::RunAsInactive);
+        };
         if store::queued(&mut tx, flow.id, max_queued).await? >= max_queued {
             return Ok(Started::QueueFull);
         }
@@ -134,6 +139,12 @@ impl WebhookStart {
         let inserted = store::insert_delivered(
             &mut tx,
             NewRun {
+                context: store::StoredContext {
+                    node: root,
+                    assignment: Some(assignment),
+                    bound_us: Timestamp::now().as_microsecond(),
+                },
+                fan_out_job_run_id: None,
                 id,
                 flow_id: Some(flow.id),
                 flow_name: &flow.name,

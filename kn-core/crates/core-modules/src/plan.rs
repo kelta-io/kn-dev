@@ -1328,12 +1328,24 @@ pub fn widened(before: &Side<'_>, after: &Side<'_>) -> Vec<Value> {
     out
 }
 
+/// How far below the root a route's `tree` opens it (kn-dev spec p9/06 R46): none (absent,
+/// `root-only`, `public`), `self`, then `reach`.
+fn below_root_rank(tree: Option<kn_routes::tree::Scope>) -> u8 {
+    use kn_routes::tree::Scope;
+    match tree {
+        Some(Scope::Own) => 1,
+        Some(Scope::Reach) => 2,
+        _ => 0,
+    }
+}
+
 /// Spec p4/06 C6: each way `after`'s `module-routes.json` gives the module's callers more than
 /// `before`'s, as `capability` widenings with `file` and a pointer into `after`'s file. A route
 /// is matched by its `key`. An added route widens, and so does a route that becomes `public`, a
 /// changed `permission`, an added method, a changed `kind`, a changed `path`, a newly listed
 /// request header (kn-dev spec p5/14 C4), a newly set `oauthResource` (kn-dev spec p8/07 C1) and
-/// a newly set `delegatedCallers` (kn-dev spec p8/05 C9);
+/// a newly set `delegatedCallers` (kn-dev spec p8/05 C9) and a `tree` that opens the route below
+/// the root or moves it from `self` to `reach` (kn-dev spec p9/06 R46);
 /// `before` and
 /// `after` hold the members that widen. A removed route or method, a route that stops being
 /// `public`, and a changed `timeoutMs` or `maxBodyBytes` do not.
@@ -1366,6 +1378,9 @@ pub fn route_widening(before: Option<&ModuleRoutesFile>, after: Option<&ModuleRo
                 }
                 if !route.request_headers.is_empty() {
                     now["requestHeaders"] = json!(route.request_headers);
+                }
+                if let Some(tree) = route.tree {
+                    now["tree"] = json!(tree);
                 }
                 (Value::Null, now)
             }
@@ -1410,6 +1425,12 @@ pub fn route_widening(before: Option<&ModuleRoutesFile>, after: Option<&ModuleRo
                 if route.delegated_callers && !old.delegated_callers {
                     was.insert("delegatedCallers".into(), Value::Null);
                     now.insert("delegatedCallers".into(), json!(true));
+                }
+                // Kn-dev spec p9/06 R46: a route that opens below the root, or moves from `self`
+                // to `reach`, widens; one that closes does not.
+                if below_root_rank(route.tree) > below_root_rank(old.tree) {
+                    was.insert("tree".into(), json!(old.tree));
+                    now.insert("tree".into(), json!(route.tree));
                 }
                 // Kn-dev spec p5/14 C4: a request header the route did not list before widens; a
                 // removed one does not. Names compare case-insensitively.

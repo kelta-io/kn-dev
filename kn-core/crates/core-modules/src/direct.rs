@@ -141,8 +141,8 @@ pub fn caller_claim(user_id: Uuid, user_type: &str, via: Option<Uuid>) -> Caller
             kind: VIA_MODULE.to_owned(),
             user_id: principal.to_string(),
         }),
-        org_node: None,
-        org_assignment: None,
+        nid: None,
+        aid: None,
     }
 }
 

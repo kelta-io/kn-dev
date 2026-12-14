@@ -37,6 +37,9 @@ use futures::future::BoxFuture;
 use jiff::Timestamp;
 use kn_db::TenantTx;
 use kn_jobs::JobQueue;
+
+/// `403`: the request's org node context ended before its run was queued (kn-dev spec p9/06 R2).
+pub const ORG_CONTEXT_ENDED: &str = "ORG_CONTEXT_ENDED";
 use kn_outbox::PendingReceipt;
 use kn_settings::Settings;
 use serde_json::{Map, Value, json};
@@ -272,6 +275,24 @@ impl LaunchOrRetry {
         record.insert("test".into(), json!(test));
         record.insert("trigger".into(), Start::Launch.to_json());
         record.insert("actorSource".into(), json!("CALLER"));
+        // Kn-dev spec p9/06 R10: a launch runs at the caller's binding, as their assignment there,
+        // checked alive now (R2); placement stamps `orgNode` with the binding's node.
+        let user = context.actor.stamp(tx.tenant());
+        let bound = match core_org_tree::hop::caller_context(tx, user).await {
+            Ok(bound) => bound,
+            Err(kn_jobs::ContextError::Ended(reason)) => {
+                return Err(WriteError::Refused {
+                    code: ORG_CONTEXT_ENDED,
+                    detail: format!("the org node context of this request has ended: {reason}"),
+                });
+            }
+            Err(e) => return Err(WriteError::Internal(format!("the run's node context: {e}"))),
+        };
+        record.insert(
+            "orgAssignment".into(),
+            bound.assignment().map_or(Value::Null, |a| json!(a.to_string())),
+        );
+        record.insert("boundAt".into(), json!(bound.bound_at().to_string()));
         if let Actor::User { user_id, via, .. } = context.actor {
             record.insert("actor".into(), json!(user_id.to_string()));
             // Kn-dev spec p5/01 C21: a launch by a module acting for the caller runs through it.
@@ -373,6 +394,14 @@ impl LaunchOrRetry {
         record.insert("test".into(), json!(source.test));
         record.insert("trigger".into(), Start::Retry.to_json());
         record.insert("actorSource".into(), json!("ORIGINAL"));
+        // Kn-dev spec p9/06 R5: a retry keeps its original's node and assignment and takes
+        // `boundAt` = now; its first hop runs only if that context is alive now.
+        record.insert("orgNode".into(), json!(source.org_node_id.to_string()));
+        record.insert(
+            "orgAssignment".into(),
+            source.org_assignment_id.map_or(Value::Null, |a| json!(a.to_string())),
+        );
+        record.insert("boundAt".into(), json!(Timestamp::now().to_string()));
         // Spec p3/09 C10: a retry keeps its original's chain depth.
         record.insert("chainDepth".into(), json!(source.chain_depth));
         // Spec p3/07 C8: and its record, with the record state it ran on.

@@ -41,9 +41,12 @@ pub(crate) async fn enqueue_released(domains: &Domains, db: &Db, old: &Holding) 
     let mut tx = db
         .begin_tenant(&scope, kn_db::NodeBinding::root("kn-core:domains/released"))
         .await?;
+    // Kn-dev spec p9/06 R1: platform upkeep, a system context at the root.
+    let system = kn_jobs::NodeContext::system(tx.tenant(), "core.domains.released");
     JobQueue::core()
         .enqueue(
             &mut tx,
+            &system,
             NewJob::new(RELEASED_KIND, json!({ "domainId": old.domain_id })),
         )
         .await?;

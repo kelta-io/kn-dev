@@ -436,10 +436,28 @@ pub async fn node_rule(state: &Identity, tenant: TenantId, node: Uuid) -> Result
     Ok(grants)
 }
 
+/// A message's `X-Tenant-Id` and `X-Org-Node-Id` (kn-dev spec p9/06 R37), for [`check_tenant`].
+pub(crate) fn relay_headers(message: &async_nats::jetstream::Message) -> (Option<String>, Option<String>) {
+    let get = |name: &str| {
+        message
+            .headers
+            .as_ref()
+            .and_then(|h| h.get(name))
+            .map(|v| v.as_str().to_owned())
+    };
+    (get(kn_nats::headers::TENANT_ID), get(kn_nats::headers::ORG_NODE_ID))
+}
+
 /// Handles one `kn.inval.org-node.<nodeId>` event (kn-dev spec p9/02 R30): the tenant check, then
 /// [`node_rule`]. A message that is not a tenant's node event is dropped.
-pub async fn on_node_event(state: &Identity, subject: &str, tenant_header: Option<&str>, payload: &[u8]) -> Handled {
-    let tenant = match check_tenant(&KN_INVAL, subject, tenant_header, payload) {
+pub async fn on_node_event(
+    state: &Identity,
+    subject: &str,
+    tenant_header: Option<&str>,
+    node_header: Option<&str>,
+    payload: &[u8],
+) -> Handled {
+    let tenant = match check_tenant(&KN_INVAL, subject, tenant_header, node_header, payload) {
         Verdict::Accept(Owner::Tenant(tenant)) => tenant,
         Verdict::Accept(Owner::Platform) => return Handled::Done,
         Verdict::Discard(reason) => {
@@ -676,9 +694,10 @@ pub async fn on_principal_event(
     state: &Identity,
     subject: &str,
     tenant_header: Option<&str>,
+    node_header: Option<&str>,
     payload: &[u8],
 ) -> Handled {
-    let tenant = match check_tenant(&KN_INVAL, subject, tenant_header, payload) {
+    let tenant = match check_tenant(&KN_INVAL, subject, tenant_header, node_header, payload) {
         Verdict::Accept(Owner::Tenant(tenant)) => tenant,
         Verdict::Accept(Owner::Platform) => return Handled::Done,
         Verdict::Discard(reason) => {
@@ -724,10 +743,11 @@ pub async fn on_tenant_event(
     state: &Identity,
     subject: &str,
     tenant_header: Option<&str>,
+    node_header: Option<&str>,
     payload: &[u8],
     progress: &dyn Progress,
 ) -> Handled {
-    let tenant = match check_tenant(&KN_CONFIG, subject, tenant_header, payload) {
+    let tenant = match check_tenant(&KN_CONFIG, subject, tenant_header, node_header, payload) {
         Verdict::Accept(Owner::Tenant(tenant)) => tenant.as_uuid(),
         Verdict::Accept(Owner::Platform) => match serde_json::from_slice::<PlatformEvent<RecordOf>>(payload) {
             Ok(event) => event.payload.record_id,
@@ -838,13 +858,16 @@ pub async fn run_tenant_sweep(
                     return Err("the tenant-sweep consumer ended".to_owned());
                 };
                 let message = message.map_err(|e| e.to_string())?;
-                let header = message
-                    .headers
-                    .as_ref()
-                    .and_then(|h| h.get(kn_nats::headers::TENANT_ID))
-                    .map(|v| v.as_str().to_owned());
-                let handled =
-                    on_tenant_event(state, &message.subject, header.as_deref(), &message.payload, &message).await;
+                let (header, node) = relay_headers(&message);
+                let handled = on_tenant_event(
+                    state,
+                    &message.subject,
+                    header.as_deref(),
+                    node.as_deref(),
+                    &message.payload,
+                    &message,
+                )
+                .await;
                 settle(&message, handled, state.settings.platform().sweep_retry()).await?;
             }
         }

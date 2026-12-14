@@ -124,6 +124,7 @@ fn call_id_is_scoped_by_tenant_caller_port_op_and_key() {
         id: Uuid::parse_str("0193f5a2-7000-7000-8000-000000000a01").unwrap(),
         principal: Uuid::now_v7(),
         module_id: "acc-shop".to_owned(),
+        binding: None,
     };
     assert_eq!(install.key(), "tenant-module:0193f5a2-7000-7000-8000-000000000a01");
     let system = Requester::System {
@@ -381,10 +382,12 @@ fn the_providers_body_is_port_call_v1() {
     )
     .unwrap();
     let id = Uuid::parse_str("0193f5a2-7000-7000-8000-000000000a01").unwrap();
+    let (node, assignment) = (Uuid::now_v7(), Uuid::now_v7());
     let requester = Requester::Install {
         id,
         principal: Uuid::now_v7(),
         module_id: "acc-shop".to_owned(),
+        binding: Some((node, assignment)),
     };
     let call = Uuid::now_v7();
     let bytes = body(call, &request, 1, &requester, Duration::from_millis(10_000));
@@ -399,6 +402,9 @@ fn the_providers_body_is_port_call_v1() {
     let claim = serde_json::to_value(requester.claim()).unwrap();
     assert_eq!(claim["user_type"], "SERVICE");
     assert_eq!(claim["source"], "port");
+    // Kn-dev spec p9/06 R43: a port call names the principal's binding.
+    assert_eq!(claim["nid"], node.to_string());
+    assert_eq!(claim["aid"], assignment.to_string());
     let system = Requester::System {
         module_id: "kn-identity".to_owned(),
     };

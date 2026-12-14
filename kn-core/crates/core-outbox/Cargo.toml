@@ -12,6 +12,8 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+futures.workspace = true
+jiff.workspace = true
 kn-audit.workspace = true
 kn-config.workspace = true
 kn-db.workspace = true
@@ -20,6 +22,8 @@ kn-outbox.workspace = true
 opentelemetry.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sqlx.workspace = true
+sqlx.features = ["postgres", "uuid"]
 thiserror.workspace = true
 tracing.workspace = true
 tracing-opentelemetry.workspace = true
@@ -28,7 +32,6 @@ uuid.features = ["v5", "v7"]
 
 [dev-dependencies]
 insta.workspace = true
-jiff.workspace = true
 kn-db = { workspace = true, features = ["testing"] }
 kn-outbox = { workspace = true, features = ["testing"] }
 opentelemetry_sdk.workspace = true

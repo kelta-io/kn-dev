@@ -616,6 +616,7 @@ async fn submit_errors_have_flow_names(pool: PgPoolOptions, connect: PgConnectOp
                 actor: Some(admin),
                 parameters: &parameters,
                 written: Some(&parameters),
+                context: None,
                 actor_via: None,
             };
             let prepared = tool.prepare(call).await?;
@@ -696,6 +697,7 @@ async fn submit_errors_have_flow_names(pool: PgPoolOptions, connect: PgConnectOp
         actor: Some(h.b.admin),
         parameters: &parameters,
         written: Some(&parameters),
+        context: None,
         actor_via: None,
     };
     let prepared = update.prepare(call).await.unwrap();
@@ -1081,4 +1083,187 @@ async fn assignment_filters_and_sorts(pool: PgPoolOptions, connect: PgConnectOpt
             }
         }
     }
+}
+
+/// A widget of `b` at `node`, written by its admin at the root: its id.
+async fn widget_at(h: &Harness, title: &str, node: Uuid) -> String {
+    record(
+        h,
+        "widgets",
+        json!({"title": title}),
+        json!({"orgNode": ["org-nodes", node]}),
+    )
+    .await
+}
+
+/// `PATCH widgets/{id}` as `b`'s admin, moving it to `node`.
+async fn move_widget(h: &Harness, id: &str, node: Uuid) -> (StatusCode, Value) {
+    let body = json!({"data": {"type": "widgets", "id": id, "attributes": {},
+        "relationships": {"orgNode": {"data": {"type": "org-nodes", "id": node}}}}});
+    h.call(
+        Method::PATCH,
+        &api_path(&h.b, &format!("widgets/{id}")),
+        &h.b,
+        Some(h.b.admin),
+        Some(body),
+    )
+    .await
+}
+
+/// A move of the widget `id` to `node` by a platform writer, through a pipeline that runs the
+/// record lock as the process does: the write's answer, rolled back either way.
+async fn platform_move(h: &Harness, id: &str, node: Uuid) -> Result<(), WriteError> {
+    let pipeline = h.pipeline.clone().with_record_lock(core_approvals::record_lock());
+    let tenants = TenantRegistry::new(h.db.clone());
+    tenants.load().await.unwrap();
+    let users = core_storage::UserCollections::new(h.db.clone(), Arc::new(crate::collections::Scopes(tenants)));
+    users.load().await.unwrap();
+    let engine = core_query::Engine::new(pipeline.clone(), users);
+    let scope = h.scope(&h.b).await;
+    let mut tx =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
+    let widgets = engine
+        .resolve(&mut tx, "widgets", core_query::Fresh::Database { lock: false })
+        .await
+        .unwrap()
+        .collection;
+    let request = Request::testing(&PLATFORM, None, None);
+    let written = pipeline
+        .update(
+            &mut Tx::Tenant(&mut tx),
+            &request,
+            &widgets,
+            Uuid::parse_str(id).unwrap(),
+            super::record(json!({"orgNode": node.to_string()})),
+        )
+        .await;
+    tx.rollback().await.unwrap();
+    written.map(|_| ())
+}
+
+/// Kn-dev spec p9/06 R27: a record with a pending request cannot move, by any writer: the
+/// submitter's admin, an `ADMIN_ONLY` process's exempt administrator (whose field updates pass)
+/// and a platform writer are all `409 RECORD_LOCKED`. Once the request is recalled, the move
+/// passes.
+#[sqlx::test(migrations = false)]
+async fn pending_record_cannot_move(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    world(&h).await;
+    let north = h.region_node(&h.b, "North").await;
+    let steps = json!([step("review", json!([{"user": FIRST}]))]);
+    let locked = process(&h, "locked", steps.clone(), json!({})).await;
+    let admin_only = process(&h, "admin-only", steps, json!({"recordEditability": "ADMIN_ONLY"})).await;
+
+    let first = widget(&h, json!({"title": "locked"})).await;
+    let request = submitted(&h, &first, Some(&locked)).await;
+    let (status, body) = move_widget(&h, &first, north).await;
+    assert_eq!((status, code(&body)), (StatusCode::CONFLICT, "RECORD_LOCKED"), "{body}");
+    let refused = platform_move(&h, &first, north).await.unwrap_err();
+    assert!(
+        matches!(
+            refused,
+            WriteError::Conflict {
+                code: "RECORD_LOCKED",
+                ..
+            }
+        ),
+        "{refused:?}"
+    );
+
+    let second = widget(&h, json!({"title": "admin-only"})).await;
+    submitted(&h, &second, Some(&admin_only)).await;
+    let (status, body) = h
+        .patch(&h.b, h.b.admin, "widgets", &second, json!({"title": "edited"}))
+        .await;
+    assert_eq!(status, StatusCode::OK, "the exempt administrator edits a field: {body}");
+    let (status, body) = move_widget(&h, &second, north).await;
+    assert_eq!((status, code(&body)), (StatusCode::CONFLICT, "RECORD_LOCKED"), "{body}");
+    let refused = platform_move(&h, &second, north).await.unwrap_err();
+    assert!(
+        matches!(
+            refused,
+            WriteError::Conflict {
+                code: "RECORD_LOCKED",
+                ..
+            }
+        ),
+        "{refused:?}"
+    );
+
+    // Recalled, the record moves.
+    let (status, body) = h
+        .patch(
+            &h.b,
+            h.b.admin,
+            "approval-requests",
+            &request,
+            json!({"status": "RECALLED"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(platform_move(&h, &first, north).await.is_ok());
+    let (status, body) = move_widget(&h, &first, north).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
+
+/// Kn-dev spec p9/06 R26, R28: a request sits at its record's node, and its assignments with it;
+/// an approver whose only live assignment does not cover that node (at it or an ancestor) is
+/// unavailable, `409 APPROVER_UNAVAILABLE`. The same approver is assigned at a node it covers.
+#[sqlx::test(migrations = false)]
+async fn approver_outside_the_node_is_unavailable(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    world(&h).await;
+    let north = h.region_node(&h.b, "North").await;
+    let south = h.region_node(&h.b, "South").await;
+    let second = approver(&h, SECOND).await;
+    let approvers = h.profile(&h.b, APPROVER).await;
+    let (status, body) = h.assign(&h.b, h.b.admin, second, south, approvers).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    // The approver's root assignment ends: South's is its only live one.
+    let root = h.root_of(&h.b, second).await;
+    let mut admin = h.tdb.admin().await;
+    sqlx::query("UPDATE org_assignment SET status = 'SUSPENDED' WHERE tenant_id = $1 AND id = $2")
+        .bind(h.b.uuid())
+        .bind(root)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    drop(admin);
+    let chosen = process(
+        &h,
+        "south",
+        json!([step("south", json!([{"user": SECOND}]))]),
+        json!({}),
+    )
+    .await;
+
+    let in_north = widget_at(&h, "n", north).await;
+    let (status, body) = submit(&h, h.b.admin, &in_north, Some(&chosen)).await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::CONFLICT, "APPROVER_UNAVAILABLE"),
+        "{body}"
+    );
+    assert_eq!(meta(&body, "step"), &json!("south"), "{body}");
+
+    let in_south = widget_at(&h, "s", south).await;
+    let id = submitted(&h, &in_south, Some(&chosen)).await;
+    let assigned = assignments(&h, &id).await;
+    assert_eq!(assigned.len(), 1, "{assigned:?}");
+    assert_eq!(assigned[0].1, second);
+    let mut admin = h.tdb.admin().await;
+    let request_node: Uuid = sqlx::query_scalar("SELECT org_node_id FROM approval_request WHERE id = $1::uuid")
+        .bind(&id)
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+    let assignment_node: Uuid =
+        sqlx::query_scalar("SELECT org_node_id FROM approval_assignment WHERE request_id = $1::uuid")
+            .bind(&id)
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+    assert_eq!((request_node, assignment_node), (south, south));
 }

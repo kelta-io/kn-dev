@@ -283,7 +283,7 @@ async fn checks(state: &BulkJobs, head: &RequestHead, request: &Request) -> Resu
     let limits = BulkSettings::of(records.settings(), scope.id()).await;
     let mut tx = records
         .db()
-        .begin_tenant_read(&scope, kn_db::NodeBinding::root("kn-core:bulk_jobs/create"))
+        .begin_tenant_read(&scope, gate.binding(&identity))
         .await
         .map_err(|e| ApiError::internal(&e))?;
     let caller = gate.caller(&identity, &mut tx).await?;

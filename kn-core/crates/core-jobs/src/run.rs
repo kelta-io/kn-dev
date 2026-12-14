@@ -34,6 +34,9 @@ pub struct TypeRun<'a> {
     pub parameters: &'a Value,
     /// The scheduled job's `runAs` email: the user a `runsAs: user` type acts as (spec p3/03 C16).
     pub run_as: Option<&'a str>,
+    /// The scheduled job's `fanOut` node type (kn-dev spec p9/06 R22): one run per active node of
+    /// the type. A fan-out tick is never detached (R23).
+    pub fan_out: Option<&'a str>,
     /// The slot the run is for.
     pub due_at: jiff::Timestamp,
     /// When the queue gives up on this attempt: its start plus the run's timeout (rule 8).
@@ -132,6 +135,7 @@ struct Loaded {
     job_type: String,
     parameters: Value,
     run_as: Option<String>,
+    fan_out: Option<String>,
     due_at: jiff::Timestamp,
 }
 
@@ -229,11 +233,12 @@ impl RunHandler {
             run_id,
             parameters: &run.parameters,
             run_as: run.run_as.as_deref(),
+            fan_out: run.fan_out.as_deref(),
             due_at: run.due_at,
             deadline,
             attempt: job.attempt.max(1),
         };
-        let detached = matches!(&engine, Engine::Core(handler) if handler.detached());
+        let detached = matches!(&engine, Engine::Core(handler) if handler.detached()) && run.fan_out.is_none();
         let result = match engine {
             Engine::Core(handler) => handler.run(type_run).await,
             Engine::Install(jobs, module) => jobs.run(&module, &ty.key, type_run).await,
@@ -344,6 +349,7 @@ impl Handler for RunHandler {
                     "ABANDONED",
                     format!("the run's process stopped on attempt {}", job.policy.max_attempts),
                 ),
+                GiveUp::ContextEnded(reason) => ("ORG_CONTEXT_ENDED", reason.to_string()),
             };
             sqlx::query("UPDATE job_run SET attempts = $3 WHERE tenant_id = $1 AND id = $2")
                 .bind(job.tenant.id().as_uuid())
@@ -363,12 +369,13 @@ fn is_final(status: &str) -> bool {
 }
 
 /// A run's row: status, type, parameters, `runAs`, and its slot in microseconds.
-type LoadedRow = (String, String, Option<Value>, Option<String>, i64);
+type LoadedRow = (String, String, Option<Value>, Option<String>, Option<String>, i64);
 
 async fn load(tx: &mut TenantTx<'_>, run_id: Uuid) -> Result<Option<Loaded>, sqlx::Error> {
     let tenant = tx.tenant().as_uuid();
     let row: Option<LoadedRow> = sqlx::query_as(
-        "SELECT r.status, r.job_type, s.parameters, s.run_as, (extract(epoch FROM r.due_at) * 1000000)::bigint FROM job_run r \
+        "SELECT r.status, r.job_type, s.parameters, s.run_as, s.fan_out ->> 'nodeType', \
+                (extract(epoch FROM r.due_at) * 1000000)::bigint FROM job_run r \
          LEFT JOIN scheduled_job s ON s.tenant_id = r.tenant_id AND s.id = r.scheduled_job_id \
          WHERE r.tenant_id = $1 AND r.id = $2 FOR UPDATE OF r",
     )
@@ -376,13 +383,16 @@ async fn load(tx: &mut TenantTx<'_>, run_id: Uuid) -> Result<Option<Loaded>, sql
     .bind(run_id)
     .fetch_optional(tx.conn())
     .await?;
-    Ok(row.map(|(status, job_type, parameters, run_as, due_us)| Loaded {
-        status,
-        job_type,
-        parameters: parameters.unwrap_or_else(|| json!({})),
-        run_as,
-        due_at: jiff::Timestamp::from_microsecond(due_us).unwrap_or(jiff::Timestamp::UNIX_EPOCH),
-    }))
+    Ok(
+        row.map(|(status, job_type, parameters, run_as, fan_out, due_us)| Loaded {
+            status,
+            job_type,
+            parameters: parameters.unwrap_or_else(|| json!({})),
+            run_as,
+            fan_out,
+            due_at: jiff::Timestamp::from_microsecond(due_us).unwrap_or(jiff::Timestamp::UNIX_EPOCH),
+        }),
+    )
 }
 
 /// A run's final state.
@@ -510,6 +520,7 @@ mod tests {
             timeout: Duration::from_secs(60),
             max_attempts: 1,
             backoff: Duration::from_secs(1),
+            fan_out: false,
         }
     }
 

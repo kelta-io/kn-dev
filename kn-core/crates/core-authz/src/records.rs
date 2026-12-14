@@ -112,6 +112,7 @@ impl Identity {
                 platform_admin: false,
                 via,
                 binding: None,
+                run: true,
             }),
             guest: false,
             credential: None,
@@ -186,6 +187,9 @@ struct User {
     /// The assertion's `nid` and `aid` (kn-dev spec p9/02 R26); `None` for a run, which reads
     /// its actor at the root.
     binding: Option<kn_service::assertion::Binding>,
+    /// A run's identity (kn-dev spec p9/06 R11, R18): its assignment may sit at an ancestor of
+    /// the bound node (a run narrowed to a record's node), never below it or elsewhere.
+    run: bool,
 }
 
 impl User {
@@ -381,6 +385,35 @@ fn guards_metadata(collection: &str) -> bool {
         || matches!(collection, "tenants" | "profile-field-permissions" | "auth-methods")
 }
 
+/// Kn-dev spec p9/06 R11, R18: a run's assignment is the one its context names, live, at the
+/// bound node or one of its ancestors (a record run narrows the writer's assignment to the
+/// record's node). An HTTP caller's stays exact ([`crate::caller::bound_live`]).
+async fn run_bound_live(
+    tx: &mut TenantTx<'_>,
+    principal: &Principal,
+    binding: &kn_service::assertion::Binding,
+) -> Result<bool, sqlx::Error> {
+    let Some(assignment) = principal
+        .assignment
+        .as_ref()
+        .filter(|a| a.id == binding.assignment && a.live())
+    else {
+        return Ok(false);
+    };
+    if assignment.org_node_id == binding.node {
+        return Ok(true);
+    }
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM org_node_closure \
+         WHERE tenant_id = $1 AND ancestor_id = $2 AND descendant_id = $3)",
+    )
+    .bind(tx.tenant().as_uuid())
+    .bind(assignment.org_node_id)
+    .bind(binding.node)
+    .fetch_one(tx.conn())
+    .await
+}
+
 fn refusal(refusal: Refusal) -> ApiError {
     match refusal {
         Refusal::Unauthorized => ApiError::unauthorized(),
@@ -407,15 +440,21 @@ impl Gate for RecordGate {
         if let Some(node) = identity.host_node.filter(|_| identity.guest && identity.user.is_none()) {
             return kn_db::NodeBinding::node(node);
         }
-        // Kn-dev spec p9/07 R14: the bound user, whose own assignments it reads at every node.
         match identity
             .user
             .and_then(|user| user.binding.map(|binding| (user.id, binding)))
         {
-            Some((_, binding)) if binding.is_root(identity.tenant.id.as_uuid()) => {
-                kn_db::NodeBinding::node(binding.node)
+            // Kn-dev spec p9/06 R56: the assignment rides along for the request's audit events;
+            // kn-dev spec p9/07 R14: below the root, the bound user too, whose own assignments
+            // it reads at every node.
+            Some((user, binding)) => {
+                let bound = kn_db::NodeBinding::assigned(binding.node, binding.assignment);
+                if binding.is_root(identity.tenant.id.as_uuid()) {
+                    bound
+                } else {
+                    bound.with_user(user)
+                }
             }
-            Some((user, binding)) => kn_db::NodeBinding::node_of_user(binding.node, user),
             None => kn_db::NodeBinding::root("core-authz:records"),
         }
     }
@@ -764,13 +803,21 @@ impl Gate for RecordGate {
                     RecordCaller::Anonymous
                 });
             };
-            let read = principal::read_bound(tx, user.id, user.platform_admin, user.bound())
+            let mut read = principal::read_bound(tx, user.id, user.platform_admin, user.bound())
                 .await
-                .map_err(|e| ApiError::internal(&e))?
-                .filter(|principal| {
-                    user.binding
-                        .is_none_or(|binding| crate::caller::bound_live(principal, &binding))
-                });
+                .map_err(|e| ApiError::internal(&e))?;
+            if let Some(binding) = user.binding {
+                let live = match &read {
+                    Some(principal) if user.run => run_bound_live(tx, principal, &binding)
+                        .await
+                        .map_err(|e| ApiError::internal(&e))?,
+                    Some(principal) => crate::caller::bound_live(principal, &binding),
+                    None => false,
+                };
+                if !live {
+                    read = None;
+                }
+            }
             match (read, user.via) {
                 (Some(principal), None) if principal.status == ACTIVE => Ok(RecordCaller::User(Box::new(principal))),
                 // Kn-dev spec p5/01 C11: the delegated principal is built once, here.
@@ -1066,6 +1113,81 @@ impl Gate for RecordGate {
             RecordCaller::Anonymous => false,
         };
         judged && self.authorization.is_some()
+    }
+
+    /// Kn-dev spec p9/06 R57–R60: the request's rows judged against its binding, in a write
+    /// transaction bound as the read was. A run's or a module call's own reads write nothing
+    /// (R60); `audit.ancestor-reads` `off` skips it (R59). A refused enqueue is the read's answer.
+    fn ancestor_read<'a>(
+        &'a self,
+        identity: &'a Identity,
+        pipeline: &'a core_metadata::Pipeline,
+        rows: core_api::records::NodeRows,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        Box::pin(async move {
+            let tenant = identity.tenant.id;
+            // Rows only at the binding's own node: nothing to judge, no transaction.
+            let node = identity
+                .user
+                .and_then(|user| user.binding)
+                .map_or(tenant.as_uuid(), |binding| binding.node);
+            if identity.run || rows.nodes.iter().all(|row| *row == node) {
+                return Ok(());
+            }
+            let max_nodes = match &self.settings {
+                Some(settings) => {
+                    let view = settings
+                        .tenant(tenant)
+                        .await
+                        .map_err(|e| ApiError::busy(&e.to_string()))?;
+                    let switch = view.get::<String>(crate::audit::ANCESTOR_READS).ok();
+                    if !crate::audit::enabled(switch.as_deref()) {
+                        return Ok(());
+                    }
+                    crate::audit::max_nodes(
+                        settings
+                            .platform()
+                            .u64_or(crate::audit::ANCESTOR_READS_MAX_NODES, crate::audit::DEFAULT_MAX_NODES),
+                    )
+                }
+                None => crate::audit::max_nodes(crate::audit::DEFAULT_MAX_NODES),
+            };
+            let mut tx = self
+                .db
+                .begin_tenant(&identity.tenant.scope(), self.binding(identity))
+                .await
+                .map_err(|e| ApiError::busy(&e.to_string()))?;
+            let reader = crate::audit::Reader {
+                actor: rows.actor.as_ref(),
+                correlation: rows.correlation.as_deref(),
+                client: rows.client.as_ref(),
+            };
+            let emitter = pipeline.emitter();
+            // Fails closed: an event that is due and no audit log to take it is a `503`.
+            let receipt = match emitter.audit() {
+                Some(queue) => {
+                    crate::audit::ancestor_read(&mut tx, queue, reader, &rows.collection, &rows.nodes, max_nodes)
+                        .await?
+                }
+                None => {
+                    if !crate::audit::below(&mut tx, &rows.nodes).await?.is_empty() {
+                        return Err(ApiError::busy("the audit log is not wired"));
+                    }
+                    None
+                }
+            };
+            match receipt {
+                Some(receipt) => {
+                    emitter
+                        .outbox()
+                        .commit(tx, vec![receipt])
+                        .await
+                        .map_err(|e| ApiError::busy(&e.to_string()))?;
+                }
+                None => tx.rollback().await.map_err(|e| ApiError::busy(&e.to_string()))?,
+            }
+            Ok(())
+        })
     }
 
     fn actor(&self, caller: &RecordCaller) -> Option<Actor> {
@@ -1962,6 +2084,7 @@ impl RecordGate {
                             .map_err(|e| ApiError::busy(&e.to_string()))?,
                     via,
                     binding: Some(binding),
+                    run: false,
                 })
             }
             None => None,

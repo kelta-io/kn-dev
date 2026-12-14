@@ -125,6 +125,7 @@ impl DeclaredRoute {
             acts_for: None,
             oauth_resource: false,
             delegated_callers: false,
+            tree: None,
             timeouts: self.timeouts,
             max_body_bytes: self.max_body_bytes,
             forward_credentials: self.forward_credentials,
@@ -193,6 +194,13 @@ pub struct Route {
     /// routes loads on an edge that predates the member.
     #[serde(default, skip_serializing_if = "is_false")]
     pub delegated_callers: bool,
+    /// A module's derived route's own org-tree scope (kn-dev spec p9/06 R44, R45): `reach`,
+    /// `self`, `root-only` or `public`, as its `module-routes.json` declares it; absent means
+    /// `root-only`. The gates read it only for a module owner with no entry in kn-protocol's
+    /// tree table ([`tree::TreeTable::route_scope`]). Serialized only when declared, so a
+    /// document without it loads on an edge that predates the member.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tree: Option<tree::Scope>,
     /// Overrides of the `edge.upstream.*` timeouts.
     #[serde(default, skip_serializing_if = "Timeouts::is_empty")]
     pub timeouts: Timeouts,

@@ -939,10 +939,12 @@ async fn platform_event_has_no_tenant(pool: PgPoolOptions, connect: PgConnectOpt
     relay.stop().await;
     let stored = last_message(&nats, "KN_CONFIG", &subject).await;
     assert_eq!(header(&stored, "X-Tenant-Id"), None);
+    assert_eq!(header(&stored, "X-Org-Node-Id"), None);
     let body: serde_json::Value = serde_json::from_slice(&stored.payload).unwrap();
     assert_eq!(body["tenantId"], serde_json::Value::Null);
+    assert_eq!(body["orgNodeId"], serde_json::Value::Null);
     assert_eq!(
-        kn_nats::check_tenant(&KN_CONFIG, &subject, None, &stored.payload),
+        kn_nats::check_tenant(&KN_CONFIG, &subject, None, None, &stored.payload),
         Verdict::Accept(Owner::Platform)
     );
 }
@@ -1510,4 +1512,77 @@ async fn oldest_age_reads_the_oldest_head_of_both_tables(pool: PgPoolOptions, co
         .unwrap();
     tx.commit().await.unwrap();
     assert!(relay.oldest_age().await.unwrap().unwrap() >= Duration::from_secs(3599));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Kn-dev spec p9/06 R5, R37: the row's org node
+// ---------------------------------------------------------------------------------------------
+
+/// R37: the relay sets `X-Org-Node-Id` from the row's node beside `X-Tenant-Id`; a message that
+/// names none is the tenant's root, and a platform row has neither header.
+#[sqlx::test(migrations = false)]
+async fn relay_sets_org_node_header(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let t = TestOutbox::provision(pool, connect).await;
+    let scope = t.tenant("acme").await;
+    let tenant = scope.id().as_uuid();
+    let node = Uuid::now_v7();
+    let fake = Arc::new(Fake::default());
+    let relay = run(relay_with(&t, fake.clone(), fast()));
+    write(&t, &scope, message("kn.test.node", "k", "a").with_org_node(Some(node))).await;
+    write(&t, &scope, message("kn.test.root", "k", "b")).await;
+    write_platform(
+        &t,
+        EventScope::Platform,
+        message("kn.test.platform", "k", "c").with_org_node(Some(node)),
+    )
+    .await;
+    until("three published", Duration::from_secs(5), || fake.count() == 3).await;
+    relay.stop().await;
+    let sent = fake.sent();
+    let of = |subject: &str| sent.iter().find(|m| m.subject == subject).unwrap().clone();
+    let at_node = of("kn.test.node");
+    assert_eq!(at_node.header("X-Tenant-Id"), Some(tenant.to_string().as_str()));
+    assert_eq!(at_node.header("X-Org-Node-Id"), Some(node.to_string().as_str()));
+    assert_eq!(
+        of("kn.test.root").header("X-Org-Node-Id"),
+        Some(tenant.to_string().as_str())
+    );
+    let platform = of("kn.test.platform");
+    assert_eq!(platform.header("X-Tenant-Id"), None);
+    assert_eq!(platform.header("X-Org-Node-Id"), None);
+}
+
+/// R5, R37: a row moved to `outbox_dead` keeps its node, and a replay restores it, so the replayed
+/// message names the same node and never falls back to the root.
+#[sqlx::test(migrations = false)]
+async fn dead_replay_keeps_the_node(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let t = TestOutbox::provision(pool, connect).await;
+    let scope = t.tenant("acme").await;
+    let node = Uuid::now_v7();
+    let fake = Arc::new(Fake::default());
+    fake.state.lock().unwrap().too_big.insert("kn.test.big".to_owned());
+    let relay = run(relay_with(&t, fake.clone(), fast()));
+    let big = write(&t, &scope, message("kn.test.big", "k", "big").with_org_node(Some(node))).await;
+    until_async("dead", Duration::from_secs(5), || async {
+        let mut tx = t.db.begin_platform("test: dead rows").await.unwrap();
+        let n = dead::list(&mut tx, 10).await.unwrap().len();
+        tx.rollback().await.unwrap();
+        n == 1
+    })
+    .await;
+    relay.stop().await;
+    let mut tx = t.db.begin_platform("test: dead rows").await.unwrap();
+    let rows = dead::list(&mut tx, 10).await.unwrap();
+    assert_eq!(rows[0].id, big.id());
+    assert_eq!(rows[0].org_node, Some(node));
+    assert!(dead::replay(&mut tx, big.id()).await.unwrap());
+    tx.commit().await.unwrap();
+
+    fake.state.lock().unwrap().too_big.clear();
+    let relay = run(relay_with(&t, fake.clone(), fast()));
+    until("replayed", Duration::from_secs(5), || fake.count() == 1).await;
+    relay.stop().await;
+    let sent = fake.sent();
+    assert_eq!(sent[0].id, big.id());
+    assert_eq!(sent[0].header("X-Org-Node-Id"), Some(node.to_string().as_str()));
 }

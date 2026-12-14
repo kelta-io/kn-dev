@@ -158,7 +158,9 @@ pub async fn wake(
         event.to_bytes().map_err(|_| Error::Invalid)?,
         PartitionKey::new([tenant.as_bytes().as_slice(), lock.user().as_bytes().as_slice()]),
     )
-    .with_id(event.event_id);
+    .with_id(event.event_id)
+    // Kn-dev spec p9/06 R37: the row names the envelope's node.
+    .with_org_node(event.org_node_id);
     outbox.enqueue(tx, message).await.map_err(|_| Error::Database)
 }
 

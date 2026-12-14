@@ -2880,6 +2880,9 @@ pub mod module_routes {
             default = "defaults::default_nzu64::<::std::num::NonZeroU64, 30000>"
         )]
         pub timeout_ms: ::std::num::NonZeroU64,
+        ///kn-dev spec p9/06 R44–R46: the route's org-tree scope, read by the edge's tree guard and core's tree gate when kn-protocol's `generated/tree-operations.json` has no entry for this module (an out-of-tree module); absent means `root-only`, refused to a credential bound below the tenant's root (`403 ORG_NODE_NOT_ENFORCED`). `self`: the module serves its own data only for the caller, scoped by `caller.nid`/`caller.aid`, and every platform call it makes for the route uses the caller's delegated token; a fetched or registered version needs `actsFor: caller` with it (`ROUTES` `treeNeedsActsFor`). `reach` needs the module's owner among the tree's enforcing owners, which only a reviewed in-tree module joins: in a fetched version it is `ROUTES` `treeReachNotEnforced`. `public` only on a `public` route, and a `public` route takes no other value (`enum`). The derived edge route carries it; the install consent lists a route opened below the root, and an upgrade that opens one, or moves it from `self` to `reach`, widens consent.
+        #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+        pub tree: ::std::option::Option<RouteTree>,
     }
     ///A redirect answer (kn-dev spec p4/12 C19): the module answers `2xx` with a JSON:API document whose `data.attributes.url` is the page the caller's browser opens next (a hosted checkout, a provider's consent page). Core reads every `2xx` answer of such a route (at most 16 KiB), requires an absolute `https` URL with no userinfo, the default port and a host in `hosts`, and answers `200` with a document it writes itself (`data.type` and `data.id` copied, `data.attributes.url` re-serialized); anything else is `502 MODULE_ANSWER_REFUSED`, and the URL is never echoed. A module `4xx` passes as on any route. Only on a `required` `http` route whose `methods` are exactly `["POST"]`. The plan lists the hosts under the route, and a new `answer` or an added host widens consent. The derived edge route does not carry it: core reads it from the installed version's file.
     #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -3441,6 +3444,69 @@ pub mod module_routes {
     impl ::std::default::Default for RouteResponseMode {
         fn default() -> Self {
             RouteResponseMode::Buffered
+        }
+    }
+    ///kn-dev spec p9/06 R44–R46: the route's org-tree scope, read by the edge's tree guard and core's tree gate when kn-protocol's `generated/tree-operations.json` has no entry for this module (an out-of-tree module); absent means `root-only`, refused to a credential bound below the tenant's root (`403 ORG_NODE_NOT_ENFORCED`). `self`: the module serves its own data only for the caller, scoped by `caller.nid`/`caller.aid`, and every platform call it makes for the route uses the caller's delegated token; a fetched or registered version needs `actsFor: caller` with it (`ROUTES` `treeNeedsActsFor`). `reach` needs the module's owner among the tree's enforcing owners, which only a reviewed in-tree module joins: in a fetched version it is `ROUTES` `treeReachNotEnforced`. `public` only on a `public` route, and a `public` route takes no other value (`enum`). The derived edge route carries it; the install consent lists a route opened below the root, and an upgrade that opens one, or moves it from `self` to `reach`, widens consent.
+    #[derive(
+        ::serde::Deserialize,
+        ::serde::Serialize,
+        Clone,
+        Copy,
+        Debug,
+        Eq,
+        Hash,
+        Ord,
+        PartialEq,
+        PartialOrd
+    )]
+    pub enum RouteTree {
+        #[serde(rename = "reach")]
+        Reach,
+        #[serde(rename = "self")]
+        Self_,
+        #[serde(rename = "root-only")]
+        RootOnly,
+        #[serde(rename = "public")]
+        Public,
+    }
+    impl ::std::fmt::Display for RouteTree {
+        fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+            match *self {
+                Self::Reach => f.write_str("reach"),
+                Self::Self_ => f.write_str("self"),
+                Self::RootOnly => f.write_str("root-only"),
+                Self::Public => f.write_str("public"),
+            }
+        }
+    }
+    impl ::std::str::FromStr for RouteTree {
+        type Err = self::error::ConversionError;
+        fn from_str(
+            value: &str,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            match value {
+                "reach" => Ok(Self::Reach),
+                "self" => Ok(Self::Self_),
+                "root-only" => Ok(Self::RootOnly),
+                "public" => Ok(Self::Public),
+                _ => Err("invalid value".into()),
+            }
+        }
+    }
+    impl ::std::convert::TryFrom<&str> for RouteTree {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: &str,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    impl ::std::convert::TryFrom<::std::string::String> for RouteTree {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: ::std::string::String,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
         }
     }
     /// Generation of default values for serde.
@@ -4485,6 +4551,9 @@ pub mod event_delivery {
         ///The event's `timestamp`.
         #[serde(rename = "occurredAt")]
         pub occurred_at: ::jiff::Timestamp,
+        ///The org node the event is about, the envelope's `orgNodeId` (kn-dev spec p9/06 R36, R40): a record event's record's node after the write (a delete's the node it had); the tenant's root (its id) for an event about no node. The install's principal reads every event of the tenant; a module acts at this node by naming it (R47, R48).
+        #[serde(rename = "orgNodeId")]
+        pub org_node_id: ::uuid::Uuid,
         ///The event's payload, which the entry's `inputSchema` describes.
         pub payload: ::serde_json::Value,
         ///The event's `eventType`: an `event-types` entry.
@@ -4505,6 +4574,9 @@ pub mod event_delivery {
         ///The event's `timestamp`.
         #[serde(rename = "occurredAt")]
         pub occurred_at: ::jiff::Timestamp,
+        ///The org node the event is about, the envelope's `orgNodeId` (kn-dev spec p9/06 R36, R40): a record event's record's node after the write (a delete's the node it had); the tenant's root (its id) for an event about no node. The install's principal reads every event of the tenant; a module acts at this node by naming it (R47, R48).
+        #[serde(rename = "orgNodeId")]
+        pub org_node_id: ::uuid::Uuid,
         ///The event's `eventType`: an `event-types` entry.
         #[serde(rename = "type")]
         pub type_: EventType,
@@ -4702,6 +4774,9 @@ pub mod event_delivery {
         ///The event's `timestamp`.
         #[serde(rename = "occurredAt")]
         pub occurred_at: ::jiff::Timestamp,
+        ///The org node the event is about, the envelope's `orgNodeId` (kn-dev spec p9/06 R36, R40): a record event's record's node after the write (a delete's the node it had); the tenant's root (its id) for an event about no node. The install's principal reads every event of the tenant; a module acts at this node by naming it (R47, R48).
+        #[serde(rename = "orgNodeId")]
+        pub org_node_id: ::uuid::Uuid,
         ///`true` when the event was too large for the stream (kn-dev spec p1/05 R10): `record` is `{type, id}` and the module reads the record with its token.
         #[serde(rename = "payloadOmitted")]
         pub payload_omitted: bool,
@@ -6650,8 +6725,27 @@ pub mod module_event {
     #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Default)]
     #[serde(deny_unknown_fields)]
     pub struct CreateDataRelationships {
+        #[serde(
+            rename = "orgNode",
+            skip_serializing_if = "::std::option::Option::is_none"
+        )]
+        pub org_node: ::std::option::Option<CreateDataRelationshipsOrgNode>,
         #[serde(skip_serializing_if = "::std::option::Option::is_none")]
         pub run: ::std::option::Option<CreateDataRelationshipsRun>,
+    }
+    ///The org-tree node the event is about (kn-dev spec p9/06 R48): one of the tenant's nodes, else `400 reference` at `/data/relationships/orgNode`. The envelope's `orgNodeId` names it; absent, the tenant's root. The install's principal holds a root assignment, so any node of the tenant may be named.
+    #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+    #[serde(deny_unknown_fields)]
+    pub struct CreateDataRelationshipsOrgNode {
+        pub data: CreateDataRelationshipsOrgNodeData,
+    }
+    ///`CreateDataRelationshipsOrgNodeData`
+    #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+    #[serde(deny_unknown_fields)]
+    pub struct CreateDataRelationshipsOrgNodeData {
+        pub id: ::uuid::Uuid,
+        #[serde(rename = "type")]
+        pub type_: ::serde_json::Value,
     }
     ///The flow run that caused the event (C23): one of the tenant's runs, else `400 reference` at `/data/relationships/run`. The event's `correlationId` is that run's root run id, so the chain depth of the flows it starts counts on.
     #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -6673,6 +6767,8 @@ pub mod module_event {
         pub attributes: ModuleEventAttributes,
         ///The event id: the request's `data.id`, or a new UUIDv7.
         pub id: ::uuid::Uuid,
+        #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+        pub relationships: ::std::option::Option<ModuleEventRelationships>,
         #[serde(rename = "type")]
         pub type_: ::serde_json::Value,
     }
@@ -6749,6 +6845,24 @@ pub mod module_event {
                     <D::Error as ::serde::de::Error>::custom(e.to_string())
                 })
         }
+    }
+    ///`ModuleEventRelationships`
+    #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+    pub struct ModuleEventRelationships {
+        #[serde(rename = "orgNode")]
+        pub org_node: ModuleEventRelationshipsOrgNode,
+    }
+    ///The node the event names (kn-dev spec p9/06 R48): the request's `orgNode`, else the tenant's root.
+    #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+    pub struct ModuleEventRelationshipsOrgNode {
+        pub data: ModuleEventRelationshipsOrgNodeData,
+    }
+    ///`ModuleEventRelationshipsOrgNodeData`
+    #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+    pub struct ModuleEventRelationshipsOrgNodeData {
+        pub id: ::uuid::Uuid,
+        #[serde(rename = "type")]
+        pub type_: ::serde_json::Value,
     }
     /// Error types.
     pub mod error {
@@ -8278,6 +8392,9 @@ pub mod conformance_fixtures {
         ///The event's `timestamp`.
         #[serde(rename = "occurredAt")]
         pub occurred_at: ::jiff::Timestamp,
+        ///The org node the event is about, the envelope's `orgNodeId` (kn-dev spec p9/06 R36, R40): a record event's record's node after the write (a delete's the node it had); the tenant's root (its id) for an event about no node. The install's principal reads every event of the tenant; a module acts at this node by naming it (R47, R48).
+        #[serde(rename = "orgNodeId")]
+        pub org_node_id: ::uuid::Uuid,
         ///The event's payload, which the entry's `inputSchema` describes.
         pub payload: ::serde_json::Value,
         ///The event's `eventType`: an `event-types` entry.
@@ -8298,6 +8415,9 @@ pub mod conformance_fixtures {
         ///The event's `timestamp`.
         #[serde(rename = "occurredAt")]
         pub occurred_at: ::jiff::Timestamp,
+        ///The org node the event is about, the envelope's `orgNodeId` (kn-dev spec p9/06 R36, R40): a record event's record's node after the write (a delete's the node it had); the tenant's root (its id) for an event about no node. The install's principal reads every event of the tenant; a module acts at this node by naming it (R47, R48).
+        #[serde(rename = "orgNodeId")]
+        pub org_node_id: ::uuid::Uuid,
         ///The event's `eventType`: an `event-types` entry.
         #[serde(rename = "type")]
         pub type_: EventType,
@@ -9211,6 +9331,9 @@ pub mod conformance_fixtures {
         ///The event's `timestamp`.
         #[serde(rename = "occurredAt")]
         pub occurred_at: ::jiff::Timestamp,
+        ///The org node the event is about, the envelope's `orgNodeId` (kn-dev spec p9/06 R36, R40): a record event's record's node after the write (a delete's the node it had); the tenant's root (its id) for an event about no node. The install's principal reads every event of the tenant; a module acts at this node by naming it (R47, R48).
+        #[serde(rename = "orgNodeId")]
+        pub org_node_id: ::uuid::Uuid,
         ///`true` when the event was too large for the stream (kn-dev spec p1/05 R10): `record` is `{type, id}` and the module reads the record with its token.
         #[serde(rename = "payloadOmitted")]
         pub payload_omitted: bool,

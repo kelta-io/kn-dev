@@ -37,7 +37,7 @@ paths:
       operationId: listAgentViews
       x-kn-agent: {expose: tool, tier: read, gate: none}
       x-kn-caller: member
-      x-kn-tree: {scope: root-only, until: p9/06}
+      x-kn-tree: {scope: self}
       summary: The saved views offered to agents that you may open.
       description: |
         R7: the views R4 admits for this caller, in one proof statement, without their
@@ -79,7 +79,7 @@ paths:
       operationId: getAgentView
       x-kn-agent: {expose: tool, tier: read, gate: none}
       x-kn-caller: member
-      x-kn-tree: {scope: root-only, until: p9/06}
+      x-kn-tree: {scope: self}
       summary: One saved view offered to agents, with its definition and links.
       description: |
         R6: one `agent-views` resource: `contractVersion` 1, `displayName`, `description`,
@@ -116,7 +116,7 @@ paths:
       operationId: getAgentRecordPage
       x-kn-agent: {expose: tool, tier: read, gate: none}
       x-kn-caller: member
-      x-kn-tree: {scope: root-only, until: p9/06}
+      x-kn-tree: {scope: self}
       summary: A collection's record page, as the app resolves it for you.
       description: |
         R8: the caller's record page of `collection`, resolved as the manifest resolves

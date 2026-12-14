@@ -177,6 +177,7 @@ fn the_body_matches_action_call_v1() {
         actor_via: None,
         parameters: &parameters,
         written: None,
+        context: None,
     };
     let settings = json!({"region": "eu"});
     let sent = body(
@@ -397,6 +398,7 @@ fn direct_body_matches_action_call_v1() {
         actor_via: None,
         parameters: &parameters,
         written: None,
+        context: None,
     };
     let mut entry = entry();
     entry.visit_id = Uuid::now_v7();

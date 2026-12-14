@@ -201,8 +201,10 @@ async fn module_catch_all_asks_the_module_owner() {
     assert_eq!(question("/acme/api/accounts").unwrap().0, "core");
     let f = Fixture::new();
     let below = f.below();
-    // A module with no operations in kn-protocol has no entry.
-    f.refused(f.signed(&below, "GET", "/modules/acc-x/plans")).await;
+    // A module with no operations in kn-protocol has no entry: its route handler decides by the
+    // route's own `tree` (kn-dev spec p9/06 R45, `module_route_without_entry_reads_the_registry`).
+    f.passed(f.signed(&below, "GET", "/modules/acc-x/plans"), "module")
+        .await;
     let t = table().unwrap();
     for entry in t.entries().filter(|e| e.owner.starts_with("module:") && e.tenant) {
         let path: String = entry
@@ -351,6 +353,48 @@ async fn an_encoded_underscore_stays_a_sub_resource() {
     assert!(admits(&axum::http::Method::GET, "/acme/api/accounts/x01").is_some());
     assert!(admits(&axum::http::Method::OPTIONS, "/acme/api/me").is_none());
     assert_eq!(question("/"), None);
+}
+
+/// Kn-dev spec p9/06 R45: a module with no entry in the table is decided by the matched route's
+/// own `tree`: the gate admits the call to the module-route handler only (no other route under
+/// the path is deferred), and [`module_route_admits`] passes a `self` route alone; an in-tree
+/// module's routes keep their entries whatever the route says.
+#[tokio::test]
+async fn module_route_without_entry_reads_the_registry() {
+    use axum::http::Method as Http;
+    assert_eq!(
+        verdict(&Http::GET, "/acme/modules/acc-x/plans", "/{slug}/modules/{*rest}"),
+        Verdict::Deferred
+    );
+    assert_eq!(
+        verdict(&Http::GET, "/acme/modules/acc-x/plans", "/{slug}/api/{collection}"),
+        Verdict::Refused
+    );
+    let path = "/acme/modules/acc-x/mine";
+    assert!(module_route_admits(&Http::GET, path, Some(Scope::Own)));
+    for tree in [None, Some(Scope::RootOnly), Some(Scope::Reach), Some(Scope::Public)] {
+        assert!(!module_route_admits(&Http::GET, path, tree), "{tree:?}");
+    }
+    // An in-tree module: its root-only entries stay refused, at the gate and in the handler.
+    let t = table().unwrap();
+    if let Some(entry) = t
+        .entries()
+        .find(|e| e.owner.starts_with("module:") && e.tenant && e.tree.scope == Scope::RootOnly)
+    {
+        let concrete: String = entry
+            .pattern
+            .split('/')
+            .map(|s| if s.starts_with('{') { "x01" } else { s })
+            .collect::<Vec<_>>()
+            .join("/");
+        let path = format!("/acme{concrete}");
+        let method = Http::from_bytes(entry.method.to_string().as_bytes()).unwrap();
+        assert_eq!(verdict(&method, &path, "/{slug}/modules/{*rest}"), Verdict::Refused);
+        assert!(!module_route_admits(&method, &path, Some(Scope::Own)));
+    }
+    let f = Fixture::new();
+    f.passed(f.signed(&f.below(), "GET", "/modules/acc-x/mine"), "module")
+        .await;
 }
 
 /// Kn-dev spec p9/07 R31, R33: the literal operations of `org-admin.yaml` beat the generic

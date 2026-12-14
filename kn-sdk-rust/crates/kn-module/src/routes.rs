@@ -980,6 +980,7 @@ mod tests {
             max_body_bytes,
             answer: None,
             response_mode: kn_routes::module::ResponseMode::Buffered,
+            tree: None,
         }
     }
 

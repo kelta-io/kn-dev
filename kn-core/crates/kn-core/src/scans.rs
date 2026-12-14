@@ -111,6 +111,11 @@ const CLASSIFIED: &[(&str, Reads, &str)] = &[
         "the assignments themselves",
     ),
     (
+        "core-org-tree/src/hop.rs",
+        Reads::Bound,
+        "the hop check (kn-dev spec p9/06 R3): the work's own assignment's profile, never the projection",
+    ),
+    (
         "core-org-tree/src/assignments.rs",
         Reads::Holders,
         "R3's write path and the assignment rules",
@@ -144,6 +149,11 @@ const CLASSIFIED: &[(&str, Reads, &str)] = &[
         "core-authz/src/org_invitations.rs",
         Reads::Holders,
         "kn-dev spec p9/07 R20: the invitation's assignment and its row name the granted profile",
+    ),
+    (
+        "core-metadata/src/flows.rs",
+        Reads::Holders,
+        "kn-dev spec p9/06 R5, R15, R16: runAs reads its assignments' profiles; platform_user only for the email and status",
     ),
     (
         "kn-core/src/migrate/org_tree.rs",
@@ -257,7 +267,7 @@ const ROOT_BINDINGS: &[(&str, &str)] = &[
     ("core-authz:config_export", ROUTE),
     ("core-authz:config_plan", ROUTE),
     ("core-authz:config_reset", ROUTE),
-    ("core-authz:flow_launch", ROUTE),
+    ("core-authz:flow_launch", ENTRY),
     ("core-authz:grant", ROUTE),
     ("core-authz:internal", INTERNAL),
     ("core-authz:internal/sign_in", INTERNAL),
@@ -271,7 +281,6 @@ const ROOT_BINDINGS: &[(&str, &str)] = &[
     ("core-authz:sandboxes", ROUTE),
     ("core-authz:ui_messages", ENTRY),
     ("core-authz:views", CONFIG),
-    ("core-flow-runs:engine", FLOW),
     ("core-flow-runs:job", FLOW),
     ("core-flow-runs:webhook", FLOW),
     ("core-jobs:retention", BACKGROUND),
@@ -311,8 +320,6 @@ const ROOT_BINDINGS: &[(&str, &str)] = &[
     ("kn-core:audit/receipts", BACKGROUND),
     ("kn-core:audit_writer", BACKGROUND),
     ("kn-core:audit_writer/dead", BACKGROUND),
-    ("kn-core:bulk_jobs/batch", BACKGROUND),
-    ("kn-core:bulk_jobs/create", ROUTE),
     ("kn-core:bulk_jobs/retention", BACKGROUND),
     ("kn-core:cli", OPERATOR),
     ("kn-core:collections", OPERATOR),
@@ -320,9 +327,7 @@ const ROOT_BINDINGS: &[(&str, &str)] = &[
     ("kn-core:config_git/push", BACKGROUND),
     ("kn-core:config_git/request", ROUTE),
     ("kn-core:connected_apps", INTERNAL),
-    ("kn-core:documents/generate", ROUTE),
     ("kn-core:documents/preview", ROUTE),
-    ("kn-core:documents/read", ROUTE),
     ("kn-core:documents/retention", BACKGROUND),
     ("kn-core:federation", ROUTE),
     ("kn-core:federation/job", BACKGROUND),
@@ -338,8 +343,8 @@ const ROOT_BINDINGS: &[(&str, &str)] = &[
     ("kn-core:module_routes", ROUTE),
     ("kn-core:module_routes/streams", BACKGROUND),
     ("kn-core:oauth_resources", INTERNAL),
-    ("kn-core:operation_plans/api", ROUTE),
-    ("kn-core:operation_plans/consume", ROUTE),
+    ("kn-core:operation_plans/api", ENTRY),
+    ("kn-core:operation_plans/consume", ENTRY),
     ("kn-core:certificates", DOMAINS),
     ("kn-core:domains/api", ROUTE),
     ("kn-core:domains/check", DOMAINS),
@@ -354,7 +359,6 @@ const ROOT_BINDINGS: &[(&str, &str)] = &[
     ("kn-core:protection", OPERATOR),
     ("kn-core:protection/vault", OPERATOR),
     ("kn-core:record_tools", FLOW),
-    ("kn-core:record_tools/documents", FLOW),
     ("kn-core:settings", BACKGROUND),
     ("kn-core:tenancy", BACKGROUND),
     ("kn-core:vault/api_operation", FLOW),
@@ -431,10 +435,14 @@ fn root_bindings() {
 /// binding, and every other request handler's root binding is one of [`ROOT_BINDINGS`]' reasons.
 #[test]
 fn request_handlers_bind_the_caller() {
-    let needle = ["NodeBinding::", "node("].concat();
+    // `assigned(`: a node with the caller's assignment (kn-dev spec p9/06 R56).
+    let needles = [
+        ["NodeBinding::", "node("].concat(),
+        ["NodeBinding::", "assigned("].concat(),
+    ];
     let found: BTreeSet<String> = sources()
         .into_iter()
-        .filter(|(_, text)| text.contains(needle.as_str()))
+        .filter(|(_, text)| needles.iter().any(|needle| text.contains(needle.as_str())))
         .map(|(path, _)| path)
         .collect();
     let listed: BTreeSet<String> = NODE_BINDINGS.iter().map(|(path, _)| (*path).to_owned()).collect();

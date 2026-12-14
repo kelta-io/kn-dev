@@ -389,8 +389,8 @@ impl Stack {
             user_type: "INTERNAL".to_owned(),
             source: None,
             via: None,
-            org_node: Some(binding.node.to_string()),
-            org_assignment: Some(binding.assignment.to_string()),
+            nid: Some(binding.node.to_string()),
+            aid: Some(binding.assignment.to_string()),
         }
     }
 
@@ -462,8 +462,8 @@ impl Stack {
                 user_type: "SERVICE".to_owned(),
                 source: Some(kn_jose::call::SOURCE_PORT.to_owned()),
                 via: None,
-                org_node: None,
-                org_assignment: None,
+                nid: None,
+                aid: None,
             }),
             ..CallOptions::default()
         };
@@ -492,6 +492,7 @@ impl Stack {
             tenant: self.tenant,
             creator: Creator::User(self.user),
             via: None,
+            binding: None,
             assertion: Secret::new("assertion".to_owned()),
         }
     }
@@ -586,13 +587,22 @@ mod tests {
         let schema = kn_db::SchemaName::parse(crate::audit::SCHEMA).unwrap();
         let mut exceptions =
             kn_outbox::testing::catalog_exceptions_in(kn_outbox::QueueSchema::named(&schema));
-        // Kn-dev spec p9/03 R12, R38: kn-files' own tables, read and written root-bound; an
-        // attachment gets a node in slice 06.
-        for table in ["files.attachment", "files.audit_pending"] {
+        // Kn-dev spec p9/03 R12, R38 and p9/06 R51: kn-files' own tables, read and written
+        // root-bound. An attachment's reach is its record's, checked at the caller's binding.
+        for (table, reason) in [
+            (
+                "files.attachment",
+                "An attachment inherits its record's node, with no column of its own (kn-dev spec p9/06 R51)",
+            ),
+            (
+                "files.audit_pending",
+                "kn-files' own audit queue, written root-bound (kn-dev spec p9/03 R12, R38)",
+            ),
+        ] {
             exceptions.push(kn_db::testing::Exception::new(
                 table,
                 kn_db::testing::Convention::TreeScoped,
-                "kn-files' own table, root-bound until slice 06 (kn-dev spec p9/03 R12, R38)",
+                reason,
             ));
         }
         if let Err(violations) =

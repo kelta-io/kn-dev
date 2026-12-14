@@ -317,6 +317,8 @@ impl Api {
             tenant_id,
             tenant,
             user,
+            node: binding.node,
+
             org_node,
             values,
         })
@@ -481,6 +483,10 @@ pub(crate) struct Caller {
     pub(crate) tenant_id: TenantId,
     pub(crate) tenant: core_client::Tenant,
     pub(crate) user: Uuid,
+    /// The node the caller's assertion is bound to (`nid`): the node its events name (kn-dev
+    /// spec p9/06 R36).
+    pub(crate) node: Uuid,
+
     /// The node of the caller's binding (`nid`, kn-dev spec p9/08 R19); `None` at the root.
     pub(crate) org_node: Option<Uuid>,
     pub(crate) values: Values,
@@ -810,6 +816,7 @@ async fn send(State(api): State<Arc<Api>>, Path(slug): Path<String>, request: Re
             &EventContext {
                 correlation_id: Some(context.request_id.as_str().to_owned()),
                 user_id: Some(caller.user),
+                org_node: Some(caller.node),
             },
         )
         .await
@@ -1238,6 +1245,7 @@ impl Api {
             &EventContext {
                 correlation_id: Some(call.run_id.to_string()),
                 user_id: actor,
+                org_node: None,
             },
         )
         .await

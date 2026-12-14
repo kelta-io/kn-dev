@@ -796,8 +796,13 @@ async fn dispatch_resynchronized(
 const MIN_BACKSTOP: Duration = Duration::from_secs(1);
 
 /// Checks a config message the same way the dispatcher does, for tests of emitters.
-pub fn check_config_message(subject: &str, tenant_header: Option<&str>, payload: &[u8]) -> Verdict {
-    check_tenant(&KN_CONFIG, subject, tenant_header, payload)
+pub fn check_config_message(
+    subject: &str,
+    tenant_header: Option<&str>,
+    node_header: Option<&str>,
+    payload: &[u8],
+) -> Verdict {
+    check_tenant(&KN_CONFIG, subject, tenant_header, node_header, payload)
 }
 
 #[cfg(test)]
@@ -940,7 +945,7 @@ mod tests {
         );
         assert_eq!(subject("tiers", None), "kn.config.tiers.changed");
         assert_eq!(
-            check_config_message("kn.config.tiers.changed", None, br#"{"tenantId":null}"#),
+            check_config_message("kn.config.tiers.changed", None, None, br#"{"tenantId":null}"#),
             Verdict::Accept(Owner::Platform)
         );
     }
@@ -1106,7 +1111,12 @@ mod tests {
         assert_eq!(event.event_id, tenant_msg.id);
         assert_eq!(event.event_type, event_types::CONFIG_RELOAD);
         assert_eq!(
-            check_config_message(RELOAD_SUBJECT, Some(&tenant.to_string()), &tenant_msg.payload),
+            check_config_message(
+                RELOAD_SUBJECT,
+                Some(&tenant.to_string()),
+                Some(&tenant.to_string()),
+                &tenant_msg.payload
+            ),
             Verdict::Accept(Owner::Tenant(tenant))
         );
         let platform_msg = reload_message("tenants", None, &context).unwrap();
@@ -1117,7 +1127,7 @@ mod tests {
             serde_json::json!({"collection": "tenants", "tenantId": null})
         );
         assert_eq!(
-            check_config_message(RELOAD_SUBJECT, None, &platform_msg.payload),
+            check_config_message(RELOAD_SUBJECT, None, None, &platform_msg.payload),
             Verdict::Accept(Owner::Platform)
         );
         assert!(matches!(

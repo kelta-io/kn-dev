@@ -1054,8 +1054,8 @@ mod tests {
             user_type: "INTERNAL".to_owned(),
             source: None,
             via: None,
-            org_node: None,
-            org_assignment: None,
+            nid: None,
+            aid: None,
         });
         let with = serde_json::to_value(bind("i", &base, &call, None, 0, 30, String::new())).unwrap();
         assert_eq!(with["caller"]["user_type"], "INTERNAL");

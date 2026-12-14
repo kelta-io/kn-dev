@@ -299,7 +299,9 @@ pub async fn enqueue(
         payload,
         PartitionKey::new([tenant.as_bytes().as_slice(), input.id.as_bytes().as_slice()]),
     )
-    .with_id(event.event_id);
+    .with_id(event.event_id)
+    // Kn-dev spec p9/06 R37: the row names the envelope's node.
+    .with_org_node(event.org_node_id);
     let pending = outbox
         .enqueue(tx, message)
         .await

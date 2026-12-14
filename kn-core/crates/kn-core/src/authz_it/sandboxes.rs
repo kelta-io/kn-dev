@@ -669,9 +669,11 @@ async fn enqueue_provision(h: &Harness, tenant: &T, id: &str, token: &str) {
         h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
             .await
             .unwrap();
+    let system = kn_jobs::NodeContext::system(tx.tenant(), "core.sandboxes.provision");
     kn_jobs::JobQueue::core()
         .enqueue(
             &mut tx,
+            &system,
             kn_jobs::NewJob::new(
                 core_authz::sandboxes::PROVISION_KIND,
                 json!({"sandboxId": id, "runToken": token}),

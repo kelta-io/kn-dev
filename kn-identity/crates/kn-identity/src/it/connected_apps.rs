@@ -888,7 +888,7 @@ async fn a_mint_racing_a_suspend_never_outlives_it(pool: PgPoolOptions, connect:
         s.h.core
             .change_principal(s.tenant, principal, |p| p.status = "SUSPENDED".to_owned());
         let (subject, header, payload) = super::sweeps::principal_event(s.tenant, principal);
-        crate::sweeps::on_principal_event(&s.h.state, &subject, Some(&header), &payload).await
+        crate::sweeps::on_principal_event(&s.h.state, &subject, Some(&header), None, &payload).await
     };
     let (answers, handled) = tokio::join!(mints, suspend);
     assert_eq!(handled, crate::sweeps::Handled::Done);

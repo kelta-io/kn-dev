@@ -307,6 +307,8 @@ impl UserCollection {
             .map(UserField::spec)
             .collect::<Result<Vec<_>, _>>()?;
         Ok(CollectionSpec {
+            tree_scope: None,
+            tree_reads: None,
             name: self.name.clone(),
             display_name: self.display_name.clone().unwrap_or_else(|| self.name.clone()),
             description: None,
@@ -314,7 +316,6 @@ impl UserCollection {
             read_only: false,
             module_write: None,
             writable_by: None,
-            tree_scope: None,
             native_write: None,
             field_grants: true,
             tenancy: Tenancy::Tenant,
@@ -337,7 +338,6 @@ impl UserCollection {
             flow_access: self.flow_access,
             agent: None,
             icon: self.icon.clone(),
-            tree_reads: None,
             fields,
         })
     }

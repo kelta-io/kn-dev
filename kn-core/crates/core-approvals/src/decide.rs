@@ -73,7 +73,7 @@ impl AssignmentHooks {
                 Some(collection) => {
                     self.0
                         .authority
-                        .available(&writer, tx, writer.user(), &collection)
+                        .available(&writer, tx, writer.user(), &collection, None)
                         .await?
                 }
                 None => false,

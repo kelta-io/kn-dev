@@ -44,6 +44,9 @@ pub struct Engines {
     /// Queue job kinds of crates above this one and their handlers (spec p3/03: the flow
     /// engine's `core.flow-step`; spec p3/15: `core.config-git.push`).
     pub handlers: Vec<(&'static str, Arc<dyn Handler>)>,
+    /// Queue kinds whose ended context names other work (kn-dev spec p9/06 R4): `(kind, work,
+    /// payload key)`, as `core_org_tree::hop::HopAudit::work` takes them.
+    pub work: Vec<(&'static str, &'static str, &'static str)>,
 }
 
 /// The core's queue: `public.job_queue`.
@@ -85,14 +88,19 @@ pub fn workers_with(db: Db, tenants: TenantRegistry, settings: Settings, queue: 
     if let Some(module_jobs) = engines.module_jobs {
         runs = runs.with_module_jobs(module_jobs);
     }
-    for (key, handler) in retention::handlers(&db, &settings, engines.audit_queue, engines.monthly_quotas) {
+    for (key, handler) in retention::handlers(&db, &settings, engines.audit_queue.clone(), engines.monthly_quotas) {
         runs = runs.with_type(key, handler);
     }
     for (key, handler) in engines.types {
         runs = runs.with_type(key, handler);
     }
-    let builder =
-        Workers::builder(db, queue, knobs, Arc::new(scopes), Arc::new(limits)).handle(RUN_KIND, Arc::new(runs));
+    // Kn-dev spec p9/06 R3: every job's first transaction runs the hop check before its handler.
+    let builder = Workers::builder(db, queue, knobs, Arc::new(scopes), Arc::new(limits))
+        .context_check(Arc::new(engines.work.iter().fold(
+            core_org_tree::hop::HopAudit::new(engines.audit_queue.clone()),
+            |audit, (kind, name, key)| audit.work(kind, name, key),
+        )))
+        .handle(RUN_KIND, Arc::new(runs));
     engines
         .handlers
         .into_iter()

@@ -275,10 +275,18 @@ pub fn caller(call: &RouteCall) -> Option<Caller> {
         Some(via) => Some(Uuid::parse_str(&via.user_id).ok()?),
         None => None,
     };
+    let binding = match (&claimed.nid, &claimed.aid) {
+        (Some(node), Some(assignment)) => Some((
+            Uuid::parse_str(node).ok()?,
+            Uuid::parse_str(assignment).ok()?,
+        )),
+        _ => None,
+    };
     Some(Caller {
         tenant,
         creator: Creator::User(user),
         via,
+        binding,
         assertion: call.context().assertion().clone(),
     })
 }

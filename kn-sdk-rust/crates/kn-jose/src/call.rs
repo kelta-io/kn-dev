@@ -52,16 +52,41 @@ pub struct Caller {
     /// can record "user via module". Information only, no authority.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub via: Option<CallerVia>,
-    /// The org node the user's request was bound to (kn-dev spec p9/03 R39), with
-    /// [`Self::org_assignment`]: only on a native module's call (an `http` module's claims never
-    /// carry it, [`CallClaims::bind`]), so core's record-access check answers within the
-    /// caller's reach. Information for the module, no authority.
+    /// The org node of the caller's binding (kn-dev spec p9/06 R43; the tenant's id at the root),
+    /// set with [`Self::aid`] on a route call, a port call and a root run's module task whose
+    /// caller has a binding; absent for one without (a guest, a system caller). Information for
+    /// the module, which may scope its own state by it (a `self` route, R46); core decides nothing
+    /// from a module's copy.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub org_node: Option<String>,
-    /// The live assignment the request was bound by (kn-dev spec p9/02 R26), with
-    /// [`Self::org_node`].
+    pub nid: Option<String>,
+    /// The org assignment of the caller's binding (kn-dev spec p9/06 R43), with [`Self::nid`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub org_assignment: Option<String>,
+    pub aid: Option<String>,
+}
+
+impl Caller {
+    /// The org node the caller is bound at (kn-dev spec p9/06 R47), when the claim names one
+    /// that is a UUID.
+    pub fn node(&self) -> Option<uuid::Uuid> {
+        self.nid.as_deref().and_then(|id| uuid::Uuid::parse_str(id).ok())
+    }
+
+    /// The org assignment the caller is bound by (kn-dev spec p9/06 R47), when the claim names
+    /// one that is a UUID.
+    pub fn assignment(&self) -> Option<uuid::Uuid> {
+        self.aid.as_deref().and_then(|id| uuid::Uuid::parse_str(id).ok())
+    }
+
+    /// This caller with the binding `(node, assignment)`, or none (kn-dev spec p9/06 R43): the one
+    /// way core fills [`Self::nid`] and [`Self::aid`], so they are always set together.
+    #[must_use]
+    pub fn bound(mut self, binding: Option<(uuid::Uuid, uuid::Uuid)>) -> Self {
+        (self.nid, self.aid) = match binding {
+            Some((node, assignment)) => (Some(node.to_string()), Some(assignment.to_string())),
+            None => (None, None),
+        };
+        self
+    }
 }
 
 /// The acting install of a delegated request (kn-dev spec p5/01 C18): its service principal's
@@ -75,16 +100,6 @@ pub struct CallerVia {
     /// The install's service principal's user id.
     #[serde(rename = "userId")]
     pub user_id: String,
-}
-
-/// `caller` as a call to `base_url` carries it: the org binding only to a native module
-/// (kn-dev spec p9/03 R39), so an `http` module's claims are those of kn-dev spec p4/02.
-fn on_native(mut caller: Caller, base_url: &str) -> Caller {
-    if native_module_id(base_url).is_none() {
-        caller.org_node = None;
-        caller.org_assignment = None;
-    }
-    caller
 }
 
 /// The `type` of a [`CallerVia`].
@@ -350,7 +365,7 @@ impl CallClaims {
             iat,
             exp: iat + lifetime_seconds,
             jti,
-            caller: subject.caller.map(|caller| on_native(caller, call.base_url)),
+            caller: subject.caller,
             route: subject.route,
             scope: None,
         }
@@ -915,30 +930,32 @@ mod tests {
         }
     }
 
-    /// Kn-dev spec p9/03 R39: the caller's org binding is signed only to a native module.
+    /// Kn-dev spec p9/06 R43: the caller's binding is signed as `nid` and `aid` to every module,
+    /// native or `http`, and read back by [`Caller::node`] and [`Caller::assignment`].
     #[test]
-    fn org_binding_only_on_a_native_call() {
+    fn caller_carries_nid_and_aid() {
+        let node = uuid::Uuid::parse_str("019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0902").unwrap();
+        let assignment = uuid::Uuid::parse_str("019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0903").unwrap();
         let caller = Caller {
             sub: "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0901".to_owned(),
             user_type: "INTERNAL".to_owned(),
             source: None,
             via: None,
-            org_node: Some("019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0902".to_owned()),
-            org_assignment: Some("019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0903".to_owned()),
-        };
-        let subject = || CallSubject {
+            nid: None,
+            aid: None,
+        }
+        .bound(Some((node, assignment)));
+        assert_eq!((caller.node(), caller.assignment()), (Some(node), Some(assignment)));
+        let subject = |caller: Caller| CallSubject {
             issuer: "https://platform.example.com/api/modules",
             install_id: "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0806",
             tenant_id: "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0701",
             tenant_slug: "acme",
-            caller: Some(caller.clone()),
+            caller: Some(caller),
             route: None,
         };
         let native = super::native_base("kn-files").unwrap();
-        for (base, kept) in [
-            (native.as_str(), true),
-            ("https://modules.example.com/example/api", false),
-        ] {
+        for base in [native.as_str(), "https://modules.example.com/example/api"] {
             let call = OutgoingCall {
                 method: "GET",
                 base_url: base,
@@ -949,11 +966,21 @@ mod tests {
                 idempotency_key: None,
                 access_token: None,
             };
-            let claims = CallClaims::bind(subject(), &call, 100, 30, "j".to_owned());
+            let claims = CallClaims::bind(subject(caller.clone()), &call, 100, 30, "j".to_owned());
             let json = serde_json::to_value(&claims).unwrap();
-            assert_eq!(json["caller"].get("org_node").is_some(), kept, "{base}");
-            assert_eq!(json["caller"].get("org_assignment").is_some(), kept, "{base}");
-            assert_eq!(json["caller"]["sub"], caller.sub.as_str());
+            assert_eq!(json["caller"]["nid"], node.to_string(), "{base}");
+            assert_eq!(json["caller"]["aid"], assignment.to_string(), "{base}");
+            assert!(json["caller"].get("org_node").is_none(), "{base}");
+            let back: Caller = serde_json::from_value(json["caller"].clone()).unwrap();
+            assert_eq!(back, caller);
+            // A caller with no binding (a guest, a system caller) carries neither.
+            let unbound = caller.clone().bound(None);
+            let claims = CallClaims::bind(subject(unbound), &call, 100, 30, "j".to_owned());
+            let json = serde_json::to_value(&claims).unwrap();
+            assert!(json["caller"].get("nid").is_none() && json["caller"].get("aid").is_none());
         }
+        // The old member names are refused: the caller refuses unknown members.
+        let old = serde_json::json!({"sub": "x", "user_type": "INTERNAL", "org_node": "y"});
+        assert!(serde_json::from_value::<Caller>(old).is_err());
     }
 }

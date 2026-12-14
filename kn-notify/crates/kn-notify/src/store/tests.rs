@@ -582,3 +582,72 @@ async fn notify_schema_follows_the_conventions(pool: PgPoolOptions, connect: PgC
     }
     tx.rollback().await.unwrap();
 }
+
+/// Kn-dev spec p9/06 R36, R37: a message's event names the caller's bound node, in the envelope
+/// and on the outbox row (the relay's `X-Org-Node-Id`); a caller with no binding names the root.
+#[sqlx::test(migrations = false)]
+async fn events_name_the_actors_node(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let stack = setup(pool, connect).await;
+    let tenant = stack.a.id().as_uuid();
+    let node = Uuid::now_v7();
+    let rendered = rendered();
+    let recipient = Secret::new("ada@example.com".to_owned());
+    for (context, expected) in [
+        (
+            EventContext {
+                org_node: Some(node),
+                ..EventContext::default()
+            },
+            node,
+        ),
+        (EventContext::default(), tenant),
+    ] {
+        let mut tx = stack
+            .db
+            .begin_tenant(&stack.a, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
+        lock(&mut tx).await.unwrap();
+        let (_, pending) = enqueue(
+            &mut tx,
+            &stack.outbox,
+            New {
+                id: Uuid::now_v7(),
+                recipient: &recipient,
+                template_key: "user.invite",
+                locale: "en-US",
+                version: 1,
+                rendered: &rendered,
+                source: "api",
+                idempotency_key: None,
+                record: None,
+                sent_by: None,
+                flow_run: None,
+                module: None,
+                bulk: false,
+                suppressed: None,
+                headers: None,
+                message_id: None,
+                org_node: None,
+            },
+            &context,
+        )
+        .await
+        .unwrap();
+        let (row, raw): (Uuid, Vec<u8>) = sqlx::query_as(
+            "SELECT org_node_id, payload FROM notify.outbox WHERE tenant_id=$1 ORDER BY seq DESC LIMIT 1",
+        )
+        .bind(tenant)
+        .fetch_one(tx.conn())
+        .await
+        .unwrap();
+        let event: PlatformEvent<Queued> = serde_json::from_slice(&raw).unwrap();
+        assert_eq!(row, expected);
+        assert_eq!(event.org_node_id, Some(expected));
+        stack
+            .outbox
+            .commit(tx, pending.into_iter().collect())
+            .await
+            .unwrap();
+    }
+}

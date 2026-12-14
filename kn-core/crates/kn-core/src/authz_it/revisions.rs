@@ -72,6 +72,7 @@ fn context() -> EventContext {
     EventContext {
         correlation_id: None,
         user_id: None,
+        org_node: None,
     }
 }
 

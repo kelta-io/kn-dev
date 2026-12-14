@@ -384,6 +384,11 @@ export function buildVectors() {
     expect: { ok: true },
     description: 'A route call with `route.deadline` (kn-dev spec p5/14 C18): the absolute deadline in Unix epoch milliseconds, the call\'s start plus the route\'s `timeoutMs`. A module stops its work and its platform calls there. A verifier accepts the claim with and without it.',
   })
+  add('route-required-with-binding', requiredRoute, {
+    claims: { jti: `${m14}11`, route: { key: 'plans', url: 'https://platform.example.com/acme/modules/example/plans?page%5Bsize%5D=2' }, caller: { ...user, nid: '019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0b01', aid: '019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0b02' } },
+    expect: { ok: true },
+    description: 'A route call whose caller is bound in the org tree (kn-dev spec p9/06 R43): `caller.nid` and `caller.aid` name the node and assignment of the binding, information for the module (a `self` route scopes its own state by them).',
+  })
   add('route-path-without-route-claim', requiredRoute, {
     claims: { jti: `${m14}05`, caller: user },
     expect: { ok: false, check: 'M14' },

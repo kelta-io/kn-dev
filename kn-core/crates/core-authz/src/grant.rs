@@ -540,6 +540,7 @@ async fn event(
     let context = EventContext {
         correlation_id: None,
         user_id: actor_user(actor),
+        org_node: None,
     };
     let changed = ConfigChanged {
         collection: PLATFORM_ADMINS.to_owned(),

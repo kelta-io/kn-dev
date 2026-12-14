@@ -1,6 +1,7 @@
 //! The only Rust that names `bulk_job_row` and `bulk_job_result` (spec p6/09 C9): the parsed
 //! rows a job has yet to apply, and each data row's result, plain statements in the caller's
 //! `TenantTx` with no pipeline, history or event. Every statement carries the tenant predicate.
+//! A row and a result sit at their job's node (kn-dev spec p9/06 R30), copied from the job.
 
 use kn_db::TenantTx;
 use serde_json::Value;
@@ -19,8 +20,10 @@ pub(crate) async fn insert_rows(tx: &mut TenantTx<'_>, job: Uuid, rows: &[Value]
             .collect();
         let cells: Vec<Value> = chunk.to_vec();
         sqlx::query(
-            "INSERT INTO bulk_job_row (id, tenant_id, job_id, \"row\", cells) \
-             SELECT r.id, $1, $2, r.n, r.cells FROM unnest($3::uuid[], $4::int[], $5::jsonb[]) AS r(id, n, cells)",
+            "INSERT INTO bulk_job_row (id, tenant_id, job_id, \"row\", cells, org_node_id) \
+             SELECT r.id, $1, $2, r.n, r.cells, j.org_node_id \
+             FROM unnest($3::uuid[], $4::int[], $5::jsonb[]) AS r(id, n, cells) \
+             JOIN bulk_job j ON j.tenant_id = $1 AND j.id = $2",
         )
         .bind(tx.tenant().as_uuid())
         .bind(job)
@@ -90,7 +93,9 @@ pub(crate) async fn insert_result(
     let outcome = if result.action.is_some() { "SUCCEEDED" } else { "FAILED" };
     sqlx::query(
         "INSERT INTO bulk_job_result (id, tenant_id, job_id, collection_ref_id, owner_id, \"row\", outcome, action, \
-         record_id, errors, created_by, updated_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $5, $5)",
+         record_id, errors, created_by, updated_by, org_node_id) \
+         SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $5, $5, j.org_node_id \
+         FROM bulk_job j WHERE j.tenant_id = $2 AND j.id = $3",
     )
     .bind(Uuid::now_v7())
     .bind(tx.tenant().as_uuid())

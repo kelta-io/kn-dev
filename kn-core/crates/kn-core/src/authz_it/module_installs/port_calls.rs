@@ -294,11 +294,15 @@ async fn the_provider_gets_its_own_token_and_the_caller_claim(pool: PgPoolOption
     let claims = claims_of(&seen.header("authorization").unwrap());
     assert_eq!(claims["sub"], json!(provider.id.to_string()), "{claims}");
     assert_eq!(claims["tenant_id"], json!(f.h.b.uuid().to_string()), "{claims}");
+    // Kn-dev spec p9/06 R43: the port call's binding rides along (`nid`, `aid`).
+    let mut signed = claims["caller"].clone();
+    let binding = signed.as_object_mut().map(|o| (o.remove("nid"), o.remove("aid")));
     assert_eq!(
-        claims["caller"],
+        signed,
         json!({"sub": caller.principal.to_string(), "user_type": "SERVICE", "source": "port"}),
         "{claims}"
     );
+    assert!(matches!(binding, Some((Some(_), Some(_)))), "{claims}");
 
     // The token on the call is the one minted for the provider's principal, and only for it.
     let grants: Vec<Value> = f._identity.requests()[minted..]
