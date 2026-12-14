@@ -524,3 +524,7 @@ intent; none widens what a person or provider may do.
     issued (the pick, R26). Test `kn_identity::it::portal::a_portal_invite_judges_a_node_method_on_the_path`.
 13. **Versions.** kn-identity 1.20.0 (its package's definitions and copy changed). kn-mcp 1.21.0:
     its agent grant reads the two email-domain collections (`agent.read`).
+14. **R27 at the picker follows 02 R33.** Picking a row whose node needs a second factor the
+    session lacks signs in again for that assignment, and the MFA step follows the password.
+    No code is issued before the factor. The black-box case drives that sign-in
+    (`acceptance/org-tree/README.md` → p9/09's first run).
