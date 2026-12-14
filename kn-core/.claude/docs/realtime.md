@@ -58,9 +58,12 @@ the messages. This page is how kn-core builds it.
 - **The batch** (R19 → Batching): `run_events` takes a record message, then the ones the
   consumer already holds (`Broadcast::next_held`, never waiting), up to
   `realtime.delivery.max-batch-events` (platform, default 100; `1` turns it off). `deliver`
-  plans each event (`plan`: targets by binding, probed nodes, image nodes), runs the batch's
+  plans each event (`plan`: its reach bindings' nodes and its image nodes), runs the batch's
   probes (`probe_batch`), then decides and queues each event in order (`decide`, re-reads
-  included), so a socket's events stay in commit order. A `Reloaded` met while draining ends the
+  included), so a socket's events stay in commit order. `decide` reads the event's targets
+  again, so their scope and its epoch are current (a recompute during the batch does not turn
+  the batch's events into `resync`s); a reach binding the batch's probe did not cover (one
+  subscribed since the plan) gets a probe of its own (`reach_answers`). A `Reloaded` met while draining ends the
   batch; its `resync` follows the batch's deliveries.
 - **The check** (`check::check` with `InReach`): per image a three-valued AND of the reach
   (`Some(true|false)`) and the rest of the scope (`eval::matches_in_reach`). Its table (R21):

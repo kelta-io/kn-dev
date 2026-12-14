@@ -172,8 +172,8 @@ pub async fn reach(tx: &mut kn_db::TenantTx<'_>, up: bool, max: u64) -> Result<R
     Ok(classify(ids, node, up, max))
 }
 
-/// The closure rows between an event's nodes and its realtime targets' nodes (kn-dev spec p9/05
-/// R19): `(ancestor, descendant)` pairs, read in one statement per event.
+/// The closure rows between events' nodes and their realtime targets' nodes (kn-dev spec p9/05
+/// R19): `(ancestor, descendant)` pairs, read in one statement per delivery batch and tenant.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ReachPairs(std::collections::HashSet<(uuid::Uuid, uuid::Uuid)>);
 
@@ -181,6 +181,11 @@ impl ReachPairs {
     /// The pairs read.
     pub fn new(pairs: impl IntoIterator<Item = (uuid::Uuid, uuid::Uuid)>) -> Self {
         Self(pairs.into_iter().collect())
+    }
+
+    /// Adds the pairs another probe read (a binding the batch's probe did not cover).
+    pub fn extend(&mut self, other: Self) {
+        self.0.extend(other.0);
     }
 
     /// Whether a binding at `target` reaches a row at `node`: `node` in `target`'s subtree (the
