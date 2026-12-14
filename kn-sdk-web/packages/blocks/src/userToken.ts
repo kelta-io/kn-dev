@@ -2,7 +2,8 @@
  * The closed token `{"$user": "id"}` (kn-dev spec p3/12 D4): a filter value the client replaces
  * with the signed-in user's id before it sends the filter. It is not a view binding: only a
  * position whose schema declares it accepts it (`kn.record-list`'s `fixedFilters` values, a menu
- * link's `count` filters).
+ * link's `count` filters). `{"$user": "orgNode"}` is not this token: a menu refuses it, and a
+ * list's fixed filters bind it with the other relative values (`relative.ts`, kn-dev spec p9/13 R5).
  */
 export interface UserToken {
   readonly $user: 'id';

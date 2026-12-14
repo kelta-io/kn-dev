@@ -152,23 +152,50 @@ public final class WorkspaceHttp: HttpPort {
         }
         urlRequest.setValue(acceptLanguage(), forHTTPHeaderField: "Accept-Language")
         guard let auth else { return try await perform(urlRequest) }
+        let prepared = urlRequest
+        // kn-dev spec p9/13 R20: a switch of assignment cancels every request in flight first.
+        guard let registry = auth.requests else { return try await authorized(prepared, auth) }
+        let task = Task { () -> Result<HttpResponse, HttpPortError> in
+            do throws(HttpPortError) {
+                return .success(try await self.authorized(prepared, auth))
+            } catch {
+                return .failure(error)
+            }
+        }
+        let id = registry.add { task.cancel() }
+        defer { registry.remove(id) }
+        let result = await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
+        return try result.get()
+    }
+
+    /// One request with the session's bearer: a `401` asks the Auth port once and resends once.
+    private func authorized(_ prepared: URLRequest, _ auth: any AuthPort) async throws(HttpPortError) -> HttpResponse {
+        var urlRequest = prepared
         let token: String
         do {
             token = try await auth.accessToken()
         } catch {
             throw .network("no access token")
         }
+        if Task.isCancelled { throw .cancelled }
         urlRequest.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         let first = try await perform(urlRequest)
         guard first.status == 401 else { return first }
+        // A cancelled request is never retried (p9/13 R20).
+        if Task.isCancelled { throw .cancelled }
         // p8/03 R37: a 401 asks the Auth port once (a refresh, or a newer token) and resends once.
         let next: String
         do {
             next = try await auth.rejected(token: token)
+        } catch .switched {
+            // Refused under a binding the session switched away from: never replayed at the new
+            // node (p9/13 R20).
+            throw .cancelled
         } catch {
             // The session ended or the issuer is unreachable: the core gets the 401.
             return first
         }
+        if Task.isCancelled { throw .cancelled }
         urlRequest.setValue("Bearer \(next)", forHTTPHeaderField: "Authorization")
         let second = try await perform(urlRequest)
         if second.status == 401 {

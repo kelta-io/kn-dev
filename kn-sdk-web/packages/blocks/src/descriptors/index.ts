@@ -33,6 +33,7 @@ import { listModePickerDescriptor } from './list-mode-picker.ts';
 import { mapDescriptor } from './map.ts';
 import { menuTreeDescriptor } from './menu-tree.ts';
 import { moduleRouteButtonDescriptor } from './module-route-button.ts';
+import { orgNodeUsageDescriptor } from './org-node-usage.ts';
 import { progressDescriptor } from './progress.ts';
 import { propertyListDescriptor } from './property-list.ts';
 import { recordConflictDialogDescriptor } from './record-conflict-dialog.ts';
@@ -97,6 +98,7 @@ export {
   mapDescriptor,
   menuTreeDescriptor,
   moduleRouteButtonDescriptor,
+  orgNodeUsageDescriptor,
   progressDescriptor,
   propertyListDescriptor,
   recordConflictDialogDescriptor,
@@ -200,4 +202,6 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   stagePathDescriptor,
   timelineDescriptor,
   progressDescriptor,
+  // Kn-dev spec p9/13 R10.
+  orgNodeUsageDescriptor,
 ];

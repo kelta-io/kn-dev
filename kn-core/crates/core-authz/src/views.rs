@@ -301,11 +301,51 @@ fn not_found() -> ApiError {
 
 /// The stored area, failing closed (spec p2/41): any value but exactly `app` or `portal` (kn-dev
 /// spec p5/10) reads as setup.
-/// Whether a visible view is admitted at `subject`'s binding (kn-dev spec p9/05 R24): below the
-/// root a `setup` view is not (setup is the root's); `app` and `portal` views are, as at the root.
-/// A refused one is the same `404 VIEW_NOT_FOUND` as an invisible one.
-fn admitted_at(subject: &Subject, header: &Header) -> bool {
-    subject.at_root || area_of(&header.area) != Area::Setup
+/// Whether a visible view is admitted at `subject`'s binding (kn-dev spec p9/05 R24, amended by
+/// kn-dev spec p9/13 R2): below the root a `setup` view is admitted only when `offered` (the views
+/// the manifest's setup routes at that binding place, [`offered_views`]) holds its `name`; `app`
+/// and `portal` views are, as at the root. A refused one is the same `404 VIEW_NOT_FOUND` as an
+/// invisible one.
+fn admitted_at(subject: &Subject, header: &Header, name: &str, offered: &BTreeSet<String>) -> bool {
+    subject.at_root || area_of(&header.area) != Area::Setup || offered.contains(name)
+}
+
+/// The permissions the bound profile of `$3` holds for user `$2` of tenant `$1` (kn-dev spec p9/13
+/// R2): the names a route's `permissions` is matched against, as the principal's.
+const HELD: &str = concat!(
+    "SELECT s.permission_name FROM platform_user u CROSS JOIN LATERAL (",
+    bound_profile!("$3"),
+    ") b \
+     JOIN profile_system_permission s ON s.tenant_id = u.tenant_id AND s.profile_id = b.profile_id \
+     JOIN permission c ON c.tenant_id = s.tenant_id AND c.name = s.permission_name AND NOT c.platform_only \
+     WHERE u.tenant_id = $1 AND u.id = $2"
+);
+
+/// Kn-dev spec p9/13 R2: the setup views a caller below the root may render: the targets and the
+/// chrome of the `setup` routes the manifest lists at the binding, through the manifest's own
+/// functions ([`core_api::ui_manifest::listed_routes`] and
+/// [`core_api::ui_manifest::offered_setup_views`]). `routes` and `components` are the tenant's
+/// rows; `held` the caller's permissions.
+pub(crate) fn offered_views(
+    registry: &SystemCollectionRegistry,
+    routes: Vec<Record>,
+    components: &[Record],
+    setup_views: &[String],
+    user_type: &str,
+    held: impl Fn(&str) -> bool,
+) -> BTreeSet<String> {
+    use core_api::ui_manifest;
+    let schemas = crate::api::manifest_schemas(registry);
+    let routes = ui_manifest::conforming(core_model::ui_routes::UI_ROUTES, routes, &schemas.routes);
+    let listed = ui_manifest::listed_routes(
+        routes,
+        user_type,
+        &ui_manifest::setup_keys(components),
+        &setup_views.iter().map(String::as_str).collect(),
+        |name| registry.is_setup_grade(name),
+        false,
+    );
+    ui_manifest::offered_setup_views(listed, held)
 }
 
 fn area_of(stored: &str) -> Area {
@@ -422,7 +462,7 @@ fn effective(ceilings: &ViewCeilings, requests: &Value) -> Result<Effective, Str
 }
 
 /// The view header of the proof.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct Header {
     id: Uuid,
     active: bool,
@@ -847,6 +887,64 @@ impl Views {
         Ok((tx, observation))
     }
 
+    /// Kn-dev spec p9/13 R2: below the root, when the proven view is a visible `setup` view, the setup views
+    /// the manifest's routes at the binding place ([`offered_views`]), read in the admission's
+    /// transaction; empty at the root and for any other view, which [`admitted_at`] decides alone.
+    async fn offered_at_node(
+        &self,
+        tx: &mut TenantTx<'_>,
+        subject: &Subject,
+        proof: &Proof,
+        granted: bool,
+    ) -> Result<BTreeSet<String>, ApiError> {
+        let setup = proof
+            .visible(granted)
+            .is_some_and(|header| area_of(&header.area) == Area::Setup);
+        if subject.at_root || !setup {
+            return Ok(BTreeSet::new());
+        }
+        let registry = self.authorization.registry();
+        let (Some(routes), Some(components)) = (
+            registry.get(core_model::ui_routes::UI_ROUTES),
+            registry.get(core_model::components::COMPONENTS),
+        ) else {
+            return Err(broken("a collection of the manifest is missing"));
+        };
+        let busy = |e: core_metadata::WriteError| ApiError::busy(&e);
+        let route_rows = core_metadata::store::list(&mut Tx::Tenant(tx), routes)
+            .await
+            .map_err(busy)?;
+        let component_rows =
+            core_metadata::store::list_fields(&mut Tx::Tenant(tx), components, core_api::ui_manifest::COMPONENT_FIELDS)
+                .await
+                .map_err(busy)?;
+        let names = setup_views(tx).await.map_err(busy)?;
+        let held: BTreeSet<String> = sqlx::query_scalar(HELD)
+            .bind(subject.tenant.as_uuid())
+            .bind(subject.user)
+            .bind(subject.assignment)
+            .fetch_all(tx.conn())
+            .await
+            .map_err(|e| ApiError::busy(&e))?
+            .into_iter()
+            .collect();
+        let user_type = proof.user_type.as_deref().unwrap_or_default();
+        Ok(offered_views(
+            registry,
+            route_rows,
+            &component_rows,
+            &names,
+            user_type,
+            |permission| {
+                if permission == MANAGE_TENANTS {
+                    granted
+                } else {
+                    held.contains(permission)
+                }
+            },
+        ))
+    }
+
     /// Tenant and subject checks, then the runtime's bundle check: R equals the installed
     /// generation, or nothing is decided.
     fn check(&self, subject: &Subject, proof: &Proof) -> Result<ViewTicket, ApiError> {
@@ -887,9 +985,12 @@ impl Views {
         )
         .await?;
         let ticket = self.check(subject, &proof)?;
+        let offered = self
+            .offered_at_node(&mut tx, subject, &proof, observation.granted)
+            .await?;
         let Some(header) = proof
             .visible(observation.granted)
-            .filter(|header| admitted_at(subject, header))
+            .filter(|header| admitted_at(subject, header, name, &offered))
         else {
             return Err(not_found());
         };
@@ -936,9 +1037,12 @@ impl Views {
         )
         .await?;
         let ticket = self.check(subject, &proof)?;
+        let offered = self
+            .offered_at_node(&mut tx, subject, &proof, observation.granted)
+            .await?;
         let Some(header) = proof
             .visible(observation.granted)
-            .filter(|header| admitted_at(subject, header))
+            .filter(|header| admitted_at(subject, header, name, &offered))
         else {
             return Err(not_found());
         };
@@ -2472,14 +2576,133 @@ mod tests {
             assignment: Some(Uuid::now_v7()),
             at_root,
         };
+        let none = BTreeSet::new();
         for area in ["setup", "other", ""] {
-            assert!(!admitted_at(&subject(false), &header(area)), "{area} below the root");
-            assert!(admitted_at(&subject(true), &header(area)), "{area} at the root");
+            assert!(
+                !admitted_at(&subject(false), &header(area), "v", &none),
+                "{area} below the root"
+            );
+            assert!(
+                admitted_at(&subject(true), &header(area), "v", &none),
+                "{area} at the root"
+            );
         }
         for area in ["app", "portal"] {
-            assert!(admitted_at(&subject(false), &header(area)), "{area} below the root");
-            assert!(admitted_at(&subject(true), &header(area)));
+            assert!(
+                admitted_at(&subject(false), &header(area), "v", &none),
+                "{area} below the root"
+            );
+            assert!(admitted_at(&subject(true), &header(area), "v", &none));
         }
+    }
+
+    /// Kn-dev spec p9/13 R2: below the root a `setup` view renders only as the target or the
+    /// chrome of a `setup` route the manifest lists at the binding (`nodeAdmin` and a permission
+    /// held), decided by the manifest's own functions; the setup bit is still required.
+    #[test]
+    fn setup_view_at_a_node_needs_an_offered_route() {
+        let registry = collections_registry();
+        let route = |name: &str, view: &str, permission: &str, node_admin: bool| {
+            let row = json!({
+                "name": name, "path": format!("/{name}"), "area": "setup", "chrome": "setup",
+                "target": {"kind": "view", "ref": view}, "title": name,
+                "permissions": [permission], "enabled": true, "sortOrder": 0, "nodeAdmin": node_admin,
+            });
+            row.as_object().unwrap().clone()
+        };
+        let routes = vec![
+            route("core.org.nodes", "core.org.nodes", "MANAGE_ORG_TREE", true),
+            route("core.users", "core.users", "MANAGE_USERS", false),
+        ];
+        let setup_views: Vec<String> = ["core.org.nodes", "core.users", "core.chrome.setup"]
+            .map(str::to_owned)
+            .to_vec();
+        let offered = |held: &'static [&'static str]| {
+            offered_views(&registry, routes.clone(), &[], &setup_views, "INTERNAL", |p| {
+                held.contains(&p)
+            })
+        };
+        let node_admin = offered(&["MANAGE_ORG_TREE", "MANAGE_USERS"]);
+        assert_eq!(
+            node_admin,
+            ["core.chrome.setup", "core.org.nodes"].map(str::to_owned).into(),
+            "the node-admin route's target and its chrome; never a route without nodeAdmin"
+        );
+        assert!(
+            offered(&[]).is_empty(),
+            "a route without its permissions admits nothing"
+        );
+        assert!(offered(&["MANAGE_USERS"]).is_empty());
+        assert!(
+            offered_views(&registry, routes.clone(), &[], &setup_views, "PORTAL", |_| true).is_empty(),
+            "a type the setup area is closed to gets no route"
+        );
+
+        let header = Header {
+            id: Uuid::now_v7(),
+            active: true,
+            published: true,
+            area: "setup".to_owned(),
+            required_permission: None,
+            version: 1,
+            permission_held: true,
+            offered: false,
+            form_factor: "standard".to_owned(),
+        };
+        let tenant = TenantId::from_uuid(Uuid::now_v7()).unwrap();
+        let node = Subject {
+            tenant,
+            scope: TenantScope::new(tenant, kn_db::SchemaName::parse("t_test").unwrap()),
+            slug: "acme".to_owned(),
+            user: Uuid::now_v7(),
+            assignment: Some(Uuid::now_v7()),
+            at_root: false,
+        };
+        assert!(admitted_at(&node, &header, "core.org.nodes", &node_admin));
+        assert!(admitted_at(&node, &header, "core.chrome.setup", &node_admin));
+        assert!(!admitted_at(&node, &header, "core.users", &node_admin));
+        assert!(!admitted_at(&node, &header, "core.org.nodes", &BTreeSet::new()));
+
+        // The setup bit is still required: without it the view is not visible at all.
+        let proof = |setup_access: bool| Proof {
+            tenant_status: "ACTIVE".to_owned(),
+            revision: 1,
+            user_status: Some("ACTIVE".to_owned()),
+            user_type: Some("INTERNAL".to_owned()),
+            profile: None,
+            incarnation: Uuid::now_v7(),
+            catalog: 1,
+            limit: 1,
+            api_access: true,
+            extra_held: false,
+            view_setup: true,
+            setup_access,
+            requests: json!({}),
+            header: Some(header.clone()),
+        };
+        assert!(proof(true).visible(false).is_some());
+        assert!(proof(false).visible(false).is_none(), "the setup bit is still required");
+    }
+
+    fn collections_registry() -> core_model::SystemCollectionRegistry {
+        let files: Vec<(&str, &str)> = core_model::package::CORE_FILES
+            .iter()
+            .filter(|(path, _)| !path.starts_with("platform/"))
+            .copied()
+            .collect();
+        let package = core_model::Package::parse(
+            &files,
+            &core_model::kernel::collections(),
+            core_model::package::CORE_VERSION,
+        )
+        .unwrap();
+        core_model::SystemCollectionRegistry::build(
+            package,
+            Vec::new(),
+            &[],
+            core_model::registry::DEFAULT_REGEX_BACKTRACK_LIMIT,
+        )
+        .unwrap()
     }
 
     #[test]

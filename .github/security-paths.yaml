@@ -933,3 +933,9 @@ paths:
   - path: /kn-protocol/schemas/events/records-erased.v1.schema.json
     spec: p9/12
     reason: "the event on which kn-files deletes a purged record's attachments"
+  - path: /kn-core/metadata/system/collections/ui-hierarchies.json
+    spec: p9/13
+    reason: "its treeScope decides which bindings read and write tree definitions (kn-dev spec p9/13 R3)."
+  - path: /kn-core/metadata/system/records/ui-routes.json
+    spec: p9/13
+    reason: "its nodeAdmin marks decide which setup routes, and through R2 which setup views, a binding below the root is offered (kn-dev spec p9/13 R2)."

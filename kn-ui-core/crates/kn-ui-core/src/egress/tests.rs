@@ -1,8 +1,8 @@
 use serde_json::{Map, json};
 
 use super::{
-    Request, external_url, image_url, redirect_target, request_path_allowed, route_listed,
-    upload_allowed,
+    Request, choices_path, external_url, image_url, redirect_target, request_path_allowed,
+    route_listed, upload_allowed,
 };
 use crate::io::{HttpCont, Io};
 
@@ -266,5 +266,33 @@ fn image_urls_are_https_only() {
         "HTTPS://a.example:8443/t/1/2/3.png?k=v",
     ] {
         assert_eq!(image_url(allowed), Some(allowed), "{allowed}");
+    }
+}
+
+/// Kn-dev spec p9/13 R14: `choicesFrom` is one named list under the workspace's `/api/`.
+#[test]
+fn choices_from_stays_in_the_workspace() {
+    for allowed in ["/api/assignable-profiles", "/api/org-nodes", "/api/a1"] {
+        assert_eq!(choices_path(allowed), Some(allowed), "{allowed}");
+    }
+    for refused in [
+        "/api/",
+        "/api/Profiles",
+        "/api/1profiles",
+        "/api/profiles/1",
+        "/api/profiles?filter=x",
+        "/api/profiles#x",
+        "/api/..",
+        "/api/%2e%2e",
+        "/api/a%2Fb",
+        "/modules/acme/list",
+        "https://a.example/api/profiles",
+        "//a.example/api/profiles",
+        "api/profiles",
+        "/api/pro files",
+        "/api/profiles\\x",
+        "",
+    ] {
+        assert_eq!(choices_path(refused), None, "{refused}");
     }
 }

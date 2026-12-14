@@ -9,7 +9,7 @@ export const recordFormDescriptor: ComponentDescriptor = {
     "Creates a record, or edits one with an id, from the collection's schema with client checks and server errors per field.",
   category: 'data',
   icon: 'pencil',
-  version: '1.4.0',
+  version: '1.5.0',
   placements: ['route', 'view'],
   surface: 'runtime',
   renderers: ['web', 'apple'],
@@ -90,7 +90,7 @@ export const recordFormDescriptor: ComponentDescriptor = {
         type: 'object',
         title: 'Field controls',
         description:
-          "Per field name: options of its control. `filter` narrows a reference's choices (field name to value, `eq`); `value` is the field's starting value on a create, in place of its default: it may be bound, is resolved when the create starts (a later change of the binding does not touch the form) and counts as the user's: the start does not derive over it. A field whose `derive` is not editable takes no `value`.",
+          "Per field name: options of its control. `filter` narrows a reference's choices (field name to value, `eq`); `choicesFrom` (a LOOKUP field only) takes its choices from a named list, labelled by `choicesLabel`; `value` is the field's starting value on a create, in place of its default: it may be bound, is resolved when the create starts (a later change of the binding does not touch the form) and counts as the user's: the start does not derive over it. A field whose `derive` is not editable takes no `value`.",
         additionalProperties: {
           type: 'object',
           properties: {
@@ -104,6 +104,19 @@ export const recordFormDescriptor: ComponentDescriptor = {
             value: {
               type: ['string', 'number', 'boolean'],
               'x-kn-bindable': true,
+            },
+            choicesFrom: {
+              type: 'string',
+              description:
+                "A LOOKUP field's choices from one named list of the workspace's API (kn-dev spec p9/13 R14): read once per form with `page[size]=200` and filtered as the user types, in place of searching the target collection. A stored value keeps its served label.",
+              pattern: '^/api/[a-z][a-z0-9-]*$',
+              maxLength: 128,
+            },
+            choicesLabel: {
+              type: 'string',
+              description: 'The attribute that labels a `choicesFrom` choice; default `name`.',
+              pattern: '^[A-Za-z][A-Za-z0-9_]*$',
+              maxLength: 64,
             },
           },
           additionalProperties: false,

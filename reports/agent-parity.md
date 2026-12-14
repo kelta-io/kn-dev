@@ -10,12 +10,12 @@ where kn-mcp generates the operation's tool (spec [p8/05](../specs/p8/05-mcp-ope
 C7); a `tool`, `records` or `config` operation with none is not generated, unless a hand-written
 tool serves it.
 
-315 operations, 72 system collections.
+316 operations, 72 system collections.
 
 | Agent path | Operations |
 |---|---|
 | tool read | 90 |
-| never (refused) | 45 |
+| never (refused) | 46 |
 | never (platform) | 41 |
 | tool plan | 30 |
 | never (caller-credential) | 24 |
@@ -281,6 +281,7 @@ tool serves it.
 | DELETE | `/api/org-node-types/{id}` | deleteOrgNodeTypeAtRoot | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root. |
 | GET | `/api/org-nodes` | listOrgNodesAsNodeAdmin | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root. |
 | POST | `/api/org-nodes` | createOrgNodeAsNodeAdmin | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root. |
+| GET | `/api/org-nodes/_aggregate` | aggregateOrgNodesAsNodeAdmin | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root. |
 | GET | `/api/org-nodes/{id}` | getOrgNodeAsNodeAdmin | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root. |
 | PATCH | `/api/org-nodes/{id}` | updateOrgNodeAsNodeAdmin | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root. |
 | DELETE | `/api/org-nodes/{id}` | deleteOrgNodeAsNodeAdmin | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root. |

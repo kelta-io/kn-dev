@@ -685,7 +685,7 @@ Immutable: `name`.
 
 ## `ui-hierarchies`
 
-A tenant's trees (kn-dev spec p2/42 C1): each a list of levels, each level a collection and the lookup that ties it to its parent level, or its own hierarchical self lookup. A `kn.tree` block and a reference field's tree picker name one. Members read them; customizers write them.
+A tenant's trees (kn-dev spec p2/42 C1): each a list of levels, each level a collection and the lookup that ties it to its parent level, or its own hierarchical self lookup. A `kn.tree` block and a reference field's tree picker name one. Members read them at every binding; customizers write them at the root (kn-dev spec p9/13 R3).
 
 UI hierarchies · table `ui_hierarchy` · core package · kind `config` · tenancy `tenant` · natural key `name`
 
@@ -697,7 +697,7 @@ Immutable: `name`.
 | `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
 | `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
-| `name` | `STRING` | `name` | required, ≤ 100 chars, pattern `^[a-z][a-z0-9-]*$` | The natural key a `kn.tree` block's `hierarchy` names. Immutable. |
+| `name` | `STRING` | `name` | required, ≤ 100 chars, pattern `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)*$` | The natural key a `kn.tree` block's `hierarchy` names: lowercase words, dot-separated as a package's (`core.org-tree`, kn-dev spec p9/13 R6). Immutable. |
 | `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The tree's title. |
 | `description` | `STRING` | `description` | ≤ 500 chars | What the tree shows. |
 | `levels` | `JSON` | `levels` | required | The levels, root level first (kn-protocol ui-hierarchy-levels.v1). Keys are unique, the first level has no parent, and every other names an earlier level's key. |

@@ -249,14 +249,21 @@ Its cases run in order (`test.describe.serial`). `OFFBOARDING_WAIT_MS` (120000) 
 for an export or a purge. The attachment case skips on a stack without kn-files; the member and
 tenant B cases need those tokens. Run them with `p9/12` in `KN_SLICES`.
 
-Slice p9/13's cases (specified, not built yet) need nothing new: `console.spec.ts` builds p9/07's
+Slice p9/13's cases need nothing new: `console.spec.ts` builds p9/07's
 node-admin fixture (`support/node-admin.ts`) and signs in one more person, a member at A1, with the
 `OIDC_*` variables p9/02 uses. `ADMIN_TOKEN` writes `ui-hierarchies` rows and one `ui-routes` row
 of the run (it needs `CUSTOMIZE_APPLICATION`) and deletes them; the route case waits up to 30 s for
 the change to reach every pod. The suite grants the fixture's node-admin profile `VIEW_NODE_USAGE`
 and revokes it in `afterAll`. The console's client rules (the tree's binding, usage and health,
-the switcher) are kn-ui-core fixtures and the clients' unit tests, not cases here. Add `p9/13` to
-`KN_SLICES` once the slice is built.
+the switcher) are kn-ui-core fixtures and the clients' unit tests, not cases here. Its first run
+(2026-12-14, a local all-in-one test stack, `KN_PHASE=9
+KN_SLICES=p9/01,p9/02,p9/03,p9/04,p9/05,p9/06,p9/07,p9/08,p9/10,p9/11,p9/13`, no tenant B, member or
+platform token): its 13 cases passed, and over every file 212 passed and 90 skipped; `domains.spec.ts`
+stopped at its headroom check (the stack's tier allows 25 custom domains).
+It found one fault in the suite (the route row's name must start `tenant.`), one gap in the server
+(p9/07 R33's profile `meta.label` was not built; p9/13 builds it), and two p9/05 cases that p9/13
+R4 changes: `read-surfaces.spec.ts` names `profiles`, since `users` and `org-nodes` are now served
+to a node admin.
 
 Tenant A must give the suite room, and every file checks this in `beforeAll`
 (`checkHeadroom`, spec §9 S9), failing at once with the reason:

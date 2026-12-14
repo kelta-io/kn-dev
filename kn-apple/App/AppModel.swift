@@ -294,15 +294,48 @@ final class AppModel: PushSink {
         }
     }
 
-    /// `shell.switch-assignment` (kn-dev spec p9/02 C16), in the form for a client that cannot
-    /// switch in place: the workspace signs in again with `prompt=select_account`, so kn-identity's
-    /// picker chooses the assignment, and the new session replaces the old one, whose grant
-    /// `WorkspaceAuth.adopt` revokes (or keeps `revoke-pending`, as sign-out does). The screen
-    /// leaves and comes back, so the manifest and `/api/me` are read again under the new token.
-    /// A cancel or a failure keeps the old session and revokes nothing.
-    /// The in-app tree switcher is slice 13's.
+    /// How many times each workspace's binding moved in place (kn-dev spec p9/13 R20): every
+    /// screen of the workspace restarts its session when its count changes.
+    private(set) var bindings: [WorkspaceURL: Int] = [:]
+
+    /// `shell.switch-assignment` (kn-dev spec p9/13 R20): the session's grant is bound to `id` in
+    /// place, through `WorkspaceAuth`'s refresh single flight with the grant's DPoP proof, after
+    /// every in-flight request of the workspace is cancelled. On tokens the workspace's screens
+    /// restart their sessions (manifest, `/api/me`, the core, the socket, the home route), with no
+    /// browser and no new grant. On a step-up (`insufficient_user_authentication`, or no live
+    /// refresh) the workspace signs in again with `prompt=select_account` and the new session
+    /// replaces the old (`switchBySignIn`). `invalid_target` and other failures change nothing
+    /// and answer the menu's message; `invalid_grant` or a `401` end the session as a failed
+    /// refresh does. The watch's grant is its own and does not move (p9/02 §5 Q2).
+    /// - Parameters:
+    ///   - id: an id of `menu`, which the menu read from `GET /api/me/org-assignments` (R23).
+    /// - Returns: the message key of a failure, for a toast; `nil` on success, cancel or an end.
+    func switchAssignment(to id: String, in menu: AssignmentMenu, browser system: any WebAuthenticator) async -> String? {
+        guard case let .signedIn(workspace) = phase, menu.canSwitch(to: id) else { return nil }
+        guard let session = await sessions.session(for: workspace.description) else { return "shell.assignment.failed" }
+        switch await session.switchAssignment(to: id) {
+        case .switched:
+            bindings[workspace, default: 0] += 1
+            return nil
+        case .stepUp:
+            return await switchBySignIn(browser: system)
+        case .invalidTarget:
+            return "shell.assignment.invalid"
+        case .failed:
+            return "shell.assignment.failed"
+        case .ended:
+            // `onEnd` already showed sign-in.
+            return nil
+        }
+    }
+
+    /// The step-up form of a switch (kn-dev spec p9/02 §6): the workspace signs in again with
+    /// `prompt=select_account`, so kn-identity's picker chooses the assignment, and the new session
+    /// replaces the old one, whose grant `WorkspaceAuth.adopt` revokes (or keeps `revoke-pending`,
+    /// as sign-out does). The screen leaves and comes back, so the manifest and `/api/me` are read
+    /// again under the new token. A cancel or a failure keeps the old session and revokes nothing.
     /// - Returns: the message key of a failure, for a toast; `nil` on success or cancel.
-    func switchAssignment(browser system: any WebAuthenticator) async -> String? {
+    private func switchBySignIn(browser system: any WebAuthenticator) async -> String? {
         guard case let .signedIn(workspace) = phase else { return nil }
         let context: SignInContext
         switch await self.context(for: workspace) {

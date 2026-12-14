@@ -14,18 +14,18 @@ Owners that enforce the reach themselves: `core`, `kn-identity`, `module:kn-file
 
 | Owner | reach | self | subtree-admin | root-only | public | Total |
 |---|---:|---:|---:|---:|---:|---:|
-| core | 43 | 43 | 28 | 150 | 3 | 267 |
+| core | 43 | 43 | 29 | 150 | 3 | 268 |
 | kn-edge | 0 | 0 | 0 | 0 | 1 | 1 |
 | kn-identity | 0 | 7 | 13 | 8 | 27 | 55 |
 | kn-notify | 0 | 3 | 0 | 5 | 4 | 12 |
 | module:kn-files | 7 | 0 | 0 | 0 | 0 | 7 |
 | module:kn-mcp | 2 | 0 | 0 | 0 | 0 | 2 |
 | module:kn-observability | 0 | 0 | 0 | 8 | 0 | 8 |
-| **All** | **52** | **53** | **41** | **171** | **35** | **352** |
+| **All** | **52** | **53** | **42** | **171** | **35** | **353** |
 
 ## What a non-root binding reaches today
 
-52 `reach` operations (on collections whose `treeScope` is not `root`: 9 of 72 system collections, and every user collection), 53 `self` operations and 41 `subtree-admin` operations.
+52 `reach` operations (on collections whose `treeScope` is not `root`: 10 of 72 system collections, and every user collection), 53 `self` operations and 42 `subtree-admin` operations.
 
 ## Pending, by slice
 
@@ -304,6 +304,7 @@ The operations each slice is to open. A slice that opens none of them retags eac
 | DELETE | `/{slug}/api/org-node-types/{id}` | deleteOrgNodeTypeAtRoot | root-only |  |
 | GET | `/{slug}/api/org-nodes` | listOrgNodesAsNodeAdmin | subtree-admin |  |
 | POST | `/{slug}/api/org-nodes` | createOrgNodeAsNodeAdmin | subtree-admin |  |
+| GET | `/{slug}/api/org-nodes/_aggregate` | aggregateOrgNodesAsNodeAdmin | subtree-admin |  |
 | GET | `/{slug}/api/org-nodes/{id}` | getOrgNodeAsNodeAdmin | subtree-admin |  |
 | PATCH | `/{slug}/api/org-nodes/{id}` | updateOrgNodeAsNodeAdmin | subtree-admin |  |
 | DELETE | `/{slug}/api/org-nodes/{id}` | deleteOrgNodeAsNodeAdmin | subtree-admin |  |
@@ -782,7 +783,7 @@ A `reach` records operation reaches a collection only when its `treeScope` is no
 | tenant-modules | root |  |
 | tenants | root |  |
 | trigger-types | root |  |
-| ui-hierarchies | root |  |
+| ui-hierarchies | root-write |  |
 | ui-menus | root |  |
 | ui-messages | root |  |
 | ui-routes | root |  |

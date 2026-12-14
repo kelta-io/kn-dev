@@ -176,7 +176,7 @@ export function RecordListViews({
 }: RecordListProps & { readonly schema: CollectionSchema; readonly fixed: Criteria }): ReactNode {
   const t = useT();
   const client = useApi();
-  const { navigation, permissions, settings, userId } = useBlocks();
+  const { navigation, permissions, settings, userId, orgNodeId } = useBlocks();
   const { rendererOf } = useRenderers();
   const { toolbar } = useRecordPage();
   const views = useListViews(collection, true);
@@ -251,8 +251,13 @@ export function RecordListViews({
   const filtersKey = state.filters === 'invalid' ? 'invalid' : JSON.stringify(state.filters);
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new load is a change of the filters
   const moment = useMemo(
-    () => ({ now: new Date().toISOString(), timeZone: new Intl.DateTimeFormat().resolvedOptions().timeZone, userId }),
-    [filtersKey, userId],
+    () => ({
+      now: new Date().toISOString(),
+      timeZone: new Intl.DateTimeFormat().resolvedOptions().timeZone,
+      userId,
+      orgNodeId,
+    }),
+    [filtersKey, userId, orgNodeId],
   );
   const criteria = state.filters === 'invalid' ? null : conditionCriteria(state.filters, readable, withFixed, moment);
   const unavailable = base === 'missing' || criteria === null;

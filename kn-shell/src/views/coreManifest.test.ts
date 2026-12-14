@@ -42,4 +42,18 @@ describe('coreManifest', () => {
       adapters,
     });
   });
+
+  it('hands the core the binding node as principal.orgNode, and omits it when absent (kn-dev spec p9/13 R5)', () => {
+    const node = '019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0701';
+    expect(coreManifest({}, {}, permissions, 'u-1', node)).toEqual({
+      settings: {},
+      principal: { id: 'u-1', orgNode: node, permissions },
+      adapters,
+    });
+    expect(coreManifest({}, {}, permissions, 'u-1', null)).toEqual({
+      settings: {},
+      principal: { id: 'u-1', permissions },
+      adapters,
+    });
+  });
 });

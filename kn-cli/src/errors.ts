@@ -35,6 +35,8 @@ export const CLI_ERRORS = {
   NOT_A_QUOTA: { title: 'The setting is not a quota', exit: EXIT.usage },
   PROFILE_REQUIRED: { title: 'A profile is required', exit: EXIT.usage },
   CLIENT_NOT_ON_THIS_OS: { title: 'The client has no configuration on this OS', exit: EXIT.usage },
+  ASSIGNMENT_NOT_LIVE: { title: 'Not one of your live assignments', exit: EXIT.usage },
+  STEP_UP_REQUIRED: { title: 'The assignment needs a new sign-in', exit: EXIT.usage },
   AUTH_REQUIRED: { title: 'Authentication required', exit: EXIT.auth },
   AUTHORIZATION_DENIED: { title: 'The sign-in was denied', exit: EXIT.auth },
   INVALID_CALLBACK: { title: 'The sign-in callback carried no code', exit: EXIT.auth },

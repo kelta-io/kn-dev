@@ -234,6 +234,13 @@ pub trait Gate: Send + Sync + 'static {
         Ok(())
     }
 
+    /// An `_aggregate`'s query parameters that `collection`'s rules at this request's binding
+    /// refuse before the parse (kn-dev spec p9/13 R7: a node admin's count of `org-nodes`). A gate
+    /// with no such rule refuses nothing.
+    fn aggregate_refused(&self, _collection: &str, _params: &[(String, String)]) -> Result<(), ApiError> {
+        Ok(())
+    }
+
     /// Whether this request is a guest's: admitted by [`Self::preflight`], with no user.
     fn is_guest(&self, _identity: &Self::Identity) -> bool {
         false
@@ -927,6 +934,7 @@ pub fn aggregate_read<G: Gate>(
         auto_max_buckets: view.u64_or(aggregate::AUTO_MAX_BUCKETS, 100),
         week_start: i8::try_from(view.u64_or(aggregate::WEEK_START, 1)).unwrap_or(1),
     };
+    gate.aggregate_refused(collection.name(), params)?;
     let naming = aggregate::naming_parameters();
     for set in std::iter::once(params).chain(narrowing.iter().map(Vec::as_slice)) {
         gate.query_refused(collection.name(), set)?;

@@ -17,7 +17,7 @@ import {
 import { api } from './commands/api.ts';
 import { approve } from './commands/approve.ts';
 import { AUDIT_COMMANDS } from './commands/audit.ts';
-import { login, logout, status } from './commands/auth.ts';
+import { login, logout, status, switchCommand } from './commands/auth.ts';
 import { config } from './commands/config/index.ts';
 import { docs } from './commands/docs.ts';
 import { FLOW_RUN_COMMANDS } from './commands/flowRuns/index.ts';
@@ -46,6 +46,7 @@ export const COMMANDS: readonly CommandDefinition[] = [
   login,
   logout,
   status,
+  switchCommand,
   list,
   show,
   use,

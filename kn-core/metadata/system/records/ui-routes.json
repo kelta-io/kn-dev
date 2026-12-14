@@ -2135,6 +2135,66 @@
       "enabled": true,
       "sortOrder": 0,
       "nodeAdmin": true
+    },
+    {
+      "name": "core.org.nodes.edit",
+      "path": "/org/nodes/:id/edit",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.org.nodes.edit",
+        "params": {
+          "slots": true
+        }
+      },
+      "title": "Edit node",
+      "permissions": [
+        "MANAGE_ORG_TREE"
+      ],
+      "enabled": true,
+      "sortOrder": 0,
+      "nodeAdmin": true
+    },
+    {
+      "name": "core.org.assignments.new",
+      "path": "/org/nodes/:orgNode/assignments/new",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.org.assignments.new",
+        "params": {
+          "slots": true
+        }
+      },
+      "title": "New assignment",
+      "permissions": [
+        "MANAGE_USERS"
+      ],
+      "enabled": true,
+      "sortOrder": 0,
+      "nodeAdmin": true
+    },
+    {
+      "name": "core.org.assignments.edit",
+      "path": "/org/assignments/:id/edit",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.org.assignments.edit",
+        "params": {
+          "slots": true
+        }
+      },
+      "title": "Edit assignment",
+      "permissions": [
+        "MANAGE_USERS"
+      ],
+      "enabled": true,
+      "sortOrder": 0,
+      "nodeAdmin": true
     }
   ]
 }

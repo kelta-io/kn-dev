@@ -59,7 +59,8 @@ fields are in [`system-collections.md`](system-collections.md) (generated); thei
 | `core.auth-methods` (hub: `administration`), `.new`, `.edit` | `/auth-methods[/new \| /:id]` | `kn.record-list`, `kn.config-editor` (`MANAGE_USERS`; spec p5/02 C13) |
 | `core.oidc-providers` (hub: `administration`), `.new`, `.edit` | `/oidc-providers[/new \| /:id]` | `kn.record-list`, `kn.config-editor` (`MANAGE_USERS`; spec p5/06) |
 | `core.org.people` (hub: `organization`), `.detail` | `/org/people[/:id]` | views `core.org.people` (`kn.record-list` of `users`: the directory's members) and `core.org.people.detail` (`kn.record-detail` with the account actions) (`MANAGE_USERS`, `nodeAdmin`; kn-dev spec p9/07 R34) |
-| `core.org.nodes` (hub: `organization`), `.detail` | `/org/nodes[/:id]` | views `core.org.nodes` (`kn.record-list` of `org-nodes`) and `core.org.nodes.detail` (`kn.record-detail`) (`MANAGE_ORG_TREE`, `nodeAdmin`; kn-dev spec p9/07 R34) |
+| `core.org.nodes` (hub: `organization`), `.detail`, `.edit` | `/org/nodes[/:id[/edit]]` | the provider console (kn-dev spec p9/13 R6, R9): view `core.org.nodes` is one `kn.tree` of the seeded hierarchy `core.org-tree` (`records/ui-hierarchies.json`: level `top` is `org-nodes` filtered `id eq {"$user": "orgNode"}`, so the tree starts at the binding node; level `nodes` recurses on `parent`), breadcrumbs on, no reparent, presets `ACTIVE`/`SUSPENDED`; `core.org.nodes.detail` a `kn.record-detail` of the node with the `kn.org-node-usage` health badge (`compact`) and the tabs Usage, Below (`mode: children`, `meters: ["seats", "quota:*"]`) and People (a `kn.record-list` of `org-assignments` at the node, no `include=profile`); `core.org.nodes.edit` a `kn.record-form` of `org-nodes` (`MANAGE_ORG_TREE`, `nodeAdmin`; kn-dev spec p9/07 R34) |
+| `core.org.assignments.new`, `.edit` | `/org/nodes/:orgNode/assignments/new`, `/org/assignments/:id/edit` | `kn.record-form` of `org-assignments`: `fieldControls` `orgNode.value: {"$route": "orgNode"}` (new only) and `profile.choicesFrom: /api/assignable-profiles` (`MANAGE_USERS`, `nodeAdmin`; kn-dev spec p9/13 R15) |
 
 ## The manifest (`GET /{slug}/api/ui/manifest`)
 
@@ -75,7 +76,12 @@ ETag after authorization and returns `304` if the current representation matches
   them held among the caller's effective system permissions), by `sortOrder`, then `name`.
 - Kn-dev spec p9/07 R35 (`ui_manifest::at_binding`): for a binding below the root, a `setup` row
   is listed only when it sets `nodeAdmin` (the `core.org.*` area); a root binding sees every row.
-  The safe-mode manifest applies the same rule.
+  The safe-mode manifest applies the same rule. Kn-dev spec p9/13 R2: below the root a `setup`
+  view renders (`GET /api/ui-views/{name}/render`, the view watch) only when it is the target, or
+  the chrome view, of a setup route this manifest lists for the caller (`ui_manifest::listed_routes`
+  then `offered_setup_views`, the manifest's own functions; `core_authz::views::Views::offered_at_node`
+  reads the routes, components and the bound profile's permissions in the render's transaction). A
+  root binding keeps the `setup_access` rule alone.
 - `setupCategories`: only the categories a returned route names, in the same order.
 - Each included resource has its schema's fields only (no `id`, `enabled` or audit field in
   `attributes`) and `links.self` its record URL. `included` follows each relationship's order.

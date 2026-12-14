@@ -391,6 +391,8 @@ export interface ShellOptions {
   readonly userId?: string | null;
   /** `/api/me`'s `orgAssignment` (kn-dev spec p9/02 R27). */
   readonly orgAssignmentId?: string | null;
+  /** `/api/me`'s `orgNode` as served, the root's included (kn-dev spec p9/13 R5). */
+  readonly bindingNodeId?: string | null;
   /** `/api/me` `timeZone` (kn-dev spec p2/43 Q1). */
   readonly timeZone?: string | null;
   /** `/api/me` `locale` (kn-dev spec p8/14 R29). */
@@ -455,6 +457,7 @@ export function testShell(options: ShellOptions = {}) {
       profileId: null,
       orgAssignmentId: options.orgAssignmentId ?? null,
       orgNodeId: null,
+      bindingNodeId: options.bindingNodeId ?? null,
       timeZone: options.timeZone ?? null,
       locale: options.locale ?? null,
     },
@@ -618,6 +621,7 @@ export function renderWithShell(
             fallbacks={FALLBACKS}
             settings={harness.shell.settings}
             userId={harness.shell.principal.userId}
+            orgNodeId={harness.shell.principal.bindingNodeId}
             files={options.files ?? NO_FILES}
           >
             <CoreRuntimeProvider>{ui}</CoreRuntimeProvider>

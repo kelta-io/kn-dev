@@ -1,5 +1,5 @@
 {
-  "description": "How a client binds a relative value (kn-dev spec p8/18 R15; kn-protocol schemas/ui/relative-value.v1): each case's `value` on a field of kind `field` (DATE, DATETIME, USER for a LOOKUP to users) at the instant `now`, for a user in `timeZone` whose id is `userId`, and the operand the read sends: a string, `{\"nothing\": true}` when the read returns nothing (a token that needs a user, with no one signed in), or `{\"invalid\": true}` when the token cannot be bound (malformed, or on a field R11 refuses it: the list is misconfigured). `$today` on a DATE is `YYYY-MM-DD`; on a DATETIME the instant that date starts in the zone; `$now` the instant; instants are RFC 3339 UTC in whole seconds. Calendar steps are in the zone and clamp to the month's last day; an unknown zone is UTC. A list binds once per load (R16): its later pages and group totals reuse the load's instant (kn-ui-core `record_list_views` and `tree_block` tests). Run by kn-ui-core `relative::tests` and @kn/blocks' relative.test.ts.",
+  "description": "How a client binds a relative value (kn-dev spec p8/18 R15; kn-protocol schemas/ui/relative-value.v1): each case's `value` on a field of kind `field` (DATE, DATETIME, USER for a LOOKUP to users, ORG_NODE for a LOOKUP to org-nodes, ORG_NODE_ID for the field `id` of org-nodes) at the instant `now`, for a user in `timeZone` whose id is `userId` and whose binding node is `orgNodeId` (absent: none; kn-dev spec p9/13 R5), and the operand the read sends: a string, `{\"nothing\": true}` when the read returns nothing (a token that needs a user, with no one signed in), or `{\"invalid\": true}` when the token cannot be bound (malformed, or on a field R11 refuses it: the list is misconfigured). `$today` on a DATE is `YYYY-MM-DD`; on a DATETIME the instant that date starts in the zone; `$now` the instant; instants are RFC 3339 UTC in whole seconds. Calendar steps are in the zone and clamp to the month's last day; an unknown zone is UTC. A list binds once per load (R16): its later pages and group totals reuse the load's instant (kn-ui-core `record_list_views` and `tree_block` tests). Run by kn-ui-core `relative::tests` and @kn/blocks' relative.test.ts.",
   "cases": [
     {
       "name": "today on a DATE",
@@ -248,6 +248,58 @@
       "expect": {
         "invalid": true
       }
+    },
+    {
+      "name": "the binding node on id",
+      "value": {
+        "$user": "orgNode"
+      },
+      "field": "ORG_NODE_ID",
+      "orgNodeId": "n-a",
+      "expect": "n-a",
+      "now": "2026-12-05T15:00:00Z",
+      "timeZone": "UTC",
+      "userId": "u-1"
+    },
+    {
+      "name": "the binding node on a lookup to org-nodes",
+      "value": {
+        "$user": "orgNode"
+      },
+      "field": "ORG_NODE",
+      "orgNodeId": "n-a",
+      "expect": "n-a",
+      "now": "2026-12-05T15:00:00Z",
+      "timeZone": "UTC",
+      "userId": "u-1"
+    },
+    {
+      "name": "no binding node reads nothing",
+      "value": {
+        "$user": "orgNode"
+      },
+      "field": "ORG_NODE_ID",
+      "orgNodeId": null,
+      "expect": {
+        "nothing": true
+      },
+      "now": "2026-12-05T15:00:00Z",
+      "timeZone": "UTC",
+      "userId": "u-1"
+    },
+    {
+      "name": "the binding node on a lookup to users is invalid",
+      "value": {
+        "$user": "orgNode"
+      },
+      "field": "USER",
+      "orgNodeId": "n-a",
+      "expect": {
+        "invalid": true
+      },
+      "now": "2026-12-05T15:00:00Z",
+      "timeZone": "UTC",
+      "userId": "u-1"
     }
   ]
 }

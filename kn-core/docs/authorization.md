@@ -707,9 +707,32 @@ records the matched scope (`tree_gate::admitted_scope`); a `delegated` caller is
   (`core_authz::identity_security::decide`, `schemas/internal/identity-security.v1`), so its MFA,
   federation, device-session and delivery routes follow the same ownership (R24, R25).
 - **UI**: `ui-routes.nodeAdmin` routes (`core.org.*`) are the only setup routes a non-root manifest
-  lists (`ui_manifest::at_binding`, R35).
+  lists (`ui_manifest::at_binding`, R35), and a `setup` view renders below the root only as the
+  target or chrome of one of them (kn-dev spec p9/13 R2, `views::Views::offered_at_node`).
+- **Definitions** (kn-dev spec p9/13 R4): below the root, `GET /api/collection-definitions[/{name}]`
+  serves a `root` collection only when the tree table tags its `GET /api/<name>` `subtree-admin`
+  (owner core) and the bound profile holds that collection's read permission
+  (`node_admin::definition_served`); `users` is served projected to `DIRECTORY_FIELDS`
+  (`node_admin::member_fields`), the fields 07 R17 lists. Today that opens `org-nodes`,
+  `org-node-types` and `users`.
+- **Child counts** (kn-dev spec p9/13 R7): `GET /api/org-nodes/_aggregate` is a literal
+  `subtree-admin` operation. Below the root it is a count (`node_admin::aggregate_count_only`,
+  through `Gate::aggregate_refused`): `groupBy` among `parent`, `nodeType`, `status`; `filter` with
+  `eq`, `neq` or `in` on those and `id`; any other parameter (a measure, `timeBucket`, `timeZone`,
+  another field, `ancestorsOf`/`descendantOf`, `page`) is `400 INVALID_QUERY` at itself. It reads
+  as `GET /api/org-nodes` does (`MANAGE_ORG_TREE` or `VIEW_SETUP`, else `403`; the subtree only);
+  a delegated request is refused by the gate. A root binding keeps the generic `_aggregate`.
+- **Trees** (kn-dev spec p9/13 R3): `ui-hierarchies` is `treeScope: root-write` (migration
+  `0190_ui_hierarchy_root_write.sql`): every binding reads tree definitions, only the root writes
+  them (`403 ORG_NODE_READ_ONLY`). A level filter may use `{"$user": "orgNode"}` (the binding
+  node's id) on `org-nodes`' `id` or a lookup to `org-nodes`, with `eq` or `neq` (core-views
+  `relative`, `invalidToken` elsewhere); a menu count refuses it.
 
-Tests: `core_authz::node_admin::tests`, `core_authz::tree_gate::tests::literal_operations_are_subtree_admin`,
+Tests: `core_authz::node_admin::tests` (`org_node_aggregate_is_count_only`),
+`core_authz::collections::tests::definitions_follow_the_tree_table`,
+`core_authz::views::tests::setup_view_at_a_node_needs_an_offered_route`,
+`core_views::relative::tests::org_node_placements`, `core_metadata::menus::tests::org_node_token_refused`,
+`core_authz::tree_gate::tests::literal_operations_are_subtree_admin`,
 `core_authz::identity_security::tests`, `core_settings::definitions::tests::{node_admin_editable_needs_org_node_scope,
 packaged_marked_keys, node_admin_choices_names_a_list_setting}`,
 `core_settings::node_admin::tests::a_node_admin_sees_marked_values_in_reach`, DB tests

@@ -2331,6 +2331,133 @@
           "a11y": {
             "keyboard": [
               {
+                "action": "Moves through the fields and the Add button.",
+                "keys": "Tab"
+              }
+            ],
+            "notes": "Each field is labelled and a refusal is tied to its field with role alert; the outcome is announced in a polite status region.",
+            "pattern": "form"
+          },
+          "authorPermission": "MANAGE_ORG_TREE",
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "Creates a node below parent from a template in one POST /api/org-node-provisions: offers only the templates whose node type may sit below the parent's type; takes the name, description, template, external key and, when the template names an admin profile and the caller holds MANAGE_USERS, the first admin. A 201 opens nodeRoute with the new node's id; each refusal shows at its field; a lost answer is never sent again. Without MANAGE_ORG_TREE it reads nothing.",
+          "displayName": "Add a node from a template",
+          "events": [],
+          "icon": "network",
+          "key": "core.org-node-provision",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "nodeRoute": {
+                "description": "The route a created node opens, with the node's id as its id parameter.",
+                "title": "Node page",
+                "type": "string",
+                "x-kn-order": 1,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              },
+              "parent": {
+                "description": "The id of the node the new one goes below, usually the route's id.",
+                "title": "Parent node",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 0
+              }
+            },
+            "required": [
+              "parent"
+            ],
+            "type": "object"
+          },
+          "renderers": [
+            "web"
+          ],
+          "slots": [],
+          "surface": "authoring",
+          "testIds": {
+            "parts": [
+              {
+                "description": "The new node's name.",
+                "id": "org-node-provision-name"
+              },
+              {
+                "description": "The new node's description.",
+                "id": "org-node-provision-description"
+              },
+              {
+                "description": "The templates the parent may take.",
+                "id": "org-node-provision-template"
+              },
+              {
+                "description": "The external key; only the root sets one.",
+                "id": "org-node-provision-external-key"
+              },
+              {
+                "description": "The first admin's fields, when the template names a profile.",
+                "id": "org-node-provision-admin"
+              },
+              {
+                "description": "The first admin's email.",
+                "id": "org-node-provision-admin-email"
+              },
+              {
+                "description": "The first admin's first name.",
+                "id": "org-node-provision-admin-first-name"
+              },
+              {
+                "description": "The first admin's last name.",
+                "id": "org-node-provision-admin-last-name"
+              },
+              {
+                "description": "Sends the one provision.",
+                "id": "org-node-provision-submit"
+              },
+              {
+                "description": "A refusal with no field of its own.",
+                "id": "org-node-provision-form-error"
+              },
+              {
+                "description": "The live region: created, or a lost answer.",
+                "id": "org-node-provision-status"
+              },
+              {
+                "description": "No template may go below the parent.",
+                "id": "org-node-provision-none"
+              },
+              {
+                "description": "The templates could not be read; Retry reads them again.",
+                "id": "org-node-provision-error"
+              },
+              {
+                "description": "The templates are being read.",
+                "id": "org-node-provision-loading"
+              },
+              {
+                "description": "The caller lacks MANAGE_ORG_TREE.",
+                "id": "org-node-provision-not-allowed"
+              },
+              {
+                "description": "No parent is bound.",
+                "id": "org-node-provision-no-parent"
+              }
+            ],
+            "root": "org-node-provision"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
                 "action": "Closes the dialog without a change.",
                 "keys": "Escape"
               }
@@ -12231,6 +12358,155 @@
         },
         {
           "a11y": {
+            "keyboard": [
+              {
+                "action": "Moves through the children's links and the paging buttons.",
+                "keys": "Tab"
+              }
+            ],
+            "notes": "Node mode is a description list of meters; children mode a table with one row per child. A health level is a text badge, never color alone.",
+            "pattern": "table"
+          },
+          "category": "data",
+          "codeExport": {
+            "module": "@kn/blocks",
+            "name": "OrgNodeUsage"
+          },
+          "description": "One org node's usage against its caps, or each of its children's, with one health level per node: ok, near, full, suspended or offboarding.",
+          "displayName": "Org node usage",
+          "events": [],
+          "icon": "gauge",
+          "key": "kn.org-node-usage",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "compact": {
+                "default": false,
+                "description": "In `node` mode, the health badge alone.",
+                "title": "Compact",
+                "type": "boolean",
+                "x-kn-order": 5
+              },
+              "meters": {
+                "description": "The meters shown, in order: a meter name (`seats`, `portal-seats`, `nodes`, `api-calls`, `flow-runs`, `quota:<name>`) or `quota:*` for every served quota. Default: every served meter.",
+                "items": {
+                  "maxLength": 80,
+                  "pattern": "^(?:[a-z][a-z0-9-]*|quota:(?:\\*|[a-z][a-z0-9.-]*))$",
+                  "type": "string"
+                },
+                "maxItems": 10,
+                "minItems": 1,
+                "title": "Meters",
+                "type": "array",
+                "x-kn-order": 2
+              },
+              "mode": {
+                "default": "node",
+                "description": "`node`: the node itself. `children`: one row per child, paged.",
+                "enum": [
+                  "node",
+                  "children"
+                ],
+                "title": "Mode",
+                "type": "string",
+                "x-kn-order": 1
+              },
+              "node": {
+                "description": "The org node's id, often `$route.id`.",
+                "maxLength": 64,
+                "minLength": 1,
+                "title": "Node",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 0
+              },
+              "open": {
+                "description": "The route a child row links to, with the child's `id` as its parameter.",
+                "title": "Open route",
+                "type": "string",
+                "x-kn-order": 3,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              },
+              "pageSize": {
+                "default": 25,
+                "description": "Children per page.",
+                "maximum": 100,
+                "minimum": 1,
+                "title": "Page size",
+                "type": "integer",
+                "x-kn-order": 4
+              },
+              "title": {
+                "maxLength": 200,
+                "title": "Accessible name",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 6
+              }
+            },
+            "required": [
+              "node"
+            ],
+            "type": "object"
+          },
+          "renderers": [
+            "web"
+          ],
+          "slots": [],
+          "surface": "runtime",
+          "testIds": {
+            "parts": [
+              {
+                "description": "A node's health badge: data-health its level.",
+                "id": "kn-org-usage-badge"
+              },
+              {
+                "description": "No children on this page.",
+                "id": "kn-org-usage-empty"
+              },
+              {
+                "description": "A read failed: the error with Retry.",
+                "id": "kn-org-usage-error"
+              },
+              {
+                "description": "The placeholder while the reads run.",
+                "id": "kn-org-usage-loading"
+              },
+              {
+                "description": "One meter: data-meter its name.",
+                "id": "kn-org-usage-meter"
+              },
+              {
+                "description": "The next page of children.",
+                "id": "kn-org-usage-next"
+              },
+              {
+                "description": "The previous page of children.",
+                "id": "kn-org-usage-previous"
+              },
+              {
+                "description": "One child: data-id its id.",
+                "id": "kn-org-usage-row"
+              },
+              {
+                "description": "The usage read was refused.",
+                "id": "kn-org-usage-unavailable"
+              }
+            ],
+            "root": "kn-org-usage"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
             "keyboard": [],
             "notes": "The main landmark (id main), the target of \"Skip to content\".",
             "pattern": "region"
@@ -13933,6 +14209,18 @@
                 "additionalProperties": {
                   "additionalProperties": false,
                   "properties": {
+                    "choicesFrom": {
+                      "description": "A LOOKUP field's choices from one named list of the workspace's API (kn-dev spec p9/13 R14): read once per form with `page[size]=200` and filtered as the user types, in place of searching the target collection. A stored value keeps its served label.",
+                      "maxLength": 128,
+                      "pattern": "^/api/[a-z][a-z0-9-]*$",
+                      "type": "string"
+                    },
+                    "choicesLabel": {
+                      "description": "The attribute that labels a `choicesFrom` choice; default `name`.",
+                      "maxLength": 64,
+                      "pattern": "^[A-Za-z][A-Za-z0-9_]*$",
+                      "type": "string"
+                    },
                     "filter": {
                       "additionalProperties": {
                         "type": "string",
@@ -13951,7 +14239,7 @@
                   },
                   "type": "object"
                 },
-                "description": "Per field name: options of its control. `filter` narrows a reference's choices (field name to value, `eq`); `value` is the field's starting value on a create, in place of its default: it may be bound, is resolved when the create starts (a later change of the binding does not touch the form) and counts as the user's: the start does not derive over it. A field whose `derive` is not editable takes no `value`.",
+                "description": "Per field name: options of its control. `filter` narrows a reference's choices (field name to value, `eq`); `choicesFrom` (a LOOKUP field only) takes its choices from a named list, labelled by `choicesLabel`; `value` is the field's starting value on a create, in place of its default: it may be bound, is resolved when the create starts (a later change of the binding does not touch the form) and counts as the user's: the start does not derive over it. A field whose `derive` is not editable takes no `value`.",
                 "title": "Field controls",
                 "type": "object",
                 "x-kn-order": 3
@@ -14069,7 +14357,7 @@
             ],
             "root": "record-form"
           },
-          "version": "1.4.0"
+          "version": "1.5.0"
         },
         {
           "a11y": {
@@ -21073,6 +21361,52 @@
               }
             ],
             "root": "device-sessions-page"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "Closes the dialog: nothing is switched.",
+                "keys": "Escape"
+              }
+            ],
+            "notes": "With one assignment at the node it switches at once, with no dialog. With several, a WAI-ARIA dialog lists them as buttons; focus returns to the More actions menu.",
+            "pattern": "dialog"
+          },
+          "category": "actions",
+          "codeExport": null,
+          "description": "A record action of an org node: switches this sign-in to the caller's own assignment at that node. Shown only when the caller holds one there that is not the active one; with several, a dialog asks which profile.",
+          "displayName": "Work here",
+          "events": [],
+          "icon": "log-in",
+          "key": "shell.org.work-here",
+          "placements": [
+            "record-action"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {},
+            "type": "object"
+          },
+          "renderers": [
+            "web"
+          ],
+          "slots": [],
+          "surface": "runtime",
+          "testIds": {
+            "parts": [
+              {
+                "description": "Keeps the assignments whose label holds the typed text.",
+                "id": "assignment-filter"
+              },
+              {
+                "description": "No assignment matches the text.",
+                "id": "assignment-none"
+              }
+            ],
+            "root": "assignment-dialog"
           },
           "version": "1.0.0"
         },
@@ -38039,6 +38373,66 @@
             "ref": "core.org.nodes.detail"
           },
           "title": "Node"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.org.nodes.edit",
+          "nodeAdmin": true,
+          "path": "/org/nodes/:id/edit",
+          "permissions": [
+            "MANAGE_ORG_TREE"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "params": {
+              "slots": true
+            },
+            "ref": "core.org.nodes.edit"
+          },
+          "title": "Edit node"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.org.assignments.new",
+          "nodeAdmin": true,
+          "path": "/org/nodes/:orgNode/assignments/new",
+          "permissions": [
+            "MANAGE_USERS"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "params": {
+              "slots": true
+            },
+            "ref": "core.org.assignments.new"
+          },
+          "title": "New assignment"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.org.assignments.edit",
+          "nodeAdmin": true,
+          "path": "/org/assignments/:id/edit",
+          "permissions": [
+            "MANAGE_USERS"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "params": {
+              "slots": true
+            },
+            "ref": "core.org.assignments.edit"
+          },
+          "title": "Edit assignment"
         }
       ]
     },
@@ -38648,19 +39042,19 @@
         "read": true,
         "write": "direct"
       },
-      "description": "A tenant's trees (kn-dev spec p2/42 C1): each a list of levels, each level a collection and the lookup that ties it to its parent level, or its own hierarchical self lookup. A `kn.tree` block and a reference field's tree picker name one. Members read them; customizers write them.",
+      "description": "A tenant's trees (kn-dev spec p2/42 C1): each a list of levels, each level a collection and the lookup that ties it to its parent level, or its own hierarchical self lookup. A `kn.tree` block and a reference field's tree picker name one. Members read them at every binding; customizers write them at the root (kn-dev spec p9/13 R3).",
       "displayField": "displayName",
       "displayName": "UI hierarchies",
       "fieldGrants": false,
       "fields": [
         {
-          "description": "The natural key a `kn.tree` block's `hierarchy` names. Immutable.",
+          "description": "The natural key a `kn.tree` block's `hierarchy` names: lowercase words, dot-separated as a package's (`core.org-tree`, kn-dev spec p9/13 R6). Immutable.",
           "name": "name",
           "required": true,
           "type": "STRING",
           "validation": {
             "maxLength": 100,
-            "pattern": "^[a-z][a-z0-9-]*$"
+            "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)*$"
           }
         },
         {
@@ -38697,9 +39091,56 @@
         "name"
       ],
       "table": "ui_hierarchy",
+      "treeScope": "root-write",
       "writePermission": [
         "CUSTOMIZE_APPLICATION",
         "MODIFY_ALL_DATA"
+      ]
+    },
+    {
+      "collection": "ui-hierarchies",
+      "records": [
+        {
+          "description": "The org tree from the caller's binding node down (kn-dev spec p9/13 R6): the top row is the root at the root, the binding node below it.",
+          "displayName": "Org tree",
+          "levels": [
+            {
+              "badge": "nodeType",
+              "collection": "org-nodes",
+              "filter": [
+                {
+                  "field": "id",
+                  "op": "eq",
+                  "value": {
+                    "$user": "orgNode"
+                  }
+                }
+              ],
+              "key": "top",
+              "label": "name",
+              "open": "core.org.nodes.detail",
+              "status": "status"
+            },
+            {
+              "badge": "nodeType",
+              "collection": "org-nodes",
+              "key": "nodes",
+              "label": "name",
+              "open": "core.org.nodes.detail",
+              "parent": {
+                "field": "parent",
+                "level": "top"
+              },
+              "recursive": "parent",
+              "searchFields": [
+                "name",
+                "externalKey"
+              ],
+              "status": "status"
+            }
+          ],
+          "name": "core.org-tree"
+        }
       ]
     },
     {
@@ -49322,6 +49763,126 @@
         },
         {
           "area": "setup",
+          "key": "setup.orgNodeProvision.admin",
+          "locale": "en",
+          "text": "First admin"
+        },
+        {
+          "area": "setup",
+          "key": "setup.orgNodeProvision.adminEmail",
+          "locale": "en",
+          "text": "Admin email"
+        },
+        {
+          "area": "setup",
+          "key": "setup.orgNodeProvision.adminFirstName",
+          "locale": "en",
+          "text": "Admin first name"
+        },
+        {
+          "area": "setup",
+          "key": "setup.orgNodeProvision.adminLastName",
+          "locale": "en",
+          "text": "Admin last name"
+        },
+        {
+          "area": "setup",
+          "key": "setup.orgNodeProvision.chooseTemplate",
+          "locale": "en",
+          "text": "Choose a template"
+        },
+        {
+          "area": "setup",
+          "key": "setup.orgNodeProvision.created",
+          "locale": "en",
+          "text": "Created. Opening its page…"
+        },
+        {
+          "area": "setup",
+          "key": "setup.orgNodeProvision.description",
+          "locale": "en",
+          "text": "Description"
+        },
+        {
+          "area": "setup",
+          "key": "setup.orgNodeProvision.externalKey",
+          "locale": "en",
+          "text": "External key"
+        },
+        {
+          "area": "setup",
+          "key": "setup.orgNodeProvision.externalKeyHint",
+          "locale": "en",
+          "text": "Only the top of your organization sets an external key. Leave it empty otherwise."
+        },
+        {
+          "area": "setup",
+          "key": "setup.orgNodeProvision.failed",
+          "locale": "en",
+          "text": "The place was not created."
+        },
+        {
+          "area": "setup",
+          "key": "setup.orgNodeProvision.loading",
+          "locale": "en",
+          "text": "Loading templates…"
+        },
+        {
+          "area": "setup",
+          "key": "setup.orgNodeProvision.lost",
+          "locale": "en",
+          "text": "We lost the answer, so the place may have been created. Look for it in the tree before you try again."
+        },
+        {
+          "area": "setup",
+          "key": "setup.orgNodeProvision.name",
+          "locale": "en",
+          "text": "Name"
+        },
+        {
+          "area": "setup",
+          "key": "setup.orgNodeProvision.noParent",
+          "locale": "en",
+          "text": "Open a place to add one below it."
+        },
+        {
+          "area": "setup",
+          "key": "setup.orgNodeProvision.noTemplates",
+          "locale": "en",
+          "text": "No template can be added below {parent}."
+        },
+        {
+          "area": "setup",
+          "key": "setup.orgNodeProvision.notAllowed",
+          "locale": "en",
+          "text": "You cannot add places here."
+        },
+        {
+          "area": "setup",
+          "key": "setup.orgNodeProvision.readFailed",
+          "locale": "en",
+          "text": "Could not load the templates."
+        },
+        {
+          "area": "setup",
+          "key": "setup.orgNodeProvision.retry",
+          "locale": "en",
+          "text": "Try again"
+        },
+        {
+          "area": "setup",
+          "key": "setup.orgNodeProvision.submit",
+          "locale": "en",
+          "text": "Add"
+        },
+        {
+          "area": "setup",
+          "key": "setup.orgNodeProvision.template",
+          "locale": "en",
+          "text": "Template"
+        },
+        {
+          "area": "setup",
           "key": "setup.sandboxes.access",
           "locale": "en",
           "text": "Access changes"
@@ -55965,48 +56526,43 @@
             "actions": {},
             "nodes": [
               {
-                "componentVersion": "1.7.0",
+                "componentVersion": "1.1.0",
                 "events": {},
-                "id": "record-list",
+                "id": "tree",
                 "kind": "component",
                 "props": {
-                  "collection": "org-nodes",
-                  "columnLayout": [
+                  "breadcrumbs": true,
+                  "hierarchy": "core.org-tree",
+                  "persistKey": "core.org-tree",
+                  "presets": [
                     {
-                      "field": "name"
+                      "key": "active",
+                      "label": "Active",
+                      "level": "nodes",
+                      "statuses": [
+                        "ACTIVE"
+                      ]
                     },
                     {
-                      "field": "nodeType"
-                    },
-                    {
-                      "field": "status"
-                    },
-                    {
-                      "field": "parent"
+                      "key": "suspended",
+                      "label": "Suspended",
+                      "level": "nodes",
+                      "statuses": [
+                        "SUSPENDED"
+                      ]
                     }
                   ],
-                  "filters": [
-                    {
-                      "control": "text",
-                      "field": "name",
-                      "label": "Name",
-                      "op": "icontains"
-                    }
-                  ],
-                  "routes": {
-                    "detail": "core.org.nodes.detail",
-                    "list": "core.org.nodes"
-                  }
+                  "reparent": false
                 },
                 "slots": {},
-                "type": "kn.record-list"
+                "type": "kn.tree"
               }
             ],
             "schemaVersion": 1,
             "sources": {},
             "state": {}
           },
-          "description": "Your node and the nodes below it (kn-dev spec p9/07 R10, R34).",
+          "description": "Your node and the nodes below it, as a tree (kn-dev spec p9/07 R10, R34; p9/13 R6).",
           "displayName": "Nodes",
           "name": "core.org.nodes",
           "published": true
@@ -56018,9 +56574,289 @@
             "actions": {},
             "nodes": [
               {
-                "componentVersion": "1.0.0",
+                "componentVersion": "1.5.0",
                 "events": {},
                 "id": "record-detail",
+                "kind": "component",
+                "props": {
+                  "collection": "org-nodes",
+                  "id": {
+                    "$route": "id"
+                  },
+                  "routes": {
+                    "detail": "core.org.nodes.detail",
+                    "edit": "core.org.nodes.edit",
+                    "list": "core.org.nodes"
+                  }
+                },
+                "slots": {
+                  "body": [
+                    {
+                      "componentVersion": "1.2.0",
+                      "events": {},
+                      "id": "attributes",
+                      "kind": "component",
+                      "props": {},
+                      "slots": {
+                        "children": [
+                          {
+                            "componentVersion": "1.2.0",
+                            "events": {},
+                            "id": "name",
+                            "kind": "component",
+                            "props": {
+                              "field": "name"
+                            },
+                            "slots": {},
+                            "type": "kn.record-field"
+                          },
+                          {
+                            "componentVersion": "1.2.0",
+                            "events": {},
+                            "id": "nodeType",
+                            "kind": "component",
+                            "props": {
+                              "field": "nodeType"
+                            },
+                            "slots": {},
+                            "type": "kn.record-field"
+                          },
+                          {
+                            "componentVersion": "1.2.0",
+                            "events": {},
+                            "id": "status",
+                            "kind": "component",
+                            "props": {
+                              "field": "status"
+                            },
+                            "slots": {},
+                            "type": "kn.record-field"
+                          },
+                          {
+                            "componentVersion": "1.2.0",
+                            "events": {},
+                            "id": "externalKey",
+                            "kind": "component",
+                            "props": {
+                              "field": "externalKey"
+                            },
+                            "slots": {},
+                            "type": "kn.record-field"
+                          },
+                          {
+                            "componentVersion": "1.2.0",
+                            "events": {},
+                            "id": "parent",
+                            "kind": "component",
+                            "props": {
+                              "field": "parent"
+                            },
+                            "slots": {},
+                            "type": "kn.record-field"
+                          },
+                          {
+                            "componentVersion": "1.2.0",
+                            "events": {},
+                            "id": "description",
+                            "kind": "component",
+                            "props": {
+                              "field": "description"
+                            },
+                            "slots": {},
+                            "type": "kn.record-field"
+                          },
+                          {
+                            "componentVersion": "1.2.0",
+                            "events": {},
+                            "id": "entitlementOverrides",
+                            "kind": "component",
+                            "props": {
+                              "field": "entitlementOverrides"
+                            },
+                            "slots": {},
+                            "type": "kn.record-field"
+                          }
+                        ]
+                      },
+                      "type": "kn.record-section"
+                    }
+                  ],
+                  "header": [
+                    {
+                      "componentVersion": "1.2.0",
+                      "events": {},
+                      "id": "title",
+                      "kind": "component",
+                      "props": {
+                        "metaFields": [
+                          "nodeType"
+                        ],
+                        "titleFields": [
+                          "name"
+                        ]
+                      },
+                      "slots": {},
+                      "type": "kn.record-header"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "health",
+                      "kind": "component",
+                      "props": {
+                        "compact": true,
+                        "mode": "node",
+                        "node": {
+                          "$route": "id"
+                        }
+                      },
+                      "slots": {},
+                      "type": "kn.org-node-usage"
+                    }
+                  ],
+                  "tabs": [
+                    {
+                      "componentVersion": "1.2.0",
+                      "events": {},
+                      "id": "usage",
+                      "kind": "component",
+                      "props": {
+                        "title": "Usage"
+                      },
+                      "slots": {
+                        "children": [
+                          {
+                            "componentVersion": "1.0.0",
+                            "events": {},
+                            "id": "usage-node",
+                            "kind": "component",
+                            "props": {
+                              "mode": "node",
+                              "node": {
+                                "$route": "id"
+                              }
+                            },
+                            "slots": {},
+                            "type": "kn.org-node-usage"
+                          }
+                        ]
+                      },
+                      "type": "kn.record-section"
+                    },
+                    {
+                      "componentVersion": "1.2.0",
+                      "events": {},
+                      "id": "below",
+                      "kind": "component",
+                      "props": {
+                        "title": "Below"
+                      },
+                      "slots": {
+                        "children": [
+                          {
+                            "componentVersion": "1.0.0",
+                            "events": {},
+                            "id": "usage-children",
+                            "kind": "component",
+                            "props": {
+                              "meters": [
+                                "seats",
+                                "quota:*"
+                              ],
+                              "mode": "children",
+                              "node": {
+                                "$route": "id"
+                              },
+                              "open": "core.org.nodes.detail"
+                            },
+                            "slots": {},
+                            "type": "kn.org-node-usage"
+                          }
+                        ]
+                      },
+                      "type": "kn.record-section"
+                    },
+                    {
+                      "componentVersion": "1.2.0",
+                      "events": {},
+                      "id": "people",
+                      "kind": "component",
+                      "props": {
+                        "title": "People"
+                      },
+                      "slots": {
+                        "children": [
+                          {
+                            "componentVersion": "1.11.0",
+                            "events": {},
+                            "id": "assignments",
+                            "kind": "component",
+                            "props": {
+                              "collection": "org-assignments",
+                              "columnLayout": [
+                                {
+                                  "field": "user"
+                                },
+                                {
+                                  "field": "profile"
+                                },
+                                {
+                                  "field": "status"
+                                },
+                                {
+                                  "field": "lastUsedAt"
+                                }
+                              ],
+                              "fixedFilters": [
+                                {
+                                  "field": "orgNode",
+                                  "op": "eq",
+                                  "value": {
+                                    "$route": "id"
+                                  }
+                                }
+                              ],
+                              "routes": {
+                                "detail": "core.org.people.detail",
+                                "edit": "core.org.assignments.edit",
+                                "list": "core.org.people",
+                                "new": "core.org.assignments.new"
+                              },
+                              "rowParams": {
+                                "id": "user"
+                              }
+                            },
+                            "slots": {},
+                            "type": "kn.record-list"
+                          }
+                        ]
+                      },
+                      "type": "kn.record-section"
+                    }
+                  ]
+                },
+                "type": "kn.record-detail"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "A node at or below yours: its attributes, health, usage, the nodes below it and its people (kn-dev spec p9/13 R9, R13).",
+          "displayName": "Node",
+          "name": "core.org.nodes.detail",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.5.0",
+                "events": {},
+                "id": "record-form",
                 "kind": "component",
                 "props": {
                   "collection": "org-nodes",
@@ -56033,16 +56869,96 @@
                   }
                 },
                 "slots": {},
-                "type": "kn.record-detail"
+                "type": "kn.record-form"
               }
             ],
             "schemaVersion": 1,
             "sources": {},
             "state": {}
           },
-          "description": "A node at or below yours.",
-          "displayName": "Node",
-          "name": "core.org.nodes.detail",
+          "description": "Rename, suspend, resume or override a node below yours (kn-dev spec p9/13 R9).",
+          "displayName": "Edit node",
+          "name": "core.org.nodes.edit",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.5.0",
+                "events": {},
+                "id": "record-form",
+                "kind": "component",
+                "props": {
+                  "collection": "org-assignments",
+                  "fieldControls": {
+                    "orgNode": {
+                      "value": {
+                        "$route": "orgNode"
+                      }
+                    },
+                    "profile": {
+                      "choicesFrom": "/api/assignable-profiles"
+                    }
+                  },
+                  "routes": {
+                    "detail": "core.org.assignments.edit",
+                    "list": "core.org.people"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-form"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Assigns a person a profile at a node (kn-dev spec p9/13 R15).",
+          "displayName": "New assignment",
+          "name": "core.org.assignments.new",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.5.0",
+                "events": {},
+                "id": "record-form",
+                "kind": "component",
+                "props": {
+                  "collection": "org-assignments",
+                  "fieldControls": {
+                    "profile": {
+                      "choicesFrom": "/api/assignable-profiles"
+                    }
+                  },
+                  "id": {
+                    "$route": "id"
+                  },
+                  "routes": {
+                    "detail": "core.org.assignments.edit",
+                    "list": "core.org.people"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-form"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Changes an assignment's profile or status (kn-dev spec p9/13 R15).",
+          "displayName": "Edit assignment",
+          "name": "core.org.assignments.edit",
           "published": true
         }
       ]
@@ -65643,6 +66559,40 @@
             "minItems": 1,
             "type": "array",
             "uniqueItems": true
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "ui",
+          "default": 0.8,
+          "description": "The share of a cap at which the provider console shows a node as near its cap (kn-dev spec p9/13 R11): a meter with a limit above 0 and used at least limit × this ratio. Set for the whole tenant, so every viewer sees one level per node.",
+          "exposure": "client",
+          "key": "ui.org-console.usage-warn-ratio",
+          "label": "Usage warning ratio",
+          "schema": {
+            "maximum": 0.99,
+            "minimum": 0.5,
+            "type": "number"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "ui",
+          "default": 7,
+          "description": "The most live assignments the user menu's switch group shows, most recently used first, the active one always among them (kn-dev spec p9/13 R18, R21). With more, the group ends with \"All places…\", a searchable list of every one.",
+          "exposure": "client",
+          "key": "ui.org-switcher.menu-items",
+          "label": "Places in the switch menu",
+          "schema": {
+            "maximum": 20,
+            "minimum": 1,
+            "type": "integer"
           }
         },
         {

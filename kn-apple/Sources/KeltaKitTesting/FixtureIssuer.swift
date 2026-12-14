@@ -113,6 +113,9 @@ public final class FixtureIssuer: @unchecked Sendable {
     private var deviceTTL = 600
     private var autoApprove = false
     private var documents: [String: Any] = [:]
+    private var liveAssignments: Set<String> = []
+    private var stepUpAssignments: Set<String> = []
+    private var switchTargets: [String] = []
 
     nonisolated(unsafe) private static var active: [String: FixtureIssuer] = [:]
     private static let registry = NSLock()
@@ -183,6 +186,19 @@ public final class FixtureIssuer: @unchecked Sendable {
     /// A JSON document `GET <path>` answers on the fixture's host (the app's fixture mode serves
     /// a workspace read, such as the watch's manifest, this way).
     public func serve(_ path: String, _ document: Any) { lock.withLock { documents[path] = document } }
+
+    /// The user's live assignments a switch may target (kn-dev spec p9/02 R20); any other
+    /// `org_assignment` answers `invalid_target`. `stepUp` ones answer
+    /// `insufficient_user_authentication`. Neither spends the refresh token.
+    public func setAssignments(_ live: [String], stepUp: [String] = []) {
+        lock.withLock {
+            liveAssignments = Set(live)
+            stepUpAssignments = Set(stepUp)
+        }
+    }
+
+    /// Each refresh's `org_assignment`, in order.
+    public var switches: [String] { lock.withLock { switchTargets } }
 
     /// The phone's decision, as `device-approvals` makes it; `false` when no pending code matches.
     @discardableResult
@@ -351,6 +367,17 @@ public final class FixtureIssuer: @unchecked Sendable {
                     families[id]?.revoked = true
                     return (400, ["error": "invalid_grant"])
                 }
+                // kn-dev spec p9/02 R19–R21: a switch is this refresh with `org_assignment`; a
+                // refused one spends nothing.
+                if let target = form["org_assignment"] {
+                    switchTargets.append(target)
+                    guard liveAssignments.contains(target) else {
+                        return (400, ["error": "invalid_target", "error_description": "not a live assignment of the user"])
+                    }
+                    if stepUpAssignments.contains(target) {
+                        return (400, ["error": "insufficient_user_authentication"])
+                    }
+                }
                 let refresh = mint("rt")
                 if presented == family.current {
                     family.previous = presented
@@ -365,6 +392,7 @@ public final class FixtureIssuer: @unchecked Sendable {
                 family.current = refresh
                 families[id] = family
                 tokenFamily[refresh] = id
+                if let target = form["org_assignment"] { servedWorkspace?.activeAssignment = target }
                 return (200, answer(refresh: refresh, nonce: nil))
             case "urn:ietf:params:oauth:grant-type:device_code":
                 return deviceToken(form, checked: checked)

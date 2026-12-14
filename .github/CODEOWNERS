@@ -621,3 +621,7 @@
 /kn-protocol/schemas/core/org-node-offboarding.v1.schema.json @cklinker
 # spec p9/12: the event on which kn-files deletes a purged record's attachments
 /kn-protocol/schemas/events/records-erased.v1.schema.json @cklinker
+# spec p9/13: its treeScope decides which bindings read and write tree definitions (kn-dev spec p9/13 R3).
+/kn-core/metadata/system/collections/ui-hierarchies.json @cklinker
+# spec p9/13: its nodeAdmin marks decide which setup routes, and through R2 which setup views, a binding below the root is offered (kn-dev spec p9/13 R2).
+/kn-core/metadata/system/records/ui-routes.json @cklinker

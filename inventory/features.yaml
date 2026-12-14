@@ -8134,15 +8134,30 @@
   decisionSource: reviewed
   why: "Kelta Next only (Craig, 2026-12-11): the provider and its customers' admins manage the tree, and users switch assignments, in the shell and the Apple app"
   target: { repo: kn-shell, phase: 9 }
-  status: planned
+  status: in-progress
   owns: []
   docs:
     - "kn-dev:specs/p9/README.md"
     - "kn-dev:specs/p9/13-provider-console.md"
   tests:
     - "kn-dev:acceptance/org-tree/tests/console.spec.ts"
+    - "kn-core:core_authz::views::tests::setup_view_at_a_node_needs_an_offered_route"
+    - "kn-core:core_authz::collections::tests::definitions_follow_the_tree_table"
+    - "kn-core:core_authz::node_admin::tests::org_node_aggregate_is_count_only"
+    - "kn-core:core_views::relative::tests::org_node_placements"
+    - "kn-core:core_metadata::menus::tests::org_node_token_refused"
+    - "kn-core:core_model::ui_routes::tests::console_routes_are_node_admin"
+    - "kn-ui-core:models::org_node_usage::tests::health_table"
+    - "kn-ui-core:models::record_form::tests::choices_from_a_named_list"
+    - "kn-ui-core:controller::tests::served_meta_label_names_a_relationship_without_include"
+    - "kn-shell:src/chrome/setupEntry.test.ts"
+    - "kn-shell:src/chrome/AssignmentDialog.test.tsx"
+    - "kn-shell:src/org/workHere.test.tsx"
+    - "kn-shell:mfe/setup/src/blocks/org/OrgNodeProvision.test.tsx"
+    - "kn-cli:src/auth/switch.test.ts"
+    - "kn-apple:WorkspaceAuthTests"
   notes: |
-    planned: slice p9/13 (spec drafted 2026-12-13; §5 Q1–Q5 decided as recommended under Craig's standing approval; black-box cases in acceptance/org-tree/, tagged @p9-13)
+    slice p9/13: built in review (the console's routes, views and tree, G1–G6, kn.org-node-usage, choicesFrom, the bounded switcher, Work here, Apple's in-place switch, `kelta auth switch`). Waits on p9/12: the "Add below" tab (the provision block is built, not placed) and the offboarding health level's black-box case. Complete when both land
 
 - id: cli.auth-profiles
   name: "CLI auth and profiles"

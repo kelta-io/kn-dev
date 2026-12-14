@@ -19,7 +19,7 @@
  * flows: 2976544e26c8a033acac7d6f21878a2b40da7b594d9816b425f9e1fd69d1151b
  * global-picklists: bf57b5b4de95560864ebd4602dd04597ddb3d8895eff86f4ba04a4d73f39e735
  * job-types: 9610e6d4865cfb81319cb20acadf846ad76516210f20e33c1357c59274cc2fea
- * list-views: 080c6f058105fbf386fc276f7fa72059fee9adb545f80397e6c92fa9853a8662
+ * list-views: 160fcea942c6783d5461b7ddb064bb580417a3b1cab05bd66967d2eb055c4954
  * member-quotas: eeff4b50e991e61579ee619524eda6a7ae074f533a14898b8dc2d63b973f8da8
  * message-templates: e23feaa80887dbcd07bb5d1c4a053481722bcd244ff87429bd96154e4948d797
  * metrics: 55dd91ca395862c1c660a998a69298494a42e9095ed14c81744b30ddada6b051
@@ -35,7 +35,7 @@
  * scheduled-jobs: a81f5e889d1950d33d7578d3ba59a7d45f081270a3f8db46f010b638c81019ec
  * setting-values: 917034cd7c0154591839ce56c7c834cf0c4dd102da06a874c1fa766f13f4a094
  * trigger-types: 389373f7e8c5d469378c8b481b64a9661ad3162e01b8cd336f785b5b68dcee6c
- * ui-hierarchies: cdb3a7bf52455202f0c56ce512fe8bc44d3875ed4ffb6bd28950e66d56fc90cc
+ * ui-hierarchies: 213405785759a297a17f6424f1bda76698375ca2b2cf5fad5cce76c6ad52b9bf
  * ui-menus: 5176acbd3cdda4738be860af2423bfff87df72f50e45a2961e518761fca81e6d
  * ui-messages: 014215f84cfba00ec3d6d61a6b818ae7ff2b5348964b2d1b6b861a44d16185cd
  * ui-routes: 8a98d1f18a2921df08e6c09e4e534c1496a0cfe0ed13496d532c55964bdecfb1
@@ -6349,7 +6349,7 @@ export type TriggerTypesUpdate = never;
 export interface UiHierarchiesAttributes {
   /**
    * name
-   * The natural key a `kn.tree` block's `hierarchy` names. Immutable.
+   * The natural key a `kn.tree` block's `hierarchy` names: lowercase words, dot-separated as a package's (`core.org-tree`, kn-dev spec p9/13 R6). Immutable.
    * @x-kn-immutable true
    * @maxLength 100
    */
@@ -6387,7 +6387,7 @@ export interface UiHierarchiesCreate {
   readonly attributes: {
   /**
    * name
-   * The natural key a `kn.tree` block's `hierarchy` names. Immutable.
+   * The natural key a `kn.tree` block's `hierarchy` names: lowercase words, dot-separated as a package's (`core.org-tree`, kn-dev spec p9/13 R6). Immutable.
    * @x-kn-immutable true
    * @maxLength 100
    */
