@@ -44,7 +44,7 @@ infrastructure:              # third-party images of the stacks
   oidf-nginx:               registry.gitlab.com/openid/conformance-suite/nginx:release-v5.3.4@sha256:9a7850826fcc8690cd43373528f50e9551ba33bf8e4a40b67b13267b0aca3675
   oidf-server:              registry.gitlab.com/openid/conformance-suite:release-v5.3.4@sha256:dcc4bd1fb7e9c00f048a67373fe2bec5ecf9feb45a6b5d55e237e5c30e5312c6
   pebble:                   ghcr.io/letsencrypt/pebble:2.10.3@sha256:0c81f05db371f436c97fb894bd6d2ab8fc9c8e2ce40f8bef8a8e15941bcd75ef
-  postgres:                 ghcr.io/kelta-io/kn-postgres-clock:4bc6242ac7e597dd527fa1a4ecc8bc2dc2dcccb6@sha256:1b3989abe05d17d116c57859b5a5d5fd6f7116d42daaf40c02375714c4e0772b
+  postgres:                 ghcr.io/kelta-io/kn-postgres-clock:22a97c1632314a3a77912395fe87143b78d861e4@sha256:09d33429eb75f1e56c30559c496d505def2690df8efddac62ee5a05b3bc74413
   stripe-mock:              stripe/stripe-mock@sha256:aeb96b83e87a893d2ac005e363ac01ffa6e59a5ad85b49c155dfc9129de02e78
 gate:                        # what the gate runs the platform with
   playwright: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f

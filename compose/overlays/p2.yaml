@@ -4,7 +4,7 @@ services:
   postgres:
     # Stock PostgreSQL plus the rate admission clock (clock-provider/, spec p2/18 §6). Its init
     # script installs the extension on an empty data volume. The dev stack stays stock.
-    image: ghcr.io/kelta-io/kn-postgres-clock:4bc6242ac7e597dd527fa1a4ecc8bc2dc2dcccb6@sha256:1b3989abe05d17d116c57859b5a5d5fd6f7116d42daaf40c02375714c4e0772b
+    image: ghcr.io/kelta-io/kn-postgres-clock:22a97c1632314a3a77912395fe87143b78d861e4@sha256:09d33429eb75f1e56c30559c496d505def2690df8efddac62ee5a05b3bc74413
 
   mailpit:
     # Disposable acceptance SMTP/API sink, official v1.33.0 multi-platform OCI index.
