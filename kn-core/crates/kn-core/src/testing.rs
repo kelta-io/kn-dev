@@ -48,13 +48,41 @@ pub(crate) async fn migrate(tdb: &TestDatabase) {
 /// `kn_test.root_profile` (see the file).
 const TEST_ROOT_ASSIGNMENT_IDS: &str = include_str!("testing/assignments.sql");
 
-/// A template fingerprint's extra text for `name`: the crate version and the hash of
-/// [`TEST_ROOT_ASSIGNMENT_IDS`], which every template carries, so a change to it is a new template.
+/// A template fingerprint's extra text for `name`: the crate version, the hash of
+/// [`TEST_ROOT_ASSIGNMENT_IDS`], which every template carries, and the hash of this process's
+/// distribution set ([`distribution_digest`]), so a change to either is a new template.
+///
+/// [`migrate`]'s `load-core-metadata-package` installs the set's package graph and records its
+/// hash, so a template built by a process that loaded kn-notify (or another module) differs from
+/// one built with the compiled index alone. With the set in the fingerprint, each set has its own
+/// template, and none depends on which test built it first. Load the set before this call.
 pub(crate) fn template_extra(name: &str) -> String {
     use std::hash::{Hash as _, Hasher as _};
     let mut hasher = std::hash::DefaultHasher::new();
     TEST_ROOT_ASSIGNMENT_IDS.hash(&mut hasher);
-    format!("{}+fixtures-{:016x}{name}", env!("CARGO_PKG_VERSION"), hasher.finish())
+    format!(
+        "{}+fixtures-{:016x}+modules-{}{name}",
+        env!("CARGO_PKG_VERSION"),
+        hasher.finish(),
+        distribution_digest()
+    )
+}
+
+/// The hash of this process's distribution set (`core_modules::seed::distribution`: the compiled
+/// index, or what the test [`load`](core_modules::seed::load)ed): each module's id and the
+/// SHA-256 of each of its files, in set order.
+fn distribution_digest() -> String {
+    use std::hash::{Hash as _, Hasher as _};
+    let set =
+        core_modules::seed::distribution().unwrap_or_else(|problems| panic!("the distribution set: {problems:?}"));
+    let mut hasher = std::hash::DefaultHasher::new();
+    for module in set {
+        module.id.hash(&mut hasher);
+        for file in &module.files {
+            file.sha256.hash(&mut hasher);
+        }
+    }
+    format!("{:016x}", hasher.finish())
 }
 
 /// `claims` with the default binding (`nid`, `aid`) of their `sub` in `tid` added when they have a
@@ -79,7 +107,8 @@ pub(crate) fn bound(mut claims: serde_json::Value) -> serde_json::Value {
 }
 
 /// A `sqlx::test` database with the role contract, migrated to head: a copy of one template
-/// per Postgres server, migrated once by the first test (kn-sdk-rust `kn_db::testing`).
+/// per Postgres server and distribution set ([`template_extra`]), migrated once by the first test
+/// (kn-sdk-rust `kn_db::testing`). A test that loads a set calls it after the load.
 pub(crate) async fn migrated(pool: PgPoolOptions, connect: PgConnectOptions) -> TestDatabase {
     let sets = [crate::schema::migrations()];
     let extra = template_extra("");
