@@ -26,7 +26,7 @@ use uuid::Uuid;
 
 use super::OFFBOARDINGS;
 use super::erase;
-use super::offboardings::{admitted, api, caller, database};
+use super::offboardings::{admitted, caller, database};
 
 /// R58's refusal.
 pub const NEEDS_SESSION: &str = "OFFBOARDING_NEEDS_SESSION";
