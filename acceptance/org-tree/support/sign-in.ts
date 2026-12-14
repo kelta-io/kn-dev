@@ -109,8 +109,12 @@ function attr(tag: string, name: string): string | null {
   if (match === null) {
     return null;
   }
-  // kn-identity's templates escape `/` too (`&#x2f;`): every numeric reference, then `&amp;` last.
-  return (match[2] ?? match[3] ?? '')
+  return decodeEntities(match[2] ?? match[3] ?? '');
+}
+
+/** An HTML attribute's text. kn-identity's templates escape `/` too (`&#x2f;`): every numeric reference, then `&amp;` last. */
+export function decodeEntities(text: string): string {
+  return text
     .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => String.fromCodePoint(Number.parseInt(hex, 16)))
     .replace(/&#([0-9]+);/g, (_, dec: string) => String.fromCodePoint(Number.parseInt(dec, 10)))
     .replace(/&quot;/g, '"')

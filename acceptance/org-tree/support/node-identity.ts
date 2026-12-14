@@ -21,7 +21,7 @@ import { expect, test, type APIRequestContext, type PlaywrightWorkerArgs } from 
 
 import { admin, adminSetting, call, expectStatus, isRecord, resourceOf, resourcesOf, RUN, type ApiResult, type Client, type Resource } from './org-tree';
 import { checkUntil as checkHostUntil, dnsStandIn, publishTxt, proofOf } from './domains';
-import { Browser, claim, formWith, issuer, issuerCall, profileIdOf, type Form, type Page, type Person } from './sign-in';
+import { Browser, claim, decodeEntities, formWith, issuer, issuerCall, profileIdOf, type Form, type Page, type Person } from './sign-in';
 import { registerSecret } from './run-secrets';
 
 export const EMAIL_DOMAINS = 'org-node-email-domains';
@@ -605,5 +605,5 @@ export function rowDisabled(page: Page, assignmentId: string): boolean {
 export function otherLink(page: Page, assignmentId: string): string | null {
   const tag = page.text.match(new RegExp(`<a\\b[^>]*\\bid="assignment-other-${assignmentId}"[^>]*>`))?.[0];
   const href = tag?.match(/\shref\s*=\s*"([^"]*)"/)?.[1];
-  return href === undefined ? null : new URL(href.replace(/&amp;/g, '&'), page.url).toString();
+  return href === undefined ? null : new URL(decodeEntities(href), page.url).toString();
 }

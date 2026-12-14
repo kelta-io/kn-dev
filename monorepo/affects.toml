@@ -187,7 +187,8 @@ jobs = ["protocol"]
 [[path]]
 glob = ["kn-protocol/generated/tree-operations.json"]
 rust = ["kn-routes", "kn-edge-core", "core-authz"]
-jobs = ["protocol"]
+# The gate runner image copies it too (acceptance/gate/Dockerfile).
+jobs = ["protocol", "tooling", "acceptance"]
 
 # kn-mcp's route contract (kn-dev spec p8/12 §7): openapi_versions_match reads it through its link.
 [[path]]
