@@ -3040,6 +3040,9 @@ async fn me_reports_the_access_model(pool: PgPoolOptions, connect: PgConnectOpti
             "credential-types": {"key": "READ_ONLY"},
             "fields": {"collectionId": "READ_ONLY", "name": "READ_ONLY", "picklist": "READ_ONLY"},
             "job-types": {"key": "READ_ONLY"},
+            // Kn-dev spec p9/11 R1: a `node-quotas` row names `org-node-types` by key, which
+            // need MANAGE_ORG_TREE.
+            "org-node-types": {"name": "READ_ONLY"},
             "permissions": {"name": "READ_ONLY"},
             // No `profile-system-permissions` entry: the signup guard's app lookup is an
             // invariant check, not a caller read (kn-dev spec p5/11; Phase 5 gate diagnostic 1,
