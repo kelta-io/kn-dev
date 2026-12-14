@@ -101,7 +101,10 @@ pub const UNFROZEN: [(&str, &str); 17] = [
         "the offboarding itself: its status moves while the subtree is frozen",
     ),
     ("audit_queue.outbox", "events: the audit queue's outbox, as the outbox"),
-    ("audit_queue.outbox_dead", "events: the audit queue's dead letters, as the outbox's"),
+    (
+        "audit_queue.outbox_dead",
+        "events: the audit queue's dead letters, as the outbox's",
+    ),
 ];
 
 /// A refusal of [`start`] or [`cancel`], with what its answer carries.

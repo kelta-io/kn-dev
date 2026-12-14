@@ -189,6 +189,9 @@ fn table_ops() {
                 table: "project-tasks".into(),
                 scope: kn_db::TreeScope::Node { up: false }
             },
+            DdlOp::CreateFrozenTrigger {
+                table: "project-tasks".into()
+            },
         ]
     );
     assert_eq!(

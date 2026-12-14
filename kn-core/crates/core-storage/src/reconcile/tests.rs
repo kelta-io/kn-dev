@@ -85,11 +85,12 @@ fn a_missing_schema_creates_everything() {
             "column org_node_id",
             "index no_projects",
             "tree policies projects",
+            "trigger kn_org_node_frozen",
             "column title",
         ]
     );
     assert!(diff.others.is_empty());
-    assert!(matches!(diff.ops[7].1, DdlOp::AddColumn { .. }));
+    assert!(matches!(diff.ops[8].1, DdlOp::AddColumn { .. }));
 }
 
 /// A column of another type fails; one without a field is orphaned; a table without a
@@ -150,6 +151,7 @@ fn mismatches_fail_and_orphans_are_reported() {
             "index co_projects",
             "column org_node_id",
             "index no_projects",
+            "trigger kn_org_node_frozen",
             "tree policies projects",
         ]
     );
@@ -320,6 +322,7 @@ fn the_tenant_check_pins_the_schemas_tenant() {
                 ],
                 tree_scope: Some(kn_db::TreeScope::Node { up: false }),
                 has_tree_policies: true,
+                triggers: vec![kn_db::ddl::FROZEN_TRIGGER.to_owned()],
             },
         );
         DataCatalog {
