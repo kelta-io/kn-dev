@@ -113,7 +113,7 @@
     "timeZone": "Europe/Berlin",
     "weekStart": 1
   },
-  "description": "kn.record-form of org-assignments as core.org.assignments.new draws it (kn-dev spec p9/13 R14, R15): orgNode set by fieldControls, profile's choices from /api/assignable-profiles (one read, page[size]=200), user searching its target. The server's refusals show where they point: 403 PROFILE_NOT_ASSIGNABLE at /data/relationships/profile on the profile control; an ancestor's 409 QUOTA_EXCEEDED (11 R7, meta.scope ancestor) has no pointer and shows its detail, naming no node, limit or use.",
+  "description": "kn.record-form of org-assignments as core.org.assignments.new draws it (kn-dev spec p9/13 R14, R15): orgNode set by fieldControls and labelled by one read of its node (kn-dev spec p8/22), profile's choices from /api/assignable-profiles (one read, page[size]=200), user searching its target. The server's refusals show where they point: 403 PROFILE_NOT_ASSIGNABLE at /data/relationships/profile on the profile control; an ancestor's 409 QUOTA_EXCEEDED (11 R7, meta.scope ancestor) has no pointer and shows its detail, naming no node, limit or use.",
   "manifest": {
     "messages": {
       "blocks.check.required": "{field} is required.",
@@ -562,7 +562,36 @@
     },
     {
       "expect": {
-        "effects": [],
+        "effects": [
+          {
+            "headers": {},
+            "id": "e8",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/collection-definitions/org-nodes",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e9",
+            "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e10",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/org-nodes/nA",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e11",
+            "kind": "timer"
+          }
+        ],
         "patches": [
           {
             "generation": "2",
@@ -728,10 +757,101 @@
     },
     {
       "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "form",
+                "op": "replace",
+                "path": "/model/fields/2/reference/placeholder",
+                "value": "Search Org nodes"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e8",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "displayField": "name",
+                "displayName": "Org nodes",
+                "fields": [
+                  {
+                    "name": "name",
+                    "type": "string"
+                  }
+                ],
+                "name": "org-nodes",
+                "readOnly": false
+              },
+              "id": "org-nodes",
+              "type": "collection-definitions"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "form",
+                "op": "replace",
+                "path": "/model/fields/2/reference/selectedLabel",
+                "value": "North"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e10",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "name": "North"
+              },
+              "id": "nA",
+              "type": "org-nodes"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      }
+    },
+    {
+      "expect": {
         "effects": [
           {
             "headers": {},
-            "id": "e8",
+            "id": "e12",
             "kind": "http",
             "method": "GET",
             "path": "/api/assignable-profiles",
@@ -745,7 +865,7 @@
           },
           {
             "afterMs": 30000,
-            "id": "e9",
+            "id": "e13",
             "kind": "timer"
           }
         ],
@@ -814,7 +934,7 @@
         ]
       },
       "input": {
-        "id": "e8",
+        "id": "e12",
         "kind": "answer",
         "result": {
           "body": {
@@ -893,7 +1013,7 @@
         "effects": [
           {
             "headers": {},
-            "id": "e10",
+            "id": "e14",
             "kind": "http",
             "method": "GET",
             "path": "/api/collection-definitions/users",
@@ -902,7 +1022,7 @@
           },
           {
             "afterMs": 30000,
-            "id": "e11",
+            "id": "e15",
             "kind": "timer"
           }
         ],
@@ -939,7 +1059,7 @@
         "effects": [
           {
             "headers": {},
-            "id": "e12",
+            "id": "e16",
             "kind": "http",
             "method": "GET",
             "path": "/api/users",
@@ -957,7 +1077,7 @@
           },
           {
             "afterMs": 30000,
-            "id": "e13",
+            "id": "e17",
             "kind": "timer"
           }
         ],
@@ -977,7 +1097,7 @@
         ]
       },
       "input": {
-        "id": "e10",
+        "id": "e14",
         "kind": "answer",
         "result": {
           "body": {
@@ -1037,7 +1157,7 @@
         ]
       },
       "input": {
-        "id": "e12",
+        "id": "e16",
         "kind": "answer",
         "result": {
           "body": {
@@ -1130,7 +1250,7 @@
               }
             },
             "headers": {},
-            "id": "e14",
+            "id": "e18",
             "kind": "http",
             "method": "POST",
             "path": "/api/org-assignments",
@@ -1139,7 +1259,7 @@
           },
           {
             "afterMs": 30000,
-            "id": "e15",
+            "id": "e19",
             "kind": "timer"
           }
         ],
@@ -1335,8 +1455,8 @@
                         "reference": {
                           "collection": "org-nodes",
                           "options": [],
-                          "placeholder": "Search org-nodes",
-                          "selectedLabel": "nA",
+                          "placeholder": "Search Org nodes",
+                          "selectedLabel": "North",
                           "status": "idle"
                         },
                         "renderer": "reference",
@@ -1391,7 +1511,7 @@
         }
       },
       "input": {
-        "id": "e14",
+        "id": "e18",
         "kind": "answer",
         "result": {
           "body": {
@@ -1500,7 +1620,7 @@
               }
             },
             "headers": {},
-            "id": "e16",
+            "id": "e20",
             "kind": "http",
             "method": "POST",
             "path": "/api/org-assignments",
@@ -1509,7 +1629,7 @@
           },
           {
             "afterMs": 30000,
-            "id": "e17",
+            "id": "e21",
             "kind": "timer"
           }
         ],
@@ -1694,8 +1814,8 @@
                         "reference": {
                           "collection": "org-nodes",
                           "options": [],
-                          "placeholder": "Search org-nodes",
-                          "selectedLabel": "nA",
+                          "placeholder": "Search Org nodes",
+                          "selectedLabel": "North",
                           "status": "idle"
                         },
                         "renderer": "reference",
@@ -1741,7 +1861,7 @@
         }
       },
       "input": {
-        "id": "e16",
+        "id": "e20",
         "kind": "answer",
         "result": {
           "body": {

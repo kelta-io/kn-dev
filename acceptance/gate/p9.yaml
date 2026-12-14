@@ -44,7 +44,7 @@ suites:                                # in run order
   # Node quotas, usage, rate shares and kn-billing's node plans (p9/11).
   - { id: kn-org-tree-quotas, dir: acceptance/org-tree, fixture: kn-org-tree, grep: "@p9-11", cases: 29, timeout: 2700 }
   # Node lifecycle and the provider console (p9/12, p9/13).
-  - { id: kn-org-tree-lifecycle, dir: acceptance/org-tree, fixture: kn-org-tree, grep: "@p9-12|@p9-13", cases: 36, timeout: 3600 }
+  - { id: kn-org-tree-lifecycle, dir: acceptance/org-tree, fixture: kn-org-tree, grep: "@p9-12|@p9-13", cases: 37, timeout: 3600 }
   # The gate's own cases on the fixture tree (p9/14): the matrix, modules, escalation, sessions.
   - { id: kn-org-tree-gate, dir: acceptance/org-tree, fixture: kn-org-tree, grep: "@p9-14", cases: 36, timeout: 3600 }
 exclude: []

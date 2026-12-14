@@ -4,7 +4,7 @@
 > (Craig's standing approval, 2026-12-13, "approve all recommendations and PR's"), and every
 > reviewer bot finding is answered (§9). The list, the fixture, the Phase 9 overlays, the gate's
 > four case files, the claims catalog with its generator, and the parity and release rules are
-> built and tested. `acceptance/gate/p9.yaml` counts 355 cases, and the suite passes on a local
+> built and tested. `acceptance/gate/p9.yaml` counts 356 cases, and the suite passes on a local
 > stack apart from the cases that need the domains stand-ins. What remains is C6's pin, which the
 > orchestrator does after this merges (kn-billing v0.5.0 is the node-plans tag; the Phase 6 modules'
 > tags are still to choose), then the phase 9 pair on both topologies and the report it generates.
