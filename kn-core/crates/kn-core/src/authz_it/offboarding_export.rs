@@ -650,3 +650,122 @@ async fn expiry_job_erases_without_dry_run(pool: PgPoolOptions, connect: PgConne
     assert_eq!(events.len(), 1);
     assert_eq!(events[0].details["reason"], json!("expired"));
 }
+
+/// R30: a transaction that held an id when the offboarding started keeps the export waiting;
+/// past `quiesce-timeout-ms` the export fails `EXPORT_BUSY`, and the requester's retry passes
+/// once it ended.
+#[sqlx::test(migrations = false)]
+async fn quiesce_timeout_is_export_busy(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::with_settings(pool, connect, &[("org-tree.offboarding.quiesce-timeout-ms", "1000")]).await;
+    let tree = Tree::new(&h).await;
+    // A writer that holds a transaction id across the start.
+    let mut holder = h.tdb.admin().await;
+    sqlx::query("BEGIN").execute(&mut holder).await.unwrap();
+    sqlx::query("SELECT pg_current_xact_id()")
+        .execute(&mut holder)
+        .await
+        .unwrap();
+    let id = h.offboard(tree.north).await;
+    assert_eq!(
+        h.exported(id).await,
+        ("EXPORT_FAILED".to_owned(), Some("EXPORT_BUSY".to_owned()))
+    );
+    assert_eq!(h.parts_of(id).await, 0);
+    sqlx::query("COMMIT").execute(&mut holder).await.unwrap();
+    drop(holder);
+    let retry = json!({"data": {"type": OFFBOARDINGS, "id": id, "attributes": {"status": "EXPORTING"}}});
+    let (status, body) = h
+        .call(
+            Method::PATCH,
+            &api_path(&h.b, &format!("{OFFBOARDINGS}/{id}")),
+            &h.b,
+            Some(h.b.admin),
+            Some(retry),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(h.exported(id).await, ("EXPORTED".to_owned(), None));
+}
+
+/// R33, R39: a requester who may offboard but not read users gets an export whose `users`
+/// content has fewer `rows` than `stored`; it is fetched, `complete` is false, and the confirm
+/// is `409 EXPORT_INCOMPLETE` naming the gap.
+#[sqlx::test(migrations = false)]
+async fn a_user_part_without_manage_users_is_incomplete(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let tree = Tree::new(&h).await;
+    let t = &h.b;
+    let (status, body) = h.post(t, t.admin, "profiles", json!({"name": "Offboarder"})).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let profile = Uuid::parse_str(body["data"]["id"].as_str().unwrap()).unwrap();
+    for permission in ["API_ACCESS", "OFFBOARD_ORG_NODES", "MANAGE_ORG_TREE", "VIEW_SETUP"] {
+        let grant = json!({"profileId": profile, "permissionName": permission});
+        let (status, body) = h.post(t, t.admin, "profile-system-permissions", grant).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+    }
+    let requester = h.user(t, "offboarder@tenant-b.example.com", "Offboarder").await;
+    let suspend = json!({"data": {"type": "org-nodes", "id": tree.north, "attributes": {"status": "SUSPENDED"}}});
+    let (status, body) = h
+        .call(
+            Method::PATCH,
+            &api_path(t, &format!("org-nodes/{}", tree.north)),
+            t,
+            Some(t.admin),
+            Some(suspend),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let mut started = (StatusCode::IM_A_TEAPOT, Value::Null);
+    for _ in 0..200 {
+        started = h
+            .call(
+                Method::POST,
+                &api_path(t, OFFBOARDINGS),
+                t,
+                Some(requester),
+                Some(start_body(tree.north)),
+            )
+            .await;
+        if started.0 == StatusCode::ACCEPTED {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(started.0, StatusCode::ACCEPTED, "{}", started.1);
+    let id = Uuid::parse_str(started.1["data"]["id"].as_str().unwrap()).unwrap();
+    assert_eq!(h.exported(id).await.0, "EXPORTED");
+    let file = h
+        .export_call(Method::GET, &h.export_path(id, "/manifest"), requester, None)
+        .await;
+    assert_eq!(file.status, StatusCode::OK);
+    let manifest: Value = serde_json::from_slice(&file.bytes).unwrap();
+    assert_eq!(manifest["complete"], json!(false), "{manifest}");
+    let users = manifest["contents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["part"] == json!("users"))
+        .unwrap()
+        .clone();
+    assert!(
+        users["rows"].as_i64().unwrap() < users["stored"].as_i64().unwrap(),
+        "{manifest}"
+    );
+    let digest = crate::org_lifecycle::export::sha256(&file.bytes);
+    let confirm = json!({"data": {"type": OFFBOARDINGS, "id": id,
+        "attributes": {"status": "PURGE_SCHEDULED", "confirmExportSha256": digest}}});
+    let (status, body) = h
+        .call(
+            Method::PATCH,
+            &api_path(t, &format!("{OFFBOARDINGS}/{id}")),
+            t,
+            Some(requester),
+            Some(confirm),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["errors"][0]["code"], json!("EXPORT_INCOMPLETE"), "{body}");
+    let gaps = body["errors"][0]["meta"]["gaps"].to_string();
+    assert!(gaps.contains("users"), "{body}");
+    assert_eq!(h.exported(id).await.0, "EXPORTED", "nothing scheduled");
+}
