@@ -195,7 +195,7 @@ class Base(unittest.TestCase):
         self.addCleanup(patcher.stop)
         self.rebuilt: dict[str, str] = {}
 
-    def rebuilt_by(self, paths: list[str], image: str, root: Path) -> str | None:
+    def rebuilt_by(self, paths: list[str], image: str, root: Path, span: object = None) -> str | None:
         return self.rebuilt.get(image)
 
     def problems(self) -> list[str]:
@@ -747,6 +747,12 @@ class CliFilesTest(Base):
 
 
 class PartsTest(unittest.TestCase):
+    def test_load_file_takes_a_name_as_distribution_yml_passes_it(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "distribution.yaml"
+            path.write_text("schema: 2\n")
+            self.assertEqual(d.load_file(str(path)), {"schema": 2})
+
     def test_env_names_every_image_and_module(self) -> None:
         _, data = world()
         lines = d.env_lines(data)
@@ -764,6 +770,13 @@ class PartsTest(unittest.TestCase):
         self.assertIsNone(d.rebuilt_by(["specs/ops/monorepo.md"], "kn-core", d.ROOT))
         self.assertIn("kn-core", d.rebuilt_by(["kn-core/crates/core-authz/src/lib.rs"], "kn-core", d.ROOT) or "")
         self.assertIn("root build input", d.rebuilt_by(["Cargo.lock"], "kn-shell", d.ROOT) or "")
+
+    def test_rebuilt_by_reads_the_lock_by_content_when_it_knows_the_commits(self) -> None:
+        # Only kn-core's locked packages moved: an image with no Rust package keeps its digest.
+        with mock.patch("affected.git_lock_changed", return_value=lambda crates: crates == ["core-authz"]):
+            span = ("a" * 40, "b" * 40)
+            self.assertIsNone(d.rebuilt_by(["Cargo.lock"], "kn-postgres-clock", d.ROOT, span))
+            self.assertIn("kn-core", d.rebuilt_by(["Cargo.lock"], "kn-core", d.ROOT, span) or "")
 
     def test_image_names_are_affects_tomls(self) -> None:
         self.assertIn("kn-core", d.image_names(d.ROOT))

@@ -160,7 +160,8 @@ def default_module_repo(key: str) -> str:
 # --- the file -------------------------------------------------------------------------------
 
 
-def load_file(path: Path) -> dict[str, Any]:
+def load_file(path: Path | str) -> dict[str, Any]:
+    path = Path(path)  # distribution.yml passes a name: an error there reads as "history form"
     try:
         data = yaml.safe_load(path.read_text())
     except OSError as e:
@@ -753,12 +754,14 @@ class LiveSources:
 # --- check ----------------------------------------------------------------------------------
 
 
-def rebuilt_by(paths: list[str], image: str, root: Path) -> str | None:
+def rebuilt_by(paths: list[str], image: str, root: Path, span: tuple[str, str] | None = None) -> str | None:
     """Why CI's Images job would rebuild `image` for these changed paths (scripts/affected.py), or
-    None when none of its inputs changed."""
+    None when none of its inputs changed. `span` is the two commits the paths come from: with it
+    a Cargo.lock change counts by content, as CI counts it; without it, it rebuilds everything."""
     import affected
 
-    result = affected.compute(paths, root)
+    lock = affected.git_lock_changed(*span, root) if span and "Cargo.lock" in paths else None
+    result = affected.compute(paths, root, lock_changed=lock)
     if result.everything:
         return "a root build input changed: " + "; ".join(result.why[:3])
     return result.images.get(image)
@@ -797,7 +800,7 @@ def image_problems(data: dict[str, Any], sources: Sources, root: Path) -> list[s
             problems.append(f"images.{name}: builtFrom {built} is not an ancestor of {commit}")
             continue
         try:
-            why = rebuilt_by(sources.changed(built, commit), name, root)
+            why = rebuilt_by(sources.changed(built, commit), name, root, (built, commit))
         except Exception as e:  # noqa: BLE001 - an unreadable affected set never passes
             why = f"the affected set failed: {e!r}"
         if why:

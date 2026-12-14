@@ -214,7 +214,7 @@ network as `kn-conformance`, with the module's input fixtures on stdin.
 | `conformance-stub` | `kn-module-stub-conformance`, main version | `conformance/inputs/conformance-stub.json` (kn-sdk-rust's `crates/kn-module-stub/kn-conformance.json`) | 56 pass; `version.wasm-components` skips |
 | `conformance-stub-wasm` | the same stub's wasm-only version (`/wasm/kn-module.json`) | none | 5 pass; every call check and the version checks of what it lacks skip |
 | `kn-billing` | `kn-billing-conformance` | `conformance/inputs/kn-billing.json` (kn-billing's own `kn-conformance.json`) | 50 pass; the wasm, action, SSE and WebSocket checks skip |
-| `kn-alerting` (`TARGETS=kn-alerting`) | `kn-alerting-conformance` | `conformance/inputs/kn-alerting.json` (kn-alerting's own `kn-conformance.json` at `v0.2.0`) | 44 pass, 13 skip: the wasm, action, event, port, raw-body, SSE and WebSocket checks |
+| `kn-alerting` (`TARGETS=kn-alerting`) | `kn-alerting-conformance` | `conformance/inputs/kn-alerting.json` (kn-alerting's own `kn-conformance.json` at `v0.2.3`) | 44 pass, 13 skip: the wasm, action, event, port, raw-body, SSE and WebSocket checks |
 | `kn-support` (`TARGETS=kn-support`) | `kn-support-conformance` | `conformance/inputs/kn-support.json` (kn-support's own `kn-conformance.json` at `v0.4.0`) | 42 pass, 12 skip; `kitArgs` deselects three more (below) |
 | `kn-campaigns` (`TARGETS=kn-campaigns`) | `kn-campaigns-conformance` | `conformance/inputs/kn-campaigns.json` (kn-campaigns' own `kn-conformance.json` at `v0.1.1`) | 41 pass, 16 skip: the module-routes, wasm, async, event, port and http route checks |
 
@@ -266,7 +266,7 @@ the kit's in-process run in each crate's `conformance_tests`.
 
 The Phase 6 targets (kn-dev spec p6/11 C6) take their outcomes from each module's own
 `conformance.yml` report at the tag the gate pins (`moduleVersion`, which `distribution.py check`
-compares with the pin): kn-alerting `v0.2.0` (run 44792758692), kn-support `v0.3.0` (run
+compares with the pin): kn-alerting `v0.2.3` (run 49148761427), kn-support `v0.3.0` (run
 45196803345) and kn-campaigns `v0.1.1` (run 48100376536, spec p6/11 C9). The renamed check `version.no-ui` (kn-dev spec p4/16 C2 (d)) passes for every target
 whose version ships no `ui`; kn-support's file names `0.4.0`, its first version without one, and
 kn-campaigns' kit (0.45.0) still reported the old `version.ui` as skipped. A pin that moves a module moves its file, from that tag's report, in the same PR.
