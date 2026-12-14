@@ -218,6 +218,7 @@ pub fn bind(
         content_type,
         idempotency_key: request.idempotency_key,
         access_token: None,
+        principal_token: None,
     };
     match request.scope {
         Scope::Tenant { id, slug } => {

@@ -762,13 +762,36 @@ async fn assemble(
             let owned = plan::owned(planned.plan.as_ref().ok(), &planned.installed);
             blockers.extend(grants::check(&declared, &catalog));
             blockers.extend(grants::bound(&declared, &catalog, &owned, &planned.access));
-            let acting = package::module_routes(&t.files)
-                .ok()
-                .flatten()
+            let routes_file = package::module_routes(&t.files).ok().flatten();
+            let acting = routes_file
+                .as_ref()
                 .is_some_and(|file| file.routes.iter().any(|route| route.acts_for));
             blockers.extend(grants::check_delegated(&delegated, &catalog));
             blockers.extend(grants::bound_delegated(&delegated, &catalog, &owned, &planned.access));
             warnings.extend(grants::delegated_unused(&t.manifest, acting));
+            // Kn-dev spec p5/01 C22: a principal route whose principal holds nothing, and one
+            // opened below the root whose principal reaches collections the package does not
+            // create (Craig, 2026-12-13).
+            let principal = routes_file
+                .as_ref()
+                .is_some_and(|file| file.routes.iter().any(|route| route.principal));
+            let principal_below_root = routes_file.as_ref().is_some_and(|file| {
+                file.routes
+                    .iter()
+                    .any(|route| route.principal && route.tree == Some(kn_routes::tree::Scope::Own))
+            });
+            let own_collections: BTreeSet<String> = items
+                .items
+                .keys()
+                .filter(|node| node.kind == crate::installs::COLLECTIONS)
+                .map(|node| node.key.clone())
+                .collect();
+            warnings.extend(grants::principal_unused(&declared, principal));
+            warnings.extend(grants::principal_platform_reach(
+                &declared,
+                principal_below_root,
+                &own_collections,
+            ));
             // Kn-dev spec p4/13 C3: one writer of `user-entitlements` per tenant, every install
             // counted, read in this transaction (the apply's, under the tenant guard).
             let installs = store::all(session.tx()).await.map_err(|e| versions::internal(&e))?;

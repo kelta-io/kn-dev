@@ -444,6 +444,7 @@ pub(crate) fn native_claims(call: &Native<'_>, slug: &str) -> kn_jose::call::Cal
         content_type: call.body.map(|_| "application/json"),
         idempotency_key: call.idempotency_key,
         access_token: None,
+        principal_token: None,
     };
     let now = jiff::Timestamp::now().as_second();
     let jti = Uuid::new_v4().to_string();

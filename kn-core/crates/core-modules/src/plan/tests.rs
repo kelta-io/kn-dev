@@ -1734,3 +1734,61 @@ fn seeded_platform_settings_are_no_tenant_item() {
     let other = items(&[file("platform/tiers.json", "{}")], "acc-example", &types);
     assert_eq!(other.blockers.len(), 1);
 }
+
+/// Kn-dev spec p5/01 C23: a principal route's capability is consent, so it moves the digest.
+#[test]
+fn digest_covers_principal() {
+    let file = vectors();
+    let plan = &file["plans"].as_array().unwrap()[0];
+    let mut assembly = assembly_of(&plan["input"]);
+    let mut consent = assembly.consent.clone();
+    consent["capabilities"] = json!([{"kind": "route", "key": "act", "actsFor": "caller"}]);
+    assembly.consent = consent.clone();
+    let acting = assembly.finish().digest;
+    consent["capabilities"] = json!([{"kind": "route", "key": "act", "actsFor": "caller", "principal": true}]);
+    assembly.consent = consent;
+    assert_ne!(assembly.finish().digest, acting);
+}
+
+/// Kn-dev spec p5/01 C23: a route that gains `principal` widens at its route; losing it does not;
+/// a grant added beside a `principal` route widens (as any added grant).
+#[test]
+fn widening_table_principal() {
+    let acting = json!({"key": "checkout", "path": "/checkout", "methods": ["POST"], "auth": "required",
+        "permission": "API_ACCESS", "actsFor": "caller"});
+    let mut principal = acting.clone();
+    principal["permission"] = json!("ACC__CHECKOUT");
+    let mut plain_acting = acting.clone();
+    plain_acting["permission"] = json!("ACC__CHECKOUT");
+    principal["principal"] = json!(true);
+    let gained = route_widening(
+        Some(&routes_file(json!([plain_acting.clone()]))),
+        Some(&routes_file(json!([principal.clone()]))),
+    );
+    assert_eq!(gained.len(), 1, "{gained:?}");
+    assert_eq!(gained[0]["pointer"], "/routes/0");
+    assert_eq!(gained[0]["before"]["principal"], Value::Null);
+    assert_eq!(gained[0]["after"]["principal"], true);
+    let added = route_widening(
+        Some(&routes_file(json!([]))),
+        Some(&routes_file(json!([principal.clone()]))),
+    );
+    assert_eq!(added[0]["after"]["principal"], true);
+    assert!(
+        route_widening(
+            Some(&routes_file(json!([principal]))),
+            Some(&routes_file(json!([plain_acting])))
+        )
+        .is_empty(),
+        "losing principal does not widen"
+    );
+    let before = json!({"permissions": {"objects": [{"collection": "plans", "actions": ["read"]}]}});
+    let after = json!({"permissions": {"objects": [
+        {"collection": "plans", "actions": ["read"]},
+        {"collection": "org-nodes", "actions": ["read"]},
+    ]}});
+    let found = widened(&side(&before, None, "tenant"), &side(&after, None, "tenant"));
+    assert_eq!(found.len(), 1, "{found:?}");
+    // An added object grant is a grant widening wherever its version has a `principal` route.
+    assert_eq!(found[0]["pointer"], "/permissions/objects/1/actions");
+}

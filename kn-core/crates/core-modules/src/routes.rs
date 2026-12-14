@@ -5,7 +5,7 @@
 //! `active` (spec p4/03 C21), read in one query joined to `tenant_module` ([`served`] for the
 //! edge's tenant document, [`served_of`] for one module's route calls).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use kn_db::TenantTx;
 use kn_routes::Route;
@@ -15,11 +15,11 @@ use uuid::Uuid;
 
 const DELETE: &str = "DELETE FROM tenant_module_route WHERE tenant_id = $1 AND tenant_module_id = $2";
 const INSERT: &str = "INSERT INTO tenant_module_route (tenant_id, tenant_module_id, module_id, route_key, definition, \
-     answer, request_headers) VALUES ($1, $2, $3, $4, $5, $6, $7)";
+     answer, request_headers, principal) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)";
 const ALL: &str = "SELECT module_id, definition FROM tenant_module_route WHERE tenant_id = $1 \
      ORDER BY module_id COLLATE \"C\", route_key COLLATE \"C\"";
 const SERVED_OF: &str = "SELECT m.id, m.version, m.base_url, m.principal_id, m.setting_defaults, m.settings, \
-     r.route_key, r.definition, r.answer, r.request_headers \
+     r.route_key, r.definition, r.answer, r.request_headers, r.principal \
      FROM tenant_module m \
      LEFT JOIN tenant_module_route r ON r.tenant_id = m.tenant_id AND r.tenant_module_id = m.id \
      WHERE m.tenant_id = $1 AND m.module_id = $2 AND m.status = 'active' \
@@ -81,8 +81,9 @@ fn redirect_hosts(answer: Option<&Value>) -> Result<Option<Vec<String>>, RouteSt
 }
 
 /// Makes the install's rows exactly `routes` (install and upgrade); `answers` holds each
-/// declared answer by route key, and `request_headers` each route's declared `requestHeaders`
-/// (kn-dev spec p5/14 C4).
+/// declared answer by route key, `request_headers` each route's declared `requestHeaders`
+/// (kn-dev spec p5/14 C4), and `principals` the keys of the routes that declare `principal`
+/// (kn-dev spec p5/01 C22).
 ///
 /// # Errors
 /// The database's refusal, or a route whose id is not `module.<moduleId>.<key>`.
@@ -93,6 +94,7 @@ pub async fn replace(
     routes: &[Route],
     answers: &BTreeMap<String, Value>,
     request_headers: &BTreeMap<String, Vec<String>>,
+    principals: &BTreeSet<String>,
 ) -> Result<(), RouteStoreError> {
     delete(tx, install_id).await?;
     let tenant = tx.tenant().as_uuid();
@@ -108,6 +110,7 @@ pub async fn replace(
             .bind(definition)
             .bind(answers.get(key))
             .bind(request_headers.get(key).map_or(&[][..], Vec::as_slice))
+            .bind(principals.contains(key))
             .execute(tx.conn())
             .await?;
     }
@@ -230,6 +233,10 @@ pub struct ServedRoute {
     /// Its declared `requestHeaders` (kn-dev spec p5/14 C4): what the call forwards beside spec
     /// p4/06 C14's allowlist. Empty when it lists none.
     pub request_headers: Vec<String>,
+    /// Whether it declares `principal: true` (kn-dev spec p5/01 C22): its call carries the
+    /// install's acting principal token beside the delegated token (C25). Read from the row for
+    /// each call, never from a cached token (review finding 7).
+    pub principal: bool,
 }
 
 /// The `active` install of `module_id` and its routes, in one read (C7's query); `None` when the
@@ -246,6 +253,7 @@ pub async fn served_of(tx: &mut TenantTx<'_>, module_id: &str) -> Result<Option<
         Option<Value>,
         Option<Value>,
         Option<Vec<String>>,
+        Option<bool>,
     );
     let tenant = tx.tenant().as_uuid();
     let rows: Vec<Row> = sqlx::query_as(SERVED_OF)
@@ -254,7 +262,20 @@ pub async fn served_of(tx: &mut TenantTx<'_>, module_id: &str) -> Result<Option<
         .fetch_all(tx.conn())
         .await?;
     let mut served: Option<Served> = None;
-    for (install_id, version, base_url, principal_id, defaults, own, key, definition, answer, request_headers) in rows {
+    for (
+        install_id,
+        version,
+        base_url,
+        principal_id,
+        defaults,
+        own,
+        key,
+        definition,
+        answer,
+        request_headers,
+        principal,
+    ) in rows
+    {
         let entry = served.get_or_insert_with(|| Served {
             install_id,
             module_id: module_id.to_owned(),
@@ -270,6 +291,7 @@ pub async fn served_of(tx: &mut TenantTx<'_>, module_id: &str) -> Result<Option<
                 route: route(definition)?,
                 redirect_hosts: redirect_hosts(answer.as_ref())?,
                 request_headers: request_headers.unwrap_or_default(),
+                principal: principal.unwrap_or(false),
             });
         }
     }
@@ -404,6 +426,8 @@ pub async fn platform_served(
             redirect_hosts: None,
             // A platform route's row is the edge's: it lists no request header.
             request_headers: Vec::new(),
+            // A platform module's own call carries no token at all (kn-dev spec p5/01 C25 (4)).
+            principal: false,
         });
     }
     if routes.is_empty() {
