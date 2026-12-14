@@ -460,8 +460,9 @@ fn unknown_permission_name_is_refused() {
     assert!(known.contains("VIEW_SETUP") && known.contains("MANAGE_USERS") && known.contains("MANAGE_TENANTS"));
     assert_eq!(
         known.len(),
-        24,
-        "core's catalog: 23 grantable entries (spec p9/01 C9: MANAGE_ORG_TREE; p9/10 R4: MANAGE_DOMAINS) and MANAGE_TENANTS"
+        25,
+        "core's catalog: 24 grantable entries (spec p9/01 C9: MANAGE_ORG_TREE; p9/10 R4: MANAGE_DOMAINS; \
+         p9/11 R25: VIEW_NODE_USAGE) and MANAGE_TENANTS"
     );
 }
 
@@ -515,7 +516,8 @@ fn grant_records_name_grantable_catalog_entries() {
 /// the ordinary-member permissions, and no ordinary member's profile holds a setup-grade
 /// one. `MANAGE_APPROVALS` is admin-grade (kn-dev spec p3/11 C17); `BULK_RECORD_JOBS` is not
 /// setup-grade (kn-dev spec p6/09 C4: it admits a job, not a setup screen), nor are
-/// `GENERATE_DOCUMENTS` and `DELETE_DOCUMENTS` (kn-dev spec p6/12 C34: they act on records).
+/// `GENERATE_DOCUMENTS` and `DELETE_DOCUMENTS` (kn-dev spec p6/12 C34: they act on records), nor
+/// `VIEW_NODE_USAGE` (kn-dev spec p9/11 R25: a read of counts, which a node's own readers use).
 #[test]
 fn no_ordinary_profile_holds_a_setup_grade_permission() {
     let core = crate::package::core().unwrap();
@@ -528,13 +530,14 @@ fn no_ordinary_profile_holds_a_setup_grade_permission() {
         "GENERATE_DOCUMENTS",
         "MANAGE_LISTVIEWS",
         "VIEW_CREDENTIALS",
+        "VIEW_NODE_USAGE",
     ]
     .map(str::to_owned)
     .into();
     assert_eq!(
         grade,
         &known - &ordinary,
-        "every catalog entry but the six is setup-grade"
+        "every catalog entry but the seven is setup-grade"
     );
     assert!(crate::registry::no_ordinary_profile_holds_a_setup_grade_permission(&core).is_empty());
 

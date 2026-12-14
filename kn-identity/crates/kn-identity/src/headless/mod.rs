@@ -661,6 +661,7 @@ pub async fn mint(
                 nonce: ask.nonce.as_deref(),
                 code_challenge: &ask.code_challenge,
             }),
+            activates: false,
         },
     )
     .await?;

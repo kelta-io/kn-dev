@@ -110,6 +110,22 @@ const LIVE: &str = concat!(
     " ORDER BY a.last_used_at DESC NULLS LAST, n.name, a.id"
 );
 
+/// [`LIVE`] of a `PENDING_ACTIVATION` user that is not a self-signup user: the assignments an
+/// invitee's portal invite is offered by (kn-dev spec p9/07 R22).
+const INVITEE_LIVE: &str = concat!(
+    "SELECT a.id, a.org_node_id, n.name, n.node_type, t.display_name, a.profile_id, p.name, \
+       (extract(epoch FROM a.last_used_at) * 1000000)::bigint, (extract(epoch FROM a.created_at) * 1000000)::bigint \
+     FROM org_assignment a \
+     JOIN platform_user u ON u.tenant_id = a.tenant_id AND u.id = a.user_id \
+     JOIN org_node n ON n.tenant_id = a.tenant_id AND n.id = a.org_node_id \
+     JOIN org_node_type t ON t.tenant_id = n.tenant_id AND t.name = n.node_type \
+     JOIN profile p ON p.tenant_id = a.tenant_id AND p.id = a.profile_id \
+     WHERE a.tenant_id = $1 AND a.user_id = $2 AND a.status = 'ACTIVE' \
+       AND u.status = 'PENDING_ACTIVATION' AND u.signup_pending_until IS NULL AND NOT ",
+    suspended!(),
+    " ORDER BY a.last_used_at DESC NULLS LAST, n.name, a.id"
+);
+
 type Row = (Uuid, Uuid, Uuid, Option<String>, String, bool, Option<i64>);
 
 fn micros(at: Option<i64>) -> Option<jiff::Timestamp> {
@@ -187,7 +203,18 @@ type ListedRow = (Uuid, Uuid, String, String, String, Uuid, String, Option<i64>,
 /// `user`'s live assignments (the user must be `ACTIVE`), most recently used first, never used
 /// last, then by node name and id.
 pub async fn live_of(tx: &mut TenantTx<'_>, user: Uuid) -> Result<Vec<Listed>, sqlx::Error> {
-    let rows: Vec<ListedRow> = sqlx::query_as(LIVE)
+    listed(tx, LIVE, user).await
+}
+
+/// The assignments that will be live once the invited `PENDING_ACTIVATION` user `user` is
+/// activated (kn-dev spec p9/07 R22): [`live_of`]'s rule with the user pending instead of
+/// `ACTIVE`; empty for any other user, a self-signup user included.
+pub async fn invitee_live_of(tx: &mut TenantTx<'_>, user: Uuid) -> Result<Vec<Listed>, sqlx::Error> {
+    listed(tx, INVITEE_LIVE, user).await
+}
+
+async fn listed(tx: &mut TenantTx<'_>, statement: &'static str, user: Uuid) -> Result<Vec<Listed>, sqlx::Error> {
+    let rows: Vec<ListedRow> = sqlx::query_as(statement)
         .bind(tx.tenant().as_uuid())
         .bind(user)
         .fetch_all(tx.conn())
@@ -208,6 +235,26 @@ pub async fn live_of(tx: &mut TenantTx<'_>, user: Uuid) -> Result<Vec<Listed>, s
             },
         )
         .collect())
+}
+
+/// The path of `node` in `tx`'s tenant, nearest first, the root (the tenant's id) last; `[root]`
+/// for the root itself (kn-dev spec p9/09 R25's `orgNodePath`, for a lookup kn-identity makes in
+/// its own transaction: an invitee's assignments, which core's user lookup does not answer).
+pub async fn path_of(tx: &mut TenantTx<'_>, node: Uuid) -> Result<Vec<Uuid>, sqlx::Error> {
+    let root = tx.tenant().as_uuid();
+    if node == root {
+        return Ok(vec![root]);
+    }
+    let mut path: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT ancestor_id FROM org_node_closure WHERE tenant_id = $1 AND descendant_id = $2 ORDER BY depth LIMIT 64",
+    )
+    .bind(root)
+    .bind(node)
+    .fetch_all(tx.conn())
+    .await?;
+    path.retain(|id| *id != root);
+    path.push(root);
+    Ok(path)
 }
 
 /// Sets the assignment's `last_used_at` to now; `false` when `tx`'s tenant has no such assignment.

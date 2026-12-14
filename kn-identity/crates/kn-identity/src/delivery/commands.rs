@@ -487,6 +487,7 @@ impl Plan<'_> {
                 credential_epoch: epoch,
                 resume: None,
                 headless: None,
+                activates: false,
             },
         )
         .await

@@ -243,6 +243,12 @@ paths:
   - path: /kn-core/crates/core-settings/src/api.rs
     spec: rule 10
     reason: "kn-core security path (rule 10)"
+  - path: /kn-core/crates/core-settings/src/definitions.rs
+    spec: p9/07
+    reason: "the definition check decides which settings a node admin may write (nodeAdminEditable, nodeAdminChoices; R28)"
+  - path: /kn-core/crates/core-settings/src/node_admin.rs
+    spec: p9/07
+    reason: "a node admin's setting writes, reads and choices: the marks, the reach and the placed choices (R29, R30)"
   - path: /kn-core/crates/core-vault/
     spec: rule 10
     reason: "kn-core security path (rule 10)"
@@ -933,3 +939,27 @@ paths:
   - path: /kn-protocol/schemas/settings/setting-definition.v1.schema.json
     spec: p9/09
     reason: "combine: how node values of a security setting fold along the path, so a child only tightens"
+  - path: /kn-core/crates/core-metadata/src/quota/node.rs
+    spec: p9/11
+    reason: "write stage 8c: which caps above the caller's reach refuse a write, and that such a refusal names no node or numbers"
+  - path: /kn-core/crates/core-metadata/src/quota/node/
+    spec: p9/11
+    reason: "the node quota save rules and the counter triggers' build and rebuild in the write's DDL session"
+  - path: /kn-core/crates/core-metadata/src/quota/member.rs
+    spec: p9/11
+    reason: "member quotas count tenant-wide whatever the caller's node (R34)"
+  - path: /kn-core/crates/kn-core/migrations/0150_node_quotas.sql
+    spec: p9/11
+    reason: "the SECURITY DEFINER seat triggers, the meter function and the counter tables' policies"
+  - path: /kn-core/crates/kn-core/src/node_usage.rs
+    spec: p9/11
+    reason: "the recount runs with a root binding across a tenant's tree"
+  - path: /kn-core/crates/kn-core/src/node_usage/
+    spec: p9/11
+    reason: "the usage read answers counts at any node in the caller's reach, and hides what is out of it"
+  - path: /kn-core/metadata/system/collections/node-entitlements.json
+    spec: p9/11
+    reason: "what each org node bought: written only by the one entitlements module"
+  - path: /kn-core/metadata/system/collections/node-quotas.json
+    spec: p9/11
+    reason: "the caps a tenant sets on its org nodes"

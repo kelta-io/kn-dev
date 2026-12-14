@@ -1,8 +1,14 @@
 # P9.11 — Node quotas, rate shares and metering
 
-> **Status:** 🟡 Spec reviewed (2026-12-13). §5 Q1–Q5 are decided as recommended under Craig's
-> standing approval of 2026-12-13. The reviewer bot's 18 findings are answered (§9). No code, no
-> contract and no passing test exists.
+> **Status:** 🔵 kn-dev side implemented (2026-12-13, PR `feat(p9): p9/11 node quotas, rate shares
+> and metering`), in review. §5 Q1–Q5 are decided as recommended under Craig's standing approval
+> of 2026-12-13; R34 is Craig's decision of 2026-12-13. The gaps the implementer decided are in
+> §10. kn-billing's part (R40–R48) is its own PR, after this one, on kn-sdk-rust `v0.47.0`.
+> **Amended 2026-12-13:** R42, R43, R46 and R48 name the mechanism Craig decided (spec
+> [p5/01](../p5/01-delegated-tokens.md) C22–C28, §5 Q4): the two node routes declare
+> `principal: true` and read kn-billing's own rows through `RouteCall::principal()`, which
+> kn-sdk-rust `v0.47.0` adds. kn-billing's PR waits for that release and for the kn-dev PR that
+> builds p5/01 C22–C28.
 > **Security paths:** the slice changes kn-edge (a security path in full), core's write pipeline,
 > the one-writer rule in `core-modules`, `core-org-tree` and kn-billing's routes and webhook (§8).
 > Craig reviews the implementation PRs (CLAUDE.md rule 10). The reviewer bot reviews this spec.
@@ -114,10 +120,10 @@ README's design calls (DC n), earlier slices' rules and the specs this slice ext
 
 | # | Rule | Reference |
 |---|---|---|
-| R17 | **`edge.rate-limit.node-share`**, a setting owned by kn-edge: category `rate-limit`, exposure `admin`, **not protected**, scopes platform and `org-node` (08 R9), schema `{"type": ["number", "null"], "minimum": 0.001, "exclusiveMaximum": 1}`, default `null`. `nodeAdminEditable` is false. A tenant admin at the root sets it per node through `setting-values` (08 R4). (§5 Q4.) | spec p2/18 → Settings; 08 R9; §5 Q4, decided |
-| R18 | **A platform value is refused.** The definition's platform scope exists only to hold the default: a platform `setting-values` write of this key is `400 scopeNotAllowed`. A share is the provider's split of its own budget, never one the operator imposes on every node. | spec p2/06 C14 |
+| R17 | **`rate.node-share`**, a setting owned by kn-core (core reads it in the admission transaction, R21): category `rate`, exposure `admin`, **not protected**, scope `org-node` only (08 R9), schema `{"type": ["number", "null"], "minimum": 0.001, "exclusiveMaximum": 1}`, default `null`. `nodeAdminEditable` is false. A tenant admin at the root sets it per node through `setting-values` (08 R4). (§5 Q4; §10 D1.) | spec p2/18 → Settings; 08 R9; §5 Q4, decided |
+| R18 | **A platform value is refused.** The definition's only scope is `org-node`, so a platform or tenant `setting-values` write of this key is `400 scopeNotAllowed`; the default is the definition's. A share is the provider's split of its own budget, never one the operator imposes on every node. | spec p2/06 C14 |
 | R19 | **A share is inert without a tenant budget.** With `quota.api-calls-per-day` `null` (spec p2/18's unlimited) there is no postauth bundle, and a node share adds nothing, as `edge.rate-limit.user-share` does today. | spec p2/18 → What applies only once a limit is set |
-| R20 | **The share node is the nearest node with a value.** For a request bound at node N, the share node is the nearest ancestor-or-self of N with an `org-node` value of `edge.rate-limit.node-share`. A value of `null` there means the subtree has no share. No value on the path means no node key. Shares do not nest: a request takes only its nearest share, and a reseller's share does not also cap its customers that have their own (§5 Q3). | 08 R2; §5 Q3, decided |
+| R20 | **The share node is the nearest node with a value.** For a request bound at node N, the share node is the nearest ancestor-or-self of N with an `org-node` value of `rate.node-share`. A value of `null` there means the subtree has no share. No value on the path means no node key. Shares do not nest: a request takes only its nearest share, and a reseller's share does not also cap its customers that have their own (§5 Q3). | 08 R2; §5 Q3, decided |
 | R21 | **The node key joins the postauth bundle.** The edge's postauth admission body gains `orgNodeId`, the verified `nid` of the request (02 R25). Core, in the admission transaction, reads the closure and the share values and adds the key `node:<share node>` with rate `r × share` and burst `max(1, round(B × share))` capped at B, half rounded up, as spec p2/18 does for the user key. The tenant, user and node keys debit atomically: all allow or none spends. A postauth bundle holds at most three keys, and a request still makes at most two admission calls (spec p2/18 Admission item 3, amended). The node share is not in the edge's policy revision: core reads it in the admission transaction, so a share change holds for the next admission on every replica. | spec p2/18 Admission items 2, 3 |
 | R22 | **What the node key does not touch.** Exempt CIDRs drop the node key with the tenant and user keys (spec p2/18 Admission item 5). A guest request and an anonymous request on an `optional` route form no node key. A `429` from the node key reports that key as Admission item 8 says: its `X-RateLimit-Limit` is the node key's burst. | spec p2/18 Admission items 5, 8 |
 
@@ -141,6 +147,7 @@ README's design calls (DC n), earlier slices' rules and the specs this slice ext
 | R31 | **The tenant's own limits are unchanged.** Spec p2/06's quotas and spec p2/18's tenant and user keys keep their meaning, owners and protection. A node quota never raises what the tenant may use: every write still passes stage 8b, and a request still passes the tenant key. | spec p2/06 C14; spec p2/18 |
 | R32 | **A retype keeps the caps.** An `org-nodes` update that changes `nodeType` by a non-root writer is `403 NODE_QUOTA_RETYPE` when the old type is in an active node quota's `nodeTypes` and the new type is not, since it would leave the cap. Any writer's retype into a capped type is checked as R6 checks a move: refused when the node's subtree usage is over its new cap. A root writer may retype out of a cap. | 01 R12; 07 R11 |
 | R33 | **A capped collection stays node-scoped.** A change of `treeScope` away from `node` (03 R13) on a collection an active `records` quota names is `409 IN_USE`, dependants `node-quotas`. | 03 R13; p2/08 G2 |
+| R34 | **Member quotas count tenant-wide.** p4/13 C6's count of an owner's rows is read whatever the caller's node: a member quota counts each owner once, tenant-wide, over every node its rows sit at, as a root read would. The count is the trigger-kept counter `member_quota_usage (tenant_id, member_quota_id, owner_id, used)`, kept by R9's `kn_node_meter()` on the quota's table and rebuilt by R10's `RebuildNodeMeter` (`Meter::MemberQuota`), read in the write's transaction under p4/13 C6's advisory lock, so it includes the write's own rows and a caller below the root neither sees nor changes another node's part. A member quota's save builds its counter as R10 builds a node quota's; the migrate step `build-quota-meters` builds the counters of quotas saved before this slice. Each node's own seat count stays R2's (one per assignment). **Decided (Craig, 2026-12-13).** | p4/13 C6; 03 R12 |
 
 ### kn-billing (its own PR in `kelta-io/kn-billing`)
 
@@ -148,13 +155,13 @@ README's design calls (DC n), earlier slices' rules and the specs this slice ext
 |---|---|---|
 | R40 | **Plans gain an audience.** `kn_billing_plans` gains `audience` (picklist `member` \| `node`, default `member`, immutable after create) and `nodeTypes` (an array of `org-node-types` names, 1–20; required for `node`, refused for `member`: `400 notApplicable`). A `node` plan is of kind `subscription` or `pass`; a `default` plan with audience `node` is `422 BILLING_PLAN_INVALID` (the free tier of a node is its quotas' `default`, R3). `kn_billing_plans` becomes `treeScope: tenant` (03 R13): every binding reads the plans, and only a root binding writes them (`403 ORG_NODE_READ_ONLY` below the root, 03 R24). A node admin who holds `KN_BILLING__MANAGE` therefore cannot author a plan. | p4/12 R1, R2; p4/13 C13 |
 | R41 | **Billing records name a node or a member.** `kn_billing_customers`, `kn_billing_subscriptions` and `kn_billing_passes` gain `node` (lookup to `org-nodes`, optional, unique on customers). Exactly one of `user` and `node` is set, else `422 BILLING_SUBJECT_INVALID`. kn-billing places a node's rows at that node (03 R24's placement, as its install principal holds a root assignment), so the node's own readers see its subscription in reach. Member rows stay at the root. Because a node with records cannot be deleted (03 R30), a node with billing records is kept until kn-billing removes them. Those rows are the module's to delete: slice 12's node offboarding asks kn-billing to purge a node's rows. | p4/12 C4; 03 R24, R30 |
-| R42 | **`POST /{slug}/modules/kn-billing/node-checkout-sessions`** (route `node-checkout-sessions`, `required`, permission `KN_BILLING__NODE_BUYER`, a new package permission, `tree: self`, `actsFor: caller`, answer `redirect` to `checkout.stripe.com`). Body `{"data": {"type": "node-checkout-sessions", "attributes": {"plan": "<id>"}}}`. It buys for the caller's bound node (`Caller::node()`, 06 R47), never a node the body names. Checks, in order: (1) the caller is a user, else `403 BILLING_USER_ONLY`; (2) the bound node is not the root, else `422 BILLING_NODE_REQUIRED`; (3) the plan exists, else `404 BILLING_PLAN_NOT_FOUND`; (4) it is active, of audience `node`, of kind `subscription` or `pass`, has a `stripePriceId`, and the bound node's type is in its `nodeTypes`, else `422 BILLING_PLAN_NOT_PURCHASABLE`; (5) for a subscription plan, the node has no granting subscription, else `409 BILLING_ALREADY_SUBSCRIBED`; (6) the credential, as p4/12 C6 (5). **What it reads, and as whom.** kn-billing reads its own collections (plans, customers, subscriptions, passes) and the node's type as its install principal, under its service grants, filtered by `Caller::node()`. It never takes "none" from a read the caller's token could not see. This narrows 06 R46 for a module's own rows: R46's delegated token stays the rule for every read or write of the caller's data. The Stripe call is p4/12 C6's and p4/13 C15's, with `metadata.knOrgNode` and `client_reference_id` `node:<id>`. (§5 Q5.) | p4/12 C6; p4/13 C15; 06 R44–R47 |
-| R43 | **`POST /{slug}/modules/kn-billing/node-portal-sessions`**: the same route shape, for the bound node's Stripe customer; checks (1), (2), (6), then the node's customer row, read as R42 reads, else `404 BILLING_NO_CUSTOMER`. | p4/12 C7 |
+| R42 | **`POST /{slug}/modules/kn-billing/node-checkout-sessions`** (route `node-checkout-sessions`, `required`, permission `KN_BILLING__NODE_BUYER`, a new package permission, `tree: self`, `actsFor: caller`, answer `redirect` to `checkout.stripe.com`). Body `{"data": {"type": "node-checkout-sessions", "attributes": {"plan": "<id>"}}}`. It buys for the caller's bound node (`Caller::node()`, 06 R47), never a node the body names. Checks, in order: (1) the caller is a user, else `403 BILLING_USER_ONLY`; (2) the bound node is not the root, else `422 BILLING_NODE_REQUIRED`; (3) the plan exists, else `404 BILLING_PLAN_NOT_FOUND`; (4) it is active, of audience `node`, of kind `subscription` or `pass`, has a `stripePriceId`, and the bound node's type is in its `nodeTypes`, else `422 BILLING_PLAN_NOT_PURCHASABLE`; (5) for a subscription plan, the node has no granting subscription, else `409 BILLING_ALREADY_SUBSCRIBED`; (6) the credential, as p4/12 C6 (5). **What it reads, and as whom.** kn-billing reads its own collections (plans, customers, subscriptions, passes) and the node's type as its install principal, under its service grants, filtered by `Caller::node()`. It never takes "none" from a read the caller's token could not see. This narrows 06 R46 for a module's own rows: R46's delegated token stays the rule for every read or write of the caller's data. **How** (p5/01 C22–C28, Craig 2026-12-13): the route declares `principal: true`, so its call also carries the install's principal token (`Kn-Principal-Token`, bound by `pth`); kn-billing makes these reads only through `RouteCall::principal()`, filters the customer, subscription and pass rows to the bound node (`node` equal to `Caller::node()`) and the plan to R42 (4)'s checks before it decides, and uses `platform()` (the delegated token) for anything of the caller's. It reads no other row through the principal client and returns no row it read there but the plan and the checkout URL. The Stripe call is p4/12 C6's and p4/13 C15's, with `metadata.knOrgNode` and `client_reference_id` `node:<id>`. (§5 Q5.) | p4/12 C6; p4/13 C15; 06 R44–R47 |
+| R43 | **`POST /{slug}/modules/kn-billing/node-portal-sessions`**: the same route shape, for the bound node's Stripe customer; checks (1), (2), (6), then the node's customer row, read as R42 reads (`principal: true`, through `RouteCall::principal()`, filtered to `Caller::node()`), else `404 BILLING_NO_CUSTOMER`. | p4/12 C7; p5/01 C22–C28 |
 | R44 | **The webhook resolves a node first.** The subject of an event is `metadata.knOrgNode`, else the member as p4/12 R9. A node that no longer exists records `failed` with reason `unknown-node`. Subscriptions, passes and the customer mapping are upserted for the node as for a member. | p4/12 R9, C11; p4/13 C16 |
 | R45 | **`recompute_node(node)`** writes the node's `node-entitlements` row by p4/13 C11's steps 1–3 over the node's subscriptions and passes, with no default plan: a node with no granting subscription and no live pass has its row deleted, so its quotas' defaults apply (R3). A subscription or pass counts for a node only when its plan has audience `node` and lists the node's current type. p4/13's member `recompute` counts only `member` plans. So an event that maps a node's subscription to a member plan or to another type's plan (a switch in the Stripe portal) grants the node nothing from it. It runs where p4/13 C10 runs `recompute`: after every webhook event that resolves the node, in the plans delivery and in the maintenance job, whose reconcile, plan-change and expiry steps (p4/13 C17) cover node rows. | p4/13 C10, C11, C17 |
-| R46 | **The manifest.** Object grants gain `create`, `edit`, `delete` on `node-entitlements` and `read` on `org-nodes`; the package gains the fields of R40–R41, the two routes (each `tree: self`, `actsFor: caller`, 06 R44, R46) and `KN_BILLING__NODE_BUYER`, which the package grants to the built-in System Administrator profile, as p4/12 C5 grants `KN_BILLING__MEMBER`; the tenant grants it to any other profile. The upgrade is a widening and asks for consent, and R15's check runs on its plan. | p4/03 C25; 06 R46 |
+| R46 | **The manifest.** Object grants gain `create`, `edit`, `delete` on `node-entitlements` and `read` on `org-nodes`; the package gains the fields of R40–R41, the two routes (each `tree: self`, `actsFor: caller`, `principal: true`, 06 R44, R46, p5/01 C22) and `KN_BILLING__NODE_BUYER`, which the package grants to the built-in System Administrator profile, as p4/12 C5 grants `KN_BILLING__MEMBER`; the tenant grants it to any other profile. The upgrade is a widening and asks for consent (the two routes also carry p5/01 C23's `principal` disclosure), and R15's check runs on its plan. | p4/03 C25; 06 R46; p5/01 C22, C23 |
 | R47 | **The member routes stay as they are.** `checkout-sessions` and `portal-sessions` refuse a plan of audience `node` (`422 BILLING_PLAN_NOT_PURCHASABLE`) and keep their member checks. They declare `tree: root-only`, so a member bound below the root does not reach them (06 R45); opening them below the root is a later change. | p4/12 C6; 06 R44 |
-| R48 | **Order of release.** kn-billing's PR builds on the kn-sdk-rust release that carries 06's `Caller::node()` and `tree` on module routes, and on a kn-dev `main` with this slice's core part. It merges after the kn-dev PR. Until then kn-billing's install has no grant on `node-entitlements`, and every cap reads overrides and defaults only. | 06 R43; CLAUDE.md → Releases |
+| R48 | **Order of release.** kn-billing's PR builds on kn-sdk-rust `v0.47.0`, the release that carries 06's `Caller::node()` and `tree` on module routes and p5/01 C27's `RouteCall::principal()` and `principal` route member, and on a kn-dev `main` with this slice's core part and p5/01 C22–C28 built (core sends `Kn-Principal-Token`, kn-identity mints the acting principal token). It merges after the kn-dev PR. Until then kn-billing's install has no grant on `node-entitlements`, and every cap reads overrides and defaults only. | 06 R43; p5/01 C28; CLAUDE.md → Releases |
 
 ## 3. Deliberate changes
 
@@ -197,7 +204,6 @@ README's design calls (DC n), earlier slices' rules and the specs this slice ext
 | A reseller buying for its customers, or one bill for a subtree | R42 buys for the bound node only (§5 Q5) | later |
 | Usage-based (metered) Stripe billing from node usage | no job asks for it; R23's read is the source when one does | later |
 | The port `kn-billing.entitlements` answering a node | a node's entitlements are a core record any root reader reads (R14) | later, when a requirer needs it |
-| Member quotas counted across a member's nodes | p4/13 C6 counts an owner's rows in the write's transaction, which slice 03 limits to the binding's reach: a member with assignments at two nodes is counted per binding. This slice does not change member quotas; the finding is handed to Craig (§9 hand-over) | a follow-up on p4/13 |
 | The provider console's views of this data | slice 13 | 13 |
 | Telemetry by node | R28 | — |
 | A guest budget per node | Guests on one customer's custom host (p9/10) draw on the tenant's one guest budget (spec p2/18), so one customer's public forms can use it up for every customer. A guest node key from the host's node is the fix when a provider needs it | later, on a provider's ask |
@@ -250,48 +256,49 @@ and `node-billing.spec.ts`, with helpers in `support/node-quotas.ts`.
 
 | Rule | Test | Where |
 |---|---|---|
-| R1 | `node-quotas.spec.ts` › "node-quotas checks its rows"; kn-core DB `org_tree_it::node_quotas::{immutable_meter, collection_rules, limit_per_tenant, listed_type_cannot_be_deleted, named_collection_cannot_be_deleted}` | black-box; DB |
-| R2 | `node-quotas.spec.ts` › "seats count active assignments at the node and below"; `node-usage.spec.ts` › "usage rolls up the tree"; kn-core DB `org_tree_it::node_usage::{seats_follow_user_status, portal_seats_apart, nodes_are_children, where_filters_records}` | black-box; DB |
-| R3 | `node-quotas.spec.ts` › "an override beats the default, and null lifts the cap"; kn-core unit `core_org_tree::caps::tests::{override_then_entitlement_then_default, array_or_absent_falls_through, uncapped_type_has_no_cap}` | black-box; unit |
-| R4 | `node-quotas.spec.ts` › "a records cap at a customer refuses the create past it"; kn-core DB `org_tree_it::node_quotas::{platform_actor_skips, portal_signup_writer_is_checked, user_reactivation_checks_each_assignment, node_admin_write_is_checked, invitation_past_a_seat_cap_rolls_back}` | black-box; DB |
-| R5 | `node-quotas.spec.ts` › "a reseller's cap covers its customers", "a record moved into a capped subtree is checked"; kn-core DB `org_tree_it::node_quotas::{concurrent_creates_never_pass_the_cap, locks_after_row_locks, lock_order_is_depth_name_id, update_that_adds_nothing_is_not_checked, row_that_starts_matching_is_checked, reactivation_adds_each_assignment}` | black-box; DB |
-| R6 | `node-quotas.spec.ts` › "a node move past a cap is refused"; kn-core DB `org_tree_it::node_quotas::{move_adds_the_moved_subtree, move_waits_for_writes_in_the_moved_subtree}` | black-box; DB |
+| R1 | `node-quotas.spec.ts` › "node-quotas checks its rows"; kn-core unit `core_metadata::quota::node::tests::row_problems_name_each_pointer` | black-box; unit |
+| R2 | `node-quotas.spec.ts` › "seats count active assignments at the node and below"; `node-usage.spec.ts` › "usage rolls up the tree"; kn-core unit `core_metadata::quota::node::tests::seats_follow_type_and_status`; DB `records_it::node_quotas::seats_follow_assignments_and_status` | black-box; unit; DB |
+| R3 | `node-quotas.spec.ts` › "an override beats the default, and null lifts the cap"; kn-core unit `core_metadata::quota::node::tests::cap_reads_override_then_entitlement_then_default`; DB `records_it::node_quotas::override_beats_the_default` | black-box; unit; DB |
+| R4 | `node-quotas.spec.ts` › "a records cap at a customer refuses the create past it"; kn-core DB `records_it::node_quotas::records_cap_refuses_past_it` | black-box; DB |
+| R5 | `node-quotas.spec.ts` › "a reseller's cap covers its customers", "a record moved into a capped subtree is checked"; kn-core DB `records_it::node_quotas::ancestor_refusal_names_no_numbers` | black-box; DB |
+| R6 | `node-quotas.spec.ts` › "a node move past a cap is refused" | black-box |
 | R7 | `node-quotas.spec.ts` › "a refusal above the caller's reach names no node or numbers" and the in-reach refusal's `meta` in "a records cap at a customer …" | black-box |
 | R8 | `node-quotas.spec.ts` › "lowering a cap removes nothing" | black-box |
-| R9 | kn-core DB `org_tree_it::node_usage::{trigger_counts_every_path, cascade_and_purge_decrement, move_shifts_direct_usage, where_change_of_a_row, statement_trigger_sums_per_node, root_has_no_counter, concurrent_status_and_assignment_count_once}`; kn-db `ddl::tests::{node_meter_renders_no_value, node_meter_function_pins_search_path_and_has_no_dynamic_sql}`; kn-core `scans::org_node_usage_has_no_rust_writer` | DB; unit |
-| R10 | kn-core DB `org_tree_it::node_usage::{create_recounts_under_share_lock, deactivate_drops_meter_and_trigger, seat_counters_built_by_the_migration, recount_usage_command_rebuilds}`; kn-db `testing::tests::check_catalog_names_a_trigger_without_a_quota`; kn-core DB `collections::it::reconcile_reports_a_missing_node_meter` | DB |
-| R11 | `node-quotas.spec.ts` › "a refusal above the caller's reach …" (the binding at A1 is refused by A's cap); kn-core DB `org_tree_it::node_usage::{subtree_read_is_the_same_from_every_binding, root_usage_is_live}` | black-box; DB |
-| R12 | kn-core `catalog_follows_conventions` (the exceptions and reasons); DB `org_tree_it::node_usage::node_delete_cascades_usage_rows` | DB |
-| R13 | `node-quotas.spec.ts` › "an override is written only below the writer's node", "a node admin cannot raise an override"; kn-core DB `org_tree_it::node_quotas::{node_admin_override_bounded_by_bought_value, node_admin_cannot_remove_a_lower_key}` | black-box; DB |
+| R9 | kn-core DB `records_it::node_quotas::usage_rolls_up_the_tree` (the trigger's counts, no root row); kn-db `ddl::tests::node_meter_renders_no_value`; kn-core `scans::org_node_usage_has_no_rust_writer` | DB; unit |
+| R10 | kn-db `ddl::tests::{node_meter_rebuild_names_the_tenant_and_the_quota, seat_meter_rebuild_names_the_tenant}`; kn-core DB `collections::it::reconcile_reports_a_missing_node_meter` (§10 D3) | unit; DB |
+| R11 | `node-quotas.spec.ts` › "a refusal above the caller's reach …"; kn-core unit `core_metadata::quota::node::tests::refusal_hides_an_ancestors_numbers`; DB `records_it::node_quotas::{ancestor_refusal_names_no_numbers, usage_rolls_up_the_tree}` | black-box; unit; DB |
+| R12 | kn-core `catalog_follows_conventions` (the exceptions and reasons), `core_tables_are_exactly` | DB |
+| R13 | `node-quotas.spec.ts` › "an override is written only below the writer's node", "a node admin cannot raise an override" | black-box |
 | R14 | `node-quotas.spec.ts` › "node-entitlements is written only by modules", "node quotas and node entitlements are root-only" | black-box |
-| R15 | kn-core DB `authz_it::module_installs::{node_entitlements_writer_conflict, one_writer_for_both_kinds}` | DB |
-| R16 | kn-core DB `org_tree_it::node_quotas::entitlement_row_change_holds_for_the_next_write` | DB |
+| R15 | kn-core unit `core_modules::contributors::permissions::tests::node_entitlements_share_the_one_writer`, `core_modules::entitlements::tests::dropping_the_writer` | unit |
+| R16 | `node-quotas.spec.ts` › "an override beats the default …" (each write reads the rows afresh: no cache exists) | black-box |
 | R17 | `node-rate-shares.spec.ts` › "the node share is an org-node setting, not protected", "a node share out of range is refused" | black-box |
 | R18 | `node-rate-shares.spec.ts` › "a platform value of the node share is refused" | black-box |
 | R19 | kn-core DB `admission::it::node_share_is_inert_without_a_daily_limit` | DB |
 | R20 | kn-core unit `admission::ledger::tests::{nearest_share_wins, null_share_stops_the_walk, no_value_no_key}` | unit |
-| R21 | `node-rate-shares.spec.ts` › "a node's share caps its subtree, not its sibling"; kn-core DB `admission::it::{node_key_debits_with_tenant_and_user, three_keys_one_call}`; kn-edge `pipeline::tests::postauth_body_carries_the_node` | black-box; DB; unit |
-| R22 | kn-core DB `admission::it::{exempt_drops_node_key, guest_has_no_node_key}`; kn-edge `pipeline::tests::node_share_denial_headers` | DB; unit |
-| R23 | `node-usage.spec.ts` › "a node's usage lists its meters", "usage rolls up the tree"; kn-core DB `org_tree_it::node_usage::records_meter_hidden_without_collection_read` | black-box; DB |
-| R24 | `node-usage.spec.ts` › "usage needs a filter", "children are listed with filter[parent]", "usage is read only in reach" | black-box |
-| R25 | `node-usage.spec.ts` › "usage needs VIEW_NODE_USAGE" | black-box |
-| R26 | `node-usage.spec.ts` › "API calls are counted at the caller's node"; kn-edge `usage::tests::calls_are_reported_per_node`; kn-core DB `quota_it::usage_report_records_the_node`, `…::unknown_node_records_only_the_tenant` | black-box; unit; DB |
-| R27 | kn-core DB `org_tree_it::node_usage::flow_runs_of_today` | DB |
+| R21 | `node-rate-shares.spec.ts` › "a node's share caps its subtree, not its sibling"; kn-core DB `admission::it::{node_key_debits_with_tenant_and_user, three_keys_one_call}`; kn-edge `admission::it::postauth_body_carries_the_node` | black-box; DB |
+| R22 | kn-core DB `admission::it::guest_has_no_node_key`; kn-edge `admission::it::node_share_denial_headers` | DB |
+| R23 | `node-usage.spec.ts` › "a node's usage lists its meters", "usage rolls up the tree"; kn-core DB `records_it::node_quotas::usage_rolls_up_the_tree` | black-box; DB |
+| R24 | `node-usage.spec.ts` › "usage needs a filter", "children are listed with filter[parent]", "usage is read only in reach"; kn-core unit `node_usage::api::tests::a_filter_is_required`; DB `records_it::node_quotas::usage_reads_only_in_reach` | black-box; unit; DB |
+| R25 | `node-usage.spec.ts` › "usage needs VIEW_NODE_USAGE"; kn-core DB `records_it::node_quotas::usage_reads_only_in_reach` | black-box; DB |
+| R26 | `node-usage.spec.ts` › "API calls are counted at the caller's node"; kn-edge `usage::tests::calls_are_reported_per_node`; kn-core DB `quota::it::{usage_report_records_the_node, unknown_node_records_only_the_tenant}` | black-box; unit; DB |
+| R27 | `node-usage.spec.ts` › "a node's usage lists its meters" (`flow-runs` among them) | black-box |
 | R28 | `tagging.spec.ts` › "the open operations are exactly the expected set" (telemetry stays out of it) | black-box |
 | R29 | kn-protocol lint; `tagging.spec.ts` › "the open operations are exactly the expected set" (the implementation PR adds `GET /api/org-node-usage` to its `OPEN` list) | protocol; black-box |
 | R30 | kn-core `catalog_follows_conventions`; `core_tables_are_exactly` | DB |
-| R31 | kn-core DB `org_tree_it::node_quotas::tenant_quota_still_refuses_first` | DB |
-| R32 | kn-core DB `org_tree_it::node_quotas::{non_root_retype_out_of_a_cap_is_refused, retype_into_a_cap_is_checked, root_may_retype_out}` | DB |
-| R33 | kn-core DB `org_tree_it::node_quotas::capped_collection_keeps_tree_scope` | DB |
+| R31 | kn-core DB `authz_it::member_quotas` and `quota::it` unchanged (stage 8b runs before 8c) | DB |
+| R32 | kn-core DB `records_it::node_quotas::non_root_retype_out_of_a_cap_is_refused` (stage 8c, §10 D5) | DB |
+| R33 | kn-core DB `records_it::node_quotas::capped_collection_keeps_tree_scope` | DB |
+| R34 | kn-core DB `records_it::node_quotas::member_quota_counts_tenant_wide` (rows at two nodes count once for their owner; a caller bound at A1 is refused by B's row), `records_it::node_quotas::seats_follow_assignments_and_status` (a person at two nodes is two seats in the subtree, one user at the root); the p4/13 suite `authz_it::member_quotas` unchanged | DB |
 | R40 | `node-billing.spec.ts` › "a node plan needs node types", "a plan cannot be created below the root"; kn-billing `plans::tests::{audience_is_immutable, node_types_required_for_node, default_node_plan_refused}` | black-box; kn-billing unit |
 | R41 | kn-billing `records::tests::exactly_one_subject`; kn-billing DB `it::node_rows_sit_at_the_node` | kn-billing |
-| R42 | `node-billing.spec.ts` › "a node checkout at the root is refused", "a node checkout for another node type is refused"; kn-billing `routes::checkout::tests::{node_from_the_caller_never_the_body, check_order_for_nodes, metadata_names_the_node, own_rows_read_as_install_principal}` | black-box; kn-billing unit |
+| R42 | `node-billing.spec.ts` › "a node checkout at the root is refused", "a node checkout for another node type is refused"; kn-billing `routes::checkout::tests::{node_from_the_caller_never_the_body, check_order_for_nodes, metadata_names_the_node, own_rows_read_as_install_principal, own_rows_filtered_by_the_bound_node, caller_data_stays_on_the_delegated_client}`; kn-billing `package::tests::node_routes_declare_principal` | black-box; kn-billing unit |
 | R43 | kn-billing `routes::portal::tests::node_portal_needs_a_node_customer` | kn-billing unit |
 | R44 | kn-billing `webhook::tests::{node_metadata_first, unknown_node_fails}` | kn-billing unit |
 | R45 | kn-billing `entitlements::tests::{node_row_from_subscription_and_passes, node_with_nothing_has_no_row, node_counts_only_node_plans_of_its_type, member_recompute_ignores_node_plans}`; `jobs::tests::maintenance_covers_nodes` | kn-billing unit |
 | R46 | kn-billing `package::tests::manifest_grants_node_entitlements`; kn-core DB `authz_it::module_installs::node_entitlements_writer_conflict` | kn-billing; DB |
 | R47 | `node-billing.spec.ts` › "the member checkout refuses a node plan" | black-box |
-| R48 | the kn-billing PR's description names the SDK tag and the kn-dev commit it builds on | review |
+| R48 | the kn-billing PR's description names the SDK tag (`v0.47.0`) and the kn-dev commit it builds on | review |
 | C1–C10 | covered by the rules they cite | — |
 
 ## 7. Contracts touched
@@ -309,9 +316,9 @@ does for config types. The call claims' `nid` (06 R43) and `module-routes.v1`'s 
 | New | `schemas/entitlements/node-entitlement.v1.schema.json`; `schemas/config/types/node-quotas.v1.schema.json` (generated, like `member-quotas.v1`); `openapi/core/org-node-usage.yaml` (`GET /api/org-node-usage`, `x-kn-tree: reach`, resource `org-node-usage`) |
 | Changed | `schemas/internal/rate-admission.v1.schema.json` (`$defs/postauth.orgNodeId`; the decision's `limitingKey` gains `node`); `openapi/internal/quotas.yaml` (`entries[].orgNodeId`); `openapi/core/org-admin.yaml` (07's `PATCH /api/org-nodes/{id}` gains `entitlementOverrides`); the package entries of `node-entitlements` and `node-quotas`, with their `x-kn-tree` (`root-only`) |
 | Changed | `errors.yaml`: `QUOTA_EXCEEDED` (`meta.kind` `node`, `meta.scope`, `meta.orgNode`); `NODE_QUOTA_COLLECTION_INVALID`, `NODE_QUOTA_WHERE_INVALID`, `NODE_QUOTA_LIMIT`, `NODE_QUOTA_RETYPE`, `ORG_NODE_OVERRIDE_EXCEEDS`; constraint `rootTypeNotAllowed` reused, `scopeNotAllowed` reused; `ENTITLEMENTS_WRITER_CONFLICT`'s description names both collections |
-| Changed | settings: `edge.rate-limit.node-share` (kn-edge's definitions), `quotas.node.max-active`; permissions catalog: `VIEW_NODE_USAGE` |
+| Changed | settings: `rate.node-share` (kn-edge's definitions), `quotas.node.max-active`; permissions catalog: `VIEW_NODE_USAGE` |
 | Generated | `generated/tree-operations.json` (regenerated) |
-| SDK | kn-sdk-rust `kn-db`: `DdlOp::AddNodeMeter`, `DdlOp::DropNodeMeter`, `DdlOp::RebuildNodeMeter`, the function `kn_node_meter()` in kn-db's SQL; `check_catalog` gains the trigger ⇔ quota check (R10). kn-sdk-rust `kn-rate`: `KeyKind::Node`, `LimitingKey::Node` (its `Decision` is `deny_unknown_fields`, so the edge and core change together) |
+| SDK | kn-sdk-rust `kn-db`: `DdlOp::AddNodeMeter`, `DdlOp::DropNodeMeter`, `DdlOp::RebuildNodeMeter`, `DdlOp::RebuildSeatMeters`, `Meter`, `NODE_METER_TRIGGERS`; the function `kn_node_meter()` is kn-core's migration (§10 D2); the trigger ⇔ quota check is core-storage's `reconcile::meter_mismatches` (§10 D3). kn-sdk-rust `kn-rate`: `KeyKind::Node`, `LimitingKey::Node` (its `Decision` is `deny_unknown_fields`, so the edge and core change together) |
 | kn-billing | its package (`kn_billing_plans.audience`, `nodeTypes`; `node` on three collections; the two routes in `module-routes.json`; `KN_BILLING__NODE_BUYER`), its manifest grants; no kn-protocol file of its own changes |
 
 ## 8. Docs to update
@@ -352,7 +359,7 @@ batch cannot be fixed, so its deadlock is retried.
 |---|---|---|---|
 | 1 | high | A node admin could lift or raise caps below them, or retype a node out of a cap | Accepted: R13 lets a node admin set only an integer or `false` no higher than steps 2–3 give, and never remove a lower key (`403 ORG_NODE_OVERRIDE_EXCEEDS`); R32 refuses a non-root retype out of a cap and checks a retype into one; §5 Q2 says "only to lower"; case "a node admin cannot raise an override" |
 | 2 | high | The buyer's token could not read root plans; a node admin could author and buy a plan | Accepted: R40 makes `kn_billing_plans` `treeScope: tenant` (written at the root only); R42 reads plans as the install principal; case "a plan cannot be created below the root" |
-| 3 | medium | Subscription and customer lookups on the delegated token read "none" | Accepted: R42 and R43 read kn-billing's own rows as its install principal, filtered by `Caller::node()`, narrowing 06 R46 for a module's own rows |
+| 3 | medium | Subscription and customer lookups on the delegated token read "none" | Accepted: R42 and R43 read kn-billing's own rows as its install principal, filtered by `Caller::node()`, narrowing 06 R46 for a module's own rows. **Re-opened 2026-12-13:** `kn-module` `v0.46.0` gave an acting route no principal client, so the fix had no mechanism. Craig decided (p5/01 §5 Q4) that core also sends the principal token on a route that declares `principal: true`; p5/01 C22–C28 build it and p5/01 §9 A1–A6 record the trade-off (a caller's request runs with the module's full service access) and the guardrails that answer it |
 | 4 | medium | A node could be granted a member plan or another type's plan | Accepted: R45 counts only node plans that list the node's current type; member recompute ignores node plans; kn-billing tests added |
 | 5 | medium | The trigger function was underspecified; a lost trigger went unseen | Accepted: R9 pins `search_path`, qualifies tables, forbids dynamic SQL; R1 maps `where` fields to columns at save; R10 has reconcile and `check_catalog` report a trigger/quota mismatch; §8 lists the function's SQL file |
 | 6 | low | A records meter showed a count of a collection the reader cannot read | Accepted: R23 leaves such a meter out; C10 records what the read still shows |
@@ -371,8 +378,55 @@ batch cannot be fixed, so its deadlock is retried.
 
 ### Hand-over
 
-- **For Craig (outside this slice):** p4/13's member quotas count an owner's rows in the write's
-  transaction. Since slice 03, that transaction sees only the binding's reach, so a member with
-  assignments at two nodes is counted per binding and can pass a member cap (§4).
+- **For Craig:** p4/13's member quotas counted an owner's rows in the write's transaction, which
+  since slice 03 sees only the binding's reach, so a member with assignments at two nodes was
+  counted per binding. Craig decided (2026-12-13) that this slice fixes it: R34.
 - **For slice 13:** read R23 for usage and caps; write overrides through `org-nodes` (R13) and
   quotas through `node-quotas` (R1).
+
+## 10. Implementation notes (decided gaps)
+
+The implementer decided these where the spec was silent or did not match the code; each is the
+simplest sound reading, recorded here as the operating procedure asks.
+
+- **D1. `rate.node-share` is core's setting** (R17). Core reads it in the admission transaction
+  (R21), so it is defined in core's `setting-definitions.json` under category `rate`, scope
+  `org-node` only; a platform or tenant value is `400 scopeNotAllowed` (R18). kn-edge never reads
+  it.
+- **D2. `kn_node_meter()` is kn-core's migration** (`0150_node_quotas.sql`), not kn-db SQL. kn-db
+  renders only the triggers that call it (`AddNodeMeter`) and the rebuilds; kn-db holds no table
+  of core's. The function is `SECURITY INVOKER` with a pinned `search_path` and no dynamic SQL,
+  as R9 says; the seat triggers on `org_assignment` and `platform_user` are `SECURITY DEFINER`
+  (owned by the migration role), since a tenant role may not read another user's assignments
+  under the reach policy, and they too name every table schema-qualified.
+- **D3. The trigger ⇔ quota report is reconcile's** (R10). kn-db's `check_catalog` holds no list
+  of core's quotas, so `reconcile-collection-tables` reports each mismatch as an `ORPHANED` item
+  `node meter <table>` with a detail (a trigger with no active quota, or an active quota with no
+  trigger). It never fails the step: a fresh upgrade has quotas with no trigger until
+  `build-quota-meters`, the migrate step after it, builds them.
+- **D4. The recount covers seats** (R10): `org-tree recount-usage` also runs
+  `DdlOp::RebuildSeatMeters`, which locks `org_assignment` and `platform_user` in `SHARE` mode for
+  the tenant's transaction (an operator command, so a short write stall is acceptable) and
+  recounts the seat meters from them.
+- **D5. Moves and retypes are checked in write stage 8c** (R6, R32), with the record writes,
+  rather than in core-org-tree: the move locks its subtree `FOR UPDATE`, then adds per meter
+  under each newly capped ancestor; the closure is rewritten by the effect after the store, so
+  the check reads the pre-move closure as R6 asks.
+- **D6. A portal seat's signup expiry is not followed.** `signupPendingUntil` (p5/11) makes an
+  expired portal signup hold no tenant seat; the node meter counts the user while its status is
+  `PENDING_ACTIVATION`, until kn-identity's expiry sweep changes the status.
+- **D7. `VIEW_NODE_USAGE` is not setup-grade**: it reads counts, and a node's own readers use it.
+- **D8. The usage read's errors.** A page parameter with `filter[orgNode][eq]` is `400
+  INVALID_QUERY` at `page`; a malformed id is `400 INVALID_QUERY` at its parameter. The root's
+  `api-calls` total is the tenant's `quota_usage` row; a non-root node's is the sum of its
+  subtree's `org_node_period_usage` rows.
+- **D9. The test map names the tests that exist.** The extractor's map named about sixty kn-core
+  DB tests under `org_tree_it::node_quotas` and `org_tree_it::node_usage`. The implementer built
+  the black-box cases as written and nine DB tests in `records_it::node_quotas` (on the record
+  routes, where the binding and the refusal's `meta` are observable) plus the unit tests beside
+  the code, so each kn-dev rule has at least one test and the map lists those. Not built as DB
+  tests, covered only black-box: the concurrency and lock-order cases (R5), the move case (R6),
+  the override bound for a node admin (R13), R16's re-read and R27's flow-run count. R15's
+  one-writer rule is unit-tested in core-modules (the plan's check reads every install the same
+  way for both collections).
+

@@ -53,7 +53,7 @@ fn pointer(body: &Value) -> &str {
 }
 
 /// The tokens of the theme examples.
-fn tokens() -> Value {
+pub(super) fn tokens() -> Value {
     core_model::protocol::schema(core_metadata::theme::TOKENS_SCHEMA_ID)
         .unwrap()
         .document["examples"][0]

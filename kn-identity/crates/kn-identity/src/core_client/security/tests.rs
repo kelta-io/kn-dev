@@ -467,6 +467,7 @@ fn node_invitation_receipt_binds_its_id_and_origin() {
     example["userId"] = json!(user);
     example["initiator"]["tenantId"] = json!(tenant);
     example["subjectGeneration"] = json!(generation());
+    example["orgNodeId"] = json!(self::id(4));
     let id: Uuid = example["id"].as_str().unwrap().parse().unwrap();
     let now = Timestamp::now();
     example["observedAt"] = serde_json::json!(now.to_string());
@@ -475,6 +476,30 @@ fn node_invitation_receipt_binds_its_id_and_origin() {
     let bytes = |value: &serde_json::Value| serde_json::to_vec(value).unwrap();
     let receipt = invitation(&bytes(&example), tenant, id, deadline).unwrap();
     assert_eq!(receipt.node_name(), Some("North region"));
+    assert_eq!(receipt.invited_node(), Some(self::id(4)));
+    assert!(
+        receipt.created_user(),
+        "existingUser false: the invitation created the user"
+    );
+    // The root is never a mail's node.
+    let mut at_root = example.clone();
+    at_root["orgNodeId"] = json!(tenant);
+    assert_eq!(
+        invitation(&bytes(&at_root), tenant, id, deadline)
+            .unwrap()
+            .invited_node(),
+        None
+    );
+    let mut found = example.clone();
+    found["existingUser"] = json!(true);
+    assert!(!invitation(&bytes(&found), tenant, id, deadline).unwrap().created_user());
+    // `existingUser` is required.
+    let mut missing = example.clone();
+    missing.as_object_mut().unwrap().remove("existingUser");
+    assert_eq!(
+        invitation(&bytes(&missing), tenant, id, deadline).err(),
+        Some(Error::Unavailable)
+    );
     let initiator: Initiator = serde_json::from_value(example["initiator"].clone()).unwrap();
     assert!(receipt.matches(tenant, user, id, &generation(), Origin::NodeInvitation, &initiator));
     assert!(!receipt.matches(tenant, user, id, &generation(), Origin::RuntimeUser, &initiator));

@@ -31,6 +31,8 @@
 //!    8b. Quota (spec p2/06): a `count` quota on the collection refuses a write that would pass
 //!    the tenant's limit ([`crate::quota`]); every actor but `Actor::Platform`, except self-signup's
 //!    (`PlatformWriter::runs_quota`, kn-dev spec p5/11).
+//!    8c. Node quotas (kn-dev spec p9/11 R4): a write that adds under a capped org node is
+//!    refused past the node's cap ([`crate::quota::node`]); the same writers as 8b.
 //! 9. Stamp (C25, C27): the request's one instant ([`crate::extensions::WriteSession`], kn-dev
 //!    spec p4/11 C18), which is also what a guest's clock read.
 //! 10. Store; then (10b) effect hooks.
@@ -1080,7 +1082,9 @@ impl Pipeline {
         }
         // Kn-dev spec p4/13 C6: member quotas count too, after spec p2/06's quotas, so a write
         // takes its locks in one order (quotas by key, then member quotas by name).
-        quota::member::check(tx, request.actor, collection, before, &after).await
+        quota::member::check(tx, request.actor, collection, before, &after).await?;
+        // Kn-dev spec p9/11 R4: stage 8c, node quotas, after the member quotas' locks.
+        quota::node::check(tx, request.actor, collection, before, &after).await
     }
 
     /// The system collections.

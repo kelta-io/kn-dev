@@ -566,6 +566,15 @@ pub const CORE_FILES: &[(&str, &str)] = &[
         "collections/member-quotas.json",
         include_str!("../../../metadata/system/collections/member-quotas.json"),
     ),
+    // Kn-dev spec p9/11 R1, R14.
+    (
+        "collections/node-quotas.json",
+        include_str!("../../../metadata/system/collections/node-quotas.json"),
+    ),
+    (
+        "collections/node-entitlements.json",
+        include_str!("../../../metadata/system/collections/node-entitlements.json"),
+    ),
     (
         "collections/tenant-module-applies.json",
         include_str!("../../../metadata/system/collections/tenant-module-applies.json"),

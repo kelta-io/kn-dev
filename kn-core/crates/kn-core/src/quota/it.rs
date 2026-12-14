@@ -237,6 +237,46 @@ impl Fixture {
         .unwrap()
     }
 
+    /// A child of `tenant`'s root (kn-dev spec p9/11 R26's fixtures), written as the tree
+    /// would: the node and its two closure rows.
+    async fn child_node(&self, tenant: TenantId) -> Uuid {
+        let mut admin = self.tdb.admin().await;
+        let node = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO org_node_type (id, tenant_id, name, display_name, allowed_parents) \
+             VALUES ($1, $2, 'usage-branch', 'Usage branch', '[\"root\"]') ON CONFLICT DO NOTHING",
+        )
+        .bind(Uuid::now_v7())
+        .bind(tenant.as_uuid())
+        .execute(&mut admin)
+        .await
+        .unwrap();
+        for statement in [
+            "INSERT INTO org_node (id, tenant_id, parent_id, name, node_type, status) \
+             VALUES ($2, $1, $1, 'Branch', 'usage-branch', 'ACTIVE')",
+            "INSERT INTO org_node_closure (tenant_id, ancestor_id, descendant_id, depth) VALUES \
+             ($1, $1, $2, 1), ($1, $2, $2, 0)",
+        ] {
+            sqlx::query(statement)
+                .bind(tenant.as_uuid())
+                .bind(node)
+                .execute(&mut admin)
+                .await
+                .unwrap();
+        }
+        node
+    }
+
+    /// `org_node_period_usage`'s rows of `tenant`: `(node, used)`, by node.
+    async fn node_usage_rows(&self, tenant: TenantId) -> Vec<(Uuid, i64)> {
+        let mut admin = self.tdb.admin().await;
+        sqlx::query_as("SELECT org_node_id, used FROM org_node_period_usage WHERE tenant_id = $1 ORDER BY org_node_id")
+            .bind(tenant.as_uuid())
+            .fetch_all(&mut admin)
+            .await
+            .unwrap()
+    }
+
     fn report_state(&self) -> QuotaUsageState {
         QuotaUsageState::new(
             self.db.clone(),
@@ -396,6 +436,50 @@ async fn internal_report_records_per_tenant(pool: PgPoolOptions, connect: PgConn
     assert_eq!(body, json!({"recorded": 3, "skipped": 0}));
     assert_eq!(f.usage_rows(a.id()).await[0].1, 6);
     assert_eq!(f.usage_rows(b.id()).await[0].1, 2, "a suspended tenant still counts");
+}
+
+/// Kn-dev spec p9/11 R26: an entry's node gets its own row beside the tenant's total, the root
+/// included; reports add up per node.
+#[sqlx::test(migrations = false)]
+async fn usage_report_records_the_node(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let a = f.tenant("node-report", "FREE", "ACTIVE").await;
+    let root = a.id().as_uuid();
+    let branch = f.child_node(a.id()).await;
+    let day = today();
+    let entry = |node: Uuid, amount: i64| json!({"tenantId": root, "key": API_CALLS, "periodStart": day, "amount": amount, "orgNodeId": node});
+    let (status, body) = f
+        .report(
+            Some(INTERNAL_TOKEN),
+            json!({"entries": [entry(branch, 4), entry(root, 2), entry(branch, 1)]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body, json!({"recorded": 3, "skipped": 0}));
+    assert_eq!(
+        f.usage_rows(a.id()).await[0].1,
+        7,
+        "the tenant's total counts every node"
+    );
+    let mut expected = vec![(root, 2), (branch, 5)];
+    expected.sort();
+    assert_eq!(f.node_usage_rows(a.id()).await, expected);
+}
+
+/// Kn-dev spec p9/11 R26: a node the tenant no longer has records only the tenant's total.
+#[sqlx::test(migrations = false)]
+async fn unknown_node_records_only_the_tenant(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let a = f.tenant("node-gone", "FREE", "ACTIVE").await;
+    let day = today();
+    let entries = json!({"entries": [
+        {"tenantId": a.id().as_uuid(), "key": API_CALLS, "periodStart": day, "amount": 3, "orgNodeId": Uuid::now_v7()}
+    ]});
+    let (status, body) = f.report(Some(INTERNAL_TOKEN), entries).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body, json!({"recorded": 1, "skipped": 0}));
+    assert_eq!(f.usage_rows(a.id()).await[0].1, 3);
+    assert_eq!(f.node_usage_rows(a.id()).await, Vec::new());
 }
 
 /// Any invalid entry fails the whole report; nothing is recorded.

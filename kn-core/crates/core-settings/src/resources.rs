@@ -51,6 +51,10 @@ pub fn platform_resources() -> Vec<PlatformResource> {
                 defaulted("sandboxInherit", "BOOLEAN", json!(false)),
                 // Kn-dev spec p9/09 R24: how node values combine along a path; absent on most.
                 field("combine", "STRING"),
+                // Kn-dev spec p9/07 R28, R30: a node admin writes its org-node values, and picks
+                // from the list setting `nodeAdminChoices` names.
+                defaulted("nodeAdminEditable", "BOOLEAN", json!(false)),
+                field("nodeAdminChoices", "STRING"),
                 defaulted("secret", "BOOLEAN", json!(false)),
                 defaulted("restartRequired", "BOOLEAN", json!(false)),
                 // Spec p2/06: how a quota's usage is counted; absent on every other setting.

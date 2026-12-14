@@ -18,9 +18,10 @@ const CURSOR_PAGES: &[&str] = &[
 ];
 
 /// The query a list needs besides the page: search takes its text, a record's documents name
-/// the record.
-fn required_query(path: &str, record: &str) -> String {
+/// the record, node usage names the node whose children it lists (kn-dev spec p9/11 R24).
+fn required_query(path: &str, record: &str, root: &str) -> String {
     match path {
+        "/{slug}/api/org-node-usage" => format!("&filter[parent][eq]={root}"),
         "/{slug}/api/_search" => "&filter[text]=a".to_owned(),
         "/{slug}/api/documents" => format!("&filter[collection]={COLLECTION}&filter[record]={record}"),
         _ => String::new(),
@@ -66,6 +67,8 @@ async fn every_list_route_refuses_page_or_links_it(pool: PgPoolOptions, connect:
     let (status, body) = h.post(&h.a, h.a.admin, COLLECTION, json!({"title": "one"})).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
     let record = body["data"]["id"].as_str().unwrap().to_owned();
+    // The root's id is the tenant's (kn-dev spec p9/01).
+    let root = h.a.id.as_uuid().to_string();
     let table = include_str!("../snapshots/kn_core__routes__tests__route_table.snap");
     let mut paged = Vec::new();
     let mut problems = Vec::new();
@@ -81,7 +84,7 @@ async fn every_list_route_refuses_page_or_links_it(pool: PgPoolOptions, connect:
         };
         let (status, body) = h
             .get(
-                &format!("{concrete}?page[size]=1{}", required_query(path, &record)),
+                &format!("{concrete}?page[size]=1{}", required_query(path, &record, &root)),
                 &h.a,
                 h.a.admin,
             )

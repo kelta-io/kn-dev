@@ -6,10 +6,10 @@
 //!   `meta.dependants` `{type: "setting-values", key, path: "/orgNodeId"}`). The foreign key
 //!   `setting_value_org_node_fkey` (`RESTRICT`) backs it.
 //! - **What a value names:** a row of a collection a definition that allows `org-node` names
-//!   through `x-kn-ref` (`by: key`, `onDelete: restrict`: `ui-themes`, `ui-routes`) is not deleted
-//!   while a node value names it (`409 IN_USE`, `path: "/value"`). A definition whose items name
-//!   the collection (an array of names: kn-identity's `identity.sign-in.allowed-methods` names
-//!   `auth-methods`, kn-dev spec p9/09 R24) keeps every row its arrays hold. The guard reads the live
+//!   through `x-kn-ref` (`by: key`, `onDelete: restrict`: `ui-themes`, `ui-routes`), on the value
+//!   or on the items of a list value (kn-dev spec p9/07 R30's choices; kn-identity's
+//!   `identity.sign-in.allowed-methods` names `auth-methods`, kn-dev spec p9/09 R24), is not deleted
+//!   while a node value names it (`409 IN_USE`, `path: "/value"`). The guard reads the live
 //!   definitions at each delete, so a module's definition takes part without a new binding, and
 //!   a delete of a collection no such definition names makes no query.
 
@@ -77,10 +77,10 @@ async fn probe(tx: &mut Tx<'_, '_>, tenant: Uuid, probe: Probe<'_>) -> Result<(V
          ORDER BY id LIMIT 20";
     const NAMING_COUNT: &str = "SELECT count(*) FROM setting_value WHERE tenant_id = $1 \
          AND org_node_id IS NOT NULL AND key = ANY($2) \
-         AND (value = to_jsonb($3::text) OR (jsonb_typeof(value) = 'array' AND value @> jsonb_build_array($3::text)))";
+         AND (value = to_jsonb($3::text) OR value @> jsonb_build_array($3::text))";
     const NAMING_IDS: &str = "SELECT id FROM setting_value WHERE tenant_id = $1 \
          AND org_node_id IS NOT NULL AND key = ANY($2) \
-         AND (value = to_jsonb($3::text) OR (jsonb_typeof(value) = 'array' AND value @> jsonb_build_array($3::text))) \
+         AND (value = to_jsonb($3::text) OR value @> jsonb_build_array($3::text)) \
          ORDER BY id LIMIT 20";
     const _: () = assert!(DEPENDANTS == 20);
     let (count, ids) = match probe {
@@ -158,7 +158,7 @@ impl DeleteGuard for NodeValues {
 }
 
 /// The keys of the definitions that allow `org-node` and name `collection` by key with
-/// `onDelete: restrict`, in the value itself or in an array's items (kn-dev spec p9/09 R24).
+/// `onDelete: restrict`, on the value or on a list value's items.
 pub fn restricting_keys(registry: &Registry, collection: &str) -> Vec<String> {
     let restricts = |reference: Option<&Value>| {
         reference.is_some_and(|reference| {
@@ -243,8 +243,18 @@ mod tests {
     #[test]
     fn branding_references_restrict() {
         let registry = crate::definitions::fallback_registry();
-        assert_eq!(restricting_keys(&registry, "ui-themes"), ["ui.theme.active"]);
-        assert_eq!(restricting_keys(&registry, "ui-routes"), ["ui.home.route"]);
+        let sorted = |mut keys: Vec<String>| {
+            keys.sort();
+            keys
+        };
+        assert_eq!(
+            sorted(restricting_keys(&registry, "ui-themes")),
+            ["ui.theme.active", "ui.theme.choices"]
+        );
+        assert_eq!(
+            sorted(restricting_keys(&registry, "ui-routes")),
+            ["ui.home.choices", "ui.home.route"]
+        );
         assert!(restricting_keys(&registry, "profiles").is_empty());
     }
 

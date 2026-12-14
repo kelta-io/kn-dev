@@ -13,8 +13,11 @@
 //!    matched with the same owner.
 //! 3. A transaction-scoped advisory lock on (tenant, quota name, owner).
 //! 4. The limit: the owner's entitlement row, else the default row ([`limit_meaning`]).
-//! 5. The count of the other rows that match and have the same owner, as core, whatever the
-//!    caller may read. At or over the limit, `409 QUOTA_EXCEEDED` with `meta.kind: "member"`.
+//! 5. The count of the other rows that match and have the same owner, tenant-wide, whatever the
+//!    caller may read and whatever node the rows sit at: the counter `member_quota_usage` that
+//!    the collection's meter trigger keeps (kn-dev spec p9/11 R34, Decided by Craig 2026-12-13;
+//!    a count in the write's transaction saw only the binding's reach). At or over the limit,
+//!    `409 QUOTA_EXCEEDED` with `meta.kind: "member"`.
 //!
 //! The write checks of the `member-quotas` collection itself are [`bind`]'s hook (C5).
 
@@ -53,6 +56,8 @@ pub const MAX_LIMIT: i64 = 1_000_000_000;
 /// One active member quota, as the stage runs it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MemberQuota {
+    /// The row's id, its counter's key.
+    pub id: Uuid,
     /// The quota's `name`.
     pub name: String,
     /// Its `label`.
@@ -91,6 +96,7 @@ impl MemberQuota {
             .map(|items| items.iter().filter_map(Value::as_str).map(str::to_owned).collect())
             .ok_or_else(|| broken("appliesTo is not an array"))?;
         Ok(Self {
+            id: row.id,
             name: row.name,
             label: row.label,
             entitlement: row.entitlement,
@@ -204,7 +210,6 @@ pub(crate) async fn check(
         return Ok(());
     };
     let before_owner = before.and_then(|before| uuid_of(before, owner_field));
-    let own: Option<Uuid> = before.and_then(|before| uuid_of(before, "id"));
     let mut user_type = None;
     for row in rows {
         let quota = MemberQuota::from_row(collection.name(), row)?;
@@ -225,27 +230,10 @@ pub(crate) async fn check(
         let Some(limit) = limit_meaning(values.as_ref(), &quota.entitlement, quota.default) else {
             continue;
         };
-        let owner_value = [Value::String(owner.to_string())];
-        let mut filters = Vec::with_capacity(quota.matching.len() + 1);
-        for (name, values) in &quota.matching {
-            let field = collection.field(name).ok_or_else(|| {
-                WriteError::Internal(format!(
-                    "member quota {}: {} has no field {name}",
-                    quota.name,
-                    collection.name()
-                ))
-            })?;
-            filters.push((field, values.as_slice()));
-        }
-        let owner_column = collection.field(owner_field).ok_or_else(|| {
-            WriteError::Internal(format!(
-                "member quota {}: {} has no owner field",
-                quota.name,
-                collection.name()
-            ))
-        })?;
-        filters.push((owner_column, owner_value.as_slice()));
-        let used = store::count_matching(tx, collection, &filters, own).await?;
+        // Kn-dev spec p9/11 R34 (Decided, Craig 2026-12-13): the owner's rows count once,
+        // tenant-wide, whatever node they sit at and whatever the writer's binding: the counter
+        // the collection's meter trigger keeps, read under the lock above.
+        let used = store::member_quota_used(tx, quota.id, owner).await?;
         if used >= limit {
             return Err(exceeded(&quota, limit, used, owner));
         }

@@ -742,6 +742,39 @@ impl QuotaMeter {
             limit: None,
         })
     }
+
+    /// Kn-dev spec p9/11 R26: adds a reported `amount` to `node`'s row of `key`'s period starting
+    /// at `start` (`org_node_period_usage`), with no limit; the caller records the tenant's total
+    /// with [`QuotaMeter::record_at`]. `false`, writing nothing, when the tenant has no such node
+    /// (one deleted since the edge counted): the tenant's total stands alone.
+    pub async fn record_node_at(
+        &self,
+        tx: &mut TenantTx<'_>,
+        node: Uuid,
+        key: &str,
+        start: Timestamp,
+        amount: i64,
+    ) -> Result<bool, MeterError> {
+        self.period_of(key)?;
+        let written: Option<i64> = sqlx::query_scalar(
+            "WITH node AS (SELECT id FROM org_node WHERE tenant_id = $2 AND id = $3 FOR KEY SHARE) \
+             INSERT INTO org_node_period_usage AS u \
+                 (id, tenant_id, org_node_id, key, period_start, used, updated_at) \
+             SELECT $1, $2, node.id, $4, $5::timestamptz, $6, now() FROM node \
+             ON CONFLICT (tenant_id, org_node_id, key, period_start) \
+             DO UPDATE SET used = u.used + EXCLUDED.used, updated_at = now() \
+             RETURNING used",
+        )
+        .bind(Uuid::now_v7())
+        .bind(tx.tenant().as_uuid())
+        .bind(node)
+        .bind(key)
+        .bind(start.to_string())
+        .bind(amount)
+        .fetch_optional(tx.conn())
+        .await?;
+        Ok(written.is_some())
+    }
 }
 
 /// One upsert: adds `amount` to `(tenant, key, start)` unless the result would pass `limit`.

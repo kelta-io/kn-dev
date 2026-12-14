@@ -725,7 +725,7 @@ pub(crate) fn tree_scope_exceptions() -> Vec<kn_db::testing::Exception> {
             )
         })
         .collect();
-    let groups: [(&str, &[&str]); 9] = [
+    let groups: [(&str, &[&str]); 10] = [
         (
             "the org tree itself: a node's ancestry, read by the reach (spec p9/01)",
             &["org_node_closure"],
@@ -738,6 +738,7 @@ pub(crate) fn tree_scope_exceptions() -> Vec<kn_db::testing::Exception> {
                 "auto_number_counter",
                 "credential_test_budget",
                 "document_usage",
+                "member_quota_usage",
                 "module_fetch_budget",
                 "quota_usage",
                 "rate_tenant_head",
@@ -746,6 +747,11 @@ pub(crate) fn tree_scope_exceptions() -> Vec<kn_db::testing::Exception> {
                 "tenant_module_budget",
                 "tenant_module_caller_budget",
             ],
+        ),
+        (
+            "a node's usage counter: counts and node ids, never a record's data (kn-dev spec p9/11 \
+             R12, R26); written by core's usage report at the root or by the meter triggers",
+            &["org_node_period_usage", "org_node_usage"],
         ),
         (
             "platform work's queue or delivery ledger: claimed and moved in labelled platform \

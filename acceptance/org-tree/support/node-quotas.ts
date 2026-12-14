@@ -12,7 +12,7 @@ import type { Collection } from './reach';
 export const NODE_QUOTAS = 'node-quotas';
 export const NODE_ENTITLEMENTS = 'node-entitlements';
 export const USAGE = 'org-node-usage';
-export const NODE_SHARE = 'edge.rate-limit.node-share';
+export const NODE_SHARE = 'rate.node-share';
 export const API_CALLS_PER_DAY = 'quota.api-calls-per-day';
 export const VIEW_NODE_USAGE = 'VIEW_NODE_USAGE';
 

@@ -17,6 +17,7 @@
         "MANAGE_WORKFLOWS",
         "GENERATE_DOCUMENTS",
         "VIEW_CREDENTIALS",
+        "VIEW_NODE_USAGE",
         "VIEW_EMAIL_LOG",
         "SEND_EMAIL",
         "KN_FILES__USE",
@@ -257,6 +258,18 @@
         },
         {
           "collection": "module-tasks",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "node-entitlements",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "node-quotas",
           "actions": [
             "read"
           ]

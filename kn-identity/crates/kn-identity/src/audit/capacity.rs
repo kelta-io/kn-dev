@@ -144,7 +144,9 @@ mod tests {
                 "federated-identity.unlinked",
                 "password.changed",
                 "token.dpop-mismatch",
-                "token.reuse-detected"
+                "token.reuse-detected",
+                // Kn-dev spec p9/07 R22: an invitee's activation by its invitation link.
+                "user.status-changed"
             ]
             .into_iter()
             .collect()

@@ -961,3 +961,76 @@ async fn authorize_url_client_budget_keys_by_address() {
     assert_eq!(keys[0][0].hash, keys[3][0].hash);
     assert_ne!(keys[0][0].hash, keys[2][0].hash);
 }
+
+/// A member bound at a node below the root (kn-dev spec p9/11 R21), and that node.
+fn at_node(builder: &EdgeBuilder) -> (uuid::Uuid, crate::pipeline::RequestHead) {
+    let node = uuid::Uuid::now_v7();
+    let assignment = builder.core.add_assignment(builder.user, node);
+    let bearer = format!(
+        "Bearer {}",
+        builder.token_at(kn_service::assertion::Binding { node, assignment })
+    );
+    let head = testing::head("GET", "/acme/api/accounts", &[("authorization", bearer.as_str())]);
+    (node, head)
+}
+
+/// Kn-dev spec p9/11 R21: the postauth body names the credential's verified node, the root's id
+/// for a root binding; the edge computes no node key itself.
+#[tokio::test]
+async fn postauth_body_carries_the_node() {
+    let builder = EdgeBuilder::new();
+    finite(&builder, json!(1000));
+    let (node, head) = at_node(&builder);
+    let edge = ready(&builder).await;
+    plan(edge.decide(&head, Phase::Ready).await);
+    plan(member(&edge, &builder).await);
+    let nodes: Vec<Option<uuid::Uuid>> = builder
+        .core
+        .rate_admits()
+        .iter()
+        .map(|admission| match admission {
+            Admission::Postauth(body) => body.org_node_id,
+            other => panic!("not a postauth bundle: {other:?}"),
+        })
+        .collect();
+    assert_eq!(nodes, [Some(node), Some(builder.tenant)]);
+}
+
+/// Kn-dev spec p9/11 R21: a denial on the node key answers `429` with that key's burst; the edge
+/// holds no memo for a key it does not compute, so the next request asks core again.
+#[tokio::test]
+async fn node_share_denial_headers() {
+    let builder = EdgeBuilder::new();
+    finite(&builder, json!(1000));
+    let (_, head) = at_node(&builder);
+    let edge = ready(&builder).await;
+    builder.core.rate_reply(RateReply::Deny {
+        key: LimitingKey::Node,
+        burst: 3,
+        retry_after_ms: Some(1500),
+    });
+    let denied = reply(edge.decide(&head, Phase::Ready).await);
+    assert_eq!(denied.status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(code(&denied), "RATE_LIMIT_EXCEEDED");
+    assert_eq!(denied.headers[RETRY_AFTER], "2");
+    assert_eq!(denied.headers["x-ratelimit-limit"], "3");
+    assert_eq!(denied.headers["x-ratelimit-remaining"], "0");
+    plan(edge.decide(&head, Phase::Ready).await);
+    assert_eq!(builder.core.rate_admits().len(), 2);
+}
+
+/// Kn-dev spec p9/11 R21: an exempt address omits the postauth bundle whole, the node key with
+/// it (spec p2/18, Admission item 5).
+#[tokio::test]
+async fn exempt_drops_node_key() {
+    let builder = EdgeBuilder::new();
+    finite(&builder, json!(0));
+    builder
+        .layers
+        .set_platform_value(EXEMPT_CIDRS, json!(["0.0.0.0/0", "::/0"]));
+    let (_, head) = at_node(&builder);
+    let edge = ready(&builder).await;
+    let forwarded = plan(edge.decide(&head, Phase::Ready).await);
+    assert!(!forwarded.response.set.contains_key("x-ratelimit-limit"));
+    assert!(builder.core.rate_admits().is_empty());
+}

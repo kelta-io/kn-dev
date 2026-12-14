@@ -30,23 +30,48 @@ pub async fn of_recipient(tx: &mut TenantTx<'_>, lock: &UserLock) -> Result<Opti
     lock.check(tx).map_err(|_| store::Error::Invalid)?;
     let tenant = tx.tenant().as_uuid();
     let rows = core_identity_data::assignments::live_of(tx, lock.user()).await?;
-    let live: Vec<LiveAssignment> = rows
-        .into_iter()
-        .map(|row| LiveAssignment {
-            id: row.id,
-            org_node_id: row.org_node_id,
-            org_node_name: row.org_node_name,
-            org_node_type_display_name: row.org_node_type_display_name,
-            profile_id: row.profile_id,
-            profile_name: row.profile_name,
-            last_used_at: row.last_used_at,
-            created_at: row.created_at,
-            // Only the node is read here (a mailed link's branding), never a method check.
-            org_node_path: Vec::new(),
-            sign_in_policy: None,
-        })
-        .collect();
+    let live: Vec<LiveAssignment> = rows.into_iter().map(live_assignment).collect();
     Ok(default_node(tenant, &live))
+}
+
+/// The assignments an invited `PENDING_ACTIVATION` user will hold once its link activates it,
+/// read in `tx` under its lock (kn-dev spec p9/07 R22): what its portal invite is offered by.
+///
+/// # Errors
+///
+/// The lock is not `tx`'s, or the read failed.
+pub async fn invitee_live(tx: &mut TenantTx<'_>, lock: &UserLock) -> Result<Vec<LiveAssignment>, store::Error> {
+    lock.check(tx).map_err(|_| store::Error::Invalid)?;
+    let rows = core_identity_data::assignments::invitee_live_of(tx, lock.user()).await?;
+    let mut live = Vec::with_capacity(rows.len());
+    for row in rows {
+        // Kn-dev spec p9/09 R18: a node-bound method is judged on the path. Core's lookup, which
+        // also carries the node's sign-in policy, does not answer a pending user; the policy's
+        // `allowedMethods` is judged again when the activated user's code is issued (the
+        // assignment pick, R26).
+        let path = core_identity_data::assignments::path_of(tx, row.org_node_id).await?;
+        let mut assignment = live_assignment(row);
+        assignment.org_node_path = path;
+        live.push(assignment);
+    }
+    Ok(live)
+}
+
+/// Core's listed assignment as the lookup's member.
+fn live_assignment(row: core_identity_data::assignments::Listed) -> LiveAssignment {
+    LiveAssignment {
+        id: row.id,
+        org_node_id: row.org_node_id,
+        org_node_name: row.org_node_name,
+        org_node_type_display_name: row.org_node_type_display_name,
+        profile_id: row.profile_id,
+        profile_name: row.profile_name,
+        last_used_at: row.last_used_at,
+        created_at: row.created_at,
+        // The path and policy are core's lookup's; `invitee_live` adds the path.
+        org_node_path: Vec::new(),
+        sign_in_policy: None,
+    }
 }
 
 /// 02 R15's default rule over `live` (core's order): its node, `None` for the root or for none.

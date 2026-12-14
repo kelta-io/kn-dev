@@ -743,11 +743,28 @@ pub struct CreationReceipt {
     deadline: Instant,
     /// The invited node's name, on a `NODE_INVITATION` receipt only.
     node_name: Option<String>,
+    /// The invited node, on a `NODE_INVITATION` receipt only.
+    node: Option<Uuid>,
+    /// Whether the invitation created its user (`existingUser: false`), on a `NODE_INVITATION`
+    /// receipt only.
+    created_user: bool,
 }
 impl CreationReceipt {
     /// The invited node's display name (kn-dev spec p9/07 R22), on a node invitation's receipt.
     pub fn node_name(&self) -> Option<&str> {
         self.node_name.as_deref()
+    }
+
+    /// The invited node a mail is branded at (kn-dev spec p9/07 R22, p9/08 R17): `None` on any
+    /// other receipt and for the tenant's root, which is never sent.
+    pub fn invited_node(&self) -> Option<Uuid> {
+        self.node.filter(|node| *node != self.tenant)
+    }
+
+    /// Whether a node invitation created its user `PENDING_ACTIVATION` (kn-dev spec p9/07 R22,
+    /// decided 2026-12-13): only such an invitation mints a link that activates the user.
+    pub fn created_user(&self) -> bool {
+        self.created_user
     }
 
     /// Narrows the actual SQL transaction/commit budget to both this Core lease and the
@@ -808,6 +825,8 @@ fn creation(bytes: &[u8], request: &CreationRequest, deadline: Instant) -> Resul
         expires_at,
         deadline,
         node_name: None,
+        node: None,
+        created_user: false,
     })
 }
 
@@ -821,6 +840,7 @@ struct RawInvitation {
     org_node_id: Uuid,
     org_node_name: String,
     user_type: String,
+    existing_user: bool,
     subject_generation: String,
     origin: Origin,
     initiator: Initiator,
@@ -867,6 +887,8 @@ pub(crate) fn invitation(
         expires_at,
         deadline,
         node_name: Some(raw.org_node_name),
+        node: Some(raw.org_node_id),
+        created_user: !raw.existing_user,
     })
 }
 

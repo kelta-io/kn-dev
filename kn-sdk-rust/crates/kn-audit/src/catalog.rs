@@ -356,7 +356,7 @@ pub const ENTRIES: &[CatalogEntry] = &[
         severity: Severity::Info,
         scope: Scope::Tenant,
         lane: Some(Lane::Containment),
-        producers: &["kn-core"],
+        producers: &["kn-core", "kn-identity"],
     },
     CatalogEntry {
         name: "access.denied",

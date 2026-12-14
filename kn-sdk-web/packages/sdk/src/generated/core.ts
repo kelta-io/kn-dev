@@ -23,6 +23,7 @@
  * member-quotas: eeff4b50e991e61579ee619524eda6a7ae074f533a14898b8dc2d63b973f8da8
  * message-templates: e23feaa80887dbcd07bb5d1c4a053481722bcd244ff87429bd96154e4948d797
  * metrics: 55dd91ca395862c1c660a998a69298494a42e9095ed14c81744b30ddada6b051
+ * node-quotas: 6fddff336b3cb6df27431510f39e6edbf5910c5f1a16ea4882c639c1b71b20e4
  * oidc-providers: 69469d38413e1b2d22bad721bf1298f240f0b4d92345b175478e44ade48a0d27
  * org-node-types: a4868477624f20568e6b8ff088e50f0e52868dd903e00d918be94c0fc2a455ce
  * permissions: 80173867c66cc679835fdcd7c0d9f742bf4cbd3c61b17a1c847d3c7d53aaa32f
@@ -4796,6 +4797,191 @@ export interface MetricsUpdate {
   readonly relationships?: Readonly<Record<string, never>>;
 }
 
+export interface NodeQuotasAttributes {
+  /**
+   * name
+   * The quota's key.
+   * @x-kn-immutable true
+   * @maxLength 63
+   */
+  readonly name: string;
+  /**
+   * label
+   * What the quota counts, for the refusal's detail and the usage read.
+   * @maxLength 200
+   */
+  readonly label: string;
+  /**
+   * meter
+   * What is counted: rows of a collection, seats, portal seats or child nodes. Never changes.
+   * @x-kn-immutable true
+   */
+  readonly meter: "records" | "seats" | "portal-seats" | "nodes";
+  /**
+   * collection
+   * The node-scoped tenant data collection a records quota counts; only for records.
+   * @maxLength 100
+   */
+  readonly collection: string | null;
+  /**
+   * where
+   * Which rows count, for records only: field name to a non-empty array of values (spec p2/06's where).
+   */
+  readonly where: NonNullable<JsonValue> | null;
+  /**
+   * nodeTypes
+   * The org node types capped: 1-20 names, never the root type.
+   */
+  readonly nodeTypes: NonNullable<JsonValue>;
+  /**
+   * entitlement
+   * The entitlement key whose value is the cap.
+   * @maxLength 255
+   */
+  readonly entitlement: string;
+  /**
+   * default
+   * The cap of a node with no override and no bought value: an integer from 0 to 1000000000, or null for no limit.
+   */
+  readonly default: NonNullable<JsonValue> | null;
+  /**
+   * message
+   * The refusal's detail; empty uses the standard text.
+   * @maxLength 500
+   */
+  readonly message: string | null;
+  /**
+   * active
+   * An inactive quota is not enforced and keeps no counter.
+   * @default true
+   */
+  readonly active: boolean | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+export interface NodeQuotasRelationships {
+  readonly createdBy: ToOne<'users'>;
+  readonly updatedBy: ToOne<'users'>;
+}
+
+export type NodeQuotasRecord = ResourceObject<"node-quotas", NodeQuotasAttributes, NodeQuotasRelationships>;
+
+export interface NodeQuotasCreate {
+  readonly attributes: {
+  /**
+   * name
+   * The quota's key.
+   * @x-kn-immutable true
+   * @maxLength 63
+   */
+    readonly name: string;
+  /**
+   * label
+   * What the quota counts, for the refusal's detail and the usage read.
+   * @maxLength 200
+   */
+    readonly label: string;
+  /**
+   * meter
+   * What is counted: rows of a collection, seats, portal seats or child nodes. Never changes.
+   * @x-kn-immutable true
+   */
+    readonly meter: "records" | "seats" | "portal-seats" | "nodes";
+  /**
+   * collection
+   * The node-scoped tenant data collection a records quota counts; only for records.
+   * @maxLength 100
+   */
+    readonly collection?: string | null;
+  /**
+   * where
+   * Which rows count, for records only: field name to a non-empty array of values (spec p2/06's where).
+   */
+    readonly where?: NonNullable<JsonValue> | null;
+  /**
+   * nodeTypes
+   * The org node types capped: 1-20 names, never the root type.
+   */
+    readonly nodeTypes: NonNullable<JsonValue>;
+  /**
+   * entitlement
+   * The entitlement key whose value is the cap.
+   * @maxLength 255
+   */
+    readonly entitlement: string;
+  /**
+   * default
+   * The cap of a node with no override and no bought value: an integer from 0 to 1000000000, or null for no limit.
+   */
+    readonly default?: NonNullable<JsonValue> | null;
+  /**
+   * message
+   * The refusal's detail; empty uses the standard text.
+   * @maxLength 500
+   */
+    readonly message?: string | null;
+  /**
+   * active
+   * An inactive quota is not enforced and keeps no counter.
+   * @default true
+   */
+    readonly active?: boolean | null;
+  };
+  readonly relationships?: Readonly<Record<string, never>>;
+}
+
+export interface NodeQuotasUpdate {
+  readonly attributes?: {
+  /**
+   * label
+   * What the quota counts, for the refusal's detail and the usage read.
+   * @maxLength 200
+   */
+    readonly label?: string;
+  /**
+   * collection
+   * The node-scoped tenant data collection a records quota counts; only for records.
+   * @maxLength 100
+   */
+    readonly collection?: string | null;
+  /**
+   * where
+   * Which rows count, for records only: field name to a non-empty array of values (spec p2/06's where).
+   */
+    readonly where?: NonNullable<JsonValue> | null;
+  /**
+   * nodeTypes
+   * The org node types capped: 1-20 names, never the root type.
+   */
+    readonly nodeTypes?: NonNullable<JsonValue>;
+  /**
+   * entitlement
+   * The entitlement key whose value is the cap.
+   * @maxLength 255
+   */
+    readonly entitlement?: string;
+  /**
+   * default
+   * The cap of a node with no override and no bought value: an integer from 0 to 1000000000, or null for no limit.
+   */
+    readonly default?: NonNullable<JsonValue> | null;
+  /**
+   * message
+   * The refusal's detail; empty uses the standard text.
+   * @maxLength 500
+   */
+    readonly message?: string | null;
+  /**
+   * active
+   * An inactive quota is not enforced and keeps no counter.
+   * @default true
+   */
+    readonly active?: boolean | null;
+  };
+  readonly relationships?: Readonly<Record<string, never>>;
+}
+
 export interface OidcProvidersAttributes {
   /**
    * name
@@ -7544,6 +7730,7 @@ declare module '@kn/sdk' {
     "member-quotas": { record: MemberQuotasRecord; create: MemberQuotasCreate; update: MemberQuotasUpdate };
     "message-templates": { record: MessageTemplatesRecord; create: MessageTemplatesCreate; update: MessageTemplatesUpdate };
     "metrics": { record: MetricsRecord; create: MetricsCreate; update: MetricsUpdate };
+    "node-quotas": { record: NodeQuotasRecord; create: NodeQuotasCreate; update: NodeQuotasUpdate };
     "oidc-providers": { record: OidcProvidersRecord; create: OidcProvidersCreate; update: OidcProvidersUpdate };
     "org-node-types": { record: OrgNodeTypesRecord; create: OrgNodeTypesCreate; update: OrgNodeTypesUpdate };
     "permissions": { record: PermissionsRecord; create: PermissionsCreate; update: PermissionsUpdate };
@@ -7566,4 +7753,4 @@ declare module '@kn/sdk' {
   }
 }
 
-export const CORE_SCHEMA_IDS: readonly string[] = ["https://schemas.kelta.io/kn-protocol/schemas/config/types/activity-sources.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/apis.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/approval-processes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/auth-methods.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/collections.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/components.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/connected-apps.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/credential-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/credentials.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/document-assets.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/document-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/egress-hosts.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/event-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/field-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/fields.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/flow-tools.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/flows.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/global-picklists.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/job-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/list-views.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/member-quotas.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/message-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/metrics.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/oidc-providers.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/org-node-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-field-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-object-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-system-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profiles.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/scheduled-jobs.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/setting-values.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/trigger-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-hierarchies.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-menus.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-messages.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-routes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-setup-categories.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-slot-assignments.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-themes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-views.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/validation-rules.v1.schema.json"];
+export const CORE_SCHEMA_IDS: readonly string[] = ["https://schemas.kelta.io/kn-protocol/schemas/config/types/activity-sources.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/apis.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/approval-processes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/auth-methods.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/collections.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/components.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/connected-apps.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/credential-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/credentials.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/document-assets.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/document-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/egress-hosts.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/event-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/field-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/fields.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/flow-tools.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/flows.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/global-picklists.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/job-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/list-views.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/member-quotas.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/message-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/metrics.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/node-quotas.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/oidc-providers.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/org-node-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-field-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-object-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-system-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profiles.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/scheduled-jobs.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/setting-values.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/trigger-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-hierarchies.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-menus.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-messages.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-routes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-setup-categories.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-slot-assignments.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-themes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-views.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/validation-rules.v1.schema.json"];

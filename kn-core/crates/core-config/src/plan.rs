@@ -849,7 +849,11 @@ fn ddl_line(op: &DdlOp) -> DdlLine {
         | DdlOp::AddOrgNodeColumn { table }
         | DdlOp::CreateNodeOrderIndex { table }
         | DdlOp::ReplaceTreePolicies { table, .. }
-        | DdlOp::LockTableShare { table } => (Some(table.clone()), None),
+        | DdlOp::LockTableShare { table }
+        | DdlOp::AddNodeMeter { table }
+        | DdlOp::DropNodeMeter { table }
+        | DdlOp::RebuildNodeMeter { table, .. } => (Some(table.clone()), None),
+        DdlOp::RebuildSeatMeters => (None, None),
         DdlOp::AddColumn { table, column, .. }
         | DdlOp::DropColumn { table, column }
         | DdlOp::RenameColumn { table, column, .. }

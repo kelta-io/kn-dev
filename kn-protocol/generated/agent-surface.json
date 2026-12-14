@@ -1385,6 +1385,16 @@
       "area": "core/org-admin",
       "server": "/{tenantSlug}",
       "method": "GET",
+      "path": "/api/setting-choices",
+      "operationId": "listSettingChoices",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reads choices at the root through the settings tools."
+    },
+    {
+      "area": "core/org-admin",
+      "server": "/{tenantSlug}",
+      "method": "GET",
       "path": "/api/users",
       "operationId": "listUsersAsNodeAdmin",
       "expose": "never",
@@ -1634,6 +1644,19 @@
       "detail": "Stops the domain's discovery and provisioning; a person approves.",
       "gate": {
         "system": "MANAGE_USERS"
+      },
+      "toolset": "admin"
+    },
+    {
+      "area": "core/org-node-usage",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/org-node-usage",
+      "operationId": "listOrgNodeUsage",
+      "expose": "tool",
+      "tier": "read",
+      "gate": {
+        "system": "VIEW_NODE_USAGE"
       },
       "toolset": "admin"
     },
@@ -3739,6 +3762,23 @@
       "write": "never",
       "reason": "module-principal",
       "detail": "The module host writes it for a module's task calls."
+    },
+    {
+      "name": "node-entitlements",
+      "kind": "data",
+      "readOnly": false,
+      "read": true,
+      "write": "never",
+      "reason": "module-principal",
+      "detail": "writableBy: modules; only a module install's principal writes it."
+    },
+    {
+      "name": "node-quotas",
+      "kind": "config",
+      "readOnly": false,
+      "read": true,
+      "write": "direct",
+      "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15)."
     },
     {
       "name": "oidc-providers",

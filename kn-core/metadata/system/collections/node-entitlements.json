@@ -1,0 +1,86 @@
+{
+  "name": "node-entitlements",
+  "displayName": "Node entitlements",
+  "description": "One org node's bought entitlements (kn-dev spec p9/11 R14): caps and features a node's plan grants, read by node quotas inside every write after the node's own overrides. Written by the one module install that holds the entitlements write grant (writableBy: modules); a root collection, read by a node only through its usage.",
+  "table": "node_entitlement",
+  "kind": "data",
+  "agent": {
+    "read": true,
+    "write": "never",
+    "reason": "module-principal",
+    "detail": "writableBy: modules; only a module install's principal writes it."
+  },
+  "fields": [
+    {
+      "name": "node",
+      "type": "LOOKUP",
+      "column": "node_id",
+      "required": true,
+      "unique": true,
+      "reference": {
+        "collection": "org-nodes",
+        "onDelete": "cascade"
+      },
+      "description": "The org node."
+    },
+    {
+      "name": "values",
+      "type": "ENTITLEMENTS",
+      "required": true,
+      "description": "Entitlement key to value: true or false, an integer cap, null for no limit, or a list of strings."
+    },
+    {
+      "name": "planCode",
+      "type": "STRING",
+      "column": "plan_code",
+      "validation": {
+        "maxLength": 64
+      },
+      "description": "The node plan the entitlements come from."
+    },
+    {
+      "name": "source",
+      "type": "STRING",
+      "enum": [
+        "subscription",
+        "pass"
+      ],
+      "description": "Where the entitlements come from: a subscription or a pass."
+    },
+    {
+      "name": "subscriptionStatus",
+      "type": "STRING",
+      "column": "subscription_status",
+      "validation": {
+        "maxLength": 32
+      },
+      "description": "The base subscription's status."
+    },
+    {
+      "name": "validUntil",
+      "type": "DATETIME",
+      "column": "valid_until",
+      "description": "The earliest end of a live pass."
+    },
+    {
+      "name": "provider",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 100
+      },
+      "systemMaintained": true,
+      "description": "The writing module's id, set by core."
+    },
+    {
+      "name": "computedAt",
+      "type": "DATETIME",
+      "column": "computed_at",
+      "required": true,
+      "description": "When the writer computed the row."
+    }
+  ],
+  "naturalKey": [
+    "node"
+  ],
+  "writableBy": "modules"
+}

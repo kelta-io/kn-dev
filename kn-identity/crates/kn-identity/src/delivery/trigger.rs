@@ -151,6 +151,15 @@ impl Trigger {
     pub fn node_name(&self) -> Option<&str> {
         self.receipt.node_name()
     }
+    /// The invited node a node invitation's mail is branded at, `None` for the root and on any
+    /// other trigger (kn-dev spec p9/07 R22, p9/08 R17).
+    pub fn invited_node(&self) -> Option<Uuid> {
+        self.receipt.invited_node()
+    }
+    /// Whether a node invitation created its user (kn-dev spec p9/07 R22).
+    pub fn created_user(&self) -> bool {
+        self.receipt.created_user()
+    }
     /// PAT provenance always terminates without credential issuance, before P.
     pub fn pat_origin(&self) -> bool {
         matches!(self.candidate.initiator, Initiator::Pat { .. })

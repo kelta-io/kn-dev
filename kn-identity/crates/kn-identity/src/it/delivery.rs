@@ -216,6 +216,7 @@ async fn late_notify_acceptance_survives_canceled_and_expired_capability(
                 credential_epoch: epoch,
                 resume: None,
                 headless: None,
+                activates: false,
             },
         )
         .await
@@ -1061,6 +1062,7 @@ async fn missing_epoch_for_existing_unclaimed_capability_never_reinitializes_to_
             credential_epoch: epoch,
             resume: None,
             headless: None,
+            activates: false,
         },
     )
     .await
@@ -2559,6 +2561,19 @@ pub(crate) async fn node_invitation_trigger(
     initiator: core_events::invitations::Initiator,
     deadline: tokio::time::Instant,
 ) -> crate::delivery::trigger::Trigger {
+    node_invitation_trigger_at(s, user, initiator, deadline, Uuid::now_v7(), true).await
+}
+
+/// [`node_invitation_trigger`] of an invitation to `node` that found its user
+/// (`existing_user`) or created it.
+pub(crate) async fn node_invitation_trigger_at(
+    s: &Stack,
+    user: Uuid,
+    initiator: core_events::invitations::Initiator,
+    deadline: tokio::time::Instant,
+    node: Uuid,
+    existing_user: bool,
+) -> crate::delivery::trigger::Trigger {
     let scope = crate::store::scope(s.tenant_id());
     let mut tx =
         s.h.state
@@ -2582,7 +2597,7 @@ pub(crate) async fn node_invitation_trigger(
     });
     let receipt = json!({
         "schemaVersion": 1, "id": operation, "tenantId": s.tenant, "userId": user,
-        "orgNodeId": Uuid::now_v7(), "orgNodeName": "North region", "userType": "INTERNAL",
+        "orgNodeId": node, "orgNodeName": "North region", "userType": "INTERNAL", "existingUser": existing_user,
         "subjectGeneration": generation, "origin": "NODE_INVITATION", "initiator": initiator,
         "createdAt": now.to_string(), "observedAt": now.to_string(),
         "expiresAt": (now + Duration::from_secs(30)).to_string(),
@@ -2618,7 +2633,7 @@ async fn node_purpose(s: &Stack, trigger: &crate::delivery::trigger::Trigger) ->
     .unwrap()
 }
 
-async fn set_status(s: &Stack, user: Uuid, status: &str) {
+pub(crate) async fn set_status(s: &Stack, user: Uuid, status: &str) {
     let mut admin = s.tdb.admin().await;
     sqlx::query(
         "UPDATE platform_user SET status=$3,status_changed_at=clock_timestamp(),updated_at=clock_timestamp() \
@@ -2645,6 +2660,10 @@ async fn node_stack(pool: PgPoolOptions, connect: PgConnectOptions) -> Stack {
     s
 }
 
+/// Kn-dev spec p9/07 R22: what one invitation mails each target. A user the invitation found and
+/// can sign in gets its link or the notice; a `PENDING_ACTIVATION` user it created (decided, Craig,
+/// 2026-12-13) gets the link that activates it, and only that invitation's link activates; a user
+/// that cannot sign in, a pending user it did not create and a self-signup user get nothing.
 #[sqlx::test(migrations = false)]
 async fn node_invitation_purposes(pool: PgPoolOptions, connect: PgConnectOptions) {
     use core_events::invitations::Initiator;
@@ -2665,20 +2684,64 @@ async fn node_invitation_purposes(pool: PgPoolOptions, connect: PgConnectOptions
     set_status(&s, inactive.user_id, "INACTIVE").await;
     let locked = s.user("node-locked@example.test").await;
     set_status(&s, locked.user_id, "LOCKED").await;
-    // Kn-dev spec p9/07 R20 creates the invitee PENDING_ACTIVATION, which no link redeems yet
-    // (the open question in the PR body): today it gets nothing.
+    let anonymized = s.user("node-anonymized@example.test").await;
+    set_status(&s, anonymized.user_id, "ANONYMIZED").await;
+    // Pending users: one the invitation found (another path left it pending), and one of each
+    // type the invitation created.
     let pending = s.user("node-pending@example.test").await;
     set_status(&s, pending.user_id, "PENDING_ACTIVATION").await;
+    let invitee = s.user("node-invitee@example.test").await;
+    set_status(&s, invitee.user_id, "PENDING_ACTIVATION").await;
+    let portal_invitee = s.user_with_kind("node-portal-invitee@example.test", "PORTAL").await;
+    set_status(&s, portal_invitee.user_id, "PENDING_ACTIVATION").await;
+    // A self-signup user is never an invitee, even on a receipt that says it was created.
+    let signup = s.user_with_kind("node-signup@example.test", "PORTAL").await;
+    set_status(&s, signup.user_id, "PENDING_ACTIVATION").await;
+    {
+        let mut admin = s.tdb.admin().await;
+        sqlx::query(
+            "UPDATE platform_user SET signup_pending_until = clock_timestamp() + interval '1 hour' \
+             WHERE tenant_id = $1 AND id = $2",
+        )
+        .bind(s.tenant)
+        .bind(signup.user_id)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    }
+    // (user, created by this invitation, the mail, whether its link activates)
     let cases = [
-        (fresh.user_id, Some(("FIRST_PASSWORD", "user.invite"))),
-        (password.user_id, Some(("ACCESS_GRANTED", "user.access_granted"))),
-        (portal.user_id, Some(("PORTAL_INVITE", "user.portal_invite"))),
-        (inactive.user_id, None),
-        (locked.user_id, None),
-        (pending.user_id, None),
+        (fresh.user_id, false, Some(("FIRST_PASSWORD", "user.invite")), false),
+        (
+            password.user_id,
+            false,
+            Some(("ACCESS_GRANTED", "user.access_granted")),
+            false,
+        ),
+        (
+            portal.user_id,
+            false,
+            Some(("PORTAL_INVITE", "user.portal_invite")),
+            false,
+        ),
+        (inactive.user_id, false, None, false),
+        (locked.user_id, false, None, false),
+        (pending.user_id, false, None, false),
+        (invitee.user_id, true, Some(("FIRST_PASSWORD", "user.invite")), true),
+        (
+            portal_invitee.user_id,
+            true,
+            Some(("PORTAL_INVITE", "user.portal_invite")),
+            true,
+        ),
+        (signup.user_id, true, None, false),
+        // A created user someone suspended or deleted before the mail: nothing.
+        (inactive.user_id, true, None, false),
+        (locked.user_id, true, None, false),
+        (anonymized.user_id, true, None, false),
     ];
-    for (user, expected) in cases {
-        let trigger = node_invitation_trigger(&s, user, oidc.clone(), deadline).await;
+    for (user, created, expected, activates) in cases {
+        let trigger = node_invitation_trigger_at(&s, user, oidc.clone(), deadline, Uuid::now_v7(), !created).await;
         let decision = crate::delivery::automatic::decide(&s.h.state, &trigger, deadline, &context)
             .await
             .unwrap();
@@ -2693,7 +2756,293 @@ async fn node_invitation_purposes(pool: PgPoolOptions, connect: PgConnectOptions
             expected.map(|(p, t)| (p.to_owned(), t.to_owned())),
             "{user}"
         );
+        if expected.is_some_and(|(p, _)| p != "ACCESS_GRANTED") {
+            assert_eq!(activating_links(&s, user).await, vec![activates], "{user}");
+        }
     }
+    // A PAT never issues a link, an activating one included: the invitee stays pending, unmailed.
+    let by_pat = s.user("node-invitee-pat@example.test").await;
+    set_status(&s, by_pat.user_id, "PENDING_ACTIVATION").await;
+    let pat = Initiator::Pat {
+        tenant_id: s.tenant,
+        user_id: caller.user_id,
+    };
+    let trigger = node_invitation_trigger_at(&s, by_pat.user_id, pat, deadline, Uuid::now_v7(), false).await;
+    let decision = crate::delivery::automatic::decide(&s.h.state, &trigger, deadline, &context)
+        .await
+        .unwrap();
+    assert_eq!(decision, delivery::Decision::SuppressedIneligible);
+    assert!(activating_links(&s, by_pat.user_id).await.is_empty());
+}
+
+/// `activates_user` of each claim link of `user`, oldest first.
+pub(crate) async fn activating_links(s: &Stack, user: Uuid) -> Vec<bool> {
+    let mut admin = s.tdb.admin().await;
+    sqlx::query_scalar(
+        "SELECT activates_user FROM identity.claim_link WHERE tenant_id = $1 AND user_id = $2 ORDER BY id",
+    )
+    .bind(s.tenant)
+    .bind(user)
+    .fetch_all(&mut admin)
+    .await
+    .unwrap()
+}
+
+/// The status of `user` in the database.
+pub(crate) async fn status_of(s: &Stack, user: Uuid) -> String {
+    let mut admin = s.tdb.admin().await;
+    sqlx::query_scalar("SELECT status FROM platform_user WHERE tenant_id = $1 AND id = $2")
+        .bind(s.tenant)
+        .bind(user)
+        .fetch_one(&mut admin)
+        .await
+        .unwrap()
+}
+
+/// Kn-dev spec p9/07 R22 (decided, Craig, 2026-12-13): an invitation's mail is branded at the
+/// invited node, not the recipient's default node (p9/08 R17's one exception): the intent's node,
+/// `orgNode` and the link's `kn_org_node` are the invited node; an invitation to the root sends
+/// none.
+#[sqlx::test(migrations = false)]
+async fn invitation_mail_is_branded_at_the_invited_node(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use core_events::invitations::Initiator;
+    let s = node_stack(pool, connect).await;
+    let caller = fixture_command_manager(&s).await;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+    let context = kn_nats::EventContext::default();
+    let oidc = Initiator::Oidc {
+        tenant_id: s.tenant,
+        user_id: caller.user_id,
+    };
+    // Each recipient's own default node is Home; the invitation is to Invited.
+    let invited = {
+        let other = s.user("node-brand-other@example.test").await;
+        node_assignment(&s, other.user_id, "Invited", false).await
+    };
+    for (email, password, purpose) in [
+        ("node-brand-link@example.test", None, "FIRST_PASSWORD"),
+        ("node-brand-notice@example.test", Some(PASSWORD), "ACCESS_GRANTED"),
+    ] {
+        let user = match password {
+            Some(password) => s.user_with_password(email, password).await,
+            None => s.user(email).await,
+        };
+        let home = node_assignment(&s, user.user_id, &format!("Home {email}"), true).await;
+        assert_ne!(home, invited);
+        let trigger = node_invitation_trigger_at(&s, user.user_id, oidc.clone(), deadline, invited, true).await;
+        let decision = crate::delivery::automatic::decide(&s.h.state, &trigger, deadline, &context)
+            .await
+            .unwrap();
+        assert_eq!(decision, delivery::Decision::IntentCommitted, "{email}");
+        let (_, node, body) = newest_intent(&s, user.user_id).await;
+        assert_eq!(
+            node,
+            Some(invited),
+            "{purpose}: the invited node, frozen with the intent"
+        );
+        assert_eq!(body["input"]["orgNode"], json!(invited), "{purpose}: {body}");
+        if purpose == "FIRST_PASSWORD" {
+            let url = body["input"]["variables"]["actionUrl"].as_str().unwrap();
+            let prefix = format!("{ISSUER_BASE}/{SLUG}/claim?kn_org_node={invited}#");
+            assert!(url.starts_with(&prefix), "{url}");
+        }
+    }
+    // An invitation to the root brands nothing, whatever the recipient's own node.
+    let rooted = s.user("node-brand-root@example.test").await;
+    node_assignment(&s, rooted.user_id, "Home rooted", true).await;
+    let trigger = node_invitation_trigger_at(&s, rooted.user_id, oidc, deadline, s.tenant, true).await;
+    crate::delivery::automatic::decide(&s.h.state, &trigger, deadline, &context)
+        .await
+        .unwrap();
+    let (_, node, body) = newest_intent(&s, rooted.user_id).await;
+    assert_eq!(node, None);
+    assert!(body["input"].get("orgNode").is_none(), "{body}");
+    let url = body["input"]["variables"]["actionUrl"].as_str().unwrap();
+    assert!(url.starts_with(&format!("{ISSUER_BASE}/{SLUG}/claim#")), "{url}");
+}
+
+/// How many claim links of `user` are open (neither redeemed nor revoked).
+async fn open_links(s: &Stack, user: Uuid) -> i64 {
+    let mut admin = s.tdb.admin().await;
+    sqlx::query_scalar(
+        "SELECT count(*) FROM identity.claim_link WHERE tenant_id = $1 AND user_id = $2 \
+         AND redeemed_at IS NULL AND revoked_at IS NULL",
+    )
+    .bind(s.tenant)
+    .bind(user)
+    .fetch_one(&mut admin)
+    .await
+    .unwrap()
+}
+
+/// The claim token of the newest link mail of `user`.
+async fn newest_claim_token(s: &Stack, user: Uuid) -> String {
+    let (_, _, body) = newest_intent(s, user).await;
+    body["input"]["variables"]["actionUrl"]
+        .as_str()
+        .unwrap()
+        .split_once('#')
+        .unwrap()
+        .1
+        .to_owned()
+}
+
+/// An `INTERNAL` user a node invitation created, `PENDING_ACTIVATION`, and its activating
+/// first-password link: the user and the link's token.
+async fn invited_internal(s: &Stack, caller: &Principal, email: &str) -> (Principal, String) {
+    use core_events::invitations::Initiator;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+    let user = s.user(email).await;
+    set_status(s, user.user_id, "PENDING_ACTIVATION").await;
+    let oidc = Initiator::Oidc {
+        tenant_id: s.tenant,
+        user_id: caller.user_id,
+    };
+    let trigger = node_invitation_trigger_at(s, user.user_id, oidc, deadline, Uuid::now_v7(), false).await;
+    let decision =
+        crate::delivery::automatic::decide(&s.h.state, &trigger, deadline, &kn_nats::EventContext::default())
+            .await
+            .unwrap();
+    assert_eq!(decision, delivery::Decision::IntentCommitted);
+    assert_eq!(activating_links(s, user.user_id).await, vec![true]);
+    let token = newest_claim_token(s, user.user_id).await;
+    (user, token)
+}
+
+/// Kn-dev spec p9/07 R22 (decided, Craig, 2026-12-13): the invitee's first-password link is mailed
+/// though the user is pending, and redeeming it sets the password and activates the user in one
+/// transaction, audited `user.status-changed`; no password-changed notice follows. A replay of the
+/// spent link activates nothing.
+#[sqlx::test(migrations = false)]
+async fn an_invitation_link_activates_its_internal_invitee(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use crate::delivery::notify::testing::{answering, harness_broker, output};
+    let message = Uuid::now_v7();
+    let (notify, bodies, _server) = harness_broker(answering(move |_| output(message, false))).await;
+    let s = stack_with_notify(pool, connect, Vec::new(), false, Some(1), Some(notify)).await;
+    let caller = fixture_command_manager(&s).await;
+    let (user, token) = invited_internal(&s, &caller, "invitee-internal@example.test").await;
+    // The dispatcher mails the pending invitee its activating link.
+    let (intent, _, _) = newest_intent(&s, user.user_id).await;
+    crate::delivery::dispatch::attempt(
+        &s.h.state,
+        s.tenant_id(),
+        intent,
+        tokio::time::Instant::now() + Duration::from_secs(10),
+    )
+    .await
+    .unwrap();
+    assert_eq!(bodies.lock().unwrap().len(), 1, "the invitee's link is mailed");
+    assert_eq!(status_of(&s, user.user_id).await, "PENDING_ACTIVATION");
+
+    let answer = s.claim(&token, NEW_PASSWORD).await;
+    assert_eq!(answer.status, 200, "{}", answer.body);
+    assert_eq!(status_of(&s, user.user_id).await, "ACTIVE");
+    assert!(s.credential(user.user_id).await.is_some(), "the password it set");
+    let activated = crate::audit::it::named(&s, "user.status-changed").await;
+    assert_eq!(activated.len(), 1, "{activated:?}");
+    assert_eq!(activated[0]["payload"]["user"], json!(user.user_id));
+    assert_eq!(activated[0]["payload"]["actor"]["userId"], json!(user.user_id));
+    assert_eq!(
+        activated[0]["payload"]["details"],
+        json!({"from": "PENDING_ACTIVATION", "to": "ACTIVE"})
+    );
+    let mut admin = s.tdb.admin().await;
+    let notices: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM identity.delivery_intent WHERE tenant_id = $1 AND user_id = $2 AND purpose = 'PASSWORD_CHANGED'",
+    )
+    .bind(s.tenant)
+    .bind(user.user_id)
+    .fetch_one(&mut admin)
+    .await
+    .unwrap();
+    assert_eq!(notices, 0, "no password-changed notice for the first password");
+    drop(admin);
+
+    // Replayed after someone set the user pending again: the spent link activates nothing.
+    set_status(&s, user.user_id, "PENDING_ACTIVATION").await;
+    let replay = s.claim(&token, "another long password 2").await;
+    assert_eq!(replay.status, 400, "{}", replay.body);
+    assert!(replay.body.contains(LINK_EXPIRED_TEXT.en()));
+    assert_eq!(status_of(&s, user.user_id).await, "PENDING_ACTIVATION");
+}
+
+/// Kn-dev spec p9/07 R22: an activating link never activates a user it cannot: expired, after the
+/// user was suspended (`INACTIVE`, `LOCKED`) or deleted (`ANONYMIZED`), or for another user than
+/// its own. Nothing is activated and no password is set.
+#[sqlx::test(migrations = false)]
+async fn an_invitation_link_activates_nobody_else(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = node_stack(pool, connect).await;
+    let caller = fixture_command_manager(&s).await;
+    // Expired.
+    let (expired, token) = invited_internal(&s, &caller, "invitee-expired@example.test").await;
+    {
+        let mut admin = s.tdb.admin().await;
+        sqlx::query(
+            "UPDATE identity.claim_link SET expires_at = clock_timestamp() - interval '1 second' \
+             WHERE tenant_id = $1 AND user_id = $2",
+        )
+        .bind(s.tenant)
+        .bind(expired.user_id)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    }
+    let answer = s.claim(&token, NEW_PASSWORD).await;
+    assert_eq!(answer.status, 400, "{}", answer.body);
+    assert_eq!(status_of(&s, expired.user_id).await, "PENDING_ACTIVATION");
+    assert!(s.credential(expired.user_id).await.is_none());
+    // Suspended or deleted after the mint.
+    for (email, status) in [
+        ("invitee-inactive@example.test", "INACTIVE"),
+        ("invitee-locked@example.test", "LOCKED"),
+        ("invitee-anonymized@example.test", "ANONYMIZED"),
+    ] {
+        let (user, token) = invited_internal(&s, &caller, email).await;
+        set_status(&s, user.user_id, status).await;
+        let answer = s.claim(&token, NEW_PASSWORD).await;
+        assert_eq!(answer.status, 400, "{status}: {}", answer.body);
+        assert_eq!(status_of(&s, user.user_id).await, status, "{status}");
+        assert!(s.credential(user.user_id).await.is_none(), "{status}");
+    }
+    // Two invitees: one's link activates that one alone.
+    let (first, token) = invited_internal(&s, &caller, "invitee-first@example.test").await;
+    let (second, _) = invited_internal(&s, &caller, "invitee-second@example.test").await;
+    let answer = s.claim(&token, NEW_PASSWORD).await;
+    assert_eq!(answer.status, 200, "{}", answer.body);
+    assert_eq!(status_of(&s, first.user_id).await, "ACTIVE");
+    assert_eq!(status_of(&s, second.user_id).await, "PENDING_ACTIVATION");
+    assert!(s.credential(second.user_id).await.is_none());
+    assert!(
+        crate::audit::it::named(&s, "user.status-changed")
+            .await
+            .iter()
+            .all(|e| e["payload"]["user"] == json!(first.user_id))
+    );
+}
+
+/// Kn-dev spec p9/07 R22: the claim-link sweep keeps a pending invitee's activating link while its
+/// email is the link's, and revokes it once the user changed.
+#[sqlx::test(migrations = false)]
+async fn the_sweep_keeps_an_invitees_link(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = node_stack(pool, connect).await;
+    let caller = fixture_command_manager(&s).await;
+    let (user, _) = invited_internal(&s, &caller, "invitee-sweep@example.test").await;
+    s.h.core
+        .change_principal(s.tenant, user.user_id, |p| p.status = "PENDING_ACTIVATION".into());
+    crate::claim::sweep(&s.h.state).await.unwrap();
+    assert_eq!(
+        open_links(&s, user.user_id).await,
+        1,
+        "the pending invitee keeps its link"
+    );
+    s.h.core
+        .change_principal(s.tenant, user.user_id, |p| p.status = "INACTIVE".into());
+    crate::claim::sweep(&s.h.state).await.unwrap();
+    assert_eq!(
+        open_links(&s, user.user_id).await,
+        0,
+        "a suspended user's link is revoked"
+    );
 }
 
 #[sqlx::test(migrations = false)]

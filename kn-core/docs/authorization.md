@@ -356,8 +356,9 @@ such a collection (`cascade_unclamped`, and `module_written` for `writableBy: mo
 deleting a user deletes their rows though no caller may.
 
 **One writer per tenant** (C3, `core_modules::contributors::permissions`). An install's consent
-may hold `create`, `edit` or `delete` on `user-entitlements` only when no other install's consent
-does, enabled or not. The plan reads every install in its own transaction (`store::all`), which is
+may hold `create`, `edit` or `delete` on `user-entitlements` or `node-entitlements` (kn-dev spec
+p9/11 R15: one writer for both kinds) only when no other install's consent holds such a write on
+either, enabled or not. The plan reads every install in its own transaction (`store::all`), which is
 the apply's, under the tenant guard, so two applies cannot both pass; otherwise the blocker
 `ENTITLEMENTS_WRITER_CONFLICT` at `/permissions/objects/<n>` with `meta.writer`.
 
@@ -371,6 +372,14 @@ so this is the second lock). The `Entitlements` contributor deletes the rows `pr
 in the apply's transaction when the module is uninstalled, or upgraded to a consent that holds no
 write on the collection; the plan counts them in `destructive` as `{type: "user-entitlements", key:
 <module id>, count}`, so the apply needs the admin's allowance. Disabling keeps the rows.
+
+**Node entitlements** (kn-dev spec p9/11 R13–R16). `node-entitlements` (table `node_entitlement`,
+a root collection: one row per org node, `values` of type `ENTITLEMENTS`) is written the same way
+by the same one module, with the same `provider` stamp and uninstall delete. A node quota reads
+its cap from the node's own row (R3). A tenant admin overrides a value per node through
+`org-nodes.entitlementOverrides`; a writer below the root may set an override only within its
+own node's cap (`core_authz::node_admin::overrides_within`, `403 ORG_NODE_OVERRIDE_EXCEEDS`).
+`VIEW_NODE_USAGE` (not setup grade, delegation grantable and readable) reads `GET /api/org-node-usage`.
 
 ## Setup grade and author limits (spec p2/41)
 
@@ -680,7 +689,18 @@ records the matched scope (`tree_gate::admitted_scope`); a `delegated` caller is
 - **Invitations** (`POST /api/org-node-invitations`, `core_authz::org_invitations`): an existing or
   new user gets an assignment at a node in reach with a ceiling-checked profile, written as
   `PlatformWriter::ORG_INVITATIONS`, `org_node_invitation` row, audit `org-node-invitation.sent`,
-  limit `org-tree.invitations.max-per-hour` (`429 INVITATION_LIMIT_EXCEEDED`).
+  limit `org-tree.invitations.max-per-hour` (`429 INVITATION_LIMIT_EXCEEDED`). The internal read
+  answers `existingUser`: kn-identity mails a `PENDING_ACTIVATION` user the invitation created a
+  link that activates it, through `core_identity_data::signin::activate_invitee` in its
+  redemption transaction, and brands the mail at the invited node (R22, decided 2026-12-13).
+- **Branding** (R28–R30): `/api/admin/setting-values` is `subtree-admin`. A node admin writes,
+  reads and deletes `org-node` values of definitions marked `nodeAdminEditable`, at its binding node
+  and below, with the definition's write permission held by its bound profile
+  (`core_settings::node_admin::check_write`; another scope or key `403 FORBIDDEN`
+  `meta.reason: nodeAdmin`, a node out of reach `400 orgNodeNotInReach`). A key with
+  `nodeAdminChoices` takes only a name the effective choice list at that node holds
+  (`400 notAChoice`); `GET /api/setting-choices` lists them (`.claude/docs/settings.md` → Node
+  admins).
 - **Tokens** (R27): `/api/admin/users/{userId}/tokens` lists and revokes only tokens bound strictly
   below the binding, of a user in the directory; minting stays `root-only`.
 - **kn-identity** asks core's admission for every other-user branch
@@ -690,5 +710,9 @@ records the matched scope (`tree_gate::admitted_scope`); a `delegated` caller is
   lists (`ui_manifest::at_binding`, R35).
 
 Tests: `core_authz::node_admin::tests`, `core_authz::tree_gate::tests::literal_operations_are_subtree_admin`,
-`core_authz::identity_security::tests`, DB tests `authz_it::node_admin`; black-box
+`core_authz::identity_security::tests`, `core_settings::definitions::tests::{node_admin_editable_needs_org_node_scope,
+packaged_marked_keys, node_admin_choices_names_a_list_setting}`,
+`core_settings::node_admin::tests::a_node_admin_sees_marked_values_in_reach`, DB tests
+`authz_it::node_admin` (`a_node_admin_brands_its_reach`, `a_value_outside_the_choices_is_refused`,
+`choices_follow_the_node`); black-box
 `acceptance/org-tree/tests/node-admin.spec.ts`, `node-invitations.spec.ts`.
