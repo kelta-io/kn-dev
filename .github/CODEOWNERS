@@ -597,3 +597,7 @@
 /kn-core/metadata/system/collections/node-entitlements.json @cklinker
 # spec p9/11: the caps a tenant sets on its org nodes
 /kn-core/metadata/system/collections/node-quotas.json @cklinker
+# spec p9/13: its treeScope decides which bindings read and write tree definitions (kn-dev spec p9/13 R3).
+/kn-core/metadata/system/collections/ui-hierarchies.json @cklinker
+# spec p9/13: its nodeAdmin marks decide which setup routes, and through R2 which setup views, a binding below the root is offered (kn-dev spec p9/13 R2).
+/kn-core/metadata/system/records/ui-routes.json @cklinker

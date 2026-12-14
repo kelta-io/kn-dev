@@ -85,7 +85,9 @@ pub struct UiCore {
 #[uniffi::export]
 impl UiCore {
     /// A core for the compiled catalog (an array of entries), the UI manifest and R10's context,
-    /// formatting through `locale` (R11); without one, the fixture locale (R52).
+    /// formatting through `locale` (R11); without one, the fixture locale (R52). The manifest's
+    /// `principal` carries `id` and, for a binding, `orgNode` (kn-dev spec p9/13 R5), which the core
+    /// binds `{"$user": "orgNode"}` to; the boundary passes both through unread.
     #[uniffi::constructor(default(locale = None))]
     pub fn new(
         catalog: String,

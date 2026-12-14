@@ -41,7 +41,9 @@ function textOf(condition: Condition): string {
 /** The relative value a field takes besides a literal, if any (kn-dev spec p8/18 R11, Q1). */
 export function relativeOf(field: CollectionSchemaField): 'date' | 'datetime' | 'user' | undefined {
   const kind = fieldKind(field.type, field.reference?.target);
-  return kind === 'other' ? undefined : kind;
+  // The builder offers "me", today and now; `{"$user": "orgNode"}` is stored metadata's
+  // (kn-dev spec p9/13 R5), not a chip a user picks.
+  return kind === 'date' || kind === 'datetime' || kind === 'user' ? kind : undefined;
 }
 
 type Translate = (key: string, values?: Readonly<Record<string, string | number>>) => string;

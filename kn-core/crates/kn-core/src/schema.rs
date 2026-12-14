@@ -737,12 +737,13 @@ mod tests {
                 .into_iter()
                 .map(|p| ("org_node_invitation".to_owned(), p.name.to_owned())),
         )
-        // Kn-dev spec p9/05 R26: the `root-write` table's three restrictive write policies.
-        .chain(
+        // Kn-dev spec p9/05 R26, p9/13 R3: the `root-write` tables' three restrictive write
+        // policies.
+        .chain(["list_view", "ui_hierarchy"].into_iter().flat_map(|table| {
             kn_db::policy::ROOT_WRITE_POLICY_NAMES
                 .iter()
-                .map(|name| ("list_view".to_owned(), (*name).to_owned())),
-        )
+                .map(move |name| (table.to_owned(), (*name).to_owned()))
+        }))
         .collect();
         let mut expected: Vec<(String, String)> = expected;
         expected.sort();

@@ -8,7 +8,9 @@
 // `UserDefaults`, its caches and the pasteboard. `KN_UI_TEST_WORKSPACE=1` also serves the fixture
 // workspace from the same origin (p8/02 R62: a manifest, views and seeded records, and a socket
 // that acknowledges view watches), so the signed-in screen is the chrome; without it the sign-in
-// tests see the signed-in panel. `scripts/apple_hygiene.py` refuses these names
+// tests see the signed-in panel. `KN_UI_TEST_ASSIGNMENTS=1` gives that workspace's user three
+// live assignments and a personal menu with `shell.switch-assignment` (kn-dev spec p9/13 R20,
+// R21); `debug-assignment` shows the bound one. `scripts/apple_hygiene.py` refuses these names
 // outside an `#if DEBUG` block, so a Release build cannot be put in test mode.
 #if DEBUG
 import Foundation
@@ -31,6 +33,14 @@ enum DebugFixture {
         issuer = fixture
         if environment["KN_UI_TEST_WORKSPACE"] == "1" {
             let served = FixtureWorkspace(slug: "acme")
+            if environment["KN_UI_TEST_ASSIGNMENTS"] == "1" {
+                served.assignments = [
+                    OrgAssignmentChoice(id: "assignment-north", node: "North", nodeType: "Region", profile: "Admin"),
+                    OrgAssignmentChoice(id: "assignment-south", node: "South", nodeType: "Region", profile: "Member"),
+                    OrgAssignmentChoice(id: "assignment-east", node: "East", nodeType: "Region", profile: "Member"),
+                ]
+                fixture.setAssignments(served.assignments.map(\.id))
+            }
             fixture.workspace = served
             workspace = served
         }
@@ -110,10 +120,15 @@ struct DebugWorkspaceRequests: View {
     var body: some View {
         if let workspace = DebugFixture.workspace {
             TimelineView(.periodic(from: .now, by: 0.2)) { _ in
-                Text(verbatim: String(workspace.requests.count))
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .accessibilityIdentifier("debug-requests")
+                HStack {
+                    Text(verbatim: String(workspace.requests.count))
+                        .accessibilityIdentifier("debug-requests")
+                    if let active = workspace.activeAssignment {
+                        Text(verbatim: active).accessibilityIdentifier("debug-assignment")
+                    }
+                }
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 8)

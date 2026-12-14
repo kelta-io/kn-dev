@@ -162,11 +162,16 @@ fn token_problem(collection: &Collection, name: &str, op: &str, value: &Value) -
     if !tokenish(value) {
         return None;
     }
-    let field = collection.field(name)?;
-    let kind = relative::FieldKind::of(
-        &field.spec.type_key,
-        field.spec.reference.as_ref().map(core_model::ReferenceSpec::target),
-    );
+    // Kn-dev spec p9/13 R5: `id` is a kind of its own, judged like any field.
+    let kind = if name == relative::ID_FIELD {
+        relative::FieldKind::id_of(collection.name())
+    } else {
+        let field = collection.field(name)?;
+        relative::FieldKind::of(
+            &field.spec.type_key,
+            field.spec.reference.as_ref().map(core_model::ReferenceSpec::target),
+        )
+    };
     if let Some(message) = relative::problem(value, kind, op) {
         return Some(Err(message));
     }
@@ -188,10 +193,17 @@ fn filter_problems(collection: &Collection, filters: &[Value], in_max: usize, er
         ) else {
             continue;
         };
+        let at = |part: &str| format!("filters/{index}/{part}");
         if collection.field(name).is_none() {
+            // Kn-dev spec p9/13 R5: a token on `id` is judged, never skipped as untyped.
+            if name == relative::ID_FIELD
+                && let Some(Err(message)) =
+                    token_problem(collection, name, op, filter.get("value").unwrap_or(&Value::Null))
+            {
+                errors.push(FieldError::new(&at("value"), INVALID_TOKEN, message));
+            }
             continue;
         }
-        let at = |part: &str| format!("filters/{index}/{part}");
         let Some(field) = query_field(collection, name) else {
             errors.push(FieldError::new(
                 &at("field"),

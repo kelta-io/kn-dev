@@ -1634,6 +1634,40 @@
       "exposure": "client"
     },
     {
+      "key": "ui.org-console.usage-warn-ratio",
+      "label": "Usage warning ratio",
+      "description": "The share of a cap at which the provider console shows a node as near its cap (kn-dev spec p9/13 R11): a meter with a limit above 0 and used at least limit × this ratio. Set for the whole tenant, so every viewer sees one level per node.",
+      "category": "ui",
+      "schema": {
+        "type": "number",
+        "minimum": 0.5,
+        "maximum": 0.99
+      },
+      "default": 0.8,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "client"
+    },
+    {
+      "key": "ui.org-switcher.menu-items",
+      "label": "Places in the switch menu",
+      "description": "The most live assignments the user menu's switch group shows, most recently used first, the active one always among them (kn-dev spec p9/13 R18, R21). With more, the group ends with \"All places…\", a searchable list of every one.",
+      "category": "ui",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 20
+      },
+      "default": 7,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "client"
+    },
+    {
       "key": "ui.list-views.max-personal-per-collection",
       "label": "Saved views per collection",
       "description": "The personal list views one user may save for one collection (spec p2/28).",

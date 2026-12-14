@@ -650,6 +650,10 @@ mod tests {
         ("ui.density", r#"null"#, "R U", "client", false),
         // Spec p2/28 → Settings.
         ("ui.list.page-sizes", r#"[10,25,50,100]"#, "P N", "client", false),
+        // Kn-dev spec p9/13 R11, R18: the provider console's near-cap ratio and the switch menu's
+        // length, one value per tenant.
+        ("ui.org-console.usage-warn-ratio", r#"0.8"#, "P N", "client", false),
+        ("ui.org-switcher.menu-items", r#"7"#, "P N", "client", false),
         (
             "ui.list-views.max-personal-per-collection",
             r#"50"#,
@@ -1205,6 +1209,45 @@ mod tests {
     #[test]
     fn theme_appearance_is_retired() {
         assert!(find(&embedded(), "ui.theme.appearance").is_none());
+    }
+
+    /// Kn-dev spec p9/13 R11, R18: the console's warning ratio (0.5–0.99, default 0.8) and the
+    /// switch menu's length (1–20, default 7) are client settings of the platform and the tenant:
+    /// no `org-node` scope, so never a node admin's, and one value per tenant.
+    #[test]
+    fn console_settings_definitions() {
+        let defs = embedded();
+        for (key, low, high, default, below, above) in [
+            (
+                "ui.org-console.usage-warn-ratio",
+                json!(0.5),
+                json!(0.99),
+                json!(0.8),
+                json!(0.49),
+                json!(1.0),
+            ),
+            (
+                "ui.org-switcher.menu-items",
+                json!(1),
+                json!(20),
+                json!(7),
+                json!(0),
+                json!(21),
+            ),
+        ] {
+            let d = find(&defs, key).unwrap_or_else(|| panic!("{key} is not seeded"));
+            assert_eq!((&d.schema["minimum"], &d.schema["maximum"]), (&low, &high), "{key}");
+            assert_eq!(d.default, default, "{key}");
+            assert!(violations(d, default.clone()).is_empty(), "{key} default");
+            assert!(!violations(d, below).is_empty(), "{key} below");
+            assert!(!violations(d, above).is_empty(), "{key} above");
+            assert_eq!(sorted(d), scopes("P N"), "{key} scopes");
+            assert_eq!(d.exposure, Exposure::Client, "{key}");
+        }
+        assert!(
+            !violations(find(&defs, "ui.org-switcher.menu-items").unwrap(), json!(2.5)).is_empty(),
+            "an integer"
+        );
     }
 
     /// Kn-dev spec p8/09 R20: the metric limits are seeded with their ranges and defaults, at

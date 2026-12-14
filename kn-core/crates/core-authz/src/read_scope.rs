@@ -423,7 +423,7 @@ pub fn node_admin(
         ORG_NODES => scope.with_condition(Condition::Subtree { tenant, node }),
         USERS => scope
             .with_condition(Condition::Directory { tenant, node })
-            .restrict_fields(&DIRECTORY_FIELDS),
+            .restrict_fields(crate::node_admin::member_fields(USERS).unwrap_or(&DIRECTORY_FIELDS)),
         ORG_ASSIGNMENTS => scope.with_condition(Condition::Any(vec![
             Condition::Reach(core_query::Reach::Subtree {
                 tenant,

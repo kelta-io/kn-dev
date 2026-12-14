@@ -405,15 +405,47 @@ fn at_root(caller: &Caller) -> bool {
     caller.binding.is_root(caller.tenant.id.as_uuid())
 }
 
-/// Whether `name`'s definition is served at a binding (kn-dev spec p9/05 R23): at the root every
-/// one; below it, every collection but a `root` one (every system collection but `root-write`
-/// ones). The route's Cedar read of `collections` stays its gate: it serves definitions, not
-/// `collections` rows, and a definition holds no record data.
-fn defined_at(at_root: bool, registry: &core_model::SystemCollectionRegistry, name: &str) -> bool {
+/// Whether `name`'s definition is served at a binding (kn-dev spec p9/05 R23, amended by kn-dev
+/// spec p9/13 R4): at the root every one; below it, every collection but a `root` one (every
+/// system collection but `root-write` ones), except a `root` collection a node admin reads
+/// through a literal operation of the tree table while `held` holds its read permission
+/// ([`crate::node_admin::definition_served`]). The route's Cedar read of `collections` stays its
+/// gate: it serves definitions, not `collections` rows, and a definition holds no record data.
+fn defined_at(
+    at_root: bool,
+    registry: &core_model::SystemCollectionRegistry,
+    name: &str,
+    held: impl Fn(&str) -> bool,
+) -> bool {
     at_root
-        || registry
-            .get(name)
-            .is_none_or(|collection| collection.tree.scope != core_model::TreeScope::Root)
+        || registry.get(name).is_none_or(|collection| {
+            collection.tree.scope != core_model::TreeScope::Root || crate::node_admin::definition_served(name, held)
+        })
+}
+
+/// Kn-dev spec p9/13 R4, 07 R17: below the root a definition whose members a node admin reads
+/// through an allow-list ([`crate::node_admin::member_fields`], `users`) lists only those.
+fn node_admin_projection(at_root: bool, schema: &mut Value, name: &str) {
+    if at_root {
+        return;
+    }
+    let Some(members) = crate::node_admin::member_fields(name) else {
+        return;
+    };
+    let hidden: BTreeSet<String> = schema
+        .get("fields")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|f| f.get("name").and_then(Value::as_str))
+        .filter(|n| !members.contains(n))
+        .map(str::to_owned)
+        .collect();
+    let view = core_metadata::collection_schema::DefinitionView {
+        hidden,
+        ..Default::default()
+    };
+    core_metadata::collection_schema::project(schema, &view);
 }
 
 /// `GET /{slug}/api/collection-definitions/{name}`.
@@ -459,7 +491,7 @@ async fn definition_once(
         )?;
     }
     // Kn-dev spec p9/05 R23: below the root a `root` collection is answered as an unknown one.
-    if !defined_at(at_root(&caller), registry, &name) {
+    if !defined_at(at_root(&caller), registry, &name, |p| caller.principal.has(p)) {
         return Err(ApiError::new(
             StatusCode::NOT_FOUND,
             COLLECTION_NOT_FOUND,
@@ -573,6 +605,7 @@ fn served_definition(
     if let Some(view) = &view {
         core_metadata::collection_schema::project(&mut schema, &view.view);
     }
+    node_admin_projection(at_root(caller), &mut schema, &name);
     schema["formulaTimeZone"] = json!(zone);
     let collection_scope = view.as_ref().and_then(|view| view.collections.as_ref());
     let field_scope = view.as_ref().and_then(|view| view.fields.as_ref());
@@ -873,7 +906,7 @@ async fn definitions_once(
         let at_root = at_root(&caller);
         let mut listed: Vec<String> = active
             .names()
-            .filter(|name| defined_at(at_root, registry, name))
+            .filter(|name| defined_at(at_root, registry, name, |p| caller.principal.has(p)))
             .filter(|name| names.iter().all(|set| set.contains(*name)))
             .map(str::to_owned)
             .collect();
@@ -977,18 +1010,88 @@ mod tests {
     #[test]
     fn definitions_drop_root_collections_off_root() {
         let registry = registry();
+        let none = |_: &str| false;
+        let all = |_: &str| true;
         for name in ["users", "profiles", "org-nodes", "collections", "fields"] {
-            assert!(!defined_at(false, &registry, name), "{name} served below the root");
-            assert!(defined_at(true, &registry, name), "{name} not served at the root");
+            assert!(
+                !defined_at(false, &registry, name, none),
+                "{name} served below the root"
+            );
+            assert!(defined_at(true, &registry, name, none), "{name} not served at the root");
         }
         assert!(
-            defined_at(false, &registry, "list-views"),
+            defined_at(false, &registry, "list-views", none),
             "a root-write collection is served"
         );
         assert!(
-            defined_at(false, &registry, "customer_orders"),
+            defined_at(false, &registry, "ui-hierarchies", none),
+            "hierarchies are root-write (kn-dev spec p9/13 R3)"
+        );
+        assert!(
+            defined_at(false, &registry, "customer_orders", none),
             "a user collection is served"
         );
-        assert!(defined_at(true, &registry, "customer_orders"));
+        assert!(defined_at(true, &registry, "customer_orders", all));
+    }
+
+    /// Kn-dev spec p9/13 R4: below the root a `root` collection's definition is served when the
+    /// tree table holds a `subtree-admin` `GET /api/<name>` of core's and the caller holds its
+    /// read permission (07 R10, R13, R16); `users` lists only 07 R17's members. Every other
+    /// `root` collection stays `404`, whatever the caller holds.
+    #[test]
+    fn definitions_follow_the_tree_table() {
+        let registry = registry();
+        let held = |names: &'static [&'static str]| move |p: &str| names.contains(&p);
+        assert!(defined_at(false, &registry, "org-nodes", held(&["MANAGE_ORG_TREE"])));
+        assert!(defined_at(false, &registry, "org-nodes", held(&["VIEW_SETUP"])));
+        assert!(defined_at(
+            false,
+            &registry,
+            "org-node-types",
+            held(&["MANAGE_ORG_TREE"])
+        ));
+        assert!(!defined_at(false, &registry, "org-node-types", held(&["VIEW_SETUP"])));
+        assert!(defined_at(false, &registry, "users", held(&["MANAGE_USERS"])));
+        assert!(!defined_at(false, &registry, "users", held(&["MANAGE_ORG_TREE"])));
+        assert!(!defined_at(false, &registry, "org-nodes", held(&["MANAGE_USERS"])));
+        for name in ["profiles", "collections", "fields", "permissions", "ui-views"] {
+            assert!(
+                !defined_at(false, &registry, name, |_| true),
+                "{name} has no subtree-admin read: not served below the root"
+            );
+        }
+        // Exactly the table's subtree-admin `GET /api/<name>` collections are opened.
+        let mut opened: Vec<&str> = registry
+            .collections()
+            .iter()
+            .filter(|c| c.tree.scope == core_model::TreeScope::Root)
+            .map(|c| c.name())
+            .filter(|name| defined_at(false, &registry, name, |_| true))
+            .collect();
+        opened.sort_unstable();
+        assert_eq!(opened, ["org-node-types", "org-nodes", "users"]);
+
+        let mut schema = json!({
+            "fields": [{"name": "email"}, {"name": "profileId"}, {"name": "firstName"}],
+            "schema": {"type": "object", "properties": {"email": {}, "profileId": {}, "firstName": {}},
+                       "required": ["email", "profileId"]},
+        });
+        node_admin_projection(true, &mut schema, "users");
+        assert_eq!(
+            schema["fields"].as_array().unwrap().len(),
+            3,
+            "the root sees every member"
+        );
+        node_admin_projection(false, &mut schema, "users");
+        assert_eq!(schema["fields"], json!([{"name": "email"}, {"name": "firstName"}]));
+        assert_eq!(schema["schema"]["required"], json!(["email"]));
+        assert!(schema["schema"]["properties"].get("profileId").is_none());
+        let mut nodes = json!({"fields": [{"name": "name"}, {"name": "externalKey"}]});
+        node_admin_projection(false, &mut nodes, "org-nodes");
+        assert_eq!(
+            nodes["fields"].as_array().unwrap().len(),
+            2,
+            "org-nodes keeps its members"
+        );
     }
 }

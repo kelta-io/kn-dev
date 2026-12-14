@@ -1057,15 +1057,16 @@ async fn manifest(
     let menu_rows = ui_manifest::conforming(UI_MENUS, menu_rows, &schemas.menus);
     let own_rows = ui_manifest::conforming(UI_MENUS, own_rows, &schemas.menus);
     let validated = Instant::now();
-    let route_rows = ui_manifest::visible_routes(
+    // Kn-dev spec p9/07 R35: below the root, the node-admin area's setup routes only. The view
+    // admission below the root reads the same function (kn-dev spec p9/13 R2).
+    let route_rows = ui_manifest::listed_routes(
         route_rows,
         &caller.principal.user_type,
         &ui_manifest::setup_keys(&component_rows),
         &setup_views.iter().map(String::as_str).collect(),
         |name| registry.is_setup_grade(name),
+        caller.binding.is_root(caller.principal.tenant_id.as_uuid()),
     );
-    // Kn-dev spec p9/07 R35: below the root, the node-admin area's setup routes only.
-    let route_rows = ui_manifest::at_binding(route_rows, caller.binding.is_root(caller.principal.tenant_id.as_uuid()));
     let held = |name: &str| caller.principal.has(name);
     let profile = caller.principal.profile_name.as_deref();
     // Batch the candidate route and slot targets. A Setup route counts only after view admission.

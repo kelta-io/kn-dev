@@ -1,7 +1,8 @@
 //! The one binder of relative values (kn-dev spec p8/18 R15; kn-protocol
 //! `schemas/ui/relative-value.v1`): a tree level's filter (`models/tree_block`), a record list's
 //! fixed filters (`models/record_list`) and a list view's conditions (`models/record_list_views`)
-//! all bind `{"$user": "id"}`, `{"$today": …}` and `{"$now": …}` here. The grammar and where a
+//! all bind `{"$user": "id"}`, `{"$user": "orgNode"}` (kn-dev spec p9/13 R5), `{"$today": …}` and
+//! `{"$now": …}` here. The grammar and where a
 //! token may stand are core-views' (`core_views::relative`), shared with kn-core's checks.
 //! `@kn/blocks`' `relative.ts` mirrors it; kn-protocol `ui/conformance/relative-value/binding.json`
 //! runs on both.
@@ -12,12 +13,39 @@ use jiff::tz::TimeZone;
 use jiff::{Timestamp, Zoned};
 use serde_json::Value;
 
+/// Who a read binds its `$user` tokens for: the principal's `id` and its binding node `orgNode`
+/// (the manifest's `principal`, kn-protocol `render-fixture.v1`; kn-dev spec p9/13 R5).
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Who<'a> {
+    /// The signed-in user's id.
+    pub(crate) user: Option<&'a str>,
+    /// The caller's binding node.
+    pub(crate) org_node: Option<&'a str>,
+}
+
+impl<'a> Who<'a> {
+    /// The manifest's `principal` (`id`, `orgNode`); an empty string is none.
+    pub(crate) fn of(manifest: &'a Value) -> Self {
+        let principal = manifest.get("principal");
+        let text = |key: &str| {
+            principal
+                .and_then(|principal| principal.get(key))
+                .and_then(Value::as_str)
+                .filter(|text| !text.is_empty())
+        };
+        Self {
+            user: text("id"),
+            org_node: text("orgNode"),
+        }
+    }
+}
+
 /// What a token binds to.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum Bound {
     /// The operand the read sends.
     Value(String),
-    /// The read returns nothing: a token that needs a user, with no one signed in.
+    /// The read returns nothing: a token that needs a user (or a binding node), with none.
     Nothing,
     /// The token cannot be bound: malformed, or on a field R11 refuses it.
     Invalid,
@@ -27,6 +55,15 @@ pub(crate) enum Bound {
 /// tag. Anything else is the caller's literal (or a binding a view already resolved).
 pub(crate) fn is_tagged(value: &Value) -> bool {
     relative::is_tagged(value)
+}
+
+/// The kind of the field `name` of `collection`: `id` is the collection's own id (kn-dev spec p9/13
+/// R5: judged, never untyped), any other its served definition field's kind.
+pub(crate) fn kind_named(collection: &str, name: &str, field: Option<&Value>) -> FieldKind {
+    if name == "id" {
+        return FieldKind::id_of(collection);
+    }
+    field.map_or(FieldKind::Other, kind_of)
 }
 
 /// The kind of a served collection-definition field (`type`, `reference.target`).
@@ -124,14 +161,8 @@ fn instant(at: &Timestamp) -> Option<String> {
 }
 
 /// `value` bound for a field of `kind`, at `now` (RFC 3339), for a user in `zone` (an IANA name;
-/// an unknown one is UTC) whose id is `user`.
-pub(crate) fn bind(
-    value: &Value,
-    kind: FieldKind,
-    now: &str,
-    zone: &str,
-    user: Option<&str>,
-) -> Bound {
+/// an unknown one is UTC) who is `who`.
+pub(crate) fn bind(value: &Value, kind: FieldKind, now: &str, zone: &str, who: Who<'_>) -> Bound {
     // R11's field rule; the operator is the read's, already checked where it was saved.
     if relative::problem(value, kind, "eq").is_some() {
         return Bound::Invalid;
@@ -139,8 +170,13 @@ pub(crate) fn bind(
     let Ok(token) = relative::parse(value) else {
         return Bound::Invalid;
     };
-    if token == Token::User {
-        return match user.filter(|id| !id.is_empty()) {
+    let principal = match token {
+        Token::User => Some(who.user),
+        Token::OrgNode => Some(who.org_node),
+        _ => None,
+    };
+    if let Some(id) = principal {
+        return match id.filter(|id| !id.is_empty()) {
             Some(id) => Bound::Value(id.to_owned()),
             None => Bound::Nothing,
         };
@@ -159,20 +195,21 @@ pub(crate) fn bind(
                 .and_then(|start| instant(&start.timestamp())),
         }),
         Token::Now(duration) => now_moved(at, &here, &zone, &duration),
-        Token::User => None,
+        Token::User | Token::OrgNode => None,
     };
     bound.map_or(Bound::Invalid, Bound::Value)
 }
 
 /// Every token in `filters` (`{field, op, value}`, the route's values already in) bound: a
 /// field's kind from `kind`, the operator from the filter. `Err(Bound::Nothing)` when one needs a
-/// user and nobody is signed in, `Err(Bound::Invalid)` when one cannot be bound. A literal stays.
+/// user (or a binding node) and there is none, `Err(Bound::Invalid)` when one cannot be bound. A
+/// literal stays.
 pub(crate) fn bind_filters(
     filters: Vec<Value>,
     kind: impl Fn(&str) -> FieldKind,
     now: &str,
     zone: &str,
-    user: Option<&str>,
+    who: Who<'_>,
 ) -> Result<Vec<Value>, Bound> {
     filters
         .into_iter()
@@ -190,7 +227,7 @@ pub(crate) fn bind_filters(
             if relative::problem(value, field_kind, op).is_some() {
                 return Err(Bound::Invalid);
             }
-            match bind(value, field_kind, now, zone, user) {
+            match bind(value, field_kind, now, zone, who) {
                 Bound::Value(text) => {
                     if let Some(map) = filter.as_object_mut() {
                         map.insert("value".into(), Value::from(text));
@@ -208,7 +245,27 @@ mod tests {
     use core_views::relative::FieldKind;
     use serde_json::Value;
 
-    use super::{Bound, bind, bind_filters};
+    use super::{Bound, Who, bind, bind_filters};
+
+    /// The conformance files' field names (kn-protocol `ui/conformance/relative-value/`).
+    fn kind_named(field: Option<&str>) -> FieldKind {
+        match field {
+            Some("DATE") => FieldKind::Date,
+            Some("DATETIME") => FieldKind::DateTime,
+            Some("USER") => FieldKind::UserLookup,
+            Some("ORG_NODE") => FieldKind::OrgNodeLookup,
+            Some("ORG_NODE_ID") => FieldKind::id_of("org-nodes"),
+            Some("ID") => FieldKind::id_of("accounts"),
+            _ => FieldKind::Other,
+        }
+    }
+
+    fn user(id: &str) -> Who<'_> {
+        Who {
+            user: Some(id),
+            org_node: None,
+        }
+    }
 
     /// kn-protocol `ui/conformance/relative-value/binding.json` (kn-dev spec p8/18 R15).
     #[test]
@@ -217,18 +274,15 @@ mod tests {
             include_str!("../../../../kn-protocol/ui/conformance/relative-value/binding.json");
         let file: Value = serde_json::from_str(text).expect("binding.json parses");
         for case in file["cases"].as_array().expect("cases") {
-            let kind = match case["field"].as_str() {
-                Some("DATE") => FieldKind::Date,
-                Some("DATETIME") => FieldKind::DateTime,
-                Some("USER") => FieldKind::UserLookup,
-                _ => FieldKind::Other,
-            };
             let found = bind(
                 &case["value"],
-                kind,
+                kind_named(case["field"].as_str()),
                 case["now"].as_str().unwrap_or_default(),
                 case["timeZone"].as_str().unwrap_or_default(),
-                case["userId"].as_str(),
+                Who {
+                    user: case["userId"].as_str(),
+                    org_node: case["orgNodeId"].as_str(),
+                },
             );
             let expected = match &case["expect"] {
                 Value::String(text) => Bound::Value(text.clone()),
@@ -333,23 +387,23 @@ mod tests {
             ]
         };
         let now = "2027-01-31T10:00:00Z";
-        let bound = bind_filters(filters(), kind, now, "UTC", Some("u7")).expect("bound");
+        let bound = bind_filters(filters(), kind, now, "UTC", user("u7")).expect("bound");
         assert_eq!(bound[0]["value"], "open");
         assert_eq!(bound[1]["value"], "2027-02-28");
         assert_eq!(bound[2]["value"], "u7");
         assert_eq!(
-            bind_filters(filters(), kind, now, "UTC", None),
+            bind_filters(filters(), kind, now, "UTC", Who::default()),
             Err(Bound::Nothing)
         );
         let wrong = vec![serde_json::json!({"field": "rep", "op": "gt", "value": {"$user": "id"}})];
         assert_eq!(
-            bind_filters(wrong, kind, now, "UTC", Some("u7")),
+            bind_filters(wrong, kind, now, "UTC", user("u7")),
             Err(Bound::Invalid)
         );
         let wrong =
             vec![serde_json::json!({"field": "status", "op": "eq", "value": {"$today": "P0D"}})];
         assert_eq!(
-            bind_filters(wrong, kind, now, "UTC", Some("u7")),
+            bind_filters(wrong, kind, now, "UTC", user("u7")),
             Err(Bound::Invalid)
         );
     }

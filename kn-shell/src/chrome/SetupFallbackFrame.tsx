@@ -11,15 +11,18 @@ import { MenuItems } from './MenuItems.tsx';
 import { regionItems } from './menus.ts';
 import { Brand, SkipLinks } from './parts.tsx';
 import { SafeModeLink } from './safeMode.tsx';
+import { setupEntry } from './setupEntry.ts';
 import { ChromeOutlet } from './setupOutlet.tsx';
 import { UserMenu } from './UserMenu.tsx';
 
 export function SetupFallbackFrame(): ReactNode {
   const t = useT();
   const navigation = useShellNavigation();
-  const { routes } = useShell();
-  // The last resort only: the tenant's `setup` menu row may be what broke.
-  const items = regionItems('setup', undefined, 'setup', navigation.has).map((item) =>
+  const { routes, setupCategories } = useShell();
+  // The last resort only: the tenant's `setup` menu row may be what broke. Below the root the hub
+  // is not offered, so it opens the first offered setup route (kn-dev spec p9/13 R1).
+  const setupRoute = setupEntry(routes.rows, setupCategories);
+  const items = regionItems('setup', undefined, 'setup', navigation.has, setupRoute).map((item) =>
     item.route === undefined ? item : { ...item, label: routes.get(item.route)?.title ?? item.key },
   );
   return (

@@ -1,15 +1,15 @@
 /**
  * Relative values in stored filters (kn-dev spec p8/18 R10, R11, R15; kn-protocol
- * `schemas/ui/relative-value.v1`): `{"$user": "id"}`, `{"$today": "<duration>"}` and
- * `{"$now": "<duration>"}`. The grammar mirrors core-views `relative`, the binder kn-ui-core
+ * `schemas/ui/relative-value.v1`): `{"$user": "id"}`, `{"$user": "orgNode"}` (kn-dev spec p9/13 R5),
+ * `{"$today": "<duration>"}` and `{"$now": "<duration>"}`. The grammar mirrors core-views `relative`, the binder kn-ui-core
  * `relative`; kn-protocol `ui/conformance/relative-value/tokens.json` and `binding.json` run on
  * all three. Pure: the zone arithmetic is `date-range/zone.ts`'s, through `Intl` only.
  */
 import { dateText, instantText, isTimeZone, localTime, offsetAt, wallMs, wallOf } from './date-range/zone.ts';
 
-/** `{"$user": "id"}`: the signed-in user's id. */
+/** `{"$user": "id"}`: the signed-in user's id; `{"$user": "orgNode"}`: the caller's binding node. */
 export interface UserToken {
-  readonly $user: 'id';
+  readonly $user: 'id' | 'orgNode';
 }
 /** `{"$today": "<duration>"}`: today in the user's zone, moved by years, months, weeks and days. */
 export interface TodayToken {
@@ -21,8 +21,12 @@ export interface NowToken {
 }
 export type RelativeValue = UserToken | TodayToken | NowToken;
 
-/** What a filter's field is, as far as the tokens care (R11). */
-export type FieldKind = 'date' | 'datetime' | 'user' | 'other';
+/**
+ * What a filter's field is, as far as the tokens care (R11; kn-dev spec p9/13 R5): `orgNode` a
+ * LOOKUP to `org-nodes`, `orgNodeId` the field `id` of `org-nodes`, `id` the field `id` of any other
+ * collection.
+ */
+export type FieldKind = 'date' | 'datetime' | 'user' | 'orgNode' | 'orgNodeId' | 'id' | 'other';
 
 /** A signed duration of calendar and clock units, as ISO 8601 writes one. */
 export interface Duration {
@@ -38,6 +42,7 @@ export interface Duration {
 
 export type Token =
   | { readonly kind: 'user' }
+  | { readonly kind: 'orgNode' }
   | { readonly kind: 'today'; readonly duration: Duration }
   | { readonly kind: 'now'; readonly duration: Duration };
 
@@ -65,7 +70,9 @@ export function isToken(value: unknown): value is RelativeValue {
     return false;
   }
   const [tag, inner] = member;
-  return tag === '$user' ? inner === 'id' : (tag === '$today' || tag === '$now') && typeof inner === 'string';
+  return tag === '$user'
+    ? inner === 'id' || inner === 'orgNode'
+    : (tag === '$today' || tag === '$now') && typeof inner === 'string';
 }
 
 /** Whether `value` is an object whose one member is a token's tag, whatever it holds. */
@@ -82,10 +89,26 @@ export function fieldKind(type: string | undefined, target?: string | null): Fie
     case 'DATETIME':
       return 'datetime';
     case 'LOOKUP':
-      return target === 'users' ? 'user' : 'other';
+      return target === 'users' ? 'user' : target === 'org-nodes' ? 'orgNode' : 'other';
     default:
       return 'other';
   }
+}
+
+/** The kind of the field `id` of `collection` (kn-dev spec p9/13 R5: judged, never untyped). */
+export function idKind(collection: string): FieldKind {
+  return collection === 'org-nodes' ? 'orgNodeId' : 'id';
+}
+
+/** The kind of `field` of `collection`, `id` included, from its served definition field. */
+export function fieldKindOf(
+  collection: string,
+  field: string,
+  served:
+    | { readonly type?: string | undefined; readonly reference?: { readonly target?: string | null } | null }
+    | undefined,
+): FieldKind {
+  return field === 'id' ? idKind(collection) : fieldKind(served?.type, served?.reference?.target);
 }
 
 function readUnits(part: string, order: string): Map<string, number> | null {
@@ -165,7 +188,7 @@ export function parse(value: unknown): Token | null {
   }
   const [tag, inner] = member as readonly [string, string];
   if (tag === '$user') {
-    return inner === 'id' ? { kind: 'user' } : null;
+    return inner === 'id' ? { kind: 'user' } : inner === 'orgNode' ? { kind: 'orgNode' } : null;
   }
   if (tag === '$today') {
     const duration = parseDuration(inner);
@@ -184,10 +207,15 @@ const DATE_OPERATORS = ['eq', 'neq', 'gt', 'gte', 'lt', 'lte'];
 export function problem(value: unknown, kind: FieldKind, op: string): string | null {
   const token = parse(value);
   if (token === null) {
-    return 'A relative value is {"$user": "id"}, {"$today": "<duration>"} or {"$now": "<duration>"}';
+    return 'A relative value is {"$user": "id"}, {"$user": "orgNode"}, {"$today": "<duration>"} or {"$now": "<duration>"}';
   }
   if (token.kind === 'user') {
     if (kind !== 'user') return '$user stands on a lookup to users';
+    return op === 'eq' || op === 'neq' ? null : '$user takes eq or neq';
+  }
+  if (token.kind === 'orgNode') {
+    if (kind !== 'orgNode' && kind !== 'orgNodeId')
+      return '$user orgNode stands on id of org-nodes or a lookup to org-nodes';
     return op === 'eq' || op === 'neq' ? null : '$user takes eq or neq';
   }
   if (token.kind === 'today' && kind !== 'date' && kind !== 'datetime') {
@@ -205,6 +233,8 @@ export interface BindingMoment {
   readonly now: string;
   readonly timeZone: string;
   readonly userId: string | null;
+  /** The caller's binding node (the principal's `orgNode`, kn-dev spec p9/13 R5); absent: none. */
+  readonly orgNodeId?: string | null | undefined;
 }
 
 /** What a token binds to: the operand the read sends, nothing (no user), or not at all. */
@@ -251,8 +281,8 @@ function compatibleInstant(wall: number, timeZone: string): number {
 
 /**
  * `value` bound for a field of `kind`, at `now` (RFC 3339), for a user in `timeZone` (an IANA
- * name; an unknown one is UTC) whose id is `userId` (R15). Instants are RFC 3339 UTC in whole
- * seconds.
+ * name; an unknown one is UTC) whose id is `userId` and whose binding node is `orgNodeId` (R15;
+ * kn-dev spec p9/13 R5). Instants are RFC 3339 UTC in whole seconds.
  */
 export function bind(
   value: unknown,
@@ -260,6 +290,7 @@ export function bind(
   now: string,
   timeZone: string,
   userId: string | null | undefined,
+  orgNodeId?: string | null,
 ): Bound {
   // R11's field rule; the operator is the read's, already checked where it was saved.
   const token = problem(value, kind, 'eq') === null ? parse(value) : null;
@@ -268,6 +299,9 @@ export function bind(
   }
   if (token.kind === 'user') {
     return typeof userId === 'string' && userId !== '' ? { value: userId } : { nothing: true };
+  }
+  if (token.kind === 'orgNode') {
+    return typeof orgNodeId === 'string' && orgNodeId !== '' ? { value: orgNodeId } : { nothing: true };
   }
   const at = Date.parse(now);
   if (Number.isNaN(at)) {
@@ -320,6 +354,6 @@ export function daysOf(value: unknown): number | null {
 
 /** Whether a field of `kind` takes a relative value with operator `op` (R11). */
 export function takesRelative(kind: FieldKind | undefined, op: string): boolean {
-  if (kind === 'user') return op === 'eq' || op === 'neq';
+  if (kind === 'user' || kind === 'orgNode' || kind === 'orgNodeId') return op === 'eq' || op === 'neq';
   return (kind === 'date' || kind === 'datetime') && DATE_OPERATORS.includes(op);
 }

@@ -394,10 +394,7 @@ fn effective(
         .and_then(Value::as_str)
         .unwrap_or(env.now)
         .to_owned();
-    let user = env
-        .manifest
-        .get("principal")
-        .and_then(|principal| str_of(principal, "id"));
+    let who = crate::relative::Who::of(env.manifest);
     let kind = |name: &str| {
         by_name(Some(name)).map_or(
             core_views::relative::FieldKind::Other,
@@ -405,7 +402,7 @@ fn effective(
         )
     };
     let criteria = state["filters"].as_array().and_then(|conditions| {
-        crate::relative::bind_filters(conditions.clone(), kind, &at, env.time_zone, user)
+        crate::relative::bind_filters(conditions.clone(), kind, &at, env.time_zone, who)
             .ok()
             .and_then(|bound| condition_criteria(&bound, &query_fields, &with_fixed))
     });
@@ -2650,7 +2647,7 @@ pub(crate) fn model(
                             FieldKind::Date => Some("date"),
                             FieldKind::DateTime => Some("datetime"),
                             FieldKind::UserLookup => Some("user"),
-                            FieldKind::Other => None,
+                            _ => None,
                         };
                         let mut entry = object([
                             ("value", Value::from(name_of(field))),

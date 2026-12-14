@@ -21,6 +21,7 @@ import { AuditColumn, AuditFilter, SetupAudit } from './config/SetupAudit.tsx';
 import { Tenants } from './config/Tenants.tsx';
 import { defineBlock } from './define.ts';
 import { EmailTestSend } from './notify/EmailTestSend.tsx';
+import { OrgNodeProvision } from './org/OrgNodeProvision.tsx';
 import { CollectionHeader } from './pages/collections/CollectionHeader.tsx';
 import { FieldListEditor } from './pages/collections/FieldListEditor.tsx';
 import { ComponentSpec } from './pages/components/ComponentSpec.tsx';
@@ -102,6 +103,9 @@ export const sandboxesBlock = defineBlock('kn.sandboxes', Sandboxes);
 
 // Spec p5/12: kn-notify's relay page.
 export const emailTestSendBlock = defineBlock('kn.email-test-send', EmailTestSend);
+
+// Kn-dev spec p9/13 R16: the provider console's provisioning block.
+export const orgNodeProvisionBlock = defineBlock('core.org-node-provision', OrgNodeProvision);
 
 // Spec p4/09: the modules pages.
 export const moduleVersionsBlock = defineBlock('kn.module-versions', ModuleVersions);

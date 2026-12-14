@@ -1,6 +1,6 @@
 /**
  * The issuer's token and revocation endpoints, as the public client (spec p5/19 C1, C6, C16,
- * C17). Security path. Bodies are never printed (C15).
+ * C17; the switch's refresh, kn-dev spec p9/02 R19). Security path. Bodies are never printed (C15).
  */
 
 import type { OAuthRecord } from '../credentials/record.ts';
@@ -95,14 +95,26 @@ export type RefreshOutcome =
 export async function refreshGrant(
   rt: Pick<Runtime, 'fetch' | 'now'>,
   log: Verbose,
-  input: { tokenEndpoint: string; clientId: string; refreshToken: string },
+  input: {
+    tokenEndpoint: string;
+    clientId: string;
+    refreshToken: string;
+    /** kn-dev spec p9/02 R19: the switch's extension parameter, the target assignment's id. */
+    orgAssignment?: string;
+  },
 ): Promise<RefreshOutcome> {
+  const fields: Record<string, string> = {
+    grant_type: 'refresh_token',
+    refresh_token: input.refreshToken,
+    client_id: input.clientId,
+  };
+  if (input.orgAssignment !== undefined) fields.org_assignment = input.orgAssignment;
   let answer: Awaited<ReturnType<typeof exchange>>;
   try {
     answer = await exchange(rt, input.tokenEndpoint, {
       method: 'POST',
       headers: FORM,
-      body: form({ grant_type: 'refresh_token', refresh_token: input.refreshToken, client_id: input.clientId }),
+      body: form(fields),
       timeoutMs: TOKEN_REQUEST_TIMEOUT_MS,
     });
   } catch (error) {
