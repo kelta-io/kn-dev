@@ -125,7 +125,10 @@ fn str_of<'a>(record: &'a Record, name: &str) -> &'a str {
 }
 
 fn method_of(record: &Record) -> Option<&str> {
-    record.get("signInMethod").and_then(Value::as_str).filter(|m| !m.is_empty())
+    record
+        .get("signInMethod")
+        .and_then(Value::as_str)
+        .filter(|m| !m.is_empty())
 }
 
 async fn audit<D: Serialize>(
@@ -494,8 +497,12 @@ impl DeleteGuard for NodeSignIn {
                 return Ok(());
             };
             let Tx::Tenant(t) = tx else { return Ok(()) };
-            let (providers, provider_count) = store::bound_to_node(t, true, node, DEPENDANTS).await.map_err(internal)?;
-            let (methods, method_count) = store::bound_to_node(t, false, node, DEPENDANTS).await.map_err(internal)?;
+            let (providers, provider_count) = store::bound_to_node(t, true, node, DEPENDANTS)
+                .await
+                .map_err(internal)?;
+            let (methods, method_count) = store::bound_to_node(t, false, node, DEPENDANTS)
+                .await
+                .map_err(internal)?;
             let count = provider_count + method_count;
             if count == 0 {
                 return Ok(());

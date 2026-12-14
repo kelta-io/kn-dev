@@ -21,7 +21,10 @@ pub const MFA_REQUIRED: &str = "identity.mfa.required";
 /// definitions hold (used only when a key is not defined at all).
 const PASSWORD: &[(&str, &str)] = &[
     ("minLength", "identity.password.min-length"),
-    ("requiredCharacterClasses", "identity.password.required-character-classes"),
+    (
+        "requiredCharacterClasses",
+        "identity.password.required-character-classes",
+    ),
     ("historyDepth", "identity.password.history-depth"),
     ("maxAgeDays", "identity.password.max-age-days"),
     ("dictionaryCheck", "identity.password.dictionary-check"),

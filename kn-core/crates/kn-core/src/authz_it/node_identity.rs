@@ -96,11 +96,32 @@ pub(crate) async fn lookup_answers_path_and_policy_per_assignment(pool: PgPoolOp
     set(&h, t, "identity.password.min-length", None, json!(16)).await;
     set(&h, t, "identity.password.min-length", Some(customer_a), json!(20)).await;
     set(&h, t, "identity.password.min-length", Some(team_a), json!(18)).await;
-    set(&h, t, "identity.password.required-character-classes", Some(customer_a), json!(["digit"])).await;
-    set(&h, t, "identity.password.required-character-classes", Some(team_a), json!(["symbol"])).await;
+    set(
+        &h,
+        t,
+        "identity.password.required-character-classes",
+        Some(customer_a),
+        json!(["digit"]),
+    )
+    .await;
+    set(
+        &h,
+        t,
+        "identity.password.required-character-classes",
+        Some(team_a),
+        json!(["symbol"]),
+    )
+    .await;
     set(&h, t, "identity.mfa.required", Some(customer_a), json!(true)).await;
     set(&h, t, "identity.mfa.required", Some(team_a), json!(false)).await;
-    set(&h, t, "identity.sign-in.allowed-methods", Some(team_a), json!(["password"])).await;
+    set(
+        &h,
+        t,
+        "identity.sign-in.allowed-methods",
+        Some(team_a),
+        json!(["password"]),
+    )
+    .await;
     let answer = lookup_until(&h, t, email, |a| {
         a["assignments"].as_array().is_some_and(|all| {
             all.iter()
@@ -121,7 +142,11 @@ pub(crate) async fn lookup_answers_path_and_policy_per_assignment(pool: PgPoolOp
     assert_eq!(team["orgNodePath"], json!([team_a, customer_a, root]), "{answer}");
     let policy = &team["signInPolicy"];
     assert_eq!(policy["allowedMethods"], json!(["password"]), "{policy}");
-    assert_eq!(policy["mfaRequired"], json!(true), "a child's false does not loosen: {policy}");
+    assert_eq!(
+        policy["mfaRequired"],
+        json!(true),
+        "a child's false does not loosen: {policy}"
+    );
     assert_eq!(policy["password"]["minLength"], json!(20), "the strictest: {policy}");
     assert_eq!(
         classes(policy),
@@ -208,7 +233,8 @@ pub(crate) async fn sign_in_data_lists_active_domains_of_the_subtree(pool: PgPoo
     let tree = &s.tree;
     let root = t.uuid();
     h.email_domain(t, "pending.example", tree.team_a, "PENDING", None).await;
-    h.email_domain(t, "customer-b.example", tree.customer_b, "ACTIVE", None).await;
+    h.email_domain(t, "customer-b.example", tree.customer_b, "ACTIVE", None)
+        .await;
     h.email_domain(t, "a.example", tree.customer_a, "ACTIVE", Some("idp-sign-in"))
         .await;
 
@@ -265,9 +291,18 @@ pub(crate) async fn sign_in_data_lists_active_domains_of_the_subtree(pool: PgPoo
     let other = sign_in(h, h.a.uuid(), "&homeRealmDomain=a.example").await;
     assert_eq!(other["homeRealmForm"], json!(false), "{other}");
     assert_eq!(other["homeRealm"], Value::Null, "{other}");
-    assert!(other["methods"].as_array().unwrap().iter().all(|m| m["orgNodeId"].is_null()));
+    assert!(
+        other["methods"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|m| m["orgNodeId"].is_null())
+    );
 
-    for query in ["&discoveryNode=north", "&homeRealmDomain=a.example&homeRealmDomain=b.example"] {
+    for query in [
+        "&discoveryNode=north",
+        "&homeRealmDomain=a.example&homeRealmDomain=b.example",
+    ] {
         let (status, _) = h
             .internal(Method::GET, &sign_in_path(root, query), Some(TOKEN), None)
             .await;

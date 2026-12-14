@@ -57,7 +57,12 @@ pub async fn sweep(domains: &Domains, emitter: &Emitter, scope: &TenantScope) ->
 }
 
 /// An old `PENDING` or `LAPSED` row goes, audited once (R9, R32).
-async fn expire(domains: &Domains, emitter: &Emitter, scope: &TenantScope, row: &store::Row) -> Result<bool, CheckError> {
+async fn expire(
+    domains: &Domains,
+    emitter: &Emitter,
+    scope: &TenantScope,
+    row: &store::Row,
+) -> Result<bool, CheckError> {
     let db = domains.db().ok_or("the email domain checks need the database")?;
     let mut tx = db
         .begin_tenant(scope, kn_db::NodeBinding::root("kn-core:email-domains/jobs"))

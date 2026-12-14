@@ -18,10 +18,9 @@ use serde_json::json;
 use uuid::Uuid;
 
 use super::{
-    ATTRIBUTES, Body, Outcome, PROVISIONED_EVENT, PROVISIONING_CEILING, PROVISIONING_DOMAIN_NOT_VERIFIED,
-    PROVISIONING_UNMAPPED, PROVISIONING_USER, Placed, Provider, Provisioned, REMAPPED_EVENT, Remapped, Rules, Acted,
-    audited, condition_refused, conflict, create_user, existing, profile_id, record_id, refused, stored,
-    store_receipt,
+    ATTRIBUTES, Acted, Body, Outcome, PROVISIONED_EVENT, PROVISIONING_CEILING, PROVISIONING_DOMAIN_NOT_VERIFIED,
+    PROVISIONING_UNMAPPED, PROVISIONING_USER, Placed, Provider, Provisioned, REMAPPED_EVENT, Remapped, Rules, audited,
+    condition_refused, conflict, create_user, existing, profile_id, record_id, refused, store_receipt, stored,
 };
 
 /// The `org-assignments` collection.
@@ -217,6 +216,12 @@ pub(super) async fn node_reapply(
             "The user is not an active user federation may update",
         )
     };
+    // The users write's guards before any row lock: a change of an assignment's profile bumps
+    // its user's security epoch, which asserts the early metadata guard (kn-dev spec p9/02 R9).
+    Tx::Tenant(tx)
+        .security_fence(super::users(pipeline)?)
+        .await
+        .map_err(refused)?;
     let Some((status, kind, _, _, current)) = stored(tx, user).await? else {
         return Err(not_user());
     };
@@ -257,7 +262,13 @@ pub(super) async fn node_reapply(
             let mut changes = Record::new();
             changes.insert("profile".to_owned(), json!(to_id.to_string()));
             let written = pipeline
-                .update(&mut Tx::Tenant(tx), &request, assignments(pipeline)?, *assignment, changes)
+                .update(
+                    &mut Tx::Tenant(tx),
+                    &request,
+                    assignments(pipeline)?,
+                    *assignment,
+                    changes,
+                )
                 .await
                 .map_err(refused)?;
             pending.extend(written.pending);

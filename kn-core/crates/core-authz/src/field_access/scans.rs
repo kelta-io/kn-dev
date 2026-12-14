@@ -174,6 +174,8 @@ fn platform_writers_are_used_only_by_their_owners() {
                 "core-authz/src/users.rs",
                 "core-metadata/src/pipeline.rs",
                 "kn-core/src/federation/provision.rs",
+                // Kn-dev spec p9/09 R16, R17: provisioning at a node.
+                "kn-core/src/federation/provision/node.rs",
             ],
         ),
         // Kn-dev spec p5/11: the portal-signup routes' writes, the pipeline's guard that closes its
@@ -404,6 +406,16 @@ fn raw_sql_reads_are_the_checked_list() {
     assert_eq!(
         users_of(&raw),
         set(&[
+            // Kn-dev spec p9/09: the email domains' store (the only Rust that names
+            // `org_node_email_domain*`), the ceiling's profile facts, the node-bound name rule,
+            // the lookup's node path and JIT provisioning at a node. None serves a field through
+            // `/api`: the domains through their collection, the rest only decide or answer
+            // internal routes.
+            "kn-core/src/email_domains/store.rs",
+            "core-metadata/src/ceiling.rs",
+            "core-metadata/src/node_bound.rs",
+            "core-authz/src/internal/sign_in_policy.rs",
+            "kn-core/src/federation/provision/node.rs",
             // Kn-dev spec p3/11: the pending request of a record, a request's assignments and a
             // process's pending count; `/api` serves the rows only through the three collections.
             "core-approvals/src/store.rs",

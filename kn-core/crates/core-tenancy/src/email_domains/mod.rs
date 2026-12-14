@@ -70,7 +70,10 @@ mod tests {
         assert!(matches("customer.example", "ada@customer.example"));
         assert!(matches("customer.example", "Ada@CUSTOMER.Example"));
         assert!(matches("customer.example", "\"a@b\"@customer.example"));
-        assert!(!matches("customer.example", "ada@eu.customer.example"), "no subdomain match");
+        assert!(
+            !matches("customer.example", "ada@eu.customer.example"),
+            "no subdomain match"
+        );
         assert!(!matches("customer.example", "ada@customer.example.org"));
         assert!(!matches("customer.example", "ada@notcustomer.example"));
         assert!(!matches("customer.example", "customer.example"), "no @");

@@ -378,10 +378,7 @@ async fn lookup(State(state): State<InternalState>, headers: HeaderMap, bytes: B
             "The sign-in lookup is unavailable",
         ));
     };
-    let view = settings
-        .tenant(found.id)
-        .await
-        .map_err(|e| ApiError::busy(&e))?;
+    let view = settings.tenant(found.id).await.map_err(|e| ApiError::busy(&e))?;
     let mut tx = state
         .db
         .begin_tenant(&found.scope(), kn_db::NodeBinding::root("core-authz:internal"))
@@ -392,7 +389,10 @@ async fn lookup(State(state): State<InternalState>, headers: HeaderMap, bytes: B
             None => (None, None),
         }
     } else {
-        (signin::lookup(&mut tx, &request.login).await?.map(|user| user.doc()), None)
+        (
+            signin::lookup(&mut tx, &request.login).await?.map(|user| user.doc()),
+            None,
+        )
     };
     let Some(mut doc) = doc else {
         tx.commit().await?;

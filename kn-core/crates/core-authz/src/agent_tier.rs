@@ -115,7 +115,11 @@ pub const PLAN_ROUTES: &[PlanRoute] = &[
     plan("POST", "/api/org-node-email-domains", "createOrgNodeEmailDomain"),
     plan("PATCH", "/api/org-node-email-domains/{id}", "updateOrgNodeEmailDomain"),
     plan("DELETE", "/api/org-node-email-domains/{id}", "deleteOrgNodeEmailDomain"),
-    plan("POST", "/api/org-node-email-domain-checks", "createOrgNodeEmailDomainCheck"),
+    plan(
+        "POST",
+        "/api/org-node-email-domain-checks",
+        "createOrgNodeEmailDomainCheck",
+    ),
     plan("POST", "/api/tenant-module-applies", "applyTenantModulePlan"),
     plan(
         "POST",

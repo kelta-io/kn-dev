@@ -48,7 +48,13 @@ pub(crate) async fn audit_event<D: Serialize>(
 }
 
 /// What a check decides: the outcome to record and the step to take (R9, R10).
-pub(crate) fn decide(row: &store::Row, seen: &Seen, reserved: bool, now: Timestamp, domains: &Domains) -> (Outcome, Step) {
+pub(crate) fn decide(
+    row: &store::Row,
+    seen: &Seen,
+    reserved: bool,
+    now: Timestamp,
+    domains: &Domains,
+) -> (Outcome, Step) {
     let outcome = match seen {
         Seen::Error => Outcome::DnsError,
         seen if seen.has(&proof::record_value(&row.token)) => Outcome::Verified,

@@ -36,7 +36,7 @@ fn ceiling_table() {
     assert_eq!(Ceiling::NotListed.reason(), "not-listed");
     assert_eq!(Ceiling::ExceedsPermissions(vec![]).reason(), "exceeds-permissions");
     assert_eq!(Ceiling::ExceedsCeiling(vec![]).reason(), "exceeds-ceiling");
-    let refused = Ceiling::ExceedsPermissions(vec!["MODIFY_ALL_DATA".into()]).refusal("profile");
+    let refused = refusal(&Ceiling::ExceedsPermissions(vec!["MODIFY_ALL_DATA".into()]), "profile");
     assert_eq!(refused.status(), 403);
     assert_eq!(refused.code(), PROFILE_NOT_ASSIGNABLE);
 }

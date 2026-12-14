@@ -287,7 +287,11 @@ async fn created(s: &Setup, sub: &str, email: &str) -> Uuid {
 pub(crate) async fn node_create_places_at_the_domain_node(pool: PgPoolOptions, connect: PgConnectOptions) {
     let s = setup(pool, connect).await;
     let claims = json!({"/groups": ["staff"], "/given_name": "Ann"});
-    let (status, answer) = call(&s.h, create_body(&s.issuer, "sub-ann", "ann@customer-a.example", claims)).await;
+    let (status, answer) = call(
+        &s.h,
+        create_body(&s.issuer, "sub-ann", "ann@customer-a.example", claims),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{answer}");
     assert_eq!(answer["outcome"], "created", "{answer}");
     assert_eq!(answer["orgNode"], json!(s.tree.team_a), "{answer}");
@@ -300,19 +304,22 @@ pub(crate) async fn node_create_places_at_the_domain_node(pool: PgPoolOptions, c
         vec![(s.tree.team_a, "Standard User".to_owned(), "ACTIVE".to_owned())]
     );
     let mut admin = s.h.tdb.admin().await;
-    let assignment: Uuid =
-        sqlx::query_scalar("SELECT id FROM org_assignment WHERE tenant_id = $1 AND user_id = $2")
-            .bind(s.h.b.uuid())
-            .bind(user)
-            .fetch_one(&mut admin)
-            .await
-            .unwrap();
+    let assignment: Uuid = sqlx::query_scalar("SELECT id FROM org_assignment WHERE tenant_id = $1 AND user_id = $2")
+        .bind(s.h.b.uuid())
+        .bind(user)
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
     assert_eq!(answer["assignment"], json!(assignment), "{answer}");
     let details = audited(&s.h, provision::PROVISIONED_EVENT, 1).await;
     assert_eq!(details.len(), 1);
     assert_eq!(details[0]["orgNode"], json!(s.tree.team_a), "{}", details[0]);
     assert_eq!(details[0]["assignment"], json!(assignment), "{}", details[0]);
-    assert!(!details[0].to_string().contains("customer-a.example"), "no email: {}", details[0]);
+    assert!(
+        !details[0].to_string().contains("customer-a.example"),
+        "no email: {}",
+        details[0]
+    );
 }
 
 /// R15, R16: a domain that is not `ACTIVE` in the provider's subtree refuses the create (a
@@ -321,8 +328,10 @@ pub(crate) async fn node_create_places_at_the_domain_node(pool: PgPoolOptions, c
 pub(crate) async fn node_create_refuses_an_unverified_domain(pool: PgPoolOptions, connect: PgConnectOptions) {
     let s = setup(pool, connect).await;
     let h = &s.h;
-    h.email_domain(&h.b, "pending.example", s.tree.team_a, "PENDING", None).await;
-    h.email_domain(&h.b, "customer-b.example", s.tree.customer_b, "ACTIVE", None).await;
+    h.email_domain(&h.b, "pending.example", s.tree.team_a, "PENDING", None)
+        .await;
+    h.email_domain(&h.b, "customer-b.example", s.tree.customer_b, "ACTIVE", None)
+        .await;
     for (sub, email) in [
         ("sub-p", "p@pending.example"),
         ("sub-b", "b@customer-b.example"),
@@ -346,11 +355,7 @@ pub(crate) async fn node_create_refuses_a_profile_above_the_ceiling(pool: PgPool
     let s = setup(pool, connect).await;
     stored_rule_profile(&s.h, 1, "System Administrator").await;
     let claims = json!({"/groups": ["staff"]});
-    let (status, answer) = call(
-        &s.h,
-        create_body(&s.issuer, "sub-up", "up@customer-a.example", claims),
-    )
-    .await;
+    let (status, answer) = call(&s.h, create_body(&s.issuer, "sub-up", "up@customer-a.example", claims)).await;
     assert_eq!(
         (status, code(&answer)),
         (StatusCode::CONFLICT, provision::PROVISIONING_CEILING),
@@ -423,10 +428,9 @@ pub(crate) async fn node_reapply_judges_the_ceiling(pool: PgPoolOptions, connect
         assignments_of(&s.h, user).await,
         vec![(s.tree.team_a, "Standard User".to_owned(), "ACTIVE".to_owned())]
     );
-    let (status, body) = s
-        .h
-        .get(&api_path(&s.h.b, &format!("users/{user}")), &s.h.b, s.h.b.admin)
-        .await;
+    let (status, body) =
+        s.h.get(&api_path(&s.h.b, &format!("users/{user}")), &s.h.b, s.h.b.admin)
+            .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["data"]["attributes"]["firstName"], "Ann", "{body}");
 }
@@ -463,9 +467,7 @@ pub(crate) async fn node_reapply_skips_attributes_of_people_outside(pool: PgPool
         let claims = json!({"/groups": ["staff"], "/given_name": "Zed"});
         let (status, answer) = call(h, reapply_body(&s.issuer, sub, user, claims)).await;
         assert_eq!(status, StatusCode::OK, "{answer}");
-        let (status, body) = h
-            .get(&api_path(&h.b, &format!("users/{user}")), &h.b, h.b.admin)
-            .await;
+        let (status, body) = h.get(&api_path(&h.b, &format!("users/{user}")), &h.b, h.b.admin).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(body["data"]["attributes"]["firstName"], expected, "{sub}: {body}");
     }

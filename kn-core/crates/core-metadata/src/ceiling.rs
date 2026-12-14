@@ -89,7 +89,11 @@ const PROFILE: &str = "SELECT id, name, coalesce(assignable_profiles, '[]'::json
 const PERMISSIONS: &str =
     "SELECT permission_name FROM profile_system_permission WHERE tenant_id = $1 AND profile_id = $2";
 
-async fn facts(tx: &mut TenantTx<'_>, id: Option<Uuid>, name: Option<&str>) -> Result<Option<ProfileFacts>, sqlx::Error> {
+async fn facts(
+    tx: &mut TenantTx<'_>,
+    id: Option<Uuid>,
+    name: Option<&str>,
+) -> Result<Option<ProfileFacts>, sqlx::Error> {
     let tenant = tx.tenant().as_uuid();
     let row: Option<(Uuid, String, Value, bool)> = sqlx::query_as(PROFILE)
         .bind(tenant)

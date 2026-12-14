@@ -477,8 +477,14 @@ pub(crate) async fn node_bound_rows_leave_the_config_tree(pool: PgPoolOptions, c
     };
     assert!(names("oidc-providers").contains(&"wide-idp".to_owned()), "{body}");
     assert!(!names("oidc-providers").contains(&"node-idp".to_owned()), "{body}");
-    assert!(!names("auth-methods").contains(&"node-idp-sign-in".to_owned()), "{body}");
-    assert!(!body.to_string().contains(&north.to_string()), "the node is in the export");
+    assert!(
+        !names("auth-methods").contains(&"node-idp-sign-in".to_owned()),
+        "{body}"
+    );
+    assert!(
+        !body.to_string().contains(&north.to_string()),
+        "the node is in the export"
+    );
     for kind in ["oidc-providers", "auth-methods"] {
         let (status, items) = h
             .get(&config_path(&h.a, &format!("types/{kind}/items")), &h.a, h.a.admin)
@@ -498,7 +504,10 @@ pub(crate) async fn a_node_with_a_provider_is_not_deleted(pool: PgPoolOptions, c
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
     assert_eq!(body["errors"][0]["code"], "IN_USE", "{body}");
     let text = body.to_string();
-    assert!(text.contains("oidc-providers") && text.contains("auth-methods"), "{body}");
+    assert!(
+        text.contains("oidc-providers") && text.contains("auth-methods"),
+        "{body}"
+    );
     assert!(text.contains("/orgNodeId"), "{body}");
 }
 

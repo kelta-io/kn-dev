@@ -77,10 +77,10 @@ async fn answers_enabled_methods_in_order(pool: PgPoolOptions, connect: PgConnec
         .collect();
     assert_eq!(names, ["alpha", "beta", "password"], "{data}");
     assert_eq!(
-        data["methods"][2],
+        without_id(&data["methods"][2]),
         json!({"name": "password", "kind": "password", "label": null, "position": 100,
             "userTypes": ["INTERNAL", "PORTAL"], "provider": null, "mfa": {"required": "never"},
-            "profiles": null})
+            "profiles": null, "orgNodeId": null})
     );
     assert_eq!(data["theme"], Value::Null);
     assert_eq!(data["locale"], json!("en"));
@@ -284,10 +284,10 @@ async fn a_magic_link_method_is_sent_like_any_method(pool: PgPoolOptions, connec
         "{data}"
     );
     assert_eq!(
-        methods[1],
+        without_id(&methods[1]),
         json!({"name": "magic-link", "kind": "magic-link", "label": "Customers: email me a link",
             "position": 200, "userTypes": ["PORTAL"], "provider": null, "mfa": {"required": "never"},
-            "profiles": null})
+            "profiles": null, "orgNodeId": null})
     );
 
     let (status, body) = h
@@ -296,4 +296,17 @@ async fn a_magic_link_method_is_sent_like_any_method(pool: PgPoolOptions, connec
     assert_eq!(status, StatusCode::OK, "{body}");
     let (_, data) = h.internal(Method::GET, &path(h.a.uuid(), ""), Some(TOKEN), None).await;
     assert_eq!(data["methods"].as_array().unwrap().len(), 1, "{data}");
+}
+
+/// `method` without its `id` (sign-in data v1.6, kn-dev spec p9/09 R25), which must be a UUID.
+fn without_id(method: &Value) -> Value {
+    let mut method = method.clone();
+    let id = method.as_object_mut().and_then(|m| m.remove("id"));
+    assert!(
+        id.as_ref()
+            .and_then(Value::as_str)
+            .is_some_and(|id| Uuid::parse_str(id).is_ok()),
+        "{method}"
+    );
+    method
 }

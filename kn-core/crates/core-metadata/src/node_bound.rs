@@ -7,14 +7,43 @@
 //!   reference`, and the field is immutable (`immutableFields`).
 //! - A node-bound row's `name` is unique in the tenant across node-bound and tenant-wide rows: a
 //!   create that reuses one answers `409 CONFLICT` with `meta.id`, so a config apply, which reads
-//!   only shared rows (08 R7), never hides a collision behind a skipped read. Two tenant-wide rows
-//!   keep the reference guard's `409 UNIQUE_VIOLATION` (K1).
+//!   only shared rows (08 R7), never hides a collision behind a skipped read. [`NameConflict`] is
+//!   a defaults hook (stage 6), so it answers before the field's `400 unique` (stage 7) would.
+//!   Two tenant-wide rows keep the field's `400 unique` and the reference guard's `409
+//!   UNIQUE_VIOLATION` (K1).
 
+use core_model::Collection;
+use futures::FutureExt as _;
+use futures::future::BoxFuture;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use crate::error::{FieldError, WriteError};
+use crate::hooks::{DefaultsHook, HookContext, StoredRead};
 use crate::store::{Record, Tx, on_conn};
+
+/// The defaults hook of R12's name rule on a create of `oidc-providers` or `auth-methods`.
+#[derive(Clone, Copy, Debug)]
+pub struct NameConflict(pub Table);
+
+/// The hook's name.
+pub const NAME_CONFLICT: &str = "node-bound-name";
+
+impl DefaultsHook for NameConflict {
+    fn fill<'a>(
+        &'a self,
+        _context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        record: &'a mut Record,
+    ) -> BoxFuture<'a, Result<(), WriteError>> {
+        async move { name_conflict(tx, self.0, record).await }.boxed()
+    }
+
+    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+        // Reads other rows of the tenant by name, no stored field of this one.
+        Vec::new()
+    }
+}
 
 /// The field.
 pub const ORG_NODE_ID: &str = "orgNodeId";

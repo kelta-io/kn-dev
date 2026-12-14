@@ -121,6 +121,11 @@ const CLASSIFIED: &[(&str, Reads, &str)] = &[
         "JIT provisioning writes users.profileId, the root assignment (R3)",
     ),
     (
+        "kn-core/src/federation/provision/node.rs",
+        Reads::Holders,
+        "JIT provisioning at a node reads the assignment at the email domain's node, never the projection (kn-dev spec p9/09 R17)",
+    ),
+    (
         "kn-core/src/schema.rs",
         Reads::Root,
         "its tests of C2's one writer (`profile_id_has_one_writer`); no production read",

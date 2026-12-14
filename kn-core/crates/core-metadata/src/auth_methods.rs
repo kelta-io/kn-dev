@@ -433,6 +433,11 @@ impl Rules {
         builder
             .normalize(COLLECTION, NAME, Arc::new(Self))
             .validator(COLLECTION, NAME, Arc::new(Self))
+            .defaults(
+                COLLECTION,
+                crate::node_bound::NAME_CONFLICT,
+                Arc::new(crate::node_bound::NameConflict(crate::node_bound::Table::Methods)),
+            )
     }
 }
 
@@ -485,9 +490,6 @@ impl ValidatorHook for Rules {
             // `kind` is immutable: only a create or a provider change can make a duplicate, so an
             // edit of a row that already shares its kind (a state only a later kind can reach)
             // is not refused for it.
-            if before.is_none() {
-                crate::node_bound::name_conflict(tx, crate::node_bound::Table::Methods, after).await?;
-            }
             let keyed = keyed_provider(before, after);
             if keyed && let Some(name) = existing(tx, after).await? {
                 return Err(WriteError::Conflict {

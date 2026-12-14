@@ -18,6 +18,7 @@ apis delete-guard reference-guard
 approval-processes validator reference-guard
 approval-processes delete-guard reference-guard
 auth-methods normalize auth-method-rules
+auth-methods defaults node-bound-name
 auth-methods validator auth-method-rules
 auth-methods validator reference-guard
 auth-methods delete-guard reference-guard
@@ -169,6 +170,7 @@ metrics validator metric-rules
 metrics validator reference-guard
 metrics delete-guard reference-guard
 oidc-providers normalize oidc-provider-rules
+oidc-providers defaults node-bound-name
 oidc-providers validator oidc-provider-rules
 oidc-providers validator reference-guard
 oidc-providers effect oidc-discovery-enqueue

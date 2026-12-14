@@ -865,15 +865,27 @@ mod tests {
         let deep = base.clone().with_nodes(vec![below, b, a]);
         let value = |v: &View, key: &str| v.effective(key).unwrap().value.clone();
         assert_eq!(value(&deep, "p.mfa"), json!(true), "a child's false does not loosen");
-        assert_eq!(deep.effective("p.mfa").unwrap().source, Source::OrgNode(b), "nearest holder");
+        assert_eq!(
+            deep.effective("p.mfa").unwrap().source,
+            Source::OrgNode(b),
+            "nearest holder"
+        );
         assert_eq!(value(&deep, "p.methods"), json!(["sso"]));
         assert_eq!(value(&deep, "p.min"), json!(30), "the tenant's 20 is below b's 30");
         assert_eq!(value(&deep, "p.age"), json!(90), "0 is never; the smallest above it");
         assert_eq!(value(&deep, "p.classes"), json!(["symbol", "digit"]));
         let at_a = base.clone().with_nodes(vec![a]);
-        assert_eq!(value(&at_a, "p.min"), json!(20), "a's 18 does not loosen the tenant's 20");
+        assert_eq!(
+            value(&at_a, "p.min"),
+            json!(20),
+            "a's 18 does not loosen the tenant's 20"
+        );
         let sibling_view = base.clone().with_nodes(vec![sibling]);
-        assert_eq!(value(&sibling_view, "p.methods"), Value::Null, "nothing set: every method");
+        assert_eq!(
+            value(&sibling_view, "p.methods"),
+            Value::Null,
+            "nothing set: every method"
+        );
         assert_eq!(value(&sibling_view, "p.min"), json!(20), "no node value: the base");
         assert_eq!(sibling_view.effective("p.min").unwrap().source.scope(), "tenant");
         let rootless = base.with_nodes(vec![]);
@@ -888,10 +900,7 @@ mod tests {
         assert_eq!(Combine::MinNonzero.fold([&json!(0), &json!(0)]), json!(0));
         assert_eq!(Combine::MinNonzero.fold([&json!(0), &json!(30), &json!(7)]), json!(7));
         assert_eq!(Combine::Max.fold([&json!(3), &Value::Null, &json!("x")]), json!(3));
-        assert_eq!(
-            serde_json::to_value(Combine::MinNonzero).unwrap(),
-            json!("min-nonzero")
-        );
+        assert_eq!(serde_json::to_value(Combine::MinNonzero).unwrap(), json!("min-nonzero"));
     }
 
     /// A definition narrows the walk at the lower scopes too.

@@ -116,7 +116,8 @@ impl DomainChecks {
             }
         }
         // Kn-dev spec p9/09 R9: the same run checks the tenant's email domains.
-        let (email_checked, email_expired) = crate::email_domains::jobs::sweep(&self.domains, &self.emitter, scope).await?;
+        let (email_checked, email_expired) =
+            crate::email_domains::jobs::sweep(&self.domains, &self.emitter, scope).await?;
         checked += email_checked;
         expired += email_expired;
         Ok((checked, expired, reconciled))

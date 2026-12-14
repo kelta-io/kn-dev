@@ -250,7 +250,9 @@ async fn above_ceiling(tx: &mut Tx<'_, '_>, provisioning: &Value) -> Result<Vec<
     };
     let mut named = Vec::new();
     for (at, profile) in provisioning_profiles(provisioning) {
-        let facts = crate::ceiling::profile_facts_named(t, &profile).await.map_err(database)?;
+        let facts = crate::ceiling::profile_facts_named(t, &profile)
+            .await
+            .map_err(database)?;
         named.push((at, facts));
     }
     Ok(ceiling_problems(&ceiling, &named))
@@ -350,6 +352,11 @@ impl Rules {
         builder
             .normalize(COLLECTION, NAME, Arc::new(Self))
             .validator(COLLECTION, NAME, Arc::new(Self))
+            .defaults(
+                COLLECTION,
+                crate::node_bound::NAME_CONFLICT,
+                Arc::new(crate::node_bound::NameConflict(crate::node_bound::Table::Providers)),
+            )
     }
 }
 
@@ -442,9 +449,6 @@ impl ValidatorHook for Rules {
             if !errors.is_empty() {
                 return Ok(errors);
             }
-            if before.is_none() {
-                crate::node_bound::name_conflict(tx, crate::node_bound::Table::Providers, after).await?;
-            }
             let keyed = before.is_none_or(|b| b.get("issuer") != after.get("issuer"));
             if keyed && let Some(issuer) = after.get("issuer").and_then(Value::as_str) {
                 let own = after
@@ -469,7 +473,14 @@ impl ValidatorHook for Rules {
         StoredRead::each(
             &Trigger::AnyUpdate,
             COLLECTION,
-            &["issuer", "clientId", "credential", "scopes", "provisioning", "orgNodeId"],
+            &[
+                "issuer",
+                "clientId",
+                "credential",
+                "scopes",
+                "provisioning",
+                "orgNodeId",
+            ],
         )
     }
 }

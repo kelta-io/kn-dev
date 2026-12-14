@@ -982,11 +982,7 @@ pub(crate) async fn a_copy_carries_no_node_bound_row(pool: PgPoolOptions, connec
     let (_, dev) = active(&h, &h.a, "dev", true).await;
     assert_eq!(node_identity_rows(&h, &dev).await, [0, 0, 0, 0]);
     let (status, body) = h
-        .get(
-            &api_path(&dev, "oidc-providers?filter[name]=node-idp"),
-            &dev,
-            dev.admin,
-        )
+        .get(&api_path(&dev, "oidc-providers?filter[name]=node-idp"), &dev, dev.admin)
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["data"], json!([]), "{body}");
@@ -1020,5 +1016,8 @@ pub(crate) async fn decommission_deletes_node_identity(pool: PgPoolOptions, conn
         .fetch_one(&mut admin)
         .await
         .unwrap();
-    assert_eq!(nodes, 1, "the node stays for the tenant's later removal, no longer restricted");
+    assert_eq!(
+        nodes, 1,
+        "the node stays for the tenant's later removal, no longer restricted"
+    );
 }

@@ -194,8 +194,14 @@ fn ceiling_checks_every_rule() {
     with_domains["emailDomains"] = json!(["customer.example"]);
     bound.insert("provisioning".into(), with_domains);
     let found = codes(&bound);
-    assert!(found.contains(&("provisioning/ceiling".into(), CEILING_REQUIRED.into())), "{found:?}");
-    assert!(found.contains(&("provisioning/emailDomains".into(), NOT_APPLICABLE.into())), "{found:?}");
+    assert!(
+        found.contains(&("provisioning/ceiling".into(), CEILING_REQUIRED.into())),
+        "{found:?}"
+    );
+    assert!(
+        found.contains(&("provisioning/emailDomains".into(), NOT_APPLICABLE.into())),
+        "{found:?}"
+    );
     assert!(!found.iter().any(|(_, c)| c == PROVISIONING_DOMAINS), "{found:?}");
     // Node-bound with a ceiling and no emailDomains: the shape passes.
     let mut ceilinged = provisioning.clone();
@@ -212,7 +218,11 @@ fn ceiling_checks_every_rule() {
         vec![("provisioning/ceiling".to_owned(), NOT_APPLICABLE.to_owned())]
     );
     // The judge: each named profile against the ceiling, at its pointer.
-    let ceiling = facts("Customer Admin", &["MANAGE_USERS", "API_ACCESS"], &["Staff", "Customer"]);
+    let ceiling = facts(
+        "Customer Admin",
+        &["MANAGE_USERS", "API_ACCESS"],
+        &["Staff", "Customer"],
+    );
     let named = provisioning_profiles(&ceilinged);
     assert_eq!(
         named.iter().map(|(at, _)| at.as_str()).collect::<Vec<_>>(),
@@ -250,14 +260,20 @@ fn reason_order() {
             .map(|e| e.meta["reason"].clone())
     };
     // All three fail: not-listed first.
-    assert_eq!(reason(facts("Other", &["MANAGE_USERS"], &["Root"])), Some(json!("not-listed")));
+    assert_eq!(
+        reason(facts("Other", &["MANAGE_USERS"], &["Root"])),
+        Some(json!("not-listed"))
+    );
     // Listed, both others fail: exceeds-permissions.
     assert_eq!(
         reason(facts("Staff", &["MANAGE_USERS"], &["Root"])),
         Some(json!("exceeds-permissions"))
     );
     // Listed, permissions held: exceeds-ceiling, naming the wider profiles.
-    let wider = ceiling_problems(&ceiling, &[("at".to_owned(), Some(facts("Staff", &["API_ACCESS"], &["Root"])))]);
+    let wider = ceiling_problems(
+        &ceiling,
+        &[("at".to_owned(), Some(facts("Staff", &["API_ACCESS"], &["Root"])))],
+    );
     assert_eq!(wider[0].meta["reason"], json!("exceeds-ceiling"));
     assert_eq!(wider[0].meta["profiles"], json!(["Root"]));
     // A service or delegation profile is never granted.

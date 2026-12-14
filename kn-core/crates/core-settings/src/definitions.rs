@@ -369,7 +369,10 @@ mod tests {
         }));
         assert!(passes(&|r| {
             r.insert("combine".into(), json!("intersect"));
-            r.insert("schema".into(), json!({"type": ["array", "null"], "items": {"type": "string"}}));
+            r.insert(
+                "schema".into(),
+                json!({"type": ["array", "null"], "items": {"type": "string"}}),
+            );
             r.insert("default".into(), Value::Null);
         }));
         // The wrong type for the operator.
@@ -380,13 +383,19 @@ mod tests {
         let found = problems(|r| {
             r.insert("combine".into(), json!("max"));
         });
-        assert!(found.iter().any(|p| p.contains("needs the scope org-node")), "{found:?}");
+        assert!(
+            found.iter().any(|p| p.contains("needs the scope org-node")),
+            "{found:?}"
+        );
         let found = problems(|r| {
             node(r);
             r.insert("allowedScopes".into(), json!(["tenant", "org-node", "profile"]));
             r.insert("combine".into(), json!("max"));
         });
-        assert!(found.iter().any(|p| p.contains("needs the scope org-node")), "{found:?}");
+        assert!(
+            found.iter().any(|p| p.contains("needs the scope org-node")),
+            "{found:?}"
+        );
     }
 
     /// Spec p3/05 C12: a definition a tenant, profile or user can set never references a platform

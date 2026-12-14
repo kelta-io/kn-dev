@@ -75,7 +75,9 @@ impl World {
     /// Moves `column` of the email domain `id` `interval` into the past.
     async fn email_ago(&self, id: Uuid, column: &str, interval: &str) {
         let sql = match column {
-            "last_checked_at" => "UPDATE org_node_email_domain SET last_checked_at = now() - $2::interval WHERE id = $1",
+            "last_checked_at" => {
+                "UPDATE org_node_email_domain SET last_checked_at = now() - $2::interval WHERE id = $1"
+            }
             "proof_missing_since" => {
                 "UPDATE org_node_email_domain SET proof_missing_since = now() - $2::interval WHERE id = $1"
             }
@@ -195,11 +197,19 @@ pub(crate) async fn missing_proof_lapses_after_the_grace(pool: PgPoolOptions, co
     w.dns.remove(&w.email_proof(id).await.0);
     w.email_ago(id, "last_checked_at", "25 hours").await;
     w.sweep(t).await;
-    assert_eq!(w.email_row(id).await.map(|r| r.0).as_deref(), Some("ACTIVE"), "within the grace");
+    assert_eq!(
+        w.email_row(id).await.map(|r| r.0).as_deref(),
+        Some("ACTIVE"),
+        "within the grace"
+    );
     w.email_ago(id, "proof_missing_since", "71 hours").await;
     w.email_ago(id, "last_checked_at", "25 hours").await;
     w.sweep(t).await;
-    assert_eq!(w.email_row(id).await.map(|r| r.0).as_deref(), Some("ACTIVE"), "71 hours < 72");
+    assert_eq!(
+        w.email_row(id).await.map(|r| r.0).as_deref(),
+        Some("ACTIVE"),
+        "71 hours < 72"
+    );
     w.email_ago(id, "proof_missing_since", "73 hours").await;
     w.email_ago(id, "last_checked_at", "25 hours").await;
     w.sweep(t).await;
@@ -218,10 +228,9 @@ pub(crate) async fn two_tenants_are_both_active(pool: PgPoolOptions, connect: Pg
     assert_ne!(a, b);
     assert_eq!(w.email_row(b).await.map(|r| r.0).as_deref(), Some("ACTIVE"));
     assert_eq!(w.email_row(a).await.map(|r| r.0).as_deref(), Some("ACTIVE"));
-    let (status, body) = w
-        .h
-        .get(&format!("{}/{b}", api_path(&w.h.a, EMAIL_DOMAINS)), &w.h.a, w.h.a.admin)
-        .await;
+    let (status, body) =
+        w.h.get(&format!("{}/{b}", api_path(&w.h.a, EMAIL_DOMAINS)), &w.h.a, w.h.a.admin)
+            .await;
     assert_eq!(status, StatusCode::NOT_FOUND, "R31: {body}");
 }
 
