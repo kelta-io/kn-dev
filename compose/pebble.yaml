@@ -16,6 +16,9 @@
 #                 dns-stand-in and validating tls-alpn-01 on port 8443; its management API on 15000
 #                 serves `/roots/0`, the root of the certificates it issues, made anew at each start
 #
+# The split gate stack moves the network to 10.254.54.0/24 with the same host addresses
+# (compose/overlays/split.p9.gate.yaml): both topologies' gate jobs can share one Docker daemon.
+#
 # Both stand-ins are also on the stack's default network, where the gate's runner container (and
 # so the suite: DNS_STAND_IN_URL http://dns-stand-in:8055, Pebble's management API) reaches them.
 # Published on loopback for a suite on the host (the gate overlays reset these):
@@ -42,7 +45,7 @@ services:
       - 10.254.53.10
       - -defaultIPv6
       - ""
-      - -dns01
+      - -dnsserver
       - :8053
       - -management
       - :8055

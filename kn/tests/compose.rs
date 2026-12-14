@@ -3335,12 +3335,19 @@ fn the_phase_nine_gate_overlays_publish_no_port_build_nothing_and_pin_by_digest(
                 "{gate_name}: {service} publishes no port"
             );
         }
+        // The split gate stack also moves its `domains` network and the addresses on it
+        // (`the_two_gate_topologies_take_different_domains_subnets`).
+        let moves = gate_name == PHASE_NINE_GATE_OVERLAYS[1].0;
         for service in services(&gate) {
             let definition = &gate["services"][&service];
-            assert_eq!(
-                definition.as_object().map(|o| o.keys().cloned().collect::<Vec<_>>()),
-                Some(vec!["ports".to_owned()]),
-                "{gate_name}: {service} changes only its ports"
+            let mut keys: Vec<String> = definition
+                .as_object()
+                .map(|o| o.keys().cloned().collect())
+                .unwrap_or_default();
+            keys.retain(|k| !(moves && (k == "command" || k == "networks")));
+            assert!(
+                keys.iter().all(|k| k == "ports"),
+                "{gate_name}: {service} changes only its ports: {keys:?}"
             );
         }
         assert_eq!(
@@ -3349,7 +3356,18 @@ fn the_phase_nine_gate_overlays_publish_no_port_build_nothing_and_pin_by_digest(
             "{gate_name}: Pebble's CA by content, and nothing else"
         );
         for key in ["volumes", "networks", "secrets"] {
-            assert!(gate.get(key).is_none(), "{gate_name} has {key}");
+            assert!(
+                gate.get(key).is_none() || (moves && key == "networks"),
+                "{gate_name} has {key}"
+            );
+        }
+        if moves {
+            let networks: Vec<_> = gate["networks"]
+                .as_object()
+                .into_iter()
+                .flat_map(|n| n.keys())
+                .collect();
+            assert_eq!(networks, ["domains"], "{gate_name}");
         }
         let front = &test["services"][EDGE_TLS_FRONT]["image"];
         let nginx = &load("compose/oidf.yaml")["services"]["oidf-nginx"]["image"];
@@ -3375,6 +3393,12 @@ fn the_phase_nine_gate_overlays_publish_no_port_build_nothing_and_pin_by_digest(
 fn pebble_and_the_dns_stand_in_join_both_topologies() {
     let pebble = load(PEBBLE_FILE);
     assert_eq!(services(&pebble), ["dns-stand-in", "pebble"]);
+    // The pinned pebble-challtestsrv serves DNS with `-dnsserver`; it has no `-dns01` and exits on it.
+    let command = pebble["services"]["dns-stand-in"]["command"].to_string();
+    assert!(
+        command.contains(r#""-dnsserver",":8053""#) && !command.contains("-dns01"),
+        "{command}"
+    );
     assert_eq!(
         pebble["services"]["dns-stand-in"]["networks"]["domains"]["ipv4_address"],
         serde_json::json!("10.254.53.53")
@@ -3424,6 +3448,35 @@ fn pebble_and_the_dns_stand_in_join_both_topologies() {
         );
         assert!(!conf.contains("ssl_certificate"), "{name}: the front terminates no TLS");
     }
+}
+
+/// Kn-dev spec p9/14 C5, R6: the two topology jobs run at once and can share one Docker daemon,
+/// which refuses a second network on a subnet in use. The split gate stack moves `domains` to
+/// 10.254.54.0/24, every address on it included.
+#[test]
+fn the_two_gate_topologies_take_different_domains_subnets() {
+    let pebble = load(PEBBLE_FILE);
+    let gate = load(PHASE_NINE_GATE_OVERLAYS[1].0);
+    let moved = |v: &Value| v.to_string().replace("10.254.53.", "10.254.54.");
+    assert_eq!(
+        gate["networks"]["domains"]["ipam"]["config"].to_string(),
+        moved(&pebble["networks"]["domains"]["ipam"]["config"])
+    );
+    for service in ["dns-stand-in", "pebble"] {
+        assert_eq!(
+            gate["services"][service]["command"].to_string(),
+            moved(&pebble["services"][service]["command"]),
+            "{service}"
+        );
+    }
+    assert_eq!(
+        gate["services"]["dns-stand-in"]["networks"]["domains"]["ipv4_address"],
+        serde_json::json!("10.254.54.53")
+    );
+    assert_eq!(
+        gate["services"][EDGE_TLS_FRONT]["networks"]["domains"]["ipv4_address"],
+        serde_json::json!("10.254.54.10")
+    );
 }
 
 /// Kn-dev spec p9/14 C5, R5: a gate stack's daemon cannot see the runner's checkout, so no

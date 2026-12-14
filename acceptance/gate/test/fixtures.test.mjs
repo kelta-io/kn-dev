@@ -983,13 +983,13 @@ if [[ "$1" == cp ]]; then c="\${2%%:*}"; printf 'oidf-secret-%s-%s\\n' "\${c##*-
   test("phase 9 points domains at Pebble and the stand-in", () => {
     assert.equal(result.code, 0, result.stderr);
     const settings = fake.stack.state.settings;
-    assert.deepEqual(settings["domains.dns.resolvers"], ["10.254.53.53:8053"]);
+    assert.deepEqual(settings["domains.dns.resolvers"], ["10.254.54.53:8053"]);
     assert.equal(settings["domains.acme.directory-url"], "https://pebble:14000/dir");
     assert.equal(settings["domains.acme.terms-of-service-agreed"], true);
     assert.equal(settings["domains.takeover.confirm-seconds"], 5);
     assert.ok(settings["net.egress.allowed-hosts"].includes("pebble:14000"), "core reaches Pebble's private address");
-    const compose = readFileSync(path.join(GATE_DIR, "..", "..", "compose", "pebble.yaml"), "utf8");
-    assert.match(compose, /ipv4_address: 10\.254\.53\.53$/m, "the resolver is the stand-in's fixed address");
+    const compose = readFileSync(path.join(GATE_DIR, "..", "..", "compose", "overlays", "split.p9.gate.yaml"), "utf8");
+    assert.match(compose, /ipv4_address: 10\.254\.54\.53$/m, "the resolver is the split stand-in's fixed address");
   });
 
   test("phase 9 lifts tenant A's domain quotas through the API", () => {
