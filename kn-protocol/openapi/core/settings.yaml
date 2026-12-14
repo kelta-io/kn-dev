@@ -266,7 +266,7 @@ paths:
       operationId: listSettingValues
       x-kn-agent: {expose: tool, tier: read, gate: {system: VIEW_SETUP}, toolset: admin}
       x-kn-caller: admin
-      x-kn-tree: {scope: root-only}
+      x-kn-tree: {scope: subtree-admin}
       summary: The stored values the caller may see (tenant, org-node and profile values; tier and platform values for a platform admin).
       parameters:
         - name: filter[key]
@@ -299,15 +299,25 @@ paths:
       operationId: createSettingValue
       x-kn-agent: {expose: tool, tier: plan, gate: {system: CUSTOMIZE_APPLICATION}, toolset: admin}
       x-kn-caller: admin
-      x-kn-tree: {scope: root-only}
+      x-kn-tree: {scope: subtree-admin}
       summary: Stores a value at one scope (tenant, org-node or profile; tier and platform in a `PlatformTx`, platform admin only).
       description: |
         A value already stored for that key and scope (and tier, profile or org node) answers `409` `CONFLICT` with
         `meta.id`, the stored value's id: `PATCH` it instead. An `org-node` value (kn-dev spec p9/08
         R2, R3, R6) names its node with the relationship `orgNodeId`: missing, or sent with another
         scope, is `400 INVALID_PAYLOAD`; the root is `400` `orgNodeIsRoot`; no node of the tenant is
-        `400` `enum`, each at `/data/relationships/orgNodeId`. Only a caller bound at the root
-        writes one.
+        `400` `enum`, each at `/data/relationships/orgNodeId`.
+
+        A caller bound below the root (a node admin, kn-dev spec p9/07 R29) writes only an
+        `org-node` value of a definition marked `nodeAdminEditable`, with the definition's write
+        permission, at a node in its reach, the binding node included: any other scope or key is
+        `403 FORBIDDEN` with `meta.reason: nodeAdmin`; a node out of reach (the root and the
+        binding node's ancestors included) is `400 orgNodeNotInReach` at
+        `/data/relationships/orgNodeId`. For a key with `nodeAdminChoices`, a value that is not
+        one of the choices at that node (`GET /api/setting-choices`) is `400 notAChoice` at
+        `/data/attributes/value`; `null` is always allowed. The same rules hold for `PATCH` and
+        `DELETE`; a node admin lists and reads only the values of marked keys at nodes in its
+        reach, and every other value is `404`.
       requestBody:
         required: true
         content:
@@ -336,7 +346,7 @@ paths:
       operationId: getSettingValue
       x-kn-agent: {expose: tool, tier: read, gate: {system: VIEW_SETUP}, toolset: admin}
       x-kn-caller: admin
-      x-kn-tree: {scope: root-only}
+      x-kn-tree: {scope: subtree-admin}
       summary: One stored value (its `links.self`).
       responses:
         '200':
@@ -355,7 +365,7 @@ paths:
       operationId: updateSettingValue
       x-kn-agent: {expose: tool, tier: plan, gate: {system: CUSTOMIZE_APPLICATION}, toolset: admin}
       x-kn-caller: admin
-      x-kn-tree: {scope: root-only}
+      x-kn-tree: {scope: subtree-admin}
       summary: Changes a stored value's `value`; `key`, `scope`, `tier` and the profile are immutable.
       requestBody:
         required: true
@@ -381,7 +391,7 @@ paths:
       operationId: deleteSettingValue
       x-kn-agent: {expose: tool, tier: plan, gate: {system: CUSTOMIZE_APPLICATION}, toolset: admin}
       x-kn-caller: admin
-      x-kn-tree: {scope: root-only}
+      x-kn-tree: {scope: subtree-admin}
       summary: Removes a stored value (the scope inherits again).
       responses:
         '204': { $ref: '../common/jsonapi.yaml#/components/responses/Deleted' }

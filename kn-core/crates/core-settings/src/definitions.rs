@@ -95,8 +95,102 @@ pub fn check(package: &Package, records: &[Map<String, Value>]) -> Vec<String> {
                 report(problem);
             }
         }
+        // Kn-dev spec p9/07 R28.
+        for problem in node_admin_problems(record, &definition, records, &owner) {
+            report(problem);
+        }
     }
     problems
+}
+
+/// The definition member that lets a node admin write a setting's `org-node` values (kn-dev
+/// spec p9/07 R28).
+pub const NODE_ADMIN_EDITABLE: &str = "nodeAdminEditable";
+
+/// The definition member that names the list setting of a marked key's choices (R28, R30).
+pub const NODE_ADMIN_CHOICES: &str = "nodeAdminChoices";
+
+/// Whether a definition record is marked [`NODE_ADMIN_EDITABLE`].
+pub fn node_admin_editable(record: &Map<String, Value>) -> bool {
+    record.get(NODE_ADMIN_EDITABLE).and_then(Value::as_bool) == Some(true)
+}
+
+/// Kn-dev spec p9/07 R28: `nodeAdminEditable` only on a definition that allows `org-node`, is
+/// not `protected` and is not a quota (category `quota` or a `quota` member); `nodeAdminChoices`
+/// only on a marked definition, naming a definition of `records` (the same package) whose schema
+/// is an array of names and that allows `org-node`. Each problem is `notApplicable` at its member.
+pub fn node_admin_problems(
+    record: &Map<String, Value>,
+    definition: &Definition,
+    records: &[Map<String, Value>],
+    owner: &str,
+) -> Vec<String> {
+    let mut problems = Vec::new();
+    let marked = node_admin_editable(record);
+    if let Some(flag) = record
+        .get(NODE_ADMIN_EDITABLE)
+        .filter(|v| !v.is_null() && !v.is_boolean())
+    {
+        problems.push(format!("/{NODE_ADMIN_EDITABLE}: {flag} is not a boolean"));
+    }
+    if marked {
+        let quota = definition.category == "quota" || record.get("quota").is_some_and(|q| !q.is_null());
+        if !definition.allows(Scope::OrgNode) {
+            problems.push(format!(
+                "/{NODE_ADMIN_EDITABLE}: notApplicable: a node admin writes org-node values, and \
+                 allowedScopes lacks org-node"
+            ));
+        }
+        if definition.protected {
+            problems.push(format!(
+                "/{NODE_ADMIN_EDITABLE}: notApplicable: a protected setting is the platform's"
+            ));
+        }
+        if quota {
+            problems.push(format!(
+                "/{NODE_ADMIN_EDITABLE}: notApplicable: a quota is never a node admin's"
+            ));
+        }
+    }
+    let Some(choices) = record.get(NODE_ADMIN_CHOICES).filter(|v| !v.is_null()) else {
+        return problems;
+    };
+    let Some(choices) = choices.as_str() else {
+        problems.push(format!("/{NODE_ADMIN_CHOICES}: {choices} is not a setting key"));
+        return problems;
+    };
+    if !marked {
+        problems.push(format!(
+            "/{NODE_ADMIN_CHOICES}: notApplicable: choices need {NODE_ADMIN_EDITABLE}"
+        ));
+    }
+    let named = records
+        .iter()
+        .find(|r| r.get("key").and_then(Value::as_str) == Some(choices))
+        .and_then(|r| parse(r, owner).ok());
+    match named {
+        None => problems.push(format!(
+            "/{NODE_ADMIN_CHOICES}: {choices} is no setting of the same package"
+        )),
+        Some(list) => {
+            if !is_name_list(&list.schema) || !list.allows(Scope::OrgNode) {
+                problems.push(format!(
+                    "/{NODE_ADMIN_CHOICES}: {choices} must be an array of names that allows org-node"
+                ));
+            }
+        }
+    }
+    problems
+}
+
+/// Whether `schema` is an array of strings (a choices list, R30).
+fn is_name_list(schema: &Value) -> bool {
+    schema.get("type").and_then(Value::as_str) == Some("array")
+        && schema
+            .get("items")
+            .and_then(|items| items.get("type"))
+            .and_then(Value::as_str)
+            == Some("string")
 }
 
 /// Checks 1 (key and namespace), 2 (schema), 3 (default), 5 (scopes) and the C15 unit rule of
@@ -306,6 +400,181 @@ mod tests {
     #[test]
     fn a_good_definition_passes() {
         assert_eq!(problems(|_| {}), Vec::<String>::new());
+    }
+
+    /// Kn-dev spec p9/07 R28: `nodeAdminEditable` only on an org-node, unprotected, non-quota
+    /// definition; each refusal is `notApplicable` at `/nodeAdminEditable`.
+    #[test]
+    fn node_admin_editable_needs_org_node_scope() {
+        let marked = |edit: fn(&mut Map<String, Value>)| {
+            problems(move |r| {
+                r.insert("category".into(), json!("ui"));
+                r.insert("key".into(), json!("ui.test-thing"));
+                r.insert("allowedScopes".into(), json!(["tenant", "org-node"]));
+                r.insert("exposure".into(), json!("admin"));
+                r.insert(NODE_ADMIN_EDITABLE.into(), json!(true));
+                edit(r);
+            })
+        };
+        assert_eq!(marked(|_| {}), Vec::<String>::new());
+        let refused = |found: Vec<String>, why: &str| {
+            assert!(
+                found
+                    .iter()
+                    .any(|p| p.contains("/nodeAdminEditable: notApplicable") && p.contains(why)),
+                "{found:?}"
+            );
+        };
+        refused(
+            marked(|r| {
+                r.insert("allowedScopes".into(), json!(["tenant"]));
+            }),
+            "org-node",
+        );
+        refused(
+            marked(|r| {
+                r.insert("protected".into(), json!(true));
+            }),
+            "protected",
+        );
+        refused(
+            marked(|r| {
+                r.insert("category".into(), json!("quota"));
+            }),
+            "quota",
+        );
+        // An unmarked definition with any scope passes, and `false` is no mark.
+        assert_eq!(
+            problems(|r| {
+                r.insert(NODE_ADMIN_EDITABLE.into(), json!(false));
+            }),
+            Vec::<String>::new()
+        );
+        assert!(
+            problems(|r| {
+                r.insert(NODE_ADMIN_EDITABLE.into(), json!("yes"));
+            })
+            .iter()
+            .any(|p| p.contains("/nodeAdminEditable")),
+        );
+    }
+
+    /// R28, R30: core marks exactly the four branding keys; three name their choices, which are
+    /// unmarked org-node lists; `notify.from.name` and `notify.relay.from-address` stay unmarked.
+    #[test]
+    fn packaged_marked_keys() {
+        let package = core();
+        let records: Vec<&Map<String, Value>> = package
+            .platform
+            .iter()
+            .filter(|file| file.resource == RESOURCE)
+            .flat_map(|file| file.records.iter())
+            .collect();
+        let mut marked: Vec<(&str, Option<&str>)> = records
+            .iter()
+            .filter(|r| node_admin_editable(r))
+            .map(|r| {
+                (
+                    r["key"].as_str().unwrap(),
+                    r.get(NODE_ADMIN_CHOICES).and_then(Value::as_str),
+                )
+            })
+            .collect();
+        marked.sort_unstable();
+        assert_eq!(
+            marked,
+            [
+                ("ui.brand.name", None),
+                ("ui.home.route", Some("ui.home.choices")),
+                ("ui.messages.set", Some("ui.messages.choices")),
+                ("ui.theme.active", Some("ui.theme.choices")),
+            ]
+        );
+        for choices in ["ui.theme.choices", "ui.messages.choices", "ui.home.choices"] {
+            let record = records.iter().find(|r| r["key"] == choices).unwrap();
+            assert!(!node_admin_editable(record), "{choices} is the provider's");
+            assert_eq!(record["default"], json!([]), "{choices}");
+            assert_eq!(record["allowedScopes"], json!(["tenant", "org-node"]), "{choices}");
+        }
+        let notify: Vec<Map<String, Value>> =
+            serde_json::from_str::<Value>(&notify_file("platform/setting-definitions.json")).unwrap()["records"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|r| r.as_object().unwrap().clone())
+                .collect();
+        for key in ["notify.from.name", "notify.relay.from-address"] {
+            let record = notify.iter().find(|r| r["key"] == key).unwrap();
+            assert!(!node_admin_editable(record), "{key} stays unmarked (§5 Q5)");
+        }
+        assert_eq!(check(&package, &package_records(&package)), Vec::<String>::new());
+    }
+
+    fn package_records(package: &Package) -> Vec<Map<String, Value>> {
+        package
+            .platform
+            .iter()
+            .filter(|file| file.resource == RESOURCE)
+            .flat_map(|file| file.records.iter().cloned())
+            .collect()
+    }
+
+    /// R28: `nodeAdminChoices` names an array-of-names setting of the same package that allows
+    /// org-node, and only on a marked definition.
+    #[test]
+    fn node_admin_choices_names_a_list_setting() {
+        let list = |schema: Value, scopes: Value| {
+            record(move |r| {
+                r.insert("key".into(), json!("ui.test-choices"));
+                r.insert("category".into(), json!("ui"));
+                r.insert("schema".into(), schema);
+                r.insert("default".into(), json!([]));
+                r.insert("allowedScopes".into(), scopes);
+                r.insert("exposure".into(), json!("admin"));
+            })
+        };
+        let marked = |choices: &str, editable: bool| {
+            let choices = choices.to_owned();
+            record(move |r| {
+                r.insert("key".into(), json!("ui.test-thing"));
+                r.insert("category".into(), json!("ui"));
+                r.insert("schema".into(), json!({"type": ["string", "null"]}));
+                r.insert("default".into(), Value::Null);
+                r.insert("allowedScopes".into(), json!(["tenant", "org-node"]));
+                r.insert("exposure".into(), json!("admin"));
+                r.insert(NODE_ADMIN_EDITABLE.into(), json!(editable));
+                r.insert(NODE_ADMIN_CHOICES.into(), json!(choices));
+            })
+        };
+        let names = json!({"type": "array", "items": {"type": "string"}});
+        let good = list(names.clone(), json!(["tenant", "org-node"]));
+        assert_eq!(
+            check(&core(), &[marked("ui.test-choices", true), good.clone()]),
+            Vec::<String>::new()
+        );
+        let refused = |records: &[Map<String, Value>], why: &str| {
+            let found = check(&core(), records);
+            assert!(
+                found.iter().any(|p| p.contains("/nodeAdminChoices") && p.contains(why)),
+                "{why}: {found:?}"
+            );
+        };
+        refused(
+            &[marked("ui.test-missing", true), good.clone()],
+            "no setting of the same package",
+        );
+        refused(&[marked("ui.test-choices", false), good], "need nodeAdminEditable");
+        refused(
+            &[
+                marked("ui.test-choices", true),
+                list(json!({"type": "integer"}), json!(["tenant", "org-node"])),
+            ],
+            "array of names",
+        );
+        refused(
+            &[marked("ui.test-choices", true), list(names, json!(["tenant"]))],
+            "array of names",
+        );
     }
 
     /// Spec p3/05 C12: a definition a tenant, profile or user can set never references a platform

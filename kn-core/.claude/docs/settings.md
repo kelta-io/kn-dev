@@ -88,6 +88,26 @@ p1/06), which answers `401`, `404` `TENANT_NOT_FOUND` or `503`.
   platform `ConfigChanged` on `kn.config.setting-platform-values.changed`, no version.
 - A delete of nothing is a success with no event (C13).
 
+### Node admins (kn-dev spec p9/07 R28–R30)
+
+- A definition may set `nodeAdminEditable: true` only with the `org-node` scope, not `protected`
+  and not a `quota` (`definitions::node_admin_problems`, `400 notApplicable` at
+  `/nodeAdminEditable`). `nodeAdminChoices` names an unmarked list setting with the `org-node`
+  scope whose items reference the same type as the marked key (`x-kn-ref`). Both are columns of
+  `setting_definition` (migration `0170_node_admin_settings.sql`), read per request. Core marks
+  `ui.theme.active`, `ui.messages.set`, `ui.home.route` (with `ui.theme.choices`,
+  `ui.messages.choices`, `ui.home.choices`) and `ui.brand.name`.
+- On `/api/admin/setting-values` a binding below the root is a node admin
+  (`node_admin::NodeAdmin::of`): it lists and reads only marked values at nodes in its reach
+  (`sees`), and writes only them (`check_write`): its binding node and below, the definition's
+  write permission on its bound profile, and for a key with choices a name in the effective list at
+  that node (`400 notAChoice` at `/data/attributes/value`). Any other key or scope is
+  `403 FORBIDDEN` `meta.reason: nodeAdmin`; a node out of reach `400 orgNodeNotInReach`.
+- `GET /api/setting-choices?filter[key]=&filter[orgNode]=` (`node_admin::add`) answers each
+  choice at the node as `{name, displayName}`, for a marked key with choices and a caller who may
+  write it there. The choice lists' `x-kn-ref` are `restrict`: a theme a list names, at a node or
+  the tenant, is `409 IN_USE` on delete.
+
 ## Hooks (`core_settings::hooks`, bound in `kn_core::wiring::bind`)
 
 - `tenants` defaults `default-tier`: a blank `edition` becomes `tenancy.default-tier`.

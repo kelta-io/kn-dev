@@ -674,7 +674,7 @@ eventTypes:
     subject: kn.audit.<tenantId>.user.status-changed
     stream: KN_AUDIT
     scope: tenant
-    producers: ["kn-core"]
+    producers: ["kn-core", "kn-identity"]
     audit: true
     severity: info
     lane: containment

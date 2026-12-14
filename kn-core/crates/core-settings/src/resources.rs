@@ -49,6 +49,10 @@ pub fn platform_resources() -> Vec<PlatformResource> {
                 defaulted("local", "BOOLEAN", json!(false)),
                 // Spec p6/03 C4: a sandbox's tenant value follows its parent's.
                 defaulted("sandboxInherit", "BOOLEAN", json!(false)),
+                // Kn-dev spec p9/07 R28, R30: a node admin writes its org-node values, and picks
+                // from the list setting `nodeAdminChoices` names.
+                defaulted("nodeAdminEditable", "BOOLEAN", json!(false)),
+                field("nodeAdminChoices", "STRING"),
                 defaulted("secret", "BOOLEAN", json!(false)),
                 defaulted("restartRequired", "BOOLEAN", json!(false)),
                 // Spec p2/06: how a quota's usage is counted; absent on every other setting.

@@ -92,8 +92,22 @@ async fn run(state: &crate::web::Identity, tenant: TenantId, id: Uuid, deadline:
         }
         let now = sql::fresh_now(&mut tx).await.map_err(|_| Unavailable)?;
         let expired = intent.expires_at.is_some_and(|value| value <= now);
+        // Kn-dev spec p9/07 R22 (decided 2026-12-13): a pending invitee is mailed only the link
+        // its node invitation marked as activating it.
+        let activating = match intent.identity.link() {
+            Some(link) if current.as_ref().is_some_and(fence::Current::invitee_pending) => sqlx::query_scalar(
+                "SELECT coalesce((SELECT activates_user FROM identity.claim_link WHERE tenant_id=$1 AND user_id=$2 AND id=$3),false)",
+            )
+            .bind(tenant.as_uuid())
+            .bind(user)
+            .bind(link)
+            .fetch_one(tx.conn())
+            .await
+            .map_err(|_| Unavailable)?,
+            _ => false,
+        };
         let valid_target = current.as_ref().is_some_and(|value| {
-            value.admits(intent.identity.purpose())
+            (value.admits(intent.identity.purpose()) || (activating && value.invitee_pending()))
                 && value.generation == intent.generation
                 && (!value.protected || intent.protected)
         });

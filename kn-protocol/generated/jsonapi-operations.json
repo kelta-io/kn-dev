@@ -4636,6 +4636,29 @@
     {
       "server": "/{tenantSlug}",
       "method": "GET",
+      "path": "/api/setting-choices",
+      "operationId": "listSettingChoices",
+      "caller": "admin",
+      "body": false,
+      "families": [
+        "filter"
+      ],
+      "familyParameters": [
+        "filter[key]",
+        "filter[orgNode]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/org-admin.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reads choices at the root through the settings tools."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
       "path": "/api/tenant-module-applies",
       "operationId": "listTenantModuleApplies",
       "caller": "admin",

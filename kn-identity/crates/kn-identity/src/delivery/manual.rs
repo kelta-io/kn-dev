@@ -143,6 +143,7 @@ async fn run(
                 credential_epoch: epoch,
                 resume: None,
                 headless: None,
+                activates: false,
             },
         )
         .await

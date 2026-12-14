@@ -650,13 +650,13 @@ pub const INTERNAL_PATH: &str = "/internal/tenants/{tenantId}/org-node-invitatio
 
 /// The receipt row and the invited node's name.
 const RECEIPT: &str = "SELECT i.user_id, i.org_node_id, n.name, i.user_type, i.subject_generation, \
-     i.initiator::text, i.created_at::text, \
+     i.initiator::text, i.created_at::text, i.existing_user, \
      (extract(epoch FROM clock_timestamp()) * 1000000)::bigint \
      FROM org_node_invitation i JOIN org_node n ON n.tenant_id = i.tenant_id AND n.id = i.org_node_id \
      WHERE i.tenant_id = $1 AND i.id = $2";
 
 /// One receipt row.
-type ReceiptRow = (Uuid, Uuid, String, String, String, String, String, i64);
+type ReceiptRow = (Uuid, Uuid, String, String, String, String, String, bool, i64);
 
 /// `GET /internal/tenants/{tenantId}/org-node-invitations/{id}` (R22; kn-protocol
 /// `openapi/internal/org-node-invitations.yaml`): `KN_INTERNAL_TOKEN` (`401`, no body), then the
@@ -694,7 +694,7 @@ pub(crate) async fn internal_read(
         .fetch_optional(tx.conn())
         .await?;
     tx.commit().await?;
-    let Some((user, node, name, user_type, generation, initiator, created_at, now)) = row else {
+    let Some((user, node, name, user_type, generation, initiator, created_at, existing, now)) = row else {
         return Err(not_found());
     };
     let initiator: Initiator =
@@ -714,6 +714,7 @@ pub(crate) async fn internal_read(
         "orgNodeId": node,
         "orgNodeName": name,
         "userType": user_type,
+        "existingUser": existing,
         "subjectGeneration": generation,
         "origin": "NODE_INVITATION",
         "initiator": initiator,

@@ -1835,6 +1835,8 @@ setting-definitions · table `setting_definition` · platform resource · kind `
 | `guard` | `BOOLEAN` | `guard` | default `false` |  |
 | `local` | `BOOLEAN` | `local` | default `false` |  |
 | `sandboxInherit` | `BOOLEAN` | `sandbox_inherit` | default `false` |  |
+| `nodeAdminEditable` | `BOOLEAN` | `node_admin_editable` | default `false` |  |
+| `nodeAdminChoices` | `STRING` | `node_admin_choices` |  |  |
 | `secret` | `BOOLEAN` | `secret` | default `false` |  |
 | `restartRequired` | `BOOLEAN` | `restart_required` | default `false` |  |
 | `quota` | `JSON` | `quota` |  |  |
