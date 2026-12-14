@@ -395,6 +395,49 @@ async fn root_write_refuses_a_node_write(pool: PgPoolOptions, connect: PgConnect
         .unwrap();
     assert_eq!(deleted.rows_affected(), 0, "delete");
     tx.rollback().await.unwrap();
+    // Kn-dev spec p9/13 R3: `ui_hierarchy` is `root-write` with no personal column: a node
+    // writes no row, reads every one.
+    let hierarchy = |name: &'static str| {
+        sqlx::query(
+            "INSERT INTO ui_hierarchy (id, tenant_id, name, display_name, levels) \
+             VALUES (gen_random_uuid(), $1, $2, $2, '[]')",
+        )
+        .bind(tenant)
+        .bind(name)
+    };
+    let mut tx =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::node(t.a))
+            .await
+            .unwrap();
+    let refused = hierarchy("tree-at-node").execute(tx.conn()).await.unwrap_err();
+    assert!(refused.to_string().contains("row-level security"), "{refused}");
+    tx.rollback().await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
+    hierarchy("tree").execute(tx.conn()).await.unwrap();
+    tx.commit().await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::node(t.a))
+            .await
+            .unwrap();
+    let read: i64 = sqlx::query_scalar("SELECT count(*) FROM ui_hierarchy WHERE name = 'tree'")
+        .fetch_one(tx.conn())
+        .await
+        .unwrap();
+    assert_eq!(read, 1, "a hierarchy is read at a node");
+    let updated = sqlx::query("UPDATE ui_hierarchy SET display_name = 'x' WHERE name = 'tree'")
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    assert_eq!(updated.rows_affected(), 0, "hierarchy update");
+    let deleted = sqlx::query("DELETE FROM ui_hierarchy WHERE name = 'tree'")
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    assert_eq!(deleted.rows_affected(), 0, "hierarchy delete");
+    tx.rollback().await.unwrap();
     h.stop().await;
 }
 

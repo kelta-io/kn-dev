@@ -43,6 +43,7 @@ import { CardNode } from '../layout/Card.tsx';
 import { TabNode, TabsNode } from '../layout/Tabs.tsx';
 import { MenuTreeNode } from '../MenuTree.tsx';
 import { ModuleRouteButtonNode } from '../module-route-button/ModuleRouteButton.tsx';
+import { OrgNodeUsageNode } from '../org-usage/OrgNodeUsage.tsx';
 import { ProgressNode } from '../progress/Progress.tsx';
 import { PropertyListNode } from '../property-list/PropertyList.tsx';
 import { RecordControlNode } from '../RecordControl.tsx';
@@ -275,6 +276,7 @@ const IMPLEMENTATIONS: Readonly<
   'kn.alert': { Component: AlertNode as never },
   'kn.stage-path': { Component: StagePathNode as never },
   'kn.timeline': { Component: TimelineNode as never },
+  'kn.org-node-usage': { Component: OrgNodeUsageNode as never },
   'kn.progress': { Component: ProgressNode as never },
   'kn.tree': {
     Component: (node) => (

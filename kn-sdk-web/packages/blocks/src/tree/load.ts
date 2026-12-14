@@ -17,7 +17,7 @@ import {
   recordPath,
 } from '@kn/sdk';
 import { fieldVisibility } from '../fields.ts';
-import { bind, type FieldKind, fieldKind, isTagged, parse } from '../relative.ts';
+import { bind, type FieldKind, fieldKind, idKind, isTagged, parse } from '../relative.ts';
 import {
   idOfKey,
   isLeafLevel,
@@ -34,6 +34,8 @@ export interface ReadContext {
   readonly levels: readonly TreeLevel[];
   readonly permissions: PrincipalPermissions;
   readonly userId: string | null;
+  /** The caller's binding node, which `{"$user": "orgNode"}` binds to (kn-dev spec p9/13 R5). */
+  readonly orgNodeId?: string | null | undefined;
   /**
    * The instant a load binds its relative values at (RFC 3339; kn-dev spec p8/18 R16): a list
    * page and its child counts share one. Default: when the read starts.
@@ -104,15 +106,20 @@ function boundValue(level: TreeLevel, filter: TreeLevelFilter, context: ReadCont
   const kind: FieldKind =
     token?.kind === 'user'
       ? 'user'
-      : token?.kind === 'now'
-        ? 'datetime'
-        : (context.kinds?.get(`${level.collection}.${filter.field}`) ?? 'other');
+      : token?.kind === 'orgNode'
+        ? filter.field === 'id'
+          ? idKind(level.collection)
+          : 'orgNode'
+        : token?.kind === 'now'
+          ? 'datetime'
+          : (context.kinds?.get(`${level.collection}.${filter.field}`) ?? 'other');
   const bound = bind(
     value,
     kind,
     context.now ?? new Date().toISOString(),
     context.timeZone ?? runtimeZone(),
     context.userId,
+    context.orgNodeId,
   );
   return 'value' in bound ? bound.value : null;
 }

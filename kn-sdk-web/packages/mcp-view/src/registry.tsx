@@ -41,6 +41,7 @@ import { AlertNode } from '../../blocks/src/layout/Alert.tsx';
 import { CardNode } from '../../blocks/src/layout/Card.tsx';
 import { TabNode, TabsNode } from '../../blocks/src/layout/Tabs.tsx';
 import { RecordListNode } from '../../blocks/src/list/RecordListNode.tsx';
+import { OrgNodeUsageNode } from '../../blocks/src/org-usage/OrgNodeUsage.tsx';
 import { ProgressNode } from '../../blocks/src/progress/Progress.tsx';
 import { PropertyListNode } from '../../blocks/src/property-list/PropertyList.tsx';
 import { RecordControlNode } from '../../blocks/src/RecordControl.tsx';
@@ -191,6 +192,8 @@ export const NODES: Readonly<Record<string, ViewRegistryEntry['Component']>> = {
   'kn.record-list': RecordListNode as never,
   'kn.data-table': DataTableNode as never,
   'kn.interval-tree': IntervalTreeNode as never,
+  // Kn-dev spec p9/13 R10: two GETs, no write and no port.
+  'kn.org-node-usage': OrgNodeUsageNode as never,
   'kn.property-list': PropertyListNode as never,
   'kn.text-input': TextInputNode as never,
   'kn.choice-input': ChoiceInputNode as never,

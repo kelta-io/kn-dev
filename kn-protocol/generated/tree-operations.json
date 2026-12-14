@@ -2457,6 +2457,18 @@
       "owner": "core",
       "base": "root",
       "tenant": true,
+      "pattern": "/api/org-nodes/_aggregate",
+      "method": "GET",
+      "operationId": "aggregateOrgNodesAsNodeAdmin",
+      "file": "openapi/core/org-admin.yaml",
+      "tree": {
+        "scope": "subtree-admin"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
       "pattern": "/api/org-nodes/{id}",
       "method": "GET",
       "operationId": "getOrgNodeAsNodeAdmin",

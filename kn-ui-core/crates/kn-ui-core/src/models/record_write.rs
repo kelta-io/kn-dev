@@ -146,6 +146,17 @@ pub(crate) fn save_error(reply: &Reply) -> SaveError {
             SaveError::Fields { fields, summary }
         }
         Some(403) if code == Some("READ_ONLY_COLLECTION") => SaveError::ReadOnly,
+        // A refusal that names the field it is about (kn-dev spec p9/13 R15: a profile the caller
+        // may not grant, a node outside its subtree) shows at that field, whatever its status.
+        Some(403 | 409 | 422)
+            if !errors.is_empty()
+                && errors
+                    .iter()
+                    .all(|error| pointer_field(str_of(&error["source"], "pointer")).is_some()) =>
+        {
+            let (fields, summary) = field_errors(errors);
+            SaveError::Fields { fields, summary }
+        }
         _ => SaveError::Other(detail),
     }
 }
@@ -239,6 +250,45 @@ mod tests {
         assert_eq!(
             save_error(&answer(500, json!([{"detail": "Boom"}]))),
             SaveError::Other(Some("Boom".to_owned()))
+        );
+    }
+
+    /// Kn-dev spec p9/13 R15: a `403` or `409` that points at a field shows there; one that
+    /// points nowhere (an ancestor's quota) stays the form's failure.
+    #[test]
+    fn a_pointed_refusal_shows_at_its_field() {
+        let answer = |status: u64, errors: Value| Reply::Answer {
+            status,
+            headers: Map::new(),
+            body: Some(json!({"errors": errors})),
+        };
+        assert_eq!(
+            save_error(&answer(
+                403,
+                json!([{"code": "PROFILE_NOT_ASSIGNABLE", "detail": "Not yours to grant",
+                    "source": {"pointer": "/data/relationships/profile"}}]),
+            )),
+            SaveError::Fields {
+                fields: json!({"profile": ["Not yours to grant"]})
+                    .as_object()
+                    .cloned()
+                    .unwrap_or_default(),
+                summary: Vec::new(),
+            }
+        );
+        assert_eq!(
+            save_error(&answer(
+                409,
+                json!([{"code": "QUOTA_EXCEEDED", "detail": "Used up above your node"}]),
+            )),
+            SaveError::Other(Some("Used up above your node".to_owned()))
+        );
+        assert_eq!(
+            save_error(&answer(
+                403,
+                json!([{"code": "FORBIDDEN", "source": {"pointer": "/data"}}])
+            )),
+            SaveError::Other(None)
         );
     }
 }

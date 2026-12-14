@@ -318,6 +318,10 @@ fn direct_store_reads_are_the_checked_list() {
             // Spec p3/09 C3: the trigger type, the row it names and the writer's profile, read to
             // check a flow's trigger; nothing is served.
             "core-authz/src/trigger_permission.rs",
+            // Kn-dev spec p9/13 R2: the route and component rows the manifest's route filter
+            // reads, to decide which setup views a binding below the root renders; nothing is
+            // served.
+            "core-authz/src/views.rs",
             "core-config/src/run.rs",
             // Kn-dev spec p6/12 C6, C9: a template's save reads its assets' sizes and the fields
             // delete guard reads the templates; nothing is served.

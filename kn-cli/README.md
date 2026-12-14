@@ -45,6 +45,17 @@ kelta auth login --base-url https://<host>/<tenant> --with-token < token.txt
 (`--offline` skips the request). `kelta auth logout` signs out: it revokes the OAuth tokens and
 deletes them; for a token profile `--revoke` also revokes the token on the platform.
 
+### Where you work
+
+A sign-in is bound to one of your assignments (a place in the tenant's organization and a
+profile there). `kelta auth switch` lists your live assignments as the server orders them: id,
+node, its type, profile, and `*` on the active one. `kelta auth switch <assignment-id>` moves the
+session to that assignment in place (the refresh grant with `org_assignment`); the server checks
+the id. One that is not yours, or not live, exits 2 with `ASSIGNMENT_NOT_LIVE`; one that needs a
+stronger sign-in than this session has exits 2 with `STEP_UP_REQUIRED`: run
+`kelta auth login --select-account`, which signs in again and lets you choose. A personal access
+token keeps the assignment it was created at and cannot switch.
+
 ## Profiles
 
 A profile is one tenant on one platform. The first sign-in creates `default`;
@@ -328,7 +339,7 @@ terminal, a failure prints a JSON:API error document on stderr with its code in 
 |---|---|
 | 0 | Done |
 | 1 | The request or the machine failed (network, store, server, digest) |
-| 2 | Invalid arguments, or a confirmation was needed; an environment connection where a profile is needed (`PROFILE_REQUIRED`), a client with no file on this system (`CLIENT_NOT_ON_THIS_OS`); an unknown or read-only config type (`UNKNOWN_CONFIG_TYPE`, `CONFIG_TYPE_READ_ONLY`); a flag that changes the key (`KEY_MISMATCH`); an unknown or platform-maintained field (`UNKNOWN_FIELD`, `FIELD_NOT_WRITABLE`), a value that does not fit its type (`INVALID_VALUE`), a secret given as an argument (`SECRET_ON_COMMAND_LINE`), a setting that is not a quota (`NOT_A_QUOTA`) |
+| 2 | Invalid arguments, or a confirmation was needed; an environment connection where a profile is needed (`PROFILE_REQUIRED`), a client with no file on this system (`CLIENT_NOT_ON_THIS_OS`); an unknown or read-only config type (`UNKNOWN_CONFIG_TYPE`, `CONFIG_TYPE_READ_ONLY`); a flag that changes the key (`KEY_MISMATCH`); an unknown or platform-maintained field (`UNKNOWN_FIELD`, `FIELD_NOT_WRITABLE`), a value that does not fit its type (`INVALID_VALUE`), a secret given as an argument (`SECRET_ON_COMMAND_LINE`), a setting that is not a quota (`NOT_A_QUOTA`); an assignment that is not one of your live ones (`ASSIGNMENT_NOT_LIVE`) or that needs `kelta auth login --select-account` (`STEP_UP_REQUIRED`) |
 | 3 | Not signed in, or the session ended; a personal access token on a command that issues a credential (`SESSION_REQUIRED`) |
 | 4 | No such profile, config item, record, flow, user or tenant, or kn-mcp is not installed on the tenant (`MCP_NOT_INSTALLED`; `CONFIG_ITEM_NOT_FOUND`, `FLOW_NOT_FOUND`, `USER_NOT_FOUND`, `TENANT_NOT_FOUND`, `SANDBOX_NOT_FOUND`) |
 | 5 | The profile already exists; the item changed since it was read (`ITEM_CHANGED`), a destructive plan without `--allow-destructive` (`DESTRUCTIVE_NOT_ALLOWED`), a blocked plan (`PLAN_BLOCKED`), a plan that moved (`PLAN_STALE`), a plan whose digest is not the one approved (`PLAN_CHANGED`), an operation plan this kelta does not know (`PLAN_UNKNOWN_OPERATION`) or that is not pending (`PLAN_NOT_PENDING`); a stale write (`STALE_WRITE`), a final run (`FLOW_RUN_FINAL`), an existing file (`FILE_EXISTS`), a rate limit |

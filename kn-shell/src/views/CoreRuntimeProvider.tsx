@@ -152,7 +152,9 @@ function ConfirmPrompt({
  * settings as its `settings` member (the core reads `ui.manifest.recheck-seconds` there) and the
  * caller's `principal-permissions` as `principal.permissions` (what a block may offer: an edit, a
  * stage move, a record route), and the signed-in user's id as `principal.id` (what a `$user`
- * filter value becomes, spec p3/12 C11; none for a guest). The server's manifest carries none of
+ * filter value becomes, spec p3/12 C11; none for a guest), and the binding node as `principal.orgNode`
+ * (what `{"$user": "orgNode"}` becomes, kn-dev spec p9/13 R5: `/api/me`'s `orgNode`, the root's
+ * included; omitted when absent). The server's manifest carries none of
  * them; the shell reads them from `/api/me/settings` and `/api/me?include=permissions`. Its `adapters` member is the host's:
  * the web shell offers module direct actions and `flow.launch` (spec p3/12 C13, p6/06 C15).
  */
@@ -161,8 +163,13 @@ export function coreManifest(
   settings: Readonly<Record<string, unknown>>,
   permissions: PrincipalPermissions,
   userId: string | null,
+  orgNode: string | null = null,
 ): unknown {
-  const principal = userId === null ? { permissions } : { id: userId, permissions };
+  const principal = {
+    ...(userId === null ? {} : { id: userId }),
+    ...(orgNode === null ? {} : { orgNode }),
+    permissions,
+  };
   const host = { settings, principal, adapters: WEB_ADAPTERS };
   if (typeof document !== 'object' || document === null) return host;
   const data = (document as { data?: unknown }).data;
@@ -299,7 +306,7 @@ export function CoreRuntimeProvider({ children }: { readonly children: ReactNode
       .then((setup) =>
         loadUiCore(
           [...(blocksCompiled as unknown[]), ...(shellCompiled as unknown[]), ...(setup.default as unknown[])],
-          coreManifest(manifestDocument, settings, permissions, principal.userId),
+          coreManifest(manifestDocument, settings, permissions, principal.userId, principal.bindingNodeId),
           {
             now: new Date().toISOString(),
             timeZone: principal.timeZone ?? deviceZone(),
@@ -365,13 +372,14 @@ export function CoreRuntimeProvider({ children }: { readonly children: ReactNode
   const clientSettings = shell.settings;
   const permissions = shell.permissions;
   const userId = shell.principal.userId;
+  const orgNode = shell.principal.bindingNodeId;
   useEffect(() => {
     if (runtime !== null && manifest !== undefined)
       runtime.send({
         kind: 'manifest',
-        document: coreManifest(manifest, clientSettings, permissions, userId),
+        document: coreManifest(manifest, clientSettings, permissions, userId, orgNode),
       } as never);
-  }, [runtime, manifest, clientSettings, permissions, userId]);
+  }, [runtime, manifest, clientSettings, permissions, userId, orgNode]);
 
   // To the route's `RouteError`, after every hook of this render.
   if (failed !== null) throw failed;

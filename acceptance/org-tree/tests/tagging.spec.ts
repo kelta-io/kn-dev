@@ -85,6 +85,8 @@ const OPEN = [
   ...['GET /api/assignable-profiles', 'POST /api/org-node-invitations'],
   // spec p9/11 R24: a node's usage, in reach
   'GET /api/org-node-usage',
+  // spec p9/13 R7: a node admin's count of the nodes in reach
+  'GET /api/org-nodes/_aggregate',
   // spec p9/07 R29, R30, R32: a node admin's branding values and their choices
   ...['GET /api/admin/setting-values', 'POST /api/admin/setting-values', 'GET /api/admin/setting-values/{id}'],
   ...['PATCH /api/admin/setting-values/{id}', 'DELETE /api/admin/setting-values/{id}', 'GET /api/setting-choices'],

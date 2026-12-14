@@ -28,6 +28,11 @@ export interface Principal {
    * the next sign-in's `kn_org_node` (kn-dev spec p9/08 R13).
    */
   readonly orgNodeId: string | null;
+  /**
+   * The binding node as served: `/api/me`'s `orgNode` id, the root's included, or null when the
+   * server names none. The shared core binds `{"$user": "orgNode"}` to it (kn-dev spec p9/13 R5).
+   */
+  readonly bindingNodeId: string | null;
   /** The zone views compute in (kn-dev spec p2/43 Q1): the user's, else the tenant default; null for the device's. */
   readonly timeZone: string | null;
   /**
@@ -430,6 +435,7 @@ export function readMe(document: unknown): {
       profileId: str(profile.id),
       orgAssignmentId: str(assignment.id),
       orgNodeId: node === tenant ? null : node,
+      bindingNodeId: node,
       timeZone: str(a.timeZone),
       locale: str(a.locale),
     },

@@ -17,6 +17,7 @@ pub(crate) mod map;
 pub(crate) mod menu_tree;
 pub(crate) mod module_call;
 pub(crate) mod module_route_button;
+pub(crate) mod org_node_usage;
 pub(crate) mod own_setting;
 pub(crate) mod property_list;
 pub(crate) mod record_detail;

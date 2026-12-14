@@ -22,6 +22,7 @@ It needs no session.
 | `--base-url <url>` | the tenant, <origin>/<slug> (default: the profile’s) |
 | `--no-browser` | print the sign-in URL instead of opening a browser |
 | `--with-token` | read a personal access token from standard input |
+| `--select-account` | choose where to work (which of your assignments) at sign-in |
 | `--issuer <url>` | the issuer (default: from <origin>/cli/config.json) |
 | `--client-id <id>` | the OAuth client (default: from <origin>/cli/config.json) |
 | `--timeout <seconds>` | how long to wait for the sign-in, 10-1800 (default 300) |
@@ -37,6 +38,12 @@ It needs no session.
 
   ```bash
   kelta auth login --base-url https://<host>/<slug> --with-token
+  ```
+
+- sign the active profile in again, choosing which assignment to work in:
+
+  ```bash
+  kelta auth login --select-account
   ```
 
 ### kelta auth logout
@@ -89,6 +96,28 @@ It needs a session.
 
   ```bash
   kelta auth status --offline --output json
+  ```
+
+### kelta auth switch
+
+List your live assignments, or switch the session to one of them (where you work).
+
+```text
+kelta auth switch [assignment-id]
+```
+
+It needs a session.
+
+- list your live assignments; * marks the active one:
+
+  ```bash
+  kelta auth switch
+  ```
+
+- switch the session to that assignment:
+
+  ```bash
+  kelta auth switch <assignment-id>
   ```
 
 ## kelta profile

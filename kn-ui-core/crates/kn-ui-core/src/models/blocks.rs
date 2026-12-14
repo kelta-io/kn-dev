@@ -8,9 +8,9 @@ use serde_json::{Map, Value};
 use crate::controller::{Controller, Env};
 use crate::io::{Io, Reply};
 use crate::models::{
-    favorites, image, layout, map, menu_tree, module_route_button, record_detail, record_form,
-    record_input, record_list, record_page, row_actions, signature, split_view, stage_path,
-    timeline, tree_block, upload_button, value_input, wizard,
+    favorites, image, layout, map, menu_tree, module_route_button, org_node_usage, record_detail,
+    record_form, record_input, record_list, record_page, row_actions, signature, split_view,
+    stage_path, timeline, tree_block, upload_button, value_input, wizard,
 };
 
 /// Whether `key` keeps a model from requests of its own (reads, or a flow such as an upload).
@@ -49,6 +49,8 @@ pub(crate) fn has_reads(key: &str) -> bool {
             | "kn.card"
             | "kn.stage-path"
             | "kn.timeline"
+            // Kn-dev spec p9/13 R10: a node's usage and health.
+            | org_node_usage::KEY
     ) || value_input::KEYS.contains(&key)
 }
 
@@ -87,6 +89,7 @@ pub(crate) fn block_model(
         "kn.split-view" => split_view::model(controller, node, props, env),
         "kn.stage-path" => stage_path::model(controller, node, props, env),
         "kn.timeline" => timeline::model(controller, node, props, env),
+        org_node_usage::KEY => org_node_usage::model(controller, node, props, env),
         // Its row actions join the source's model (`row_actions::with_row_actions`).
         _ => layout::model(controller, node, key, props, env).unwrap_or(Value::Null),
     }
@@ -107,6 +110,7 @@ pub(crate) fn restarts(key: &str) -> bool {
             | "kn.record-input"
             | image::KEY
             | "kn.stage-path"
+            | org_node_usage::KEY
     )
 }
 
@@ -153,6 +157,7 @@ pub(crate) fn start(
         }
         signature::KEY => signature::start(controller, io, env, node, props),
         "kn.stage-path" => stage_path::start(controller, io, env, node, props),
+        org_node_usage::KEY => org_node_usage::start(controller, io, env, node, props),
         _ => {}
     }
 }
@@ -191,6 +196,7 @@ pub(crate) fn answered(
         image::KEY => image::answered(controller, io, env, node, step, reply),
         "kn.split-view" => split_view::answered(controller, io, node, step, reply),
         "kn.stage-path" => stage_path::answered(controller, io, env, node, step, reply),
+        org_node_usage::KEY => org_node_usage::answered(controller, io, node, step, reply),
         _ => layout::answered(controller, io, env, node, key, step, reply),
     }
 }
@@ -377,6 +383,9 @@ pub(crate) fn event(
         }
         "kn.stage-path" => stage_path::event(controller, io, env, node, props, name, payload),
         "kn.timeline" => timeline::event(controller, io, node, props, name, payload),
+        org_node_usage::KEY => {
+            org_node_usage::event(controller, io, env, node, props, name, payload)
+        }
         _ => layout::event(controller, io, env, node, key, props, name, payload),
     }
 }

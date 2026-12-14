@@ -4,7 +4,11 @@
 // (kn-dev spec p2/01); `shell.theme-mode` and `shell.density` are radio groups whose choice
 // applies at once and is written as the caller's own value (kn-dev spec p2/23 → Shell, R2, R7).
 // `shell.switch-assignment` is a radio group of the caller's live assignments, shown only with more
-// than one, the active one checked; a choice switches this sign-in (kn-dev spec p9/02 C16).
+// than one, the active one checked; a choice switches this sign-in (kn-dev spec p9/02 C16). The
+// group holds at most `ui.org-switcher.menu-items` of them in served order, the active one always
+// among them, then "All places…", which opens `AssignmentDialog` (kn-dev spec p9/13 R18). Below the
+// root the hub `core.setup` is not offered, so the Setup entry opens the first offered setup route
+// (`setupEntry`, kn-dev spec p9/13 R1).
 
 import type { UiMenuItems } from '@kn/sdk';
 import { useApi } from '@kn/sdk/react';
@@ -18,7 +22,6 @@ import {
   MenuRadioGroup,
   MenuSeparator,
   THEME_MODES,
-  toast,
   useT,
 } from '@kn/ui';
 import { useQuery } from '@tanstack/react-query';
@@ -28,69 +31,21 @@ import { useShellNavigation } from '../router/navigation.ts';
 import { useShell } from '../shell/context.tsx';
 import { DENSITIES } from '../theme/apply.ts';
 import { useTheme } from '../theme/provider.tsx';
+import { AssignmentDialog } from './AssignmentDialog.tsx';
+import { boundedAssignments, MENU_ITEMS_SETTING, menuItemsLimit, useAssignments, useSwitchTo } from './assignments.ts';
 import { useRegionItems } from './MenuItems.tsx';
+import { SETUP_HUB, setupEntry } from './setupEntry.ts';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher.tsx';
 
 const API_TOKENS_ROUTE = 'core.account.tokens';
+/** The value of the group's last option, "All places…": never an assignment id (those are UUIDs). */
+const ALL_PLACES = 'shell.assignment.all';
 
 /**
  * A `user` row with its action as a string: `@kn/sdk`'s generated enum does not name
  * `shell.switch-assignment` until kn-protocol's `ui-menu-items.v1` does (kn-dev spec p9/02 C16).
  */
 type MenuRow = Omit<UiMenuItems[number], 'action'> & { readonly action?: string };
-
-/** One of the caller's live assignments, as `GET /api/me/org-assignments` names it (R27). */
-export interface AssignmentChoice {
-  readonly id: string;
-  readonly node: string;
-  readonly profile: string;
-}
-
-interface Resource {
-  readonly type?: unknown;
-  readonly id?: unknown;
-  readonly attributes?: Readonly<Record<string, unknown>>;
-  readonly relationships?: Readonly<
-    Record<string, { readonly data?: { readonly type?: unknown; readonly id?: unknown } | null }>
-  >;
-}
-
-/** The list's rows with their node's and profile's names from `included`; a row without both is left out. */
-export function assignmentChoices(document: {
-  readonly data?: readonly Resource[];
-  readonly included?: readonly Resource[];
-}): AssignmentChoice[] {
-  const included = document.included ?? [];
-  const nameOf = (
-    relationship: { readonly data?: { readonly type?: unknown; readonly id?: unknown } | null } | undefined,
-  ) => {
-    const target = relationship?.data;
-    const found = included.find((resource) => resource.type === target?.type && resource.id === target?.id);
-    const name = found?.attributes?.name;
-    return typeof name === 'string' ? name : null;
-  };
-  return (document.data ?? []).flatMap((row): AssignmentChoice[] => {
-    const node = nameOf(row.relationships?.orgNode);
-    const profile = nameOf(row.relationships?.profile);
-    return typeof row.id === 'string' && node !== null && profile !== null ? [{ id: row.id, node, profile }] : [];
-  });
-}
-
-/** The caller's live assignments, read only when the menu has the switch row. */
-function useAssignments(enabled: boolean): readonly AssignmentChoice[] {
-  const api = useApi();
-  const listed = useQuery({
-    queryKey: ['org-assignments', 'me'],
-    queryFn: async () => {
-      const answer = await api.get<Parameters<typeof assignmentChoices>[0]>('/api/me/org-assignments', {
-        query: { include: 'orgNode,profile' },
-      });
-      return assignmentChoices(answer.data);
-    },
-    enabled,
-  });
-  return listed.data ?? [];
-}
 
 /**
  * Whether the menu shows API tokens: the route exists and self-service is on; with it off, only
@@ -118,23 +73,30 @@ export function UserMenu({ area }: { readonly area: MenuArea }): ReactNode {
   const navigation = useShellNavigation();
   const look = useTheme();
   const [switching, setSwitching] = useState(false);
+  const [allPlaces, setAllPlaces] = useState(false);
   const who = shell.email ?? shell.workspace.name;
   const apiTokens = useApiTokensEntry();
 
   const rows: readonly MenuRow[] = useRegionItems('user', area);
   const assignments = useAssignments(rows.some((row) => row.action === 'shell.switch-assignment'));
+  const switchTo = useSwitchTo();
+  const active = shell.principal.orgAssignmentId;
+  const bounded = boundedAssignments(assignments, active, menuItemsLimit(shell.settings[MENU_ITEMS_SETTING]));
   const chooseAssignment = (id: string): void => {
-    if (id === shell.principal.orgAssignmentId) {
+    if (id === ALL_PLACES) {
+      // Open after the menu has closed and handed focus back, so the dialog keeps it.
+      window.setTimeout(() => setAllPlaces(true), 0);
       return;
     }
-    void shell.switchAssignment(id).then((outcome) => {
-      if (outcome.kind === 'invalid-target') {
-        toast(t('shell.assignment.invalid'), 'danger');
-      } else if (outcome.kind === 'failed') {
-        toast(t('shell.assignment.failed'), 'danger');
-      }
-    });
+    // Only an id read from `GET /api/me/org-assignments` is sent (kn-dev spec p9/13 R23).
+    if (bounded.shown.some((assignment) => assignment.id === id)) {
+      switchTo(id);
+    }
   };
+  // The hub's fallback (R1): only when the hub is not offered, and only in the app's chrome, where
+  // the seeded Setup row sits.
+  const setupFallback =
+    area === 'app' && !navigation.has(SETUP_HUB) ? setupEntry(shell.routes.rows, shell.setupCategories) : null;
 
   const actions: Readonly<Record<string, MenuItem | null>> = {
     // A custom host is one workspace (kn-dev spec p9/10 R26): no chooser, no switcher.
@@ -159,8 +121,22 @@ export function UserMenu({ area }: { readonly area: MenuArea }): ReactNode {
     'shell.sign-out': { key: 'sign-out', label: t('auth.signOut'), icon: 'log-out', onSelect: shell.signOut },
   };
 
+  const setupItem: MenuItem | null =
+    setupFallback === null || rows.some((row) => row.route === setupFallback)
+      ? null
+      : {
+          key: 'setup',
+          label: t('shell.menu.setup'),
+          icon: 'settings',
+          testId: 'user-menu-setup',
+          onSelect: () => navigation.navigate(setupFallback),
+        };
   const items = rows.flatMap((row): MenuItem[] => {
     const icon = row.icon === undefined ? {} : { icon: row.icon };
+    if (setupItem !== null && row.action === 'shell.sign-out') {
+      const action = actions['shell.sign-out'];
+      return action ? [setupItem, { ...action, key: row.key, testId: `user-menu-${row.key}`, ...icon }] : [setupItem];
+    }
     if (row.route !== undefined) {
       const { route, params, query } = row;
       return [
@@ -184,11 +160,14 @@ export function UserMenu({ area }: { readonly area: MenuArea }): ReactNode {
             <MenuChoice
               key={row.key}
               label={t('shell.menu.whereYouWork')}
-              value={shell.principal.orgAssignmentId ?? ''}
-              values={assignments.map((assignment) => assignment.id)}
+              value={active ?? ''}
+              values={[...bounded.shown.map((assignment) => assignment.id), ...(bounded.more ? [ALL_PLACES] : [])]}
               onChoose={chooseAssignment}
               option={(id) => {
-                const assignment = assignments.find((candidate) => candidate.id === id);
+                if (id === ALL_PLACES) {
+                  return { label: t('shell.assignment.all'), testId: 'assignment-all' };
+                }
+                const assignment = bounded.shown.find((candidate) => candidate.id === id);
                 return {
                   label: t('shell.menu.assignment', {
                     node: assignment?.node ?? '',
@@ -248,6 +227,7 @@ export function UserMenu({ area }: { readonly area: MenuArea }): ReactNode {
         {groups}
       </Menu>
       <WorkspaceSwitcher open={switching} onOpenChange={setSwitching} />
+      <AssignmentDialog open={allPlaces} onOpenChange={setAllPlaces} assignments={assignments} />
     </>
   );
 }

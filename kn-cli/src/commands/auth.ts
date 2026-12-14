@@ -1,8 +1,10 @@
 /**
- * `kelta auth login|logout|status` (spec p5/19 R1–R4, R8, R9, C1–C10).
+ * `kelta auth login|logout|status` (spec p5/19 R1–R4, R8, R9, C1–C10) and `kelta auth switch`
+ * (kn-dev spec p9/13 R22, R23).
  */
 import { browserLogin } from '../auth/login.ts';
 import { signOut } from '../auth/logout.ts';
+import { switchAssignment } from '../auth/switch.ts';
 import { readToken, tokenLogin } from '../auth/withToken.ts';
 import { type CommandDefinition, type Context, intOption, stringOption } from '../command.ts';
 import { readBaseUrl } from '../config/baseUrl.ts';
@@ -29,6 +31,10 @@ export const login: CommandDefinition = {
     { flags: '--base-url <url>', description: 'the tenant, <origin>/<slug> (default: the profile’s)' },
     { flags: '--no-browser', description: 'print the sign-in URL instead of opening a browser' },
     { flags: '--with-token', description: 'read a personal access token from standard input' },
+    {
+      flags: '--select-account',
+      description: 'choose where to work (which of your assignments) at sign-in',
+    },
     { flags: '--issuer <url>', description: 'the issuer (default: from <origin>/cli/config.json)' },
     { flags: '--client-id <id>', description: 'the OAuth client (default: from <origin>/cli/config.json)' },
     { flags: '--timeout <seconds>', description: 'how long to wait for the sign-in, 10-1800 (default 300)' },
@@ -45,6 +51,10 @@ export const login: CommandDefinition = {
       command: 'kelta auth login --base-url https://<host>/<slug> --with-token',
       description: 'store a personal access token read from standard input',
     },
+    {
+      command: 'kelta auth login --select-account',
+      description: 'sign the active profile in again, choosing which assignment to work in',
+    },
   ],
   async run(ctx, _args, options) {
     const { rt } = ctx;
@@ -60,6 +70,9 @@ export const login: CommandDefinition = {
     const preference = storePreference(rt.env, config.credentialStore);
     const choose = () => chooseStore(rt, preference);
     if (options.withToken === true) {
+      if (options.selectAccount === true) {
+        throw new CliError('INVALID_ARGUMENTS', '--select-account is for a browser sign-in, not --with-token');
+      }
       const token = await readToken(rt);
       const done = await tokenLogin(rt, ctx.verbose, config, { base, binding, token, choose });
       return {
@@ -73,6 +86,7 @@ export const login: CommandDefinition = {
       issuer: stringOption(options, 'issuer'),
       clientId: stringOption(options, 'clientId'),
       noBrowser: options.browser === false,
+      selectAccount: options.selectAccount === true,
       timeoutSeconds,
       port,
       choose,
@@ -210,5 +224,125 @@ export const status: CommandDefinition = {
       );
     }
     return { data: out, text: lines.join('\n') };
+  },
+};
+
+interface Linkage {
+  data?: { type?: unknown; id?: unknown } | null;
+}
+
+interface Resource {
+  type?: unknown;
+  id?: unknown;
+  attributes?: Record<string, unknown>;
+  relationships?: Record<string, Linkage | undefined>;
+}
+
+interface AssignmentRow {
+  id: string;
+  node: string | null;
+  type: string | null;
+  profile: string | null;
+  active: boolean;
+}
+
+/** The served rows, in the served order (kn-dev spec p9/13 A5), with names from `included`. */
+export function assignmentRows(
+  document: { data?: unknown; included?: unknown },
+  activeId: string | null,
+): AssignmentRow[] {
+  const data = Array.isArray(document.data) ? (document.data as Resource[]) : [];
+  const included = Array.isArray(document.included) ? (document.included as Resource[]) : [];
+  const target = (link: Linkage | undefined): Resource | null => {
+    const ref = link?.data;
+    if (ref === null || ref === undefined) return null;
+    return included.find((item) => item.type === ref.type && item.id === ref.id) ?? null;
+  };
+  const text = (value: unknown): string | null => (typeof value === 'string' ? value : null);
+  return data.flatMap((row): AssignmentRow[] => {
+    if (typeof row.id !== 'string') return [];
+    const node = target(row.relationships?.orgNode);
+    const profile = target(row.relationships?.profile);
+    return [
+      {
+        id: row.id,
+        node: text(node?.attributes?.name),
+        type: text(node?.attributes?.nodeType),
+        profile: text(profile?.attributes?.name),
+        active: row.id === activeId,
+      },
+    ];
+  });
+}
+
+function table(rows: readonly AssignmentRow[]): string {
+  if (rows.length === 0) return 'No live assignments.';
+  const cells = [
+    ['', 'ID', 'NODE', 'TYPE', 'PROFILE'],
+    ...rows.map((row) => [row.active ? '*' : '', row.id, row.node ?? '-', row.type ?? '-', row.profile ?? '-']),
+  ];
+  const widths = cells[0]?.map((_, column) => Math.max(...cells.map((line) => (line[column] ?? '').length))) ?? [];
+  return cells
+    .map((line) =>
+      line
+        .map((cell, column) => cell.padEnd(widths[column] ?? 0))
+        .join('  ')
+        .trimEnd(),
+    )
+    .join('\n');
+}
+
+export const switchCommand: CommandDefinition = {
+  group: 'auth',
+  name: 'switch',
+  summary: 'List your live assignments, or switch the session to one of them (where you work)',
+  arguments: [
+    { name: 'assignment-id', description: 'the assignment to switch to (omit to list them)', required: false },
+  ],
+  options: [],
+  dangerous: false,
+  requiresSession: true,
+  examples: [
+    { command: 'kelta auth switch', description: 'list your live assignments; * marks the active one' },
+    { command: 'kelta auth switch <assignment-id>', description: 'switch the session to that assignment' },
+  ],
+  async run(ctx, args) {
+    const { rt } = ctx;
+    const assignmentId = args[0];
+    if (assignmentId === undefined) {
+      // R23: the list is the server's, read on each run and never kept.
+      const connection = resolveConnection(rt, ctx.verbose, ctx.profile);
+      const me = await getJson<{ data?: Resource }>(rt, connection, ctx.verbose, '/api/me');
+      const active = me.data?.relationships?.orgAssignment?.data?.id;
+      const listed = await getJson<{ data?: unknown; included?: unknown }>(
+        rt,
+        connection,
+        ctx.verbose,
+        '/api/me/org-assignments',
+        'include=orgNode%2Cprofile',
+      );
+      const rows = assignmentRows(listed, typeof active === 'string' ? active : null);
+      return { data: rows, text: table(rows) };
+    }
+    const config = loadConfig(rt);
+    const selection = select(rt.env, config, ctx.profile);
+    if (selection.kind === 'none') throw new CliError('AUTH_REQUIRED', selection.reason);
+    if (selection.kind === 'environment') {
+      throw new CliError(
+        'PROFILE_REQUIRED',
+        'KN_BASE_URL and KN_API_TOKEN hold no session to switch; sign in with kelta auth login and pass --profile',
+      );
+    }
+    const profile = profileOrFail(config, selection.name);
+    const done = await switchAssignment(rt, ctx.verbose, {
+      name: selection.name,
+      profile,
+      store: storeOf(rt, profile.store),
+      assignmentId,
+    });
+    return {
+      data: { profile: selection.name, orgAssignment: assignmentId, accessExpiresAt: done.accessExpiresAt },
+      text: `Switched profile ${selection.name} to assignment ${assignmentId}.`,
+    };
   },
 };

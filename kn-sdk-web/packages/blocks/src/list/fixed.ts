@@ -5,7 +5,7 @@
  */
 import { type CollectionQuery, type CollectionSchema, type CollectionSchemaField, isFilterOperator } from '@kn/sdk';
 import { isQueryable } from '../fields.ts';
-import { type BindingMoment, bind, fieldKind, isTagged, type RelativeValue } from '../relative.ts';
+import { type BindingMoment, bind, fieldKindOf, isTagged, parse, type RelativeValue } from '../relative.ts';
 import { isUserToken, withUser } from '../userToken.ts';
 
 type Criteria = NonNullable<CollectionQuery['filter']>;
@@ -36,6 +36,7 @@ export interface FixedFilter {
   /**
    * A list for `in`, `containsAny`, `containsAll` and a string-array operand; else a scalar, a
    * relative value (`{"$user": "id"}`, the signed-in user's id, kn-dev spec p3/12 C11;
+   * `{"$user": "orgNode"}`, the caller's binding node, kn-dev spec p9/13 R5;
    * `{"$today": …}` or `{"$now": …}`, kn-dev spec p8/18 R14), or `{"$route": "<param>"}`, the
    * current route's parameter (kn-dev spec p4/09 C13). A view resolves the route token before
    * the list sees it, and one without its parameter arrives as no value at all.
@@ -64,14 +65,30 @@ export function routeFilters(
   });
 }
 
-/** The fixed filters with each user token replaced by `userId`; null when one needs a user and there is none. */
-export function userFilters(filters: readonly FixedFilter[], userId: string | null): readonly FixedFilter[] | null {
-  if (!filters.some((filter) => isUserToken(filter.value))) {
+/** Exactly `{"$user": "orgNode"}`: the caller's binding node (kn-dev spec p9/13 R5). */
+function isOrgNodeToken(value: unknown): boolean {
+  return parse(value)?.kind === 'orgNode';
+}
+
+/**
+ * The fixed filters with each user token replaced by `userId` and each `{"$user": "orgNode"}` by
+ * `orgNodeId` (kn-dev spec p9/13 R5); null when one needs a user or a node and there is none.
+ */
+export function userFilters(
+  filters: readonly FixedFilter[],
+  userId: string | null,
+  orgNodeId: string | null = null,
+): readonly FixedFilter[] | null {
+  if (!filters.some((filter) => isUserToken(filter.value) || isOrgNodeToken(filter.value))) {
     return filters;
   }
   const filled: FixedFilter[] = [];
   for (const filter of filters) {
-    const value = withUser(filter.value, userId);
+    const value = isOrgNodeToken(filter.value)
+      ? orgNodeId !== null && orgNodeId !== ''
+        ? orgNodeId
+        : undefined
+      : withUser(filter.value, userId);
     if (value === undefined) {
       return null;
     }
@@ -83,7 +100,7 @@ export function userFilters(filters: readonly FixedFilter[], userId: string | nu
 /**
  * The fixed filters with each `$today` and `$now` value bound by its field's kind (R15). A token
  * that cannot be bound (malformed, or on a field R11 refuses it) keeps no value, so the list
- * shows `list-misconfigured`; null when one needs a user and there is none.
+ * shows `list-misconfigured`; null when one needs a user (or a binding node) and there is none.
  */
 export function relativeFilters(
   filters: readonly FixedFilter[],
@@ -100,8 +117,8 @@ export function relativeFilters(
       continue;
     }
     const field = schema.fields.find((candidate) => candidate.name === filter.field);
-    const kind = fieldKind(field?.type, field?.reference?.target);
-    const value = bind(filter.value, kind, moment.now, moment.timeZone, moment.userId);
+    const kind = fieldKindOf(schema.name, filter.field, field);
+    const value = bind(filter.value, kind, moment.now, moment.timeZone, moment.userId, moment.orgNodeId);
     if ('nothing' in value) {
       return null;
     }

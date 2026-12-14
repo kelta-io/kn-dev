@@ -67,7 +67,14 @@ export function conditionCriteria(
       const bound =
         moment === undefined || !takesRelative(fieldKind(field.type, field.reference?.target), condition.op)
           ? null
-          : bind(value, fieldKind(field.type, field.reference?.target), moment.now, moment.timeZone, moment.userId);
+          : bind(
+              value,
+              fieldKind(field.type, field.reference?.target),
+              moment.now,
+              moment.timeZone,
+              moment.userId,
+              moment.orgNodeId,
+            );
       if (bound === null || !('value' in bound)) {
         return null;
       }

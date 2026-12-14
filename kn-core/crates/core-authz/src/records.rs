@@ -750,6 +750,14 @@ impl Gate for RecordGate {
         Ok(())
     }
 
+    fn aggregate_refused(&self, collection: &str, params: &[(String, String)]) -> Result<(), ApiError> {
+        // Kn-dev spec p9/13 R7: below the root, through the literal `subtree-admin` operation.
+        if collection == crate::node_admin::ORG_NODES && crate::node_admin::admits(collection) {
+            crate::node_admin::aggregate_count_only(params)?;
+        }
+        Ok(())
+    }
+
     fn is_guest(&self, identity: &Identity) -> bool {
         identity.guest
     }
@@ -883,6 +891,9 @@ impl Gate for RecordGate {
         Box::pin(async move {
             if crate::approvals::is_scoped(collection.name()) {
                 crate::approvals::label_submitters(tx, resources).await?;
+            }
+            if collection.name() == crate::node_admin::ORG_ASSIGNMENTS {
+                crate::node_admin::label_profiles(tx, resources).await?;
             }
             Ok(())
         })

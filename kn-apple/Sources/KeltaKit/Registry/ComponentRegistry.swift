@@ -59,7 +59,8 @@ public enum ComponentRegistry {
 /// The `ui-menu-items.v1` actions the app implements (R17): the theme mode, the density (the
 /// roaming `ui.density`, list rows only on touch), native sign-in's `shell.sign-out` and
 /// `shell.switch-workspace` (kn-dev spec p8/03 R34, R44), `shell.switch-assignment` (kn-dev spec
-/// p9/02 C16: a sign-in again with `prompt=select_account`, kn-identity's picker choosing), and
+/// p9/13 R20, R21: a bounded picker of the live assignments and "All places…", switched in place
+/// by `WorkspaceAuth.switchAssignment`; a step-up signs in again with `prompt=select_account`), and
 /// `shell.api-tokens`, which opens its web page in the browser.
 public enum MenuActionTable {
     public static let implemented: [String] = [

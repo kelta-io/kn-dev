@@ -137,6 +137,22 @@ fn coded(items: &Value) -> Vec<(String, String)> {
     .collect()
 }
 
+/// Kn-dev spec p9/13 R5: a menu keeps `{"$user": "id"}` only; `{"$user": "orgNode"}` is
+/// `invalidToken` at the value, whatever field it stands on.
+#[test]
+fn org_node_token_refused() {
+    let count = |field: &str, value: Value| json!([{ "key": "a", "route": "core.app.home", "count": { "collection": "org-nodes", "filters": [{ "field": field, "op": "eq", "value": value }] } }]);
+    let at = "items/0/count/filters/0/value".to_owned();
+    for field in ["id", "parent", "name"] {
+        assert_eq!(
+            coded(&count(field, json!({ "$user": "orgNode" }))),
+            vec![(at.clone(), "invalidToken".to_owned())],
+            "{field}"
+        );
+    }
+    assert_eq!(coded(&count("owner", json!({ "$user": "id" }))), vec![]);
+}
+
 /// Kn-dev spec p3/12 C10: a link's count, its operator (`enum`) and its value token
 /// (`invalidToken`), each at its pointer; the collection and fields are the reference guard's and
 /// the author's read scope's (`kn-core` `authz_it::menus`).

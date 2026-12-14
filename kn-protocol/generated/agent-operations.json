@@ -2945,6 +2945,19 @@
     {
       "server": "/{tenantSlug}",
       "method": "GET",
+      "path": "/api/org-nodes/_aggregate",
+      "operationId": "aggregateOrgNodesAsNodeAdmin",
+      "caller": "admin",
+      "file": "openapi/core/org-admin.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
       "path": "/api/org-nodes/{id}",
       "operationId": "getOrgNodeAsNodeAdmin",
       "caller": "admin",

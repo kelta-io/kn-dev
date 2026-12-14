@@ -419,6 +419,9 @@ fn org_routes_are_node_admin() {
         "core.org.people.detail",
         "core.org.nodes",
         "core.org.nodes.detail",
+        "core.org.nodes.edit",
+        "core.org.assignments.new",
+        "core.org.assignments.edit",
     ] {
         assert!(names.contains(name), "{name} is seeded");
     }
@@ -441,4 +444,33 @@ fn org_routes_are_node_admin() {
         "only the node-admin area"
     );
     assert!(!row(setup_row("x.y", "/x")).node_admin);
+}
+
+/// Kn-dev spec p9/13 R1, R9, R15: the console's routes are setup routes a node admin is offered
+/// (`nodeAdmin`), each behind the one permission its page needs, its parameter in its path and its
+/// target the view of its own name; the hub `core.setup` is never offered below the root.
+#[test]
+fn console_routes_are_node_admin() {
+    let routes = core_routes();
+    for (name, permission, parameters) in [
+        ("core.org.nodes", "MANAGE_ORG_TREE", vec![]),
+        ("core.org.nodes.detail", "MANAGE_ORG_TREE", vec!["id"]),
+        ("core.org.nodes.edit", "MANAGE_ORG_TREE", vec!["id"]),
+        ("core.org.assignments.new", "MANAGE_USERS", vec!["orgNode"]),
+        ("core.org.assignments.edit", "MANAGE_USERS", vec!["id"]),
+    ] {
+        let route = routes
+            .iter()
+            .find(|r| r.name == name)
+            .unwrap_or_else(|| panic!("{name} is seeded"));
+        assert!(route.node_admin, "{name} is node-admin");
+        assert_eq!(route.area, Area::Setup, "{name}");
+        assert_eq!(route.permissions(), [permission.to_owned()], "{name}");
+        assert_eq!(route.parameters(), parameters, "{name}");
+        assert_eq!(route.target.kind, TargetKind::View, "{name}");
+        assert_eq!(route.target.reference, name, "{name}");
+        assert!(route.enabled, "{name}");
+    }
+    let hub = routes.iter().find(|r| r.name == "core.setup").unwrap();
+    assert!(!hub.node_admin, "the hub reads root collections");
 }

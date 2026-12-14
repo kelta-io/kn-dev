@@ -205,7 +205,8 @@ fn dated(registry: &SystemCollectionRegistry) -> Collection {
             {"name": "status", "type": "STRING"},
             {"name": "closesOn", "type": "DATE"},
             {"name": "updated", "type": "DATETIME"},
-            {"name": "rep", "type": "LOOKUP", "reference": {"collection": "users"}}
+            {"name": "rep", "type": "LOOKUP", "reference": {"collection": "users"}},
+            {"name": "node", "type": "LOOKUP", "reference": {"collection": "org-nodes"}}
         ]
     }))
     .unwrap();
@@ -223,15 +224,21 @@ fn relative_values_follow_the_conformance_file() {
         "../../../../../kn-protocol/ui/conformance/relative-value/tokens.json"
     ))
     .unwrap();
+    let nodes = registry.get("org-nodes").unwrap();
     for case in file["cases"].as_array().unwrap() {
-        let field = match case["field"].as_str() {
-            Some("DATE") => "closesOn",
-            Some("DATETIME") => "updated",
-            Some("USER") => "rep",
-            _ => "status",
+        // Kn-dev spec p9/13 R5: `id` of `org-nodes` and of another collection, and a lookup to
+        // `org-nodes`.
+        let (collection, field) = match case["field"].as_str() {
+            Some("DATE") => (&deals, "closesOn"),
+            Some("DATETIME") => (&deals, "updated"),
+            Some("USER") => (&deals, "rep"),
+            Some("ORG_NODE") => (&deals, "node"),
+            Some("ORG_NODE_ID") => (nodes, "id"),
+            Some("ID") => (&deals, "id"),
+            _ => (&deals, "status"),
         };
         let errors = problems(
-            &deals,
+            collection,
             &row(json!({"filters": [{"field": field, "op": case["op"], "value": case["value"]}]})),
             &LIMITS,
         );

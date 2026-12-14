@@ -842,6 +842,133 @@
       "a11y": {
         "keyboard": [
           {
+            "action": "Moves through the fields and the Add button.",
+            "keys": "Tab"
+          }
+        ],
+        "notes": "Each field is labelled and a refusal is tied to its field with role alert; the outcome is announced in a polite status region.",
+        "pattern": "form"
+      },
+      "authorPermission": "MANAGE_ORG_TREE",
+      "bundle": "setup",
+      "category": "setup",
+      "codeExport": null,
+      "description": "Creates a node below parent from a template in one POST /api/org-node-provisions: offers only the templates whose node type may sit below the parent's type; takes the name, description, template, external key and, when the template names an admin profile and the caller holds MANAGE_USERS, the first admin. A 201 opens nodeRoute with the new node's id; each refusal shows at its field; a lost answer is never sent again. Without MANAGE_ORG_TREE it reads nothing.",
+      "displayName": "Add a node from a template",
+      "events": [],
+      "icon": "network",
+      "key": "core.org-node-provision",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "nodeRoute": {
+            "description": "The route a created node opens, with the node's id as its id parameter.",
+            "title": "Node page",
+            "type": "string",
+            "x-kn-order": 1,
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
+          },
+          "parent": {
+            "description": "The id of the node the new one goes below, usually the route's id.",
+            "title": "Parent node",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 0
+          }
+        },
+        "required": [
+          "parent"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "authoring",
+      "testIds": {
+        "parts": [
+          {
+            "description": "The new node's name.",
+            "id": "org-node-provision-name"
+          },
+          {
+            "description": "The new node's description.",
+            "id": "org-node-provision-description"
+          },
+          {
+            "description": "The templates the parent may take.",
+            "id": "org-node-provision-template"
+          },
+          {
+            "description": "The external key; only the root sets one.",
+            "id": "org-node-provision-external-key"
+          },
+          {
+            "description": "The first admin's fields, when the template names a profile.",
+            "id": "org-node-provision-admin"
+          },
+          {
+            "description": "The first admin's email.",
+            "id": "org-node-provision-admin-email"
+          },
+          {
+            "description": "The first admin's first name.",
+            "id": "org-node-provision-admin-first-name"
+          },
+          {
+            "description": "The first admin's last name.",
+            "id": "org-node-provision-admin-last-name"
+          },
+          {
+            "description": "Sends the one provision.",
+            "id": "org-node-provision-submit"
+          },
+          {
+            "description": "A refusal with no field of its own.",
+            "id": "org-node-provision-form-error"
+          },
+          {
+            "description": "The live region: created, or a lost answer.",
+            "id": "org-node-provision-status"
+          },
+          {
+            "description": "No template may go below the parent.",
+            "id": "org-node-provision-none"
+          },
+          {
+            "description": "The templates could not be read; Retry reads them again.",
+            "id": "org-node-provision-error"
+          },
+          {
+            "description": "The templates are being read.",
+            "id": "org-node-provision-loading"
+          },
+          {
+            "description": "The caller lacks MANAGE_ORG_TREE.",
+            "id": "org-node-provision-not-allowed"
+          },
+          {
+            "description": "No parent is bound.",
+            "id": "org-node-provision-no-parent"
+          }
+        ],
+        "root": "org-node-provision"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
             "action": "Closes the dialog without a change.",
             "keys": "Escape"
           }
@@ -10742,6 +10869,155 @@
     },
     {
       "a11y": {
+        "keyboard": [
+          {
+            "action": "Moves through the children's links and the paging buttons.",
+            "keys": "Tab"
+          }
+        ],
+        "notes": "Node mode is a description list of meters; children mode a table with one row per child. A health level is a text badge, never color alone.",
+        "pattern": "table"
+      },
+      "category": "data",
+      "codeExport": {
+        "module": "@kn/blocks",
+        "name": "OrgNodeUsage"
+      },
+      "description": "One org node's usage against its caps, or each of its children's, with one health level per node: ok, near, full, suspended or offboarding.",
+      "displayName": "Org node usage",
+      "events": [],
+      "icon": "gauge",
+      "key": "kn.org-node-usage",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "compact": {
+            "default": false,
+            "description": "In `node` mode, the health badge alone.",
+            "title": "Compact",
+            "type": "boolean",
+            "x-kn-order": 5
+          },
+          "meters": {
+            "description": "The meters shown, in order: a meter name (`seats`, `portal-seats`, `nodes`, `api-calls`, `flow-runs`, `quota:<name>`) or `quota:*` for every served quota. Default: every served meter.",
+            "items": {
+              "maxLength": 80,
+              "pattern": "^(?:[a-z][a-z0-9-]*|quota:(?:\\*|[a-z][a-z0-9.-]*))$",
+              "type": "string"
+            },
+            "maxItems": 10,
+            "minItems": 1,
+            "title": "Meters",
+            "type": "array",
+            "x-kn-order": 2
+          },
+          "mode": {
+            "default": "node",
+            "description": "`node`: the node itself. `children`: one row per child, paged.",
+            "enum": [
+              "node",
+              "children"
+            ],
+            "title": "Mode",
+            "type": "string",
+            "x-kn-order": 1
+          },
+          "node": {
+            "description": "The org node's id, often `$route.id`.",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Node",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 0
+          },
+          "open": {
+            "description": "The route a child row links to, with the child's `id` as its parameter.",
+            "title": "Open route",
+            "type": "string",
+            "x-kn-order": 3,
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
+          },
+          "pageSize": {
+            "default": 25,
+            "description": "Children per page.",
+            "maximum": 100,
+            "minimum": 1,
+            "title": "Page size",
+            "type": "integer",
+            "x-kn-order": 4
+          },
+          "title": {
+            "maxLength": 200,
+            "title": "Accessible name",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 6
+          }
+        },
+        "required": [
+          "node"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "testIds": {
+        "parts": [
+          {
+            "description": "A node's health badge: data-health its level.",
+            "id": "kn-org-usage-badge"
+          },
+          {
+            "description": "No children on this page.",
+            "id": "kn-org-usage-empty"
+          },
+          {
+            "description": "A read failed: the error with Retry.",
+            "id": "kn-org-usage-error"
+          },
+          {
+            "description": "The placeholder while the reads run.",
+            "id": "kn-org-usage-loading"
+          },
+          {
+            "description": "One meter: data-meter its name.",
+            "id": "kn-org-usage-meter"
+          },
+          {
+            "description": "The next page of children.",
+            "id": "kn-org-usage-next"
+          },
+          {
+            "description": "The previous page of children.",
+            "id": "kn-org-usage-previous"
+          },
+          {
+            "description": "One child: data-id its id.",
+            "id": "kn-org-usage-row"
+          },
+          {
+            "description": "The usage read was refused.",
+            "id": "kn-org-usage-unavailable"
+          }
+        ],
+        "root": "kn-org-usage"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
         "keyboard": [],
         "notes": "The main landmark (id main), the target of \"Skip to content\".",
         "pattern": "region"
@@ -12444,6 +12720,18 @@
             "additionalProperties": {
               "additionalProperties": false,
               "properties": {
+                "choicesFrom": {
+                  "description": "A LOOKUP field's choices from one named list of the workspace's API (kn-dev spec p9/13 R14): read once per form with `page[size]=200` and filtered as the user types, in place of searching the target collection. A stored value keeps its served label.",
+                  "maxLength": 128,
+                  "pattern": "^/api/[a-z][a-z0-9-]*$",
+                  "type": "string"
+                },
+                "choicesLabel": {
+                  "description": "The attribute that labels a `choicesFrom` choice; default `name`.",
+                  "maxLength": 64,
+                  "pattern": "^[A-Za-z][A-Za-z0-9_]*$",
+                  "type": "string"
+                },
                 "filter": {
                   "additionalProperties": {
                     "type": "string",
@@ -12462,7 +12750,7 @@
               },
               "type": "object"
             },
-            "description": "Per field name: options of its control. `filter` narrows a reference's choices (field name to value, `eq`); `value` is the field's starting value on a create, in place of its default: it may be bound, is resolved when the create starts (a later change of the binding does not touch the form) and counts as the user's: the start does not derive over it. A field whose `derive` is not editable takes no `value`.",
+            "description": "Per field name: options of its control. `filter` narrows a reference's choices (field name to value, `eq`); `choicesFrom` (a LOOKUP field only) takes its choices from a named list, labelled by `choicesLabel`; `value` is the field's starting value on a create, in place of its default: it may be bound, is resolved when the create starts (a later change of the binding does not touch the form) and counts as the user's: the start does not derive over it. A field whose `derive` is not editable takes no `value`.",
             "title": "Field controls",
             "type": "object",
             "x-kn-order": 3
@@ -12580,7 +12868,7 @@
         ],
         "root": "record-form"
       },
-      "version": "1.4.0"
+      "version": "1.5.0"
     },
     {
       "a11y": {
@@ -19584,6 +19872,52 @@
           }
         ],
         "root": "device-sessions-page"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Closes the dialog: nothing is switched.",
+            "keys": "Escape"
+          }
+        ],
+        "notes": "With one assignment at the node it switches at once, with no dialog. With several, a WAI-ARIA dialog lists them as buttons; focus returns to the More actions menu.",
+        "pattern": "dialog"
+      },
+      "category": "actions",
+      "codeExport": null,
+      "description": "A record action of an org node: switches this sign-in to the caller's own assignment at that node. Shown only when the caller holds one there that is not the active one; with several, a dialog asks which profile.",
+      "displayName": "Work here",
+      "events": [],
+      "icon": "log-in",
+      "key": "shell.org.work-here",
+      "placements": [
+        "record-action"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "testIds": {
+        "parts": [
+          {
+            "description": "Keeps the assignments whose label holds the typed text.",
+            "id": "assignment-filter"
+          },
+          {
+            "description": "No assignment matches the text.",
+            "id": "assignment-none"
+          }
+        ],
+        "root": "assignment-dialog"
       },
       "version": "1.0.0"
     },

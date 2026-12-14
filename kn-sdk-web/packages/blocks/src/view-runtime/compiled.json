@@ -1904,6 +1904,71 @@
   },
   {
     "a11y": {
+      "pattern": "table"
+    },
+    "bundle": null,
+    "events": [],
+    "key": "kn.org-node-usage",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "compact": {
+          "default": false,
+          "type": "boolean"
+        },
+        "meters": {
+          "items": {
+            "maxLength": 80,
+            "pattern": "^(?:[a-z][a-z0-9-]*|quota:(?:\\*|[a-z][a-z0-9.-]*))$",
+            "type": "string"
+          },
+          "maxItems": 10,
+          "minItems": 1,
+          "type": "array"
+        },
+        "mode": {
+          "default": "node",
+          "enum": [
+            "node",
+            "children"
+          ],
+          "type": "string"
+        },
+        "node": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "open": {
+          "type": "string"
+        },
+        "pageSize": {
+          "default": 25,
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "title": {
+          "maxLength": 200,
+          "type": "string",
+          "x-kn-bindable": true
+        }
+      },
+      "required": [
+        "node"
+      ],
+      "type": "object"
+    },
+    "renderers": [
+      "web"
+    ],
+    "slots": [],
+    "surface": "runtime",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
       "pattern": "none"
     },
     "bundle": null,
@@ -2592,6 +2657,16 @@
           "additionalProperties": {
             "additionalProperties": false,
             "properties": {
+              "choicesFrom": {
+                "maxLength": 128,
+                "pattern": "^/api/[a-z][a-z0-9-]*$",
+                "type": "string"
+              },
+              "choicesLabel": {
+                "maxLength": 64,
+                "pattern": "^[A-Za-z][A-Za-z0-9_]*$",
+                "type": "string"
+              },
               "filter": {
                 "additionalProperties": {
                   "type": "string",
@@ -2663,7 +2738,7 @@
       }
     ],
     "surface": "runtime",
-    "version": "1.4.0"
+    "version": "1.5.0"
   },
   {
     "a11y": {
