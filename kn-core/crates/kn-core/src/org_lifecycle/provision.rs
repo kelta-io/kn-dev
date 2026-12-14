@@ -261,6 +261,7 @@ impl Provisioned {
 /// R8–R13, R15 in `tx` as `identity`: everything a provision writes, nothing committed. The
 /// route and the flow tool `org-node.provision` (R20) share it; `inviter` is the signed-in caller
 /// that R12's invitation needs (`None` in a run, which then refuses `admin`).
+#[allow(clippy::too_many_arguments)] // the caller's parts and the request's, each the route's or the step's
 pub(crate) async fn provision_in(
     records: &RecordsState<RecordGate>,
     identity: &core_authz::records::Identity,
