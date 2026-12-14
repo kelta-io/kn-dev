@@ -225,13 +225,19 @@ async fn deletes_are_in_the_digest(pool: PgPoolOptions, connect: PgConnectOption
 const NO_USERS: [&str; 3] = ["API_ACCESS", "VIEW_SETUP", "CUSTOMIZE_APPLICATION"];
 
 impl Harness {
-    async fn plan_as(&self, tenant: &T, user: Uuid, attributes: Value) -> (StatusCode, Value) {
+    pub(super) async fn plan_as(&self, tenant: &T, user: Uuid, attributes: Value) -> (StatusCode, Value) {
         let body = document("config-plans", attributes);
         self.call(Method::POST, &plans(tenant), tenant, Some(user), Some(body))
             .await
     }
 
-    async fn apply_as(&self, tenant: &T, user: Uuid, mut attributes: Value, plan: &Value) -> (StatusCode, Value) {
+    pub(super) async fn apply_as(
+        &self,
+        tenant: &T,
+        user: Uuid,
+        mut attributes: Value,
+        plan: &Value,
+    ) -> (StatusCode, Value) {
         attributes["planDigest"] = plan["data"]["attributes"]["digest"].clone();
         attributes["touchesAdministrators"] = plan["data"]["attributes"]["touchesAdministrators"].clone();
         let body = document("config-applies", attributes);
