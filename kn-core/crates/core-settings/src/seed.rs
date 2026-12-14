@@ -445,6 +445,8 @@ mod tests {
             "platform",
             false,
         ),
+        // Kn-dev spec p9/05 R19 → Batching.
+        ("realtime.delivery.max-batch-events", r#"100"#, "P", "platform", false),
         // Spec p2/01 → Settings.
         ("pat.max-live-per-user", r#"10"#, "P N", "client", false),
         ("pat.max-lifetime-days", r#"365"#, "P N", "client", false),

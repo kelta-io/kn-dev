@@ -2731,6 +2731,22 @@
       "exposure": "platform"
     },
     {
+      "key": "realtime.delivery.max-batch-events",
+      "label": "Realtime events per delivery batch",
+      "description": "The most record events one core replica takes into one delivery batch: the events already queued behind the one it handles, never waiting for more. One closure probe per tenant answers a batch's events at a node (kn-dev spec p9/05 R19). 1 turns batching off.",
+      "category": "realtime",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000
+      },
+      "default": 100,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
       "key": "pat.max-live-per-user",
       "label": "Personal access tokens per user",
       "description": "The most live (not revoked, not expired) personal access tokens one user may hold; a mint over it answers 409 TOO_MANY_TOKENS (spec p2/01).",
