@@ -37,4 +37,7 @@ if query "CREATE OR REPLACE FUNCTION kn_infra.rate_clock_sample_v1() RETURNS int
   echo "the application role replaced the function" >&2
   exit 1
 fi
+roles="$(query "SELECT has_schema_privilege('kn_org_root', 'kn_infra', 'USAGE'),
+              has_function_privilege('kn_org_root', 'kn_infra.rate_clock_sample_v1()', 'EXECUTE')")"
+[[ "$roles" == "t|t" ]] || { echo "kn_org_root lacks the app role's grants: $roles" >&2; exit 1; }
 echo "kn_rate_clock: ok"
