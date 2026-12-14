@@ -3,6 +3,8 @@
 //!
 //! - [`flow`]: the broker flow, `POST I/federation/start` (and `idp_hint` on authorize), `GET
 //!   I/federation/callback/<provider>` and `POST I/federation/confirm`.
+//! - [`discover`]: home-realm discovery (kn-dev spec p9/09 R21, R22): `POST
+//!   I/federation/discover` and `login_hint` on authorize.
 //! - [`token`]: the token request; [`idtoken`]: the C9 checks; [`jwks`]: the providers' keys.
 //! - [`link`]: link resolution (C10–C13) and the one transaction that signs the user in.
 //! - [`provision`]: just-in-time provisioning (kn-dev spec p5/07): core's create and reapply
@@ -14,6 +16,7 @@
 //! `KN_IDENTITY_PENDING` (`f.<sha256(state)>`, `l.<sha256(id)>`), each taken once.
 
 pub mod api;
+pub mod discover;
 pub mod flow;
 pub mod idtoken;
 pub mod jwks;
@@ -277,6 +280,14 @@ pub mod reasons {
     pub const PROFILE_UNMAPPED: &str = "profile-unmapped";
     /// Kn-dev spec p5/07: a reapply that is off, or a pipeline refusal.
     pub const PROVISIONING_REFUSED: &str = "provisioning-refused";
+    /// Kn-dev spec p9/09 R15: a node-bound provider's email is at no `ACTIVE` email domain of
+    /// its node or below (core's `PROVISIONING_DOMAIN_NOT_VERIFIED` on a create too).
+    pub const EMAIL_DOMAIN_NOT_VERIFIED: &str = "email-domain-not-verified";
+    /// Kn-dev spec p9/09 R18: the method is offered to the user but allowed at none of their
+    /// live assignments' nodes.
+    pub const METHOD_NOT_ALLOWED: &str = "method-not-allowed";
+    /// Kn-dev spec p9/09 R35: the link was made at another node (or tenant-wide).
+    pub const LINK_NODE_MISMATCH: &str = "link-node-mismatch";
 }
 
 #[cfg(test)]

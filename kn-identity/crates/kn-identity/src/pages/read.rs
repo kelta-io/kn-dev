@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use super::Pages;
 use super::copy::locales;
-use crate::core_client::sign_in::{SignInData, SignInDataError};
+use crate::core_client::sign_in::{Query, SignInData, SignInDataError};
 use crate::web::{Identity, TenantCtx, pairs, single};
 
 /// How often one tenant's failed read is logged.
@@ -85,9 +85,24 @@ pub async fn sign_in_data_at(
     node: Option<Uuid>,
     locales: &[String],
 ) -> Result<SignInData, Unreadable> {
+    sign_in_data_for(state, ctx, Query::branded(node), locales).await
+}
+
+/// [`sign_in_data`] for `query`: the branding node, and (kn-dev spec p9/09 R20, R21) the
+/// discovery node and a mail domain to discover.
+pub async fn sign_in_data_for(
+    state: &Identity,
+    ctx: &TenantCtx,
+    query: Query<'_>,
+    locales: &[String],
+) -> Result<SignInData, Unreadable> {
     let tenant = ctx.id();
-    let node = node.filter(|node| *node != tenant);
-    let error = match state.core.sign_in_data(tenant, node, locales).await {
+    let query = Query {
+        org_node: query.org_node.filter(|node| *node != tenant),
+        discovery_node: query.discovery_node.filter(|node| *node != tenant),
+        ..query
+    };
+    let error = match state.core.sign_in_data(tenant, query, locales).await {
         Ok(data) => {
             if !data.seeded && state.sign_in_log.due(tenant, UNSEEDED_EVENT) {
                 tracing::error!(event = UNSEEDED_EVENT, tenant_id = %tenant, "sign-in data: the tenant has no sign-in method rows");

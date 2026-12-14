@@ -11,7 +11,7 @@ pub mod copy;
 pub mod read;
 pub mod theme;
 
-pub use branding::{Branding, branding_node};
+pub use branding::{Branding, branding_node, discovery_node};
 
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -231,6 +231,11 @@ pub struct SignInForm<'a> {
     /// After an MFA step whose completion found the account changed (kn-dev spec p5/05 C6):
     /// "Your account changed meanwhile. Sign in again."
     pub changed: bool,
+    /// (kn-dev spec p9/09 R21) `<path of I>/federation/discover`: `form#home-realm` is shown when
+    /// it is not `""` (the tenant has a discoverable email domain).
+    pub home_realm_action: &'a str,
+    /// (R21) `#home-realm-none`: a discovery found no method.
+    pub home_realm_none: bool,
 }
 
 /// The forgot-password page's values (kn-dev spec p5/03 → The request).
@@ -330,6 +335,9 @@ pub struct PickerRow {
     pub profile: String,
     /// The sign-in method allows it (R33); else it is shown disabled.
     pub allowed: bool,
+    /// (kn-dev spec p9/09 R28) A disabled row's "Sign in another way to use this" link:
+    /// `I/assignment-picker/other?request=<id>&assignment=<id>`.
+    pub other: String,
 }
 
 /// The consent page's values (kn-dev spec p5/09 C7).
@@ -599,6 +607,34 @@ impl Pages {
     /// The sign-in page (`200`): one section per offered method of `methods` (the sign-in data's),
     /// the password section holding 09a's form; `#no-method` when none is offered.
     pub fn sign_in(&self, methods: &[SignInMethod], form: &SignInForm<'_>, redirect_origin: &str) -> Response {
+        self.sign_in_with(methods, &[], form, redirect_origin)
+    }
+
+    /// [`Self::sign_in`] of a tenant's sign-in data (kn-dev spec p9/09 R20, R21): the methods on
+    /// the discovery path ([`crate::core_client::sign_in::SignInData::page_methods`]). With the
+    /// discovery form, a post may redirect to any enabled `oidc` method's provider, so every
+    /// one's origin joins `form-action`.
+    pub fn sign_in_data(
+        &self,
+        data: &crate::core_client::sign_in::SignInData,
+        form: &SignInForm<'_>,
+        redirect_origin: &str,
+    ) -> Response {
+        let discoverable: &[SignInMethod] = if form.home_realm_action.is_empty() {
+            &[]
+        } else {
+            &data.methods
+        };
+        self.sign_in_with(&data.page_methods(), discoverable, form, redirect_origin)
+    }
+
+    fn sign_in_with(
+        &self,
+        methods: &[SignInMethod],
+        discoverable: &[SignInMethod],
+        form: &SignInForm<'_>,
+        redirect_origin: &str,
+    ) -> Response {
         let federation_failed = form.federation_failed.map(|name| {
             let method = methods
                 .iter()
@@ -627,13 +663,15 @@ impl Pages {
                 magic_link_failed => form.magic_link == MagicLinkNotice::Failed,
                 magic_link_invalid => form.magic_link == MagicLinkNotice::Invalid,
                 changed => form.changed,
+                home_realm_action => (!form.home_realm_action.is_empty()).then_some(form.home_realm_action),
+                home_realm_none => form.home_realm_none,
             },
         );
         self.page(
             StatusCode::OK,
             html,
             false,
-            &FormAction::SelfAnd(form_origins(methods, redirect_origin)),
+            &FormAction::SelfAnd(form_origins(&[methods, discoverable].concat(), redirect_origin)),
         )
     }
 
@@ -1689,6 +1727,7 @@ mod tests {
     use serde_json::json;
     use tracing_subscriber::Layer as _;
     use tracing_subscriber::layer::SubscriberExt as _;
+    use uuid::Uuid;
 
     use crate::core_client::sign_in::{Theme, ThemeLogo, ThemeTokens};
     use crate::pages::copy::locales;
@@ -1743,6 +1782,9 @@ mod tests {
                 .collect(),
             org_node_id: None,
             brand_name: None,
+            discovery_path: Vec::new(),
+            home_realm_form: false,
+            home_realm: None,
         }
     }
 
@@ -1853,6 +1895,8 @@ mod tests {
             provider: None,
             mfa: json!({ "required": "never" }),
             oidc: None,
+            id: uuid::Uuid::from_u128(u128::from(position) + 1),
+            org_node_id: None,
         }
     }
 
@@ -2134,7 +2178,7 @@ mod tests {
         let d: SignInData = serde_json::from_value(json!({
             "tenantId": uuid::Uuid::nil(),
             "seeded": true,
-            "methods": [{"name":"password","kind":"password","label":null,"position":100,
+            "methods": [{"id": uuid::Uuid::from_u128(1), "name":"password","kind":"password","label":null,"position":100,
                 "userTypes":["INTERNAL","PORTAL"],"provider":null,"mfa":{"required":"never"}}],
             "theme": null,
             "locale": "en",
@@ -2372,5 +2416,89 @@ mod tests {
             signed_out.contains(r#"<span id="brand-name">&lt;b&gt;Acme&lt;&#x2f;b&gt;</span>"#),
             "{signed_out}"
         );
+    }
+
+    /// Kn-dev spec p9/09 R20: the sign-in data of a tenant with a tenant-wide password method and
+    /// four `oidc` methods bound to the host node `h`, its ancestor `a`, its child `c` and its
+    /// sibling `s`; core's `discoveryPath` is `path`.
+    fn node_data(path: &[Uuid], nodes: [(&str, Uuid); 4]) -> crate::core_client::sign_in::SignInData {
+        let mut data = crate::testing::seeded_sign_in();
+        data["methods"][0]["id"] = serde_json::json!(Uuid::from_u128(899));
+        for (i, (name, node)) in nodes.into_iter().enumerate() {
+            data["methods"].as_array_mut().unwrap().push(serde_json::json!({
+                "id": Uuid::from_u128(900 + i as u128), "name": name, "kind": "oidc", "label": name,
+                "position": 10 + i, "userTypes": ["INTERNAL"], "provider": format!("{name}-idp"),
+                "mfa": {"required": "never"}, "orgNodeId": node,
+                "oidc": {"displayName": name, "issuer": format!("https://{name}.test"), "clientId": "c",
+                         "authorizationEndpoint": format!("https://{name}.test/a"),
+                         "tokenEndpoint": format!("https://{name}.test/t"),
+                         "jwksUri": format!("https://{name}.test/j"),
+                         "tokenEndpointAuthMethod": "client_secret_basic",
+                         "scopes": ["openid", "email"], "idTokenSigningAlgs": ["RS256"],
+                         "linkRule": "confirm-password", "emailTrust": "claim",
+                         "issParameterSupported": false, "emailDomains": []}
+            }));
+        }
+        data["discoveryPath"] = serde_json::json!(path);
+        serde_json::from_value(data).unwrap()
+    }
+
+    /// R20 (C6): the page offers the tenant-wide methods and a node-bound one only at the
+    /// discovery node or an ancestor: the host node's and its ancestor's, never its child's or
+    /// its sibling's; at the root only the tenant-wide ones. The host node is the discovery node.
+    #[tokio::test]
+    async fn node_methods_follow_the_discovery_node() {
+        let (tenant, a, h, c, s) = (
+            Uuid::from_u128(1),
+            Uuid::from_u128(2),
+            Uuid::from_u128(3),
+            Uuid::from_u128(4),
+            Uuid::from_u128(5),
+        );
+        let nodes = [("ancestor", a), ("host", h), ("child", c), ("sibling", s)];
+        assert_eq!(discovery_node(tenant, Branding::host(h)), Some(h));
+        assert_eq!(
+            discovery_node(tenant, Branding::default().discovering(Some(c))),
+            Some(c)
+        );
+        assert_eq!(discovery_node(tenant, Branding::default()), None, "the root");
+        let names = |data: &crate::core_client::sign_in::SignInData| -> Vec<String> {
+            data.page_methods().into_iter().map(|m| m.name).collect()
+        };
+        let at_host = node_data(&[h, a, tenant], nodes);
+        assert_eq!(names(&at_host), ["password", "ancestor", "host"]);
+        let at_root = node_data(&[tenant], nodes);
+        assert_eq!(names(&at_root), ["password"]);
+        // The page renders exactly those, and starting any enabled method stays possible (R20).
+        let form = SignInForm {
+            action: "/acme/login",
+            start_action: "/acme/federation/start",
+            ..SignInForm::default()
+        };
+        let html = body(Pages::new().sign_in_data(&at_host, &form, "https://app.test")).await;
+        for (name, shown) in [("ancestor", true), ("host", true), ("child", false), ("sibling", false)] {
+            assert_eq!(html.contains(&format!("id=\"method-{name}\"")), shown, "{name}: {html}");
+        }
+        assert!(at_root.oidc_method("child").is_some());
+    }
+
+    /// R20: the `kn_org_node` hint brands the page and never chooses its methods: an
+    /// authorization naming a node as its hint, with no host, discovers at the root.
+    #[test]
+    fn the_hint_never_chooses_methods() {
+        let (tenant, node) = (Uuid::from_u128(1), Uuid::from_u128(3));
+        let url = format!("/acme/oauth2/authorize?client_id=x&kn_org_node={node}");
+        let request = Branding::request(&url, None);
+        assert_eq!(branding_node(tenant, request), Some(node), "the hint brands");
+        assert_eq!(discovery_node(tenant, request), None, "and never discovers");
+        // On a host, the hint at or below it brands; the host node discovers.
+        let host = Uuid::from_u128(2);
+        let hinted = Branding {
+            host_node: Some(host),
+            host_hint: Some(node),
+            ..Branding::request(&url, None)
+        };
+        assert_eq!(branding_node(tenant, hinted), Some(node));
+        assert_eq!(discovery_node(tenant, hinted), Some(host));
     }
 }

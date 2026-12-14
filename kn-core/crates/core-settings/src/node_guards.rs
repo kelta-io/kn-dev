@@ -7,7 +7,8 @@
 //!   `setting_value_org_node_fkey` (`RESTRICT`) backs it.
 //! - **What a value names:** a row of a collection a definition that allows `org-node` names
 //!   through `x-kn-ref` (`by: key`, `onDelete: restrict`: `ui-themes`, `ui-routes`), on the value
-//!   or on the items of a list value (kn-dev spec p9/07 R30's choices), is not deleted
+//!   or on the items of a list value (kn-dev spec p9/07 R30's choices; kn-identity's
+//!   `identity.sign-in.allowed-methods` names `auth-methods`, kn-dev spec p9/09 R24), is not deleted
 //!   while a node value names it (`409 IN_USE`, `path: "/value"`). The guard reads the live
 //!   definitions at each delete, so a module's definition takes part without a new binding, and
 //!   a delete of a collection no such definition names makes no query.
@@ -65,7 +66,7 @@ fn in_use(ids: &[Uuid], count: i64, path: &str, detail: String) -> WriteError {
 enum Probe<'p> {
     /// The values of one node.
     Node(Uuid),
-    /// The node values of `keys` whose value is `name`.
+    /// The node values of `keys` whose value is `name` or an array that holds it.
     Naming { keys: &'p [String], name: &'p str },
 }
 
@@ -159,20 +160,19 @@ impl DeleteGuard for NodeValues {
 /// The keys of the definitions that allow `org-node` and name `collection` by key with
 /// `onDelete: restrict`, on the value or on a list value's items.
 pub fn restricting_keys(registry: &Registry, collection: &str) -> Vec<String> {
+    let restricts = |reference: Option<&Value>| {
+        reference.is_some_and(|reference| {
+            reference.get("type").and_then(Value::as_str) == Some(collection)
+                && reference.get("by").and_then(Value::as_str) == Some("key")
+                && reference.get("onDelete").and_then(Value::as_str) == Some("restrict")
+        })
+    };
     registry
         .definitions()
         .filter(|d| d.allows(Scope::OrgNode))
         .filter(|d| {
-            let reference = d
-                .schema
-                .get("x-kn-ref")
-                .or_else(|| d.schema.get("items").and_then(|items| items.get("x-kn-ref")));
-            let Some(reference) = reference else {
-                return false;
-            };
-            reference.get("type").and_then(Value::as_str) == Some(collection)
-                && reference.get("by").and_then(Value::as_str) == Some("key")
-                && reference.get("onDelete").and_then(Value::as_str) == Some("restrict")
+            restricts(d.schema.get("x-kn-ref"))
+                || restricts(d.schema.get("items").and_then(|items| items.get("x-kn-ref")))
         })
         .map(|d| d.key.clone())
         .collect()
@@ -256,5 +256,42 @@ mod tests {
             ["ui.home.choices", "ui.home.route"]
         );
         assert!(restricting_keys(&registry, "profiles").is_empty());
+    }
+
+    /// Kn-dev spec p9/09 R24: an array whose items name a collection restricts it too.
+    #[test]
+    fn array_items_restrict() {
+        let definition = |key: &str, schema: Value| kn_settings::Definition {
+            key: key.to_owned(),
+            label: key.to_owned(),
+            description: String::new(),
+            category: "sign-in-policy".to_owned(),
+            schema,
+            default: Value::Null,
+            allowed_scopes: vec![Scope::OrgNode],
+            exposure: kn_settings::Exposure::Admin,
+            write_permission: "MANAGE_USERS".to_owned(),
+            user_editable: false,
+            protected: false,
+            guard: true,
+            local: false,
+            combine: Some(kn_settings::Combine::Intersect),
+            owner: "module:kn-identity".to_owned(),
+        };
+        let reference = json!({"type": "auth-methods", "by": "key", "onDelete": "restrict"});
+        let registry = Registry::from_layers(kn_settings::Layers {
+            definitions: vec![
+                definition(
+                    "identity.sign-in.allowed-methods",
+                    json!({"type": ["array", "null"], "items": {"type": "string", "x-kn-ref": reference}}),
+                ),
+                definition("identity.mfa.required", json!({"type": ["boolean", "null"]})),
+            ],
+            ..kn_settings::Layers::default()
+        });
+        assert_eq!(
+            restricting_keys(&registry, "auth-methods"),
+            ["identity.sign-in.allowed-methods"]
+        );
     }
 }

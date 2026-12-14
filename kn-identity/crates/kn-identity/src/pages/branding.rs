@@ -39,6 +39,9 @@ pub struct Branding<'a> {
     pub host_node: Option<Uuid>,
     /// (b) with a host node: the hint when it names the host node or a node below it.
     pub host_hint: Option<Uuid>,
+    /// Kn-dev spec p9/09 R20, R28: the node of the assignment a picker's "Sign in another way"
+    /// link named. It never brands: [`discovery_node`] reads it after the host node.
+    pub discovery: Option<Uuid>,
 }
 
 impl<'a> Branding<'a> {
@@ -58,6 +61,15 @@ impl<'a> Branding<'a> {
         Self {
             host_node: grant.host_node,
             host_hint: grant.host_hint,
+            ..self
+        }
+    }
+
+    /// The R28 link's node ([`Self::discovery`]).
+    #[must_use]
+    pub fn discovering(self, node: Option<Uuid>) -> Self {
+        Self {
+            discovery: node,
             ..self
         }
     }
@@ -108,6 +120,16 @@ pub fn branding_node(tenant: Uuid, branding: Branding<'_>) -> Option<Uuid> {
     };
     // (d)
     node.filter(|node| *node != tenant && !node.is_nil())
+}
+
+/// Kn-dev spec p9/09 R20: the sign-in page's discovery node, from trusted inputs only: the
+/// authorization's host node (kn-dev spec p9/10 R30), else the node of the assignment R28's link
+/// named, else the root (`None`). The `kn_org_node` hint never chooses it: it brands only.
+pub fn discovery_node(tenant: Uuid, branding: Branding<'_>) -> Option<Uuid> {
+    branding
+        .host_node
+        .or(branding.discovery)
+        .filter(|node| *node != tenant && !node.is_nil())
 }
 
 /// `path` with `kn_org_node=<node>` added to its query, unless the node is the root (`None`): the

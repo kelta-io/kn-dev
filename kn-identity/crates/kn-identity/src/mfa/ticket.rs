@@ -98,6 +98,10 @@ pub struct MfaTicket {
     pub method: String,
     /// Its kind (`password` or `oidc`).
     pub method_kind: String,
+    /// (kn-dev spec p9/09 R34) Its id: the completion finds this row again, never another of the
+    /// same name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub method_id: Option<Uuid>,
     /// The step.
     pub step: Step,
     /// The factor (a challenge, a continuation).

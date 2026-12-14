@@ -180,6 +180,12 @@ pub struct Provisioned {
     pub outcome: Outcome,
     /// The user.
     pub user: User,
+    /// (kn-dev spec p9/09 R16, R17) A node-bound provider's answer: the email domain's node.
+    #[serde(default)]
+    pub org_node: Option<Uuid>,
+    /// (kn-dev spec p9/09 R16, R17) The user's assignment at `org_node`, if any.
+    #[serde(default)]
+    pub assignment: Option<Uuid>,
 }
 
 /// The answered user (the user-lookup object plus `status`).

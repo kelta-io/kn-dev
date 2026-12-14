@@ -732,6 +732,10 @@ org-assignments on Delete: org-assignments.status
 org-assignments on Delete: org-assignments.user
 org-node-domains on Delete: org-node-domains.host
 org-node-domains on Delete: org-node-domains.status
+org-node-email-domains on AnyUpdate: org-node-email-domains.orgNode
+org-node-email-domains on AnyUpdate: org-node-email-domains.signInMethod
+org-node-email-domains on Delete: org-node-email-domains.domain
+org-node-email-domains on Delete: org-node-email-domains.status
 ui-messages on write key: ui-messages.key
 ui-messages on write key: ui-messages.locale
 ui-messages on write key: ui-messages.messageSet
@@ -1102,6 +1106,7 @@ auth-methods on write profiles: profiles.name
 auth-methods on write provider: oidc-providers.name
 auth-methods on AnyUpdate: auth-methods.kind
 auth-methods on AnyUpdate: auth-methods.mfa
+auth-methods on AnyUpdate: auth-methods.orgNodeId
 auth-methods on AnyUpdate: auth-methods.profiles
 auth-methods on AnyUpdate: auth-methods.provider
 auth-methods on AnyUpdate: auth-methods.userTypes
@@ -1133,6 +1138,7 @@ oidc-providers on AnyUpdate: credentials.name
 oidc-providers on AnyUpdate: oidc-providers.clientId
 oidc-providers on AnyUpdate: oidc-providers.credential
 oidc-providers on AnyUpdate: oidc-providers.issuer
+oidc-providers on AnyUpdate: oidc-providers.orgNodeId
 oidc-providers on AnyUpdate: oidc-providers.provisioning
 oidc-providers on AnyUpdate: oidc-providers.scopes
 oidc-providers on AnyUpdate: profiles.name

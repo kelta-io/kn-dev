@@ -517,8 +517,7 @@ async fn sign_in_run(
     let live = crate::assignments::live_of(state, tenant.as_uuid(), user, Some(email))
         .await
         .map_err(|_| Unavailable)?;
-    let profiles = || live.iter().map(|a| a.profile_name.as_str());
-    let Some(method) = data.magic_link_allowing(&found.user_type, profiles()).cloned() else {
+    let Some(method) = data.magic_link_allowing(&found.user_type, &live).cloned() else {
         return Ok(Requested::Refused(Some(user), Reason::MethodNotOffered, None));
     };
     let refused = |reason| Ok(Requested::Refused(Some(user), reason, Some(method.name.clone())));
@@ -561,7 +560,7 @@ async fn sign_in_run(
         let fresh = core_identity_data::signin::by_id(&mut tx, user).await?;
         let Some((row, method)) = fresh
             .as_ref()
-            .and_then(|(row, _)| Some((row, data.magic_link_allowing(&row.user_type, profiles())?)))
+            .and_then(|(row, _)| Some((row, data.magic_link_allowing(&row.user_type, &live)?)))
         else {
             tx.rollback().await?;
             return refused(Reason::MethodNotOffered);

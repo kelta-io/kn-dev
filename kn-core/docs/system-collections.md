@@ -38,6 +38,8 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`org-assignments`](#org-assignments) | `org_assignment` | core package | `data` |
 | [`org-node-domains`](#org-node-domains) | `org_node_domain` | core package | `data` |
 | [`org-node-domain-checks`](#org-node-domain-checks) | `org_node_domain_check` | core package | `log` |
+| [`org-node-email-domains`](#org-node-email-domains) | `org_node_email_domain` | core package | `data` |
+| [`org-node-email-domain-checks`](#org-node-email-domain-checks) | `org_node_email_domain_check` | core package | `log` |
 | [`ui-messages`](#ui-messages) | `ui_message` | core package | `config` |
 | [`ui-slot-assignments`](#ui-slot-assignments) | `ui_slot_assignment` | core package | `config` |
 | [`validation-rules`](#validation-rules) | `validation_rule` | core package | `config` |
@@ -802,6 +804,50 @@ Org node domain checks · table `org_node_domain_check` · core package · kind 
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
 | `domain` | `MASTER_DETAIL` → `org-node-domains` | `domain_id` | required | The domain checked. |
 | `result` | `STRING` | `result` | required, one of VERIFIED, RECORD_MISSING, IN_USE, TAKEOVER_PENDING, DNS_ERROR | The check's result (R10). |
+| `checkedAt` | `DATETIME` | `checked_at` | required | When the check ran. |
+| `recordName` | `STRING` | `record_name` | required | The record name read. |
+
+## `org-node-email-domains`
+
+A tenant's verified mail domains, each bound to a node of its org tree (kn-dev spec p9/09 R1). PENDING until a DNS check finds its proof (p9/10's proof, R9), ACTIVE while it holds, LAPSED once lost. Unique per tenant only (C1). A node-bound identity provider speaks only for the ACTIVE domains of its subtree (R15); signInMethod lets the sign-in page discover a domain's method (R21). Data, not config; only a root binding reaches it.
+
+Org node email domains · table `org_node_email_domain` · core package · kind `data` · tenancy `tenant` · natural key `domain`
+
+Immutable: `domain`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `domain` | `STRING` | `domain` | required, ≤ 253 chars | The mail domain, lower case A-labels (R2): it matches an email whose part after the last @, ASCII lower-cased, equals it. Never changes. |
+| `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` | required | The node the domain belongs to. A node an email domain names cannot be deleted (R7). |
+| `signInMethod` | `STRING` | `sign_in_method` | ≤ 63 chars | The auth-methods name of the oidc method the sign-in page starts for this domain (R21, R23): a tenant-wide method or one bound at or above the domain's node. A method an email domain names cannot be deleted. |
+| `status` | `STRING` | `status` | system-maintained, one of PENDING, ACTIVE, LAPSED | PENDING, ACTIVE or LAPSED (R9, R10). |
+| `token` | `STRING` | `token` | server-only, system-maintained | The proof's token (R9): served inside verification.recordValue. |
+| `recordName` | `STRING` | `record_name` | server-only, system-maintained | The proof's record name, fixed at the add (R9): served inside verification. |
+| `proofMissingSince` | `DATETIME` | `proof_missing_since` | system-maintained | When the re-check first missed the proof of an ACTIVE row (p9/10 R14). |
+| `lastCheckedAt` | `DATETIME` | `last_checked_at` | system-maintained | The last check, asked or scheduled. |
+| `lastCheckResult` | `STRING` | `last_check_result` | system-maintained, one of VERIFIED, RECORD_MISSING, DNS_ERROR | The last check's result (R9). |
+| `lapsedReason` | `STRING` | `lapsed_reason` | system-maintained, one of proof-missing, reserved | Why the row lapsed; set exactly when status is LAPSED. |
+| `statusChangedAt` | `DATETIME` | `status_changed_at` | system-maintained | When status last changed. |
+| `lastApiCheckAt` | `DATETIME` | `last_api_check_at` | server-only, system-maintained | The last check asked through the API, for the per-domain interval (R9). |
+
+## `org-node-email-domain-checks`
+
+One DNS check of an email domain's proof (kn-dev spec p9/09 R9): written by the check route and the scheduled job, never edited; deleted with its domain, and only the last domains.check.history-size per domain are kept.
+
+Org node email domain checks · table `org_node_email_domain_check` · core package · kind `log` · tenancy `tenant` · read-only
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `domain` | `MASTER_DETAIL` → `org-node-email-domains` | `domain_id` | required | The email domain checked. |
+| `result` | `STRING` | `result` | required, one of VERIFIED, RECORD_MISSING, DNS_ERROR | The check's result (R9). |
 | `checkedAt` | `DATETIME` | `checked_at` | required | When the check ran. |
 | `recordName` | `STRING` | `record_name` | required | The record name read. |
 
@@ -1588,7 +1634,7 @@ How a tenant's users sign in: which methods the sign-in page offers, in what ord
 
 Sign-in methods · table `auth_method` · core package · kind `config` · tenancy `tenant` · natural key `name`
 
-Immutable: `name`, `kind`.
+Immutable: `name`, `kind`, `orgNodeId`.
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
@@ -1605,6 +1651,7 @@ Immutable: `name`, `kind`.
 | `provider` | `STRING` | `provider` | ≤ 100 chars | The natural key of the oidc-providers row an oidc method signs in with (required for oidc). Null for every kind that needs none. A provider a method names cannot be deleted. |
 | `mfa` | `JSON` | `mfa` | required, default `{"required":"never"}` | The MFA rule after this method: never, always, or for the named profiles. Only served rules can be saved. |
 | `profiles` | `JSON` | `profiles` |  | The profiles this method is offered to (1-100 unique names, sorted on write); null offers it to every profile. A user of another profile cannot sign in with it. |
+| `orgNodeId` | `LOOKUP` → `org-nodes` | `org_node_id` |  | The org node this method is bound to (kn-dev spec p9/09 R12, R18): an oidc method of a node-bound provider names the provider's node; every other method names none. Never the root; empty for a tenant-wide method. Immutable. A node-bound method binds only assignments at its node or below, never counts toward the lockout guard (R13), and is the node's data, never in a config tree, an export, a plan or a sandbox copy. A node a method names cannot be deleted. |
 
 ## `email-suppressions`
 
@@ -1662,7 +1709,7 @@ External OpenID Connect identity providers a tenant's users may sign in with (kn
 
 OIDC providers · table `oidc_provider` · core package · kind `config` · tenancy `tenant` · natural key `name`
 
-Immutable: `name`.
+Immutable: `name`, `orgNodeId`.
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
@@ -1688,6 +1735,7 @@ Immutable: `name`.
 | `tokenEndpointAuthMethod` | `STRING` | `token_endpoint_auth_method` | system-maintained, one of client_secret_basic, client_secret_post | How the client authenticates at the token endpoint, chosen from the document (client_secret_basic first). |
 | `idTokenSigningAlgs` | `JSON` | `id_token_signing_algs` | system-maintained | The document's id_token_signing_alg_values_supported met with RS256, PS256 and ES256, in that order. |
 | `issParameterSupported` | `BOOLEAN` | `iss_parameter_supported` | system-maintained, default `false` | The document's authorization_response_iss_parameter_supported (RFC 9207): the callback then requires iss. |
+| `orgNodeId` | `LOOKUP` → `org-nodes` | `org_node_id` |  | The org node this provider is bound to (kn-dev spec p9/09 R12): it speaks only for the ACTIVE email domains of that node's subtree, and the sessions it signs in bind only assignments there. Never the root; empty for a tenant-wide provider. Immutable: a provider moves between nodes by a delete and a create. A node-bound row is the node's data, never in a config tree, an export, a plan or a sandbox copy. A node a provider names cannot be deleted. |
 
 ## `egress-hosts`
 
@@ -1884,6 +1932,7 @@ setting-definitions · table `setting_definition` · platform resource · kind `
 | `guard` | `BOOLEAN` | `guard` | default `false` |  |
 | `local` | `BOOLEAN` | `local` | default `false` |  |
 | `sandboxInherit` | `BOOLEAN` | `sandbox_inherit` | default `false` |  |
+| `combine` | `STRING` | `combine` |  |  |
 | `nodeAdminEditable` | `BOOLEAN` | `node_admin_editable` | default `false` |  |
 | `nodeAdminChoices` | `STRING` | `node_admin_choices` |  |  |
 | `secret` | `BOOLEAN` | `secret` | default `false` |  |

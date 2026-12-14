@@ -4651,7 +4651,7 @@
   decisionSource: reviewed
   why: "Kelta Next only (Craig, 2026-12-11): a provider's business customers sign in with their own IdP into their own node, with JIT under the node's ceiling and password/MFA policy per node"
   target: { repo: kn-identity, phase: 9 }
-  status: planned
+  status: complete
   owns: []
   docs:
     - "kn-dev:specs/p9/README.md"
@@ -4660,7 +4660,7 @@
     - "kn-dev:acceptance/org-tree/tests/email-domains.spec.ts"
     - "kn-dev:acceptance/org-tree/tests/node-identity.spec.ts"
   notes: |
-    planned: slice p9/09 (spec reviewed 2026-12-13, security; §5 Q1–Q5 decided as recommended; black-box cases in acceptance/org-tree/, tagged @p9-09)
+    planned: slice p9/09 (built 2026-12-13, security: org-node-email-domains with slice p9/10's DNS proof, unique per tenant; oidc-providers and auth-methods bound to a node; JIT into a node under provisioning.ceiling; home-realm discovery (form#home-realm, login_hint); identity.sign-in.allowed-methods, identity.mfa.required and the password keys per node, combined along the path; step-up on a switch and the picker's other-method link; the method recorded by id and node; kn-core migration 0142, kn-identity 0023 onward, kn-identity 1.20.0, kn-mcp 1.21.0; black-box cases in acceptance/org-tree/, tagged @p9-09)
 
 - id: identity.bot-challenge
   name: "Proof-of-work bot challenge (ALTCHA)"

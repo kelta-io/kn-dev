@@ -2690,6 +2690,7 @@ fn create_body(collection: &str, attributes: Value) -> Value {
         ("profileId", "profiles"),
         ("collectionId", "collections"),
         ("fieldId", "fields"),
+        ("orgNodeId", "org-nodes"),
     ] {
         if let Some(id) = attributes.remove(field) {
             let linkage = if id.is_null() {
@@ -3321,7 +3322,7 @@ mod runtime_faults;
 
 pub(crate) mod certificates;
 mod config_api;
-mod config_export;
+pub(crate) mod config_export;
 mod config_git;
 mod config_items;
 mod config_plan;
@@ -3331,6 +3332,7 @@ mod document_config;
 mod documents;
 pub(crate) mod domain_jobs;
 pub(crate) mod domains;
+pub(crate) mod email_domains;
 mod email_suppressions;
 mod lifecycle_builds;
 mod member_quotas;
@@ -3360,6 +3362,8 @@ mod modules;
 pub(crate) mod native_installs;
 mod native_jobs;
 pub(crate) mod node_admin;
+pub(crate) mod node_federation;
+pub(crate) mod node_identity;
 pub(crate) mod node_settings;
 mod notify_seed;
 mod oidc_discovery;
@@ -3386,3 +3390,9 @@ mod users;
 mod vault;
 mod views;
 mod webhooks;
+
+/// Kn-dev spec p9/09 R4: email domains are the root's; the body is in [`email_domains`].
+#[sqlx::test(migrations = false)]
+async fn email_domains_are_root_only(pool: PgPoolOptions, connect: PgConnectOptions) {
+    email_domains::email_domains_are_root_only(pool, connect).await;
+}

@@ -436,7 +436,7 @@ async fn judge_binding(tx: &mut TenantTx<'_>, caller: &Caller, invitation: &Invi
         .await
         .map_err(database)?
     {
-        return Err(refused.refusal("profile").into());
+        return Err(node_admin::refusal(&refused, "profile").into());
     }
     Ok(())
 }

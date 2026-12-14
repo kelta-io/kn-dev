@@ -12,6 +12,14 @@
 //! [`MAX_ANSWER`] bytes: a key that does not fit is left out (kn-identity fills it from its
 //! embedded copy) and logged. A tenant with no `auth-methods` row at all answers `seeded: false`
 //! and logs `ERROR` `auth-methods.unseeded`.
+//!
+//! v1.6 (kn-dev spec p9/09 R12, R15, R20–R23, R34): every method carries its row's `id` and its
+//! `orgNodeId` (null tenant-wide); a node-bound provider's method carries the `ACTIVE` email
+//! domains at its node or below (`oidc.emailDomains`). The answer carries `discoveryPath` (the
+//! `discoveryNode` parameter's path, nearest first, the root last; `[root]` for none or a node
+//! that is not the tenant's), `homeRealmForm` and, for the `homeRealmDomain` parameter,
+//! `homeRealm`. Which node-bound methods a page offers is kn-identity's (R20): core sends every
+//! enabled, ready method.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -61,8 +69,55 @@ pub fn locales(query: Option<&str>) -> Option<Vec<String>> {
 
 /// The requested locales ([`locales`]) and the optional `orgNode` (kn-dev spec p9/08 R14).
 pub fn query_of(query: Option<&str>) -> Option<(Vec<String>, Option<uuid::Uuid>)> {
-    let (raw, node) = node_query(query.unwrap_or_default(), "locales", false)?;
-    Some((tags_of(&raw)?, node))
+    let read = sign_in_query(query)?;
+    Some((read.locales, read.org_node))
+}
+
+/// The longest sign-in data query, in bytes (v1.6 adds two parameters).
+pub const MAX_QUERY: usize = 1024;
+
+/// The longest `homeRealmDomain` (a host's length); longer is a miss, never a `400`.
+pub const MAX_HOME_REALM_DOMAIN: usize = 253;
+
+/// The sign-in data route's parameters.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SignInQuery {
+    /// The requested locales ([`locales`]).
+    pub locales: Vec<String>,
+    /// The branding node (kn-dev spec p9/08 R14): never chooses methods.
+    pub org_node: Option<uuid::Uuid>,
+    /// Kn-dev spec p9/09 R20: the page's discovery node, from a trusted input only.
+    pub discovery_node: Option<uuid::Uuid>,
+    /// Kn-dev spec p9/09 R21, R22: the mail domain to discover, lower-cased; `None` when absent.
+    /// A value that is not a host is kept and simply matches nothing.
+    pub home_realm_domain: Option<String>,
+}
+
+/// The sign-in data query: `locales`, `orgNode`, `discoveryNode` and `homeRealmDomain`, each at
+/// most once, at most [`MAX_QUERY`] bytes; a node that is not a UUID, a repeated or an unknown
+/// parameter is `None` (`400`).
+pub fn sign_in_query(query: Option<&str>) -> Option<SignInQuery> {
+    let query = query.unwrap_or_default();
+    if query.len() > MAX_QUERY {
+        return None;
+    }
+    let mut locales = None;
+    let mut read = SignInQuery::default();
+    let mut seen = BTreeSet::new();
+    for (name, given) in url::form_urlencoded::parse(query.as_bytes()) {
+        if !seen.insert(name.clone().into_owned()) {
+            return None;
+        }
+        match name.as_ref() {
+            "locales" => locales = Some(given.into_owned()),
+            "orgNode" => read.org_node = Some(given.parse::<uuid::Uuid>().ok()?),
+            "discoveryNode" => read.discovery_node = Some(given.parse::<uuid::Uuid>().ok()?),
+            "homeRealmDomain" => read.home_realm_domain = Some(given.to_ascii_lowercase()),
+            _ => return None,
+        }
+    }
+    read.locales = tags_of(&locales.unwrap_or_default())?;
+    Some(read)
 }
 
 fn tags_of(raw: &str) -> Option<Vec<String>> {
@@ -233,6 +288,8 @@ pub fn answer(
 /// row's settings and its discovered endpoints, never a secret.
 async fn methods(tx: &mut TenantTx<'_>) -> Result<(Vec<Value>, bool), sqlx::Error> {
     type Row = (
+        uuid::Uuid,
+        Option<uuid::Uuid>,
         String,
         String,
         Option<String>,
@@ -245,7 +302,7 @@ async fn methods(tx: &mut TenantTx<'_>) -> Result<(Vec<Value>, bool), sqlx::Erro
     );
     let tenant = tx.tenant().as_uuid();
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT m.name, m.kind, m.label, m.position, m.user_types, m.profiles, m.provider, m.mfa, \
+        "SELECT m.id, m.org_node_id, m.name, m.kind, m.label, m.position, m.user_types, m.profiles, m.provider, m.mfa, \
              CASE WHEN p.id IS NULL THEN NULL ELSE jsonb_build_object( \
                  'displayName', p.display_name, 'issuer', p.issuer, 'clientId', p.client_id, \
                  'scopes', p.scopes, 'linkRule', p.link_rule, 'emailTrust', p.email_trust, \
@@ -253,7 +310,14 @@ async fn methods(tx: &mut TenantTx<'_>) -> Result<(Vec<Value>, bool), sqlx::Erro
                  'jwksUri', p.jwks_uri, 'tokenEndpointAuthMethod', p.token_endpoint_auth_method, \
                  'idTokenSigningAlgs', p.id_token_signing_algs, \
                  'issParameterSupported', p.iss_parameter_supported, \
-                 'provisioning', p.provisioning) END \
+                 'provisioning', p.provisioning) \
+                 || CASE WHEN p.org_node_id IS NULL THEN '{}'::jsonb ELSE jsonb_build_object( \
+                     'emailDomains', COALESCE((SELECT jsonb_agg(d.domain ORDER BY d.domain) FROM ( \
+                         SELECT e.domain FROM org_node_email_domain e \
+                         JOIN org_node_closure c ON c.tenant_id = e.tenant_id \
+                             AND c.ancestor_id = p.org_node_id AND c.descendant_id = e.org_node_id \
+                         WHERE e.tenant_id = m.tenant_id AND e.status = 'ACTIVE' \
+                         ORDER BY e.domain LIMIT $3) d), '[]'::jsonb)) END END \
          FROM auth_method m \
          LEFT JOIN oidc_provider p ON p.tenant_id = m.tenant_id AND p.name = m.provider \
              AND p.discovered_at IS NOT NULL \
@@ -262,6 +326,7 @@ async fn methods(tx: &mut TenantTx<'_>) -> Result<(Vec<Value>, bool), sqlx::Erro
     )
     .bind(tenant)
     .bind(MAX_METHODS)
+    .bind(MAX_EMAIL_DOMAINS)
     .fetch_all(tx.conn())
     .await?;
     let seeded: bool = if rows.is_empty() {
@@ -275,9 +340,10 @@ async fn methods(tx: &mut TenantTx<'_>) -> Result<(Vec<Value>, bool), sqlx::Erro
     let methods = rows
         .into_iter()
         .map(
-            |(name, kind, label, position, user_types, profiles, provider, mfa, oidc)| {
-                let mut method = json!({"name": name, "kind": kind, "label": label, "position": position,
-                "userTypes": user_types, "profiles": profiles, "provider": provider, "mfa": mfa});
+            |(id, org_node, name, kind, label, position, user_types, profiles, provider, mfa, oidc)| {
+                let mut method = json!({"id": id, "orgNodeId": org_node, "name": name, "kind": kind,
+                "label": label, "position": position, "userTypes": user_types, "profiles": profiles,
+                "provider": provider, "mfa": mfa});
                 if let (Some(oidc), Some(object)) = (oidc, method.as_object_mut()) {
                     object.insert("oidc".to_owned(), oidc);
                 }
@@ -286,6 +352,82 @@ async fn methods(tx: &mut TenantTx<'_>) -> Result<(Vec<Value>, bool), sqlx::Erro
         )
         .collect();
     Ok((methods, seeded))
+}
+
+/// The most `emailDomains` one method carries (the schema's `maxItems`).
+pub const MAX_EMAIL_DOMAINS: i64 = 1000;
+
+/// Kn-dev spec p9/09 R20: the path of `node` in the tenant's tree, nearest first, the root (the
+/// tenant's id) last; `[root]` for `None` or a node that is not the tenant's.
+async fn discovery_path(tx: &mut TenantTx<'_>, node: Option<uuid::Uuid>) -> Result<Vec<uuid::Uuid>, sqlx::Error> {
+    let root = tx.tenant().as_uuid();
+    let Some(node) = node else {
+        return Ok(vec![root]);
+    };
+    let mut path: Vec<uuid::Uuid> = sqlx::query_scalar(
+        "SELECT ancestor_id FROM org_node_closure WHERE tenant_id = $1 AND descendant_id = $2 \
+         ORDER BY depth LIMIT 64",
+    )
+    .bind(root)
+    .bind(node)
+    .fetch_all(tx.conn())
+    .await?;
+    path.retain(|id| *id != root);
+    path.push(root);
+    Ok(path)
+}
+
+/// Kn-dev spec p9/09 R21: whether the tenant has an `ACTIVE` email domain with a `signInMethod`.
+async fn home_realm_form(tx: &mut TenantTx<'_>) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM org_node_email_domain WHERE tenant_id = $1 \
+         AND status = 'ACTIVE' AND sign_in_method IS NOT NULL)",
+    )
+    .bind(tx.tenant().as_uuid())
+    .fetch_one(tx.conn())
+    .await
+}
+
+/// Kn-dev spec p9/09 R21–R23: the tenant's `ACTIVE` email domain `domain` at or below `discovery`
+/// whose `signInMethod` names an `oidc` method of `methods` (enabled and ready) whose node is the
+/// domain's node or an ancestor of it; else `Value::Null`, the same for every miss.
+async fn home_realm(
+    tx: &mut TenantTx<'_>,
+    domain: Option<&str>,
+    discovery: uuid::Uuid,
+    methods: &[Value],
+) -> Result<Value, sqlx::Error> {
+    let Some(domain) = domain.filter(|d| !d.is_empty() && d.len() <= MAX_HOME_REALM_DOMAIN) else {
+        return Ok(Value::Null);
+    };
+    let found: Option<(String, uuid::Uuid, String)> = sqlx::query_as(
+        "SELECT e.domain, e.org_node_id, e.sign_in_method FROM org_node_email_domain e \
+         JOIN org_node_closure below ON below.tenant_id = e.tenant_id \
+             AND below.ancestor_id = $3 AND below.descendant_id = e.org_node_id \
+         JOIN auth_method m ON m.tenant_id = e.tenant_id AND m.name = e.sign_in_method \
+         WHERE e.tenant_id = $1 AND e.domain = $2 AND e.status = 'ACTIVE' AND m.kind = 'oidc' \
+         AND (m.org_node_id IS NULL OR EXISTS (SELECT 1 FROM org_node_closure up \
+             WHERE up.tenant_id = e.tenant_id AND up.ancestor_id = m.org_node_id \
+             AND up.descendant_id = e.org_node_id))",
+    )
+    .bind(tx.tenant().as_uuid())
+    .bind(domain)
+    .bind(discovery)
+    .fetch_optional(tx.conn())
+    .await?;
+    Ok(match found {
+        Some((domain, node, method)) if sent_oidc(methods, &method) => {
+            json!({"domain": domain, "orgNodeId": node, "method": method})
+        }
+        _ => Value::Null,
+    })
+}
+
+/// Whether `methods` (the answer's: enabled and ready) holds the `oidc` method `name`.
+pub fn sent_oidc(methods: &[Value], name: &str) -> bool {
+    methods.iter().any(|m| {
+        m.get("name").and_then(Value::as_str) == Some(name) && m.get("kind").and_then(Value::as_str) == Some("oidc")
+    })
 }
 
 /// The `ui-messages` rows of `keys` in the candidate locales and `en`, of the base catalog and of
@@ -325,6 +467,13 @@ pub fn theme_json(theme: &Theme, origins: &[String]) -> Value {
     })
 }
 
+/// Kn-dev spec p9/09 R20, R21: the answer's discovery members.
+struct Discovery {
+    path: Vec<uuid::Uuid>,
+    form: bool,
+    realm: Value,
+}
+
 /// The route.
 pub(crate) async fn get(
     State(state): State<InternalState>,
@@ -338,7 +487,13 @@ pub(crate) async fn get(
     let Ok(tenant) = uuid(&tenant, "tenantId").and_then(tenant_id) else {
         return Ok(StatusCode::BAD_REQUEST.into_response());
     };
-    let Some((locales, org_node)) = query_of(query.as_deref()) else {
+    let Some(SignInQuery {
+        locales,
+        org_node,
+        discovery_node,
+        home_realm_domain,
+    }) = sign_in_query(query.as_deref())
+    else {
         tracing::error!(tenant = %tenant.as_uuid(), "sign-in data: a locale list core cannot read");
         return Ok(StatusCode::BAD_REQUEST.into_response());
     };
@@ -369,10 +524,14 @@ pub(crate) async fn get(
         let (methods, seeded) = methods(&mut tx).await?;
         let keys = keys(ui_messages::packaged(registry).into_keys(), &methods);
         let rows = message_rows(&mut tx, &keys, &locales, branding.message_set.as_deref()).await?;
-        Ok::<_, sqlx::Error>((methods, seeded, keys, rows))
+        let path = discovery_path(&mut tx, discovery_node).await?;
+        let form = home_realm_form(&mut tx).await?;
+        let discovery = path.first().copied().unwrap_or(tenant.as_uuid());
+        let realm = home_realm(&mut tx, home_realm_domain.as_deref(), discovery, &methods).await?;
+        Ok::<_, sqlx::Error>((methods, seeded, keys, rows, Discovery { path, form, realm }))
     }
     .await;
-    let (methods, seeded, keys, rows) = match read {
+    let (methods, seeded, keys, rows, discovery) = match read {
         Ok(read) => read,
         Err(error) => {
             tx.rollback().await?;
@@ -400,6 +559,9 @@ pub(crate) async fn get(
     document.insert("locale".into(), json!(locale));
     document.insert("orgNodeId".into(), json!(branding.org_node));
     document.insert("brandName".into(), json!(branding.brand_name));
+    document.insert("discoveryPath".into(), json!(discovery.path));
+    document.insert("homeRealmForm".into(), json!(discovery.form));
+    document.insert("homeRealm".into(), discovery.realm);
     let (document, dropped) = answer(document, messages, MAX_ANSWER);
     if !dropped.is_empty() {
         tracing::error!(

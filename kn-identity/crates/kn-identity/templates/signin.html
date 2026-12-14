@@ -19,7 +19,18 @@
 {% if magic_link_invalid %}<div class="alert-error" id="magic-link-invalid" role="alert">{{ t["magic-link.invalid"] }}</div>{% endif %}
 {% if changed %}<div class="alert-error" id="account-changed" role="alert">{{ t["mfa.changed-meanwhile"] }}</div>{% endif %}
 {% if federation_pending %}<div class="alert-info" id="federation-pending" role="status">{{ t["sign-in.federation-pending"] }}</div>{% endif %}
-{% for m in methods %}{% if not loop.first %}<div class="method-divider" role="separator">{{ t["sign-in.divider"] }}</div>
+{% if home_realm_none %}<div class="alert-info" id="home-realm-none" role="status">{{ t["sign-in.home-realm-none"] }}</div>{% endif %}
+{% if home_realm_action %}<section class="method" id="home-realm-section" aria-label="{{ t["sign-in.home-realm-heading"] }}">
+<form id="home-realm" method="post" action="{{ home_realm_action }}">
+<input type="hidden" name="auth_request" value="{{ auth_request }}">
+<input type="hidden" name="authorize_url" value="{{ authorize_url }}">
+<label for="home-realm-email">{{ t["sign-in.home-realm-email"] }}</label>
+<input type="email" id="home-realm-email" name="email" autocomplete="email" maxlength="320" required>
+<button type="submit" id="home-realm-submit" class="btn-secondary">{{ t["sign-in.home-realm-submit"] }}</button>
+</form>
+</section>
+{% if methods %}<div class="method-divider" role="separator">{{ t["sign-in.divider"] }}</div>
+{% endif %}{% endif %}{% for m in methods %}{% if not loop.first %}<div class="method-divider" role="separator">{{ t["sign-in.divider"] }}</div>
 {% endif %}<section class="method" id="method-{{ m.name }}" data-method-kind="{{ m.kind }}" aria-label="{{ m.label }}">
 {% if m.kind == "password" %}<form method="post" action="{{ action }}">
 <input type="hidden" name="auth_request" value="{{ auth_request }}">

@@ -958,3 +958,14 @@ anywhere but one tenantless public `GET`/`HEAD` `root` route with `customHosts` 
 `custom_host_reserved_segments(routes)` gives the `shared` and `refresh` first literals. Test:
 `kn_routes::tests::custom_host_attribute_validates_literal_first_segments`. A new field and enum
 variant change public types: the next SDK release is a minor bump.
+
+## P9/09 customer-brought identity
+
+kn-dev spec p9/09 R24, R32. `kn-settings`: `Definition` gains `combine: Option<Combine>` (a new
+field: struct literals in consumers change), `Combine` (`intersect`, `union`, `any`, `max`,
+`min-nonzero`; `as_str`, `fold`); a tenant snapshot folds a combined definition's node values
+along a node's path with its base value, so `View::with_nodes(path)` answers the combined value and
+names the nearest contributing node; a definition without `combine` keeps p9/08's nearest value.
+`kn-audit`'s catalog gains `org-node-email-domain.{added, verified, lapsed, expired, moved,
+removed}` and their typed details, and `federated-user.provisioned` / `.remapped` gain
+`orgNode` and `assignment`. A new field changes public types: the next SDK release is a minor bump.

@@ -5,9 +5,10 @@
 use std::collections::HashSet;
 use std::sync::OnceLock;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use unicode_general_category::{GeneralCategory, get_general_category};
 
+use crate::core_client::NodePasswordPolicy;
 use crate::pages::copy::{Key, Message};
 
 /// The bundled list (`data/common-passwords.txt`): data of the package, not a setting.
@@ -30,7 +31,7 @@ pub struct Rules {
 
 /// One class of `identity.password.required-character-classes`, by Unicode general category
 /// (kn-dev spec p5/04 C9).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum CharacterClass {
     /// `Lu`.
@@ -44,7 +45,8 @@ pub enum CharacterClass {
 }
 
 impl CharacterClass {
-    const ALL: [Self; 4] = [Self::Uppercase, Self::Lowercase, Self::Digit, Self::Symbol];
+    /// Every class, in the order the messages list them.
+    pub const ALL: [Self; 4] = [Self::Uppercase, Self::Lowercase, Self::Digit, Self::Symbol];
 
     fn bit(self) -> u8 {
         1 << self as u8
@@ -109,6 +111,79 @@ impl Default for Rules {
             classes: Classes::default(),
         }
     }
+}
+
+/// Kn-dev spec p9/09 R29: the strictest combination of two password policies: the larger
+/// `minLength` and `historyDepth`, the union of the classes, each check when either asks it, and
+/// the smaller non-zero `maxAgeDays` (0 when both are 0).
+pub fn strictest_node(a: &NodePasswordPolicy, b: &NodePasswordPolicy) -> NodePasswordPolicy {
+    let mut classes = a.required_character_classes.clone();
+    for class in &b.required_character_classes {
+        if !classes.contains(class) {
+            classes.push(*class);
+        }
+    }
+    NodePasswordPolicy {
+        min_length: a.min_length.max(b.min_length),
+        required_character_classes: classes,
+        history_depth: a.history_depth.max(b.history_depth),
+        max_age_days: shortest_age(a.max_age_days, b.max_age_days),
+        dictionary_check: a.dictionary_check || b.dictionary_check,
+        personal_data_check: a.personal_data_check || b.personal_data_check,
+    }
+}
+
+/// The smaller non-zero of two maximum ages in days (0: never expires); 0 when both are 0.
+pub fn shortest_age(a: u32, b: u32) -> u32 {
+    match (a, b) {
+        (0, other) | (other, 0) => other,
+        (a, b) => a.min(b),
+    }
+}
+
+/// Kn-dev spec p9/09 R29: the node policies of `live`, the user's live assignments (each combined
+/// by core along its node's path, R25). An assignment core answered no policy for takes the
+/// tenant's, which the caller already holds.
+pub fn node_policies(live: &[crate::core_client::LiveAssignment]) -> Vec<&NodePasswordPolicy> {
+    live.iter()
+        .filter_map(|a| a.sign_in_policy.as_ref()?.password.as_ref())
+        .collect()
+}
+
+/// Kn-dev spec p9/09 R29: `rules` tightened by every policy of `nodes`: the larger minimum
+/// length, each check when any asks it, and every class any requires. The maximum length stays
+/// the tenant's.
+pub fn tightened(mut rules: Rules, nodes: &[&NodePasswordPolicy]) -> Rules {
+    let mut classes: Vec<CharacterClass> = CharacterClass::ALL
+        .into_iter()
+        .filter(|class| rules.classes.contains(*class))
+        .collect();
+    for node in nodes {
+        rules.min_length = rules
+            .min_length
+            .max(usize::try_from(node.min_length).unwrap_or(usize::MAX));
+        rules.dictionary_check |= node.dictionary_check;
+        rules.personal_data_check |= node.personal_data_check;
+        classes.extend(node.required_character_classes.iter().copied());
+    }
+    rules.classes = Classes::of(&classes);
+    rules
+}
+
+/// Kn-dev spec p9/09 R29: `depth` deepened by every policy of `nodes`.
+pub fn deepest(depth: u32, nodes: &[&NodePasswordPolicy]) -> u32 {
+    nodes.iter().map(|n| n.history_depth).fold(depth, u32::max)
+}
+
+/// Kn-dev spec p9/09 R29: the history depth a person's node policies ask beyond the tenant's,
+/// recorded on the credential at each set so the tenant's prune keeps it: the deepest of the
+/// non-root assignments' policies (a root assignment's is the tenant's own), `None` with none.
+pub fn node_depth(tenant: uuid::Uuid, live: &[crate::core_client::LiveAssignment]) -> Option<u32> {
+    live.iter()
+        .filter(|a| a.org_node_id != tenant)
+        .filter_map(|a| a.sign_in_policy.as_ref()?.password.as_ref())
+        .map(|p| p.history_depth)
+        .max()
 }
 
 /// The list, lower-cased, read once.
@@ -277,5 +352,62 @@ mod tests {
             ..rules
         };
         assert!(violation_texts(&none, "abc", "", "").is_empty());
+    }
+
+    fn node(
+        min: u32,
+        classes: &[CharacterClass],
+        depth: u32,
+        age: u32,
+        dictionary: bool,
+        personal: bool,
+    ) -> NodePasswordPolicy {
+        NodePasswordPolicy {
+            min_length: min,
+            required_character_classes: classes.to_vec(),
+            history_depth: depth,
+            max_age_days: age,
+            dictionary_check: dictionary,
+            personal_data_check: personal,
+        }
+    }
+
+    /// Kn-dev spec p9/09 R29: the largest `minLength` and `historyDepth`, the union of the
+    /// classes, each check when any asks it, and the smallest non-zero `maxAgeDays`.
+    #[test]
+    fn strictest_combination() {
+        use CharacterClass::{Digit, Symbol, Uppercase};
+        let a = node(14, &[Uppercase], 3, 90, false, true);
+        let b = node(20, &[Digit, Uppercase], 8, 0, true, false);
+        let both = strictest_node(&a, &b);
+        assert_eq!(both.min_length, 20);
+        assert_eq!(both.history_depth, 8);
+        assert_eq!(both.max_age_days, 90, "0 never expires: the other age wins");
+        assert!(both.dictionary_check && both.personal_data_check);
+        assert_eq!(both.required_character_classes, vec![Uppercase, Digit]);
+        assert_eq!(shortest_age(0, 0), 0);
+        assert_eq!(shortest_age(30, 90), 30);
+        // The tenant's rules tightened by every node's; the maximum length stays the tenant's.
+        let tenant = Rules {
+            min_length: 15,
+            max_length: 64,
+            dictionary_check: false,
+            personal_data_check: false,
+            classes: Classes::of(&[Symbol]),
+        };
+        let c = node(12, &[], 1, 0, false, false);
+        let rules = tightened(tenant, &[&a, &b, &c]);
+        assert_eq!(rules.min_length, 20);
+        assert_eq!(rules.max_length, 64);
+        assert!(rules.dictionary_check && rules.personal_data_check);
+        for class in [Uppercase, Digit, Symbol] {
+            assert!(rules.classes.contains(class), "{class:?}");
+        }
+        assert!(!rules.classes.contains(CharacterClass::Lowercase));
+        assert_eq!(deepest(3, &[&a, &b, &c]), 8);
+        assert_eq!(deepest(12, &[&a]), 12, "a node never lowers the tenant's depth");
+        // No live assignment: the tenant's.
+        assert_eq!(tightened(tenant, &[]), tenant);
+        assert_eq!(deepest(3, &[]), 3);
     }
 }

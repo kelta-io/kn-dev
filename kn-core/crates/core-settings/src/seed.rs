@@ -464,6 +464,9 @@ mod tests {
         // Kn-dev spec p9/10 → Settings.
         ("quota.max-custom-domains", r#"25"#, "P T N", "admin", true),
         ("quota.custom-domain-adds-per-day", r#"20"#, "P T N", "admin", true),
+        // Kn-dev spec p9/09 R8.
+        ("quota.max-email-domains", r#"25"#, "P T N", "admin", true),
+        ("quota.email-domain-adds-per-day", r#"20"#, "P T N", "admin", true),
         ("domains.challenge.label", r#""_kn-challenge""#, "P", "platform", true),
         ("domains.dns.resolvers", r#"[]"#, "P", "platform", true),
         ("domains.dns.timeout-ms", r#"2000"#, "P", "platform", true),

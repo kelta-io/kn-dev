@@ -7,9 +7,12 @@
 //!   bound after its cutoff, in whole seconds, equal counting as before (R34). Every re-check
 //!   (redemption, refresh, switch, device redemption, the user rule) goes through it.
 //! - [`default_pick`]: R11 (b) and (c), and for a non-interactive grant R15's last rule.
-//! - [`method_allows`] (with [`allowed`], [`allows_any`]), [`mfa_profile`] and [`needs_step_up`]:
-//!   R33, the sign-in method's `profiles` and the MFA rule judged on the user's live assignments
-//!   and the picked one's profile, the same on every authentication path.
+//! - [`allowed`] (with [`node_allows`], [`verdict`], [`allows_any`]), [`mfa_profile`] and
+//!   [`needs_step_up`]: R33 with kn-dev spec p9/09 R26 and R27, the sign-in method's user types,
+//!   `profiles`, method node and the node's `allowedMethods` judged on the user's live
+//!   assignments, and the MFA rule on the picked one's profile and node, the same on every
+//!   authentication path. [`method_allows`] is the profile-only half, for a path with no
+//!   assignment yet.
 //! - [`record_use`]: R16, core's `lastUsedAt` after the binding's commit; a failure is logged and
 //!   decides nothing.
 //! - [`picker`]: the picker page and its post (R12).
@@ -138,14 +141,14 @@ pub fn judge_principal(principal: &Principal, bound: Bound, at: Timestamp) -> Re
     judge(principal.assignment.as_ref(), bound, at)
 }
 
-/// R33, the one method check every authentication path takes: whether `method` allows a user of
-/// `user_type` holding assignments of these `profiles`. It passes when it allows at least one of
-/// them; the root profile counts only as the root assignment's, so a user without a live root
-/// assignment signs in by any method that allows one of theirs. A user with no live assignment is
-/// judged by the user type alone, as a user without a profile was (`offers(user_type, None)`: a
-/// method that names profiles refuses them), so R13 answers `access_denied` "No active
-/// assignment" after authentication rather than a failed sign-in. [`allowed`], [`allows_any`]
-/// and `SignInData::magic_link_allowing` are this function.
+/// R33 with kn-dev spec p9/09 R26 (a): whether `method`'s user types and `profiles` allow a user
+/// of `user_type` holding assignments of these `profiles`, judged on profile names alone (a path
+/// that has no assignment yet: the portal signup's profile). It passes when it allows at least one
+/// of them; the root profile counts only as the root assignment's. A user with no live assignment
+/// is judged by the user type alone (`offers(user_type, None)`: a method that names profiles
+/// refuses them), so R13 answers `access_denied` "No active assignment" after authentication
+/// rather than a failed sign-in. Every path that knows the live assignments takes [`allowed`],
+/// [`allows_any`] or [`verdict`] instead: they add the node checks.
 pub fn method_allows<'p>(method: &SignInMethod, user_type: &str, profiles: impl IntoIterator<Item = &'p str>) -> bool {
     let mut profiles = profiles.into_iter().peekable();
     if profiles.peek().is_none() {
@@ -154,22 +157,70 @@ pub fn method_allows<'p>(method: &SignInMethod, user_type: &str, profiles: impl 
     profiles.any(|profile| method.offers(user_type, Some(profile)))
 }
 
-/// R33: whether `method` allows `assignment`'s profile for a user of `user_type`.
+/// Kn-dev spec p9/09 R26 (b) and (c): the node half of the method check. The method node (`None`
+/// for a tenant-wide method: the root, an ancestor of every node) is on the assignment's
+/// `orgNodePath` (R18), and the node's `allowedMethods` is null or names the method (R24).
+pub fn node_allows(method: &SignInMethod, assignment: &LiveAssignment) -> bool {
+    assignment.on_path(method.org_node_id)
+        && assignment
+            .allowed_methods()
+            .is_none_or(|names| names.contains(&method.name))
+}
+
+/// R26, the one method check every authentication path takes: whether `method` allows
+/// `assignment` for a user of `user_type`. (a) its user types and `profiles` hold the user's type
+/// and the assignment's profile; (b), (c) [`node_allows`].
 pub fn allowed(method: &SignInMethod, user_type: &str, assignment: &LiveAssignment) -> bool {
-    method_allows(method, user_type, [assignment.profile_name.as_str()])
+    method.offers(user_type, Some(assignment.profile_name.as_str())) && node_allows(method, assignment)
 }
 
-/// R33: whether `method` allows at least one of `live` (authentication passes the method check).
+/// The method check's answer for authentication (kn-dev spec p9/09 R26).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Verdict {
+    /// The method allows at least one live assignment (none live: the user type alone).
+    Allowed,
+    /// R26 (a) refuses every live assignment: the method is not offered to this user (p5/02
+    /// C12: a wrong password, counted).
+    NotOffered,
+    /// R26 (a) allows one but (b) or (c) refuses every one: the method is not allowed at the
+    /// user's nodes (R18 `method-not-allowed`; a wrong password's work, never counted).
+    NotAllowed,
+}
+
+/// R26: authentication passes the method check when `method` allows at least one of `live`
+/// ([`allowed`]). A user with no live assignment is judged by the user type alone, so R13 (p9/02)
+/// answers `access_denied` after authentication.
+pub fn verdict(method: &SignInMethod, user_type: &str, live: &[LiveAssignment]) -> Verdict {
+    if live.is_empty() {
+        return if method.offers(user_type, None) {
+            Verdict::Allowed
+        } else {
+            Verdict::NotOffered
+        };
+    }
+    if live.iter().any(|a| allowed(method, user_type, a)) {
+        Verdict::Allowed
+    } else if live
+        .iter()
+        .any(|a| method.offers(user_type, Some(a.profile_name.as_str())))
+    {
+        Verdict::NotAllowed
+    } else {
+        Verdict::NotOffered
+    }
+}
+
+/// R26: whether `method` allows at least one of `live` (authentication passes the method check).
 pub fn allows_any(method: &SignInMethod, user_type: &str, live: &[LiveAssignment]) -> bool {
-    method_allows(method, user_type, live.iter().map(|a| a.profile_name.as_str()))
+    verdict(method, user_type, live) == Verdict::Allowed
 }
 
-/// R33: the profile a sign-in's MFA rule is judged on: the assignment the grant will be bound to.
-/// That is `preselected` (a step-up sign-in for it) when `method` allows it, else R11's default
-/// pick among the ones `method` allows (`interactive` as [`default_pick`] takes it), else `root`
-/// (the root profile). A path that cannot know the pick yet (the picker comes after the session)
-/// judges the default pick, as the password form does (`.claude/docs/oidc.md` → The assignment
-/// pick).
+/// R33 and kn-dev spec p9/09 R27: what a sign-in's MFA rule is judged on: the assignment the
+/// grant will be bound to. That is `preselected` (a step-up sign-in for it) when `method` allows
+/// it, else R11's default pick among the ones `method` allows (`interactive` as [`default_pick`]
+/// takes it), else `root` (the root profile, no node). A path that cannot know the pick yet (the
+/// picker comes after the session) judges the default pick, as the password form does
+/// (`.claude/docs/oidc.md` → The assignment pick); the picker judges the picked row again.
 pub fn mfa_profile<'a>(
     method: &SignInMethod,
     user_type: &str,
@@ -177,13 +228,13 @@ pub fn mfa_profile<'a>(
     preselected: Option<Uuid>,
     interactive: bool,
     root: Option<&'a str>,
-) -> Option<&'a str> {
+) -> crate::mfa::rule::Target<'a> {
     let allows = |a: &LiveAssignment| allowed(method, user_type, a);
     let picked = match preselected {
         Some(id) => live.iter().find(|a| a.id == id && allows(a)),
         None => default_pick(live, allows, interactive),
     };
-    picked.map_or(root, |a| Some(a.profile_name.as_str()))
+    picked.map_or(crate::mfa::rule::Target::of(root), crate::mfa::rule::Target::assignment)
 }
 
 /// The live assignments of `user`, through core's lookup by `email` (`user-lookup.v1`'s
@@ -227,14 +278,16 @@ pub async fn live_of_user(
     }
 }
 
-/// R33: whether binding a grant to a profile needs a second factor the session's `amr` lacks: the
-/// method's MFA rule asks one for `profile` and the session completed none.
-pub fn needs_step_up(method: &SignInMethod, profile: &str, amr: &[String]) -> bool {
+/// R33 and kn-dev spec p9/09 R27, R28: whether binding a grant to `target` needs a second factor
+/// the session's `amr` lacks: the method's MFA rule asks one for its profile, or its node requires
+/// one, and the session's `amr` holds no `mfa` (p5/05 C18: every completed factor records it, an
+/// IdP `amr` its `acceptAmr` accepted included).
+pub fn needs_step_up(method: &SignInMethod, target: crate::mfa::rule::Target<'_>, amr: &[String]) -> bool {
     if amr.iter().any(|v| v == "mfa") {
         return false;
     }
     !matches!(
-        crate::mfa::rule::decide(method, Some(profile), false, None),
+        crate::mfa::rule::decide(method, target, false, None),
         crate::mfa::rule::Step::Nothing { .. }
     )
 }
@@ -269,6 +322,19 @@ pub fn default_pick(
     live.iter()
         .filter(|a| allows(a))
         .min_by(|a, b| a.created_at.cmp(&b.created_at).then(a.id.cmp(&b.id)))
+}
+
+/// Kn-dev spec p9/09 R27: the MFA target of `chosen`, an assignment picked from `live`: its
+/// profile and its node's requirement. A choice `live` does not hold fails closed (the node
+/// requires a factor).
+pub fn target_of<'a>(live: &'a [LiveAssignment], chosen: &'a Chosen) -> crate::mfa::rule::Target<'a> {
+    live.iter().find(|a| a.id == chosen.pick.assignment).map_or(
+        crate::mfa::rule::Target {
+            profile: Some(chosen.profile_name.as_str()),
+            node: true,
+        },
+        crate::mfa::rule::Target::assignment,
+    )
 }
 
 /// R15: the assignment a non-interactive grant (the headless link code, direct login) binds for
@@ -307,7 +373,76 @@ mod tests {
             profile_name: profile.to_owned(),
             last_used_at: last.map(|s| Timestamp::from_second(s).unwrap()),
             created_at: Timestamp::from_second(created).unwrap(),
+            org_node_path: Vec::new(),
+            sign_in_policy: None,
         }
+    }
+
+    /// `live` at `node` with the path `path` (nearest first) and `allowed` methods there.
+    fn at(n: u128, node: Uuid, path: &[Uuid], allowed: Option<&[&str]>) -> LiveAssignment {
+        LiveAssignment {
+            org_node_id: node,
+            org_node_path: path.to_vec(),
+            sign_in_policy: Some(crate::core_client::SignInPolicy {
+                allowed_methods: allowed.map(|names| names.iter().map(|n| (*n).to_owned()).collect()),
+                ..crate::core_client::SignInPolicy::default()
+            }),
+            ..live(n, None, 1, "Standard User")
+        }
+    }
+
+    /// Kn-dev spec p9/09 R18, R26 (b): a method allows an assignment only when its node is the
+    /// assignment's node or an ancestor; a tenant-wide method allows every node. Refused by (b)
+    /// alone is `NotAllowed` (`method-not-allowed`), refused by (a) `NotOffered`.
+    #[test]
+    fn method_node_must_be_on_the_path() {
+        let (root, reseller, customer, sibling) = (
+            Uuid::from_u128(1),
+            Uuid::from_u128(2),
+            Uuid::from_u128(3),
+            Uuid::from_u128(4),
+        );
+        let mut bound = SignInMethod::seeded_password();
+        bound.org_node_id = Some(reseller);
+        let below = at(1, customer, &[customer, reseller, root], None);
+        let beside = at(2, sibling, &[sibling, root], None);
+        let at_root = at(3, root, &[root], None);
+        let at_reseller = at(4, reseller, &[reseller, root], None);
+        assert!(allowed(&bound, "INTERNAL", &below));
+        assert!(allowed(&bound, "INTERNAL", &at_reseller));
+        assert!(!allowed(&bound, "INTERNAL", &beside));
+        assert!(!allowed(&bound, "INTERNAL", &at_root), "never the root");
+        let wide = SignInMethod::seeded_password();
+        for a in [&below, &beside, &at_root] {
+            assert!(allowed(&wide, "INTERNAL", a));
+        }
+        assert_eq!(
+            verdict(&bound, "INTERNAL", &[at_root.clone(), beside.clone()]),
+            Verdict::NotAllowed
+        );
+        assert_eq!(verdict(&bound, "INTERNAL", &[at_root.clone(), below]), Verdict::Allowed);
+        let mut portal_only = bound.clone();
+        portal_only.user_types = vec!["PORTAL".to_owned()];
+        assert_eq!(verdict(&portal_only, "INTERNAL", &[at_root]), Verdict::NotOffered);
+    }
+
+    /// Kn-dev spec p9/09 R26 (c): a node's `allowedMethods` (combined along its path by core)
+    /// allows only the methods it names; `null` allows every method.
+    #[test]
+    fn allowed_methods_filter() {
+        let (root, node) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let password = SignInMethod::seeded_password();
+        let only_sso = at(1, node, &[node, root], Some(&["corp-sso"]));
+        let both = at(2, node, &[node, root], Some(&["corp-sso", "password"]));
+        let open = at(3, node, &[node, root], None);
+        assert!(!allowed(&password, "INTERNAL", &only_sso));
+        assert!(allowed(&password, "INTERNAL", &both));
+        assert!(allowed(&password, "INTERNAL", &open));
+        assert_eq!(
+            verdict(&password, "INTERNAL", std::slice::from_ref(&only_sso)),
+            Verdict::NotAllowed
+        );
+        assert_eq!(verdict(&password, "INTERNAL", &[only_sso, open]), Verdict::Allowed);
     }
 
     /// R13 with R33: no live assignment is judged by the user type, so authentication passes an

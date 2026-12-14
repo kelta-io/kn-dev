@@ -322,6 +322,8 @@ fn table(routes: Routes<CoreState>) -> Routes<CoreState> {
     let routes = crate::oauth_resources::add(routes);
     // Kn-dev spec p9/10 R11, R18: a domain's check and the custom-host registry.
     let routes = crate::domains::api::add(routes);
+    // Kn-dev spec p9/09 R9: an email domain's check.
+    let routes = crate::email_domains::api::add(routes);
     // Kn-dev spec p9/10 R17, R18: kn-edge's challenge and certificate reads.
     let routes = crate::certificates::routes::add(routes);
     let routes = core_modules::tasks_api::add(routes);

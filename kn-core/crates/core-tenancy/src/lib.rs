@@ -13,6 +13,7 @@
 //!   (kn-dev spec p6/03 → Isolation).
 
 pub mod domains;
+pub mod email_domains;
 pub mod lifecycle;
 pub mod provision;
 pub mod reads;

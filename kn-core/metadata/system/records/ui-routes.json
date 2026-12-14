@@ -1071,6 +1071,57 @@
       "sortOrder": 0
     },
     {
+      "name": "core.email-domains",
+      "path": "/email-domains",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.email-domains"
+      },
+      "title": "Email domains",
+      "description": "Mail domains an org node proves it owns, for sign-in through a customer's identity provider",
+      "icon": "mail",
+      "permissions": [
+        "MANAGE_USERS"
+      ],
+      "setupCategory": "administration",
+      "enabled": true,
+      "sortOrder": 36
+    },
+    {
+      "name": "core.email-domains.new",
+      "path": "/email-domains/new",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.email-domains.new"
+      },
+      "title": "New email domain",
+      "permissions": [
+        "MANAGE_USERS"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.email-domains.detail",
+      "path": "/email-domains/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.email-domains.detail"
+      },
+      "title": "Email domain",
+      "permissions": [
+        "MANAGE_USERS"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
       "name": "core.connected-apps",
       "path": "/connected-apps",
       "area": "setup",

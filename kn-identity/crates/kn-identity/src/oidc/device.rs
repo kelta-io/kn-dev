@@ -98,6 +98,9 @@ pub struct Approval {
     /// That grant's sign-in method (R20), carried to the device's grant.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sign_in_method: Option<String>,
+    /// (kn-dev spec p9/09 R34) Its id and node.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sign_in_method_id: Option<crate::session::MethodId>,
 }
 
 /// `dc.<sha256(device_code)>` in `KN_IDENTITY_PENDING`. It holds no code.
@@ -592,6 +595,7 @@ async fn redeem(
             },
             binding,
             sign_in_method: approval.sign_in_method.as_deref(),
+            method: approval.sign_in_method_id,
         },
     )
     .await;
@@ -674,6 +678,7 @@ struct Caller {
     amr: Vec<String>,
     binding: crate::assignments::Bound,
     sign_in_method: Option<String>,
+    sign_in_method_id: Option<crate::session::MethodId>,
 }
 
 async fn caller(state: &Identity, ctx: &TenantCtx) -> Result<Caller, ErrorObject> {
@@ -708,11 +713,13 @@ async fn caller(state: &Identity, ctx: &TenantCtx) -> Result<Caller, ErrorObject
     if !first_party {
         return Err(Failure::Forbidden.object());
     }
+    let sign_in_method_id = grant.method_id(ctx.id());
     Ok(Caller {
         user,
         auth_time: grant.auth_time,
         amr: grant.amr,
         binding: grant.binding,
+        sign_in_method_id,
         sign_in_method: grant.sign_in_method,
     })
 }
@@ -858,6 +865,7 @@ async fn approve(state: &Identity, ctx: &TenantCtx, body: &str) -> Result<Resour
             decided_at,
             binding: Some(caller.binding),
             sign_in_method: caller.sign_in_method.clone(),
+            sign_in_method_id: caller.sign_in_method_id,
         }),
         ..read.value.clone()
     };

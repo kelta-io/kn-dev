@@ -18,9 +18,11 @@ apis delete-guard reference-guard
 approval-processes validator reference-guard
 approval-processes delete-guard reference-guard
 auth-methods normalize auth-method-rules
+auth-methods defaults node-bound-name
 auth-methods validator auth-method-rules
 auth-methods validator reference-guard
 auth-methods delete-guard reference-guard
+auth-methods delete-guard org-node-email-domain-method
 bulk-job-results access bulk-job-results-read-only
 bulk-jobs pre-lock bulk-job-cancel-lock
 bulk-jobs access bulk-job-writes
@@ -179,6 +181,7 @@ node-quotas effect node-quota-meter
 node-quotas delete-guard reference-guard
 node-quotas delete-effect node-quota-meter
 oidc-providers normalize oidc-provider-rules
+oidc-providers defaults node-bound-name
 oidc-providers validator oidc-provider-rules
 oidc-providers validator reference-guard
 oidc-providers effect oidc-discovery-enqueue
@@ -195,6 +198,12 @@ org-node-domains normalize org-node-domain-host
 org-node-domains defaults org-node-domain-add
 org-node-domains effect org-node-domain-events
 org-node-domains delete-guard org-node-domain-events
+org-node-email-domains access org-node-email-domain-input
+org-node-email-domains normalize org-node-email-domain-shape
+org-node-email-domains defaults org-node-email-domain-add
+org-node-email-domains validator org-node-email-domain-method
+org-node-email-domains effect org-node-email-domain-events
+org-node-email-domains delete-guard org-node-email-domain-events
 org-node-types validator org-node-type-parents
 org-node-types validator reference-guard
 org-node-types delete-guard reference-guard
@@ -211,6 +220,8 @@ org-nodes delete-guard org-node-setting-values
 org-nodes delete-guard org-node-root
 org-nodes delete-guard org-node-assignments
 org-nodes delete-guard org-node-domains
+org-nodes delete-guard org-node-email-domains
+org-nodes delete-guard org-node-sign-in-bindings
 permissions validator reference-guard
 permissions delete-guard reference-guard
 profile-field-permissions validator service-profiles
@@ -261,6 +272,7 @@ tenants normalize edition-code
 tenants defaults default-tier
 tenants validator edition-names-a-tier
 tenants effect org-node-domain-decommission
+tenants effect org-node-email-domain-decommission
 trigger-types validator reference-guard
 trigger-types delete-guard reference-guard
 ui-hierarchies validator ui-hierarchy-rules

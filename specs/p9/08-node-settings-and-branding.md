@@ -17,6 +17,7 @@
 > their organization's name and logo before and after signing in. Kelta Next already brands per
 > tenant: themes (spec p2/23), identity pages and mail (spec p5/02 C8, C9, C16, C17), and the
 > mail From name `notify.from.name` (spec p2/07). This slice adds the node.
+> **Extended by** [p9/09](09-customer-identity.md): R24, C15: a definition's `combine` member folds the node values along the path (sign-in policy only tightens); R20: the discovery node, never the `kn_org_node` hint, chooses a page's node-bound methods (R14 here).
 
 Terms are the README's (→ Terms): provider, org tree, node, assignment, active node, reach.
 "Slice 01" and "slice 02" are [`01-org-tree-model.md`](01-org-tree-model.md) and

@@ -228,3 +228,14 @@ async fn rule_failures_read_no_history(pool: sqlx::postgres::PgPoolOptions, conn
     assert_eq!(short.status, 400, "{}", short.body);
     assert_eq!((counts.argon2() - before.0, counts.bcrypt() - before.1), (1, 1));
 }
+
+/// Kn-dev spec p9/09 R29: the tenant's prune keeps, per user, the deeper of the tenant's depth
+/// and the node depth the user's last set recorded; a user with none keeps the tenant's.
+#[test]
+fn prune_keeps_the_deepest_depth() {
+    use super::kept;
+    assert_eq!(kept(3, None), 3);
+    assert_eq!(kept(3, Some(10)), 10);
+    assert_eq!(kept(12, Some(10)), 12, "a node never lowers the tenant's depth");
+    assert_eq!(kept(1, Some(1)), 1);
+}

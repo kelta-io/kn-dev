@@ -102,6 +102,8 @@ fn audit_entries_hold_no_claim_or_subject() {
         status: "ACTIVE",
         profile: Some("Standard User"),
         skipped: vec!["locale"],
+        org_node: None,
+        assignment: None,
     };
     let remapped = Remapped {
         provider: "acme",
@@ -109,10 +111,39 @@ fn audit_entries_hold_no_claim_or_subject() {
         from_profile: Some(None),
         to_profile: Some("Standard User"),
         skipped: vec![],
+        org_node: None,
+        assignment: None,
     };
+    // Kn-dev spec p9/09 R16, R17: a node-bound provider's entries also name the node and the
+    // assignment, and nothing else.
+    let node = Uuid::from_u128(7);
+    let node_provisioned = Provisioned {
+        provider: "acme",
+        status: "PENDING_ACTIVATION",
+        profile: None,
+        skipped: vec![],
+        org_node: Some(node),
+        assignment: Some(None),
+    };
+    let node_remapped = Remapped {
+        provider: "acme",
+        changed: vec!["profileId"],
+        from_profile: Some(Some("Customer")),
+        to_profile: Some("Customer Admin"),
+        skipped: vec![],
+        org_node: Some(node),
+        assignment: Some(Some(Uuid::from_u128(8))),
+    };
+    assert_eq!(
+        serde_json::to_value(&node_provisioned).unwrap(),
+        json!({"provider": "acme", "status": "PENDING_ACTIVATION", "profile": null, "skipped": [],
+            "orgNode": node, "assignment": null})
+    );
     let entries = [
         serde_json::to_value(&provisioned).unwrap(),
         serde_json::to_value(&remapped).unwrap(),
+        serde_json::to_value(&node_provisioned).unwrap(),
+        serde_json::to_value(&node_remapped).unwrap(),
     ];
     assert_eq!(
         entries[0],
@@ -124,7 +155,12 @@ fn audit_entries_hold_no_claim_or_subject() {
             "toProfile": "Standard User", "skipped": []})
     );
     let catalog = kn_audit::catalog::file_entries().unwrap();
-    for (event, entry) in [(PROVISIONED_EVENT, &entries[0]), (REMAPPED_EVENT, &entries[1])] {
+    for (event, entry) in [
+        (PROVISIONED_EVENT, &entries[0]),
+        (REMAPPED_EVENT, &entries[1]),
+        (PROVISIONED_EVENT, &entries[2]),
+        (REMAPPED_EVENT, &entries[3]),
+    ] {
         let schema = catalog
             .iter()
             .find(|e| e.event_type == event)

@@ -32,10 +32,38 @@ pub enum Step {
     },
 }
 
-/// C4 for a user of profile `profile` (core's lookup `profileName`, may be null) after `method`
-/// succeeded. `enrolled`: the user has a factor. `idp_amr`: the verified ID token's `amr` (an
-/// `oidc` method only; `None` for any other method or a missing or non-array claim).
-pub fn decide(method: &SignInMethod, profile: Option<&str>, enrolled: bool, idp_amr: Option<&[String]>) -> Step {
+/// What the rule is judged on (C4, kn-dev spec p9/02 R33, p9/09 R27): the profile of the
+/// assignment the grant will be bound to (core's lookup `profileName`, may be null) and whether
+/// that assignment's node requires a second factor (`signInPolicy.mfaRequired`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Target<'a> {
+    /// The profile.
+    pub profile: Option<&'a str>,
+    /// The node's `identity.mfa.required`, combined along its path by core (R24).
+    pub node: bool,
+}
+
+impl<'a> Target<'a> {
+    /// A profile with no node requirement (the root profile, a path without an assignment).
+    pub fn of(profile: Option<&'a str>) -> Self {
+        Self { profile, node: false }
+    }
+
+    /// The assignment's profile and its node's requirement.
+    pub fn assignment(assignment: &'a crate::core_client::LiveAssignment) -> Self {
+        Self {
+            profile: Some(assignment.profile_name.as_str()),
+            node: assignment.node_mfa(),
+        }
+    }
+}
+
+/// C4 for `target` after `method` succeeded. The rule asks a factor when the method's rule asks
+/// one for the profile, or (kn-dev spec p9/09 R27) the node requires one; it is satisfied as C4
+/// states either way. `enrolled`: the user has a factor. `idp_amr`: the verified ID token's `amr`
+/// (an `oidc` method only; `None` for any other method or a missing or non-array claim).
+pub fn decide(method: &SignInMethod, target: Target<'_>, enrolled: bool, idp_amr: Option<&[String]>) -> Step {
+    let profile = target.profile;
     if enrolled {
         return Step::Challenge;
     }
@@ -46,12 +74,13 @@ pub fn decide(method: &SignInMethod, profile: Option<&str>, enrolled: bool, idp_
         Ok(rule) => rule,
         Err(_) => return Step::Enrol,
     };
-    let required = match rule.required.as_str() {
-        "always" => true,
-        "profiles" => profile.is_some_and(|p| rule.profiles.iter().any(|n| n == p)),
-        "never" | "" => false,
-        _ => true,
-    };
+    let required = target.node
+        || match rule.required.as_str() {
+            "always" => true,
+            "profiles" => profile.is_some_and(|p| rule.profiles.iter().any(|n| n == p)),
+            "never" | "" => false,
+            _ => true,
+        };
     if !required {
         return Step::Nothing { idp: Vec::new() };
     }
@@ -93,35 +122,63 @@ mod tests {
         let accepting = method("oidc", json!({"required": "always", "acceptAmr": ["hwk", "mfa"]}));
         let nothing = Step::Nothing { idp: Vec::new() };
         // Step 1: an enrolled user is challenged, whatever the rule or the IdP says.
-        assert_eq!(decide(&never, None, true, None), Step::Challenge);
-        assert_eq!(decide(&accepting, None, true, Some(&amr(&["mfa"]))), Step::Challenge);
+        assert_eq!(decide(&never, Target::of(None), true, None), Step::Challenge);
+        assert_eq!(
+            decide(&accepting, Target::of(None), true, Some(&amr(&["mfa"]))),
+            Step::Challenge
+        );
         // Step 2: always, and profiles with a matching profile.
-        assert_eq!(decide(&always, None, false, None), Step::Enrol);
-        assert_eq!(decide(&profiles, Some("Admins"), false, None), Step::Enrol);
+        assert_eq!(decide(&always, Target::of(None), false, None), Step::Enrol);
+        assert_eq!(decide(&profiles, Target::of(Some("Admins")), false, None), Step::Enrol);
         // A null profile never matches; another profile does not either.
-        assert_eq!(decide(&profiles, None, false, None), nothing);
-        assert_eq!(decide(&profiles, Some("Standard User"), false, None), nothing);
+        assert_eq!(decide(&profiles, Target::of(None), false, None), nothing);
+        assert_eq!(
+            decide(&profiles, Target::of(Some("Standard User")), false, None),
+            nothing
+        );
         // Step 3.
-        assert_eq!(decide(&never, Some("Admins"), false, None), nothing);
+        assert_eq!(decide(&never, Target::of(Some("Admins")), false, None), nothing);
         // Not enrolled, `acceptAmr` matched: nothing, with the matched values.
         assert_eq!(
-            decide(&accepting, None, false, Some(&amr(&["pwd", "mfa", "hwk", "mfa"]))),
+            decide(
+                &accepting,
+                Target::of(None),
+                false,
+                Some(&amr(&["pwd", "mfa", "hwk", "mfa"]))
+            ),
             Step::Nothing {
                 idp: amr(&["mfa", "hwk"])
             }
         );
         // Not matched, missing, or on a method that is not `oidc`: the enrolment.
-        assert_eq!(decide(&accepting, None, false, Some(&amr(&["pwd"]))), Step::Enrol);
-        assert_eq!(decide(&accepting, None, false, None), Step::Enrol);
+        assert_eq!(
+            decide(&accepting, Target::of(None), false, Some(&amr(&["pwd"]))),
+            Step::Enrol
+        );
+        assert_eq!(decide(&accepting, Target::of(None), false, None), Step::Enrol);
         let password_accepting = method("password", json!({"required": "always", "acceptAmr": ["mfa"]}));
         assert_eq!(
-            decide(&password_accepting, None, false, Some(&amr(&["mfa"]))),
+            decide(&password_accepting, Target::of(None), false, Some(&amr(&["mfa"]))),
             Step::Enrol
         );
         // An unreadable rule fails closed.
         assert_eq!(
-            decide(&method("password", json!("always")), None, false, None),
+            decide(&method("password", json!("always")), Target::of(None), false, None),
             Step::Enrol
         );
+        // Kn-dev spec p9/09 R27: a node that requires a factor asks one under a rule of `never`,
+        // and the method's `acceptAmr` satisfies it as it satisfies the method's own rule.
+        let node = Target {
+            profile: Some("Standard User"),
+            node: true,
+        };
+        assert_eq!(decide(&never, node, false, None), Step::Enrol);
+        assert_eq!(decide(&never, node, true, None), Step::Challenge);
+        let accepting_never = method("oidc", json!({"required": "never", "acceptAmr": ["hwk"]}));
+        assert_eq!(
+            decide(&accepting_never, node, false, Some(&amr(&["hwk"]))),
+            Step::Nothing { idp: amr(&["hwk"]) }
+        );
+        assert_eq!(decide(&accepting_never, node, false, Some(&amr(&["pwd"]))), Step::Enrol);
     }
 }

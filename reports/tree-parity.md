@@ -14,18 +14,18 @@ Owners that enforce the reach themselves: `core`, `kn-identity`, `module:kn-file
 
 | Owner | reach | self | subtree-admin | root-only | public | Total |
 |---|---:|---:|---:|---:|---:|---:|
-| core | 43 | 43 | 26 | 138 | 3 | 253 |
+| core | 43 | 43 | 26 | 146 | 3 | 261 |
 | kn-edge | 0 | 0 | 0 | 0 | 1 | 1 |
-| kn-identity | 0 | 7 | 13 | 8 | 27 | 55 |
+| kn-identity | 0 | 7 | 13 | 8 | 29 | 57 |
 | kn-notify | 0 | 3 | 0 | 5 | 4 | 12 |
 | module:kn-files | 7 | 0 | 0 | 0 | 0 | 7 |
 | module:kn-mcp | 2 | 0 | 0 | 0 | 0 | 2 |
 | module:kn-observability | 0 | 0 | 0 | 8 | 0 | 8 |
-| **All** | **52** | **53** | **39** | **159** | **35** | **338** |
+| **All** | **52** | **53** | **39** | **167** | **37** | **348** |
 
 ## What a non-root binding reaches today
 
-52 `reach` operations (on collections whose `treeScope` is not `root`: 10 of 69 system collections, and every user collection), 53 `self` operations and 39 `subtree-admin` operations.
+52 `reach` operations (on collections whose `treeScope` is not `root`: 10 of 71 system collections, and every user collection), 53 `self` operations and 39 `subtree-admin` operations.
 
 ## Pending, by slice
 
@@ -327,6 +327,19 @@ The operations each slice is to open. A slice that opens none of them retags eac
 | PATCH | `/{slug}/api/org-node-domains/{id}` | updateOrgNodeDomain | root-only |  |
 | DELETE | `/{slug}/api/org-node-domains/{id}` | deleteOrgNodeDomain | root-only |  |
 
+#### `openapi/core/org-node-email-domains.yaml`
+
+| Method | Path | Operation | Scope | Until |
+|---|---|---|---|---|
+| GET | `/{slug}/api/org-node-email-domain-checks` | listOrgNodeEmailDomainChecks | root-only |  |
+| POST | `/{slug}/api/org-node-email-domain-checks` | createOrgNodeEmailDomainCheck | root-only |  |
+| GET | `/{slug}/api/org-node-email-domain-checks/{id}` | getOrgNodeEmailDomainCheck | root-only |  |
+| GET | `/{slug}/api/org-node-email-domains` | listOrgNodeEmailDomains | root-only |  |
+| POST | `/{slug}/api/org-node-email-domains` | createOrgNodeEmailDomain | root-only |  |
+| GET | `/{slug}/api/org-node-email-domains/{id}` | getOrgNodeEmailDomain | root-only |  |
+| PATCH | `/{slug}/api/org-node-email-domains/{id}` | updateOrgNodeEmailDomain | root-only |  |
+| DELETE | `/{slug}/api/org-node-email-domains/{id}` | deleteOrgNodeEmailDomain | root-only |  |
+
 #### `openapi/core/org-node-usage.yaml`
 
 | Method | Path | Operation | Scope | Until |
@@ -604,6 +617,7 @@ The operations each slice is to open. A slice that opens none of them retags eac
 |---|---|---|---|---|
 | GET | `{issuer}/{slug}/.well-known/oauth-authorization-server` | getOAuthAuthorizationServerMetadata | public |  |
 | GET | `{issuer}/{slug}/.well-known/openid-configuration` | getOpenIdConfiguration | public |  |
+| GET | `{issuer}/{slug}/assignment-picker/other` | assignmentPickerOther | public |  |
 | POST | `{issuer}/{slug}/auth/direct-login` | directLogin | public |  |
 | POST | `{issuer}/{slug}/change-password` | forcedChangePassword | public |  |
 | GET | `{issuer}/{slug}/claim` | claimPage | public |  |
@@ -613,6 +627,7 @@ The operations each slice is to open. A slice that opens none of them retags eac
 | POST | `{issuer}/{slug}/connect/logout/confirm` | confirmEndSession | public |  |
 | GET | `{issuer}/{slug}/consent` | consentPage | public |  |
 | POST | `{issuer}/{slug}/consent` | consentDecision | public |  |
+| POST | `{issuer}/{slug}/federation/discover` | federationDiscover | public |  |
 | GET | `{issuer}/{slug}/login` | signInForm | public |  |
 | POST | `{issuer}/{slug}/login` | signIn | public |  |
 | POST | `{issuer}/{slug}/mfa/cancel` | mfaCancel | public |  |
@@ -745,6 +760,8 @@ A `reach` records operation reaches a collection only when its `treeScope` is no
 | org-assignments | node | down |
 | org-node-domain-checks | root |  |
 | org-node-domains | root |  |
+| org-node-email-domain-checks | root |  |
+| org-node-email-domains | root |  |
 | org-node-types | root |  |
 | org-nodes | root |  |
 | permissions | root |  |

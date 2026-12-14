@@ -326,7 +326,11 @@ test.describe('P9.09 customer-brought identity', forSlice('p9/09'), () => {
       expectError(methodMoved, 400, 'immutable', '/data/relationships/orgNodeId');
       expectStatus(await deleteNode(request, admin, nodes.department), 204);
       const kept = expectError(await deleteNode(request, admin, nodes.customer), 409, 'IN_USE');
-      expect(JSON.stringify(kept.meta?.dependants)).toContain(provider.id);
+      // G2's dependants name a config item by its natural key (p2/08)
+      expect(kept.meta?.dependants).toEqual(expect.arrayContaining([
+        expect.objectContaining({ type: 'oidc-providers', key: provider.name }),
+        expect.objectContaining({ type: 'auth-methods', key: provider.method }),
+      ]));
     } finally {
       await undo.run();
       await dropNodes(request, nodes);
@@ -835,7 +839,11 @@ test.describe('P9.09 customer-brought identity', forSlice('p9/09'), () => {
           expect(rowDisabled(stop.page, target), 'a row that needs a second factor is not disabled').toBe(false);
           const done = await choose(stepped, stop.page, client(), target);
           expect(done.callback, `${target}: no code before the second factor`).toBeNull();
-          expect(formWith(done.page, 'code'), `${target}: the MFA step (enrolment or challenge)`).not.toBeNull();
+          // p9/02 R33: the pick signs in again for that assignment, and its MFA step follows the password
+          expect(formWith(done.page, 'password'), `${target}: the sign-in for the picked assignment`).not.toBeNull();
+          const again = await follow(stepped, done.page.url, client(), person);
+          expect(again.callback, `${target}: no code before the second factor`).toBeNull();
+          expect(formWith(again.page, 'code'), `${target}: the MFA step (enrolment or challenge)`).not.toBeNull();
         } finally {
           await stepped.dispose();
         }

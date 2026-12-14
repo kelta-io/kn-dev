@@ -112,8 +112,10 @@ fn failed_page(
         magic_link_action: &magic_link_action,
         magic_link: crate::pages::MagicLinkNotice::None,
         changed: false,
+        home_realm_action: &crate::federation::discover::action(ctx, data),
+        home_realm_none: false,
     };
-    pages.sign_in(&data.methods, &form, &origin_of(&pending.grant.redirect_uri))
+    pages.sign_in_data(data, &form, &origin_of(&pending.grant.redirect_uri))
 }
 
 /// The redirect URI of `provider` at `ctx`'s issuer.
@@ -123,7 +125,7 @@ pub fn redirect_uri(ctx: &TenantCtx, provider: &str) -> String {
 
 /// Start steps 3–5 for `pending` (`auth_request`) and the offered `method`: the state, the cookie
 /// and the `303` to the provider. `None`: KV could not take the state (the `503` page).
-async fn begin(
+pub(super) async fn begin(
     state: &Identity,
     ctx: &TenantCtx,
     tenant_values: &Values,
@@ -214,7 +216,7 @@ pub async fn hinted(
 }
 
 /// The pending request `auth_request` of this browser (the session cookie's binding, 09a C5).
-enum Found {
+pub(super) enum Found {
     Open(Box<Read<Pending>>),
     /// Unknown, expired or another tenant's: restart.
     Gone,
@@ -223,7 +225,13 @@ enum Found {
     Unavailable,
 }
 
-async fn pending_of(state: &Identity, ctx: &TenantCtx, headers: &HeaderMap, spec: &CookieSpec, id: &str) -> Found {
+pub(super) async fn pending_of(
+    state: &Identity,
+    ctx: &TenantCtx,
+    headers: &HeaderMap,
+    spec: &CookieSpec,
+    id: &str,
+) -> Found {
     if id.is_empty() {
         return Found::Gone;
     }
@@ -741,7 +749,8 @@ async fn provisioned_user(
     who: &Identified<'_>,
     answer: &Provisioned,
 ) -> Result<(LoginMatch, uuid::Uuid), Stop> {
-    let link = provision::link(state, attempt, ctx, who, &answer.user).await?;
+    // Kn-dev spec p9/09 R35: the link carries the provider's node.
+    let link = provision::link(state, attempt, ctx, who, &answer.user, method.org_node_id).await?;
     let (principal, assignments) = link::admit_user(state, ctx, method, answer.user.user_id).await?;
     let user = LoginMatch {
         profile_id: principal.profile_id,
@@ -904,6 +913,7 @@ async fn complete(
         who.subject,
         who.provider,
         &user.email,
+        method.org_node_id,
     )
     .await?;
     let db_now = sql::now(&mut tx).await.map_err(|_| Stop::Unavailable)?;
@@ -971,14 +981,15 @@ async fn confirm_page(
     let (state, ctx) = (taken.state, taken.ctx);
     let base = extra(&fed.provider, &fed.method);
     // The password kind must be offered to the user (else `method-not-offered`): it allows one of
-    // the user's live assignments (kn-dev spec p9/02 R33).
-    if !data
-        .password_method()
-        .is_some_and(|m| crate::assignments::allows_any(m, &user.user_type, &user.assignments))
-    {
+    // the user's live assignments (kn-dev spec p9/02 R33; at none of their nodes,
+    // `method-not-allowed`, kn-dev spec p9/09 R18, R26).
+    let Some(password) = data.password_method() else {
         return taken
             .refuse(Stop::Refused(reasons::NOT_OFFERED, Some(user.user_id)), base)
             .await;
+    };
+    if let Err(stop) = link::method_check(password, &user.user_type, &user.assignments, user.user_id) {
+        return taken.refuse(stop, base).await;
     }
     match link::has_issuer_link(state, ctx, user.user_id, &fed.issuer).await {
         Ok(false) => {}
@@ -1184,11 +1195,15 @@ async fn confirm_attempt(
     let offered = data
         .oidc_method(&request.method)
         .filter(|(m, p)| m.provider.as_deref() == Some(request.provider.as_str()) && p.issuer == request.issuer);
-    let Some((method, _)) = offered else {
+    let Some((method, provider)) = offered else {
         return taken
             .refuse(Stop::Refused(reasons::NOT_OFFERED, Some(request.user_id)), base)
             .await;
     };
+    // Kn-dev spec p9/09 R15: judged again at the post (the user's email is the ID token's, C11).
+    if let Err(stop) = link::domain_rule(method, provider, Some(&request.email), Some(request.user_id)) {
+        return taken.refuse(stop, base).await;
+    }
     // The user checks before the password (no transaction is open across a core call).
     if let Err(stop) = link::admit_user(&state, &ctx, method, request.user_id).await {
         return taken.refuse(stop, base).await;

@@ -56,6 +56,11 @@ mod settings {
     async fn reads_the_database_not_the_snapshot(pool: PgPoolOptions, connect: PgConnectOptions) {
         cases::effective_reads_the_database_not_the_snapshot(pool, connect).await;
     }
+
+    #[sqlx::test(migrations = false)]
+    async fn combine_folds_the_path(pool: PgPoolOptions, connect: PgConnectOptions) {
+        cases::effective_and_preview_combine(pool, connect).await;
+    }
 }
 
 /// Kn-dev spec p9/08 R14: the sign-in data at a node.

@@ -611,6 +611,37 @@
     },
     {
       "agent": {
+        "detail": "The check route records it; the check itself is a tool write.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "kind": "log",
+      "name": "org-node-email-domain-checks",
+      "readOnly": true,
+      "readPermission": [
+        "MANAGE_USERS",
+        "VIEW_SETUP"
+      ],
+      "source": "collections/org-node-email-domain-checks.json"
+    },
+    {
+      "agent": {
+        "detail": "A verified email domain lets a node-bound identity provider speak for its people (spec p9/09 C3): a domain is written only through a plan a person approves.",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "data",
+      "name": "org-node-email-domains",
+      "readOnly": false,
+      "readPermission": [
+        "MANAGE_USERS",
+        "VIEW_SETUP"
+      ],
+      "source": "collections/org-node-email-domains.json"
+    },
+    {
+      "agent": {
         "detail": "MANAGE_ORG_TREE is not delegation-grantable, so a type is written only through a plan a person approves (spec p9/01 C10).",
         "read": true,
         "write": "plan"

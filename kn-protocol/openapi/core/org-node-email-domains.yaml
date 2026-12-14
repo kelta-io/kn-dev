@@ -1,0 +1,436 @@
+# Verified email domains (kn-dev spec p9/09 §7). Documents are `schemas/jsonapi/document.schema.json`; codes are in `errors.yaml`.
+openapi: 3.1.0
+info:
+  title: Kelta Next verified email domains
+  version: 1.0.0
+  description: "Email domains a tenant proves it controls, each bound to an org node (kn-dev spec p9/09). `org-node-email-domains` is a data collection served by the generic record routes (`openapi/core/records.yaml`: list grammar, sparse fieldsets, `ETag`, `include`), with the computed attribute `verification` (`schemas/core/org-node-email-domain.v1.schema.json`). Reads need `MANAGE_USERS` or `VIEW_SETUP`; writes need `MANAGE_USERS`. The collection is `treeScope: root`: only a root binding reaches it. A domain has the host rule of custom domains (R1: `400 invalidHost`), is never reserved (`400 reservedHost`), and is one row per domain per tenant (`409 CONFLICT` with `meta.id`). Another tenant's row for the same domain never conflicts: each tenant proves its own (R3). An `ACTIVE` domain sends a sign-in for its addresses to its node (home-realm discovery, R26) and lets a node-bound provider of that node or above provision its users (R16). `org-node-email-domain-checks` runs the DNS check now (R9)."
+servers:
+  - url: /{tenantSlug}
+    variables:
+      tenantSlug:
+        default: acme
+security:
+  - bearer: []
+paths:
+  /api/org-node-email-domains:
+    get:
+      operationId: listOrgNodeEmailDomains
+      x-kn-agent:
+        expose: tool
+        tier: read
+        gate:
+          system: VIEW_SETUP
+        toolset: admin
+      x-kn-caller: admin
+      x-kn-tree:
+        scope: root-only
+      summary: The tenant's verified email domains (`MANAGE_USERS` or `VIEW_SETUP`).
+      parameters:
+        - name: filter[domain]
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: filter[status]
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: filter[orgNode]
+          in: query
+          required: false
+          schema:
+            type: string
+        - $ref: ../common/jsonapi.yaml#/components/parameters/fieldsByType
+        - $ref: ../common/jsonapi.yaml#/components/parameters/sort
+        - $ref: ../common/jsonapi.yaml#/components/parameters/pageNumber
+        - $ref: ../common/jsonapi.yaml#/components/parameters/pageSize
+      responses:
+        "200":
+          description: A page of email domains.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: ../../schemas/core/org-node-email-domain.v1.schema.json
+        "400":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "401":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "406":
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        "503":
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+    post:
+      operationId: createOrgNodeEmailDomain
+      x-kn-agent:
+        expose: tool
+        tier: plan
+        detail: A proven domain sends its addresses' sign-ins to a node; a person approves (kn-dev spec p9/09 R4).
+        gate:
+          system: MANAGE_USERS
+        toolset: admin
+      x-kn-caller: admin
+      x-kn-tree:
+        scope: root-only
+      summary: Adds an email domain to a node, `PENDING` until its proof is checked (`MANAGE_USERS`).
+      description: "`domain` (required, immutable), the relationship `orgNode` (required; any node of the tenant, the root included) and `signInMethod` (optional: the name of an `oidc` method whose node is at or above the domain's, R23; `400 reference`, `400 signInMethodKind`, `400 signInMethodNotAbove`). The answer carries the proof to publish: `verification.recordName` (`<domains.challenge.label>.<domain>`), `recordType` `TXT` and `recordValue` (`kn-domain-verification=<43 characters>`). `400 invalidHost`, `400 reservedHost`, `400 required`, `400 reference`; `409 CONFLICT` with `meta.id` for a domain the tenant already has; past `quota.max-email-domains` or `quota.email-domain-adds-per-day`, `409 QUOTA_EXCEEDED` with `meta.quota`, `meta.limit` and `meta.used`."
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: ../../schemas/core/org-node-email-domain.v1.schema.json#/$defs/create
+      responses:
+        "201":
+          description: The email domain.
+          headers:
+            Location:
+              $ref: ../common/jsonapi.yaml#/components/headers/Location
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                  - type: object
+                    properties:
+                      data:
+                        $ref: ../../schemas/core/org-node-email-domain.v1.schema.json
+        "400":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "401":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "406":
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        "409":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "413":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "415":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "503":
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  /api/org-node-email-domains/{id}:
+    get:
+      operationId: getOrgNodeEmailDomain
+      x-kn-agent:
+        expose: tool
+        tier: read
+        gate:
+          system: VIEW_SETUP
+        toolset: admin
+      x-kn-caller: admin
+      x-kn-tree:
+        scope: root-only
+      summary: One email domain. Another tenant's is `404`.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: ../common/jsonapi.yaml#/components/parameters/fieldsByType
+      responses:
+        "200":
+          description: The email domain.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                  - type: object
+                    properties:
+                      data:
+                        $ref: ../../schemas/core/org-node-email-domain.v1.schema.json
+        "400":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "401":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "404":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "406":
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        "503":
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+    patch:
+      operationId: updateOrgNodeEmailDomain
+      x-kn-agent:
+        expose: tool
+        tier: plan
+        detail: Moves a domain's sign-ins to another node or changes its sign-in method; a person approves.
+        gate:
+          system: MANAGE_USERS
+        toolset: admin
+      x-kn-caller: admin
+      x-kn-tree:
+        scope: root-only
+      summary: Moves an email domain to another node, or changes its sign-in method (`MANAGE_USERS`).
+      description: Only the relationship `orgNode` and `signInMethod` change (`400 reference` for a node not the tenant's; the method keeps R23's rule, `400 signInMethodNotAbove` at `orgNode` when only the node moved). `domain` is `400 immutable`; every other attribute `400 readOnly`. The status and proof stay as they are (R6).
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: ../../schemas/core/org-node-email-domain.v1.schema.json#/$defs/update
+      responses:
+        "200":
+          description: The email domain.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                  - type: object
+                    properties:
+                      data:
+                        $ref: ../../schemas/core/org-node-email-domain.v1.schema.json
+        "400":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "401":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "404":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "406":
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        "409":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "412":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "415":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "503":
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+    delete:
+      operationId: deleteOrgNodeEmailDomain
+      x-kn-agent:
+        expose: tool
+        tier: plan
+        detail: Stops the domain's discovery and provisioning; a person approves.
+        gate:
+          system: MANAGE_USERS
+        toolset: admin
+      x-kn-caller: admin
+      x-kn-tree:
+        scope: root-only
+      summary: Removes an email domain in any status, with its checks (`MANAGE_USERS`).
+      description: "Its addresses sign in by the tenant's own methods from the next sign-in; users it provisioned keep their accounts and assignments (R7)."
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Removed.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+        "400":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "401":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "404":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "406":
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        "409":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "503":
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  /api/org-node-email-domain-checks:
+    get:
+      operationId: listOrgNodeEmailDomainChecks
+      x-kn-agent:
+        expose: tool
+        tier: read
+        gate:
+          system: VIEW_SETUP
+        toolset: admin
+      x-kn-caller: admin
+      x-kn-tree:
+        scope: root-only
+      summary: The kept checks (the last `domains.check.history-size` per email domain), newest first.
+      parameters:
+        - name: filter[domain]
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: filter[result]
+          in: query
+          required: false
+          schema:
+            type: string
+        - $ref: ../common/jsonapi.yaml#/components/parameters/fieldsByType
+        - $ref: ../common/jsonapi.yaml#/components/parameters/sort
+        - $ref: ../common/jsonapi.yaml#/components/parameters/pageNumber
+        - $ref: ../common/jsonapi.yaml#/components/parameters/pageSize
+      responses:
+        "200":
+          description: A page of checks.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: ../../schemas/core/org-node-email-domain-check.v1.schema.json
+        "400":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "401":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "406":
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        "503":
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+    post:
+      operationId: createOrgNodeEmailDomainCheck
+      x-kn-agent:
+        expose: tool
+        tier: plan
+        detail: A verified check activates the domain's discovery and provisioning; a person approves.
+        gate:
+          system: MANAGE_USERS
+        toolset: admin
+      x-kn-caller: admin
+      x-kn-tree:
+        scope: root-only
+      summary: Checks an email domain's proof now (`MANAGE_USERS`).
+      description: The relationship `domain` (`400 reference` when missing or not the tenant's). The answer's `result` is `VERIFIED`, `RECORD_MISSING` or `DNS_ERROR` (R9). Within `domains.check.min-interval-seconds` of the email domain's last check asked here, `429 RATE_LIMIT_EXCEEDED` with `Retry-After`, and nothing runs.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: ../../schemas/core/org-node-email-domain-check.v1.schema.json#/$defs/create
+      responses:
+        "201":
+          description: The check.
+          headers:
+            Location:
+              $ref: ../common/jsonapi.yaml#/components/headers/Location
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                  - type: object
+                    properties:
+                      data:
+                        $ref: ../../schemas/core/org-node-email-domain-check.v1.schema.json
+        "400":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "401":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "406":
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        "415":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "429":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "503":
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  /api/org-node-email-domain-checks/{id}:
+    get:
+      operationId: getOrgNodeEmailDomainCheck
+      x-kn-agent:
+        expose: tool
+        tier: read
+        gate:
+          system: VIEW_SETUP
+        toolset: admin
+      x-kn-caller: admin
+      x-kn-tree:
+        scope: root-only
+      summary: One check.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: ../common/jsonapi.yaml#/components/parameters/fieldsByType
+      responses:
+        "200":
+          description: The check.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                  - type: object
+                    properties:
+                      data:
+                        $ref: ../../schemas/core/org-node-email-domain-check.v1.schema.json
+        "400":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "401":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "404":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "406":
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        "503":
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: An OIDC access token or a personal access token, verified by the edge.

@@ -185,7 +185,12 @@ async fn attempt_login(
     let Some(done) = done else {
         return temporarily_unavailable();
     };
-    if crate::assignments::needs_step_up(method, &chosen.profile_name, done.amr()) {
+    // Kn-dev spec p9/09 R27: a node that requires a factor refuses as the method's rule does.
+    if crate::assignments::needs_step_up(
+        method,
+        crate::assignments::target_of(&found.assignments, &chosen),
+        done.amr(),
+    ) {
         drop(tx);
         return json_no_store(
             StatusCode::UNAUTHORIZED,
@@ -230,6 +235,8 @@ async fn attempt_login(
                 refresh: None,
                 binding: chosen.pick.bound(),
                 sign_in_method: None,
+                // Kn-dev spec p9/09 R34: the password method, by id and node.
+                method: Some(crate::session::MethodId::of(method)),
             },
         )
         .await

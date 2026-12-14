@@ -10,7 +10,8 @@
   "displayField": "label",
   "immutableFields": [
     "name",
-    "kind"
+    "kind",
+    "orgNodeId"
   ],
   "readPermission": [
     "VIEW_SETUP",
@@ -19,6 +20,7 @@
   "writePermission": [
     "MANAGE_USERS"
   ],
+  "nodeField": "orgNodeId",
   "agent": {
     "read": true,
     "write": "plan",
@@ -116,6 +118,17 @@
       "access": true,
       "schema": "https://schemas.kelta.io/kn-protocol/schemas/identity/auth-method-profiles.v1.schema.json",
       "description": "The profiles this method is offered to (1-100 unique names, sorted on write); null offers it to every profile. A user of another profile cannot sign in with it."
+    },
+    {
+      "name": "orgNodeId",
+      "type": "LOOKUP",
+      "column": "org_node_id",
+      "reference": {
+        "collection": "org-nodes",
+        "onDelete": "restrict"
+      },
+      "access": true,
+      "description": "The org node this method is bound to (kn-dev spec p9/09 R12, R18): an oidc method of a node-bound provider names the provider's node; every other method names none. Never the root; empty for a tenant-wide method. Immutable. A node-bound method binds only assignments at its node or below, never counts toward the lockout guard (R13), and is the node's data, never in a config tree, an export, a plan or a sandbox copy. A node a method names cannot be deleted."
     }
   ]
 }

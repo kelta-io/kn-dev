@@ -251,6 +251,7 @@ pub fn check_definition(definition: &Definition, namespaces: &[String]) -> Vec<S
     problems.extend(platform_credential_problem(definition));
     problems.extend(tenant_credential_problem(definition));
     problems.extend(local_problem(definition));
+    problems.extend(combine_problem(definition));
     problems
 }
 
@@ -295,6 +296,40 @@ pub fn tenant_credential_problem(definition: &Definition) -> Option<String> {
 pub fn local_problem(definition: &Definition) -> Option<String> {
     (definition.local && definition.allowed_scopes != [Scope::Tenant])
         .then(|| "a local definition allows the scope tenant alone (spec p3/15 C2)".to_owned())
+}
+
+/// Kn-dev spec p9/09 R24, C15: `combine` folds `org-node` values with the base value, so it needs
+/// that scope and no `profile` or `user` scope (whose values the fold never reads), and a schema
+/// of the type its operator takes: an array for `intersect` and `union`, a boolean for `any`, a
+/// number for `max` and `min-nonzero` (a `null` alternative allowed).
+pub fn combine_problem(definition: &Definition) -> Option<String> {
+    use kn_settings::Combine;
+    let combine = definition.combine?;
+    let scopes = &definition.allowed_scopes;
+    if !scopes.contains(&Scope::OrgNode) || scopes.contains(&Scope::Profile) || scopes.contains(&Scope::User) {
+        return Some(format!(
+            "combine {} needs the scope org-node and neither profile nor user (kn-dev spec p9/09 C15)",
+            combine.as_str()
+        ));
+    }
+    let wanted: &[&str] = match combine {
+        Combine::Intersect | Combine::Union => &["array"],
+        Combine::Any => &["boolean"],
+        Combine::Max | Combine::MinNonzero => &["integer", "number"],
+    };
+    let types: Vec<&str> = match definition.schema.get("type") {
+        Some(Value::String(one)) => vec![one.as_str()],
+        Some(Value::Array(many)) => many.iter().filter_map(Value::as_str).collect(),
+        _ => Vec::new(),
+    };
+    let fits = types.iter().any(|t| wanted.contains(t)) && types.iter().all(|t| *t == "null" || wanted.contains(t));
+    (!fits).then(|| {
+        format!(
+            "combine {} takes a schema of type {} (kn-dev spec p9/09 C15)",
+            combine.as_str(),
+            wanted.join(" or ")
+        )
+    })
 }
 
 /// C15: a key ending in a unit holds an integer, or a list of integers each in that unit (kn-dev
@@ -400,6 +435,61 @@ mod tests {
     #[test]
     fn a_good_definition_passes() {
         assert_eq!(problems(|_| {}), Vec::<String>::new());
+    }
+
+    /// Kn-dev spec p9/09 R24, C15: `combine` needs the `org-node` scope, no `profile` or `user`
+    /// scope, and a schema of its operator's type.
+    #[test]
+    fn combine_needs_the_node_scope_and_its_type() {
+        let node = |record: &mut Map<String, Value>| {
+            record.insert("allowedScopes".into(), json!(["platform", "tenant", "org-node"]));
+            record.insert("exposure".into(), json!("admin"));
+        };
+        let passes = |edit: &dyn Fn(&mut Map<String, Value>)| {
+            problems(|r| {
+                node(r);
+                edit(r);
+            })
+            .iter()
+            .all(|p| !p.contains("combine"))
+        };
+        assert!(passes(&|r| {
+            r.insert("combine".into(), json!("max"));
+        }));
+        assert!(passes(&|r| {
+            r.insert("combine".into(), json!("any"));
+            r.insert("schema".into(), json!({"type": "boolean"}));
+            r.insert("default".into(), json!(false));
+        }));
+        assert!(passes(&|r| {
+            r.insert("combine".into(), json!("intersect"));
+            r.insert(
+                "schema".into(),
+                json!({"type": ["array", "null"], "items": {"type": "string"}}),
+            );
+            r.insert("default".into(), Value::Null);
+        }));
+        // The wrong type for the operator.
+        assert!(!passes(&|r| {
+            r.insert("combine".into(), json!("union"));
+        }));
+        // No org-node scope, or a profile scope beside it.
+        let found = problems(|r| {
+            r.insert("combine".into(), json!("max"));
+        });
+        assert!(
+            found.iter().any(|p| p.contains("needs the scope org-node")),
+            "{found:?}"
+        );
+        let found = problems(|r| {
+            node(r);
+            r.insert("allowedScopes".into(), json!(["tenant", "org-node", "profile"]));
+            r.insert("combine".into(), json!("max"));
+        });
+        assert!(
+            found.iter().any(|p| p.contains("needs the scope org-node")),
+            "{found:?}"
+        );
     }
 
     /// Kn-dev spec p9/07 R28: `nodeAdminEditable` only on an org-node, unprotected, non-quota

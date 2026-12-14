@@ -443,7 +443,14 @@ impl Stack {
         // The password row of the stub core's current sign-in data, as the form reads it.
         // A failed read (a test of core's outage) keeps the seeded row: the check's own lookup
         // then meets the outage.
-        let method = match crate::core_client::CoreApi::sign_in_data(&*self.h.core, self.tenant, None, &[]).await {
+        let method = match crate::core_client::CoreApi::sign_in_data(
+            &*self.h.core,
+            self.tenant,
+            crate::core_client::sign_in::Query::default(),
+            &[],
+        )
+        .await
+        {
             Ok(data) => data.password_method().cloned(),
             Err(_) => Some(crate::core_client::sign_in::SignInMethod::seeded_password()),
         };
@@ -825,6 +832,7 @@ impl Stack {
                 }),
                 binding: crate::testing::root_bound(self.tenant, user.user_id),
                 sign_in_method: None,
+                method: None,
             },
         )
         .await
@@ -955,6 +963,7 @@ fn marker_subject(jti: Uuid) -> String {
     format!("$KV.KN_REVOCATIONS.j.{jti}")
 }
 
+mod assignments;
 mod audit;
 mod bearer;
 mod bind;
@@ -1824,6 +1833,37 @@ async fn direct_login_off_answers_404(pool: PgPoolOptions, connect: PgConnectOpt
         .await;
     assert_eq!(answer.status, 404);
     assert!(answer.body.is_empty());
+}
+
+/// Kn-dev spec p9/09 R27: direct login has no page for a second factor: binding an assignment at
+/// a node that requires one is `401 mfa_required`, though the password method's rule is `never`.
+#[sqlx::test(migrations = false)]
+async fn direct_login_refuses_node_mfa(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = stack_with(
+        pool,
+        connect,
+        vec![("identity.direct-login.enabled", json!(true))],
+        true,
+    )
+    .await;
+    let node = s.h.core.add_node("Customer", None);
+    assignments::at_node(&s, node, "ada@example.test").await;
+    let direct = async || {
+        let body = json!({ "username": "ada@example.test", "password": PASSWORD }).to_string();
+        s.send(
+            "POST",
+            &format!("/{SLUG}/auth/direct-login"),
+            None,
+            &[],
+            Some(("application/json", body)),
+        )
+        .await
+    };
+    assert_eq!(direct().await.status, 200);
+    s.h.core.set_node_policy(node, assignments::mfa_required());
+    let refused = direct().await;
+    assert_eq!(refused.status, 401, "{}", refused.body);
+    assert_eq!(refused.json()["error"], "mfa_required");
 }
 
 /// Spec 09b findings 1 and 2: direct login records a grant under the user lock (userinfo needs

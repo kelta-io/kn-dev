@@ -21,6 +21,15 @@
 //! (`OIDC_PROVIDER_PROFILE_NOT_ASSIGNABLE`; a profile that does not exist is the reference guard's
 //! `reference`, and G2 keeps a named one from being deleted). `emailDomains` is sorted on write.
 //!
+//! Kn-dev spec p9/09 R12, R14 add the node binding ([`crate::node_bound`]: `orgNodeIsRoot`, the
+//! name unique across node-bound and tenant-wide rows) and the provisioning ceiling: a node-bound
+//! provider that provisions names `provisioning.ceiling` (`OIDC_PROVIDER_CEILING_REQUIRED`), never
+//! `emailDomains` (`notApplicable`: its subtree's `ACTIVE` email domains are the one list), and
+//! every profile its rules or default name passes spec p9/07 R6 with the ceiling as the granting
+//! profile ([`crate::ceiling::judge`]; `OIDC_PROVIDER_PROFILE_ABOVE_CEILING` at the rule's
+//! pointer, `meta.reason` the first failure). A tenant-wide provider names no ceiling
+//! (`notApplicable`).
+//!
 //! The discovered fields are system-maintained: only the platform writer `OIDC_DISCOVERY` writes them
 //! (the pipeline's maintained-field check refuses them from any other writer).
 
@@ -57,6 +66,13 @@ pub const PROFILE_NOT_ASSIGNABLE: &str = "OIDC_PROVIDER_PROFILE_NOT_ASSIGNABLE";
 
 /// The credential type a provider's credential must have (kn-identity's package).
 pub const CREDENTIAL_TYPE: &str = "oidc-client";
+
+/// Kn-dev spec p9/09 R14: a node-bound provider that provisions names its ceiling.
+pub const CEILING_REQUIRED: &str = "OIDC_PROVIDER_CEILING_REQUIRED";
+/// Kn-dev spec p9/09 R14: a rule names a profile the ceiling may not grant.
+pub const PROFILE_ABOVE_CEILING: &str = "OIDC_PROVIDER_PROFILE_ABOVE_CEILING";
+/// A member that applies only to a node-bound (`ceiling`) or tenant-wide (`emailDomains`) provider.
+pub const NOT_APPLICABLE: &str = "notApplicable";
 
 /// `400`: the issuer is not an https URL with a host and no userinfo, query or fragment.
 pub const ISSUER_INVALID: &str = "OIDC_PROVIDER_ISSUER_INVALID";
@@ -128,7 +144,12 @@ pub fn problems(record: &Record) -> Vec<FieldError> {
     }
     if let Some(provisioning) = record.get("provisioning").filter(|v| !v.is_null()) {
         let shape = crate::theme::shape("provisioning", PROVISIONING_SCHEMA_ID, provisioning);
+        let bound = crate::node_bound::node_of(record).is_some();
+        if shape.is_empty() {
+            errors.extend(node_problems(bound, provisioning));
+        }
         if shape.is_empty()
+            && !bound
             && provisioning.get("create") == Some(&Value::Bool(true))
             && provisioning.get("emailDomains").is_none()
         {
@@ -157,6 +178,84 @@ pub fn problems(record: &Record) -> Vec<FieldError> {
         errors.extend(shape);
     }
     errors
+}
+
+/// Kn-dev spec p9/09 R14: a node-bound provider's provisioning names a ceiling and no
+/// `emailDomains`; a tenant-wide one names no ceiling.
+pub fn node_problems(bound: bool, provisioning: &Value) -> Vec<FieldError> {
+    let has = |member: &str| provisioning.get(member).is_some_and(|v| !v.is_null());
+    let mut errors = Vec::new();
+    if bound {
+        if has("emailDomains") {
+            errors.push(FieldError::new(
+                "provisioning/emailDomains",
+                NOT_APPLICABLE,
+                "A node-bound provider speaks for its node's verified email domains, never a list",
+            ));
+        }
+        if !has("ceiling") {
+            errors.push(FieldError::new(
+                "provisioning/ceiling",
+                CEILING_REQUIRED,
+                "A node-bound provider that provisions names the profile ceiling of its users",
+            ));
+        }
+    } else if has("ceiling") {
+        errors.push(FieldError::new(
+            "provisioning/ceiling",
+            NOT_APPLICABLE,
+            "Only a node-bound provider names a ceiling",
+        ));
+    }
+    errors
+}
+
+/// Kn-dev spec p9/09 R14: each named profile (pointer, facts) the ceiling may not grant, as
+/// `OIDC_PROVIDER_PROFILE_ABOVE_CEILING` at its pointer with `meta.reason` (spec p9/07 R6: the
+/// first of `not-listed`, `exceeds-permissions`, `exceeds-ceiling`). A name that is no profile
+/// is left to the reference guard.
+pub fn ceiling_problems(
+    ceiling: &crate::ceiling::ProfileFacts,
+    named: &[(String, Option<crate::ceiling::ProfileFacts>)],
+) -> Vec<FieldError> {
+    named
+        .iter()
+        .filter_map(|(at, target)| {
+            let refused = crate::ceiling::judge(ceiling, target.as_ref()?)?;
+            Some(
+                FieldError::new(
+                    at,
+                    PROFILE_ABOVE_CEILING,
+                    "A provisioning rule names a profile above the provider's ceiling",
+                )
+                .with_meta(refused.meta()),
+            )
+        })
+        .collect()
+}
+
+/// R14 in the write's transaction: the ceiling and every profile `provisioning` names, read by
+/// name, then [`ceiling_problems`]. Nothing when the ceiling names no profile (the reference
+/// guard's `reference`).
+async fn above_ceiling(tx: &mut Tx<'_, '_>, provisioning: &Value) -> Result<Vec<FieldError>, WriteError> {
+    let Tx::Tenant(t) = tx else {
+        return Ok(Vec::new());
+    };
+    let Some(name) = provisioning.get("ceiling").and_then(Value::as_str) else {
+        return Ok(Vec::new());
+    };
+    let database = |e: sqlx::Error| WriteError::Database(e);
+    let Some(ceiling) = crate::ceiling::profile_facts_named(t, name).await.map_err(database)? else {
+        return Ok(Vec::new());
+    };
+    let mut named = Vec::new();
+    for (at, profile) in provisioning_profiles(provisioning) {
+        let facts = crate::ceiling::profile_facts_named(t, &profile)
+            .await
+            .map_err(database)?;
+        named.push((at, facts));
+    }
+    Ok(ceiling_problems(&ceiling, &named))
 }
 
 /// The profiles `provisioning` names, each with its pointer below the field: every rule's
@@ -253,6 +352,11 @@ impl Rules {
         builder
             .normalize(COLLECTION, NAME, Arc::new(Self))
             .validator(COLLECTION, NAME, Arc::new(Self))
+            .defaults(
+                COLLECTION,
+                crate::node_bound::NAME_CONFLICT,
+                Arc::new(crate::node_bound::NameConflict(crate::node_bound::Table::Providers)),
+            )
     }
 }
 
@@ -304,6 +408,10 @@ impl ValidatorHook for Rules {
         after: &'a Record,
     ) -> BoxFuture<'a, Result<Vec<FieldError>, WriteError>> {
         async move {
+            // Kn-dev spec p9/09 R12: never the root; the name unique across node-bound rows.
+            if let Some(root) = crate::node_bound::root_problem(tx, after) {
+                return Ok(vec![root]);
+            }
             let mut errors = problems(after);
             if let Some(name) = after.get("credential").and_then(Value::as_str) {
                 let changed = before.is_none_or(|b| b.get("credential") != after.get("credential"));
@@ -333,6 +441,10 @@ impl ValidatorHook for Rules {
                         format!("The profile '{name}' is a service, delegation or guest profile"),
                     ));
                 }
+                // Kn-dev spec p9/09 R14: a node-bound provider's rules stay under its ceiling.
+                if errors.is_empty() && crate::node_bound::node_of(after).is_some() {
+                    errors.extend(above_ceiling(tx, provisioning).await?);
+                }
             }
             if !errors.is_empty() {
                 return Ok(errors);
@@ -361,7 +473,14 @@ impl ValidatorHook for Rules {
         StoredRead::each(
             &Trigger::AnyUpdate,
             COLLECTION,
-            &["issuer", "clientId", "credential", "scopes", "provisioning"],
+            &[
+                "issuer",
+                "clientId",
+                "credential",
+                "scopes",
+                "provisioning",
+                "orgNodeId",
+            ],
         )
     }
 }

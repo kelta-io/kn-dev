@@ -15,6 +15,11 @@
 //!   re-reads the live assignments; an id that is not one the method allows, another browser's
 //!   request or an expired one answers the page's `400` and spends nothing; a used one answers
 //!   `400`. Then the step again with the choice.
+//! - **Another way** (`GET I/assignment-picker/other?request=<id>&assignment=<id>`, kn-dev spec
+//!   p9/09 R28): a disabled row's link. Bound to the browser as the page is; the sign-in page
+//!   for the same authorization with the browser's session set aside (as `prompt=login`), the
+//!   assignment's node as the discovery node when it is a live assignment of the request's user
+//!   (else the root). It purges nothing and changes no grant.
 
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, Method, StatusCode, Uri};
@@ -40,6 +45,8 @@ use crate::web::{AppState, Identity, TenantCtx, pairs, redirect, resolve, single
 
 /// The page's path under the issuer.
 pub const PAGE: &str = "/assignment-picker";
+/// Kn-dev spec p9/09 R28: a disabled row's "Sign in another way to use this" link.
+pub const OTHER: &str = "/assignment-picker/other";
 /// R13's `error_description`.
 pub const NO_ACTIVE_ASSIGNMENT: &str = "No active assignment";
 
@@ -94,20 +101,35 @@ pub enum Picked {
     Answer(String),
 }
 
-/// The sign-in method that signed `session` in (R33): its `auth-methods` row, or the password
-/// method for a password session. `None` when it is no longer enabled.
+/// The sign-in method that signed a session or a grant in (R33): its `auth-methods` row, or the
+/// password method for a password session. Kn-dev spec p9/09 R34: found by the id and node it
+/// recorded, never again by name, so a method re-created under the same name (tenant-wide or at
+/// another node) is not it; a session or grant older than the slice recorded no id and finds only
+/// a tenant-wide method by its name. `None` when it is gone or no longer enabled: it allows
+/// nothing.
 pub(crate) async fn method_of(
     state: &Identity,
     ctx: &TenantCtx,
-    method: Option<&str>,
+    recorded: crate::session::MethodRecord<'_>,
 ) -> Result<Option<SignInMethod>, StepError> {
     let data = crate::pages::read::sign_in_data(state, ctx, &[])
         .await
         .map_err(|_| StepError::Unavailable)?;
-    Ok(match method {
-        Some(name) => data.methods.iter().find(|m| m.name == name).cloned(),
-        None => data.password_method().cloned(),
-    })
+    Ok(recorded_in(&data, ctx.id(), recorded).cloned())
+}
+
+/// [`method_of`] in sign-in data already read.
+pub(crate) fn recorded_in<'d>(
+    data: &'d crate::core_client::sign_in::SignInData,
+    tenant: Uuid,
+    recorded: crate::session::MethodRecord<'_>,
+) -> Option<&'d SignInMethod> {
+    match (recorded.id, recorded.name) {
+        (Some(id), _) => data.method_by_id(id),
+        (None, Some(name)) => data.methods.iter().find(|m| m.name == name),
+        (None, None) => data.password_method(),
+    }
+    .filter(|m| recorded.matches(tenant, m))
 }
 
 /// Core's lookup of `user` by `email`, with its live assignments. `None` when it names no active
@@ -179,14 +201,29 @@ pub async fn pick(
 ) -> Result<Picked, StepError> {
     let at = state.clock.now();
     let found = live_of(state, ctx, subject.user_id, subject.email.as_deref()).await?;
-    let method = method_of(state, ctx, input.session.auth_method.as_deref()).await?;
-    let (Some(found), Some(method)) = (found, method) else {
+    // R13 (kn-dev spec p9/09 R18): no live assignment at all.
+    let Some(found) = found.filter(|found| !found.assignments.is_empty()) else {
         return error_location(ctx, client, grant, "access_denied", NO_ACTIVE_ASSIGNMENT);
     };
+    // Kn-dev spec p9/09 R34: the session's method by the id and node it recorded. One that no
+    // longer names a method allows nothing: the session is set aside and the sign-in page shows
+    // (`prompt=none`: `login_required`).
+    let Some(method) = method_of(state, ctx, input.session.method_record()).await? else {
+        if input.prompt_none {
+            return error_location(ctx, client, grant, "login_required", "Sign in again.");
+        }
+        return sign_in_again(state, ctx, grant, input, subject.email.clone(), None, None)
+            .await
+            .map(Picked::Answer);
+    };
     let allows = |a: &LiveAssignment| allowed(&method, &found.user_type, a);
-    // R13: none the method allows.
+    // Kn-dev spec p9/09 R18, R28: live assignments, none the session's method allows: the picker
+    // shows each disabled with its "Sign in another way" link (`prompt=none`: `login_required`).
     if !found.assignments.iter().any(allows) {
-        return error_location(ctx, client, grant, "access_denied", NO_ACTIVE_ASSIGNMENT);
+        if input.prompt_none {
+            return error_location(ctx, client, grant, "login_required", "Sign in another way.");
+        }
+        return picker_request(state, ctx, grant, input).await.map(Picked::Answer);
     }
     // Kn-dev spec p9/10 R31: on a custom host, R11 (b) and (c) consider only the live assignments
     // at or below its node; none there is the picker. The picker's own choice may be any row.
@@ -215,8 +252,13 @@ pub async fn pick(
         }
         return picker_request(state, ctx, grant, input).await.map(Picked::Answer);
     };
-    // R33: a profile whose MFA rule the session has not met signs in again for it.
-    if needs_step_up(&method, &chosen.profile_name, &input.session.amr) {
+    // R33: a profile whose MFA rule the session has not met signs in again for it; kn-dev spec
+    // p9/09 R27, R28: and a node that requires a factor.
+    if needs_step_up(
+        &method,
+        crate::mfa::rule::Target::assignment(chosen),
+        &input.session.amr,
+    ) {
         if input.prompt_none {
             return error_location(
                 ctx,
@@ -280,24 +322,41 @@ async fn step_up(
     input: &StepInput<'_>,
     assignment: &LiveAssignment,
 ) -> Result<String, StepError> {
+    sign_in_again(state, ctx, grant, input, subject.email.clone(), Some(assignment), None).await
+}
+
+/// The sign-in form again with the browser's session set aside, as `prompt=login` does: a new
+/// pending request bound to this browser, for `assignment` when one is named (R33: its MFA step
+/// is judged on its profile and its step binds it), discovering at `discovery` (kn-dev spec p9/09
+/// R20, R28). It purges nothing; a new sign-in replaces the session.
+async fn sign_in_again(
+    state: &Identity,
+    ctx: &TenantCtx,
+    grant: &Grant,
+    input: &StepInput<'_>,
+    login_hint: Option<String>,
+    assignment: Option<&LiveAssignment>,
+    discovery: Option<Uuid>,
+) -> Result<String, StepError> {
     let values = state.settings.platform();
     let ttl = values.pending_ttl();
     let id = random_token();
     let pending = Pending {
         tenant_id: ctx.id(),
         grant: grant.clone(),
-        login_hint: subject.email.clone(),
+        login_hint,
         binding: session::binding(input.cookie_value),
         authorize_url: input.authorize_url.to_owned(),
         expires_at: state.clock.now() + ttl,
         prompt_login: true,
         select_account: false,
-        org_assignment: Some(assignment.id),
+        org_assignment: assignment.map(|a| a.id),
         // Kn-dev spec p9/08 R15 (a): the picked node brands the sign-in for it.
-        org_node: Some(assignment.org_node_id),
+        org_node: assignment.map(|a| a.org_node_id),
         max_age: input.max_age,
         prompt_consent: input.prompt_consent,
         password_reset: false,
+        discovery_node: discovery,
     };
     let max_bytes = values.max_request_bytes() + PENDING_OVERHEAD_BYTES;
     match state
@@ -359,7 +418,7 @@ async fn current(state: &Identity, ctx: &TenantCtx, checked: &Checked) -> Result
         .await
         .map_err(unavailable)?
         .ok_or(Refused::Page)?;
-    let method = method_of(state, ctx, checked.session.auth_method.as_deref())
+    let method = method_of(state, ctx, checked.session.method_record())
         .await
         .map_err(unavailable)?
         .ok_or(Refused::Page)?;
@@ -408,6 +467,7 @@ pub async fn page(
             node_type: a.org_node_type_display_name.clone(),
             profile: a.profile_name.clone(),
             allowed: allowed(&method, &found.user_type, a),
+            other: redirect_with(&ctx.path(OTHER), &[("request", id), ("assignment", &a.id.to_string())]),
         })
         .collect();
     let action = ctx.path(PAGE);
@@ -496,5 +556,74 @@ pub async fn choose(
         Ok(location) => redirect(StatusCode::SEE_OTHER, &location),
         Err(StepError::UnknownClient) => refused(&state, &ctx, &headers, Refused::Page).await,
         Err(StepError::Unavailable) => refused(&state, &ctx, &headers, Refused::Unavailable).await,
+    }
+}
+
+/// `GET I/assignment-picker/other?request=<id>&assignment=<id>` (kn-dev spec p9/09 R28).
+pub async fn other(
+    State(state): State<AppState>,
+    Path(slug): Path<String>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+) -> Response {
+    let ctx = match resolve(&state, &headers, &method, &uri, &slug) {
+        Ok(ctx) => ctx,
+        Err(refusal) => return refusal.into_response(),
+    };
+    let query = pairs(uri.query().unwrap_or_default());
+    let Ok(Some(id)) = single(&query, "request") else {
+        return refused(&state, &ctx, &headers, Refused::Page).await;
+    };
+    let Ok(assignment) = single(&query, "assignment") else {
+        return refused(&state, &ctx, &headers, Refused::Page).await;
+    };
+    let assignment = assignment.and_then(|a| Uuid::parse_str(a).ok());
+    let checked = match check(&state, &ctx, &headers, id).await {
+        Ok(checked) => checked,
+        Err(why) => return refused(&state, &ctx, &headers, why).await,
+    };
+    let request = &checked.read.value;
+    let principal = match state.core.principal(ctx.id(), request.user_id).await {
+        Ok(p) if p.status == "ACTIVE" => p,
+        Ok(_) | Err(CoreError::NotFound) => return refused(&state, &ctx, &headers, Refused::Page).await,
+        Err(CoreError::Unavailable(_)) => return refused(&state, &ctx, &headers, Refused::Unavailable).await,
+    };
+    let found = match live_of(&state, &ctx, request.user_id, principal.email.as_deref()).await {
+        Ok(found) => found,
+        Err(_) => return refused(&state, &ctx, &headers, Refused::Unavailable).await,
+    };
+    // Only a live assignment of the request's user names the node; anything else is the root.
+    let live = found
+        .as_ref()
+        .and_then(|found| found.assignments.iter().find(|a| Some(a.id) == assignment));
+    let spec = crate::oidc::signin::cookie_spec(&state, &ctx, &state.settings.platform());
+    let cookie_value = session::read_cookie(&headers, &spec.name).unwrap_or_default();
+    let input = StepInput {
+        grant: &request.grant,
+        prompt_none: false,
+        prompt_consent: request.prompt_consent,
+        max_age: request.max_age,
+        session: &checked.session,
+        session_key: &request.session_key,
+        cookie_value: &cookie_value,
+        select_account: false,
+        pick: None,
+        authorize_url: &request.authorize_url,
+    };
+    let login_hint = found.as_ref().map(|found| found.email.clone());
+    match sign_in_again(
+        &state,
+        &ctx,
+        &request.grant,
+        &input,
+        login_hint,
+        live,
+        live.map(|a| a.org_node_id),
+    )
+    .await
+    {
+        Ok(location) => redirect(StatusCode::SEE_OTHER, &location),
+        Err(_) => refused(&state, &ctx, &headers, Refused::Unavailable).await,
     }
 }

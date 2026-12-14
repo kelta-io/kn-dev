@@ -3,7 +3,7 @@
  * activity-sources: 560d9a22685b8789c9325d737f45056d0f59fefa98cd4ea0ac9fc29ccfb1134c
  * apis: 6b8971356bec7b08894595bccfcfa7b7cad0fe12f57435f8d88ea9c5a06b8398
  * approval-processes: e35a9787b7a87b7b2f11ccffc05af5632a6177b320ba865f621527f0bc7c55db
- * auth-methods: 588de2ae9eab1cc329f81bcf6c1a6cae5ae46b9c5306e8683c9a85056a4d72e4
+ * auth-methods: 1e2673a4af2a562d50d9aa14b073b434a4f10dd7948501129c69faf2d432fee4
  * collections: 8a84cd6fce8e0d370dce2bcb9371d1cc194933215acac3819f27548d7af018f7
  * components: df5ff21fb176908ac810da9d1e9bb98df09492ee9bc59074bb764460be3010f9
  * connected-apps: 4f0ac376a989aef8d8fb74e698fac5875efa7c165d19ef8185e3cf0afc4c097e
@@ -24,7 +24,7 @@
  * message-templates: e23feaa80887dbcd07bb5d1c4a053481722bcd244ff87429bd96154e4948d797
  * metrics: 55dd91ca395862c1c660a998a69298494a42e9095ed14c81744b30ddada6b051
  * node-quotas: 6fddff336b3cb6df27431510f39e6edbf5910c5f1a16ea4882c639c1b71b20e4
- * oidc-providers: f4bc9500955b1a6eb97472979448dd74e72b54836b2bc5ef7e60a1acab3c497b
+ * oidc-providers: 69469d38413e1b2d22bad721bf1298f240f0b4d92345b175478e44ade48a0d27
  * org-node-types: a4868477624f20568e6b8ff088e50f0e52868dd903e00d918be94c0fc2a455ce
  * permissions: 80173867c66cc679835fdcd7c0d9f742bf4cbd3c61b17a1c847d3c7d53aaa32f
  * profile-field-permissions: 400da7cd2aaec684a651543cf8cce18dd2128b10ed53e7792d4f3d14751a6e13
@@ -594,6 +594,12 @@ export interface AuthMethodsAttributes {
 }
 
 export interface AuthMethodsRelationships {
+  /**
+   * orgNodeId
+   * The org node this method is bound to (kn-dev spec p9/09 R12, R18): an oidc method of a node-bound provider names the provider's node; every other method names none. Never the root; empty for a tenant-wide method. Immutable. A node-bound method binds only assignments at its node or below, never counts toward the lockout guard (R13), and is the node's data, never in a config tree, an export, a plan or a sandbox copy. A node a method names cannot be deleted.
+   * @x-kn-immutable true
+   */
+  readonly orgNodeId: ToOne<"org-nodes">;
   readonly createdBy: ToOne<'users'>;
   readonly updatedBy: ToOne<'users'>;
 }
@@ -661,7 +667,14 @@ export interface AuthMethodsCreate {
    */
     readonly profiles?: NonNullable<JsonValue> | null;
   };
-  readonly relationships?: Readonly<Record<string, never>>;
+  readonly relationships?: {
+  /**
+   * orgNodeId
+   * The org node this method is bound to (kn-dev spec p9/09 R12, R18): an oidc method of a node-bound provider names the provider's node; every other method names none. Never the root; empty for a tenant-wide method. Immutable. A node-bound method binds only assignments at its node or below, never counts toward the lockout guard (R13), and is the node's data, never in a config tree, an export, a plan or a sandbox copy. A node a method names cannot be deleted.
+   * @x-kn-immutable true
+   */
+    readonly orgNodeId?: Identifier<"org-nodes"> | null;
+  };
 }
 
 export interface AuthMethodsUpdate {
@@ -5094,6 +5107,12 @@ export interface OidcProvidersAttributes {
 }
 
 export interface OidcProvidersRelationships {
+  /**
+   * orgNodeId
+   * The org node this provider is bound to (kn-dev spec p9/09 R12): it speaks only for the ACTIVE email domains of that node's subtree, and the sessions it signs in bind only assignments there. Never the root; empty for a tenant-wide provider. Immutable: a provider moves between nodes by a delete and a create. A node-bound row is the node's data, never in a config tree, an export, a plan or a sandbox copy. A node a provider names cannot be deleted.
+   * @x-kn-immutable true
+   */
+  readonly orgNodeId: ToOne<"org-nodes">;
   readonly createdBy: ToOne<'users'>;
   readonly updatedBy: ToOne<'users'>;
 }
@@ -5161,7 +5180,14 @@ export interface OidcProvidersCreate {
    */
     readonly provisioning?: NonNullable<JsonValue> | null;
   };
-  readonly relationships?: Readonly<Record<string, never>>;
+  readonly relationships?: {
+  /**
+   * orgNodeId
+   * The org node this provider is bound to (kn-dev spec p9/09 R12): it speaks only for the ACTIVE email domains of that node's subtree, and the sessions it signs in bind only assignments there. Never the root; empty for a tenant-wide provider. Immutable: a provider moves between nodes by a delete and a create. A node-bound row is the node's data, never in a config tree, an export, a plan or a sandbox copy. A node a provider names cannot be deleted.
+   * @x-kn-immutable true
+   */
+    readonly orgNodeId?: Identifier<"org-nodes"> | null;
+  };
 }
 
 export interface OidcProvidersUpdate {

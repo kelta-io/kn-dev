@@ -20,6 +20,7 @@
 > TXT record. Nothing issues its certificate or routes its traffic: the provisioner is a logging stub
 > (`LoggingCustomDomainProvisioner.java:14-30`), so the job was never delivered end to end. Phase 9
 > has no reference for nodes ([`README.md`](README.md)).
+> **Extended by** [p9/09](09-customer-identity.md): §1 → The seam: `org-node-email-domains` reuses this slice's proof and job, unique per tenant only; the host node is the discovery node of a sign-in page.
 
 Terms are the README's (→ Terms). "01 R<n>", "02 R<n>", "03 R<n>" and "08 R<n>" are slices 01,
 02, 03 and 08's rules ([`01-org-tree-model.md`](01-org-tree-model.md),

@@ -126,6 +126,11 @@ const CLASSIFIED: &[(&str, Reads, &str)] = &[
         "JIT provisioning writes users.profileId, the root assignment (R3)",
     ),
     (
+        "kn-core/src/federation/provision/node.rs",
+        Reads::Holders,
+        "JIT provisioning at a node reads the assignment at the email domain's node, never the projection (kn-dev spec p9/09 R17)",
+    ),
+    (
         "kn-core/src/schema.rs",
         Reads::Root,
         "its tests of C2's one writer (`profile_id_has_one_writer`); no production read",
@@ -245,6 +250,9 @@ const OPERATOR: &str = "an operator command or a migrate step (R38)";
 const DOMAINS: &str = "a custom domain's check, job or registry step (kn-dev spec p9/10): \
     `org-node-domains` is a root collection, so the check route's caller is at the root, and a job \
     a takeover's lapse or a decommission has no caller";
+const EMAIL_DOMAINS: &str = "an email domain's check, job or decommission (kn-dev spec p9/09): \
+    `org-node-email-domains` is a root collection, so the check route's caller is at the root, and \
+    a job or a decommission has no caller";
 
 /// Every `NodeBinding::root` label in kn-core's sources, with why (R38). Test code's label is
 /// `test`.
@@ -344,6 +352,10 @@ const ROOT_BINDINGS: &[(&str, &str)] = &[
     ("kn-core:domains/decommission", DOMAINS),
     ("kn-core:domains/jobs", DOMAINS),
     ("kn-core:domains/released", DOMAINS),
+    ("kn-core:email-domains/api", ROUTE),
+    ("kn-core:email-domains/check", EMAIL_DOMAINS),
+    ("kn-core:email-domains/decommission", EMAIL_DOMAINS),
+    ("kn-core:email-domains/jobs", EMAIL_DOMAINS),
     ("kn-core:operation_plans/sweep", BACKGROUND),
     ("kn-core:protection", OPERATOR),
     ("kn-core:protection/vault", OPERATOR),

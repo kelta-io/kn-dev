@@ -760,6 +760,18 @@ codes:
     detail: "No provisioning rule may name a service, delegation or guest profile"
     since: p5/07
     description: "An `oidc-providers` write whose `provisioning` names, in a rule or as the default, a module's service profile, a delegation profile or the guest profile, kn-dev spec p5/07 C11. `source.pointer` is the rule's `profile` or `profile/default`."
+  - code: OIDC_PROVIDER_CEILING_REQUIRED
+    status: 400
+    title: Bad Request
+    detail: "A node-bound provider that provisions names the profile ceiling of its users"
+    since: p9/09
+    description: "An `oidc-providers` write whose `orgNodeId` names a node and whose `provisioning` is not null without `provisioning.ceiling`, kn-dev spec p9/09 R14. `source.pointer` is `/data/attributes/provisioning/ceiling`."
+  - code: OIDC_PROVIDER_PROFILE_ABOVE_CEILING
+    status: 400
+    title: Bad Request
+    detail: "A provisioning rule names a profile above the provider's ceiling"
+    since: p9/09
+    description: "An `oidc-providers` write whose provisioning rule or default names a profile the ceiling may not grant (kn-dev spec p9/09 R14, spec p9/07 R6). `source.pointer` is the rule's `profile` or `profile/default`; `meta.reason` is the first of `not-listed`, `exceeds-permissions` (with `meta.permissions`) and `exceeds-ceiling`."
   - code: PROVIDER_NOT_FOUND
     status: 404
     title: Not Found
@@ -784,6 +796,18 @@ codes:
     detail: "A required claim condition does not hold"
     since: p5/07
     description: "The federated-users route's create or reapply where a `require` condition fails; `meta.claim` is the first failed pointer, kn-dev spec p5/07 C2, C8. Nothing is written."
+  - code: PROVISIONING_DOMAIN_NOT_VERIFIED
+    status: 409
+    title: Conflict
+    detail: "The email's domain is not verified at the provider's node"
+    since: p9/09
+    description: "The federated-users route's create for a node-bound provider where the email's domain (after its last `@`, ASCII lower-cased) is not an `ACTIVE` `org-node-email-domains` row at the provider's node or below it, kn-dev spec p9/09 R15, R16. Nothing is written."
+  - code: PROVISIONING_CEILING
+    status: 409
+    title: Conflict
+    detail: "The mapped profile is above the provider's ceiling"
+    since: p9/09
+    description: "The federated-users route's create or reapply for a node-bound provider where the profile the rules give fails kn-dev spec p9/07 R6 with the provider's `provisioning.ceiling` as the granting profile, judged in the write's transaction (kn-dev spec p9/09 R16, R17); `meta.reason` as `OIDC_PROVIDER_PROFILE_ABOVE_CEILING`'s. Nothing is written."
   - code: PROVISIONING_EMAIL_TAKEN
     status: 409
     title: Conflict
@@ -2444,7 +2468,7 @@ constraints:
     description: "An `org-node-types` write that gives the type `root` a non-empty `allowedParents` (kn-dev spec p9/01 R2). Pointer `/data/attributes/allowedParents`."
   - code: orgNodeIsRoot
     since: p9/08
-    description: "A `setting-values` write at scope `org-node` that names the root node: the root's values are the tenant values (kn-dev spec p9/08 R2). Pointer `/data/relationships/orgNodeId`."
+    description: "A `setting-values` write at scope `org-node` that names the root node: the root's values are the tenant values (kn-dev spec p9/08 R2). Pointer `/data/relationships/orgNodeId`. (kn-dev spec p9/09 R12) Also an `oidc-providers` or `auth-methods` write whose `orgNodeId` names the root: a tenant-wide row leaves it empty."
   - code: parentTypeNotAllowed
     since: p9/01
     description: "An `org-nodes` create, move or retype where the parent's type is not in the node type's `allowedParents` (kn-dev spec p9/01 R10-R12). Pointer `/data/relationships/parent`, or `/data/attributes/nodeType` on a retype that does not move; `meta.parentType` is the parent's type."
@@ -2463,6 +2487,15 @@ constraints:
   - code: readOnly
     since: p9/10
     description: "An API write of an attribute the server writes, which no caller supplies, null included (kn-dev spec p9/10 R5): an `org-node-domains` attribute other than `host` (create) and the relationship `orgNode`. Pointer `/data/attributes/<attribute>`."
+  - code: methodNodeMismatch
+    since: p9/09
+    description: "An `auth-methods` write whose `orgNodeId` breaks kn-dev spec p9/09 R12: an `oidc` method of a node-bound provider names another node or none, or a method of another kind, or of a tenant-wide provider, names a node. Pointer `/data/relationships/orgNodeId`."
+  - code: signInMethodKind
+    since: p9/09
+    description: "An `org-node-email-domains` `signInMethod` that names a method whose kind is not `oidc` (kn-dev spec p9/09 R23). Pointer `/data/attributes/signInMethod`."
+  - code: signInMethodNotAbove
+    since: p9/09
+    description: "An `org-node-email-domains` write whose `signInMethod` names a node-bound method whose node is neither the domain's node nor an ancestor of it (kn-dev spec p9/09 R5, R23). Pointer `/data/attributes/signInMethod` on an add or a change of the method, `/data/relationships/orgNode` on a move."
 meta:
   - key: children
     since: p9/01

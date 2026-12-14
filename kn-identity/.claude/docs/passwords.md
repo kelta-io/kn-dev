@@ -107,6 +107,18 @@ expired sign-in resets no count and does not rehash, writes only `password.expir
 the change form with the expired notice (the ticket's `expired`); the change then writes
 `sign-in.succeeded` with `forcedChange: true`. Direct login answers `403` `credentials_expired`.
 
+**A person's policy (kn-dev spec p9/09 R29).** Each live assignment carries its node's
+`identity.password.*` policy (`signInPolicy.password`, combined by core along the path, R25). At
+sign-in a password expires at the shortest non-zero maximum age of the tenant's and every live
+assignment's (`expiry::max_age_for`). Every set (change, forced change, reset, first password)
+takes the tenant's rules tightened by every live assignment's (`policy::tightened`,
+`Values::for_person`): the larger minimum length, each check any asks, every class any requires;
+the maximum length stays the tenant's. The history check uses the deepest depth, and the set
+records the deepest non-root depth in `password_credential.node_history_depth` (migration
+`0023`), which the tenant's prune keeps (`history::kept`, `sql::history::prune_tenant`):
+kn-identity reads no node setting value outside a person's lookup. A policy tightened later is
+judged at the person's next sign-in or set, never on a live grant (R30).
+
 ## The shared check (`oidc::signin::check_credential`)
 
 Sign-in, direct login and both password changes run one check: read the credential (an unknown
