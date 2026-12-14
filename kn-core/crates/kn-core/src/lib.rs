@@ -58,6 +58,7 @@ pub mod wiring;
 
 #[cfg(test)]
 mod audit_it;
+#[cfg(test)]
 mod auth_methods_it;
 #[cfg(test)]
 mod authz_it;

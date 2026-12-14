@@ -998,3 +998,51 @@ pub(crate) async fn effective_reads_the_database_not_the_snapshot(pool: PgPoolOp
         assert_eq!(body["settings"][BRAND]["value"], json!(expected), "{body}");
     }
 }
+
+/// Kn-dev spec p9/09 R24, C15: a definition with `combine` folds the tenant's value and every
+/// node value on the path, in the effective-settings route and in the admin preview alike: a
+/// child's looser value never wins. `identity.password.min-length` takes the largest
+/// (`max`), `identity.mfa.required` is true when any node says so (`any`).
+pub(crate) async fn effective_and_preview_combine(pool: PgPoolOptions, connect: PgConnectOptions) {
+    const MIN: &str = "identity.password.min-length";
+    const MFA: &str = "identity.mfa.required";
+    let h = Harness::new(pool, connect).await;
+    let t = &h.a;
+    let north = h.region_node(t, "North").await;
+    let north_east = h.site_node(t, north, "North-East").await;
+    for body in [
+        at_tenant(MIN, json!(14)),
+        at_node(MIN, north, json!(16)),
+        at_node(MIN, north_east, json!(13)),
+        at_node(MFA, north, json!(true)),
+        at_node(MFA, north_east, json!(false)),
+    ] {
+        h.value(t, body).await;
+    }
+
+    let path = effective_path(t.uuid(), Some(north_east), &[MIN, MFA]);
+    let response = h
+        .http
+        .get(h.running.url(&path))
+        .bearer_auth(TOKEN)
+        .send()
+        .await
+        .unwrap();
+    let (status, body) = read(response).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["settings"][MIN]["value"], json!(16), "{body}");
+    assert_eq!(body["settings"][MFA]["value"], json!(true), "{body}");
+    assert_eq!(body["settings"][MIN]["source"]["scope"], json!("org-node"), "{body}");
+
+    let preview = h.preview(t, MIN, north_east).await;
+    assert_eq!(preview["value"], json!(16), "{preview}");
+    let preview = h.preview(t, MFA, north_east).await;
+    assert_eq!(preview["value"], json!(true), "{preview}");
+
+    // The root and a node with no value on its path take the tenant's value as it is.
+    let east = h.region_node(t, "East").await;
+    let preview = h.preview(t, MIN, east).await;
+    assert_eq!(preview["value"], json!(14), "{preview}");
+    let preview = h.preview(t, MFA, east).await;
+    assert_eq!(preview["value"], json!(false), "{preview}");
+}
