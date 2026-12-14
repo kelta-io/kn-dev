@@ -283,7 +283,19 @@ async fn admitted<'a>(
         .begin_write(records.db(), identity, scope, OFFBOARDINGS, None, operation)
         .await
         .map_err(api)?;
-    let caller = gate.caller(identity, &mut tx).await.map_err(api)?;
+    let (actor, user, assignment) = admit_in(records, identity, &mut tx, operation).await?;
+    Ok((tx, actor, user, assignment))
+}
+
+/// R22 in `tx`: `OFFBOARD_ORG_NODES` held by a user; the actor, the user and the bound assignment.
+async fn admit_in(
+    records: &RecordsState<RecordGate>,
+    identity: &core_authz::records::Identity,
+    tx: &mut TenantTx<'_>,
+    operation: Operation,
+) -> Result<(core_metadata::Actor, Uuid, Option<Uuid>), ApiError> {
+    let gate = records.gate();
+    let caller = gate.caller(identity, tx).await.map_err(api)?;
     if !gate.permission_result(&caller, OFFBOARD_ORG_NODES).map_err(api)? {
         return Err(api(core_api::ApiError::forbidden(operation.action(), OFFBOARDINGS)));
     }
@@ -293,7 +305,80 @@ async fn admitted<'a>(
     };
     let user = *user_id;
     let assignment = gate.bound(identity).map(|(_, assignment)| assignment);
-    Ok((tx, actor, user, assignment))
+    Ok((actor, user, assignment))
+}
+
+/// R23 in `tx`, admitted: the start, its audit and the export's job, nothing committed. The route
+/// and the flow tool `org-node.offboard` (R20) share it; the started offboarding's id.
+async fn start_admitted(
+    records: &RecordsState<RecordGate>,
+    tx: &mut TenantTx<'_>,
+    admitted: (core_metadata::Actor, Uuid, Option<Uuid>),
+    node: Uuid,
+    correlation: &str,
+) -> Result<(Uuid, Vec<kn_outbox::PendingReceipt>), ApiError> {
+    let (actor, user, bound) = admitted;
+    // R23: the requester's root assignment, the export's reader (R35).
+    let assignment = match bound {
+        Some(assignment) => assignment,
+        None => sqlx::query_scalar::<_, Uuid>(ROOT_ASSIGNMENT)
+            .bind(tx.tenant().as_uuid())
+            .bind(user)
+            .fetch_optional(tx.conn())
+            .await
+            .map_err(database)?
+            .ok_or_else(|| ApiError::forbidden("The requester holds no assignment at the root"))?,
+    };
+    let started = lifecycle::start(tx, node, Requester { user, assignment }, lock_timeout(records))
+        .await
+        .map_err(|refusal| match refusal {
+            // R23: a node out of the caller's reach reads as no node.
+            Refusal::NotFound => payload_reference(),
+            other => refused(other, "/data/relationships/orgNode"),
+        })?;
+    let pipeline = records.engine().pipeline();
+    let audit = pipeline
+        .emitter()
+        .audit()
+        .ok_or_else(|| ApiError::internal(&"an offboarding needs the audit queue"))?;
+    let event = core_metadata::audit::builder(STARTED, &actor, Some(correlation), None)
+        .target(Some(AuditTarget::new(OFFBOARDINGS, started.id.to_string(), None)))
+        .details(&OrgNodeOffboardingStarted {
+            org_node: node,
+            node_count: u64::try_from(started.node_count).unwrap_or_default(),
+        })
+        .build()
+        .map_err(database)?;
+    let pending = vec![
+        core_metadata::audit::record(audit, &mut Tx::Tenant(tx), event)
+            .await
+            .map_err(ApiError::from)?,
+    ];
+    // R30: the export, in the requester's context at the root (06 R2).
+    let context = NodeContext::bound(tx, Some(assignment), Some(user), &core_org_tree::hop::HopCheck)
+        .await
+        .map_err(|e| ApiError::forbidden(&format!("The requester's context ended: {e}")))?;
+    core_jobs::engine::queue()
+        .enqueue(tx, &context, export_job(started.id))
+        .await
+        .map_err(database)?;
+    Ok((started.id, pending))
+}
+
+/// The flow tool `org-node.offboard` (R20): R22's admission and R23's start as `identity` in the
+/// step's `tx`, nothing committed. The caller refused a binding below the root and a `runAs` run.
+pub(crate) async fn start_in(
+    records: &RecordsState<RecordGate>,
+    identity: &core_authz::records::Identity,
+    tx: &mut TenantTx<'_>,
+    node: Uuid,
+    correlation: &str,
+) -> Result<(Uuid, Vec<kn_outbox::PendingReceipt>), ApiError> {
+    if identity.is_delegated() {
+        return Err(ApiError::forbidden("An agent never offboards a node"));
+    }
+    let admitted = admit_in(records, identity, tx, Operation::Create).await?;
+    start_admitted(records, tx, admitted, node, correlation).await
 }
 
 /// `POST /{slug}/api/org-node-offboardings` (R23).
@@ -309,60 +394,18 @@ pub(crate) async fn start(
     let identity = records.gate().identify(&head).await.map_err(api)?;
     let correlation = request_id.to_string();
     let (mut tx, actor, user, bound) = admitted(&records, &identity, Operation::Create).await?;
-    // R23: the requester's root assignment, the export's reader (R35).
-    let assignment = match bound {
-        Some(assignment) => assignment,
-        None => sqlx::query_scalar::<_, Uuid>(ROOT_ASSIGNMENT)
-            .bind(tx.tenant().as_uuid())
-            .bind(user)
-            .fetch_optional(tx.conn())
-            .await
-            .map_err(database)?
-            .ok_or_else(|| ApiError::forbidden("The requester holds no assignment at the root"))?,
-    };
-    let started = lifecycle::start(&mut tx, node, Requester { user, assignment }, lock_timeout(&records))
-        .await
-        .map_err(|refusal| match refusal {
-            // R23: a node out of the caller's reach reads as no node.
-            Refusal::NotFound => payload_reference(),
-            other => refused(other, "/data/relationships/orgNode"),
-        })?;
-    let pipeline = records.engine().pipeline();
-    let audit = pipeline
-        .emitter()
-        .audit()
-        .ok_or_else(|| ApiError::internal(&"an offboarding needs the audit queue"))?;
-    let event = core_metadata::audit::builder(STARTED, &actor, Some(&correlation), None)
-        .target(Some(AuditTarget::new(OFFBOARDINGS, started.id.to_string(), None)))
-        .details(&OrgNodeOffboardingStarted {
-            org_node: node,
-            node_count: u64::try_from(started.node_count).unwrap_or_default(),
-        })
-        .build()
-        .map_err(database)?;
-    let pending = vec![
-        core_metadata::audit::record(audit, &mut Tx::Tenant(&mut tx), event)
-            .await
-            .map_err(ApiError::from)?,
-    ];
-    // R30: the export, in the requester's context at the root (06 R2).
-    let context = NodeContext::bound(&mut tx, Some(assignment), Some(user), &core_org_tree::hop::HopCheck)
-        .await
-        .map_err(|e| ApiError::forbidden(&format!("The requester's context ended: {e}")))?;
-    let queue = core_jobs::engine::queue();
-    queue
-        .enqueue(&mut tx, &context, export_job(started.id))
-        .await
-        .map_err(database)?;
-    let receipts = pipeline
+    let (id, pending) = start_admitted(&records, &mut tx, (actor, user, bound), node, &correlation).await?;
+    let receipts = records
+        .engine()
+        .pipeline()
         .emitter()
         .outbox()
         .commit(tx, pending)
         .await
         .map_err(database)?;
     authz.echo(&receipts).await;
-    wake(&queue);
-    Ok(read(records, request_id, head, slug, started.id, StatusCode::ACCEPTED).await)
+    wake(&core_jobs::engine::queue());
+    Ok(read(records, request_id, head, slug, id, StatusCode::ACCEPTED).await)
 }
 
 fn wake(queue: &JobQueue) {

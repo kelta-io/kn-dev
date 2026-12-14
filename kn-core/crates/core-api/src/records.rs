@@ -3820,6 +3820,34 @@ pub async fn composed_call<G: Gate>(
     .await
 }
 
+/// **One update of a composed command** (kn-dev spec p9/12 R20): `PATCH /{collection}/{id}` with
+/// `body` as `identity` in `tx`, as [`composed_call`] runs its create: every stage of the
+/// request's route, the caller the writer, nothing committed.
+///
+/// # Errors
+/// The route's answer: the status and code it would serve.
+pub async fn composed_update<G: Gate>(
+    state: &RecordsState<G>,
+    identity: &G::Identity,
+    ready: &ToolReady,
+    tx: &mut TenantTx<'_>,
+    call: &ComposedCall<'_>,
+    id: &str,
+) -> Result<ToolAnswer, ApiError> {
+    entry_call(
+        state,
+        identity,
+        ready,
+        tx,
+        call.slug,
+        call.collection,
+        &ToolOperation::Update(id.to_owned(), call.body.clone()),
+        call.request,
+        Origin::Composed(None),
+    )
+    .await
+}
+
 // ---- Documents (kn-dev spec p6/12 C10) ------------------------------------------------------
 
 /// One document's snapshot read at the record entry: the root record by id with the template's

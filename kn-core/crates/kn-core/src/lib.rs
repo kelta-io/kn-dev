@@ -552,7 +552,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         settings.clone(),
         job_queue.clone(),
         outbox.clone(),
-        record_tools::tools(records.clone())
+        org_lifecycle::tools::with_tools(record_tools::tools(records.clone()), records.clone())
             .with_step(
                 record_tools::documents::KEY,
                 record_tools::documents::tool(documents_state.clone()),

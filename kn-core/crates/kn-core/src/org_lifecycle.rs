@@ -18,6 +18,7 @@ use kn_service::{RequestId, Routes};
 pub mod end_work;
 pub mod offboardings;
 pub mod provision;
+pub mod tools;
 
 /// The offboardings' collection, whose export routes these are.
 pub const OFFBOARDINGS: &str = "org-node-offboardings";

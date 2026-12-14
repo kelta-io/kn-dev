@@ -3366,6 +3366,7 @@ mod org_assignments;
 mod org_node_end_work;
 mod org_node_provisions;
 mod org_node_templates;
+mod org_node_tools;
 pub(crate) mod platform_modules;
 mod record_access;
 mod record_tools;

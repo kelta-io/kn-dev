@@ -26,7 +26,7 @@ fn first_error(body: &Value) -> (&str, &str) {
 
 impl Harness {
     /// `PATCH /api/org-nodes/{node}` `status` as `b`'s admin.
-    async fn offboarded_status(&self, node: Uuid, status: &str) -> (StatusCode, Value) {
+    pub(super) async fn offboarded_status(&self, node: Uuid, status: &str) -> (StatusCode, Value) {
         let body = json!({"data": {"type": "org-nodes", "id": node, "attributes": {"status": status}}});
         self.call(
             Method::PATCH,
