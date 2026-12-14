@@ -692,25 +692,52 @@ async fn a_resume_before_the_node_rule_still_revokes(pool: PgPoolOptions, connec
 async fn credential_rows(s: &Stack, user: Uuid) -> BTreeMap<&'static str, i64> {
     let mut admin = s.tdb.admin().await;
     let mut rows = BTreeMap::new();
-    for table in [
-        "password_credential",
-        "password_history",
-        "credential_security",
-        "mfa_factor",
-        "federated_identity",
-        "app_consent",
-        "claim_link",
-        "delivery_intent",
-        "delivery_work",
-    ] {
-        let count: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-            "SELECT count(*) FROM identity.{table} WHERE tenant_id = $1 AND user_id = $2"
-        )))
-        .bind(s.tenant)
-        .bind(user)
-        .fetch_one(&mut admin)
-        .await
-        .unwrap();
+    // One static statement per table: no SQL is built at run time.
+    let statements: [(&str, &str); 9] = [
+        (
+            "password_credential",
+            "SELECT count(*) FROM identity.password_credential WHERE tenant_id = $1 AND user_id = $2",
+        ),
+        (
+            "password_history",
+            "SELECT count(*) FROM identity.password_history WHERE tenant_id = $1 AND user_id = $2",
+        ),
+        (
+            "credential_security",
+            "SELECT count(*) FROM identity.credential_security WHERE tenant_id = $1 AND user_id = $2",
+        ),
+        (
+            "mfa_factor",
+            "SELECT count(*) FROM identity.mfa_factor WHERE tenant_id = $1 AND user_id = $2",
+        ),
+        (
+            "federated_identity",
+            "SELECT count(*) FROM identity.federated_identity WHERE tenant_id = $1 AND user_id = $2",
+        ),
+        (
+            "app_consent",
+            "SELECT count(*) FROM identity.app_consent WHERE tenant_id = $1 AND user_id = $2",
+        ),
+        (
+            "claim_link",
+            "SELECT count(*) FROM identity.claim_link WHERE tenant_id = $1 AND user_id = $2",
+        ),
+        (
+            "delivery_intent",
+            "SELECT count(*) FROM identity.delivery_intent WHERE tenant_id = $1 AND user_id = $2",
+        ),
+        (
+            "delivery_work",
+            "SELECT count(*) FROM identity.delivery_work WHERE tenant_id = $1 AND user_id = $2",
+        ),
+    ];
+    for (table, statement) in statements {
+        let count: i64 = sqlx::query_scalar(statement)
+            .bind(s.tenant)
+            .bind(user)
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
         rows.insert(table, count);
     }
     let codes: i64 = sqlx::query_scalar(
