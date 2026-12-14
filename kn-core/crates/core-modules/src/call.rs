@@ -9,6 +9,11 @@
 //! `Kn-Assertion`, no cookie, no user's token. `Authorization` and `Kn-Access-Token` are marked
 //! sensitive and never logged.
 //!
+//! Kn-dev spec p5/01 C25: an acting route call whose route row declares `principal` also carries
+//! the install's acting principal token as `Kn-Principal-Token`, bound by `pth`, beside the
+//! delegated `Kn-Access-Token`; both come from one cache entry ([`TokenClient::delegated_pair`]),
+//! or the call is not sent. `Kn-Principal-Token` is reserved, sensitive and never logged.
+//!
 //! Every call goes through `kn-egress` with the platform's `net.egress.*` policy, follows no
 //! redirect, and never reaches a loopback or link-local address, even an allowlisted one
 //! ([`NeverLocal`] and the literal-address check). The request line is the signed `htu` byte for
@@ -35,6 +40,9 @@ use uuid::Uuid;
 use crate::ring::Purpose;
 use crate::signing::Rings;
 use crate::token::{DelegatedFor, Metrics, Source, TokenClient, TokenError, TokenFor};
+
+/// The acting principal token's header (kn-dev spec p5/01 C25 (3)).
+pub const PRINCIPAL_TOKEN: HeaderName = HeaderName::from_static("kn-principal-token");
 
 /// The assertion's lifetime setting (C12, C27): 10–60 s, default 30.
 pub const LIFETIME: &str = "modules.assertion.lifetime-seconds";
@@ -219,12 +227,17 @@ pub struct Delegation {
     /// The source's org assignment (kn-dev spec p9/02 R18): a PAT's row, else the assertion's
     /// `aid`.
     pub assignment: Uuid,
+    /// Whether the route row read for this call declares `principal` (kn-dev spec p5/01 C22,
+    /// C25): the call then also carries the install's acting principal token. Never decided from
+    /// a cached token (review finding 7).
+    pub principal: bool,
 }
 
 /// The headers only the call client sets: a forwarded header of one of these names is dropped.
-pub const RESERVED: [&str; 8] = [
+pub const RESERVED: [&str; 9] = [
     "authorization",
     "kn-access-token",
+    "kn-principal-token",
     "content-type",
     "content-length",
     "idempotency-key",
@@ -246,6 +259,47 @@ struct Parts<'a> {
     delegation: Option<&'a Delegation>,
     headers: &'a [(HeaderName, HeaderValue)],
     traceparent: Option<&'a str>,
+}
+
+/// The tokens a call carried, for the route proxy's checks of the answer (kn-dev spec p5/01 review
+/// finding 2: a module answer that reflects a token is refused) and the call's log line and span
+/// (finding 5). Its `Debug` shows neither token.
+#[derive(Clone, Default)]
+pub struct Sent {
+    tokens: Vec<Arc<kn_config::Secret<String>>>,
+    /// The acting principal token's `jti`, when the call carried one.
+    pub principal_jti: Option<String>,
+}
+
+impl std::fmt::Debug for Sent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Sent")
+            .field("tokens", &self.tokens.len())
+            .field("principal_jti", &self.principal_jti)
+            .finish()
+    }
+}
+
+impl Sent {
+    /// Whether the call carried the acting principal token.
+    pub fn carried_principal(&self) -> bool {
+        self.principal_jti.is_some() || self.tokens.len() > 1
+    }
+
+    /// Whether `bytes` hold the bytes of a token this call carried. Only a call that carried the
+    /// principal token is checked: its tokens are the two of a `principal` route.
+    pub fn reflected_in(&self, bytes: &[u8]) -> bool {
+        self.carried_principal()
+            && self.tokens.iter().any(|token| {
+                let needle = token.expose().as_bytes();
+                !needle.is_empty() && bytes.windows(needle.len()).any(|window| window == needle)
+            })
+    }
+
+    /// Whether a header of `headers` (`Location` among them) holds a token this call carried.
+    pub fn reflected_in_headers(&self, headers: &http::HeaderMap) -> bool {
+        headers.values().any(|value| self.reflected_in(value.as_bytes()))
+    }
 }
 
 /// Why a call was not answered.
@@ -449,7 +503,7 @@ impl CallClient {
             headers: &[],
             traceparent: request.traceparent,
         };
-        let (policy, outbound) = self.signed(install, parts).await?;
+        let (policy, outbound, _) = self.signed(install, parts).await?;
         self.egress
             .send(&policy, outbound, limits)
             .await
@@ -463,12 +517,14 @@ impl CallClient {
         install: &Install<'_>,
         call: RouteCall<'_>,
         limits: StreamLimits,
-    ) -> Result<Streamed, CallError> {
-        let (policy, outbound) = self.signed(install, route_parts(&call)).await?;
-        self.egress
+    ) -> Result<(Streamed, Sent), CallError> {
+        let (policy, outbound, sent) = self.signed(install, route_parts(&call)).await?;
+        let answer = self
+            .egress
             .send_streaming(&policy, outbound, limits)
             .await
-            .map_err(CallError::Egress)
+            .map_err(CallError::Egress)?;
+        Ok((answer, sent))
     }
 
     /// Signs and sends a `ws` route's handshake (kn-dev spec p4/06 C19) under the same guard: a
@@ -480,7 +536,7 @@ impl CallClient {
         call: RouteCall<'_>,
         limits: StreamLimits,
     ) -> Result<Upgrade, CallError> {
-        let (policy, outbound) = self.signed(install, route_parts(&call)).await?;
+        let (policy, outbound, _) = self.signed(install, route_parts(&call)).await?;
         self.egress
             .upgrade(&policy, outbound, limits)
             .await
@@ -489,18 +545,19 @@ impl CallClient {
 
     /// The egress policy and the signed request of `parts`: the URL check (C9), then
     /// [`Self::sign`].
-    async fn signed(&self, install: &Install<'_>, parts: Parts<'_>) -> Result<(Policy, Request), CallError> {
+    async fn signed(&self, install: &Install<'_>, parts: Parts<'_>) -> Result<(Policy, Request, Sent), CallError> {
         let url = target_of(install, parts.path, parts.query)?;
         let platform = self.settings.platform();
         let policy = policy(&platform).ok_or(CallError::Egress(EgressError::Blocked(Blocked::Address)))?;
         let mut outbound = Request::new(parts.method.clone(), url);
-        for (name, value) in self.sign(install, &parts).await? {
+        let (headers, sent) = self.sign(install, &parts).await?;
+        for (name, value) in headers {
             outbound = outbound.header(name, value);
         }
         if let Some((bytes, _)) = parts.body {
             outbound = outbound.body(bytes.clone());
         }
-        Ok((policy, outbound))
+        Ok((policy, outbound, sent))
     }
 
     /// The headers of the signed call of `parts` to `install`: the principal token of a call that
@@ -511,7 +568,7 @@ impl CallClient {
         &self,
         install: &Install<'_>,
         parts: &Parts<'_>,
-    ) -> Result<Vec<(HeaderName, HeaderValue)>, CallError> {
+    ) -> Result<(Vec<(HeaderName, HeaderValue)>, Sent), CallError> {
         let platform = self.settings.platform();
         let issuer = issuer(&platform).ok_or(CallError::Signing)?;
         let lifetime = lifetime(&platform);
@@ -522,6 +579,14 @@ impl CallClient {
         if acting != parts.delegation.is_some() || (acting && !parts.kind.uses_api()) {
             return Err(CallError::Invalid);
         }
+        // Kn-dev spec p5/01 C25 (4): the principal token only on an `http` route call (never a
+        // socket, never another kind) whose route row declares it.
+        let principal = parts.delegation.is_some_and(|d| d.principal);
+        if principal && parts.kind != CallKind::Route {
+            return Err(CallError::Invalid);
+        }
+        let mut acting_token = None;
+        let mut principal_jti = None;
         let token = if parts.kind.uses_api() {
             let who = TokenFor {
                 install: install.id,
@@ -530,6 +595,27 @@ impl CallClient {
                 tenant_slug: install.tenant_slug,
             };
             match parts.delegation {
+                // Kn-dev spec p5/01 C25: both tokens of one cache entry, or the call is not sent.
+                Some(delegation) if delegation.principal => {
+                    let route = parts.route.as_ref().map(|r| r.key.as_str()).unwrap_or_default();
+                    let pair = self
+                        .tokens
+                        .delegated_pair(
+                            &DelegatedFor {
+                                install: who,
+                                caller: delegation.caller,
+                                source: &delegation.source,
+                                timeout: delegation.timeout,
+                                resource: delegation.resource.as_deref(),
+                                assignment: delegation.assignment,
+                            },
+                            route,
+                        )
+                        .await?;
+                    acting_token = Some(pair.principal);
+                    principal_jti = pair.principal_jti;
+                    Some(pair.delegated)
+                }
                 // The delegated token, in place of the principal token: one token per call (D4).
                 Some(delegation) => Some(
                     self.tokens
@@ -553,6 +639,7 @@ impl CallClient {
             install,
             parts,
             token.as_deref().map(|t| t.expose().as_str()),
+            acting_token.as_deref().map(|t| t.expose().as_str()),
             jiff::Timestamp::now().as_second(),
             lifetime,
             Uuid::new_v4().to_string(),
@@ -575,6 +662,9 @@ impl CallClient {
         if let Some(token) = &token {
             headers.push((ACCESS_TOKEN, sensitive(token.expose())?));
         }
+        if let Some(principal) = &acting_token {
+            headers.push((PRINCIPAL_TOKEN, sensitive(principal.expose())?));
+        }
         if let Some((_, Some(content_type))) = parts.body {
             headers.push((CONTENT_TYPE, plain(content_type)?));
         }
@@ -588,7 +678,11 @@ impl CallClient {
             // C14, C16: a module answers a route call unencoded.
             headers.push((ACCEPT_ENCODING, HeaderValue::from_static("identity")));
         }
-        Ok(headers)
+        let sent = Sent {
+            tokens: token.into_iter().chain(acting_token).collect(),
+            principal_jti,
+        };
+        Ok((headers, sent))
     }
 
     /// Kn-dev spec p5/14 C2: an `http` or `sse` route call of an installed native version, sent to
@@ -602,7 +696,7 @@ impl CallClient {
         http: &reqwest::Client,
         call: RouteCall<'_>,
         limits: StreamLimits,
-    ) -> Result<Streamed, CallError> {
+    ) -> Result<(Streamed, Sent), CallError> {
         let base = kn_jose::call::native_base(install.module_id).ok_or(CallError::Invalid)?;
         if call.socket
             || !call.path.starts_with('/')
@@ -619,7 +713,7 @@ impl CallClient {
             base_url: &base,
         };
         let parts = route_parts(&call);
-        let headers = self.sign(&signing, &parts).await?;
+        let (headers, sent) = self.sign(&signing, &parts).await?;
         let url = request_url(install.address, call.path, call.query);
         let mut builder = http.request(call.method.clone(), &url);
         for (name, value) in headers {
@@ -640,7 +734,8 @@ impl CallClient {
                     EgressError::Unreachable
                 })
             })?;
-        kn_egress::streamed_answer(answer, limits, started).map_err(CallError::Egress)
+        let answer = kn_egress::streamed_answer(answer, limits, started).map_err(CallError::Egress)?;
+        Ok((answer, sent))
     }
 }
 
@@ -688,7 +783,7 @@ impl CallClient {
             traceparent: request.traceparent,
         };
         let mut headers = http::HeaderMap::new();
-        for (name, value) in self.sign(&signing, &parts).await? {
+        for (name, value) in self.sign(&signing, &parts).await?.0 {
             headers.append(name, value);
         }
         let url = request_url(install.address, request.path, request.query);
@@ -790,7 +885,7 @@ pub fn bind(
         headers: &[],
         traceparent: request.traceparent,
     };
-    claims(issuer, install, &parts, token, iat, lifetime_seconds, jti)
+    claims(issuer, install, &parts, token, None, iat, lifetime_seconds, jti)
 }
 
 /// [`bind`] of a route call (kn-dev spec p4/06 C14): the same claims plus `route`.
@@ -803,14 +898,50 @@ pub fn bind_route(
     lifetime_seconds: i64,
     jti: String,
 ) -> CallClaims {
-    claims(issuer, install, &route_parts(call), token, iat, lifetime_seconds, jti)
+    claims(
+        issuer,
+        install,
+        &route_parts(call),
+        token,
+        None,
+        iat,
+        lifetime_seconds,
+        jti,
+    )
 }
 
+/// [`bind_route`] of a `principal` route's call (kn-dev spec p5/01 C25): `principal_token` is
+/// bound as `pth`.
+#[allow(clippy::too_many_arguments)]
+pub fn bind_route_with_principal(
+    issuer: &str,
+    install: &Install<'_>,
+    call: &RouteCall<'_>,
+    token: Option<&str>,
+    principal_token: Option<&str>,
+    iat: i64,
+    lifetime_seconds: i64,
+    jti: String,
+) -> CallClaims {
+    claims(
+        issuer,
+        install,
+        &route_parts(call),
+        token,
+        principal_token,
+        iat,
+        lifetime_seconds,
+        jti,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
 fn claims(
     issuer: &str,
     install: &Install<'_>,
     parts: &Parts<'_>,
     token: Option<&str>,
+    principal_token: Option<&str>,
     iat: i64,
     lifetime_seconds: i64,
     jti: String,
@@ -829,6 +960,7 @@ fn claims(
         content_type,
         idempotency_key: parts.idempotency_key,
         access_token: token,
+        principal_token,
     };
     let subject = CallSubject {
         issuer,
@@ -1086,6 +1218,81 @@ mod tests {
         assert_eq!(full.idk.as_deref(), Some("k1"));
         assert_eq!(full.ath, Some(kn_jose::sha256_b64url("token")));
         assert_eq!(full.body_sha256, kn_jose::sha256_b64url("{}"));
+    }
+
+    fn route_call(principal: bool) -> RouteCall<'static> {
+        RouteCall {
+            socket: false,
+            method: Method::POST,
+            path: "/routes/pay",
+            query: None,
+            body: Bytes::from_static(b"{}"),
+            content_type: Some("application/json"),
+            idempotency_key: None,
+            caller: None,
+            route: RouteClaim {
+                key: "pay".into(),
+                url: String::new(),
+                client: None,
+                ui: None,
+                settings: None,
+                acts_for: principal.then_some(kn_jose::call::ActsFor::Caller),
+                deadline: None,
+            },
+            delegation: None,
+            headers: Vec::new(),
+            traceparent: None,
+        }
+    }
+
+    /// Kn-dev spec p5/01 C25 (3): `pth` is the hash of the `Kn-Principal-Token` header, beside
+    /// `ath`; a call without it has no `pth`.
+    #[test]
+    fn pth_is_the_hash_of_the_header() {
+        let base = install(BASE);
+        let call = route_call(true);
+        let both = bind_route_with_principal(
+            "i",
+            &base,
+            &call,
+            Some("delegated"),
+            Some("acting"),
+            0,
+            30,
+            String::new(),
+        );
+        assert_eq!(both.ath, Some(kn_jose::sha256_b64url("delegated")));
+        assert_eq!(both.pth, Some(kn_jose::sha256_b64url("acting")));
+        let plain = bind_route("i", &base, &route_call(false), Some("principal"), 0, 30, String::new());
+        assert_eq!(plain.pth, None);
+        assert!(RESERVED.contains(&PRINCIPAL_TOKEN.as_str()));
+    }
+
+    /// Review finding 2: a body or header holding either token of a principal call is a
+    /// reflection; a call without the principal token is not checked.
+    #[test]
+    fn reflected_tokens_are_found_in_bodies_and_headers() {
+        let secret = |value: &str| Arc::new(kn_config::Secret::new(value.to_owned()));
+        let sent = Sent {
+            tokens: vec![secret("delegated-abc"), secret("acting-xyz")],
+            principal_jti: Some("j".into()),
+        };
+        assert!(sent.carried_principal());
+        assert!(sent.reflected_in(b"{\"t\":\"acting-xyz\"}"));
+        assert!(sent.reflected_in(b"prefix delegated-abc"));
+        assert!(!sent.reflected_in(b"acting-xy delegated-ab"));
+        let mut headers = http::HeaderMap::new();
+        headers.insert("location", HeaderValue::from_static("https://x.test/?t=acting-xyz"));
+        assert!(sent.reflected_in_headers(&headers));
+        headers.insert("location", HeaderValue::from_static("https://x.test/"));
+        assert!(!sent.reflected_in_headers(&headers));
+        let plain = Sent {
+            tokens: vec![secret("principal")],
+            principal_jti: None,
+        };
+        assert!(!plain.carried_principal());
+        assert!(!plain.reflected_in(b"principal"));
+        assert!(!format!("{sent:?}").contains("acting-xyz"));
     }
 
     #[test]

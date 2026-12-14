@@ -32,8 +32,7 @@ function nextPath(router: DataRouter, table: RouteTable, basename: string): stri
   if (moved !== null) {
     return moved;
   }
-  const inside = basename === '/' ? location.pathname : location.pathname.slice(basename.length);
-  return inside === '' ? '/' : inside;
+  return inside(location.pathname, basename);
 }
 
 /**
@@ -54,16 +53,42 @@ async function resolveMounted(routes: RouteObject[], mounted: ReadonlySet<string
   }
 }
 
+/** The path inside the basename. */
+function inside(pathname: string, basename: string): string {
+  const path = basename === '/' ? pathname : pathname.slice(basename.length);
+  return path === '' ? '/' : path;
+}
+
 export async function swapRoutes(
   router: DataRouter,
   routes: RouteObject[],
   table: RouteTable,
   basename: string,
 ): Promise<void> {
+  // Load what is mounted until no navigation moved the page meanwhile: the target is read only
+  // after the last await, so a navigation made while this ran (a wizard opening the record it just
+  // created, whose write changed the manifest) is never replaced by the page it left.
+  let mounted: string | undefined;
+  for (;;) {
+    const ids = router.state.matches.map((match) => match.route.id);
+    const key = ids.join('\n');
+    if (key === mounted) break;
+    mounted = key;
+    await resolveMounted(routes, new Set(ids));
+  }
+  // A navigation still loading goes on, in the new tree: it is the user's, so it keeps its own
+  // state, and the route effects still move focus and announce it.
+  const pending = router.state.navigation.location;
+  if (pending !== undefined) {
+    router._internalSetRoutes(routes);
+    await router.navigate(`${inside(pending.pathname, basename)}${pending.search}${pending.hash}`, {
+      state: pending.state,
+    });
+    return;
+  }
   const { location } = router.state;
   const path = nextPath(router, table, basename);
   const state = { ...(isObject(location.state) ? location.state : {}), [REBUILT]: true };
-  await resolveMounted(routes, new Set(router.state.matches.map((match) => match.route.id)));
   router._internalSetRoutes(routes);
   await router.navigate(`${path}${location.search}`, { replace: true, state });
   // A move to the same hash skips loading, and every route of the new tree is unloaded.

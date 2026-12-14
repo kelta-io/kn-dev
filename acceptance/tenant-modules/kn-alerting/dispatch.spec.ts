@@ -422,7 +422,7 @@ test.describe('kn-alerting: dispatch (spec p6/02)', forSlice('p6/02'), () => {
     const after = await record(request, DELIVERIES, delivery.id);
     expect(after.attributes.message, 'the same message is recorded').toBe(delivery.attributes.message);
     expect(await mailIdsTo(request, member.email), 'one mail').toHaveLength(1);
-    const logged = await call(request, admin, 'GET', `${MESSAGES}?filter[to][eq]=${encodeURIComponent(member.email)}&page[size]=10`);
+    const logged = await call(request, admin, 'GET', `${MESSAGES}?filter[to]=${encodeURIComponent(member.email)}&page[size]=10`);
     expect(logged.status, show(logged)).toBe(200);
     expect(Array.isArray(logged.body.data) ? logged.body.data.length : -1, 'one message in the email log').toBe(1);
   });

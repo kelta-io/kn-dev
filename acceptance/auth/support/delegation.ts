@@ -54,6 +54,8 @@ export interface ModuleRoute {
   readonly permission?: string;
   readonly kind?: 'http' | 'sse' | 'ws';
   readonly actsFor?: 'caller';
+  /** Kn-dev spec p5/01 C22: the install principal's token beside the delegated token. */
+  readonly principal?: true;
 }
 
 /** A `required` `GET` route on `path` that acts for its caller, with `API_ACCESS`. */
@@ -292,8 +294,9 @@ export async function routeGet(
   rest: string,
   token = client.token,
   accept = 'application/json',
+  extra: Readonly<Record<string, string>> = {},
 ): Promise<number> {
-  const headers: Record<string, string> = { Accept: accept };
+  const headers: Record<string, string> = { ...extra, Accept: accept };
   if (token !== null && token !== '') headers.Authorization = `Bearer ${registerSecret(token)}`;
   const response = await request.fetch(routeUrl(client, id, rest), { method: 'GET', headers, failOnStatusCode: false, maxRedirects: 0 });
   return response.status();

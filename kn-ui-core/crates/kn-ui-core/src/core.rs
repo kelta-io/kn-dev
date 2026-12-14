@@ -79,6 +79,8 @@ struct Session {
     params: Map<String, Value>,
     query: Map<String, Value>,
     setup: bool,
+    /// The render's area is `portal` (kn-dev spec p5/10 C16): a `PORTAL` caller's view.
+    portal: bool,
     preview: bool,
     /// A read-only session (kn-dev spec p8/10 R14, `read_only.rs`): it never writes.
     read_only: bool,
@@ -548,6 +550,7 @@ impl UiCore {
                 .cloned()
                 .unwrap_or_default(),
             setup: area == Some("setup"),
+            portal: false,
             preview: input.get("preview") == Some(&Value::Bool(true)),
             read_only: input.get("readOnly") == Some(&Value::Bool(true)),
             generation: 1,
@@ -1102,6 +1105,7 @@ impl UiCore {
             if !same {
                 self.halt(index, false);
                 self.sessions[index].generation += 1;
+                self.sessions[index].portal = view.portal;
                 self.mount(
                     index,
                     view.definition,
@@ -1114,6 +1118,7 @@ impl UiCore {
             return;
         }
         let rechecked = self.sessions[index].safe || self.sessions[index].setup;
+        self.sessions[index].portal = view.portal;
         self.mount(
             index,
             view.definition,
@@ -1167,7 +1172,13 @@ impl UiCore {
             controller.prime_collection(&resource);
         }
         controller.set_read_only(session.read_only);
-        controller.area = if session.setup { "setup" } else { "app" };
+        controller.area = if session.setup {
+            "setup"
+        } else if session.portal {
+            "portal"
+        } else {
+            "app"
+        };
         controller.query = session.query.clone();
         controller.view = session.view.clone();
         controller.messages = messages;
@@ -1851,6 +1862,8 @@ struct AdmittedView {
     content_hash: String,
     definition: Value,
     limits: Limits,
+    /// The render's area is `portal` (kn-dev spec p5/10 C16).
+    portal: bool,
 }
 
 const MAX_COUNTER: &str = "9223372036854775807";
@@ -1893,7 +1906,8 @@ fn admitted_view(document: &Value, name: &str, served: &ServedCatalog) -> Option
         && counter(stamp.get("globalGeneration"), false)
         && stamp.get("subjectId").is_some_and(Value::is_string)
         && stamp.get("tenantId").is_some_and(Value::is_string);
-    if !matches!(area, Some("app" | "setup")) || !hash_ok || !stamp_ok {
+    // Kn-dev spec p5/10 C16: a `PORTAL` caller renders `portal` views, admitted as such.
+    if !matches!(area, Some("app" | "setup" | "portal")) || !hash_ok || !stamp_ok {
         return None;
     }
     let limits = limits_of(meta.get("effectiveLimits")?)?;
@@ -1905,6 +1919,7 @@ fn admitted_view(document: &Value, name: &str, served: &ServedCatalog) -> Option
         content_hash: hash.to_owned(),
         definition,
         limits,
+        portal: area == Some("portal"),
     })
 }
 
@@ -1913,6 +1928,50 @@ mod manifest_tests {
     use serde_json::json;
 
     use super::UiCore;
+
+    /// Kn-dev spec p5/10 C16: a `PORTAL` caller's view is a render of area `portal`; it is
+    /// admitted as one and drawn, never refused as `VIEW_UNAVAILABLE`.
+    #[test]
+    fn a_portal_render_is_admitted_and_drawn() {
+        let catalog = json!([{"bundle": null, "events": [], "key": "kn.page-header",
+            "props": {"additionalProperties": false, "properties": {"title": {"type": "string", "x-kn-bindable": true}}, "required": ["title"], "type": "object"},
+            "renderers": ["web"], "slots": [], "surface": "runtime", "version": "1.1.0", "a11y": {"pattern": "heading"}}]);
+        let context = json!({"now": "2026-03-31T12:00:00Z", "timeZone": "UTC", "locale": "x-fixture", "renderer": "web", "slug": "acme"});
+        let mut core = UiCore::new(&catalog, json!({}), context);
+        core.handle(
+            &json!({"kind": "open", "target": {"view": "acme.portal"}}),
+            None,
+        );
+        let out = core.handle(
+            &json!({"kind": "realtime", "frame": {"type": "view.subscribed", "subscriptionId": "00000000-0000-4000-8000-000000000001",
+                "watchGeneration": "0190a0c0-0000-7000-8000-0000000000aa", "sequence": "1"}}),
+            None,
+        );
+        let read = out
+            .effects
+            .iter()
+            .find(|effect| effect["kind"] == "http")
+            .expect("the render read");
+        assert_eq!(read["path"], "/api/ui-views/acme.portal/render");
+        let render = json!({"jsonapi": {"version": "1.1"}, "data": {"type": "view-renders", "id": "acme.portal",
+            "attributes": {"contractVersion": 1, "viewVersion": 1, "area": "portal",
+                "contentHash": "2e5940d5f03b452625d35408d133adc544e92a39d6f692247c2a91213ba632b0",
+                "definition": {"schemaVersion": 1, "state": {}, "sources": {}, "actions": {}, "nodes": [{"kind": "component", "id": "title",
+                    "type": "kn.page-header", "componentVersion": "1.1.0", "props": {"title": "Portal"}, "slots": {}, "events": {}}]}},
+            "meta": {"viewStamp": {"authzRevision": "1", "catalogGeneration": "1", "limitGeneration": "1", "globalGeneration": "1",
+                    "subjectId": "0190a0c0-0000-7000-8000-000000000001", "tenantId": "0190a0c0-0000-7000-8000-000000000002"},
+                "effectiveLimits": {"maxBytes": 262144, "maxNodes": 500, "maxDepth": 32, "maxSources": 12, "maxActions": 64,
+                    "maxSourceConcurrency": 4, "maxSourcePageSize": 200, "maxBindingSegments": 16, "sourceTimeoutMs": 5000, "maxActionsPerEvent": 8}}}});
+        core.handle(
+            &json!({"kind": "answer", "id": read["id"], "result": {"status": 200, "body": render}}),
+            None,
+        );
+        let tree = core.tree("s1").expect("the session's tree");
+        assert_eq!(tree["root"]["status"], "ready", "{tree}");
+        assert_eq!(tree["view"]["name"], "acme.portal");
+        let controller = core.sessions[0].controller.as_ref().expect("mounted");
+        assert_eq!(controller.area, "portal");
+    }
 
     #[test]
     fn a_served_manifest_is_flattened_and_its_routes_match() {

@@ -124,6 +124,35 @@ describe('router/rebuild', () => {
     expect(await screen.findByRole('heading', { name: 'Other page' })).toBeVisible();
   });
 
+  it('a navigation made while the swap loads is kept, not replaced by the page it left', async () => {
+    // The collection wizard opens the record it created while that write's manifest change swaps
+    // the tree: the swap must not put the wizard back.
+    let release: () => void = () => {};
+    const slow: PageRegistry = {
+      ...REGISTRY,
+      'test.other': () =>
+        new Promise((resolve) => {
+          release = () => resolve(Other);
+        }),
+    };
+    const rows = [row('x.draft', '/draft', 'test.draft'), row('x.other', '/other', 'test.other')];
+    const { router } = renderShell('/draft', { rows, registry: slow });
+    await screen.findByLabelText('Draft');
+
+    let navigated: Promise<void> = Promise.resolve();
+    act(() => {
+      navigated = router.navigate('/other');
+    });
+    await waitFor(() => expect(router.state.navigation.location?.pathname).toBe(`${BASENAME}/other`));
+    const swapped = swap(router, rows);
+    release();
+    await swapped;
+    await act(() => navigated);
+
+    expect(router.state.location.pathname).toBe(`${BASENAME}/other`);
+    expect(await screen.findByRole('heading', { name: 'Other page' })).toBeVisible();
+  });
+
   it('a row the caller lost unmounts at once and shows not-found', async () => {
     const { router } = renderShell('/draft', {
       rows: [row('x.draft', '/draft', 'test.draft'), row('x.other', '/other', 'test.other')],

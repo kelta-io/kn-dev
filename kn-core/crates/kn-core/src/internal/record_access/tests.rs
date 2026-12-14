@@ -43,6 +43,7 @@ fn claims(path: &str, caller: Option<Caller>) -> CallClaims {
         hct: None,
         idk: None,
         ath: None,
+        pth: None,
         iat: NOW - 1,
         exp: NOW + 29,
         jti: "j".to_owned(),

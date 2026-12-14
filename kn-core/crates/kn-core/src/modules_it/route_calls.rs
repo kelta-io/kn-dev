@@ -270,3 +270,46 @@ async fn the_grant_request_carries_the_resource(pool: PgPoolOptions, connect: Pg
 async fn caller_claim_names_the_binding(pool: PgPoolOptions, connect: PgConnectOptions) {
     cases::caller_claim_names_the_binding(pool, connect).await;
 }
+
+#[sqlx::test(migrations = false)]
+async fn a_principal_route_sends_both_tokens_bound_by_ath_and_pth(pool: PgPoolOptions, connect: PgConnectOptions) {
+    cases::a_principal_route_sends_both_tokens_bound_by_ath_and_pth(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn no_principal_token_without_the_declaration(pool: PgPoolOptions, connect: PgConnectOptions) {
+    cases::no_principal_token_without_the_declaration(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_pair_is_cached_and_dropped_together(pool: PgPoolOptions, connect: PgConnectOptions) {
+    cases::the_pair_is_cached_and_dropped_together(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_principal_token_too_short_for_the_route_is_not_sent(pool: PgPoolOptions, connect: PgConnectOptions) {
+    cases::a_principal_token_too_short_for_the_route_is_not_sent(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_failed_principal_mint_is_503_and_nothing_is_sent(pool: PgPoolOptions, connect: PgConnectOptions) {
+    cases::a_failed_principal_mint_is_503_and_nothing_is_sent(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_route_that_loses_principal_stops_carrying_it_with_a_cached_pair(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    cases::a_route_that_loses_principal_stops_carrying_it_with_a_cached_pair(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn kn_principal_token_is_reserved(pool: PgPoolOptions, connect: PgConnectOptions) {
+    cases::kn_principal_token_is_reserved(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_module_answer_reflecting_a_token_is_refused(pool: PgPoolOptions, connect: PgConnectOptions) {
+    cases::a_module_answer_reflecting_a_token_is_refused(pool, connect).await;
+}

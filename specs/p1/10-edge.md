@@ -845,6 +845,7 @@ and is forwarded: a preflight never carries a credential. The upstream answers i
 | (review 2026-11-01, finding 4) Request head, total | 10000 ms | `edge.downstream.header-read-timeout-ms` | connection closed, no answer |
 | (finding 4) Request body, idle between reads | 30000 ms | `edge.downstream.body-read-idle-timeout-ms` | connection closed; the upstream connection is discarded |
 | (finding 4) Response write to the client, idle | 30000 ms | `edge.downstream.write-idle-timeout-ms` | connection closed; the upstream connection is discarded |
+| (amendment 2026-12-13) Lingering close after an answer to an unread body | 2000 ms | `edge.downstream.linger-ms` | after the answer (a `413` on the declared length, any refusal before the body) the edge reads and drops what the client still sends, each read bounded by the body-read idle timeout, then closes; a socket closed with unread bytes resets, and the reset can discard the answer before the client reads it (RFC 9112 §9.6). Zero closes at once (`proxy_it::over_limit_declared_body_is_drained_before_the_close`) |
 | Upstream connect | 5000 ms (`GY:50`) | `edge.upstream.connect-timeout-ms`; route `timeouts.connectMs` | `504` |
 | Upstream read (time to the next response bytes) | 120000 ms (`GY:51`) | `edge.upstream.response-timeout-ms`; `timeouts.readMs` | `504` before the response starts; the connection is closed after |
 | Upstream write | 30000 ms | `edge.upstream.write-timeout-ms`; `timeouts.writeMs` | `504` before the response starts |
@@ -1035,6 +1036,7 @@ adapter.
 | `edge.downstream.header-read-timeout-ms` | (review 2026-11-01, finding 4) integer 1000–60000 | 10000 | P | new |
 | `edge.downstream.body-read-idle-timeout-ms` | (finding 4) integer 1000–600000 | 30000 | P | new |
 | `edge.downstream.write-idle-timeout-ms` | (finding 4) integer 1000–600000 | 30000 | P | new |
+| `edge.downstream.linger-ms` | (amendment 2026-12-13) integer 0–60000 | 2000 | P | new |
 | `edge.downstream.max-connections` | integer 100–1000000 | 10000 | P | new |
 | `edge.request.max-body-bytes` | integer 1024–1073741824; (review 2026-11-01, finding 17) protected | 10485760 | P T N | 04 |
 | `edge.request.max-target-bytes` | (build 2026-11-01, §9) integer 1024–4096 | 4096 | P | new |

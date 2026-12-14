@@ -437,6 +437,8 @@ pub struct ListenerSettings {
     pub body_read_idle: Duration,
     /// `edge.downstream.write-idle-timeout-ms`.
     pub write_idle: Duration,
+    /// `edge.downstream.linger-ms`.
+    pub linger: Duration,
     /// `edge.upstream.idle-timeout-ms` (pooled upstream connections).
     pub upstream_idle: Duration,
     /// `edge.request.max-header-bytes`.
@@ -1037,6 +1039,7 @@ impl Edge {
             header_read: platform.millis(HEADER_READ_TIMEOUT),
             body_read_idle: platform.millis(BODY_READ_IDLE_TIMEOUT),
             write_idle: platform.millis(WRITE_IDLE_TIMEOUT),
+            linger: platform.millis(settings::LINGER),
             upstream_idle: platform.millis(UPSTREAM_IDLE_TIMEOUT),
             max_header_bytes: platform.u64(MAX_HEADER_BYTES),
         }

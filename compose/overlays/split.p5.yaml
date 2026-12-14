@@ -13,6 +13,15 @@
 # (compose/overlays/split.p4.yaml). Neither module opens its database in `serve`; kn-config's bootstrap
 # still reads the stack's values. kn-mcp calls the platform API with the caller's delegated token
 # at the edge (KN_MODULE_API_BASE, required in its split binary); kn-observability calls none.
+#
+# And kn-files, the native platform module of attachments (kn-dev spec p6/04 C1, C17), by image
+# (KN_FILES_IMAGE). `kn serve` composes it in the all-in-one stack at every phase, and kn-mcp's
+# consent names its KN_FILES__USE and routes (spec p8/05 C9, C10), so kn-mcp's install plan has a
+# blocker where kn-files is missing: the split stack runs it from Phase 5 as all-in-one does. Its
+# migrate one-shot (`kn-files migrate`: the schema `files`, its version's registration) runs after
+# kn-mcp's, as `kn migrate` orders them. kn-files calls core's internal API (the settings layers,
+# the module-call JWKS, the store credential read and the record-access check) and the store; the
+# store (MinIO) and the `files.store.*` settings join at Phase 6 (compose/overlays/split.p6.test.yaml).
 x-kn-phase: 5
 
 x-module-bootstrap: &module-bootstrap
@@ -66,6 +75,17 @@ services:
       kn-observability-migrate:
         condition: service_completed_successfully
     restart: "no"
+  kn-files-migrate:
+    image: ${KN_FILES_IMAGE:?run `eval "$(python3 scripts/distribution.py env)"`}
+    command: [migrate]
+    environment:
+      DATABASE_URL: postgres://kn_app@postgres:5432/kelta_next
+      DATABASE_PASSWORD: kn-dev
+      NATS_URL: nats://nats:4222
+    depends_on:
+      kn-mcp-migrate:
+        condition: service_completed_successfully
+    restart: "no"
 
   kn-observability:
     image: ${KN_OBSERVABILITY_IMAGE:?run `eval "$(python3 scripts/distribution.py env)"`}
@@ -92,19 +112,36 @@ services:
         condition: service_completed_successfully
     healthcheck: *module-health
     stop_grace_period: 35s
+  kn-files:
+    image: ${KN_FILES_IMAGE:?run `eval "$(python3 scripts/distribution.py env)"`}
+    command: [serve]
+    environment:
+      <<: *module-bootstrap
+    depends_on:
+      kn-core:
+        condition: service_healthy
+      kn-files-migrate:
+        condition: service_completed_successfully
+    healthcheck: *module-health
+    stop_grace_period: 35s
 
   kn-core:
     environment:
-      # compose/overlays/split.p4.yaml's kn-notify and kn-identity, then kn-observability and kn-mcp.
-      KN_NATIVE_MODULE_URLS: kn-notify=http://kn-notify:8081/modules/kn-notify,kn-identity=http://kn-identity:8081/modules/kn-identity,kn-observability=http://kn-observability:8080/modules/kn-observability,kn-mcp=http://kn-mcp:8080/modules/kn-mcp
+      # compose/overlays/split.p4.yaml's kn-notify and kn-identity, then kn-observability, kn-mcp
+      # and kn-files.
+      KN_NATIVE_MODULE_URLS: kn-notify=http://kn-notify:8081/modules/kn-notify,kn-identity=http://kn-identity:8081/modules/kn-identity,kn-observability=http://kn-observability:8080/modules/kn-observability,kn-mcp=http://kn-mcp:8080/modules/kn-mcp,kn-files=http://kn-files:8080/modules/kn-files
     depends_on:
       kn-observability-migrate:
         condition: service_completed_successfully
       kn-mcp-migrate:
+        condition: service_completed_successfully
+      kn-files-migrate:
         condition: service_completed_successfully
   kn-bootstrap:
     depends_on:
       kn-observability-migrate:
         condition: service_completed_successfully
       kn-mcp-migrate:
+        condition: service_completed_successfully
+      kn-files-migrate:
         condition: service_completed_successfully

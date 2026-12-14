@@ -560,6 +560,16 @@ details! {
         #[serde(skip_serializing_if = "Option::is_none")] coalescing: Option<Coalescing>,
         #[serde(skip_serializing_if = "Option::is_none")] repeats: Option<u64>,
     }
+    /// `acting-principal-token.issued` (kn-dev spec p5/01 C28), coalesced per caller, principal and
+    /// route: the install, the route's key, the token's `jti` and `exp`; never a token.
+    "acting-principal-token.issued" => ActingPrincipalTokenIssued {
+        tenant_module: Uuid,
+        route: String,
+        jti: Uuid,
+        exp: String,
+        #[serde(skip_serializing_if = "Option::is_none")] coalescing: Option<Coalescing>,
+        #[serde(skip_serializing_if = "Option::is_none")] repeats: Option<u64>,
+    }
     /// `module-signing-key.rotated` (kn-dev spec p4/02 C3, C25): the ring's keys, never a private key.
     "module-signing-key.rotated" => ModuleSigningKeyRotated {
         purpose: String,

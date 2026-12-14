@@ -39,6 +39,18 @@
 //!   [`crate::delegation`]'s. Refusals before the request's kind is known count as service-token
 //!   refusals.
 //!
+//! - **The acting principal token** (kn-dev spec p5/01 C24): a principal grant request may carry
+//!   `acting` `{caller, tenant_module_id, route, max_exp}`, for one acting module route call that
+//!   declares `principal`. After (9): (a) `sub` is the principal of `acting.tenant_module_id`
+//!   (`acting-wrong-install`); (b) `acting.caller` is an `ACTIVE` `INTERNAL` or `PORTAL` user of the
+//!   tenant, not `sub` (`acting-caller-inactive`); (c) `acting.max_exp` is after `iat` and at most
+//!   `iat + identity.delegated-tokens.ttl-seconds` plus the grant request's skew (`acting-max-exp`).
+//!   (d) The mint takes both users' locks, the lower id first, reads both again under them, and
+//!   caps the token's `exp` at `acting.max_exp`. The token is an ordinary principal token of the
+//!   principal's live grant; it names neither the caller nor the route. Its audit is
+//!   `acting-principal-token.issued`, coalesced per caller, principal and route over
+//!   `identity.delegated-tokens.audit-window-seconds`, instead of `service-token.issued`.
+//!
 //! Rule 5: the grant request and the token are [`Secret`]s; neither is logged.
 
 use std::time::Duration;
@@ -49,14 +61,18 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::Response;
 use kn_config::Secret;
 use kn_db::TenantId;
-use kn_jose::grant::{GRANT_ISSUER, Grant, GrantClaims, GrantError, JWT_BEARER, MAX_GRANT_BYTES};
+use kn_jose::grant::{
+    GRANT_ISSUER, Grant, GrantClaims, GrantError, JWT_BEARER, MAX_GRANT_BYTES, MAX_GRANT_IAT_AHEAD_SECONDS,
+};
 use kn_service::is_internal_caller;
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::audit::Staged;
-use crate::audit::coalesce::{ServiceTokenIssue, observe_service_token};
+use crate::audit::coalesce::{
+    ActingTokenIssue, ServiceTokenIssue, observe_acting_principal_token, observe_service_token,
+};
 use crate::core_client::{CoreError, Principal, TenantDoc};
 use crate::oidc::claims::{self, ServiceIssue, ServiceIssued, Subject};
 use crate::store::revoke::{Reason, Revocations, Selector};
@@ -310,14 +326,83 @@ async fn grant(state: &Identity, headers: &HeaderMap, body: Body, seen: &mut See
     let principal = seen.principal.ok_or(Refusal::InvalidGrant("sub"))?;
     let assertion_jti = Uuid::parse_str(&claims.jti).map_err(|_| Refusal::InvalidGrant("jti"))?;
     // (9) Core's principal.
-    service_principal(state, tenant.id, principal).await?;
+    let found = service_principal(state, tenant.id, principal).await?;
+    // Kn-dev spec p5/01 C24 (a)–(c): the acting route call the token is for.
+    let acting = match &claims.acting {
+        Some(acting) => Some(check_acting(state, &values, &claims, acting, tenant.id, &found).await?),
+        None => None,
+    };
     // (10) The mint.
     let ttl = values.service_token_ttl();
-    let window = values.service_token_audit_window();
-    mint(state, &tenant, principal, assertion_jti, ttl, window).await
+    let window = match acting {
+        Some(_) => values.delegated_token_audit_window(),
+        None => values.service_token_audit_window(),
+    };
+    mint(state, &tenant, principal, assertion_jti, ttl, window, acting.as_ref()).await
 }
 
-/// C20 (10): one transaction under the user lock.
+/// A checked `acting` claim (kn-dev spec p5/01 C24).
+#[derive(Clone, Debug)]
+pub(crate) struct Acting {
+    pub(crate) caller: Uuid,
+    pub(crate) install: Uuid,
+    pub(crate) route: String,
+    pub(crate) max_exp: i64,
+}
+
+/// C24 (c): `max_exp` after `iat`, and no later than a delegated token minted with it could live.
+pub(crate) fn max_exp_admitted(iat: i64, max_exp: i64, delegated_ttl: Duration) -> bool {
+    let ttl = i64::try_from(delegated_ttl.as_secs()).unwrap_or(i64::MAX);
+    max_exp > iat && max_exp <= iat.saturating_add(ttl).saturating_add(MAX_GRANT_IAT_AHEAD_SECONDS)
+}
+
+/// C24 (a)–(c), before the locks.
+async fn check_acting(
+    state: &Identity,
+    values: &crate::settings::Values,
+    claims: &GrantClaims,
+    acting: &kn_jose::grant::Acting,
+    tenant: Uuid,
+    principal: &Principal,
+) -> Result<Acting, Refusal> {
+    let install =
+        Uuid::parse_str(&acting.tenant_module_id).map_err(|_| Refusal::InvalidGrant("acting-wrong-install"))?;
+    // (a) The principal is the install's.
+    if principal.tenant_module_id != Some(install) {
+        return Err(Refusal::InvalidGrant("acting-wrong-install"));
+    }
+    // (b) The caller: a live person of the tenant, not the principal.
+    let caller = Uuid::parse_str(&acting.caller).map_err(|_| Refusal::InvalidGrant("acting-caller-inactive"))?;
+    if caller == principal.user_id {
+        return Err(Refusal::InvalidGrant("acting-caller-inactive"));
+    }
+    acting_caller(state, tenant, caller).await?;
+    // (c) The expiry cap.
+    if !max_exp_admitted(claims.iat, acting.max_exp, values.delegated_token_ttl()) {
+        return Err(Refusal::InvalidGrant("acting-max-exp"));
+    }
+    if acting.route.is_empty() || acting.route.len() > 64 {
+        return Err(Refusal::InvalidGrant("acting-route"));
+    }
+    Ok(Acting {
+        caller,
+        install,
+        route: acting.route.clone(),
+        max_exp: acting.max_exp,
+    })
+}
+
+/// C24 (b), and again under the locks: core's `INTERNAL` or `PORTAL` user, `ACTIVE`, of the tenant.
+async fn acting_caller(state: &Identity, tenant: Uuid, caller: Uuid) -> Result<Principal, Refusal> {
+    match state.core.principal(tenant, caller).await {
+        Ok(found) if found.user_id == caller && found.tenant_id == tenant && found.is_active_person() => Ok(found),
+        Ok(_) | Err(CoreError::NotFound) => Err(Refusal::InvalidGrant("acting-caller-inactive")),
+        Err(CoreError::Unavailable(_)) => Err(Refusal::Unavailable("core_unavailable")),
+    }
+}
+
+/// C20 (10): one transaction under the user lock; with `acting` (kn-dev spec p5/01 C24 (d)), under
+/// both users' locks, the lower id first.
 async fn mint(
     state: &Identity,
     tenant: &TenantDoc,
@@ -325,6 +410,7 @@ async fn mint(
     assertion_jti: Uuid,
     ttl: Duration,
     window: Duration,
+    acting: Option<&Acting>,
 ) -> Result<ServiceIssued, Refusal> {
     let storage = |_| Refusal::Unavailable("storage");
     let tenant_id = TenantId::from_uuid(tenant.id).map_err(|_| Refusal::InvalidGrant("tenant_id"))?;
@@ -336,16 +422,48 @@ async fn mint(
         )
         .await
         .map_err(|_| Refusal::Unavailable("storage"))?;
-    let lock = sql::lock_user(&mut tx, principal).await.map_err(storage)?;
+    let lock = match acting {
+        Some(acting) if acting.caller < principal => {
+            sql::lock_user(&mut tx, acting.caller).await.map_err(storage)?;
+            sql::lock_user(&mut tx, principal).await.map_err(storage)?
+        }
+        Some(acting) => {
+            let lock = sql::lock_user(&mut tx, principal).await.map_err(storage)?;
+            sql::lock_user(&mut tx, acting.caller).await.map_err(storage)?;
+            lock
+        }
+        None => sql::lock_user(&mut tx, principal).await.map_err(storage)?,
+    };
     // The principal again, now that no revoke of it can run: a revoke that ran first set it
     // `INACTIVE`, and a later one waits for this transaction and finds its token.
     let current = service_principal(state, tenant.id, principal).await?;
+    // Kn-dev spec p5/01 C24 (d): the install and the caller again, under the caller's lock too.
+    let caller = match acting {
+        Some(acting) => {
+            if current.tenant_module_id != Some(acting.install) {
+                return Err(Refusal::InvalidGrant("acting-wrong-install"));
+            }
+            Some(acting_caller(state, tenant.id, acting.caller).await?)
+        }
+        None => None,
+    };
     // The database clock after the lock: at or after `statusChangedAt` (one clock, spec p1/09b), so
     // the edge's `iat` rule never refuses a token minted after a resume.
     let at = sql::fresh_now(&mut tx).await.map_err(storage)?;
-    if at < current.status_changed_at {
+    if at < current.status_changed_at || caller.as_ref().is_some_and(|c| at < c.status_changed_at) {
         return Err(Refusal::Unavailable("clock"));
     }
+    // C24: `exp` is the earlier of `iat + ttl` and `acting.max_exp`.
+    let ttl = match acting {
+        Some(acting) => {
+            let left = acting.max_exp.saturating_sub(at.as_second());
+            if left <= 0 {
+                return Err(Refusal::InvalidGrant("acting-max-exp"));
+            }
+            ttl.min(Duration::from_secs(u64::try_from(left).unwrap_or(0)))
+        }
+        None => ttl,
+    };
     let subject = Subject {
         user_id: principal,
         email: None,
@@ -416,19 +534,41 @@ async fn mint(
         Err(ServiceTokenInsertError::Db(_)) => return Err(Refusal::Unavailable("storage")),
     }
     let mut audit = Staged::new();
-    let observed = observe_service_token(
-        &state.audit,
-        &mut tx,
-        &mut audit,
-        &ServiceTokenIssue {
-            principal,
-            name: current.display_name.clone(),
-            jti: issued.access_jti,
-            expires_at: issued.access_expires_at,
-        },
-        window,
-    )
-    .await;
+    let observed = match acting {
+        Some(acting) => {
+            observe_acting_principal_token(
+                &state.audit,
+                &mut tx,
+                &mut audit,
+                &ActingTokenIssue {
+                    caller: acting.caller,
+                    principal,
+                    install: acting.install,
+                    grant,
+                    route: acting.route.clone(),
+                    jti: issued.access_jti,
+                    expires_at: issued.access_expires_at,
+                },
+                window,
+            )
+            .await
+        }
+        None => {
+            observe_service_token(
+                &state.audit,
+                &mut tx,
+                &mut audit,
+                &ServiceTokenIssue {
+                    principal,
+                    name: current.display_name.clone(),
+                    jti: issued.access_jti,
+                    expires_at: issued.access_expires_at,
+                },
+                window,
+            )
+            .await
+        }
+    };
     match observed {
         Ok(()) => {}
         Err(kn_audit::AuditError::LaneClosed(_)) => return Err(Refusal::Unavailable("audit_lane_closed")),

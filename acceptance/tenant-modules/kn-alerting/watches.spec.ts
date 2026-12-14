@@ -18,13 +18,14 @@
  */
 import type { APIRequestContext } from '@playwright/test';
 
-import { admin, call, errorsOf, expectError, need, platformAdmin, resourceOf, show, tenantB, type Client, type Resource } from '../support/api';
+import { admin, call, errorsOf, expectError, isRecord, need, platformAdmin, resourceOf, show, tenantB, type Client, type Resource } from '../support/api';
 import {
   ALERTS,
   COLLECTIONS,
   DATES_RULE,
   DELIVERIES,
   MEMBER_GRANTS,
+  PAGE_GRANTS,
   READ,
   SLOTS,
   TARGETS,
@@ -37,6 +38,7 @@ import {
   blockersOf,
   callWithHeaders,
   deactivate,
+  collectionId,
   dropRow,
   fixtureModuleId,
   grantOn,
@@ -63,7 +65,7 @@ import {
   watchCap,
   type Caller,
 } from '../support/alerting';
-import { browserConfigured, memberConfigured, signIn, test, uiPath } from '../support/browser';
+import { browserConfigured, portalConfigured, portalUser, signIn, signInPortal, test, uiPath } from '../support/browser';
 import { forSlice } from '../support/slices';
 import { expect } from '../support/test';
 
@@ -119,7 +121,10 @@ test.describe('kn-alerting: watches (spec p6/01)', forSlice('p6/01'), () => {
   // C1: the install
   // -------------------------------------------------------------------------------------------
 
-  test('the install plan creates the five collections, and its consent asks for no route, job, credential or object grant', async ({ request }) => {
+  test("the install plan creates the five collections, and its consent asks for exactly p6/02's grants, job and route", async ({ request }) => {
+    // Spec p6/01 C1 as widened by p6/02 C1 (the version under test is p6/02's): object grants on
+    // the five collections and `users`, `users` cut to `email`, `status` and `locale`, the
+    // `fan-out` job, the `observation-batches` route behind KN_ALERTING__INGEST, no credential.
     need(tenantB, 'needs TENANT_B_BASE_URL and TENANT_B_TOKEN: tenant A already has kn-alerting installed');
     const client = tenantB as Client;
     const plan = await planOf(request, client, { operation: 'install', versionId: versionId as string });
@@ -127,11 +132,34 @@ test.describe('kn-alerting: watches (spec p6/01)', forSlice('p6/01'), () => {
     expect(blockersOf(plan), show(plan)).toEqual([]);
     const text = JSON.stringify(attributes.package);
     for (const name of COLLECTIONS) expect(text, `the plan creates ${name}`).toContain(name);
-    const consent = JSON.stringify(attributes.consent ?? {});
-    for (const absent of ['"route"', '"job"', '"credential"']) expect(consent, `no ${absent} in the consent`).not.toContain(absent);
-    const grants = (attributes.consent as Record<string, unknown> | undefined)?.grants;
-    const objects = (grants as Record<string, unknown> | undefined)?.objects;
-    expect(Array.isArray(objects) ? objects : [], show(plan)).toEqual([]);
+    const consent = isRecord(attributes.consent) ? attributes.consent : {};
+    const grants = isRecord(consent.grants) ? consent.grants : {};
+    const objects = Array.isArray(grants.objects) ? grants.objects.filter(isRecord) : [];
+    expect(
+      objects.map((o) => ({ collection: o.collection, actions: o.actions })),
+      show(plan),
+    ).toEqual([
+      { collection: 'kn_alerting_targets', actions: ['read'] },
+      { collection: 'kn_alerting_watches', actions: ['read'] },
+      { collection: 'kn_alerting_slots', actions: ['read', 'create', 'edit'] },
+      { collection: 'kn_alerting_alerts', actions: ['read', 'create', 'edit'] },
+      { collection: 'kn_alerting_deliveries', actions: ['read', 'create', 'edit'] },
+      { collection: 'users', actions: ['read'] },
+    ]);
+    const fields = Array.isArray(grants.fields) ? grants.fields.filter(isRecord) : [];
+    const shown = fields.filter((f) => f.collection === 'users' && f.visibility !== 'HIDDEN').map((f) => f.field);
+    expect(shown, 'no users field is granted beyond the default').toEqual([]);
+    const hidden = new Set(fields.filter((f) => f.collection === 'users' && f.visibility === 'HIDDEN').map((f) => f.field));
+    for (const kept of ['email', 'status', 'locale']) expect(hidden.has(kept), `users.${kept} stays visible`).toBe(false);
+    const capabilities = Array.isArray(consent.capabilities) ? consent.capabilities.filter(isRecord) : [];
+    expect(
+      capabilities.map((c) => ({ kind: c.kind, key: c.key, permission: c.permission })),
+      show(plan),
+    ).toEqual([
+      { kind: 'job', key: 'fan-out', permission: undefined },
+      { kind: 'route', key: 'observation-batches', permission: 'KN_ALERTING__INGEST' },
+    ]);
+    expect(consent.credentials ?? [], show(plan)).toEqual([]);
   });
 
   test('the first install needs allowDestructive and then applies', async ({ request }) => {
@@ -498,55 +526,83 @@ test.describe('kn-alerting: watches (spec p6/01)', forSlice('p6/01'), () => {
   // C10: the pages
   // -------------------------------------------------------------------------------------------
 
-  /** Gives the UI member's own profile the member grants for one case; returns the cleanup. */
-  async function grantUiMember(request: APIRequestContext): Promise<() => Promise<void>> {
-    const username = process.env.UI_MEMBER_USERNAME?.trim() ?? '';
-    const found = await call(request, admin, 'GET', `/api/users?filter[email]=${encodeURIComponent(username)}`);
-    expect(found.status, show(found)).toBe(200);
-    const rows = (found.body.data as unknown[] | undefined) ?? [];
-    expect(rows.length, `one user ${username}`).toBe(1);
-    const user = resourceOf({ ...found, body: { data: rows[0] } });
+  /** Gives the portal user's own profile the member grants for one case; returns the cleanup. */
+  async function grantPortalMember(request: APIRequestContext): Promise<() => Promise<void>> {
+    const user = await portalUser(request);
     const profile = relatedId(user, 'profileId') ?? String(user.attributes.profileId ?? '');
-    const made = await grantOn(request, profile, MEMBER_GRANTS);
+    // A case that timed out could not run its cleanup (its request context was closed): drop the
+    // page grants it left on the shared profile, so a retry can grant them again.
+    for (const collection of Object.keys(PAGE_GRANTS)) {
+      const id = await collectionId(request, collection);
+      for (const left of await listed(request, admin, 'profile-object-permissions', `filter[profileId][eq]=${profile}&filter[collectionId][eq]=${id}`)) {
+        await dropRow(request, admin, 'profile-object-permissions', left.id);
+      }
+    }
+    const made = await grantOn(request, profile, { ...MEMBER_GRANTS, ...PAGE_GRANTS });
     return async () => {
       for (const grant of made.objects) await dropRow(request, admin, 'profile-object-permissions', grant);
     };
   }
 
   test('(browser) a portal member lists their watches, creates one from a target and pauses it', async ({ page, request }) => {
-    test.skip(!browserConfigured() || !memberConfigured(), 'needs UI_BASE_URL, UI_TENANT_SLUG and UI_MEMBER_USERNAME, UI_MEMBER_PASSWORD (a portal user)');
+    test.skip(!browserConfigured() || !portalConfigured(), 'needs UI_BASE_URL, UI_TENANT_SLUG, UI_PORTAL_USER_ID (a portal user) and MAILPIT_URL');
     const target = await newTarget(request, { name: `Watchable ${Date.now().toString(36)}` });
-    const ungrant = await grantUiMember(request);
+    const ungrant = await grantPortalMember(request);
+    let unoffer: () => Promise<void> = async () => undefined;
     try {
-      await signIn(page, true);
+      unoffer = await signInPortal(page, request);
+      // The list holds every target of the run, so the new one may sit past its first page: the
+      // member opens the list, then the target's own page.
       await page.goto(uiPath('/m/kn-alerting/targets'));
-      await page.getByText(String(target.attributes.name)).first().click();
-      await page.getByRole('link', { name: /new watch/i }).or(page.getByRole('button', { name: /new watch/i })).first().click();
+      await expect(page.getByRole('heading').first()).toBeVisible();
+      await page.goto(uiPath(`/m/kn-alerting/targets/${target.id}`));
+      await expect(page.getByText(String(target.attributes.name)).first()).toBeVisible();
+      // Spec p6/01 C10: the target's detail links to the new-watch form (kn-alerting labels it
+      // "Watch this"); the form takes the target from its reference picker. The package names no
+      // display field (§ Notes, C2–C6), so the picker finds a target by its id and labels each
+      // option with the collection's name: the id's search has one option.
+      await page
+        .getByRole('link', { name: /new watch|watch this/i })
+        .or(page.getByRole('button', { name: /new watch|watch this/i }))
+        .first()
+        .click();
       await expect(page).toHaveURL(/\/m\/kn-alerting\/watches\/new/);
+      const picker = page.getByTestId('field-target');
+      await picker.fill(target.id);
+      const listbox = await picker.getAttribute('aria-controls');
+      await page.locator(`[id="${listbox}"]`).getByRole('option').first().click();
       await page.getByRole('button', { name: /save|create/i }).first().click();
       await expect(page).toHaveURL(/\/m\/kn-alerting\/watches\/[0-9a-f-]{36}/);
+      // The list shows the target as a reference with no display field, so the row is found by
+      // the new watch's link.
+      const watchId = new URL(page.url()).pathname.split('/').pop() ?? '';
       await page.goto(uiPath('/m/kn-alerting/watches'));
-      await expect(page.getByText(String(target.attributes.name)).first()).toBeVisible();
-      await page.getByText(String(target.attributes.name)).first().click();
-      await page.getByRole('button', { name: /edit/i }).first().click();
-      await page.getByLabel(/status/i).first().selectOption('paused');
-      await page.getByRole('button', { name: /save/i }).first().click();
-      await expect(page.getByText(/paused/i).first()).toBeVisible();
+      const row = page.locator(`a[href$="/m/kn-alerting/watches/${watchId}"]`).first();
+      await expect(row).toBeVisible();
+      await row.click();
+      // The detail's own Edit (each field also has an inline "Edit <field>" button).
+      await page.getByTestId('edit-button').click();
+      await page.getByTestId('field-status').selectOption('paused');
+      await page.getByTestId('save-button').click();
+      await expect(page.getByTestId('inline-field-status')).toContainText(/paused/i);
     } finally {
+      await unoffer();
       await ungrant();
     }
   });
 
   test('(browser) a portal member sees only portal pages; the setup page needs VIEW_SETUP', async ({ page, request }) => {
-    test.skip(!browserConfigured() || !memberConfigured(), 'needs UI_BASE_URL, UI_TENANT_SLUG and UI_MEMBER_USERNAME, UI_MEMBER_PASSWORD (a portal user)');
-    const ungrant = await grantUiMember(request);
+    test.skip(!browserConfigured() || !portalConfigured(), 'needs UI_BASE_URL, UI_TENANT_SLUG, UI_PORTAL_USER_ID (a portal user) and MAILPIT_URL');
+    const ungrant = await grantPortalMember(request);
+    let unoffer: () => Promise<void> = async () => undefined;
     try {
-      await signIn(page, true);
+      unoffer = await signInPortal(page, request);
       await page.goto(uiPath('/m/kn-alerting/watches'));
       await expect(page.getByRole('heading').first()).toBeVisible();
       await page.goto(uiPath('/m/kn-alerting/setup'));
       await expect(page.getByText(/Alerting/).and(page.getByRole('heading'))).toHaveCount(0);
     } finally {
+      await unoffer();
       await ungrant();
     }
   });
@@ -563,7 +619,12 @@ test.describe('kn-alerting: watches (spec p6/01)', forSlice('p6/01'), () => {
         await page.getByRole('tab', { name: tab }).click();
         await expect(page.getByRole('tabpanel')).toBeVisible();
       }
-      await expect(page.getByText(WATCHES).first()).toBeVisible();
+      // The Watch caps tab lists the member quotas of kn_alerting_watches (its view filters by the
+      // collection and shows no collection column): the cap is one of its rows.
+      const read = await call(request, admin, 'GET', `/api/member-quotas/${cap}`);
+      expect(read.status, show(read)).toBe(200);
+      const capName = String(resourceOf(read).attributes.name);
+      await expect(page.getByRole('tabpanel').getByText(capName, { exact: true }).first()).toBeVisible();
     } finally {
       await dropRow(request, admin, 'member-quotas', cap);
     }

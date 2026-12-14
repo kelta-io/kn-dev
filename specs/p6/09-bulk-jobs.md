@@ -583,9 +583,12 @@ is the rule as built; the clauses above that it changes keep their text for the 
   write-only create inputs it reads (`RecordExtension::served_inputs`, empty by default; core-api
   `RecordsState::served_inputs`); core-authz's served definition adds each before the caller's
   projection (`collection_schema::serve_inputs`): a `fields` entry of type `JSON` with
-  `writeOnly: true` and a `writeOnly` property of `schema`, never in `schema.required` (no stored
-  record holds it), `schemaHash` computed again; a served field of the same name wins.
-  `JobsExtension` declares `file` (`{name, mediaType, content}`). kn-ui-core counts
+  `writeOnly: true` and a `writeOnly` property in kn-protocol's property dialect (a `JSON`
+  field's: `title`, `description`, `x-kn-order` after every served property, `x-kn-field-type`
+  `JSON`, no `type`, so the definition stays a `collection-type-schema.v1`), never in
+  `schema.required` (no stored record holds it), `schemaHash` computed again; a served field of
+  the same name wins. `JobsExtension` declares `file`; its shape (`{name, mediaType, content}`)
+  is the create route's check (C5). kn-ui-core counts
   `kn.file-input` as a form control (its model is the form's control for `field`, its `change` the
   form's), so the form holds, checks and sends the value like any other. Tests:
   `core_metadata::collection_schema::tests::{inputs_are_served_write_only,

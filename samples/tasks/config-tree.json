@@ -124,11 +124,11 @@
   },
   "types": {
     "collections": {
-      "schemaHash": "9f0ae366caa47618026c93a846e7da8c12c051f2b99775618b8dccb46a59e318",
+      "schemaHash": "77de818c381f2593035b7572b5c5160512bbf7ab3e59bbf4218df729b0aa14d8",
       "schemaId": "https://schemas.kelta.io/kn-protocol/schemas/config/types/collections.v1.schema.json"
     },
     "fields": {
-      "schemaHash": "9098b99324d37a94650484d369a5479b4b1eb7854c67b2fd8c2a2b91319fb007",
+      "schemaHash": "01fab8608061ee886900ca81056cc4c023e9bf4b55c8915d995f42e5361f25d0",
       "schemaId": "https://schemas.kelta.io/kn-protocol/schemas/config/types/fields.v1.schema.json"
     }
   }

@@ -248,8 +248,9 @@ archived, `409 SANDBOX_NOT_PROVISIONED` when `FAILED` before provisioning commit
 3. The answer is spec p2/31's plan document (steps, cascades, `access`, `destructive`,
    `selfLockout`, `unwritable`, `digest`, `touchesAdministrators`) with type
    `sandbox-refresh-plans`, plus `rebound` (C11: `{type, key, path}` per rebound value, `path` a
-   JSON pointer into the item; no value), `excludedTypes` and `excludedSettings`. Nothing is
-   written in either tenant.
+   JSON pointer into the item; no value), `excludedTypes` and `excludedSettings` (the copy's
+   `sandboxes.excluded-settings` plus every `sandboxInherit` key, C4: the platform writes those,
+   so a refresh neither compares nor binds them). Nothing is written in either tenant.
 
 **`POST …/refreshes`** with `planDigest`, `touchesAdministrators` and `allowDestructive`
 (default `false`), as spec p2/31 R29:

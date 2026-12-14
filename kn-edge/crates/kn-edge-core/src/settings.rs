@@ -109,6 +109,9 @@ pub const HEADER_READ_TIMEOUT: &str = "edge.downstream.header-read-timeout-ms";
 pub const BODY_READ_IDLE_TIMEOUT: &str = "edge.downstream.body-read-idle-timeout-ms";
 /// `edge.downstream.write-idle-timeout-ms`.
 pub const WRITE_IDLE_TIMEOUT: &str = "edge.downstream.write-idle-timeout-ms";
+/// `edge.downstream.linger-ms`: how long a refused request's unread body is read and dropped
+/// before the connection closes (RFC 9112 §9.6).
+pub const LINGER: &str = "edge.downstream.linger-ms";
 /// `edge.downstream.max-connections`.
 pub const MAX_CONNECTIONS: &str = "edge.downstream.max-connections";
 /// `edge.request.max-body-bytes`.

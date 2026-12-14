@@ -253,3 +253,32 @@ Tests: `delegation::tests::*` (refusals on a lazy pool; the source, the mint, cl
 a migrated database), `delegation::tests::revoke::*` (C16),
 `routes::tests::no_bearer_route_admits_delegated`,
 `settings::tests::delegated_token_settings_are_guards`.
+
+## The acting principal token
+
+Spec: kn-dev `specs/p5/01-delegated-tokens.md` C24, C28 and §9 R6. Code: `service_token.rs`
+(`check_acting`, `max_exp_admitted`, `acting_caller`, `mint`), `audit/coalesce.rs`
+(`observe_acting_principal_token`), `audit/events.rs` (`acting_principal_token_issued`).
+
+On a `principal` module route, core asks for a principal token with an ordinary principal grant
+request that carries `acting` (`caller`, `tenant_module_id`, `route`, `max_exp`; kn-jose
+`grant::Acting`). After checks (1)–(10), kn-identity refuses (`invalid_grant`, the `security` line
+`service_token.refused` with the reason):
+
+- `acting-wrong-install`: `sub` is not the principal of `acting.tenant_module_id`;
+- `acting-caller-inactive`: the caller is not an `ACTIVE` `INTERNAL` or `PORTAL` user of the
+  tenant, is a `SERVICE` user, or is `sub`;
+- `acting-max-exp`: `max_exp` is not after `iat`, or is later than `iat` plus
+  `identity.delegated-tokens.ttl-seconds` plus 5 s;
+- `acting-route`: the route key is empty or longer than 64 characters.
+
+The mint takes both users' locks (the lower id first), reads both again under them, and answers
+`503` when `iat` is before either user's `statusChangedAt`. The token is an ordinary principal
+token whose `exp` is the earlier of the service-token TTL and `max_exp`; nothing in it names the
+caller or the route. Its `grant_token` row belongs to the principal's live grant, so a revoke of
+the principal ends it. The mint writes `acting-principal-token.issued` (never
+`service-token.issued`), coalesced per caller, principal and route over
+`identity.delegated-tokens.audit-window-seconds`.
+
+Tests: `service_token::tests::acting::*`.
+

@@ -183,6 +183,51 @@ pub fn delegated_unused(manifest: &Value, acting: bool) -> Option<Finding> {
     })
 }
 
+/// Kn-dev spec p5/01 C22: the warning `PRINCIPAL_UNUSED` when the version has a route that
+/// declares `principal` (`principal`) and its principal holds nothing beyond `API_ACCESS`.
+pub fn principal_unused(declared: &Grants, principal: bool) -> Option<Finding> {
+    let empty = declared.system.is_empty() && declared.objects.is_empty() && declared.fields.is_empty();
+    (principal && empty).then(|| {
+        Finding::at(
+            "PRINCIPAL_UNUSED",
+            "The version has a principal route but its principal holds no grant beyond API_ACCESS".to_owned(),
+            "/permissions",
+        )
+    })
+}
+
+/// Kn-dev spec p5/01 C22 (decided by Craig, 2026-12-13): the warning `PRINCIPAL_PLATFORM_REACH`
+/// when a `principal` route is opened below the root (`tree: self`, `principal_below_root`) and the
+/// principal's grants name collections the package does not create (`own`), so the consent shows
+/// the module's reach on platform collections.
+pub fn principal_platform_reach(
+    declared: &Grants,
+    principal_below_root: bool,
+    own: &BTreeSet<String>,
+) -> Option<Finding> {
+    if !principal_below_root {
+        return None;
+    }
+    let foreign: Vec<(usize, &str)> = declared
+        .objects
+        .iter()
+        .enumerate()
+        .filter(|(_, grant)| !own.contains(&grant.collection))
+        .map(|(n, grant)| (n, grant.collection.as_str()))
+        .collect();
+    let (first, _) = foreign.first()?;
+    let collections: BTreeSet<&str> = foreign.iter().map(|(_, c)| *c).collect();
+    Some(
+        Finding::at(
+            "PRINCIPAL_PLATFORM_REACH",
+            "A principal route opened below the root can read platform collections with the module's own access"
+                .to_owned(),
+            &format!("/permissions/objects/{first}"),
+        )
+        .with_meta(serde_json::json!({ "collections": collections })),
+    )
+}
+
 /// One grant set: `system`, `objects`, `fields`.
 fn of_set(permissions: Option<&Value>) -> Grants {
     let list = |name: &str| {
@@ -1187,6 +1232,50 @@ mod tests {
         assert!(delegated_unused(&with, true).is_none());
         assert!(delegated_unused(&json!({"permissions": {"system": ["VIEW_ALL"]}}), false).is_none());
         assert!(delegated_unused(&json!({}), false).is_none());
+    }
+
+    /// Kn-dev spec p5/01 C22: `PRINCIPAL_UNUSED` for a principal route whose principal holds
+    /// nothing beyond `API_ACCESS`; none without the route or with a grant.
+    #[test]
+    fn principal_unused_warns() {
+        let bare = declared(&json!({"permissions": {"system": ["API_ACCESS"]}}));
+        let warning = principal_unused(&bare, true).unwrap();
+        assert_eq!(
+            (warning.code, warning.pointer.as_deref()),
+            ("PRINCIPAL_UNUSED", Some("/permissions"))
+        );
+        assert!(principal_unused(&bare, false).is_none());
+        assert!(principal_unused(&declared(&json!({})), true).is_some());
+        let granted = declared(&json!({"permissions": {"objects": [{"collection": "plans", "actions": ["read"]}]}}));
+        assert!(principal_unused(&granted, true).is_none());
+    }
+
+    /// Kn-dev spec p5/01 C22 (Craig, 2026-12-13): `PRINCIPAL_PLATFORM_REACH` for a principal route
+    /// opened below the root whose principal reaches a collection the package does not create;
+    /// none when its grants are only on the package's own collections, or the route is at the root.
+    #[test]
+    fn principal_platform_reach_warns_only_off_the_packages_collections() {
+        let own: BTreeSet<String> = ["plans".to_owned(), "passes".to_owned()].into();
+        let mixed = declared(&json!({"permissions": {"objects": [
+            {"collection": "plans", "actions": ["read"]},
+            {"collection": "org-nodes", "actions": ["read"]},
+            {"collection": "users", "actions": ["read"]},
+        ]}}));
+        let warning = principal_platform_reach(&mixed, true, &own).unwrap();
+        assert_eq!(
+            (warning.code, warning.pointer.as_deref()),
+            ("PRINCIPAL_PLATFORM_REACH", Some("/permissions/objects/1"))
+        );
+        assert_eq!(warning.meta.unwrap()["collections"], json!(["org-nodes", "users"]));
+        assert!(principal_platform_reach(&mixed, false, &own).is_none(), "at the root");
+        let only_own = declared(&json!({"permissions": {"objects": [
+            {"collection": "plans", "actions": ["read", "update"]},
+            {"collection": "passes", "actions": ["read"]},
+        ]}}));
+        assert!(
+            principal_platform_reach(&only_own, true, &own).is_none(),
+            "own collections only"
+        );
     }
 
     /// Kn-dev spec p5/01 C3: the consent lists the delegated grants with `API_ACCESS` first and

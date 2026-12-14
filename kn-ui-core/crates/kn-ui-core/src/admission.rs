@@ -179,10 +179,10 @@ pub(crate) fn refusals(
     let report = validate(&Input {
         definition,
         published: true,
-        area: if area == "app" {
-            Area::App
-        } else {
-            Area::Setup
+        area: match area {
+            "app" => Area::App,
+            "portal" => Area::Portal,
+            _ => Area::Setup,
         },
         catalog,
         limits: core_views::Limits {

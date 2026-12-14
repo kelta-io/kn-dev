@@ -21,7 +21,7 @@
 #   column names are stored snake_case                        C6
 #   every field row has its column                            C1
 #   reference keys are composite with SET NULL or CASCADE     R16, R17
-#   unique and reference indexes                              C17
+#   unique and reference indexes (and co_<t>)                 C17, ops/db-query-load B1
 #   RLS is forced with one tenant_isolation policy            C4
 #   owned by kn_platform, DML only for the app role           C4, Q4
 #   the tenant id is pinned by a CHECK, not a foreign key     p2/12 R1, R2 (from slice p2/12)
@@ -256,7 +256,7 @@ check "reference keys are composite with SET NULL or CASCADE" "$REFERENCE_KEYS" 
    WHERE k.conrelid = $TABLE_SQL AND k.contype = 'f'"
 
 check "unique and reference indexes" \
-  "ix_${MAIN}_lk f (tenant_id, lk)|ix_${MAIN}_md f (tenant_id, md)|pk_${MAIN} t (id)|tk_${MAIN} t (tenant_id, id)|uq_${MAIN}_s t (tenant_id, s)" "
+  "co_${MAIN} f (tenant_id, created_at, id)|ix_${MAIN}_lk f (tenant_id, lk)|ix_${MAIN}_md f (tenant_id, md)|pk_${MAIN} t (id)|tk_${MAIN} t (tenant_id, id)|uq_${MAIN}_s t (tenant_id, s)" "
   SELECT string_agg(c.relname || ' ' || CASE WHEN i.indisunique THEN 't' ELSE 'f' END || ' '
                     || regexp_replace(pg_get_indexdef(i.indexrelid), '^.* USING btree ', ''), '|' ORDER BY c.relname)
     FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid

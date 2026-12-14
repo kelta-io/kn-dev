@@ -333,7 +333,7 @@ Black-box cases are `acceptance/platform-modules/tests/files.spec.ts › P6.04 k
 | C10 | `F › types › a declared type outside the allow-list is 422 at create` | black-box |
 | R8, C10 | `F › types › bytes that sniff outside the allow-list are refused at completion and removed` | black-box |
 | R8, C10 | `F › types › contentType is the sniffed type and declaredType the claim` | black-box |
-| C10 | `F › types › the allow-list never takes html, svg or */*` (asserts `FILES_TYPE_NEVER_ALLOWED` at the entry's pointer) | black-box |
+| C10 | `F › types › the allow-list never takes html, svg or */*` (asserts `FILES_TYPE_NEVER_ALLOWED` at the entry's pointer; `*/*` is refused earlier by the value's `pattern`, at the same pointer) | black-box |
 | C10 | `F › types › a wildcard that covers a never-allowed type is refused` (`text/*`, `image/*`, `application/*`; `video/*` is accepted) | black-box |
 | R9 | `F › download › the link downloads the bytes as an attachment with the encoded name` | black-box |
 | R9, C3 | `F › download › the link is on the store's site, not the platform's` | black-box |
@@ -490,7 +490,7 @@ spec's shape did not build:
   does not update) and scoped (it does neither), and the collection grant (a read-only profile).
 - **A route call that names no member is `403 FORBIDDEN`** ("The call names no member."): core
   always names one, so only a direct call without a caller reaches it. A bad id is still `404`.
-- **Stacks.** The split stack's overlay is `compose/overlays/split.p6.yaml` (by image, like p5's modules);
+- **Stacks.** The split stack runs kn-files by image from `compose/overlays/split.p5.yaml` (like p5's modules; moved from `split.p6.yaml` once kn-mcp's consent named `KN_FILES__USE`, spec p8/05 C10);
   `kn serve` composes kn-files itself, so there is no shared `compose/overlays/p6.yaml`. MinIO and its
   one-shot are `compose/minio.yaml` (Chainguard images by digest), included only by
   `compose/overlays/p6.test.yaml` and `compose/overlays/split.p6.test.yaml`. MinIO's CORS is server-wide, not per

@@ -228,15 +228,16 @@ test.describe('Shell boot (own sign-in)', () => {
   });
 
   test('a 401 on a page call after Ready stops after a bounded number of trips', async ({ page, request }) => {
-    // (review 2026-11-01, finding 9) Boot succeeds, then the app navigation's collections call
-    // answers 401: the reference's #1388 shape. Ready must not reset the budget.
+    // (review 2026-11-01, finding 9) Boot succeeds, then a page's collections call answers 401:
+    // the reference's #1388 shape. Ready must not reset the budget. The setup Collections page
+    // lists `/api/collections`; the app's home no longer calls it.
     test.setTimeout(120_000);
     const { authorize } = await issuerOf(request);
     await signInThroughForm(page, ADMIN);
     await page.route(`**/${SLUG}/api/collections**`, (route) => route.fulfill(UNAUTHORIZED));
     const trips = countAuthorizeTrips(page, authorize);
 
-    await page.goto(tenantPath('/app/home'));
+    await page.goto(tenantPath('/collections'));
 
     await expect(page.getByTestId('login-page')).toBeVisible({ timeout: 60_000 });
     await expect(page.getByTestId('error-message')).toBeVisible();

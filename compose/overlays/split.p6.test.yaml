@@ -1,13 +1,13 @@
-# Phase 6 split test additions (kn-dev spec p6/04 C17), layered after compose/overlays/split.p6.yaml in the
+# Phase 6 split test additions (kn-dev spec p6/04 C17), layered after compose/overlays/split.p5.yaml in the
 # split test stacks: kn-files' object store (compose/minio.yaml), MinIO and its one-shot, which
-# kn-files (compose/overlays/split.p6.yaml) reaches as http://minio:9000. acceptance/gate/fixtures.sh with
+# kn-files (compose/overlays/split.p5.yaml) reaches as http://minio:9000. acceptance/gate/fixtures.sh with
 # KN_PHASE=6 writes the `files.store.*` settings and the store's platform credential.
 #
 #   eval "$(python3 scripts/distribution.py env)"
 #   docker compose -f compose.split.yaml -f compose/overlays/split.test.yaml -f compose/overlays/p2.yaml \
 #     -f compose/overlays/split.p2.yaml -f compose/overlays/split.p3.yaml -f compose/overlays/split.p3.test.yaml \
 #     -f compose/overlays/split.p4.yaml -f compose/overlays/split.p4.test.yaml -f compose/overlays/p5.yaml \
-#     -f compose/overlays/split.p5.yaml -f compose/overlays/split.p5.test.yaml -f compose/overlays/split.p6.yaml \
+#     -f compose/overlays/split.p5.yaml -f compose/overlays/split.p5.test.yaml \
 #     -f compose/overlays/split.p6.test.yaml up --wait
 #
 # The GitHub stand-in (compose/github-stand-in.yaml, which the Phase 3 test overlay runs) also

@@ -31185,6 +31185,97 @@
         {
           "audit": true,
           "category": "module",
+          "description": "kn-identity minted an acting principal token: the install principal's own token, which core sends beside a caller's delegated token on a `principal` module route (kn-dev spec p5/01 C22–C28). It carries the module's service access, not the caller's. The actor is the caller with `via` the principal; the target is the principal's grant. Coalesced per caller, principal and route, with `repeats`. Never holds a token.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "coalescing": {
+                "additionalProperties": false,
+                "properties": {
+                  "aggregate": {
+                    "type": "boolean"
+                  },
+                  "firstEventId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "incomplete": {
+                    "type": "boolean"
+                  },
+                  "lostRepeats": {
+                    "type": "boolean"
+                  },
+                  "phase": {
+                    "enum": [
+                      "first",
+                      "closed"
+                    ],
+                    "type": "string"
+                  },
+                  "windowEndsAt": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "windowId": {
+                    "format": "uuid",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "windowId",
+                  "phase",
+                  "windowEndsAt"
+                ],
+                "type": "object"
+              },
+              "exp": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "jti": {
+                "description": "The acting principal token's `jti`.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "repeats": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "route": {
+                "description": "The route's key.",
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              "tenantModule": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "tenantModule",
+              "route",
+              "jti",
+              "exp"
+            ],
+            "type": "object"
+          },
+          "displayName": "Acting principal token issued",
+          "lane": "ordinary",
+          "name": "acting-principal-token.issued",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-identity"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p5/01",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.acting-principal-token.issued"
+        },
+        {
+          "audit": true,
+          "category": "module",
           "description": "A signing ring rotated: by the schedule, the platform admin's route or `kn modules keys rotate` (kn-dev spec p4/02 C3, C25). Names the keys, never a private key.",
           "detailsSchema": {
             "additionalProperties": false,

@@ -20,6 +20,17 @@
 //! its lifetime and more than the route's timeout are left, holds at most
 //! `modules.delegated-token.cache-entries` (least recently used first out), and drops an entry on
 //! the same events plus either user's invalidation and the source's revocation marker.
+//!
+//! Kn-dev spec p5/01 C24, C25: a route that declares `principal` also carries the install's
+//! **acting principal token** ([`TokenClient::delegated_pair`]): an ordinary principal grant request
+//! with the claim `acting` `{caller, tenant_module_id, route, max_exp}`, `max_exp` the delegated
+//! token's expiry as core recorded it (the time core sent its request plus `expires_in`). The token
+//! is the second half of the delegated token's cache entry, so every drop of the entry drops it,
+//! and it never comes from or goes into the per-install principal cache. Each call checks only
+//! the halves it sends: the principal half is minted and re-minted under the entry's single
+//! flight, after the delegated half, and a stale principal half never re-mints the delegated
+//! token of a call that does not send it (review finding 8). A principal half whose expiry leaves
+//! no more than the route's `timeoutMs` is never sent (review finding 6).
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -28,7 +39,7 @@ use std::time::{Duration, Instant};
 
 use kn_config::Live;
 use kn_config::Secret;
-use kn_jose::grant::{DelegationClaims, DelegationRequest, GrantClaims, GrantSource, JWT_BEARER};
+use kn_jose::grant::{Acting, DelegationClaims, DelegationRequest, GrantClaims, GrantSource, JWT_BEARER};
 use kn_nats::streams::KN_INVAL;
 use kn_nats::{Broadcast, BroadcastSettings, Delivery, Nats};
 use kn_settings::Settings;
@@ -188,6 +199,7 @@ impl TokenError {
 pub struct Metrics {
     tokens: Counter<u64>,
     delegated: Counter<u64>,
+    acting: Counter<u64>,
     signed: Counter<u64>,
 }
 
@@ -204,6 +216,10 @@ impl Metrics {
                 .u64_counter("kn.module.delegated_tokens")
                 .with_description("Delegated tokens by outcome: cached, minted, failed (spec p5/01 C19).")
                 .build(),
+            acting: meter
+                .u64_counter("kn.module.acting_principal_tokens")
+                .with_description("Acting principal tokens by outcome: cached, minted, failed (spec p5/01 C28).")
+                .build(),
             signed: meter
                 .u64_counter("kn.module.calls_signed")
                 .with_description("Assertions signed by purpose (spec p4/02 C26).")
@@ -217,6 +233,10 @@ impl Metrics {
 
     fn delegated(&self, outcome: &'static str) {
         self.delegated.add(1, &[KeyValue::new("outcome", outcome)]);
+    }
+
+    fn acting(&self, outcome: &'static str) {
+        self.acting.add(1, &[KeyValue::new("outcome", outcome)]);
     }
 
     /// One assertion signed with `purpose`'s ring.
@@ -237,8 +257,53 @@ struct DelegatedEntry {
     token: Arc<Secret<String>>,
     refresh_after: Instant,
     expires: Instant,
+    /// The delegated token's expiry as core recorded it, Unix seconds: when core sent the request
+    /// plus `expires_in`, never later than the token's own `exp`. The acting principal token's
+    /// `max_exp` (kn-dev spec p5/01 C25 (1)).
+    expires_at: i64,
+    /// The acting principal token minted for this delegated token (kn-dev spec p5/01 C25), when a
+    /// `principal` route asked for one.
+    acting: Option<ActingHalf>,
     /// The last use, for the least-recently-used eviction.
     used: u64,
+}
+
+/// The acting principal token of a delegated entry (kn-dev spec p5/01 C25).
+struct ActingHalf {
+    token: Arc<Secret<String>>,
+    refresh_after: Instant,
+    expires: Instant,
+    jti: Option<String>,
+}
+
+/// The two tokens of a `principal` route's call (kn-dev spec p5/01 C25).
+#[derive(Clone)]
+pub struct Pair {
+    /// The caller's delegated token: `Kn-Access-Token`.
+    pub delegated: Arc<Secret<String>>,
+    /// The install's acting principal token: `Kn-Principal-Token`.
+    pub principal: Arc<Secret<String>>,
+    /// The acting principal token's `jti`, for the call's log line and span (review finding 5).
+    pub principal_jti: Option<String>,
+}
+
+impl std::fmt::Debug for Pair {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Pair")
+            .field("principal_jti", &self.principal_jti)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The `jti` of a JWT this process received from kn-identity, read without checking it: only for
+/// the log line and span of the call that sends it (review finding 5). `None` when it does not
+/// decode.
+pub fn jti_of(token: &str) -> Option<String> {
+    use base64::Engine as _;
+    let payload = token.split('.').nth(1)?;
+    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(payload).ok()?;
+    let claims: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    claims.get("jti")?.as_str().map(str::to_owned)
 }
 
 /// `(install, caller, source)`, the source by its identity, its revocation key ([`Source::marker`]:
@@ -513,7 +578,7 @@ impl TokenClient {
         usize::try_from(bound).unwrap_or(usize::MAX)
     }
 
-    fn delegated_cached(&self, key: &DelegatedKey, who: &DelegatedFor<'_>) -> Option<Arc<Secret<String>>> {
+    fn delegated_cached(&self, key: &DelegatedKey, who: &DelegatedFor<'_>) -> Option<(Arc<Secret<String>>, i64)> {
         let mut cache = self.inner.delegated.lock().ok()?;
         let now = Instant::now();
         let entry = cache.get_mut(key)?;
@@ -526,7 +591,7 @@ impl TokenClient {
             return None;
         }
         entry.used = self.inner.uses.fetch_add(1, Ordering::SeqCst);
-        Some(entry.token.clone())
+        Some((entry.token.clone(), entry.expires_at))
     }
 
     fn delegated_flight(&self, key: &DelegatedKey) -> Arc<tokio::sync::Mutex<()>> {
@@ -545,22 +610,34 @@ impl TokenClient {
     /// source)`; never the principal token.
     pub async fn delegated(&self, who: &DelegatedFor<'_>) -> Result<Arc<Secret<String>>, TokenError> {
         let key: DelegatedKey = (who.install.install, who.caller, who.source.marker());
-        if let Some(token) = self.delegated_cached(&key, who) {
+        if let Some((token, _)) = self.delegated_cached(&key, who) {
             self.inner.metrics.delegated("cached");
             return Ok(token);
         }
         let flight = self.delegated_flight(&key);
         let _one = flight.lock().await;
-        if let Some(token) = self.delegated_cached(&key, who) {
+        self.delegated_in_flight(&key, who).await.map(|(token, _)| token)
+    }
+
+    /// The cached delegated token of `key`, or a new one; the caller holds the key's flight.
+    /// Answers the token and its recorded expiry (Unix seconds).
+    async fn delegated_in_flight(
+        &self,
+        key: &DelegatedKey,
+        who: &DelegatedFor<'_>,
+    ) -> Result<(Arc<Secret<String>>, i64), TokenError> {
+        if let Some(cached) = self.delegated_cached(key, who) {
             self.inner.metrics.delegated("cached");
-            return Ok(token);
+            return Ok(cached);
         }
         let epoch = self.inner.epoch.load(Ordering::SeqCst);
         let started = Instant::now();
+        let sent_at = jiff::Timestamp::now().as_second();
         match self.mint_delegated(who).await {
             Ok((token, lifetime)) => {
                 self.inner.metrics.delegated("minted");
                 let token = Arc::new(token);
+                let expires_at = sent_at.saturating_add(i64::try_from(lifetime.as_secs()).unwrap_or(i64::MAX));
                 if let Ok(mut cache) = self.inner.delegated.lock()
                     && self.inner.following.load(Ordering::SeqCst)
                     && self.inner.epoch.load(Ordering::SeqCst) == epoch
@@ -573,23 +650,141 @@ impl TokenClient {
                         cache.remove(&oldest);
                     }
                     cache.insert(
-                        key,
+                        key.clone(),
                         DelegatedEntry {
                             principal: who.install.principal,
                             token: token.clone(),
                             refresh_after: started + lifetime / 2,
                             expires: started + lifetime,
+                            expires_at,
+                            acting: None,
                             used: self.inner.uses.fetch_add(1, Ordering::SeqCst),
                         },
                     );
                 }
-                Ok(token)
+                Ok((token, expires_at))
             }
             Err(error) => {
                 self.inner.metrics.delegated("failed");
                 Err(error)
             }
         }
+    }
+
+    fn acting_cached(&self, key: &DelegatedKey, who: &DelegatedFor<'_>) -> Option<Pair> {
+        let mut cache = self.inner.delegated.lock().ok()?;
+        let now = Instant::now();
+        let entry = cache.get_mut(key)?;
+        let delegated = entry.principal == who.install.principal
+            && now < entry.refresh_after
+            && entry.expires.saturating_duration_since(now) > who.timeout;
+        let half = entry.acting.as_ref()?;
+        let acting = now < half.refresh_after && half.expires.saturating_duration_since(now) > who.timeout;
+        if !delegated || !acting {
+            return None;
+        }
+        entry.used = self.inner.uses.fetch_add(1, Ordering::SeqCst);
+        Some(Pair {
+            delegated: entry.token.clone(),
+            principal: half.token.clone(),
+            principal_jti: half.jti.clone(),
+        })
+    }
+
+    /// The delegated token and the acting principal token of a `principal` route's call (kn-dev
+    /// spec p5/01 C24, C25): one cache entry, the delegated half first, the principal half under
+    /// the entry's single flight with `max_exp` the delegated half's recorded expiry. Either
+    /// failing fails the call: never only one of the two (C25 (2)).
+    pub async fn delegated_pair(&self, who: &DelegatedFor<'_>, route: &str) -> Result<Pair, TokenError> {
+        let key: DelegatedKey = (who.install.install, who.caller, who.source.marker());
+        if let Some(pair) = self.acting_cached(&key, who) {
+            self.inner.metrics.delegated("cached");
+            self.inner.metrics.acting("cached");
+            return Ok(pair);
+        }
+        let flight = self.delegated_flight(&key);
+        let _one = flight.lock().await;
+        if let Some(pair) = self.acting_cached(&key, who) {
+            self.inner.metrics.delegated("cached");
+            self.inner.metrics.acting("cached");
+            return Ok(pair);
+        }
+        let (delegated, max_exp) = self.delegated_in_flight(&key, who).await?;
+        // Review finding 6: a token that cannot outlive the route's timeout is never sent.
+        let now = jiff::Timestamp::now().as_second();
+        if !outlives_route(max_exp, now, who.timeout) {
+            self.inner.metrics.acting("failed");
+            return Err(TokenError::Unavailable);
+        }
+        let epoch = self.inner.epoch.load(Ordering::SeqCst);
+        let started = Instant::now();
+        let (token, lifetime) = match self.mint_acting(who, route, max_exp).await {
+            Ok(minted) => minted,
+            Err(error) => {
+                self.inner.metrics.acting("failed");
+                return Err(error);
+            }
+        };
+        if lifetime <= who.timeout {
+            self.inner.metrics.acting("failed");
+            return Err(TokenError::Unavailable);
+        }
+        self.inner.metrics.acting("minted");
+        let principal = Arc::new(token);
+        let principal_jti = jti_of(principal.expose());
+        // Kept only beside the very delegated token it was minted for, and only while no drop ran.
+        if let Ok(mut cache) = self.inner.delegated.lock()
+            && self.inner.epoch.load(Ordering::SeqCst) == epoch
+            && let Some(entry) = cache.get_mut(&key)
+            && Arc::ptr_eq(&entry.token, &delegated)
+        {
+            entry.acting = Some(ActingHalf {
+                token: principal.clone(),
+                refresh_after: started + lifetime / 2,
+                expires: started + lifetime,
+                jti: principal_jti.clone(),
+            });
+        }
+        Ok(Pair {
+            delegated,
+            principal,
+            principal_jti,
+        })
+    }
+
+    async fn mint_acting(
+        &self,
+        who: &DelegatedFor<'_>,
+        route: &str,
+        max_exp: i64,
+    ) -> Result<(Secret<String>, Duration), TokenError> {
+        let ring = self
+            .inner
+            .rings
+            .ring(Purpose::PrincipalGrant)
+            .ok_or(TokenError::Signing)?;
+        let claims = GrantClaims::new(
+            &who.install.principal.to_string(),
+            &who.install.tenant_id.to_string(),
+            &audience(&self.inner.issuer_base, who.install.tenant_slug),
+            jiff::Timestamp::now().as_second(),
+            Uuid::new_v4().to_string(),
+        )
+        .acting(Acting {
+            caller: who.caller.to_string(),
+            tenant_module_id: who.install.install.to_string(),
+            route: route.to_owned(),
+            max_exp,
+        });
+        let assertion = Secret::new(claims.sign(ring.current()).map_err(|_| TokenError::Signing)?);
+        self.inner.metrics.signed(Purpose::PrincipalGrant);
+        self.exchange(
+            assertion,
+            who.install.install,
+            who.install.principal,
+            "acting-principal",
+        )
+        .await
     }
 
     async fn mint_delegated(&self, who: &DelegatedFor<'_>) -> Result<(Secret<String>, Duration), TokenError> {
@@ -716,6 +911,13 @@ impl TokenClient {
     }
 }
 
+/// Review finding 6: whether a token whose latest expiry is `max_exp` leaves more than the route's
+/// `timeout` at `now` (Unix seconds).
+pub fn outlives_route(max_exp: i64, now: i64, timeout: Duration) -> bool {
+    let left = max_exp.saturating_sub(now);
+    left > 0 && Duration::from_secs(u64::try_from(left).unwrap_or(0)) > timeout
+}
+
 /// Subscribes to principal invalidations on `KN_INVAL`, before the first token is minted.
 pub async fn subscribe(
     nats: &Nats,
@@ -755,6 +957,25 @@ fn min_lifetime(timeout: Duration) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Review finding 6: an acting principal token goes only when its `max_exp` outlives the
+    /// route's timeout.
+    #[test]
+    fn a_principal_token_must_outlive_the_route() {
+        let timeout = Duration::from_millis(30_000);
+        assert!(outlives_route(1_031, 1_000, timeout));
+        assert!(!outlives_route(1_030, 1_000, timeout));
+        assert!(!outlives_route(900, 1_000, timeout));
+    }
+
+    #[test]
+    fn jti_of_reads_the_payload_and_nothing_else() {
+        use base64::Engine as _;
+        let payload = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(br#"{"jti":"abc"}"#);
+        assert_eq!(jti_of(&format!("h.{payload}.s")).as_deref(), Some("abc"));
+        assert_eq!(jti_of("opaque"), None);
+        assert_eq!(jti_of("h.!!.s"), None);
+    }
 
     #[test]
     fn a_source_outlives_the_call_by_min_lifetime() {
