@@ -216,6 +216,16 @@
       "treeScope": "root"
     },
     {
+      "name": "org-node-email-domain-checks",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "org-node-email-domains",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
       "name": "org-node-offboardings",
       "treeReads": null,
       "treeScope": "root"

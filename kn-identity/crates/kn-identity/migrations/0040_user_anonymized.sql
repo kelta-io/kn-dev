@@ -1,7 +1,7 @@
 -- Kn-dev spec p9/12 R50: kn-identity erases an anonymized user's credentials.
 --
 -- The grant reason `user-anonymized`: the user rule revokes every grant of a user core anonymized
--- with it (an inactive user's stays `user-inactive`).
+-- with it (an inactive user's stays `user-inactive`). It keeps p9/09's `method-removed` (0023).
 ALTER TABLE identity.grant DROP CONSTRAINT grant_revoke_reason_check;
 ALTER TABLE identity.grant ADD CONSTRAINT grant_revoke_reason_check CHECK (
     revoke_reason IN ('sign-out', 'refresh-reuse', 'code-reuse', 'client-revoke', 'password-change',
@@ -10,7 +10,7 @@ ALTER TABLE identity.grant ADD CONSTRAINT grant_revoke_reason_check CHECK (
                      'consent-withdrawn', 'consent-missing', 'dpop-mismatch', 'user-revoke',
                      'signed-out-everywhere', 'device-code-reuse', 'client-not-allowed', 'resource-gone',
                      'assignment-removed', 'assignment-suspended', 'node-suspended', 'binding-missing',
-                     'assignment-switch', 'user-anonymized'));
+                     'assignment-switch', 'method-removed', 'user-anonymized'));
 
 -- A delivery work and its committed intent name each other, both `ON DELETE RESTRICT`, so neither
 -- row could ever be deleted. The erasure deletes both in one transaction: the two references become

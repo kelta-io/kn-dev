@@ -10,6 +10,7 @@
 > **Reference:** `kelta-io/kelta` at `2a24658cc26eb65b38fe1402272005c6bada4a5e` — trust the code at
 > that SHA over any doc. `A/` is `kelta-auth/src/main/java/io/kelta/auth/`, `W/` is
 > `kelta-worker/src/main/java/io/kelta/worker/`, `U/` is `kelta-ui/app/src/`.
+> **Extended by** [p9/09](../p9/09-customer-identity.md): R29: the six policy keys also take the `org-node` scope; the policy a new password meets is the strictest of the tenant's and every live assignment's, and expiry takes the smallest non-zero maximum age.
 
 ## 1. Scope
 

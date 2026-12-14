@@ -193,6 +193,54 @@
       "tier": "UNLIMITED",
       "key": "quota.custom-domain-adds-per-day",
       "value": 20
+    },
+    {
+      "scope": "tier",
+      "tier": "FREE",
+      "key": "quota.max-email-domains",
+      "value": 0
+    },
+    {
+      "scope": "tier",
+      "tier": "FREE",
+      "key": "quota.email-domain-adds-per-day",
+      "value": 0
+    },
+    {
+      "scope": "tier",
+      "tier": "PROFESSIONAL",
+      "key": "quota.max-email-domains",
+      "value": 25
+    },
+    {
+      "scope": "tier",
+      "tier": "PROFESSIONAL",
+      "key": "quota.email-domain-adds-per-day",
+      "value": 20
+    },
+    {
+      "scope": "tier",
+      "tier": "ENTERPRISE",
+      "key": "quota.max-email-domains",
+      "value": 25
+    },
+    {
+      "scope": "tier",
+      "tier": "ENTERPRISE",
+      "key": "quota.email-domain-adds-per-day",
+      "value": 20
+    },
+    {
+      "scope": "tier",
+      "tier": "UNLIMITED",
+      "key": "quota.max-email-domains",
+      "value": 25
+    },
+    {
+      "scope": "tier",
+      "tier": "UNLIMITED",
+      "key": "quota.email-domain-adds-per-day",
+      "value": 20
     }
   ]
 }

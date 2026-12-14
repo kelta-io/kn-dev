@@ -10,7 +10,8 @@
 --   On `org_node` itself the row's node is the row (its old id, its new parent); a move also
 --   checks every node of the moved subtree; an update that changes only `offboarding_id` (R23's
 --   set, R28's clear) passes. `org_node_domain` takes it on `INSERT` only (R26: a domain may be
---   removed from a frozen node, R39 needs it). Every user collection's table gets it from
+--   removed from a frozen node, R39 needs it), and so do slice 09's `org_node_email_domain`,
+--   `oidc_provider` and `auth_method`. Every user collection's table gets it from
 --   core-storage (`DdlOp::CreateFrozenTrigger`: a new table's plan and reconcile's diff).
 -- - `org_node_offboarding.requested_assignment_id` (R23, R35: the requester's root assignment, the
 --   export's reader and the only fetcher), `cursor` and `phase` (R30, R40: the export's page and the
@@ -104,6 +105,14 @@ CREATE TRIGGER kn_org_node_frozen BEFORE INSERT OR UPDATE OR DELETE ON org_node_
 CREATE TRIGGER kn_org_node_frozen BEFORE INSERT OR UPDATE OR DELETE ON document
     FOR EACH ROW EXECUTE FUNCTION kn_org_node_frozen();
 CREATE TRIGGER kn_org_node_frozen BEFORE INSERT ON org_node_domain
+    FOR EACH ROW EXECUTE FUNCTION kn_org_node_frozen();
+-- Slice 09's node-bound sign-in rows, as a domain: none is added at a frozen node, and each may be
+-- removed (R39 needs it). A tenant-wide row (`org_node_id` null) is never frozen.
+CREATE TRIGGER kn_org_node_frozen BEFORE INSERT ON org_node_email_domain
+    FOR EACH ROW EXECUTE FUNCTION kn_org_node_frozen();
+CREATE TRIGGER kn_org_node_frozen BEFORE INSERT ON oidc_provider
+    FOR EACH ROW EXECUTE FUNCTION kn_org_node_frozen();
+CREATE TRIGGER kn_org_node_frozen BEFORE INSERT ON auth_method
     FOR EACH ROW EXECUTE FUNCTION kn_org_node_frozen();
 
 ALTER TABLE org_node_offboarding

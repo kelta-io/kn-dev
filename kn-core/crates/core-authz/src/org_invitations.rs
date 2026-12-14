@@ -475,7 +475,7 @@ async fn judge_binding(
         .await
         .map_err(database)?
     {
-        return Err(refused.refusal_at(at.profile).into());
+        return Err(node_admin::refusal_at(&refused, at.profile).into());
     }
     Ok(())
 }

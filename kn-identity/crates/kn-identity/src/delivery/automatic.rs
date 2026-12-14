@@ -204,7 +204,7 @@ async fn run(
                 let methods = if portal {
                     let data = state
                         .core
-                        .sign_in_data(trigger.tenant(), None, &[])
+                        .sign_in_data(trigger.tenant(), crate::core_client::sign_in::Query::default(), &[])
                         .await
                         .map_err(|_| Unavailable)?;
                     let email = current.as_ref().and_then(|value| value.recipient());
@@ -413,9 +413,7 @@ async fn portal_offered(
     else {
         return Ok(false);
     };
-    Ok(data
-        .magic_link_allowing(&found.user_type, live.iter().map(|a| a.profile_name.as_str()))
-        .is_some())
+    Ok(data.magic_link_allowing(&found.user_type, live).is_some())
 }
 
 /// A node invitation's tenant reads, made with no transaction open (kn-dev spec p9/07 R22).
@@ -456,7 +454,7 @@ async fn node_reads(
     let offer = if portal {
         let data = state
             .core
-            .sign_in_data(trigger.tenant(), None, &[])
+            .sign_in_data(trigger.tenant(), crate::core_client::sign_in::Query::default(), &[])
             .await
             .map_err(|_| Unavailable)?;
         let email = current.and_then(|value| value.recipient());
@@ -561,7 +559,7 @@ async fn node_invitation(
             return Err(Unavailable);
         };
         let live = super::node::invitee_live(tx, lock).await?;
-        data.magic_link_allowing(&current.row.user_type, live.iter().map(|a| a.profile_name.as_str()))
+        data.magic_link_allowing(&current.row.user_type, &live)
             .is_some()
             .then_some(Purpose::PortalInvite)
     } else if portal {

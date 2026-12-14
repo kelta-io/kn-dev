@@ -1026,6 +1026,61 @@ async fn a_domain_blocks_the_confirm(pool: PgPoolOptions, connect: PgConnectOpti
     assert_eq!(h.status_becomes(id, "PURGED").await, "PURGED");
 }
 
+/// R39: slice 09's node-bound sign-in configuration (here an email domain) at a node of S blocks
+/// the confirm as `{kind: config}` until it is removed, and none is added at a frozen node.
+#[sqlx::test(migrations = false)]
+async fn node_bound_config_blocks_the_confirm(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::with_settings(pool, connect, &[NO_DELAY]).await;
+    let tree = Tree::new(&h).await;
+    let insert = "INSERT INTO org_node_email_domain (id, tenant_id, domain, org_node_id, status, token, record_name) \
+         VALUES ($1, $2, $3, $4, 'PENDING', repeat('a', 43), '_kn.' || $3)";
+    let domain = Uuid::now_v7();
+    let mut admin = h.tdb.admin().await;
+    sqlx::query(insert)
+        .bind(domain)
+        .bind(h.b.uuid())
+        .bind("north.tenant-b.example.com")
+        .bind(tree.north_1)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    drop(admin);
+    let id = h.offboard(tree.north).await;
+    assert_eq!(h.exported(id).await.0, "EXPORTED");
+    // The freeze: no email domain is added at a frozen node.
+    let mut admin = h.tdb.admin().await;
+    let refused = sqlx::query(insert)
+        .bind(Uuid::now_v7())
+        .bind(h.b.uuid())
+        .bind("other.tenant-b.example.com")
+        .bind(tree.north_1)
+        .execute(&mut admin)
+        .await
+        .unwrap_err();
+    assert!(refused.to_string().contains("frozen"), "{refused}");
+    drop(admin);
+    let (status, body) = h.confirm(id).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["errors"][0]["code"], json!("ORG_NODE_PURGE_BLOCKED"), "{body}");
+    assert_eq!(
+        body["errors"][0]["meta"]["blockers"],
+        json!([{"kind": "config", "collection": "org-node-email-domains", "id": domain}]),
+        "{body}"
+    );
+    // Removing it passes the freeze; then the confirm passes.
+    let mut admin = h.tdb.admin().await;
+    sqlx::query("DELETE FROM org_node_email_domain WHERE tenant_id = $1 AND id = $2")
+        .bind(h.b.uuid())
+        .bind(domain)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    drop(admin);
+    let (status, body) = h.confirm(id).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(h.status_becomes(id, "PURGED").await, "PURGED");
+}
+
 /// R40: a purge stopped right after any step's commit, at every phase, resumes from the row's
 /// phase and cursor in a fresh job, and ends exactly as an unstopped purge: nothing outside S
 /// changed, in either tenant.

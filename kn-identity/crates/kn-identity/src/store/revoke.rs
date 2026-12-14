@@ -62,6 +62,10 @@ pub enum Selector<'a> {
     },
     /// The user's grants bound at one of these nodes at or before its cutoff (R30, R34).
     Nodes(&'a [(Uuid, jiff::Timestamp)]),
+    /// The user's grants whose session signed in with one node-bound `auth-methods` row (kn-dev
+    /// spec p9/09 R34: the method was removed). A tenant-wide method's grants (node the tenant)
+    /// never match.
+    Method(Uuid),
 }
 
 /// Why one access token of a live grant was revoked: the `CHECK` list of
@@ -153,6 +157,9 @@ pub enum Reason {
     BindingMissing,
     /// A delegated grant sourced from an access token a switch revoked (R21, spec p5/01 C16).
     AssignmentSwitch,
+    /// The node-bound sign-in method that signed the grant's session in was removed (kn-dev spec
+    /// p9/09 R34).
+    MethodRemoved,
     /// Core anonymized the user (kn-dev spec p9/12 R50): the user rule erases its credentials.
     UserAnonymized,
 }
@@ -189,12 +196,13 @@ impl Reason {
             Self::NodeSuspended => "node-suspended",
             Self::BindingMissing => "binding-missing",
             Self::AssignmentSwitch => "assignment-switch",
+            Self::MethodRemoved => "method-removed",
             Self::UserAnonymized => "user-anonymized",
         }
     }
 
     /// Every reason.
-    pub const ALL: [Self; 29] = [
+    pub const ALL: [Self; 30] = [
         Self::SignOut,
         Self::RefreshReuse,
         Self::CodeReuse,
@@ -223,6 +231,7 @@ impl Reason {
         Self::NodeSuspended,
         Self::BindingMissing,
         Self::AssignmentSwitch,
+        Self::MethodRemoved,
         Self::UserAnonymized,
     ];
 }
@@ -303,6 +312,11 @@ const UPDATE_NODES: &str = "UPDATE identity.grant g SET revoked_at = now(), revo
      AND EXISTS (SELECT 1 FROM unnest($4::uuid[], $5::bigint[]) AS n(id, cutoff) \
      WHERE n.id = g.org_node_id AND floor(extract(epoch FROM g.bound_at))::bigint <= n.cutoff) \
      RETURNING g.id, g.client_id";
+/// Kn-dev spec p9/09 R34: the grants recorded with the node-bound method `$4` (its node is not
+/// the tenant).
+const UPDATE_METHOD: &str = "UPDATE identity.grant SET revoked_at = now(), revoke_reason = $3, updated_at = now() \
+     WHERE tenant_id = $1 AND user_id = $2 AND sign_in_method_id = $4 AND sign_in_method_node <> $1 \
+     AND revoked_at IS NULL RETURNING id, client_id";
 /// R21: a grant's live access tokens, revoked by token (the grant stays live).
 const UPDATE_TOKENS: &str = "UPDATE identity.grant_token t SET revoked_at = now(), revoke_reason = $3 \
      FROM identity.grant g WHERE t.tenant_id = $1 AND g.tenant_id = $1 AND g.id = t.grant_id AND g.user_id = $2 \
@@ -367,6 +381,7 @@ impl Revocations {
                 let cutoffs: Vec<i64> = nodes.iter().map(|(_, at)| at.as_second()).collect();
                 base(UPDATE_NODES).bind(ids).bind(cutoffs)
             }
+            Selector::Method(id) => base(UPDATE_METHOD).bind(id),
         };
         let rows = query.fetch_all(tx.conn()).await?;
         let mut revoked = Vec::with_capacity(rows.len());
@@ -600,11 +615,12 @@ mod tests {
     use super::{Reason, TokenReason};
 
     /// The newest `CHECK` of each `revoke_reason` lists exactly the stored values (kn-dev spec
-    /// p9/02 C8: migration `0019` adds the token's; p9/12 R50: `0040` redefines the grant's).
+    /// p9/02 C8: migration `0019` adds the token's; kn-dev spec p9/09 R34: `0023` redefines the
+    /// grant's, and p9/12 R50: `0040` again).
     #[test]
     fn reasons_match_the_checks() {
-        let tokens = include_str!("../../migrations/0019_org_assignments.sql");
         let grants = include_str!("../../migrations/0040_user_anonymized.sql");
+        let tokens = include_str!("../../migrations/0019_org_assignments.sql");
         let check = |migration: &str, name: &str| -> Vec<String> {
             let start = migration.find(name).unwrap_or_else(|| panic!("{name}"));
             let rest = &migration[start..];

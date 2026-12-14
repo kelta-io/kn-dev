@@ -237,6 +237,26 @@ async fn listed(tx: &mut TenantTx<'_>, statement: &'static str, user: Uuid) -> R
         .collect())
 }
 
+/// The path of `node` in `tx`'s tenant, nearest first, the root (the tenant's id) last; `[root]`
+/// for the root itself (kn-dev spec p9/09 R25's `orgNodePath`, for a lookup kn-identity makes in
+/// its own transaction: an invitee's assignments, which core's user lookup does not answer).
+pub async fn path_of(tx: &mut TenantTx<'_>, node: Uuid) -> Result<Vec<Uuid>, sqlx::Error> {
+    let root = tx.tenant().as_uuid();
+    if node == root {
+        return Ok(vec![root]);
+    }
+    let mut path: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT ancestor_id FROM org_node_closure WHERE tenant_id = $1 AND descendant_id = $2 ORDER BY depth LIMIT 64",
+    )
+    .bind(root)
+    .bind(node)
+    .fetch_all(tx.conn())
+    .await?;
+    path.retain(|id| *id != root);
+    path.push(root);
+    Ok(path)
+}
+
 /// Sets the assignment's `last_used_at` to now; `false` when `tx`'s tenant has no such assignment.
 pub async fn mark_used(tx: &mut TenantTx<'_>, id: Uuid) -> Result<bool, sqlx::Error> {
     let done = sqlx::query("UPDATE org_assignment SET last_used_at = now() WHERE tenant_id = $1 AND id = $2")

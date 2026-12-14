@@ -241,6 +241,8 @@ GET /{slug}/api/org-node-domain-checks
 POST /{slug}/api/org-node-domain-checks
 GET /internal/custom-hosts
 GET /internal/custom-hosts/{host}
+GET /{slug}/api/org-node-email-domain-checks
+POST /{slug}/api/org-node-email-domain-checks
 GET /internal/custom-hosts/{host}/acme-challenge
 GET /internal/custom-hosts/{host}/certificate
 GET /{slug}/api/module-tasks/{id}

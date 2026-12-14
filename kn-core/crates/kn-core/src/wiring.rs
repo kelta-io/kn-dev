@@ -64,6 +64,8 @@ pub fn reserved_segments() -> Vec<String> {
     // `/api/org-node-offboardings/{id}/export…` (kn-dev spec p9/12 R35, R37): the export's own
     // routes; the offboardings' reads stay the generic record routes.
     kernel.insert(crate::org_lifecycle::OFFBOARDINGS.to_owned());
+    // `/api/org-node-email-domain-checks` (`POST`, kn-dev spec p9/09 R9): the same.
+    kernel.insert(crate::email_domains::CHECKS.to_owned());
     let table = crate::routes::route_table();
     core_api::routes::reserved_names(
         table.iter().map(|route| route.path),
@@ -278,6 +280,12 @@ fn bind_authorization(
     let builder = match domains {
         Some(domains) => crate::domains::hooks::bind(builder, domains),
         None => crate::domains::hooks::bind(builder, &crate::domains::Domains::detached(settings.clone())),
+    };
+    // Kn-dev spec p9/09: the email domains' input, shape, add, method and event hooks, R7's node
+    // guard, R23's method guard and R33's decommission.
+    let builder = match domains {
+        Some(domains) => crate::email_domains::hooks::bind(builder, domains),
+        None => crate::email_domains::hooks::bind(builder, &crate::domains::Domains::detached(settings.clone())),
     };
     // Kn-dev spec p5/02: the shape, served values, provider and duplicate rules of `auth-methods`.
     let builder = core_metadata::auth_methods::Rules::bind(builder);

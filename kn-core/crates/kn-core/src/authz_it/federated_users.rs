@@ -865,7 +865,7 @@ async fn every_statement_carries_the_tenant(pool: PgPoolOptions, connect: PgConn
         .await
         .unwrap();
     let body = parsed(create_body(&own, "sub-t", "t@example.com", json!({"/groups": "staff"})));
-    let (outcome, answer, _) = provision::run(&h.pipeline, &h.db, &mut tx, &body).await.unwrap();
+    let (outcome, answer, _, _) = provision::run(&h.pipeline, &h.db, &mut tx, &body).await.unwrap();
     assert_eq!(outcome, Outcome::Created);
     assert_ne!(user_id(&json!({"user": answer})), user_id(&in_a));
     tx.rollback().await.unwrap();

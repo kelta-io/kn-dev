@@ -1,0 +1,56 @@
+{
+  "name": "org-node-email-domain-checks",
+  "displayName": "Org node email domain checks",
+  "description": "One DNS check of an email domain's proof (kn-dev spec p9/09 R9): written by the check route and the scheduled job, never edited; deleted with its domain, and only the last domains.check.history-size per domain are kept.",
+  "table": "org_node_email_domain_check",
+  "fieldGrants": false,
+  "readOnly": true,
+  "kind": "log",
+  "readPermission": [
+    "MANAGE_USERS",
+    "VIEW_SETUP"
+  ],
+  "agent": {
+    "read": true,
+    "write": "never",
+    "reason": "platform",
+    "detail": "The check route records it; the check itself is a tool write."
+  },
+  "fields": [
+    {
+      "name": "domain",
+      "type": "MASTER_DETAIL",
+      "required": true,
+      "column": "domain_id",
+      "reference": {
+        "collection": "org-node-email-domains",
+        "relationshipName": "Checks",
+        "inverseName": "checks"
+      },
+      "description": "The email domain checked."
+    },
+    {
+      "name": "result",
+      "type": "STRING",
+      "required": true,
+      "enum": [
+        "VERIFIED",
+        "RECORD_MISSING",
+        "DNS_ERROR"
+      ],
+      "description": "The check's result (R9)."
+    },
+    {
+      "name": "checkedAt",
+      "type": "DATETIME",
+      "required": true,
+      "description": "When the check ran."
+    },
+    {
+      "name": "recordName",
+      "type": "STRING",
+      "required": true,
+      "description": "The record name read."
+    }
+  ]
+}

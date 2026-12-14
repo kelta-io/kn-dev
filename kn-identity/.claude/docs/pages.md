@@ -72,6 +72,19 @@ Spec: kn-dev `specs/p9/08-node-settings-and-branding.md` R14–R17, C8. Code: `p
 - The stub core records each read's node (`sign_in_nodes()`) and answers a node of `add_node`
   with its brand (`set_brand`; the tenant id for the root's).
 
+## The discovery node (kn-dev spec p9/09 R20, R21)
+
+- `pages::discovery_node` picks the node whose methods a sign-in page offers: the custom host's
+  node, else the node a picker's other-method link named (`Pending.discovery_node`), else the
+  root. The `kn_org_node` hint and the picked assignment's node brand the page only. It goes to
+  core as `discoveryNode`; core answers `discoveryPath` (the node, then its ancestors).
+- `SignInData::page_methods` lists the tenant-wide methods and the node-bound ones whose node is
+  on that path; each still renders as `#method-<name>`. A post or start names a method by name,
+  and any enabled one may be started.
+- `form#home-realm` shows when `homeRealmForm` is true (`federation::discover::action`); a miss
+  is the same page with `#home-realm-none` (copy key `module.kn-identity.sign-in.home-realm-none`).
+- The stub core records each read's `(discoveryNode, homeRealmDomain)` (`sign_in_queries()`).
+
 ## Fail closed, fail open
 
 - **Closed:** the sign-in form (`GET I/login`), its post and direct login answer `503`. A failed

@@ -10,6 +10,7 @@ core.config-git dataModel
 core.connected-apps administration
 core.credentials administration
 core.document-templates userInterface
+core.email-domains administration
 core.email-suppressions administration
 core.flow-runs automation
 core.flows automation

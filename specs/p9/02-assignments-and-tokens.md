@@ -21,6 +21,7 @@
 > reassigned user kept the old profile until the token expired; Kelta Next already reads the
 > profile on the server (edge `principal.rs`, core `Authenticator::signed_in`), and this slice
 > keeps that rule.
+> **Extended by** [p9/09](09-customer-identity.md): R26–R28, R34 amend R33 and R20: a method allows an assignment only when its method node is on the assignment's path and the node's `identity.sign-in.allowed-methods` lists it; node MFA; a session and a grant record their method by id and node.
 
 Terms are the README's (→ Terms): provider, org tree, node, assignment, active node, reach.
 "Slice 01" is [`01-org-tree-model.md`](01-org-tree-model.md); its rules are "01 R<n>". C1–C17

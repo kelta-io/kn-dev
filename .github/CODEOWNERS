@@ -581,6 +581,50 @@
 /compose/overlays/domains.yaml @cklinker
 # spec p9/10: Pebble's test CA root and config: what the test stacks' ACME client trusts
 /compose/pebble/ @cklinker
+# spec p9/09: the email domain rule: which address a node-bound provider may provision and which node discovery sends it to
+/kn-core/crates/core-tenancy/src/email_domains/ @cklinker
+# spec p9/09: the org-node-email-domains API, the check that activates a domain, and the decommission of node-bound sign-in rows
+/kn-core/crates/kn-core/src/email_domains.rs @cklinker
+# spec p9/09: the org-node-email-domains API, the check that activates a domain, and the decommission of node-bound sign-in rows
+/kn-core/crates/kn-core/src/email_domains/ @cklinker
+# spec p9/09: the email domain tables, the node binding of providers and methods, and the lockout function that ignores node-bound methods
+/kn-core/crates/kn-core/migrations/0142_customer_identity.sql @cklinker
+# spec p9/09: the profile ceiling judge node administration and node-bound provisioning share
+/kn-core/crates/core-metadata/src/ceiling.rs @cklinker
+# spec p9/09: a provider's or method's node binding and its name rule
+/kn-core/crates/core-metadata/src/node_bound.rs @cklinker
+# spec p9/09: who adds an email domain that decides where its addresses sign in and are provisioned
+/kn-core/metadata/system/collections/org-node-email-domains.json @cklinker
+# spec p9/09: who runs the check that activates an email domain
+/kn-core/metadata/system/collections/org-node-email-domain-checks.json @cklinker
+# spec p9/09: the contract of the API that adds email domains
+/kn-protocol/openapi/core/org-node-email-domains.yaml @cklinker
+# spec p9/09: the email domain resource: which fields a client writes and which only the check writes
+/kn-protocol/schemas/core/org-node-email-domain.v1.schema.json @cklinker
+# spec p9/09: the check resource that activates an email domain
+/kn-protocol/schemas/core/org-node-email-domain-check.v1.schema.json @cklinker
+# spec p9/09: each assignment's node path and sign-in policy, on which kn-identity decides a method and MFA
+/kn-protocol/schemas/internal/user-lookup.v1.schema.json @cklinker
+# spec p9/09: each method's id and node, a node-bound method's verified domains, and home-realm discovery: what kn-identity offers and accepts
+/kn-protocol/schemas/internal/sign-in-data.v1.schema.json @cklinker
+# spec p9/09: the discovery node and home-realm parameters of the sign-in data
+/kn-protocol/openapi/internal/identity-sign-in.yaml @cklinker
+# spec p9/09: the profile ceiling of a node-bound provider's provisioning
+/kn-protocol/schemas/identity/oidc-provider-provisioning.v1.schema.json @cklinker
+# spec p9/09: the sign-in policy keys' scopes, write permission and combine: a user scope would let a person switch off their node's MFA
+/kn-protocol/modules/kn-identity/package/platform/setting-definitions.json @cklinker
+# spec p9/09: the orgNodeId access attribute that binds a provider to a node
+/kn-protocol/packages/core/collections/oidc-providers.json @cklinker
+# spec p9/09: the orgNodeId access attribute that binds a method to a node
+/kn-protocol/packages/core/collections/auth-methods.json @cklinker
+# spec p9/09: the node create and its refusals
+/kn-protocol/schemas/internal/federated-user.v1.schema.json @cklinker
+# spec p9/09: the node create and its refusals
+/kn-protocol/openapi/internal/federated-users.yaml @cklinker
+# spec p9/09: kn-identity's page routes, home-realm discovery and the picker's other-method link among them
+/kn-protocol/openapi/identity/oidc.yaml @cklinker
+# spec p9/09: combine: how node values of a security setting fold along the path, so a child only tightens
+/kn-protocol/schemas/settings/setting-definition.v1.schema.json @cklinker
 # spec p9/11: write stage 8c: which caps above the caller's reach refuse a write, and that such a refusal names no node or numbers
 /kn-core/crates/core-metadata/src/quota/node.rs @cklinker
 # spec p9/11: the node quota save rules and the counter triggers' build and rebuild in the write's DDL session

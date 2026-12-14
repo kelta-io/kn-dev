@@ -78,14 +78,15 @@
               "kind": {
                 "enum": [
                   "reference",
-                  "domain"
+                  "domain",
+                  "config"
                 ],
-                "description": "`reference`: records outside the subtree reference records in it; `domain`: custom domains sit at its nodes (R40)."
+                "description": "`reference`: records outside the subtree reference records in it; `domain`: custom domains sit at its nodes; `config`: node-bound sign-in configuration (slice 09's `org-node-email-domains`, `oidc-providers`, `auth-methods`) sits at its nodes (R39, R40)."
               },
               "collection": {
                 "type": "string",
                 "maxLength": 63,
-                "description": "`reference`: the referencing collection."
+                "description": "`reference`: the referencing collection; `config`: the configuration's collection."
               },
               "field": {
                 "type": "string",

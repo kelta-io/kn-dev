@@ -375,6 +375,19 @@ details! {
     "org-node-domain.moved" => OrgNodeDomainMoved { host: String, old_org_node: Uuid, new_org_node: Uuid }
     /// `org-node-domain.removed`: the host and its status when removed.
     "org-node-domain.removed" => OrgNodeDomainRemoved { host: String, status: String }
+    /// `org-node-email-domain.added` (kn-dev spec p9/09 R32): the domain, the node and the method
+    /// it names, if any.
+    "org-node-email-domain.added" => OrgNodeEmailDomainAdded { domain: String, org_node: Uuid, sign_in_method: Option<String> }
+    /// `org-node-email-domain.verified`: the domain.
+    "org-node-email-domain.verified" => OrgNodeEmailDomainVerified { domain: String }
+    /// `org-node-email-domain.lapsed`: the domain and why (`proof-missing`, `reserved`).
+    "org-node-email-domain.lapsed" => OrgNodeEmailDomainLapsed { domain: String, reason: String }
+    /// `org-node-email-domain.expired`: the domain and its status when the job deleted it.
+    "org-node-email-domain.expired" => OrgNodeEmailDomainExpired { domain: String, status: String }
+    /// `org-node-email-domain.moved`: the domain and the old and new nodes.
+    "org-node-email-domain.moved" => OrgNodeEmailDomainMoved { domain: String, old_org_node: Uuid, new_org_node: Uuid }
+    /// `org-node-email-domain.removed`: the domain and its status when removed.
+    "org-node-email-domain.removed" => OrgNodeEmailDomainRemoved { domain: String, status: String }
     /// `domain-certificate.issued`: the host, the generation and `notAfter` (RFC 3339).
     "domain-certificate.issued" => DomainCertificateIssued { host: String, generation: i64, not_after: String }
     /// `domain-certificate.renewed`: as `issued`.
@@ -483,7 +496,7 @@ details! {
     /// `org-node.purge-scheduled` (R39): when the purge may start.
     "org-node.purge-scheduled" => OrgNodePurgeScheduled { org_node: Uuid, not_before: String }
     /// `org-node.purge-blocked` (R45): where it stopped and what blocks it, counts only.
-    "org-node.purge-blocked" => OrgNodePurgeBlocked { org_node: Uuid, phase: String, references: u64, domains: u64 }
+    "org-node.purge-blocked" => OrgNodePurgeBlocked { org_node: Uuid, phase: String, references: u64, domains: u64, configs: u64 }
     /// `org-node.purged` (R51): the offboarding and how many nodes it purged.
     "org-node.purged" => OrgNodePurged { offboarding: Uuid, nodes: u64 }
     /// `org-node.export-erased` (R37): `expired` or `requested`, and the counts erased.
@@ -697,7 +710,16 @@ details! {
     "federated-identity.unlinked" => FederatedIdentityUnlinked { federated_identity_id: Uuid, provider: String, reason: String, sessions_ended: u32 }
     /// `federated-user.provisioned` (kn-dev spec p5/07 C14): the provider, the created user's
     /// status and profile name, the skipped attributes. Never a claim value, email or subject.
-    "federated-user.provisioned" => FederatedUserProvisioned { provider: String, status: String, profile: Option<String>, skipped: Vec<String> }
+    /// Kn-dev spec p9/09 R16: a node-bound provider's create also names the email domain's node
+    /// and the assignment created there (null without a mapped profile).
+    "federated-user.provisioned" => FederatedUserProvisioned {
+        provider: String,
+        status: String,
+        profile: Option<String>,
+        skipped: Vec<String>,
+        #[serde(skip_serializing_if = "Option::is_none")] org_node: Option<Uuid>,
+        #[serde(skip_serializing_if = "Option::is_none")] assignment: Option<Option<Uuid>>,
+    }
     /// `federated-user.remapped` (kn-dev spec p5/07 C14): the changed fields, the profile names
     /// when the profile changed, the skipped attributes.
     "federated-user.remapped" => FederatedUserRemapped {
@@ -706,6 +728,10 @@ details! {
         #[serde(skip_serializing_if = "Option::is_none")] from_profile: Option<Option<String>>,
         #[serde(skip_serializing_if = "Option::is_none")] to_profile: Option<String>,
         skipped: Vec<String>,
+        /// Kn-dev spec p9/09 R17: a node-bound provider's reapply, the email domain's node.
+        #[serde(skip_serializing_if = "Option::is_none")] org_node: Option<Uuid>,
+        /// Kn-dev spec p9/09 R17: the user's assignment at that node, null when none.
+        #[serde(skip_serializing_if = "Option::is_none")] assignment: Option<Option<Uuid>>,
     }
     /// `connected-app.token-issued` (kn-dev spec p5/08 C22), coalesced per app and subject: the
     /// last issue's grant, `jti`, grant type, scope and `exp`. Never a token.
@@ -949,6 +975,8 @@ mod tests {
             from_profile: Some(None),
             to_profile: Some("Standard User".into()),
             skipped: vec![],
+            org_node: None,
+            assignment: None,
         };
         assert_eq!(
             serde_json::to_string(&remapped).unwrap(),

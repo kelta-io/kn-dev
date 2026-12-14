@@ -29,6 +29,14 @@ info:
        else `409 PROVISIONING_USER`; every `require` holds, else `409 PROVISIONING_CONDITION`; the
        rules give a profile, else `409 PROVISIONING_UNMAPPED`; the profile and every mapped
        attribute that differ are written in one update (`updated`), or nothing (`unchanged`).
+    5a. (kn-dev spec p9/09 R15–R17) A provider whose `orgNodeId` names a node: a create also
+       needs the email's domain `ACTIVE` at that node or below (`409 PROVISIONING_DOMAIN_NOT_VERIFIED`,
+       `emailDomains` is not read) and creates the user with no root assignment and one `ACTIVE`
+       assignment at the email domain's node; a reapply writes only the profile of the user's
+       assignment at that node, and the mapped attributes only when every live assignment of the
+       user lies in the provider's subtree. Either judges the profile against
+       `provisioning.ceiling` (`409 PROVISIONING_CEILING`, `meta.reason`). The answer names
+       `orgNode` and `assignment`.
     6. The write pipeline's refusals answer `409` with their code: `QUOTA_EXCEEDED`,
        `AUTH_METHODS_LOCKOUT`, `PROVISIONING_INVALID` (a users field rule, `meta.pointer`).
        Nothing is committed.

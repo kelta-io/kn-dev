@@ -37,13 +37,16 @@ pub struct Link {
     pub created_at: Timestamp,
     /// Its last sign-in.
     pub last_sign_in_at: Option<Timestamp>,
+    /// (kn-dev spec p9/09 R35) The provider's node when the link was made; `None`: a tenant-wide
+    /// provider. A provider uses the link only at its own node.
+    pub org_node_id: Option<Uuid>,
 }
 
 /// The columns every read selects (a literal: the SQL lint takes no built string).
 macro_rules! select {
     ($rest:literal) => {
         concat!(
-            "SELECT id, user_id, provider, issuer, linked_via, email_at_link, \
+            "SELECT id, user_id, provider, issuer, linked_via, email_at_link, org_node_id, \
              (extract(epoch FROM created_at) * 1000000)::bigint AS created_us, \
              (extract(epoch FROM last_sign_in_at) * 1000000)::bigint AS last_us \
              FROM identity.federated_identity ",
@@ -62,6 +65,7 @@ fn link(row: &sqlx::postgres::PgRow) -> Result<Link, sqlx::Error> {
         email_at_link: row.try_get("email_at_link")?,
         created_at: ts(row.try_get("created_us")?).unwrap_or(Timestamp::UNIX_EPOCH),
         last_sign_in_at: ts(row.try_get("last_us")?),
+        org_node_id: row.try_get("org_node_id")?,
     })
 }
 
@@ -128,13 +132,15 @@ pub async fn insert(
     subject: &str,
     via: &str,
     email: &str,
+    org_node: Option<Uuid>,
 ) -> Result<bool, sqlx::Error> {
     lock.check(tx)?;
     let tenant = tx.tenant().as_uuid();
+    // Kn-dev spec p9/09 R35: the provider's node (null: tenant-wide).
     let done = sqlx::query(
         "INSERT INTO identity.federated_identity \
-         (id, tenant_id, user_id, provider, issuer, subject, linked_via, email_at_link, last_sign_in_at) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now()) ON CONFLICT DO NOTHING",
+         (id, tenant_id, user_id, provider, issuer, subject, linked_via, email_at_link, last_sign_in_at, org_node_id) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now(), $9) ON CONFLICT DO NOTHING",
     )
     .bind(id)
     .bind(tenant)
@@ -144,6 +150,7 @@ pub async fn insert(
     .bind(subject)
     .bind(via)
     .bind(email)
+    .bind(org_node)
     .execute(tx.conn())
     .await?;
     Ok(done.rows_affected() == 1)

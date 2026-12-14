@@ -121,13 +121,13 @@ async fn credential_writers_advance_but_failed_compare_does_not(pool: PgPoolOpti
     let lock = sql::lock_user(&mut tx, user.user_id).await.unwrap();
     let row = sql::credential_for_update(&mut tx, &lock).await.unwrap().unwrap();
     assert!(
-        !sql::change_password(&mut tx, &lock, row.id, &wrong, &next, 3)
+        !sql::change_password(&mut tx, &lock, row.id, &wrong, &next, 3, None)
             .await
             .unwrap()
     );
     assert_eq!(delivery::credential_epoch(&mut tx, &lock).await.unwrap(), 2);
     assert!(
-        sql::change_password(&mut tx, &lock, row.id, &first, &next, 3)
+        sql::change_password(&mut tx, &lock, row.id, &first, &next, 3, None)
             .await
             .unwrap()
     );
@@ -1596,7 +1596,8 @@ async fn linkless_notices_retry_without_expiry_and_newer_credential_transition_c
                     credential.id,
                     &credential.password_hash,
                     replacement.as_ref().unwrap(),
-                    3
+                    3,
+                    None
                 )
                 .await
                 .unwrap()

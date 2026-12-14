@@ -167,6 +167,56 @@ A federated sign-in goes through the MFA step like a password one (`.claude/docs
   pending link (`verified-email` or `confirm-password`) is written only at the completion.
 - The completion re-reads an existing link: an identity unlinked meanwhile restarts the sign-in.
 
+## Node-bound providers (kn-dev spec p9/09)
+
+A method and its provider may be bound to one org node (`orgNodeId`; `None` is tenant-wide).
+Sign-in data v1.6 lists each method's `orgNodeId` and, on a node-bound provider, `emailDomains`:
+the `ACTIVE` email domains of the node's subtree (core computes them; kn-identity reads no
+domain table). The callback adds three refusals, each on `sign-in.failed` with no email, domain
+or claim value:
+
+- **`email-domain-not-verified` (R15, `link::domain_rule`).** A node-bound method signs in only
+  an email whose domain (`discover::domain_of`, the part after the last `@`, ASCII case-folded)
+  is in `emailDomains`. An unlinked identity is judged on the ID token's verified email right
+  after the `email_verified` check, before the lookup, so a JIT create, a `verified-email` link
+  and the `confirm-password` page are all refused before anything is written (the refusal names
+  no user). A linked identity is judged on the user's current email. The confirm post re-checks
+  with the request's email, and the MFA completion of a federated ticket re-checks it too (a miss
+  restarts the sign-in, `Stop::Changed`). Core's create maps `PROVISIONING_DOMAIN_NOT_VERIFIED` to
+  this reason; `PROVISIONING_CEILING` is `provisioning-refused` with its code.
+- **`method-not-allowed` (R18, `link::method_check`).** The method must allow one of the user's
+  live assignments: its node is the assignment's node or an ancestor (`assignments::allowed`),
+  and the node's `allowedMethods` names it. Its node half (`link::node_check`) runs before the
+  reapply, so a person no node allows is refused before any write; the whole check runs after
+  it, on the re-read assignments (p5/07 C8: the reapply may map the profile the method is
+  offered to, and creates no assignment). A user with no live assignment is judged by user type only, then gets
+  02 R13's `access_denied` at the pick. `not-offered` stays the reason when no assignment's profile
+  is offered the method.
+- **`link-node-mismatch` (R35, `link::link_node`).** A link records its provider's node
+  (`federated_identity.org_node_id`, migration `0023`) and is used only by a method at that same
+  node (strict `Option` equality): a provider re-created elsewhere for the same issuer adopts
+  none of its links. `link::write` and `provision::link` re-check an existing link's node under
+  the user lock.
+
+A grant holder (`platform_admin`) is refused `grant-holder` by every method, node-bound included
+(R19, `check_user`).
+
+**Home-realm discovery (R20–R23, `federation::discover`).** The sign-in page's discovery node is
+the custom host's node, else the node a picker's "Sign in another way" link named, else the
+root; the `kn_org_node` hint brands the page but never chooses its methods
+(`pages::discovery_node`). Core answers the node's path (`discoveryPath`) and the page lists the
+tenant-wide methods plus the node-bound ones at the discovery node or an ancestor
+(`SignInData::page_methods`); any enabled method can still be started by name. When the tenant
+has a discoverable domain (`homeRealmForm`) the page shows `form#home-realm`, posting `email` to
+`POST I/federation/discover`, bound to the browser as the start is. Only the domain reaches core
+(`homeRealmDomain`); core answers the method of an `ACTIVE` domain at or below the discovery
+node (`homeRealm`), and kn-identity starts it only when its sign-in data names it enabled and
+ready (`SignInData::oidc_method`). Every miss (no `@`, over 320 characters, an unknown, pending
+or lapsed domain, no method, outside the node, a broken method) is the same `200` page with
+`#username` filled and `#home-realm-none`. An authorization with `login_hint` and no `idp_hint`
+whose domain discovers a method starts it without the page (R22); `idp_hint` wins, a session
+signs in without discovery, and `prompt=none` never redirects to a provider.
+
 ## Metrics
 
 | Metric | Labels |
@@ -185,6 +235,10 @@ harness's federation client trusts that CA (`testing::test_idp_roots`). Each sta
 `it::provisioning` (kn-dev spec p5/07) reuses that harness with a core stand-in for the
 federated-users route (`StubCore::answer_provisioning`, `provision_requests`): the receipt, the
 claims sent, and the reapply before the offer check.
+
+`it::federation::node` (kn-dev spec p9/09 R15, R18, R19, R32, R33, R35) and
+`it::federation::discover` (R21–R23) bind the harness's method to a node
+(`StubCore::put_email_domain`, `add_node`).
 
 `it::federation::mfa` holds the federated MFA cases (`acceptAmr`, the challenge, the link at
 completion, an unlink meanwhile).

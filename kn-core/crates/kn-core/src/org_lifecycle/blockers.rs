@@ -8,6 +8,9 @@
 //!   reference to an `org-nodes` row of S counts too. The `orgNode` field itself is the placement,
 //!   never a reference.
 //! - `{kind: "domain", id}`: a custom domain at a node of S (slice 10 R7).
+//! - `{kind: "config", collection, id}`: a node-bound sign-in row at a node of S (slice 09 R5,
+//!   R12): an `org-node-email-domains`, `oidc-providers` or `auth-methods` item, removed through
+//!   its API first.
 
 use core_model::tree::TreeScope;
 use core_model::{Collection, SystemCollectionRegistry};
@@ -25,6 +28,13 @@ type BoxError = Box<dyn std::error::Error + Send + Sync>;
 const DOMAINS: &str = "SELECT d.id FROM org_node_domain d JOIN org_node_closure c \
      ON c.tenant_id = d.tenant_id AND c.descendant_id = d.org_node_id AND c.ancestor_id = $2 \
      WHERE d.tenant_id = $1 ORDER BY d.id LIMIT 100";
+
+/// Slice 09's node-bound configuration at a node of S, by collection and table (R39).
+const CONFIG: [(&str, &str); 3] = [
+    ("org-node-email-domains", "org_node_email_domain"),
+    ("oidc-providers", "oidc_provider"),
+    ("auth-methods", "auth_method"),
+];
 
 /// A target a reference may name: its collection name, its table and whether its rows sit at a
 /// node (`None`: the `org-nodes` table, whose row is the node).
@@ -167,6 +177,23 @@ async fn find_in(
     for id in domains {
         if found.len() < MAX {
             found.push(json!({"kind": "domain", "id": id}));
+        }
+    }
+    for (collection, table) in CONFIG {
+        let ids: Vec<Uuid> = sqlx::QueryBuilder::<sqlx::Postgres>::new(format!(
+            "SELECT d.id FROM {table} d JOIN org_node_closure c \
+             ON c.tenant_id = d.tenant_id AND c.descendant_id = d.org_node_id AND c.ancestor_id = $2 \
+             WHERE d.tenant_id = $1 ORDER BY d.id LIMIT 100"
+        ))
+        .build_query_scalar()
+        .bind(tenant)
+        .bind(node)
+        .fetch_all(tx.conn())
+        .await?;
+        for id in ids {
+            if found.len() < MAX {
+                found.push(json!({"kind": "config", "collection": collection, "id": id}));
+            }
         }
     }
     Ok(found)

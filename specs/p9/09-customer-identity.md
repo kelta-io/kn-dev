@@ -1,9 +1,10 @@
 # P9.09 — Customer-brought identity
 
-> **Status:** 🟡 Spec reviewed (2026-12-13). Craig decided §5 Q1–Q5 as recommended under his
-> standing approval of 2026-12-13 ("approve all recommendations and PR's"). The reviewer bot
-> reviewed this spec on kn-dev#1047, and §9 answers each finding. No code or contract exists; the
-> black-box cases in `acceptance/org-tree/` are written and wait for the build.
+> **Status:** ✅ Built (2026-12-13; kn-core migration 0142, kn-identity migrations from 0023,
+> kn-identity 1.20.0, kn-mcp 1.21.0; Craig reviews the PR, CLAUDE.md rule 10). Craig decided §5
+> Q1–Q5 as recommended under his standing approval of 2026-12-13 ("approve all recommendations and
+> PR's"). The reviewer bot reviewed this spec on kn-dev#1047, and §9 answers each finding. The
+> implementer's design calls are in §10.
 > **Security slice:** it changes who may sign in to a tenant, through which identity provider,
 > at which node, and with which profile. It touches kn-identity (all of it is a security path),
 > core's federation paths, its sign-in data and user lookup, and core's settings definitions for
@@ -140,7 +141,7 @@ bundle, sandbox copy or git push carries it, as 10 says of `org-node-domains`.
 | # | Rule | Reference |
 |---|---|---|
 | R20 | **The page offers its node's methods.** The sign-in page offers every enabled tenant-wide method, as today, and a node-bound method only when its node is the page's discovery node or an ancestor of it. A sibling's or a descendant's method never appears. The discovery node comes only from trusted inputs: the request's host node (10 R30's `host_node`, which 10 C12 lets choose the identity provider), else the node of the assignment R28's link names, else the root. The `kn_org_node` hint never chooses it: it brands the page and nothing else (08 R15, R16; 08 §5 Q3). On the platform's own host a customer's person reaches the button through discovery (R21, R22). Showing a button grants nothing: R15 and R18 hold whatever the page shows (C6). `idp_hint` naming any enabled method still starts it (p5/06 R6). | 08 R16; 10 R30, C12 |
-| R21 | **The discovery form.** When the tenant has at least one `ACTIVE` email domain with a `signInMethod`, the sign-in page renders `form#home-realm` above the password form: one field, `email` (`#home-realm-email`), the hidden `auth_request`, and the button `#home-realm-submit`, posting to `I/federation/discover`. The post, bound to the browser as `I/federation/start` is: <ol><li>reads the domain of `email` (R2's match); an `email` longer than 320 characters, or without an `@`, is a miss;</li><li>finds an `ACTIVE` email domain of the tenant with that domain and a `signInMethod` that is enabled and ready, at or below the discovery node (R20: on a customer's host only that customer's domains are discovered);</li><li>when found, starts that method exactly as `POST I/federation/start` does (p5/06 → Start), with nothing of the email sent to the provider;</li><li>otherwise renders the sign-in page again, `200`, with `#username` filled with `email` and the notice `#home-realm-none`, whose text is the `ui-messages` key `identity.sign-in.home-realm-none` (default "Sign in with your password or another option"; rule 1). The answer is the same for an unknown domain, a domain without a method, a pending or lapsed domain, a domain outside the discovery node and a disabled method.</li></ol> A tenant without such a domain renders no form, and the route answers its sign-in page with `#home-realm-none`. | — |
+| R21 | **The discovery form.** When the tenant has at least one `ACTIVE` email domain with a `signInMethod`, the sign-in page renders `form#home-realm` above the password form: one field, `email` (`#home-realm-email`), the hidden `auth_request`, and the button `#home-realm-submit`, posting to `I/federation/discover`. The post, bound to the browser as `I/federation/start` is: <ol><li>reads the domain of `email` (R2's match); an `email` longer than 320 characters, or without an `@`, is a miss;</li><li>finds an `ACTIVE` email domain of the tenant with that domain and a `signInMethod` that is enabled and ready, at or below the discovery node (R20: on a customer's host only that customer's domains are discovered);</li><li>when found, starts that method exactly as `POST I/federation/start` does (p5/06 → Start), with nothing of the email sent to the provider;</li><li>otherwise renders the sign-in page again, `200`, with `#username` filled with `email` and the notice `#home-realm-none`, whose text is the `ui-messages` key `module.kn-identity.sign-in.home-realm-none` (kn-identity's package copy keys are module-prefixed) (default "Sign in with your password or another option"; rule 1). The answer is the same for an unknown domain, a domain without a method, a pending or lapsed domain, a domain outside the discovery node and a disabled method.</li></ol> A tenant without such a domain renders no form, and the route answers its sign-in page with `#home-realm-none`. | — |
 | R22 | **`login_hint` discovers.** An authorization request whose `login_hint` is an email at a domain R21 finds, with no `idp_hint`, starts that method instead of showing the sign-in page, as `idp_hint` does (p5/06 R6). It applies only where the page would be shown: a request a browser session already satisfies signs in from the session as today. `idp_hint` wins over `login_hint`. `prompt=none` never redirects to a provider: without a session it answers `login_required`, as today. A hint that discovers nothing (an unknown, pending or lapsed domain, or one R21 skips) shows the page with `#username` filled, as today. | p5/06 R6; OIDC Core 3.1.2.1 |
 | R23 | **`signInMethod` names a method allowed to speak for the domain.** It must name an `oidc` method (`400 signInMethodKind`) whose method node is the domain's node or an ancestor of it: a tenant-wide method, or a node-bound one at or above the domain (`400 signInMethodNotAbove`), both at `/data/attributes/signInMethod`. The reference restricts: a method an email domain names cannot be deleted (`409 IN_USE`). A `PATCH` of the email domain that breaks the rule is refused (R5). A node move (01 R11) that breaks it is not refused; R21 then skips that domain (it discovers nothing) until an admin fixes it, and R15 decides every sign-in. | rule 1 |
 
@@ -148,7 +149,7 @@ bundle, sandbox copy or git push carries it, as 10 says of `org-node-domains`.
 
 | # | Rule | Reference |
 |---|---|---|
-| R24 | **The node-scoped keys** (kn-identity's packaged definitions, category `sign-in-policy`, `writePermission` `MANAGE_USERS`, `guard: true`, none `nodeAdminEditable`, §5 Q1): <ul><li>`identity.sign-in.allowed-methods`: scope **`org-node` only**, `null` or 1–20 unique `auth-methods` names (`x-kn-ref`, `restrict`), default `null` (every method). The methods that may bind an assignment at the node (R26 (c));</li><li>`identity.mfa.required`: scope **`org-node` only**, boolean, default `false`. Whether binding an assignment at the node needs a second factor (R27);</li><li>`identity.password.min-length`, `required-character-classes`, `history-depth`, `max-age-days`, `dictionary-check` and `personal-data-check` gain the `org-node` scope beside their platform, tier and tenant scopes (R29).</li></ul> The first two have no tenant scope: the tenant already sets both on its `auth-methods` rows (`enabled`, `mfa.required`), and with no tenant or root value a node value can never lock out a root assignment. `max-length`, `lockout-threshold`, `lockout-duration-seconds` and `history-refusal-limit` stay tenant-wide: they bound the credential and its abuse, not a node's people. **A child node only tightens**: these keys do not take 08's nearest value but combine every value on the path from the root to the node, by a definition member `combine` that 08 R21's resolver and its preview honour: `allowed-methods` `intersect` (the intersection of every non-null value; null when none is set), `mfa.required` `any` (true when any node says true), and each password key `strictest` with the tenant's value (R29's combination). A method a node value of `allowed-methods` names cannot be deleted: the `auth-methods` delete guard probes node setting values as 08 R3's guards do for `ui-themes` and `ui-routes` (`409 IN_USE`, `meta.dependants` naming the value). | DC 10; 08 R9 |
+| R24 | **The node-scoped keys** (kn-identity's packaged definitions, category `sign-in-policy`, `writePermission` `MANAGE_USERS`, `guard: true`, none `nodeAdminEditable`, §5 Q1): <ul><li>`identity.sign-in.allowed-methods`: scope **`org-node` only**, `null` or 1–20 unique `auth-methods` names (`x-kn-ref`, `restrict`), default `null` (every method). The methods that may bind an assignment at the node (R26 (c));</li><li>`identity.mfa.required`: scope **`org-node` only**, boolean, default `false`. Whether binding an assignment at the node needs a second factor (R27);</li><li>`identity.password.min-length`, `required-character-classes`, `history-depth`, `max-age-days`, `dictionary-check` and `personal-data-check` gain the `org-node` scope beside their platform, tier and tenant scopes (R29).</li></ul> The first two have no tenant scope: the tenant already sets both on its `auth-methods` rows (`enabled`, `mfa.required`), and with no tenant or root value a node value can never lock out a root assignment. `max-length`, `lockout-threshold`, `lockout-duration-seconds` and `history-refusal-limit` stay tenant-wide: they bound the credential and its abuse, not a node's people. **A child node only tightens**: these keys do not take 08's nearest value but combine every value on the path from the root to the node, by a definition member `combine` that 08 R21's resolver and its preview honour: `allowed-methods` `intersect` (the intersection of every non-null value; null when none is set), `mfa.required` `any` (true when any node says true), and each password key `strictest` with the tenant's value (R29's combination; §10 item 2 names each key's operator). A method a node value of `allowed-methods` names cannot be deleted: the `auth-methods` delete guard probes node setting values as 08 R3's guards do for `ui-themes` and `ui-routes` (`409 IN_USE`, `meta.dependants` naming the value). | DC 10; 08 R9 |
 | R25 | **Core answers the policy with the assignments.** Core's sign-in lookup (`user-lookup.v1`) gains, on each live assignment: `orgNodePath` (the assignment's node and its ancestors, nearest first, the root last) and `signInPolicy` (`allowedMethods`, `mfaRequired`, and `password`: `minLength`, `requiredCharacterClasses`, `historyDepth`, `maxAgeDays`, `dictionaryCheck`, `personalDataCheck`), combined along the tenant and that node's path (R24), never from a profile or user value (08 R21's resolution), in the lookup's `TenantTx`. A root assignment's path is `[root]` and its policy the tenant's. The sign-in data (`sign-in-data.v1.3`) gains, on every method, `orgNodeId` (null for a tenant-wide method), and on a node-bound `oidc` method's `oidc`, `emailDomains`: the `ACTIVE` email domains at its node or below. kn-identity reads both per step, as it reads them today, and caches nothing (rule 3). | 02 R33; 08 R21 |
 | R26 | **The method check** (amends 02 R33). A method M allows assignment X of user U when all hold: <ol type="a"><li>today's checks: `userTypes` holds U's type, and `profiles` is null or holds X's profile;</li><li>M's method node is in X's `orgNodePath` (R18);</li><li>X's `allowedMethods` is null or holds M's `name`.</li></ol> Authentication still passes the method check when M allows at least one of U's live assignments (02 R33), else fails as a wrong password does (p5/02 C12), so a node that requires its own provider refuses its people's password at the form with the generic failure. The check is judged on core's lookup **before** the password is verified; a refusal still does a wrong password's work (one argon2id and one bcrypt verification, then the failure floor), is never counted toward lockout, and answers the same page, so it tells nothing about the password. | 02 R33; p5/02 C12 |
 | R27 | **MFA at a node** (amends 02 R33). Binding X needs a second factor when M's MFA rule asks one for X's profile (p5/05), **or** X's `mfaRequired` is true. It is satisfied as p5/05 states: a session whose `amr` holds `mfa`, or a federated sign-in whose ID token's `amr` holds a value of M's `mfa.acceptAmr`. When it is due and unmet, the pick runs the MFA step (challenge, or enrolment) before the code (02 R33). A grant path that cannot run the MFA step treats a due node MFA as a user whose MFA rule asks one: the headless link-code refuses with `mfa-required` (p5/11 C12), direct login (test only) refuses as it does for such a user, and a non-interactive default pick (02 R15) never binds such an assignment without a second factor. | 02 R33, R15; p5/05; p5/11 C12 |
@@ -345,7 +346,7 @@ them by updating this table.
 | R24, C8, C15 | `node-identity.spec.ts › allowed methods and MFA take only the org-node scope`, `› a node that requires MFA steps up the pick` (a child's `false` does not loosen it); `settings::tests::node_policy_definitions`, `kn_settings::resolve::tests::combine_along_the_path`, `kn_core::auth_methods_it::a_method_a_node_value_names_is_in_use` | black-box; kn-identity, kn-sdk-rust unit tests; kn-core DB test |
 | R25, C11 | `kn_core::identity_it::lookup_answers_path_and_policy_per_assignment`, `…::policy_ignores_profile_and_user_values`, `…::sign_in_data_lists_active_domains_of_the_subtree` | kn-core DB tests |
 | R26 | `node-identity.spec.ts › a node that allows only its provider refuses the password there` (the picker disables the row; a person with only that assignment fails like a wrong password); `kn_identity::assignments::tests::allowed_methods_filter`, `kn_identity::it::assignments::a_method_refusal_is_a_wrong_password` (equal work, not counted) | black-box; kn-identity unit and DB tests |
-| R27 | `node-identity.spec.ts › a node that requires MFA steps up the pick`; `kn_identity::it::assignments::node_mfa_runs_the_step`, `…::accept_amr_satisfies_node_mfa`, `kn_identity::it::portal::node_mfa_refuses_a_link_code`, `kn_identity::it::direct_login_refuses_node_mfa` | black-box; kn-identity DB tests |
+| R27 | `node-identity.spec.ts › a node that requires MFA steps up the pick`; `kn_identity::it::assignments::node_mfa_runs_the_step`, `…::accept_amr_satisfies_node_mfa`, `kn_identity::it::headless::node_mfa_refuses_a_link_code`, `kn_identity::it::direct_login_refuses_node_mfa` | black-box; kn-identity DB tests |
 | R28 | `node-identity.spec.ts › a switch to a node that requires MFA is insufficient_user_authentication` (needs `OIDC_SWITCH_*`), `› the page offers a node-bound method only at a trusted node` (the other-method link); `kn_identity::it::picker::other_method_link_sets_the_session_aside`, `…::other_route_needs_a_live_assignment` | black-box; kn-identity DB tests |
 | R29, C9 | `node-identity.spec.ts › a password change meets the strictest node's policy`; `kn_identity::password::policy::tests::strictest_combination`, `kn_identity::it::password::expiry_takes_the_shortest_node_age`, `kn_identity::password::history::tests::prune_keeps_the_deepest_depth` | black-box; kn-identity unit and DB tests |
 | R30, C10 | `kn_identity::it::refresh::a_tightened_policy_ends_nothing` | kn-identity DB test |
@@ -367,16 +368,19 @@ kn-protocol, in the implementation PR:
   (`nodeField`, access attribute); `schemas/identity/oidc-provider-provisioning` v1.1: `ceiling`,
   and `emailDomains` refused on a node-bound provider.
 - `schemas/internal/user-lookup.v1`: `orgNodePath` and `signInPolicy` on each assignment (R25).
-- `schemas/internal/sign-in-data` v1.3: `orgNodeId` on each method, `emailDomains` on a node-bound
-  `oidc` (R25).
+- `schemas/internal/sign-in-data` v1.6 (v1.3 to v1.5 were taken by slices 08 and 10): `id` and
+  `orgNodeId` on each method, `emailDomains` on a node-bound `oidc`, and discovery's
+  `discoveryPath`, `homeRealmForm` and `homeRealm` (R20, R21, R25); `openapi/internal/identity-sign-in.yaml`
+  gains the query parameters `discoveryNode` and `homeRealmDomain`.
 - `schemas/internal/federated-user.v1`: the codes `PROVISIONING_DOMAIN_NOT_VERIFIED` and
   `PROVISIONING_CEILING`; the answer's assignment.
 - `errors.yaml`: `OIDC_PROVIDER_CEILING_REQUIRED`, `OIDC_PROVIDER_PROFILE_ABOVE_CEILING`, and the
   field codes `methodNodeMismatch`, `signInMethodKind`, `signInMethodNotAbove`.
 - `modules/kn-identity/package/platform/setting-definitions.json`: R24's two new keys, the
   `org-node` scope on the six password keys, and their `combine` member; the setting-definition
-  schema gains `combine` (`intersect`, `any`, `strictest`; 08 R21's resolver).
-- The `ui-messages` key `identity.sign-in.home-realm-none` in kn-identity's package copy.
+  schema gains `combine` (`intersect`, `union`, `any`, `max`, `min-nonzero`; 08 R21's resolver;
+  §10 item 2).
+- The `ui-messages` key `module.kn-identity.sign-in.home-realm-none` in kn-identity's package copy.
 - The audit catalog: `org-node-email-domain.*`, the reasons `email-domain-not-verified`,
   `method-not-allowed`, `link-node-mismatch` and `method-removed`, and the new members of
   `federated-user.*` (R32).
@@ -469,3 +473,58 @@ Every one is answered below; "fixed" names the rule or case that now holds the a
 | 27 | nit | `meta.reason` precedence. | **Fixed: R14.** The first of `not-listed`, `exceeds-permissions`, `exceeds-ceiling`. |
 
 Unresolved: none. One note for Craig: Q4's reframing (finding 18).
+
+## 10. Build notes
+
+Design calls the implementation made where the rules above leave a choice. Each keeps the rule's
+intent; none widens what a person or provider may do.
+
+1. **Sign-in data v1.6.** §7 named v1.3, which slices 08 and 10 had used. The method's `id` is
+   added beside `orgNodeId` so kn-identity can record it (R34).
+2. **`combine` names its operator per type.** R24's `strictest` is not one operation: a length
+   takes the larger, a maximum age the smaller non-zero, character classes the union, a check
+   any `true`. The definition says which: `allowed-methods` `intersect`, `mfa.required` `any`,
+   `min-length` and `history-depth` `max`, `max-age-days` `min-nonzero`,
+   `required-character-classes` `union`, `dictionary-check` and `personal-data-check` `any`. A
+   definition check refuses `combine` without the `org-node` scope, with a `profile` or `user`
+   scope, or on a schema of another type (`core_settings::definitions::tests::combine_needs_the_node_scope_and_its_type`).
+   kn-sdk-rust's `Definition` gains the field, so its next release is a minor bump. The
+   effective-settings read and the preview fold the path (`internal_it::settings::combine_folds_the_path`).
+3. **Discovery sends only the domain.** kn-identity cuts the typed email at its last `@` and asks
+   core with `homeRealmDomain`; the address never leaves kn-identity (R21).
+4. **R12's name rule runs as the defaults hook `node-bound-name`**, so a collision answers `409
+   CONFLICT` before the field's `400` unique.
+5. **A node reapply takes the users write's metadata guard before any row lock** (R17), as a
+   create does, so the two never wait on each other in opposite order.
+6. **R15: which email is judged.** An unlinked identity is judged on the ID token's verified
+   email, right after the `email_verified` check and before the user lookup, so a JIT create, a
+   `verified-email` link and the confirm page are refused before any write and the refusal names
+   no user. A linked identity is judged on the user's current email. The confirm post and the MFA
+   completion of a federated ticket judge again.
+7. **R18 runs in two halves.** p5/07 C8 reapplies before the offer check, since the reapply may
+   map the profile the method is offered to. The node half (the method's node on some live
+   assignment's path) runs before the reapply, so a person no node allows is refused before any
+   write; the whole check runs after it on the re-read assignments.
+8. **R26: a refused password sign-in is a wrong password**: same page, equal work, not counted
+   toward the lockout.
+9. **R29: the history depth a node asks.** A set records the deepest node depth in
+   `password_credential.node_history_depth` (kn-identity migration 0023), and the tenant's prune
+   keeps that many, so kn-identity reads no node setting value outside a person's lookup.
+10. **R34: a tenant-wide method records the tenant's id as its node.** A session from before the
+    slice has no method id; it matches by name a tenant-wide method only. Migration 0023 fills
+    every live grant's id by name; a grant whose name matches nothing keeps none and allows
+    nothing.
+11. **R35: a link's node is compared exactly** (`None` for a tenant-wide provider equals only
+    `None`).
+12. **A pending invitee's portal invite judges node-bound methods on the path** (with p9/07's
+    follow-up, which landed beside this slice). Core's user lookup answers only an `ACTIVE` user,
+    so kn-identity reads the invitee's assignments in its own transaction; it now reads each
+    node's path there too (`core_identity_data::assignments::path_of`). The node's
+    `allowedMethods` is not read on that path; it is judged when the activated user's code is
+    issued (the pick, R26). Test `kn_identity::it::portal::a_portal_invite_judges_a_node_method_on_the_path`.
+13. **Versions.** kn-identity 1.20.0 (its package's definitions and copy changed). kn-mcp 1.21.0:
+    its agent grant reads the two email-domain collections (`agent.read`).
+14. **R27 at the picker follows 02 R33.** Picking a row whose node needs a second factor the
+    session lacks signs in again for that assignment, and the MFA step follows the password.
+    No code is issued before the factor. The black-box case drives that sign-in
+    (`acceptance/org-tree/README.md` → p9/09's first run).

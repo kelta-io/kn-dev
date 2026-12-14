@@ -46,6 +46,9 @@ pub enum Reason {
     MagicLinkInvalid,
     /// A magic link of a user with a second factor (kn-dev spec p5/05 C1).
     MfaRequired,
+    /// The method is offered to the user but allowed at none of their live assignments' nodes
+    /// (kn-dev spec p9/09 R18, R26 (b), (c)): a wrong password's work, never counted.
+    MethodNotAllowed,
 }
 
 impl Reason {
@@ -61,6 +64,7 @@ impl Reason {
             Self::Throttled => "throttled",
             Self::MagicLinkInvalid => "magic-link-invalid",
             Self::MfaRequired => "mfa-required",
+            Self::MethodNotAllowed => "method-not-allowed",
         }
     }
 }

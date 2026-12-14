@@ -1181,7 +1181,7 @@ impl Pipeline {
         native_module_scope(request.actor, collection)?;
         connected_apps_scope(request.actor, collection)?;
         oidc_discovery_scope(request.actor, collection)?;
-        federation_scope(request.actor, collection)?;
+        federation_scope(request.actor, collection, write)?;
         portal_signup_scope(request.actor, collection)?;
         sandbox_scope(request.actor, collection)?;
         api_tools_scope(request.actor, collection)?;
@@ -2578,9 +2578,14 @@ fn oidc_discovery_scope(actor: &Actor, collection: &Collection) -> Result<(), Wr
 }
 
 /// Kn-dev spec p5/07: `FEDERATION`'s scope is closed: it writes `users` rows only. Which members it
-/// sends is the federated-users route's.
-fn federation_scope(actor: &Actor, collection: &Collection) -> Result<(), WriteError> {
-    if *actor != Actor::Platform(PlatformWriter::FEDERATION) || collection.name() == "users" {
+/// sends is the federated-users route's. Kn-dev spec p9/09 R16, R17: it also creates an
+/// `org-assignments` row (a node-bound provider's create) and updates one (its reapply's profile),
+/// never deletes one.
+fn federation_scope(actor: &Actor, collection: &Collection, write: Option<Write>) -> Result<(), WriteError> {
+    if *actor != Actor::Platform(PlatformWriter::FEDERATION)
+        || collection.name() == "users"
+        || (collection.name() == "org-assignments" && write.is_some())
+    {
         return Ok(());
     }
     Err(WriteError::Forbidden(format!(

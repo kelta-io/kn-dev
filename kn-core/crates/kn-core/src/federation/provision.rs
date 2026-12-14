@@ -14,6 +14,16 @@
 //! [`PlatformWriter::FEDERATION`] and is audited in the write's transaction, actor `system`. No
 //! entry holds a claim value, the email, the subject's hash or a name; nothing of the body is
 //! logged.
+//!
+//! Kn-dev spec p9/09 R15–R17: a provider whose `orgNodeId` names a node provisions only for the
+//! `ACTIVE` email domains at that node or below (`409 PROVISIONING_DOMAIN_NOT_VERIFIED`; its
+//! `emailDomains` is never read). A create places the user at the email domain's node: no root
+//! assignment and one `ACTIVE` `org-assignments` row with the mapped profile. A reapply writes
+//! only the profile of the user's assignment at that node, and the mapped attributes only when
+//! every live assignment of the user lies in the provider's subtree. Either judges the profile
+//! against `provisioning.ceiling` by spec p9/07 R6 (`409 PROVISIONING_CEILING`, `meta.reason`), in
+//! the write's transaction, so nothing is written on a refusal. The answer and the audit name
+//! `orgNode` and `assignment`.
 
 use std::collections::BTreeMap;
 
@@ -62,6 +72,11 @@ pub const PROVISIONING_INVALID: &str = "PROVISIONING_INVALID";
 /// `400`: the body breaks the request schema.
 pub const INVALID_PAYLOAD: &str = "INVALID_PAYLOAD";
 
+/// Kn-dev spec p9/09 R16: a node-bound create whose email domain is not `ACTIVE` in the
+/// provider's subtree.
+pub const PROVISIONING_DOMAIN_NOT_VERIFIED: &str = "PROVISIONING_DOMAIN_NOT_VERIFIED";
+/// Kn-dev spec p9/09 R16, R17: the mapped profile is above the provider's ceiling.
+pub const PROVISIONING_CEILING: &str = "PROVISIONING_CEILING";
 /// The audit event of a create.
 pub const PROVISIONED_EVENT: &str = "federated-user.provisioned";
 /// The audit event of a reapply that wrote.
@@ -330,6 +345,9 @@ pub struct Rules {
     #[serde(default = "default_attributes")]
     attributes: BTreeMap<String, String>,
     reapply: bool,
+    /// Kn-dev spec p9/09 R14: a node-bound provider's granting profile, by name.
+    #[serde(default)]
+    ceiling: Option<String>,
 }
 
 /// Whether the claim at `pointer` holds: its string value is one of `one_of`, or its list holds
@@ -467,9 +485,14 @@ pub(crate) async fn route(
     };
     let mode = body.mode;
     match provision(state, &tenant, &body).await {
-        Ok((outcome, user)) => {
+        Ok((outcome, user, placed)) => {
             state.metrics.count(mode, outcome.as_str());
-            plain(json!({ "outcome": outcome.as_str(), "user": user }))
+            let mut answer = json!({ "outcome": outcome.as_str(), "user": user });
+            if let (Some(placed), Some(object)) = (placed, answer.as_object_mut()) {
+                object.insert("orgNode".to_owned(), json!(placed.org_node));
+                object.insert("assignment".to_owned(), json!(placed.assignment));
+            }
+            plain(answer)
         }
         Err(error) => {
             state.metrics.count(mode, error.code());
@@ -482,14 +505,25 @@ pub(crate) async fn route(
 struct Provider {
     name: String,
     provisioning: Option<Value>,
+    /// Kn-dev spec p9/09 R12: the node the provider is bound to; `None` tenant-wide.
+    org_node: Option<Uuid>,
+}
+
+/// Kn-dev spec p9/09 R16, R17: where a node-bound provider's create or reapply acted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Placed {
+    /// The node of the email domain the user's email matched.
+    pub org_node: Uuid,
+    /// The user's assignment there, if any.
+    pub assignment: Option<Uuid>,
 }
 
 /// Step 2: the provider named `name`, ready, with `issuer` byte for byte, and named by an
 /// enabled `oidc` method.
 async fn provider(tx: &mut TenantTx<'_>, name: &str, issuer: &str) -> Result<Provider, ApiError> {
     let tenant = tx.tenant();
-    let found: Option<(String, Option<Value>)> = sqlx::query_as(
-        "SELECT p.name, p.provisioning FROM oidc_provider p \
+    let found: Option<(String, Option<Value>, Option<Uuid>)> = sqlx::query_as(
+        "SELECT p.name, p.provisioning, p.org_node_id FROM oidc_provider p \
          WHERE p.tenant_id = $1 AND p.name = $2 AND p.issuer = $3 AND p.discovered_at IS NOT NULL \
          AND EXISTS (SELECT 1 FROM auth_method m WHERE m.tenant_id = p.tenant_id AND m.kind = 'oidc' \
          AND m.provider = p.name AND m.enabled)",
@@ -500,7 +534,11 @@ async fn provider(tx: &mut TenantTx<'_>, name: &str, issuer: &str) -> Result<Pro
     .fetch_optional(tx.conn())
     .await?;
     found
-        .map(|(name, provisioning)| Provider { name, provisioning })
+        .map(|(name, provisioning, org_node)| Provider {
+            name,
+            provisioning,
+            org_node,
+        })
         .ok_or_else(|| {
             ApiError::new(
                 StatusCode::NOT_FOUND,
@@ -526,14 +564,18 @@ fn active(tenants: &TenantRegistry, raw: &str) -> Result<kn_db::TenantScope, Api
         })
 }
 
-async fn provision(state: &Provisioning, tenant: &str, body: &Body) -> Result<(Outcome, Value), ApiError> {
+async fn provision(
+    state: &Provisioning,
+    tenant: &str,
+    body: &Body,
+) -> Result<(Outcome, Value, Option<Placed>), ApiError> {
     let scope = active(&state.tenants, tenant)?;
     let mut tx = state
         .db
         .begin_tenant(&scope, kn_db::NodeBinding::root("kn-core:federation/provision"))
         .await
         .map_err(|e| ApiError::busy(&e))?;
-    let (outcome, answer, pending) = run(&state.pipeline, &state.db, &mut tx, body).await?;
+    let (outcome, answer, pending, placed) = run(&state.pipeline, &state.db, &mut tx, body).await?;
     if pending.is_empty() {
         tx.rollback().await.map_err(|e| ApiError::internal(&e))?;
     } else {
@@ -545,17 +587,18 @@ async fn provision(state: &Provisioning, tenant: &str, body: &Body) -> Result<(O
             .await
             .map_err(|e| ApiError::busy(&e))?;
     }
-    Ok((outcome, answer))
+    Ok((outcome, answer, placed))
 }
 
-/// Steps 2 to 6 in `tx`, the tenant's transaction: the outcome, the answered user and the events
-/// to commit (none: nothing was written). `db` reads step 5's platform-admin grant.
-pub(crate) async fn run(
-    pipeline: &Pipeline,
-    db: &Db,
-    tx: &mut TenantTx<'_>,
-    body: &Body,
-) -> Result<(Outcome, Value, Vec<PendingReceipt>), ApiError> {
+/// What [`run`] did: the outcome, the answered user, the events to commit (none: nothing was
+/// written) and, for a node-bound provider, where it acted.
+pub(crate) type Ran = (Outcome, Value, Vec<PendingReceipt>, Option<Placed>);
+
+/// What a node-bound create or reapply did: the outcome, the user, the events and the placement.
+type Acted = (Outcome, Uuid, Vec<PendingReceipt>, Option<Placed>);
+
+/// Steps 2 to 6 in `tx`, the tenant's transaction. `db` reads step 5's platform-admin grant.
+pub(crate) async fn run(pipeline: &Pipeline, db: &Db, tx: &mut TenantTx<'_>, body: &Body) -> Result<Ran, ApiError> {
     let found = provider(tx, &body.provider, &body.issuer).await?;
     let rules: Option<Rules> = found
         .provisioning
@@ -569,12 +612,20 @@ pub(crate) async fn run(
     let Some(rules) = allowed else {
         return Err(conflict(PROVISIONING_OFF, "The provider does not provision this way"));
     };
-    let (outcome, user, pending) = match body.mode {
-        Mode::Create => create(pipeline, tx, &found, &rules, body).await?,
-        Mode::Reapply => reapply(pipeline, db, tx, &found, &rules, body).await?,
+    let (outcome, user, pending, placed) = match (body.mode, found.org_node) {
+        (Mode::Create, None) => {
+            let (outcome, user, pending) = create(pipeline, tx, &found, &rules, body).await?;
+            (outcome, user, pending, None)
+        }
+        (Mode::Reapply, None) => {
+            let (outcome, user, pending) = reapply(pipeline, db, tx, &found, &rules, body).await?;
+            (outcome, user, pending, None)
+        }
+        (Mode::Create, Some(node)) => node_create(pipeline, tx, &found, node, &rules, body).await?,
+        (Mode::Reapply, Some(node)) => node_reapply(pipeline, db, tx, &found, node, &rules, body).await?,
     };
     let answer = answer(tx, user).await?;
-    Ok((outcome, answer, pending))
+    Ok((outcome, answer, pending, placed))
 }
 
 /// The answered user: the user-lookup.v1 object and its status.
@@ -652,6 +703,38 @@ async fn create(
     if let Some(claim) = rules.failed_condition(&body.claims) {
         return Err(condition_refused(claim));
     }
+    if let Some(user) = existing(tx, body, &email).await? {
+        return Ok((Outcome::Existing, user, Vec::new()));
+    }
+    let profile_name = rules.profile(&body.claims).map(str::to_owned);
+    let profile = match &profile_name {
+        Some(name) => profile_id(tx, name).await?,
+        None => None,
+    };
+    let profile_name = profile_name.filter(|_| profile.is_some());
+    let status = if profile.is_some() {
+        rules.status.clone()
+    } else {
+        "PENDING_ACTIVATION".to_owned()
+    };
+    let (user, skipped, mut pending) = create_user(pipeline, tx, rules, body, &email, &status, profile).await?;
+    store_receipt(tx, body, user, &provider.name).await?;
+    let details = Provisioned {
+        provider: &provider.name,
+        status: &status,
+        profile: profile_name.as_deref(),
+        skipped,
+        org_node: None,
+        assignment: None,
+    };
+    pending.push(audited(pipeline, tx, PROVISIONED_EVENT, user, &details).await?);
+    Ok((Outcome::Created, user, pending))
+}
+
+/// Step 4's receipt: under a transaction lock on the identity, the user a receipt names (the
+/// create answers `existing`), else `409 PROVISIONING_EMAIL_TAKEN` when a user has `email`, else
+/// nothing.
+async fn existing(tx: &mut TenantTx<'_>, body: &Body, email: &str) -> Result<Option<Uuid>, ApiError> {
     let tenant = tx.tenant();
     let subject = subject_bytes(&body.subject_sha256);
     let lock = format!(
@@ -672,29 +755,33 @@ async fn create(
     .bind(&subject)
     .fetch_optional(tx.conn())
     .await?;
-    if let Some(user) = receipt {
-        return Ok((Outcome::Existing, user, Vec::new()));
+    if receipt.is_some() {
+        return Ok(receipt);
     }
     let taken: bool =
         sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM platform_user WHERE tenant_id = $1 AND lower(email) = $2)")
             .bind(tenant.as_uuid())
-            .bind(&email)
+            .bind(email)
             .fetch_one(tx.conn())
             .await?;
     if taken {
         return Err(conflict(PROVISIONING_EMAIL_TAKEN, "A user has this email"));
     }
-    let profile_name = rules.profile(&body.claims).map(str::to_owned);
-    let profile = match &profile_name {
-        Some(name) => profile_id(tx, name).await?,
-        None => None,
-    };
-    let profile_name = profile_name.filter(|_| profile.is_some());
-    let status = if profile.is_some() {
-        rules.status.clone()
-    } else {
-        "PENDING_ACTIVATION".to_owned()
-    };
+    Ok(None)
+}
+
+/// Step 4's user: the mapped attributes, the email, `status`, and `profile` as its root
+/// assignment when given; written as [`PlatformWriter::FEDERATION`]. Its id, the skipped
+/// attributes and the write's events.
+async fn create_user(
+    pipeline: &Pipeline,
+    tx: &mut TenantTx<'_>,
+    rules: &Rules,
+    body: &Body,
+    email: &str,
+    status: &str,
+    profile: Option<Uuid>,
+) -> Result<(Uuid, Vec<&'static str>, Vec<PendingReceipt>), ApiError> {
     let (attributes, skipped) = rules.attributes(&body.claims);
     let mut record: Record = attributes;
     record.insert("email".to_owned(), json!(email));
@@ -715,6 +802,13 @@ async fn create(
         .await
         .map_err(refused)?;
     let user = record_id(&written.record)?;
+    Ok((user, skipped, written.pending))
+}
+
+/// Step 4's receipt row.
+async fn store_receipt(tx: &mut TenantTx<'_>, body: &Body, user: Uuid, provider: &str) -> Result<(), ApiError> {
+    let tenant = tx.tenant();
+    let subject = subject_bytes(&body.subject_sha256);
     sqlx::query(
         "INSERT INTO federated_user_receipt (tenant_id, issuer, subject_sha256, user_id, provider) \
          VALUES ($1, $2, $3, $4, $5) ON CONFLICT (tenant_id, issuer, subject_sha256) \
@@ -724,18 +818,10 @@ async fn create(
     .bind(&body.issuer)
     .bind(&subject)
     .bind(user)
-    .bind(&provider.name)
+    .bind(provider)
     .execute(tx.conn())
     .await?;
-    let details = Provisioned {
-        provider: &provider.name,
-        status: &status,
-        profile: profile_name.as_deref(),
-        skipped,
-    };
-    let mut pending = written.pending;
-    pending.push(audited(pipeline, tx, PROVISIONED_EVENT, user, &details).await?);
-    Ok((Outcome::Created, user, pending))
+    Ok(())
 }
 
 /// The stored user a reapply reads.
@@ -849,6 +935,8 @@ async fn reapply(
         from_profile: profile_changed.then_some(from_profile.as_deref()),
         to_profile: profile_changed.then_some(to_profile.as_str()),
         skipped,
+        org_node: None,
+        assignment: None,
     };
     let mut pending = written.pending;
     pending.push(audited(pipeline, tx, REMAPPED_EVENT, user, &details).await?);
@@ -878,6 +966,12 @@ pub struct Provisioned<'a> {
     status: &'a str,
     profile: Option<&'a str>,
     skipped: Vec<&'static str>,
+    /// Kn-dev spec p9/09 R16: a node-bound provider's node of placement.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    org_node: Option<Uuid>,
+    /// Kn-dev spec p9/09 R16: the assignment created there, or null.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    assignment: Option<Option<Uuid>>,
 }
 
 /// `federated-user.remapped` details.
@@ -891,6 +985,12 @@ pub struct Remapped<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     to_profile: Option<&'a str>,
     skipped: Vec<&'static str>,
+    /// Kn-dev spec p9/09 R17: the node whose assignment a node-bound reapply judged.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    org_node: Option<Uuid>,
+    /// Kn-dev spec p9/09 R17: the user's assignment there, or null.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    assignment: Option<Option<Uuid>>,
 }
 
 /// The entry, in the write's transaction: actor `system`, the user as the entry's user.
@@ -912,6 +1012,9 @@ async fn audited<T: Serialize>(
         .map_err(audit::refused)?;
     Ok(audit::record(queue, &mut Tx::Tenant(tx), built).await?)
 }
+
+mod node;
+use node::{node_create, node_reapply};
 
 #[cfg(test)]
 mod tests;

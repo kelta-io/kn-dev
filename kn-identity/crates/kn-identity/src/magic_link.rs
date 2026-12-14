@@ -337,8 +337,10 @@ fn render_sign_in(
         forgot_url: forgot,
         password_reset: pending.password_reset,
         changed: false,
+        home_realm_action: &crate::federation::discover::action(ctx, data),
+        home_realm_none: false,
     };
-    pages.sign_in(&data.methods, &form, &origin_of(&pending.grant.redirect_uri))
+    pages.sign_in_data(data, &form, &origin_of(&pending.grant.redirect_uri))
 }
 
 /// One request's step 5.
@@ -991,7 +993,6 @@ impl Redemption<'_> {
                     .await
                     .map_err(|_| Unavailable)?;
             }
-            let profiles = || live.iter().map(|a| a.profile_name.as_str());
             // Eligibility: ACTIVE (or the invitee this link activates), unchanged since the mint,
             // offered, not a grant holder.
             let fresh = core_identity_data::signin::by_id(&mut tx, user).await?;
@@ -1002,7 +1003,7 @@ impl Redemption<'_> {
                         || current.recipient() != Some(self.link.login.as_str())
                     {
                         Some(Reason::InactiveUser)
-                    } else if current.protected || self.data.magic_link_allowing(&row.user_type, profiles()).is_none() {
+                    } else if current.protected || self.data.magic_link_allowing(&row.user_type, &live).is_none() {
                         Some(Reason::MethodNotOffered)
                     } else {
                         None
@@ -1030,7 +1031,7 @@ impl Redemption<'_> {
             let (Some(current), Some((row, _))) = (current, fresh) else {
                 return Err(Unavailable);
             };
-            let Some(method) = self.data.magic_link_allowing(&row.user_type, profiles()) else {
+            let Some(method) = self.data.magic_link_allowing(&row.user_type, &live) else {
                 return Err(Unavailable);
             };
             let profile = crate::assignments::mfa_profile(

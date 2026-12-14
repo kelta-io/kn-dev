@@ -192,6 +192,42 @@ pub fn connected_apps_handler(
     }
 }
 
+/// The `auth-methods` handler (kn-dev spec p9/09 R34): a deleted node-bound method's grants and
+/// sessions end ([`crate::method_removal`]). Every other change is read per request.
+pub fn method_removal_handler(
+    state: AppState,
+) -> impl Fn(
+    kn_nats::config::ConfigDelivery,
+) -> futures::future::BoxFuture<'static, Result<(), kn_nats::config::HandlerError>>
++ Send
++ Sync
++ 'static {
+    move |delivery| {
+        let state = state.clone();
+        Box::pin(async move {
+            let (Some(changed), Some(tenant)) = (delivery.changed(), delivery.tenant()) else {
+                return Ok(());
+            };
+            if changed.change != kn_nats::config::ConfigChange::Deleted {
+                return Ok(());
+            }
+            let ended = crate::method_removal::ended(&state, tenant.as_uuid(), changed.record_id).await?;
+            if ended != crate::method_removal::Ended::default() {
+                tracing::info!(
+                    target: "security",
+                    action = "auth-method.removed",
+                    tenant_id = %tenant.as_uuid(),
+                    method_id = %changed.record_id,
+                    grants = ended.grants,
+                    sessions = ended.sessions,
+                    "a removed sign-in method's grants and sessions ended"
+                );
+            }
+            Ok(())
+        })
+    }
+}
+
 /// The `custom-hosts` handler (kn-dev spec p9/10 R19): the custom-host registry's only mutation.
 pub fn custom_hosts_handler(
     hosts: crate::hosts::Hosts,

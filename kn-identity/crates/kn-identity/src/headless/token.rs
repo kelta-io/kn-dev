@@ -379,8 +379,10 @@ async fn redeem(
             return Err(INVALID_GRANT);
         };
         // Headless sign-in has no MFA step (C12): the link stays open for a hosted sign-in. R33:
-        // the rule is the picked profile's.
-        let done = match crate::mfa::decide(&mut tx, &lock, method, Some(&chosen.profile_name), None).await? {
+        // the rule is the picked profile's; kn-dev spec p9/09 R27: and the picked node's.
+        let live = found.as_ref().map_or(&[][..], |found| found.assignments.as_slice());
+        let target = crate::assignments::target_of(live, &chosen);
+        let done = match crate::mfa::decide(&mut tx, &lock, method, target, None).await? {
             crate::mfa::Decision::Done(done) => done,
             crate::mfa::Decision::Step(_) => {
                 tx.rollback().await.map_err(|_| TokenError::Unavailable)?;
@@ -453,6 +455,7 @@ async fn redeem(
                     }),
                 binding: chosen.pick.bound(),
                 sign_in_method: Some(&method.name),
+                method: Some(crate::session::MethodId::of(method)),
             },
         )
         .await;

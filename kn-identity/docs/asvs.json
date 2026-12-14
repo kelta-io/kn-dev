@@ -886,7 +886,9 @@
         "kn-identity::mfa::it::always_makes_every_user_without_a_factor_enrol",
         "kn-identity::mfa::it::completion_writes_a_new_session",
         "kn-identity::it::federation::mfa::an_enrolled_users_federated_sign_in_is_challenged",
-        "kn-identity::mfa::it::mfa_required_wins_over_credentials_expired"
+        "kn-identity::mfa::it::mfa_required_wins_over_credentials_expired",
+        "kn-identity::it::assignments::node_mfa_runs_the_step",
+        "kn-identity::it::direct_login_refuses_node_mfa"
       ],
       "files": [
         "kn-identity/.claude/docs/mfa.md"
@@ -1043,9 +1045,12 @@
         "kn-identity::it::federation::email_match_is_ascii_case_insensitive_only",
         "kn-identity::it::federation::a_grant_given_after_the_link_refuses_the_link",
         "kn-identity::it::provisioning::a_lost_link_write_is_recovered_by_the_receipt",
-        "kn-identity::it::provisioning::reapply_runs_before_the_offer_check"
+        "kn-identity::it::provisioning::reapply_runs_before_the_offer_check",
+        "kn-identity::it::federation::node::the_domain_rule_on_every_outcome",
+        "kn-identity::it::federation::node::a_grant_holder_never_signs_in",
+        "kn-identity::it::federation::node::a_link_at_another_node_refuses"
       ],
-      "note": "Federation (kn-dev spec p5/06): a link is the pair (issuer, subject), one per user per issuer; an unlinked identity joins a user only on a verified email or the user's password, and a grant holder never signs in by federation. Just-in-time provisioning (p5/07): a created user is linked (iss, sub) via jit whatever its status, a PENDING_ACTIVATION user is refused, and a reapply runs before the offer check."
+      "note": "Federation (kn-dev spec p5/06): a link is the pair (issuer, subject), one per user per issuer; an unlinked identity joins a user only on a verified email or the user's password, and a grant holder never signs in by federation. A node-bound provider (p9/09) signs in only an email of an ACTIVE domain of its node's subtree, and a link is used only at the node it was made at. Just-in-time provisioning (p5/07): a created user is linked (iss, sub) via jit whatever its status, a PENDING_ACTIVATION user is refused, and a reapply runs before the offer check."
     },
     {
       "id": "V6.8.2",

@@ -119,6 +119,7 @@ pub(crate) async fn start(
         login: begin.found.email.clone(),
         method: begin.method.name.clone(),
         method_kind: begin.method.kind.clone(),
+        method_id: Some(begin.method.id),
         step,
         factor_id: begin.factor,
         seed,
@@ -590,16 +591,28 @@ async fn recheck<'d>(p: &Proved<'_>, locked: &'d mut Locked<'_>) -> Result<&'d S
         }
     }
     let found = &locked.found;
-    locked
-        .data
+    let data = &locked.data;
+    let method = data
         .methods
         .iter()
         .find(|m| {
             m.name == value.method
                 && m.kind == value.method_kind
+                && value.method_id.is_none_or(|id| m.id == id)
                 && crate::assignments::allows_any(m, &found.user_type, &found.assignments)
         })
-        .ok_or(Stop::Changed)
+        .ok_or(Stop::Changed)?;
+    // Kn-dev spec p9/09 R15: a federated ticket's domain rule again (the email is the user's:
+    // an unlinked identity's matched it, p5/06 C11).
+    if value.federation.is_some() {
+        let speaks = data
+            .oidc_method(&value.method)
+            .is_some_and(|(_, provider)| crate::federation::link::domain_allows(method, provider, Some(&found.email)));
+        if !speaks {
+            return Err(Stop::Changed);
+        }
+    }
+    Ok(method)
 }
 
 /// The sign-in form again with "Your account changed meanwhile. Sign in again." (C6): the ticket
@@ -644,9 +657,11 @@ async fn changed(p: &Proved<'_>, pages: &Pages) -> Response {
         forgot_url: &forgot,
         password_reset: false,
         changed: true,
+        home_realm_action: &crate::federation::discover::action(p.ctx, &data),
+        home_realm_none: false,
     };
-    p.state.pages.for_data(&p.ctx.tenant.name, &data).sign_in(
-        &data.methods,
+    p.state.pages.for_data(&p.ctx.tenant.name, &data).sign_in_data(
+        &data,
         &form,
         &origin_of(&pending.grant.redirect_uri),
     )
@@ -1152,7 +1167,8 @@ async fn complete(
     audit: Staged,
     done: SecondFactorDone,
 ) -> Response {
-    match complete_locked(p, locked, audit, &done).await {
+    let mut done = done;
+    match complete_locked(p, locked, audit, &mut done).await {
         Ok((Completed::Change(epoch, expired), found)) => {
             let value = &p.read.value;
             let cookie = session::read_cookie(p.headers, &p.spec.name).unwrap_or_default();
@@ -1208,10 +1224,13 @@ async fn complete_locked(
     p: &Proved<'_>,
     mut locked: Locked<'_>,
     mut audit: Staged,
-    done: &SecondFactorDone,
+    done: &mut SecondFactorDone,
 ) -> Result<(Completed, LoginMatch), Stop> {
     let value = &p.read.value;
-    recheck(p, &mut locked).await?;
+    let method = recheck(p, &mut locked).await?;
+    // Kn-dev spec p9/09 R34: the session (or the forced change's ticket) records this row.
+    done.set_method(crate::session::MethodId::of(method));
+    let done = &*done;
     match p.state.kv.take(Bucket::Tickets, &p.key, p.read.revision).await {
         Ok(()) => {}
         Err(KvError::Conflict) => return Err(Stop::Changed),
@@ -1269,6 +1288,8 @@ async fn complete_locked(
                 &subject,
                 &fed.provider,
                 &locked.found.email,
+                // Kn-dev spec p9/09 R35: the link carries the method's node.
+                done.method().and_then(|m| m.node),
             )
             .await
             .map_err(|stop| match stop {

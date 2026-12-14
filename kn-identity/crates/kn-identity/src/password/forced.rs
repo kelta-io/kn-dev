@@ -87,6 +87,9 @@ pub struct Ticket {
     /// The second factor that sign-in completed with (C15).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub second_factor: Option<crate::mfa::SecondFactor>,
+    /// (kn-dev spec p9/09 R34) The method that sign-in proved: the session records it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub method: Option<crate::session::MethodId>,
 }
 
 impl Expires for Ticket {
@@ -176,6 +179,7 @@ pub(crate) async fn start(
         auth_method: expired,
         amr: done.amr().to_vec(),
         second_factor: done.second_factor(),
+        method: done.method(),
     };
     let max_bytes = values.max_request_bytes() + PENDING_OVERHEAD_BYTES + TICKET_OVERHEAD_BYTES;
     if state
@@ -338,8 +342,10 @@ async fn submit_bounded(
         None => None,
     };
     let reused = form.new.expose() == form.current.expose();
+    // Kn-dev spec p9/09 R29: the tenant's policy tightened by every live assignment's.
+    let assigned = found.as_ref().map_or(&[][..], |found| found.assignments.as_slice());
     let admitted = match state.core.password_policy(ctx.id(), deadline).await {
-        Ok(value) => value,
+        Ok(value) => value.for_person(assigned),
         Err(_) => return pages.unavailable(),
     };
     // The history-refusal limit answers before any hash (kn-dev spec p5/04 C6).
@@ -351,7 +357,17 @@ async fn submit_bounded(
     let user = found.as_ref().map(|f| f.user_id);
     let current = Secret::new(form.current.expose().clone());
     let purpose = Purpose::Change { user: ticket.user_id };
-    let checked = check_credential(&attempt, decided, purpose, &scope, &tenant_values, user, current, true).await;
+    let checked = check_credential(
+        &attempt,
+        decided,
+        purpose,
+        &scope,
+        &tenant_values,
+        user,
+        current,
+        crate::assignments::Verdict::Allowed,
+    )
+    .await;
     let (found, matched) = match (found, checked) {
         (Some(found), CredentialCheck::Matched(matched)) => (found, matched),
         (_, CredentialCheck::Busy | CredentialCheck::Unavailable) => {
@@ -475,6 +491,7 @@ async fn submit_bounded(
                 &credential.password_hash,
                 &hashed,
                 admitted.history_depth(),
+                admitted.node_depth(),
             )
             .await
             .map_err(|_| Unchanged::Unavailable)?;
@@ -547,7 +564,7 @@ async fn submit_bounded(
             let db_now = sql::now(&mut tx).await.map_err(|_| Unchanged::Unavailable)?;
             // The new session under the same lock, after the purges and before the commit (review
             // finding 7): a later change or sweep ends it too.
-            let done = crate::mfa::SecondFactorDone::carried(ticket.amr.clone(), ticket.second_factor);
+            let done = crate::mfa::SecondFactorDone::carried(ticket.amr.clone(), ticket.second_factor, ticket.method);
             let started = start_session(&state, &ctx, &tenant_values, &found, &done, &tx, &lock, db_now)
                 .await
                 .map_err(|_| Unchanged::Unavailable)?;

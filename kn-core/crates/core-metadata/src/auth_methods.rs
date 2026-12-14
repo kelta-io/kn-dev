@@ -63,6 +63,9 @@ pub const PROVIDER_REQUIRED: &str = "AUTH_METHOD_PROVIDER_REQUIRED";
 /// A `profiles` member that names no profile (`400`, kn-dev spec p5/06 C15).
 pub const PROFILE_UNKNOWN: &str = "AUTH_METHOD_PROFILE_UNKNOWN";
 
+/// Kn-dev spec p9/09 R12: the method's node is not its provider's.
+pub const NODE_MISMATCH: &str = "methodNodeMismatch";
+
 /// The write would leave no usable `INTERNAL` method (`409`).
 pub const LOCKOUT: &str = "AUTH_METHODS_LOCKOUT";
 
@@ -383,6 +386,43 @@ pub fn sort_sets(body: &mut Record) {
     }
 }
 
+/// Whether a write sets the method's provider: a create, or an update that changes it.
+fn keyed_provider(before: Option<&Record>, after: &Record) -> bool {
+    before.is_none_or(|b| b.get("provider") != after.get("provider"))
+}
+
+/// Kn-dev spec p9/09 R12: `methodNodeMismatch` at `orgNodeId` when an `oidc` method's node is not
+/// its provider's, or another method (or one of a tenant-wide provider) names a node.
+async fn node_mismatch(tx: &mut Tx<'_, '_>, after: &Record) -> Result<Option<FieldError>, WriteError> {
+    let node = crate::node_bound::node_of(after);
+    let provider = after.get("provider").and_then(Value::as_str).map(str::to_owned);
+    let expected = match (&provider, tx.tenant()) {
+        (Some(provider), Some(tenant)) => {
+            let found: Option<(Option<Uuid>,)> = on_conn!(tx, |conn| {
+                sqlx::query_as("SELECT org_node_id FROM oidc_provider WHERE tenant_id = $1 AND name = $2")
+                    .bind(tenant.as_uuid())
+                    .bind(provider)
+                    .fetch_optional(conn)
+                    .await?
+            });
+            match found {
+                Some((node,)) => node,
+                // The reference guard answers a missing provider.
+                None => return Ok(None),
+            }
+        }
+        _ => None,
+    };
+    if node == expected {
+        return Ok(None);
+    }
+    Ok(Some(FieldError::new(
+        crate::node_bound::ORG_NODE_ID,
+        NODE_MISMATCH,
+        "An oidc method names its provider's node; every other method names none",
+    )))
+}
+
 /// The `auth-methods` validator and normalizer.
 #[derive(Debug, Default)]
 pub struct Rules;
@@ -393,6 +433,11 @@ impl Rules {
         builder
             .normalize(COLLECTION, NAME, Arc::new(Self))
             .validator(COLLECTION, NAME, Arc::new(Self))
+            .defaults(
+                COLLECTION,
+                crate::node_bound::NAME_CONFLICT,
+                Arc::new(crate::node_bound::NameConflict(crate::node_bound::Table::Methods)),
+            )
     }
 }
 
@@ -422,9 +467,21 @@ impl ValidatorHook for Rules {
         after: &'a Record,
     ) -> BoxFuture<'a, Result<Vec<FieldError>, WriteError>> {
         async move {
+            // Kn-dev spec p9/09 R12: never the root.
+            if let Some(root) = crate::node_bound::root_problem(tx, after) {
+                return Ok(vec![root]);
+            }
             let errors = problems(after);
             if !errors.is_empty() {
                 return Ok(errors);
+            }
+            // Kn-dev spec p9/09 R12: an oidc method of a node-bound provider names its node; every
+            // other method names none. A provider that does not exist is the reference guard's.
+            let node_changed = before.is_none_or(|b| b.get("orgNodeId") != after.get("orgNodeId"));
+            if (keyed_provider(before, after) || node_changed)
+                && let Some(mismatch) = node_mismatch(tx, after).await?
+            {
+                return Ok(vec![mismatch]);
             }
             let unknown = unknown_profiles(tx, after).await?;
             if !unknown.is_empty() {
@@ -433,7 +490,7 @@ impl ValidatorHook for Rules {
             // `kind` is immutable: only a create or a provider change can make a duplicate, so an
             // edit of a row that already shares its kind (a state only a later kind can reach)
             // is not refused for it.
-            let keyed = before.is_none_or(|b| b.get("provider") != after.get("provider"));
+            let keyed = keyed_provider(before, after);
             if keyed && let Some(name) = existing(tx, after).await? {
                 return Err(WriteError::Conflict {
                     code: DUPLICATE,
@@ -451,7 +508,7 @@ impl ValidatorHook for Rules {
         StoredRead::each(
             &Trigger::AnyUpdate,
             COLLECTION,
-            &["kind", "provider", "userTypes", "mfa", "profiles"],
+            &["kind", "provider", "userTypes", "mfa", "profiles", "orgNodeId"],
         )
     }
 }

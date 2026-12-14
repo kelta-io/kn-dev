@@ -67,6 +67,7 @@ GET /{slug}/connected-app-grants/{id}
 DELETE /{slug}/connected-app-grants/{id}
 OPTIONS /{slug}/connected-app-grants/{id}
 POST /{slug}/federation/start
+POST /{slug}/federation/discover
 GET /{slug}/federation/callback/{provider}
 POST /{slug}/federation/confirm
 GET /{slug}/federated-identities
@@ -86,6 +87,7 @@ GET /{slug}/consent
 POST /{slug}/consent
 GET /{slug}/assignment-picker
 POST /{slug}/assignment-picker
+GET /{slug}/assignment-picker/other
 GET /{slug}/app-consents
 OPTIONS /{slug}/app-consents
 GET /{slug}/app-consents/{id}

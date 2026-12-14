@@ -1191,3 +1191,43 @@ async fn portal_existing_password_user_keeps_own_self_and_forced_change_flows(
     assert!(s.signs_in(user.login(), THIRD_PASSWORD).await);
     assert!(!s.credential(user.user_id).await.unwrap().force_change);
 }
+
+/// Kn-dev spec p9/09 R29: at sign-in a password expires at the shortest non-zero maximum age of
+/// the tenant's and of every live assignment's node (core combines each along its path): a
+/// node's 30 days beside the tenant's 90 expire a 31-day-old password; a node's `0` loosens
+/// nothing; with the node assignment gone the tenant's 90 apply again.
+#[sqlx::test(migrations = false)]
+async fn expiry_takes_the_shortest_node_age(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use crate::core_client::{NodePasswordPolicy, SignInPolicy};
+    let s = stack_with(pool, connect, vec![(crate::settings::MAX_AGE_DAYS, json!(90))], false).await;
+    let ada = s.user_with_password("ada@example.test", PASSWORD).await;
+    let strict = s.h.core.add_node("Strict", None);
+    let open = s.h.core.add_node("Open", None);
+    let node_age = |days: u32| SignInPolicy {
+        password: Some(NodePasswordPolicy {
+            min_length: 8,
+            max_age_days: days,
+            ..NodePasswordPolicy::default()
+        }),
+        ..SignInPolicy::default()
+    };
+    s.h.core.set_node_policy(strict, node_age(30));
+    s.h.core.set_node_policy(open, node_age(0));
+    let at_open = s.h.core.add_assignment(s.tenant, ada.user_id, open, "Open", &[]);
+    s.age_password(ada.user_id, 31).await;
+    assert!(
+        s.signs_in("ada@example.test", PASSWORD).await,
+        "0 loosens nothing, 90 holds"
+    );
+    let at_strict = s.h.core.add_assignment(s.tenant, ada.user_id, strict, "Strict", &[]);
+    let form = s.sign_in(&mut Jar::default(), "ada@example.test", PASSWORD).await;
+    assert_eq!(form.status, 200, "the change form: {}", form.body);
+    assert!(
+        form.body.contains(crate::pages::PASSWORD_EXPIRED_NOTICE.en()),
+        "{}",
+        form.body
+    );
+    s.h.core.remove_assignment(at_strict);
+    s.h.core.remove_assignment(at_open);
+    assert!(s.signs_in("ada@example.test", PASSWORD).await, "the tenant's 90 again");
+}

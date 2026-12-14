@@ -221,7 +221,7 @@ The quota case needs `PLATFORM_TOKEN` and `ALLOW_MUTATION=1`; the takeover case 
 The overlay's fixtures set tenant A's own quota values to `null` and the takeover confirmation to
 5 s.
 
-Slice p9/09's cases (specified, not built yet) need the `domains` overlay's DNS stand-in for the
+Slice p9/09's cases (built; add `p9/09` to `KN_SLICES`) need the `domains` overlay's DNS stand-in for the
 proof, as p9/10's do, and the Phase 5 test overlay's Keycloak for the federation cases
 ([`support/node-identity.ts`](support/node-identity.ts)):
 
@@ -238,7 +238,26 @@ DNS stand-in. Tenant A must allow them: both files check in `beforeAll` that
 none, the tier above 20 adds a day, fewer than one run makes), and fail at once with the reason:
 raise both tenant values for the run, or set them to `null`. The custom-host case also needs p9/10's
 `quota.max-custom-domains` room. Every case deletes its email domains, node values, providers,
-methods, credentials, realms and people. Add `p9/09` to `KN_SLICES` once the slice is built.
+methods, credentials, realms and people.
+
+**p9/09's first run (2026-12-14):** the stack was `compose.yaml` with `compose/overlays/test.yaml`,
+`compose/overlays/p2.yaml` and Keycloak (`compose/keycloak.yaml`, with `kn` trusting the test CA
+bundle), written with `KN_PHASE=5 KN_DOMAINS=1 scripts/stack-origin.sh`. It ran without the
+`domains` overlay, because the machine's Docker could not pull Pebble's images from ghcr.io. Tenant
+B, `PLATFORM_TOKEN`, `ALLOW_MUTATION=1`, a fresh `ADMIN_TOKEN` per spec file and tenant A's own
+`quota.max-email-domains` and `quota.email-domain-adds-per-day` (set to `null`) were in place. With
+`KN_PHASE=9 KN_SLICES=p9/01,p9/02,p9/03,p9/04,p9/05,p9/06,p9/07,p9/08,p9/09,p9/10`, 212 cases passed,
+3 failed and 104 were skipped or did not run. Two of the failures were faults in this slice's suite,
+both now fixed, and `node-identity.spec.ts` then passed 7 of 7 runnable cases:
+- **IN_USE:** a node's `IN_USE` names a provider and its method by natural key (p2/08 G2's
+  `dependants`), not by id.
+- **Picking a node that needs MFA** signs in again for that assignment, as p9/02 R33 does for a
+  profile. The MFA step follows the password.
+
+The third failure, `files-mcp.spec.ts`, is `424 FILES_STORE_UNAVAILABLE`: the stack had no file
+store. `email-domains.spec.ts` passed 10 cases. 15 of p9/09's cases skip without
+`DNS_STAND_IN_URL`; they still need a run on a machine that can pull the overlay's images. The p2
+overlay's `kn-bootstrap` needed the `kn_infra` grants to `kn_org_root` by hand, as in p9/11's run.
 
 Slice p9/06's cases run on p9/03's fixture (`support/reach.ts`) with
 the same `OIDC_*` client. `ADMIN_TOKEN` also writes flows, scheduled jobs, an approval process and

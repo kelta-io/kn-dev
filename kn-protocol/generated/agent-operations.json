@@ -2824,6 +2824,138 @@
     },
     {
       "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/org-node-email-domain-checks",
+      "operationId": "listOrgNodeEmailDomainChecks",
+      "caller": "admin",
+      "file": "openapi/core/org-node-email-domains.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_SETUP"
+        },
+        "toolset": "admin"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/org-node-email-domain-checks",
+      "operationId": "createOrgNodeEmailDomainCheck",
+      "caller": "admin",
+      "file": "openapi/core/org-node-email-domains.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "plan",
+        "detail": "A verified check activates the domain's discovery and provisioning; a person approves.",
+        "gate": {
+          "system": "MANAGE_USERS"
+        },
+        "toolset": "admin"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/org-node-email-domain-checks/{id}",
+      "operationId": "getOrgNodeEmailDomainCheck",
+      "caller": "admin",
+      "file": "openapi/core/org-node-email-domains.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_SETUP"
+        },
+        "toolset": "admin"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/org-node-email-domains",
+      "operationId": "listOrgNodeEmailDomains",
+      "caller": "admin",
+      "file": "openapi/core/org-node-email-domains.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_SETUP"
+        },
+        "toolset": "admin"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/org-node-email-domains",
+      "operationId": "createOrgNodeEmailDomain",
+      "caller": "admin",
+      "file": "openapi/core/org-node-email-domains.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "plan",
+        "detail": "A proven domain sends its addresses' sign-ins to a node; a person approves (kn-dev spec p9/09 R4).",
+        "gate": {
+          "system": "MANAGE_USERS"
+        },
+        "toolset": "admin"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/org-node-email-domains/{id}",
+      "operationId": "getOrgNodeEmailDomain",
+      "caller": "admin",
+      "file": "openapi/core/org-node-email-domains.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_SETUP"
+        },
+        "toolset": "admin"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/org-node-email-domains/{id}",
+      "operationId": "updateOrgNodeEmailDomain",
+      "caller": "admin",
+      "file": "openapi/core/org-node-email-domains.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "plan",
+        "detail": "Moves a domain's sign-ins to another node or changes its sign-in method; a person approves.",
+        "gate": {
+          "system": "MANAGE_USERS"
+        },
+        "toolset": "admin"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/org-node-email-domains/{id}",
+      "operationId": "deleteOrgNodeEmailDomain",
+      "caller": "admin",
+      "file": "openapi/core/org-node-email-domains.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "plan",
+        "detail": "Stops the domain's discovery and provisioning; a person approves.",
+        "gate": {
+          "system": "MANAGE_USERS"
+        },
+        "toolset": "admin"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
       "method": "POST",
       "path": "/api/org-node-invitations",
       "operationId": "createOrgNodeInvitation",

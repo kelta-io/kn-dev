@@ -60,14 +60,19 @@ pub const CANCELLABLE: [&str; 4] = [
 
 /// The tables the trigger `kn_org_node_frozen` guards (R27), besides every user collection's
 /// table (core-storage gives each one `DdlOp::CreateFrozenTrigger`). `org_node_domain` takes it on
-/// `INSERT` only: removing a domain from a frozen node stays allowed (R26, R39).
-pub const FROZEN: [&str; 6] = [
+/// `INSERT` only: removing a domain from a frozen node stays allowed (R26, R39). So do slice 09's
+/// node-bound sign-in rows (`org_node_email_domain`, `oidc_provider`, `auth_method`): none is
+/// added at a frozen node, and each may be removed so the purge can start (R39).
+pub const FROZEN: [&str; 9] = [
     "org_node",
     "org_assignment",
     "setting_value",
     "org_node_invitation",
     "document",
     "org_node_domain",
+    "org_node_email_domain",
+    "oidc_provider",
+    "auth_method",
 ];
 
 /// The tables with an `org_node_id` column the trigger does not guard, each with its reason
@@ -160,10 +165,22 @@ pub const PURGED: [(&str, &str); 18] = [
 
 /// R46: the tables with an `org_node_id` column whose rows at S block the purge instead (R39):
 /// the provider removes them first.
-pub const BLOCKING: [(&str, &str); 2] = [
+pub const BLOCKING: [(&str, &str); 5] = [
     (
         "org_node_domain",
         "a custom domain at S (10 R7): the provider removes it (R39)",
+    ),
+    (
+        "org_node_email_domain",
+        "an email domain at S (09 R5): configuration, removed through its API so its audit and events go out (R39)",
+    ),
+    (
+        "oidc_provider",
+        "an OIDC provider bound to a node of S (09 R12): configuration, removed through its API (R39)",
+    ),
+    (
+        "auth_method",
+        "a sign-in method bound to a node of S (09 R12): configuration, removed through its API (R39)",
     ),
     (
         "custom_host",

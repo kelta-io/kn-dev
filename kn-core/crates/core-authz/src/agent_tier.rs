@@ -111,6 +111,15 @@ pub const PLAN_ROUTES: &[PlanRoute] = &[
     plan("PATCH", "/api/org-node-domains/{id}", "updateOrgNodeDomain"),
     plan("DELETE", "/api/org-node-domains/{id}", "deleteOrgNodeDomain"),
     plan("POST", "/api/org-node-domain-checks", "createOrgNodeDomainCheck"),
+    // Kn-dev spec p9/09: an email domain's add, move, removal and check.
+    plan("POST", "/api/org-node-email-domains", "createOrgNodeEmailDomain"),
+    plan("PATCH", "/api/org-node-email-domains/{id}", "updateOrgNodeEmailDomain"),
+    plan("DELETE", "/api/org-node-email-domains/{id}", "deleteOrgNodeEmailDomain"),
+    plan(
+        "POST",
+        "/api/org-node-email-domain-checks",
+        "createOrgNodeEmailDomainCheck",
+    ),
     // Kn-dev spec p9/12 R20: a provision makes a node, its values, its seeds and an invitation.
     plan("POST", "/api/org-node-provisions", "provisionOrgNode"),
     plan("POST", "/api/tenant-module-applies", "applyTenantModulePlan"),

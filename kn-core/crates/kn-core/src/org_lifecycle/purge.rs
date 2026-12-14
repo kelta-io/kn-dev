@@ -306,6 +306,7 @@ impl Purge {
     ) -> Result<Vec<PendingReceipt>, BoxError> {
         let references = found.iter().filter(|b| b["kind"] == json!("reference")).count() as u64;
         let domains = found.iter().filter(|b| b["kind"] == json!("domain")).count() as u64;
+        let configs = found.iter().filter(|b| b["kind"] == json!("config")).count() as u64;
         let moved: Option<Uuid> = sqlx::query_scalar(BLOCK)
             .bind(tx.tenant().as_uuid())
             .bind(id)
@@ -323,6 +324,7 @@ impl Purge {
                 phase: at.to_owned(),
                 references,
                 domains,
+                configs,
             })
             .build()?;
         Ok(vec![kn_audit::enqueue(self.audit()?, tx, event).await?])

@@ -125,6 +125,7 @@ pub fn definition(module_id: &str, entry: &Declared) -> Definition {
         protected: true,
         guard: false,
         local: false,
+        combine: None,
         owner: core_model::platform::owner_of(module_id),
     }
 }

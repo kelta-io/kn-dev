@@ -304,7 +304,13 @@ async fn another_tenants_host_is_not_an_origin(pool: PgPoolOptions, connect: PgC
 /// custom host, a released host) it stays at the issuer's path. Never a `Domain`.
 #[sqlx::test(migrations = false)]
 async fn cookie_path_follows_a_custom_forwarded_host_only(pool: PgPoolOptions, connect: PgConnectOptions) {
-    let s = stack(pool, connect).await;
+    // Five sign-ins back to back from one address: each holds its admission until the failure
+    // floor, so the default four in flight would refuse the last on a slow machine.
+    let admission = vec![
+        (crate::settings::ADMISSION_ADDRESS, serde_json::json!(64)),
+        (crate::settings::ADMISSION_TENANT, serde_json::json!(64)),
+    ];
+    let s = stack_with(pool, connect, admission, false).await;
     let domain = s.h.custom_host(HOST, s.tenant, s.tenant).await;
     let globex = s.h.tenant("globex").await;
     s.h.custom_host("shop.globex.example", globex, globex).await;

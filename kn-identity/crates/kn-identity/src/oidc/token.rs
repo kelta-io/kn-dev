@@ -714,6 +714,7 @@ async fn redeem(
             device,
             binding: pick.bound(),
             sign_in_method: code.sign_in_method.as_deref(),
+            method: code.sign_in_method_id,
         },
     )
     .await;
@@ -850,6 +851,7 @@ mod tests {
             grant_id: None,
             expires_at: Timestamp::now(),
             sign_in_method: None,
+            sign_in_method_id: None,
         }
     }
 

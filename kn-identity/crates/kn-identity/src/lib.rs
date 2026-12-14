@@ -28,6 +28,7 @@ pub mod hosts;
 pub mod internal;
 pub mod keys;
 pub mod magic_link;
+pub mod method_removal;
 pub mod metrics;
 pub mod mfa;
 pub mod migrate;
@@ -269,7 +270,11 @@ pub fn service(
         &job_calls,
     )
     .on(connected_apps::CONFIG, wiring::connected_apps_handler(state.clone()))
-    .on(hosts::CUSTOM_HOSTS, wiring::custom_hosts_handler(state.hosts.clone()));
+    .on(hosts::CUSTOM_HOSTS, wiring::custom_hosts_handler(state.hosts.clone()))
+    .on(
+        method_removal::AUTH_METHODS,
+        wiring::method_removal_handler(state.clone()),
+    );
     // After the settings handler of each name (handlers run in order): a lowered history depth
     // prunes (kn-dev spec p5/04 C5).
     let prunes = password::history::Prunes::default();

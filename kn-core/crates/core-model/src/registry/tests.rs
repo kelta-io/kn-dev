@@ -52,6 +52,8 @@ fn built_from_embedded_package_without_db() {
             "org-node-offboardings",
             "org-node-tombstones",
             "org-node-domain-checks",
+            "org-node-email-domains",
+            "org-node-email-domain-checks",
             "ui-messages",
             "ui-slot-assignments",
             "validation-rules",

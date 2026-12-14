@@ -112,3 +112,23 @@ A failed renewal keeps serving the stored chain until its `notAfter`.
 **Revocations.** A release or a takeover deletes the host's keys at once and queues its chain
 (and any open authorization) in `custom_host_revocation`; the revocation job revokes with reason
 `cessationOfOperation`. A row that keeps failing is in that table with its `attempts`.
+
+## Email domains (kn-dev spec p9/09)
+
+A tenant proves a mail domain for a node of its tree (`org-node-email-domains`, setup page
+`core.email-domains`) so that a provider bound to that node (or above it) may sign its people in
+and provision them there. The proof, the resolvers, the clocks and the grace are the custom
+domains' above; the job `core.domain-checks` walks both collections. What differs:
+
+- An email domain is unique per tenant only. Two tenants may both hold `example.com` `ACTIVE`;
+  nothing is claimed in a platform table, and there is no takeover or `taken-over` lapse.
+- The checks' log is `GET /{slug}/api/org-node-email-domain-checks?filter[domain]=<id>`; a check
+  now is `POST /{slug}/api/org-node-email-domain-checks`.
+- A lapsed or removed domain fails the next sign-in through a node-bound provider with reason
+  `email-domain-not-verified` (audit `sign-in.failed`), and its JIT create with `409
+  PROVISIONING_DOMAIN_NOT_VERIFIED`. Restore the TXT record and run a check.
+- The quotas are `quota.max-email-domains` and `quota.email-domain-adds-per-day`.
+- Inspect a tenant's rows as `kn_platform`:
+  `SELECT domain, org_node_id, sign_in_method, status, lapsed_reason, last_check_result FROM org_node_email_domain WHERE tenant_id = '<id>'`.
+- A decommission deletes the tenant's email domains, node setting values, node-bound methods and
+  node-bound providers before its nodes; a sandbox copy carries none of them.

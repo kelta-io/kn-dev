@@ -5817,6 +5817,395 @@
       "successMediaType": null
     },
     {
+      "name": "list_org_node_email_domain_checks",
+      "operationId": "listOrgNodeEmailDomainChecks",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/org-node-email-domain-checks",
+      "file": "openapi/core/org-node-email-domains.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_SETUP"
+        },
+        "toolset": "admin"
+      },
+      "summary": "The kept checks (the last `domains.check.history-size` per email domain), newest first.",
+      "description": "",
+      "parameters": [
+        {
+          "name": "filter[domain]",
+          "in": "query",
+          "required": false,
+          "family": "filter",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "filter[result]",
+          "in": "query",
+          "required": false,
+          "family": "filter",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "fields[{type}]",
+          "in": "query",
+          "required": false,
+          "family": "fields",
+          "description": "A sparse fieldset: comma-separated attribute and relationship names of `{type}`. Every\nresource of that type in `data` and `included` has exactly those fields (`type`, `id`,\n`links` and `meta` stay). An unknown name answers `400` `INVALID_QUERY`,\n`source.parameter` `fields[{type}]`. Plain `fields` (no type) is `400`.\n",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "sort",
+          "in": "query",
+          "required": false,
+          "family": "sort",
+          "description": "Comma-separated field names; `-` before a name sorts it descending.",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "page[number]",
+          "in": "query",
+          "required": false,
+          "family": "page",
+          "description": "From 1. Below 1 or unparsable is the default, 1.",
+          "schema": {
+            "type": "string",
+            "default": "1"
+          }
+        },
+        {
+          "name": "page[size]",
+          "in": "query",
+          "required": false,
+          "family": "page",
+          "description": "Default: the setting `query.page-size.default` (20), itself clamped to `max-http`.\nClamped to 1 – `query.page-size.max-http` (200). Unparsable is the default. Only a size\nabove the maximum adds `meta.page.requestedSize` and `meta.page.clamped: true`.\n",
+          "schema": {
+            "type": "string",
+            "default": "20"
+          }
+        }
+      ],
+      "body": null,
+      "success": 200,
+      "successMediaType": "application/vnd.api+json"
+    },
+    {
+      "name": "create_org_node_email_domain_check",
+      "operationId": "createOrgNodeEmailDomainCheck",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/org-node-email-domain-checks",
+      "file": "openapi/core/org-node-email-domains.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "plan",
+        "detail": "A verified check activates the domain's discovery and provisioning; a person approves.",
+        "gate": {
+          "system": "MANAGE_USERS"
+        },
+        "toolset": "admin"
+      },
+      "summary": "Checks an email domain's proof now (`MANAGE_USERS`).",
+      "description": "The relationship `domain` (`400 reference` when missing or not the tenant's). The answer's `result` is `VERIFIED`, `RECORD_MISSING` or `DNS_ERROR` (R9). Within `domains.check.min-interval-seconds` of the email domain's last check asked here, `429 RATE_LIMIT_EXCEEDED` with `Retry-After`, and nothing runs.",
+      "parameters": [],
+      "body": {
+        "mediaType": "application/vnd.api+json",
+        "required": true,
+        "schema": {
+          "$ref": "schemas/core/org-node-email-domain-check.v1.schema.json#/$defs/create"
+        }
+      },
+      "success": 201,
+      "successMediaType": "application/vnd.api+json"
+    },
+    {
+      "name": "get_org_node_email_domain_check",
+      "operationId": "getOrgNodeEmailDomainCheck",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/org-node-email-domain-checks/{id}",
+      "file": "openapi/core/org-node-email-domains.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_SETUP"
+        },
+        "toolset": "admin"
+      },
+      "summary": "One check.",
+      "description": "",
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "name": "fields[{type}]",
+          "in": "query",
+          "required": false,
+          "family": "fields",
+          "description": "A sparse fieldset: comma-separated attribute and relationship names of `{type}`. Every\nresource of that type in `data` and `included` has exactly those fields (`type`, `id`,\n`links` and `meta` stay). An unknown name answers `400` `INVALID_QUERY`,\n`source.parameter` `fields[{type}]`. Plain `fields` (no type) is `400`.\n",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "body": null,
+      "success": 200,
+      "successMediaType": "application/vnd.api+json"
+    },
+    {
+      "name": "list_org_node_email_domains",
+      "operationId": "listOrgNodeEmailDomains",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/org-node-email-domains",
+      "file": "openapi/core/org-node-email-domains.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_SETUP"
+        },
+        "toolset": "admin"
+      },
+      "summary": "The tenant's verified email domains (`MANAGE_USERS` or `VIEW_SETUP`).",
+      "description": "",
+      "parameters": [
+        {
+          "name": "filter[domain]",
+          "in": "query",
+          "required": false,
+          "family": "filter",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "filter[status]",
+          "in": "query",
+          "required": false,
+          "family": "filter",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "filter[orgNode]",
+          "in": "query",
+          "required": false,
+          "family": "filter",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "fields[{type}]",
+          "in": "query",
+          "required": false,
+          "family": "fields",
+          "description": "A sparse fieldset: comma-separated attribute and relationship names of `{type}`. Every\nresource of that type in `data` and `included` has exactly those fields (`type`, `id`,\n`links` and `meta` stay). An unknown name answers `400` `INVALID_QUERY`,\n`source.parameter` `fields[{type}]`. Plain `fields` (no type) is `400`.\n",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "sort",
+          "in": "query",
+          "required": false,
+          "family": "sort",
+          "description": "Comma-separated field names; `-` before a name sorts it descending.",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "page[number]",
+          "in": "query",
+          "required": false,
+          "family": "page",
+          "description": "From 1. Below 1 or unparsable is the default, 1.",
+          "schema": {
+            "type": "string",
+            "default": "1"
+          }
+        },
+        {
+          "name": "page[size]",
+          "in": "query",
+          "required": false,
+          "family": "page",
+          "description": "Default: the setting `query.page-size.default` (20), itself clamped to `max-http`.\nClamped to 1 – `query.page-size.max-http` (200). Unparsable is the default. Only a size\nabove the maximum adds `meta.page.requestedSize` and `meta.page.clamped: true`.\n",
+          "schema": {
+            "type": "string",
+            "default": "20"
+          }
+        }
+      ],
+      "body": null,
+      "success": 200,
+      "successMediaType": "application/vnd.api+json"
+    },
+    {
+      "name": "create_org_node_email_domain",
+      "operationId": "createOrgNodeEmailDomain",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/org-node-email-domains",
+      "file": "openapi/core/org-node-email-domains.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "plan",
+        "detail": "A proven domain sends its addresses' sign-ins to a node; a person approves (kn-dev spec p9/09 R4).",
+        "gate": {
+          "system": "MANAGE_USERS"
+        },
+        "toolset": "admin"
+      },
+      "summary": "Adds an email domain to a node, `PENDING` until its proof is checked (`MANAGE_USERS`).",
+      "description": "`domain` (required, immutable), the relationship `orgNode` (required; any node of the tenant, the root included) and `signInMethod` (optional: the name of an `oidc` method whose node is at or above the domain's, R23; `400 reference`, `400 signInMethodKind`, `400 signInMethodNotAbove`). The answer carries the proof to publish: `verification.recordName` (`<domains.challenge.label>.<domain>`), `recordType` `TXT` and `recordValue` (`kn-domain-verification=<43 characters>`). `400 invalidHost`, `400 reservedHost`, `400 required`, `400 reference`; `409 CONFLICT` with `meta.id` for a domain the tenant already has; past `quota.max-email-domains` or `quota.email-domain-adds-per-day`, `409 QUOTA_EXCEEDED` with `meta.quota`, `meta.limit` and `meta.used`.",
+      "parameters": [],
+      "body": {
+        "mediaType": "application/vnd.api+json",
+        "required": true,
+        "schema": {
+          "$ref": "schemas/core/org-node-email-domain.v1.schema.json#/$defs/create"
+        }
+      },
+      "success": 201,
+      "successMediaType": "application/vnd.api+json"
+    },
+    {
+      "name": "get_org_node_email_domain",
+      "operationId": "getOrgNodeEmailDomain",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/org-node-email-domains/{id}",
+      "file": "openapi/core/org-node-email-domains.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_SETUP"
+        },
+        "toolset": "admin"
+      },
+      "summary": "One email domain. Another tenant's is `404`.",
+      "description": "",
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "name": "fields[{type}]",
+          "in": "query",
+          "required": false,
+          "family": "fields",
+          "description": "A sparse fieldset: comma-separated attribute and relationship names of `{type}`. Every\nresource of that type in `data` and `included` has exactly those fields (`type`, `id`,\n`links` and `meta` stay). An unknown name answers `400` `INVALID_QUERY`,\n`source.parameter` `fields[{type}]`. Plain `fields` (no type) is `400`.\n",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "body": null,
+      "success": 200,
+      "successMediaType": "application/vnd.api+json"
+    },
+    {
+      "name": "update_org_node_email_domain",
+      "operationId": "updateOrgNodeEmailDomain",
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/org-node-email-domains/{id}",
+      "file": "openapi/core/org-node-email-domains.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "plan",
+        "detail": "Moves a domain's sign-ins to another node or changes its sign-in method; a person approves.",
+        "gate": {
+          "system": "MANAGE_USERS"
+        },
+        "toolset": "admin"
+      },
+      "summary": "Moves an email domain to another node, or changes its sign-in method (`MANAGE_USERS`).",
+      "description": "Only the relationship `orgNode` and `signInMethod` change (`400 reference` for a node not the tenant's; the method keeps R23's rule, `400 signInMethodNotAbove` at `orgNode` when only the node moved). `domain` is `400 immutable`; every other attribute `400 readOnly`. The status and proof stay as they are (R6).",
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "body": {
+        "mediaType": "application/vnd.api+json",
+        "required": true,
+        "schema": {
+          "$ref": "schemas/core/org-node-email-domain.v1.schema.json#/$defs/update"
+        }
+      },
+      "success": 200,
+      "successMediaType": "application/vnd.api+json"
+    },
+    {
+      "name": "delete_org_node_email_domain",
+      "operationId": "deleteOrgNodeEmailDomain",
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/org-node-email-domains/{id}",
+      "file": "openapi/core/org-node-email-domains.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "plan",
+        "detail": "Stops the domain's discovery and provisioning; a person approves.",
+        "gate": {
+          "system": "MANAGE_USERS"
+        },
+        "toolset": "admin"
+      },
+      "summary": "Removes an email domain in any status, with its checks (`MANAGE_USERS`).",
+      "description": "Its addresses sign in by the tenant's own methods from the next sign-in; users it provisioned keep their accounts and assignments (R7).",
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "body": null,
+      "success": 204,
+      "successMediaType": null
+    },
+    {
       "name": "provision_org_node",
       "operationId": "provisionOrgNode",
       "server": "/{tenantSlug}",
@@ -10845,6 +11234,206 @@
             "id": {
               "type": "string",
               "format": "uuid"
+            },
+            "relationships": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "orgNode": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "type",
+                        "id"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "const": "org-nodes"
+                        },
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "schemas/core/org-node-email-domain-check.v1.schema.json#/$defs/create": {
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": [
+            "type",
+            "relationships"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "org-node-email-domain-checks"
+            },
+            "relationships": {
+              "type": "object",
+              "required": [
+                "domain"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "domain": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "type",
+                        "id"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "const": "org-node-email-domains"
+                        },
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "schemas/core/org-node-email-domain.v1.schema.json#/$defs/create": {
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": [
+            "type",
+            "attributes",
+            "relationships"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "org-node-email-domains"
+            },
+            "attributes": {
+              "type": "object",
+              "required": [
+                "domain"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "domain": {
+                  "type": "string"
+                },
+                "signInMethod": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "relationships": {
+              "type": "object",
+              "required": [
+                "orgNode"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "orgNode": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "type",
+                        "id"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "const": "org-nodes"
+                        },
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "schemas/core/org-node-email-domain.v1.schema.json#/$defs/update": {
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": [
+            "type",
+            "id"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "org-node-email-domains"
+            },
+            "id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "attributes": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "signInMethod": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
             },
             "relationships": {
               "type": "object",

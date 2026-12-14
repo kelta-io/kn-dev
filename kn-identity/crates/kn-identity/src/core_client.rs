@@ -163,6 +163,68 @@ pub struct LiveAssignment {
     pub last_used_at: Option<Timestamp>,
     /// When it was made.
     pub created_at: Timestamp,
+    /// (kn-dev spec p9/09 R25) The node and its ancestors, nearest first, the root last. A core
+    /// older than p9/09 sends none: an empty path holds only the root (see [`Self::on_path`]).
+    #[serde(default)]
+    pub org_node_path: Vec<Uuid>,
+    /// (kn-dev spec p9/09 R24, R25) The sign-in policy at the node, combined along its path by
+    /// core. `None` (an older core) is the tenant's: no node restriction.
+    #[serde(default)]
+    pub sign_in_policy: Option<SignInPolicy>,
+}
+
+impl LiveAssignment {
+    /// Whether `node` is this assignment's node or one of its ancestors (kn-dev spec p9/09 R18,
+    /// R26 (b)). `None` is the root, an ancestor of every node.
+    pub fn on_path(&self, node: Option<Uuid>) -> bool {
+        node.is_none_or(|node| self.org_node_id == node || self.org_node_path.contains(&node))
+    }
+
+    /// `allowedMethods` at the node (R26 (c)): `None` allows every method.
+    pub fn allowed_methods(&self) -> Option<&[String]> {
+        self.sign_in_policy.as_ref().and_then(|p| p.allowed_methods.as_deref())
+    }
+
+    /// `mfaRequired` at the node (R27).
+    pub fn node_mfa(&self) -> bool {
+        self.sign_in_policy.as_ref().is_some_and(|p| p.mfa_required)
+    }
+}
+
+/// The sign-in policy at an assignment's node (kn-protocol `user-lookup.v1` `signInPolicy`,
+/// kn-dev spec p9/09 R24, R25).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SignInPolicy {
+    /// `identity.sign-in.allowed-methods`: the method names that may bind here; `None`: all.
+    #[serde(default)]
+    pub allowed_methods: Option<Vec<String>>,
+    /// `identity.mfa.required`.
+    #[serde(default)]
+    pub mfa_required: bool,
+    /// The `identity.password.*` policy at the node (R29).
+    #[serde(default)]
+    pub password: Option<NodePasswordPolicy>,
+}
+
+/// The password policy at a node (kn-dev spec p9/09 R29): combined with the tenant's and every
+/// other live assignment's at each password set.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NodePasswordPolicy {
+    /// `identity.password.min-length`.
+    pub min_length: u32,
+    /// `identity.password.required-character-classes`: an unknown class fails the read (closed).
+    #[serde(default)]
+    pub required_character_classes: Vec<crate::password::policy::CharacterClass>,
+    /// `identity.password.history-depth`.
+    pub history_depth: u32,
+    /// `identity.password.max-age-days`.
+    pub max_age_days: u32,
+    /// `identity.password.dictionary-check`.
+    pub dictionary_check: bool,
+    /// `identity.password.personal-data-check`.
+    pub personal_data_check: bool,
 }
 
 /// Core's resource read (kn-dev spec p8/07 C11, C13, C21; kn-protocol
@@ -691,13 +753,15 @@ pub trait CoreApi: Send + Sync + 'static {
     }
     /// `GET /internal/identity/sign-in/{tenantId}?locales=…` (kn-dev spec p5/02 C7): the tenant's
     /// methods, theme and identity copy, at most [`sign_in::MAX_SIGN_IN_DATA_BYTES`], on the core
-    /// timeout. `locales` is already normalized ([`crate::pages::copy::locales`]). `org_node`, a
-    /// non-root node only, is sent as `orgNode` (kn-dev spec p9/08 R14): the theme, copy and brand
-    /// name at that node. A core without it fails closed.
+    /// timeout. `locales` is already normalized ([`crate::pages::copy::locales`]). `query`'s
+    /// `org_node`, a non-root node only, is sent as `orgNode` (kn-dev spec p9/08 R14): the theme,
+    /// copy and brand name at that node; its `discovery_node` as `discoveryNode` and its
+    /// `home_realm_domain` as `homeRealmDomain` (kn-dev spec p9/09 R20, R21). A core without it
+    /// fails closed.
     fn sign_in_data<'a>(
         &'a self,
         _tenant: Uuid,
-        _org_node: Option<Uuid>,
+        _query: sign_in::Query<'a>,
         _locales: &'a [String],
     ) -> BoxFuture<'a, Result<sign_in::SignInData, sign_in::SignInDataError>> {
         Box::pin(async { Err(sign_in::SignInDataError::Unavailable("no sign-in data".to_owned())) })
@@ -1085,11 +1149,11 @@ impl CoreApi for HttpCore {
     fn sign_in_data<'a>(
         &'a self,
         tenant: Uuid,
-        org_node: Option<Uuid>,
+        query: sign_in::Query<'a>,
         locales: &'a [String],
     ) -> BoxFuture<'a, Result<sign_in::SignInData, sign_in::SignInDataError>> {
         // Logged by the caller, once per tenant per minute (`pages::read`).
-        Box::pin(sign_in::read(self, tenant, org_node, locales))
+        Box::pin(sign_in::read(self, tenant, query, locales))
     }
 
     fn connected_apps<'a>(
@@ -1354,7 +1418,9 @@ mod tests {
         };
         assert!(core.audit_receipts(lookup).await.is_err());
         core.principal_grant_jwks().await.unwrap();
-        core.sign_in_data(t, None, &["en".to_owned()]).await.unwrap();
+        core.sign_in_data(t, sign_in::Query::default(), &["en".to_owned()])
+            .await
+            .unwrap();
         core.connected_apps(Some(t), Some("a.b")).await.unwrap();
         core.connected_app(t, u, Some(u)).await.unwrap();
         core.module_call_jwks().await.unwrap();
@@ -1482,7 +1548,7 @@ mod tests {
             Err(CoreError::Unavailable(_))
         ));
         assert!(matches!(
-            core.sign_in_data(t, None, &[]).await,
+            core.sign_in_data(t, sign_in::Query::default(), &[]).await,
             Err(sign_in::SignInDataError::Unavailable(_))
         ));
         assert!(started.elapsed() < Duration::from_secs(3));

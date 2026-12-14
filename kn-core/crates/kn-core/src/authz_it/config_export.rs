@@ -452,3 +452,86 @@ async fn the_catalog_guard_is_exclusive_with_a_platform_writer(pool: PgPoolOptio
     assert!(writer.has_export_write_guard(&scope));
     writer.rollback().await.unwrap();
 }
+
+/// Kn-dev spec p9/09 R12, C12 (the test map's `config_it::node_bound_rows_leave_the_config_tree`):
+/// a node-bound provider and method are their node's data: the export, the config items and the
+/// plan's tree never hold them, while a tenant-wide provider stays config.
+pub(crate) async fn node_bound_rows_leave_the_config_tree(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    h.package_installed(&h.a).await;
+    let north = h.region_node(&h.a, "North").await;
+    super::sandboxes::bound_provider(&h, &h.a, north, "node-idp").await;
+    let issuer = "https://wide-idp.example.com/realm";
+    super::oidc_providers::oidc_credential(&h, &h.a, "wide-client", issuer, "kn", "wideSecret1").await;
+    super::oidc_providers::provider(&h, &h.a, "wide-idp", issuer, "kn", "wide-client").await;
+
+    let (status, body) = h.export(&h.a, h.a.admin, json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let names = |kind: &str| -> Vec<String> {
+        verified(&body)
+            .items
+            .iter()
+            .filter(|i| i.kind == kind)
+            .map(|i| i.content["name"].as_str().unwrap_or_default().to_owned())
+            .collect()
+    };
+    assert!(names("oidc-providers").contains(&"wide-idp".to_owned()), "{body}");
+    assert!(!names("oidc-providers").contains(&"node-idp".to_owned()), "{body}");
+    assert!(
+        !names("auth-methods").contains(&"node-idp-sign-in".to_owned()),
+        "{body}"
+    );
+    assert!(
+        !body.to_string().contains(&north.to_string()),
+        "the node is in the export"
+    );
+    for kind in ["oidc-providers", "auth-methods"] {
+        let (status, items) = h
+            .get(&config_path(&h.a, &format!("types/{kind}/items")), &h.a, h.a.admin)
+            .await;
+        assert_eq!(status, StatusCode::OK, "{items}");
+        assert!(!items.to_string().contains("node-idp"), "{kind}: {items}");
+    }
+}
+
+/// Kn-dev spec p9/09 R12 (the test map's `config_it::a_node_with_a_provider_is_not_deleted`): a
+/// node a provider or method names cannot be deleted: `409 IN_USE` naming them.
+pub(crate) async fn a_node_with_a_provider_is_not_deleted(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let north = h.region_node(&h.a, "North").await;
+    super::sandboxes::bound_provider(&h, &h.a, north, "node-idp").await;
+    let (status, body) = h.delete(&h.a, h.a.admin, "org-nodes", &north.to_string()).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["errors"][0]["code"], "IN_USE", "{body}");
+    let text = body.to_string();
+    assert!(
+        text.contains("oidc-providers") && text.contains("auth-methods"),
+        "{body}"
+    );
+    assert!(text.contains("/orgNodeId"), "{body}");
+}
+
+/// Kn-dev spec p9/09 R12 (the test map's `config_it::a_node_bound_name_is_unique_across_config`):
+/// a provider's name is unique in the tenant across nodes: a tenant-wide row and a node-bound one
+/// never share it (`409 CONFLICT` with `meta.id`).
+pub(crate) async fn a_node_bound_name_is_unique_across_config(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let north = h.region_node(&h.a, "North").await;
+    let south = h.region_node(&h.a, "South").await;
+    super::sandboxes::bound_provider(&h, &h.a, north, "shared").await;
+    let issuer = "https://shared.example.com/realm";
+    super::oidc_providers::oidc_credential(&h, &h.a, "wide-client", issuer, "kn", "wideSecret1").await;
+    let wide = super::oidc_providers::provider_attributes("shared", issuer, "kn", "wide-client");
+    let (status, body) = h.post(&h.a, h.a.admin, "oidc-providers", wide.clone()).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["errors"][0]["code"], "CONFLICT", "{body}");
+    assert!(body["errors"][0]["meta"]["id"].is_string(), "{body}");
+    let mut elsewhere = wide;
+    elsewhere["orgNodeId"] = json!(south);
+    let (status, body) = h.post(&h.a, h.a.admin, "oidc-providers", elsewhere).await;
+    assert_eq!(status, StatusCode::CONFLICT, "another node: {body}");
+    let method = json!({"name": "shared-sign-in", "kind": "oidc", "provider": "shared",
+        "userTypes": ["INTERNAL"], "enabled": false});
+    let (status, body) = h.post(&h.a, h.a.admin, "auth-methods", method).await;
+    assert_eq!(status, StatusCode::CONFLICT, "a method's name too: {body}");
+}

@@ -43,7 +43,18 @@ pub async fn of_recipient(tx: &mut TenantTx<'_>, lock: &UserLock) -> Result<Opti
 pub async fn invitee_live(tx: &mut TenantTx<'_>, lock: &UserLock) -> Result<Vec<LiveAssignment>, store::Error> {
     lock.check(tx).map_err(|_| store::Error::Invalid)?;
     let rows = core_identity_data::assignments::invitee_live_of(tx, lock.user()).await?;
-    Ok(rows.into_iter().map(live_assignment).collect())
+    let mut live = Vec::with_capacity(rows.len());
+    for row in rows {
+        // Kn-dev spec p9/09 R18: a node-bound method is judged on the path. Core's lookup, which
+        // also carries the node's sign-in policy, does not answer a pending user; the policy's
+        // `allowedMethods` is judged again when the activated user's code is issued (the
+        // assignment pick, R26).
+        let path = core_identity_data::assignments::path_of(tx, row.org_node_id).await?;
+        let mut assignment = live_assignment(row);
+        assignment.org_node_path = path;
+        live.push(assignment);
+    }
+    Ok(live)
 }
 
 /// Core's listed assignment as the lookup's member.
@@ -57,6 +68,9 @@ fn live_assignment(row: core_identity_data::assignments::Listed) -> LiveAssignme
         profile_name: row.profile_name,
         last_used_at: row.last_used_at,
         created_at: row.created_at,
+        // The path and policy are core's lookup's; `invitee_live` adds the path.
+        org_node_path: Vec::new(),
+        sign_in_policy: None,
     }
 }
 
@@ -94,6 +108,8 @@ mod tests {
             profile_name: "Standard User".to_owned(),
             last_used_at: last.map(|s| Timestamp::from_second(s).unwrap()),
             created_at: Timestamp::from_second(created).unwrap(),
+            org_node_path: Vec::new(),
+            sign_in_policy: None,
         }
     }
 
