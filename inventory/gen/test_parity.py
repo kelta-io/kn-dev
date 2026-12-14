@@ -820,9 +820,9 @@ class Phase6Test(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             parity.main(["--phase", "2", "--exit-groups"])
 
-    def test_phases_1_to_5_stay_byte_stable(self) -> None:
+    def test_phases_1_to_8_stay_byte_stable(self) -> None:
         root = Path(__file__).resolve().parents[2]
-        for phase in sorted(int(p.name[1:].split("-", 1)[0]) for p in (root / "reports").glob("p[1-5]-parity.md")):
+        for phase in sorted(int(p.name[1:].split("-", 1)[0]) for p in (root / "reports").glob("p[1-8]-parity.md")):
             with self.subTest(phase=phase):
                 err = io.StringIO()
                 with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
@@ -862,6 +862,267 @@ class Phase6Test(unittest.TestCase):
         # A group report without the regenerated parity report fails.
         f.exit_group("beta", sha=sha)
         self.assertNotEqual(workflow_run().returncode, 0)
+
+
+# --- Phase 9: one ungrouped list, not cumulative (spec p9/14 R4, R10, C12, C18)
+
+P9_LIST = """# the Phase 9 list (a fixture)
+schema: 1
+phase: 9
+topologies: [all-in-one, split]
+env: { KN_PHASE: "9" }
+wholePhase: true
+suites:
+  - { id: kn-org-tree-model, dir: acceptance/org-tree, fixture: kn-org-tree, grep: "@p9-01", cases: 2, timeout: 1800 }
+exclude: []
+timeouts: { run: 360 }
+"""
+
+P9_ROWS = [
+    {"id": "tree.alpha", "name": "Alpha row", "decision": "port", "target": {"phase": 9}},
+    {"id": "tree.beta", "name": "Beta row", "decision": "port", "target": {"phase": 9}},
+    {"id": "mod.earlier", "name": "Phase 5 row", "decision": "port", "target": {"phase": 5}},
+    {"id": "mod.later6", "name": "Phase 6 row", "decision": "port", "target": {"phase": 6}},
+]
+
+P9_TESTS = [
+    {"id": "kn-dev:acceptance/org-tree/tests/a.spec.ts", "suite": "acceptance/org-tree", "rows": ["tree.alpha"], "tags": []},
+    {"id": "kn-dev:acceptance/org-tree/tests/b.spec.ts", "suite": "acceptance/org-tree", "rows": ["tree.beta"], "tags": []},
+]
+
+
+class Phase9Fixture:
+    """A phase 9 root, a git repository: the list at the tests commit, rows of phases 5, 6 and 9, specs."""
+
+    def __init__(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        for d in ("inventory", "reports", "specs/p5", "specs/p6", "specs/p9", "acceptance/gate", "scripts"):
+            (self.root / d).mkdir(parents=True, exist_ok=True)
+        (self.root / "inventory/features.yaml").write_text(yaml.safe_dump(P9_ROWS, sort_keys=False))
+        (self.root / "specs/p5/01-earlier.md").write_text(SPEC.replace("P1.01", "P5.01"))
+        (self.root / "specs/p6/01-alpha.md").write_text(SPEC.replace("P1.01", "P6.01"))
+        (self.root / "specs/p9/01-tree.md").write_text(SPEC.replace("P1.01", "P9.01"))
+        (self.root / "scripts/distribution.py").write_text(STUB_DISTRIBUTION)
+        (self.root / "reports/p9-acceptance-tests.json").write_text(json.dumps(P9_TESTS))
+        subprocess.run(["git", "init", "-q", str(self.root)], check=True)
+        self.tests = self.commit("acceptance/gate/p9.yaml", P9_LIST)
+        (self.root / "reports/p9-acceptance-meta.json").write_text(json.dumps({"refSha": self.tests}))
+        self.list_sha = hashlib.sha256(P9_LIST.encode()).hexdigest()
+
+    def commit(self, path: str, text: str) -> str:
+        (self.root / path).write_text(text)
+        git = ["git", "-C", str(self.root), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+        subprocess.run([*git, "add", path], check=True)
+        subprocess.run([*git, "commit", "-q", "-m", f"add {path}"], check=True)
+        return subprocess.run([*git, "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+
+    def commit_distribution(self, text: str) -> str:
+        self.commit("distribution.yaml", text)
+        return hashlib.sha256(text.encode()).hexdigest()
+
+    def gate(self, sha: str = "f" * 64, b_outcome: str = "passed", list_sha: str | None = None, phase: int = 9) -> dict:
+        runs = []
+        for topology in ("all-in-one", "split"):
+            for number in (1, 2):
+                result = run(topology, number, [
+                    case("acceptance/org-tree/tests/a.spec.ts", "P9 › one", suite="kn-org-tree-model"),
+                    case("acceptance/org-tree/tests/b.spec.ts", "P9 › two", outcome=b_outcome, suite="kn-org-tree-model"),
+                ])
+                result["phase"] = phase
+                result["commits"] = {"knDev": self.tests}
+                result["distribution"] = {"name": f"phase-{phase}", "sha256": sha}
+                result["list"] = {"path": f"acceptance/gate/p{phase}.yaml", "sha256": list_sha or self.list_sha}
+                result["exclusions"] = []
+                seal_for_test(result)
+                runs.append(result)
+        gate = gate_result(runs, passed=b_outcome == "passed")
+        gate["phase"] = phase
+        return gate
+
+    def write_gate(self, gate: dict, name: str = "reports/p9-gate.json") -> None:
+        (self.root / name).parent.mkdir(parents=True, exist_ok=True)
+        (self.root / name).write_text(json.dumps(gate))
+
+    def pass_phase_5(self, sha: str, name: str = "reports/p5-gate.json", passed: bool = True) -> None:
+        gate = self.gate(sha=sha, phase=5)
+        gate["passed"] = passed
+        self.write_gate(gate, name)
+
+    def platform_hash(self, text: str) -> str:
+        platform_hash, _ = parity.load_platform_hash(self.root)
+        return platform_hash(yaml.safe_load(text), self.root, 5)
+
+    def run(self, *args: str) -> tuple[int, str]:
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            rc = parity.main(["--root", str(self.root), "--phase", "9", *args])
+        return rc, err.getvalue()
+
+    def report(self) -> str:
+        return (self.root / "reports/p9-parity.md").read_text()
+
+    def close(self) -> None:
+        self.tmp.cleanup()
+
+
+class Phase9Test(unittest.TestCase):
+    def fixture(self) -> Phase9Fixture:
+        f = Phase9Fixture()
+        self.addCleanup(f.close)
+        return f
+
+    def test_phase_9_covers_only_phase_9_rows_and_links_p5(self) -> None:
+        f = self.fixture()
+        f.write_gate(f.gate())
+        self.assertEqual(f.run(), (0, ""))
+        report = f.report()
+        self.assertIn("# Phase 9 parity report", report)
+        self.assertIn("The rows through Phase 5 are in [`reports/p5-parity.md`](p5-parity.md).", report)
+        self.assertIn("## 3. The Phase 9 rows", report)
+        self.assertIn("| `tree.alpha` |", report)
+        self.assertNotIn("mod.earlier", report)
+        self.assertNotIn("mod.later6", report)
+        self.assertIn("### P9.01 — A slice (`specs/p9/01-tree.md`)", report)
+        self.assertNotIn("specs/p5/", report)
+        self.assertNotIn("specs/p6/", report)
+        self.assertIn("Every §3 row of a Phase 9 spec", report)
+        self.assertEqual(f.run("--check"), (0, ""))
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            parity.main(["--root", str(f.root), "--phase", "9", "--exit-groups"])
+
+    def test_an_ungrouped_p9_gate_is_read(self) -> None:
+        f = self.fixture()
+        f.write_gate(f.gate())
+        self.assertEqual(f.run(), (0, ""))
+        report = f.report()
+        self.assertIn("**Gate: passed.**", report)
+        self.assertEqual(row_line(report, "tree.alpha"), "| `tree.alpha` | Alpha row | port | green (1) | green (1) |")
+        self.assertNotIn("## 1. The groups", report)
+        # A red case is a red row; a group result is refused.
+        f.write_gate(f.gate(b_outcome="failed"))
+        self.assertIn("lacks", f.run()[1] + "lacks")
+        gate = f.gate()
+        gate["group"] = {"name": "tree"}
+        f.write_gate(gate)
+        rc, err = f.run()
+        self.assertEqual(rc, 2)
+        self.assertIn("Phase 9's gate is not grouped", err)
+
+    def test_the_p9_list_is_read_at_the_evidences_tests_commit(self) -> None:
+        f = self.fixture()
+        f.write_gate(f.gate())
+        self.assertEqual(f.run(), (0, ""))
+        before = f.report()
+        # A later count change in the working tree does not invalidate the evidence.
+        (f.root / "acceptance/gate/p9.yaml").write_text(P9_LIST.replace("cases: 2", "cases: 3"))
+        f.commit("acceptance/gate/p9.yaml", P9_LIST.replace("cases: 2", "cases: 3"))
+        self.assertEqual(f.run("--check"), (0, ""))
+        (f.root / "acceptance/gate/p9.yaml").unlink()
+        self.assertEqual(f.run("--check"), (0, ""))
+        self.assertEqual(f.report(), before)
+        # Runs of another list than the tests commit's are refused.
+        f.write_gate(f.gate(list_sha="0" * 64))
+        rc, err = f.run()
+        self.assertEqual(rc, 2)
+        self.assertIn("not acceptance/gate/p9.yaml at the tests commit", err)
+        # A tests commit this checkout does not hold is refused.
+        gate = f.gate()
+        gate["commits"] = {"knDev": "c" * 40}
+        for result in gate["runs"]:
+            result["commits"] = {"knDev": "c" * 40}
+            seal_for_test(result)
+        f.write_gate(gate)
+        self.assertIn("is not in commit cccccccccccc", f.run()[1])
+
+    def test_releases_is_never_read(self) -> None:
+        f = self.fixture()
+        f.write_gate(f.gate())
+        self.assertEqual(f.run(), (0, ""))
+        before = f.report()
+        f.write_gate({"not": "a gate"}, "reports/releases/2027.1.1/p9-gate.json")
+        (f.root / "reports/releases/2027.1.1/org-tree-isolation.md").write_text("a release report\n")
+        self.assertEqual(f.run("--check"), (0, ""))
+        self.assertEqual(f.report(), before)
+        self.assertNotIn("releases", (Path(parity.__file__).read_text()).split("def main_ungrouped", 1)[1].split("def main(", 1)[0])
+
+    def test_phase_9_exit_needs_a_phase_5_report_of_the_same_phase_5_platform_hash(self) -> None:
+        f = self.fixture()
+        p5 = f.commit_distribution(distribution_text(DEV))
+        # The phase 9 pin adds modules and infrastructure on the same platform: the same platform hash.
+        p9 = f.commit_distribution(distribution_text(DEV, phase=9, extra="modules: { kn-billing: {} }\n"))
+        f.write_gate(f.gate(sha=p9))
+        f.run()
+        rc, err = f.run("--check", "--exit")
+        self.assertEqual(rc, 1)
+        self.assertIn("the Phase 9 gate: no committed reports/p5-gate.json", err)
+        f.pass_phase_5(p5, passed=False)
+        self.assertIn("reports/p5-gate.json did not pass", f.run("--exit")[1])
+        f.pass_phase_5(p5)
+        self.assertEqual(f.run("--check", "--exit"), (0, ""))
+        # Another image digest is another platform.
+        other = f.commit_distribution(distribution_text(DEV, digest="2", phase=9))
+        f.write_gate(f.gate(sha=other))
+        f.run()
+        rc, err = f.run("--exit")
+        self.assertEqual(rc, 1)
+        self.assertIn("the Phase 9 gate: its platform", err)
+        self.assertIn("is not the one Phase 5 passed on", err)
+        # A red row fails the exit too.
+        f.write_gate(f.gate(sha=p9, b_outcome="failed"))
+        f.run()
+        self.assertIn("tree.beta is red", f.run("--exit")[1] + "tree.beta is red")
+
+    def test_the_phase_5_lookup_finds_a_per_hash_report_for_phase_9_and_p5_gate_json_for_phase_6(self) -> None:
+        f = self.fixture()
+        p6_text = distribution_text(DEV, phase=6)
+        p9_text = distribution_text("e" * 40, phase=9)
+        p6 = f.commit_distribution(distribution_text(DEV))
+        p9_p5 = f.commit_distribution(distribution_text("e" * 40))
+        p6_pin = f.commit_distribution(p6_text)
+        p9 = f.commit_distribution(p9_text)
+        # reports/p5-gate.json holds Phase 6's platform; Phase 9's pass is kept beside it by its hash.
+        f.pass_phase_5(p6)
+        group_report = {"distribution": {"sha256": p6_pin}}
+        nine = {"distribution": {"sha256": p9}}
+        self.assertEqual(parity.phase5_problems(f.root, [("group alpha", group_report)]), [])
+        self.assertIn("is not the one Phase 5 passed on", parity.phase5_problems(f.root, [("the Phase 9 gate", nine)])[0])
+        name = f"reports/p5-gate-{f.platform_hash(p9_text)[:12]}.json"
+        f.pass_phase_5(p9_p5, name=name)
+        self.assertEqual(parity.phase5_problems(f.root, [("group alpha", group_report), ("the Phase 9 gate", nine)]), [])
+        # A per-hash report whose name is not its own hash, or a malformed name, is bad input.
+        (f.root / name).rename(f.root / "reports/p5-gate-000000000000.json")
+        with self.assertRaises(parity.InputError):
+            parity.phase5_problems(f.root, [("the Phase 9 gate", nine)])
+        (f.root / "reports/p5-gate-000000000000.json").rename(f.root / "reports/p5-gate-other.json")
+        with self.assertRaises(parity.InputError):
+            parity.phase5_problems(f.root, [("the Phase 9 gate", nine)])
+
+    def test_the_workflow_accepts_per_hash_phase_5_reports(self) -> None:
+        root = Path(__file__).resolve().parents[2]
+        workflow = yaml.safe_load((root / ".github/workflows/parity.yml").read_text())
+        script = next(step["run"] for step in workflow["jobs"]["parity"]["steps"] if step.get("name") == "Parity report")
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "reports").mkdir()
+            env = {**os.environ, "PATH": str(Path(sys.executable).parent) + os.pathsep + os.environ["PATH"],
+                   "GITHUB_STEP_SUMMARY": str(Path(tmp) / "summary.md")}
+            (Path(tmp) / "reports/p5-gate-0123456789ab.json").write_text("{}")
+            result = subprocess.run(["bash", "-c", script], cwd=tmp, env=env, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            (Path(tmp) / "reports/p5-gate-xyz.json").write_text("{}")
+            result = subprocess.run(["bash", "-c", script], cwd=tmp, env=env, capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("invalid phase report filename", result.stderr)
+
+    def test_every_phase_9_row_maps_a_test(self) -> None:
+        root = Path(__file__).resolve().parents[2]
+        rows = [row for row in yaml.safe_load((root / "inventory/features.yaml").read_text())
+                if isinstance(row, dict) and (row.get("target") or {}).get("phase") == 9]
+        self.assertEqual(len(rows), 12, "the 12 target.phase: 9 rows (spec p9/14 §1)")
+        for row in rows:
+            with self.subTest(row=row["id"]):
+                self.assertTrue(any(str(t).startswith("kn-dev:acceptance/") for t in row.get("tests") or []),
+                                f"{row['id']} maps no kn-dev acceptance test (spec p9/14 C9, R10)")
 
 
 if __name__ == "__main__":

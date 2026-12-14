@@ -22,6 +22,7 @@ import { expect, test, type APIRequestContext, type PlaywrightWorkerArgs } from 
 import { admin, adminSetting, call, expectStatus, isRecord, resourceOf, resourcesOf, RUN, type ApiResult, type Client, type Resource } from './org-tree';
 import { checkUntil as checkHostUntil, dnsStandIn, publishTxt, proofOf } from './domains';
 import { Browser, claim, formWith, issuer, issuerCall, profileIdOf, type Form, type Page, type Person } from './sign-in';
+import { registerSecret } from './run-secrets';
 
 export const EMAIL_DOMAINS = 'org-node-email-domains';
 export const EMAIL_CHECKS = 'org-node-email-domain-checks';
@@ -404,7 +405,7 @@ export class Keycloak {
   async realm(redirectUri: string): Promise<Realm> {
     const name = unique('acc-p909');
     expect(await this.call('POST', '/realms', { realm: name, enabled: true, sslRequired: 'external' }), `create realm ${name}`).toBe(201);
-    const clientSecret = randomBytes(24).toString('base64url');
+    const clientSecret = registerSecret(randomBytes(24).toString('base64url'));
     const realm = { name, issuer: `${keycloak.issuerOrigin}/realms/${name}`, clientId: 'kelta', clientSecret };
     const client = await this.call('POST', `/realms/${name}/clients`, {
       clientId: 'kelta',

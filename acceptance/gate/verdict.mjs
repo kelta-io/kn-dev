@@ -8,6 +8,9 @@
 //       Runs `playwright test --list` for every Playwright entry (the gate's env, KN_SLICES unset,
 //       the entry's grep) and fails unless each listed count equals the entry's `cases`, printing
 //       the right numbers and each suite's gate cases per topology. Needs each suite installed.
+//       With `wholePhase: true` (spec p9/14 C2) it also lists every suite folder of acceptance/
+//       with --grep @p<phase>- and fails on a case of the phase no entry, or two entries, select:
+//       then every suite folder must be installed.
 //   verdict.mjs plan --topology <all-in-one|split> [--groups <a,b>] [--list <gate list>]
 //       Prints the topology's steps as JSON, in run order: id, kind, dir, env, and the Playwright
 //       arguments, expected case count and timeout, or the probe scripts with their PASS counts
@@ -40,7 +43,7 @@ import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { GATE_DIR, groupHash, groupsClosure, InputError, loadList, needsOf, planOf, REPO_ROOT } from "./lib/list.mjs";
-import { countsOf, countsReport } from "./lib/counts.mjs";
+import { countsOf, countsReport, wholePhaseProblems } from "./lib/counts.mjs";
 import { merge, runsFrom } from "./lib/merge.mjs";
 import { executionReceipt, sealExecution } from "./lib/execution.mjs";
 import { readJson, summaryOf } from "./lib/run.mjs";
@@ -81,7 +84,9 @@ function main(argv) {
       return 0;
     }
     case "counts": {
-      const { text, fixes } = countsReport(loaded, countsOf(loaded, path.resolve(values.root)));
+      const root = path.resolve(values.root);
+      const rows = countsOf(loaded, root);
+      const { text, fixes } = countsReport(loaded, rows, wholePhaseProblems(loaded, root, rows));
       console.log(text);
       if (fixes.length === 0) {
         console.log(`every case count in ${loaded.path} matches playwright test --list`);

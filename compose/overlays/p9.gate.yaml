@@ -1,0 +1,27 @@
+# Phase 9 all-in-one gate overlay (kn-dev spec p9/14 C5), layered last, after
+# compose/overlays/p9.test.yaml:
+#
+#   python3 scripts/distribution.py --file <phase 9 file> stack-files all-in-one --phase 9
+#
+# Pebble, the DNS stand-in and the edge's TLS front run their pinned images by digest (their
+# image lines in compose/pebble.yaml and p9.test.yaml are distribution.yaml's `infrastructure`
+# entries, checked by `distribution.py check`), build nothing and publish no port: the runner
+# container reaches them on the stack's network (DNS_STAND_IN_URL http://dns-stand-in:8055,
+# EDGE_TLS_URL https://kn:8443, Pebble's management API https://pebble:15000). Core's copy of
+# Pebble's directory CA comes by content from KN_GATE_PEBBLE_CA (scripts/gate.sh reads it from
+# compose/pebble/pebble-minica-root.test-only.pem, as it does KN_GATE_KEYCLOAK_CERT): a CI
+# runner's Docker daemon cannot see the runner's checkout. Pebble's own config is inline in
+# compose/pebble.yaml. The split stack's gate overlay is compose/overlays/split.p9.gate.yaml.
+x-kn-phase: 9
+
+services:
+  kn:
+    ports: !reset []
+  dns-stand-in:
+    ports: !reset []
+  pebble:
+    ports: !reset []
+
+configs:
+  pebble-minica: !override
+    environment: KN_GATE_PEBBLE_CA

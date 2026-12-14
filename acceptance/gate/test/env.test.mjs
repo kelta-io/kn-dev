@@ -636,6 +636,103 @@ describe("env.sh", () => {
     }
   });
 
+  // Spec p9/14 C3, R3, R7: every variable of acceptance/org-tree's README, so no case skips.
+  const ORG_TREE_TUNING = new Set([
+    "CERT_BOUND_MS", "CHECK_SPACING_MS", "OFFBOARDING_WAIT_MS", "QUIET_MS", "REVOCATION_BOUND_MS", "RUN_WAIT_MS",
+    "SETTLE_MS", "USAGE_WAIT_MS", "AUTH_BASE_URL", "AUTH_INSECURE_TLS", "KN_BILLING_INSTALLED",
+  ]);
+  const ORG_TREE_FROM_GATE = new Set(["KN_PHASE", "KN_SLICES", "KN_GATE_PLATFORM_DIR"]);
+  /** Every variable acceptance/org-tree's cases and helpers read. */
+  const orgTreeReads = () => {
+    const names = new Set();
+    const walk = (folder) => {
+      for (const entry of readdirSync(folder, { withFileTypes: true })) {
+        const full = path.join(folder, entry.name);
+        if (entry.isDirectory()) { if (entry.name !== "node_modules") walk(full); }
+        else if (/\.ts$/.test(entry.name)) {
+          const text = readFileSync(full, "utf8");
+          for (const m of text.matchAll(/(?:optional|optionalEnv|required)\(['"]([A-Z][A-Z0-9_]*)['"]/g)) names.add(m[1]);
+          for (const m of text.matchAll(/process\.env\.([A-Z][A-Z0-9_]*)/g)) if (m[1] !== "CI") names.add(m[1]);
+          for (const m of text.matchAll(/process\.env\[['"]([A-Z][A-Z0-9_]*)['"]\]/g)) names.add(m[1]);
+        }
+      }
+    };
+    walk(path.join(GATE_DIR, "..", "org-tree"));
+    return names;
+  };
+  const orgTreeEnv = (file, extra = {}) => envOf(file, ["kn-org-tree"], { KN_GATE_TEST_CA_BUNDLE: "stub-bundle", KN_GATE_PEBBLE_CA: "stub-pebble-ca", ...extra });
+
+  test("kn-org-tree receives every variable of the suite's README and no other suite's (spec p9/14 C3)", async () => {
+    const { code, vars, stderr } = await orgTreeEnv(split, { AUTH_BASE_URL: "http://elsewhere" });
+    assert.equal(code, 0, stderr);
+    assert.equal(vars.API_BASE_URL, `${ORIGIN}/gate-a`);
+    assert.equal(claims(vars.ADMIN_TOKEN).sub, "gate-a@example.test", "tenant A's admin");
+    assert.equal(claims(vars.MEMBER_TOKEN).sub, "gate-member@example.test");
+    assert.equal(vars.TENANT_B_BASE_URL, `${ORIGIN}/gate-b`);
+    assert.equal(claims(vars.TENANT_B_TOKEN).sub, "gate-b@example.test");
+    assert.equal(vars.PLATFORM_BASE_URL, `${ORIGIN}/dev`);
+    assert.equal(claims(vars.PLATFORM_TOKEN).sub, "admin@example.test");
+    assert.equal(vars.ALLOW_MUTATION, "1");
+    assert.equal(vars.OIDC_ISSUER, "http://auth.app.localhost:8080/gate-a");
+    assert.equal(vars.OIDC_SWITCH_CLIENT_ID, "kelta-cli");
+    assert.equal(vars.OIDC_SWITCH_REDIRECT_URI, FIXTURE_VALUES().A_REDIRECT_URI);
+    assert.equal(vars.OIDC_REFRESH_CLIENT_ID, "kn-gate-refresh");
+    assert.equal(vars.OIDC_REFRESH_REDIRECT_URI, FIXTURE_VALUES().REFRESH_REDIRECT_URI);
+    assert.equal(vars.OIDC_SPA_CLIENT_ID, "kelta-platform");
+    assert.equal(vars.KEYCLOAK_ISSUER_ORIGIN, "https://keycloak:8443");
+    const keycloak = readFileSync(path.join(REPO_ROOT, "compose", "keycloak.yaml"), "utf8");
+    assert.match(keycloak, new RegExp(`KC_BOOTSTRAP_ADMIN_USERNAME: ${vars.KEYCLOAK_ADMIN}$`, "m"));
+    assert.match(keycloak, new RegExp(`KC_BOOTSTRAP_ADMIN_PASSWORD: ${vars.KEYCLOAK_ADMIN_PASSWORD}$`, "m"));
+    assert.equal(vars.DNS_STAND_IN_URL, "http://dns-stand-in:8055");
+    assert.equal(vars.EDGE_URL, ORIGIN);
+    assert.equal(vars.EDGE_TLS_URL, "https://kn-edge:8443", "the split stack's edge");
+    assert.match(readFileSync(vars.CUSTOM_HOST_CA_FILE, "utf8"), /BEGIN CERTIFICATE/);
+    assert.equal(vars.MODULE_FIXTURE_ORIGIN, "https://module-fixture:8443");
+    assert.equal(vars.KN_BILLING_URL, "http://kn-billing:8080");
+    assert.equal(readFileSync(vars.NODE_EXTRA_CA_CERTS, "utf8"), "stub-bundle\n");
+    assert.equal("AUTH_BASE_URL" in vars, false, "the runner reaches each issuer at its own origin");
+    // The README's variables: every backticked name it gives that a case or helper reads (the
+    // README also names the stack's own variables, KN_EDGE_TLS_PORT and the like, which no case
+    // reads) is set, but the tuning knobs.
+    const readme = readFileSync(path.join(REPO_ROOT, "acceptance", "org-tree", "README.md"), "utf8");
+    const named = new Set([...readme.matchAll(/`([A-Z][A-Z0-9_]{2,})`/g)].map((m) => m[1]));
+    for (const name of ["ADMIN_TOKEN", "MEMBER_TOKEN", "DNS_STAND_IN_URL", "EDGE_TLS_URL", "KN_BILLING_URL"]) assert.ok(named.has(name), `the README names ${name}`);
+    const read = orgTreeReads();
+    for (const name of named) {
+      if (ORG_TREE_TUNING.has(name) || ORG_TREE_FROM_GATE.has(name) || !read.has(name)) continue;
+      assert.ok(name in vars, `kn-org-tree: the README names ${name} and the gate does not set it`);
+    }
+    for (const name of ["KN_SLICES", "CUSTOMIZER_TOKEN", "API_PAT", "GIT_TENANT_TOKEN", "GATE_A_PASSWORD", "RELAY_USERNAME", "UI_USERNAME", "KN_ALERTING_URL", "MINIO_ROOT_PASSWORD"]) {
+      assert.equal(name in vars, false, name);
+    }
+  });
+
+  test("kn-org-tree's OIDC_CLIENT_ID is the gate token client (spec p9/14 R7)", async () => {
+    const { code, vars, stderr } = await orgTreeEnv(allInOne);
+    assert.equal(code, 0, stderr);
+    assert.equal(vars.OIDC_CLIENT_ID, FIXTURE_VALUES().TOKEN_CLIENT, "the cases sign in with the 7200 s token client, as ADMIN_TOKEN was minted");
+    assert.equal(vars.OIDC_REDIRECT_URI, FIXTURE_VALUES().A_REDIRECT_URI);
+    assert.equal(vars.EDGE_TLS_URL, "https://kn:8443", "the all-in-one stack's edge");
+  });
+
+  test("kn-org-tree sets KN_BILLING_URL (spec p9/14 C17)", async () => {
+    const { code, vars, stderr } = await orgTreeEnv(split);
+    assert.equal(code, 0, stderr);
+    assert.equal(vars.KN_BILLING_URL, "http://kn-billing:8080", "node-billing.spec.ts opens on it, through the module fixture's proxy");
+    assert.equal("KN_BILLING_INSTALLED" in vars, false, "the gate's stack is opened by KN_BILLING_URL alone");
+  });
+
+  test("no kn-org-tree case reads an unset optional variable (spec p9/14 R3)", async () => {
+    const { code, vars, stderr } = await orgTreeEnv(split);
+    assert.equal(code, 0, stderr);
+    const names = orgTreeReads();
+    assert.ok(names.has("DNS_STAND_IN_URL") && names.has("ADMIN_TOKEN"), [...names].join(", "));
+    for (const name of names) {
+      if (ORG_TREE_TUNING.has(name) || ORG_TREE_FROM_GATE.has(name)) continue;
+      assert.ok(name in vars, `kn-org-tree: ${name} is read and not set`);
+    }
+  });
+
   test("kn-conformance: the gate's compose command and the secret inventory, no fixture user (spec p4/15 C7)", async () => {
     const { code, vars, stderr } = await envOf(split, ["kn-conformance", "conformance.sh"]);
     assert.equal(code, 0, stderr);

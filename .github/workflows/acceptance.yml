@@ -125,7 +125,7 @@ jobs:
         with:
           node-version: 24
       - name: Install the gate tooling and every gate suite
-        timeout-minutes: 10
+        timeout-minutes: 15
         run: |
           set -euo pipefail
           npm ci --no-audit --no-fund
@@ -135,6 +135,11 @@ jobs:
             for topology in all-in-one split; do plans+=("$(node verdict.mjs plan --list "$list" --topology "$topology")"); done
           done
           dirs=$(printf '%s\n' "${plans[@]}" | jq -r '.[] | select(.kind == "playwright") | .dir' | sort -u)
+          # A wholePhase list (spec p9/14 C2): `counts` lists every suite folder of acceptance/ with
+          # the phase's tag, so each folder with a Playwright config is installed too.
+          if grep -lq '^wholePhase: true' "${lists[@]}"; then
+            dirs=$( { printf '%s\n' $dirs; git ls-files -- '../*/playwright.config.ts' | grep -E '^\.\./[^/]+/playwright\.config\.ts$' | sed -E 's#^\.\./([^/]+)/playwright\.config\.ts$#acceptance/\1#'; } | sort -u)
+          fi
           for dir in $dirs; do
             echo "npm ci in $dir"
             (cd "../../$dir" && npm ci --no-audit --no-fund)
@@ -146,6 +151,50 @@ jobs:
           mapfile -t lists < <(git ls-files -- 'p[1-9]*.yaml')
           ((${#lists[@]} > 0))
           for list in "${lists[@]}"; do node verdict.mjs counts --list "$list"; done
+
+  # Spec p9/14 R33: the org-tree isolation claims catalog (acceptance/org-tree/isolation.yaml)
+  # against its schema and closed lists, the suite's listing at KN_PHASE=9, acceptance/gate/p9.yaml
+  # and kn-protocol/generated/tree-operations.json (`inventory/gen/isolation.py lint`).
+  isolation:
+    name: isolation claims
+    needs: changes
+    if: needs.changes.outputs.acceptance == 'true'
+    runs-on: kelta-small
+    timeout-minutes: 15
+    env:
+      # uv 0.13.1 (astral-sh/uv release asset), by checksum: Python 3.12 and the hashed requirements
+      # of scripts/distribution.py (PyYAML, jsonschema), as in parity.yml.
+      UV_VERSION: 0.13.1
+      UV_SHA256: eadd9d27c134ab5ac1ffd4473b97a741407f3ea238288f03121fc4deddf90220
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 5
+      - uses: actions/setup-node@v7
+        timeout-minutes: 5
+        with:
+          node-version: 24
+      - name: Python 3.12 and the requirements
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          dir=$(mktemp -d)
+          curl --proto '=https' --tlsv1.2 -sSfL --retry 3 --max-time 120 -o "$dir/uv.tar.gz" \
+            "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-x86_64-unknown-linux-gnu.tar.gz"
+          echo "${UV_SHA256}  $dir/uv.tar.gz" | sha256sum -c -
+          tar -xzf "$dir/uv.tar.gz" -C "$dir" --strip-components 1
+          "$dir/uv" venv --python 3.12 "$RUNNER_TEMP/venv"
+          VIRTUAL_ENV="$RUNNER_TEMP/venv" "$dir/uv" pip install --require-hashes -r scripts/requirements-distribution.txt
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+      - name: List the org-tree suite at phase 9
+        timeout-minutes: 8
+        working-directory: acceptance/org-tree
+        run: |
+          set -euo pipefail
+          npm ci --no-audit --no-fund
+          env -u KN_SLICES KN_PHASE=9 npx playwright test --list --reporter=json > "$RUNNER_TEMP/org-tree-list.json"
+      - name: Lint the claims catalog
+        timeout-minutes: 2
+        run: python inventory/gen/isolation.py lint --listing "$RUNNER_TEMP/org-tree-list.json"
 
   suites:
     name: types (${{ matrix.suite }})
@@ -183,7 +232,7 @@ jobs:
 
   quality-gate:
     name: acceptance / Quality Gate
-    needs: [changes, gate, runner-image, counts, suites]
+    needs: [changes, gate, runner-image, counts, isolation, suites]
     if: always()
     runs-on: kelta-small
     timeout-minutes: 5

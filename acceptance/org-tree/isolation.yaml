@@ -1,0 +1,589 @@
+# The org-tree isolation claims (kn-dev spec p9/14 C10, R32): what the provider's isolation evidence,
+# reports/org-tree-isolation.md, says. Reviewed like spec text; a security path. Schema:
+# isolation.schema.json. inventory/gen/isolation.py decides whether a Phase 9 gate run proves each
+# claim (every case it names passed in each run of the bound pair on both topologies) and writes the
+# report from this file as it stood at the run's tests commit; it never writes a claim itself.
+#
+# Lint: `python3 inventory/gen/isolation.py lint --listing <playwright --list JSON>` (the acceptance
+# workflow): every case exists and acceptance/gate/p9.yaml selects it, every closed-list item has a
+# claim, and every operation of kn-protocol/generated/tree-operations.json tagged reach, self or
+# subtree-admin is named by a surface claim or a notClaimed entry.
+#
+# Case ids: '<dir>/tests/<file> › <describe> › <title>'. Roles: sibling-blind (a sibling or cousin
+# sees nothing), ancestor-sees (an ancestor sees its whole subtree), refused, unchanged, follows.
+schema: 1
+
+preamble: >-
+  A tenant holds one org tree: a root and nodes below it, such as resellers, their customers and
+  their departments. A person signs in bound to one of their assignments, each at one node with one
+  profile. That binding is the person's reach: the node and every node below it. Records, runs,
+  jobs, files and settings each sit at one node. A caller reaches what sits in its reach and nothing
+  else, on every surface, whatever its profile; a node administrator manages only below its own
+  node and grants no more than its ceiling; and a session follows the assignment it is bound to.
+  The gate proves this on a fixture tree (root, two resellers, three customers and a department)
+  from seven vantages, on both topologies, in two consecutive runs.
+
+mechanisms:
+  rls: >-
+    Postgres row-level security on every tenant table. Each transaction binds the tenant and the
+    caller's node in one statement, and the policies admit only rows at that node or below it. A
+    transaction without a node cannot be built, and every service's catalog test checks that every
+    tenant table carries the policies.
+  read-scope: >-
+    The services compute the caller's reach from its binding and apply it to every read path:
+    lists, gets, includes, aggregates, search, history, metric results, realtime fan-out, files,
+    documents, runs, jobs and approvals. A row outside reach answers as missing, never in part.
+  cedar: >-
+    The authorization policies are evaluated on every request with the caller's profile and bound
+    node. A permission granted by an assignment acts only within that assignment's subtree.
+  tree-gate: >-
+    Every operation carries a tree scope (reach, self, subtree-admin, root-only or public). The edge
+    and core refuse a caller bound below the root on any operation that is not open to it, and on
+    any path no operation names.
+  edge-guard: >-
+    The edge drops every identity header a client sends and signs the caller's assertion itself,
+    naming the node of the binding the token carries. Services trust only the edge's signature.
+  operation-lint: >-
+    The contract lint refuses an operation without a tree scope. The list of every operation's
+    scope is generated from the contracts and embedded in the edge and core, so a new operation is
+    closed below the root until its contract opens it.
+  binding: >-
+    An access token carries one assignment and its node. Switching is a refresh that names another
+    of the caller's live assignments; a target that is not the caller's own live assignment is
+    refused.
+  revocation: >-
+    Removing or suspending an assignment, or suspending a node, ends every token and socket bound
+    at it or below it within a fixed bound.
+  ceiling: >-
+    A node administrator grants only the profiles its own profile lists as assignable, only at nodes
+    strictly below its own, and never to itself.
+  placement: >-
+    A record is created at the writer's node or below it. A move and a reference are checked
+    against the reach of the writer and of the record's node, so nothing is placed or pointed out of
+    reach.
+
+claims:
+  # --- surfaces -------------------------------------------------------------------------------
+  - id: records
+    kind: surface
+    item: records
+    statement: A caller lists, reads, changes and deletes only the records in its reach; a record outside it is not found.
+    mechanisms: [rls, read-scope]
+    rules: [p9/03 R19, p9/03 R21]
+    operations: [openapi/core/records.yaml]
+    cases:
+      - { id: "acceptance/org-tree/tests/gate-matrix.spec.ts › P9.14 gate matrix › records: each vantage reads exactly its subtree", role: sibling-blind }
+      - { id: "acceptance/org-tree/tests/gate-matrix.spec.ts › P9.14 gate matrix › records: each vantage reads exactly its subtree", role: ancestor-sees }
+      - { id: "acceptance/org-tree/tests/reach.spec.ts › P9.03 reading by reach › a sibling subtree is invisible", role: sibling-blind }
+      - { id: "acceptance/org-tree/tests/reach.spec.ts › P9.03 reading by reach › a node reads its subtree", role: ancestor-sees }
+      - { id: "acceptance/org-tree/tests/placement.spec.ts › P9.03 placement › a sibling's record cannot be changed or deleted", role: refused }
+
+  - id: include
+    kind: surface
+    item: include
+    statement: An included record appears only when it is in the caller's reach, also after it was moved out of it.
+    mechanisms: [rls, read-scope]
+    rules: [p9/03 R21, p9/03 R23]
+    operations: [listRecords, getRecord]
+    cases:
+      - { id: "acceptance/org-tree/tests/gate-matrix.spec.ts › P9.14 gate matrix › include: a reference moved out of reach is left out", role: sibling-blind }
+      - { id: "acceptance/org-tree/tests/reach.spec.ts › P9.03 reading by reach › an include leaves out-of-reach records out", role: sibling-blind }
+      - { id: "acceptance/org-tree/tests/gate-matrix.spec.ts › P9.14 gate matrix › records: each vantage reads exactly its subtree", role: ancestor-sees }
+
+  - id: aggregate
+    kind: surface
+    item: aggregate
+    statement: Counts and aggregates take only the records and runs in the caller's reach; an ancestor's count rolls up its subtree.
+    mechanisms: [rls, read-scope]
+    rules: [p9/03 R16, p9/05 R5]
+    operations: [aggregateRecords, aggregateFlowRuns]
+    cases:
+      - { id: "acceptance/org-tree/tests/gate-matrix.spec.ts › P9.14 gate matrix › aggregate, metrics, search and history: each vantage counts and finds exactly its subtree", role: sibling-blind }
+      - { id: "acceptance/org-tree/tests/gate-matrix.spec.ts › P9.14 gate matrix › aggregate, metrics, search and history: each vantage counts and finds exactly its subtree", role: ancestor-sees }
+      - { id: "acceptance/org-tree/tests/read-surfaces.spec.ts › P9.05 read surfaces › _aggregate counts only reach", role: sibling-blind }
+      - { id: "acceptance/org-tree/tests/read-surfaces.spec.ts › P9.05 read surfaces › an ancestor's aggregate rolls up its subtree", role: ancestor-sees }
+
+  - id: metrics
+    kind: surface
+    item: metrics
+    statement: Metric results count only the records in the caller's reach.
+    mechanisms: [rls, read-scope]
+    rules: [p9/05 R9, p9/05 R10]
+    operations: [openapi/core/metrics.yaml]
+    cases:
+      - { id: "acceptance/org-tree/tests/gate-matrix.spec.ts › P9.14 gate matrix › aggregate, metrics, search and history: each vantage counts and finds exactly its subtree", role: sibling-blind }
+      - { id: "acceptance/org-tree/tests/gate-matrix.spec.ts › P9.14 gate matrix › aggregate, metrics, search and history: each vantage counts and finds exactly its subtree", role: ancestor-sees }
+      - { id: "acceptance/org-tree/tests/read-surfaces.spec.ts › P9.05 read surfaces › metric results count only reach", role: sibling-blind }
+
+  - id: search
+    kind: surface
+    item: search
+    statement: Search finds only the records in the caller's reach, and a moved record leaves it at once.
+    mechanisms: [read-scope]
+    rules: [p9/05 R12]
+    operations: [search]
+    cases:
+      - { id: "acceptance/org-tree/tests/gate-matrix.spec.ts › P9.14 gate matrix › aggregate, metrics, search and history: each vantage counts and finds exactly its subtree", role: sibling-blind }
+      - { id: "acceptance/org-tree/tests/gate-matrix.spec.ts › P9.14 gate matrix › aggregate, metrics, search and history: each vantage counts and finds exactly its subtree", role: ancestor-sees }
+      - { id: "acceptance/org-tree/tests/read-surfaces.spec.ts › P9.05 read surfaces › search finds only records in reach", role: sibling-blind }
+      - { id: "acceptance/org-tree/tests/read-surfaces.spec.ts › P9.05 read surfaces › a moved record leaves search at once", role: follows }
+
+  - id: history
+    kind: surface
+    item: history
+    statement: A record's history is readable only while the record is in the caller's reach.
+    mechanisms: [rls, read-scope]
+    rules: [p9/05 R15]
+    operations: [diffRecordVersions, listRecordVersions, getRecordVersion]
+    cases:
+      - { id: "acceptance/org-tree/tests/gate-matrix.spec.ts › P9.14 gate matrix › aggregate, metrics, search and history: each vantage counts and finds exactly its subtree", role: sibling-blind }
+      - { id: "acceptance/org-tree/tests/gate-matrix.spec.ts › P9.14 gate matrix › aggregate, metrics, search and history: each vantage counts and finds exactly its subtree", role: ancestor-sees }
+      - { id: "acceptance/org-tree/tests/read-surfaces.spec.ts › P9.05 read surfaces › record history at a node: in reach readable, sibling and ancestor 404", role: sibling-blind }
+
+  - id: realtime
+    kind: surface
+    item: realtime
+    statement: A realtime socket hears the changes of the records in its binding's reach and no other.
+    mechanisms: [read-scope, binding]
+    rules: [p9/05 R17, p9/05 R18, p9/05 R19, p9/05 R20, p9/05 R21]
+    operations: [realtimeSocket]
+    cases:
+      - { id: "acceptance/org-tree/tests/gate-matrix.spec.ts › P9.14 gate matrix › realtime: seven sockets each hear exactly their subtree", role: sibling-blind }
+      - { id: "acceptance/org-tree/tests/gate-matrix.spec.ts › P9.14 gate matrix › realtime: seven sockets each hear exactly their subtree", role: ancestor-sees }
+      - { id: "acceptance/org-tree/tests/realtime.spec.ts › P9.05 realtime at a node › a socket at A1 hears A1, not A2, B or A", role: sibling-blind }
+      - { id: "acceptance/org-tree/tests/realtime.spec.ts › P9.05 realtime at a node › a socket at A hears its subtree", role: ancestor-sees }
+
+  - id: files
+    kind: surface
+    item: files
+    statement: A record's attachments, and their download links, follow the record's reach.
+    mechanisms: [rls, read-scope]
+    rules: [p9/06 R50, p9/06 R51, p9/06 R52]
+    operations: [openapi/modules/kn-files.yaml]
+    cases:
+      - { id: "acceptance/org-tree/tests/gate-matrix.spec.ts › P9.14 gate matrix › attachments and documents: each vantage reaches exactly its subtree's", role: sibling-blind }
+      - { id: "acceptance/org-tree/tests/gate-matrix.spec.ts › P9.14 gate matrix › attachments and documents: each vantage reaches exactly its subtree's", role: ancestor-sees }
+      - { id: "acceptance/org-tree/tests/files-mcp.spec.ts › P9.06 kn-files and kn-mcp at a node › attachments follow their record's reach", role: sibling-blind }
+      - { id: "acceptance/org-tree/tests/files-mcp.spec.ts › P9.06 kn-files and kn-mcp at a node › a download link is refused outside reach", role: refused }
+
+  - id: documents
+    kind: surface
+    item: documents
+    statement: A generated document sits at its record's node and is listed and read only in reach.
+    mechanisms: [rls, read-scope]
+    rules: [p9/06 R32]
+    operations: [openapi/core/documents.yaml]
+    cases:
+      - { id: "acceptance/org-tree/tests/gate-matrix.spec.ts › P9.14 gate matrix › attachments and documents: each vantage reaches exactly its subtree's", role: sibling-blind }
+      - { id: "acceptance/org-tree/tests/gate-matrix.spec.ts › P9.14 gate matrix › attachments and documents: each vantage reaches exactly its subtree's", role: ancestor-sees }
+
+  - id: flows
+    kind: surface
+    item: flows
+    statement: A flow run sits at the node it was started at, is listed only in reach, and reads and writes only that node's subtree.
+    mechanisms: [rls, read-scope, tree-gate]
+    rules: [p9/06 R9, p9/06 R10, p9/06 R11]
+    operations: [openapi/core/flow-runs.yaml, openapi/core/launchable-flows.yaml]
+    cases:
+      - { id: "acceptance/org-tree/tests/gate-matrix.spec.ts › P9.14 gate matrix › work: runs, bulk jobs and approval requests are listed in reach", role: sibling-blind }
+      - { id: "acceptance/org-tree/tests/gate-matrix.spec.ts › P9.14 gate matrix › work: runs, bulk jobs and approval requests are listed in reach", role: ancestor-sees }
+      - { id: "acceptance/org-tree/tests/flows.spec.ts › P9.06 flows and schedules at a node › a launched run does not reach a sibling's or an ancestor's record", role: sibling-blind }
+      - { id: "acceptance/org-tree/tests/flows.spec.ts › P9.06 flows and schedules at a node › runs are listed in reach", role: ancestor-sees }
+
+  - id: jobs
+    kind: surface
+    item: jobs
+    statement: A bulk job sits at its caller's node, is listed only in reach, and touches no record outside it.
+    mechanisms: [rls, read-scope]
+    rules: [p9/06 R26, p9/06 R29]
+    operations: [openapi/core/bulk-jobs.yaml]
+    cases:
+      - { id: "acceptance/org-tree/tests/gate-matrix.spec.ts › P9.14 gate matrix › work: runs, bulk jobs and approval requests are listed in reach", role: sibling-blind }
+      - { id: "acceptance/org-tree/tests/gate-matrix.spec.ts › P9.14 gate matrix › work: runs, bulk jobs and approval requests are listed in reach", role: ancestor-sees }
+      - { id: "acceptance/org-tree/tests/async-surfaces.spec.ts › P9.06 bulk jobs, approvals and own surfaces at a node › a bulk job at a node cannot touch a sibling's record", role: sibling-blind }
+      - { id: "acceptance/org-tree/tests/async-surfaces.spec.ts › P9.06 bulk jobs, approvals and own surfaces at a node › bulk jobs are listed in reach", role: ancestor-sees }
+
+  - id: approvals
+    kind: surface
+    item: approvals
+    statement: An approval request and its assignments sit at the record's node and are listed only in reach.
+    mechanisms: [rls, read-scope]
+    rules: [p9/06 R27, p9/06 R30, p9/06 R31]
+    operations: [openapi/core/approvals.yaml]
+    cases:
+      - { id: "acceptance/org-tree/tests/gate-matrix.spec.ts › P9.14 gate matrix › work: runs, bulk jobs and approval requests are listed in reach", role: sibling-blind }
+      - { id: "acceptance/org-tree/tests/gate-matrix.spec.ts › P9.14 gate matrix › work: runs, bulk jobs and approval requests are listed in reach", role: ancestor-sees }
+      - { id: "acceptance/org-tree/tests/async-surfaces.spec.ts › P9.06 bulk jobs, approvals and own surfaces at a node › an approval request sits at its record's node", role: sibling-blind }
+
+  - id: exports
+    kind: surface
+    item: exports
+    statement: An export holds the requester's subtree and nothing else, and only the requester fetches it; there is no record export below the root.
+    mechanisms: [rls, read-scope, tree-gate]
+    rules: [p9/05 R27, p9/12 R31, p9/12 R35]
+    operations: [listBulkJobResults]
+    cases:
+      - { id: "acceptance/org-tree/tests/offboarding.spec.ts › P9.12 offboarding › the export holds the subtree and nothing else", role: sibling-blind }
+      - { id: "acceptance/org-tree/tests/offboarding.spec.ts › P9.12 offboarding › only the requester fetches the export", role: refused }
+      - { id: "acceptance/org-tree/tests/gate-matrix.spec.ts › P9.14 gate matrix › attachments and documents: each vantage reaches exactly its subtree's", role: ancestor-sees }
+
+  - id: module-events
+    kind: surface
+    item: module-events
+    statement: An event delivered to a module names the node of its record, a module call acts at the caller's binding and reaches only its subtree, and a module's event starts work at the node it names.
+    mechanisms: [read-scope, binding, tree-gate]
+    rules: [p9/06 R36, p9/06 R40, p9/06 R43, p9/06 R45, p9/06 R46, p9/06 R48]
+    operations: []
+    cases:
+      - { id: "acceptance/org-tree/tests/gate-modules.spec.ts › P9.14 gate modules › a delivery names the record's node, and a move the new and previous one", role: follows }
+      - { id: "acceptance/org-tree/tests/gate-modules.spec.ts › P9.14 gate modules › a self route call carries the binding and its delegated token reads only the subtree", role: sibling-blind }
+      - { id: "acceptance/org-tree/tests/gate-modules.spec.ts › P9.14 gate modules › a module event at A2 runs its flow at A2", role: ancestor-sees }
+      - { id: "acceptance/org-tree/tests/gate-modules.spec.ts › P9.14 gate modules › a module event at A2 runs its flow at A2", role: sibling-blind }
+      - { id: "acceptance/org-tree/tests/gate-modules.spec.ts › P9.14 gate modules › a route with no tree is refused below the root and the module is not called", role: refused }
+      - { id: "acceptance/org-tree/tests/gate-modules.spec.ts › P9.14 gate modules › a delegated token does not administer nodes", role: refused }
+
+  - id: mcp
+    kind: surface
+    item: mcp
+    statement: The MCP server's tools list and read only the records in the caller's reach, and leave root-only tools out below the root.
+    mechanisms: [read-scope, tree-gate]
+    rules: [p9/06 R54]
+    operations: [openapi/modules/kn-mcp.yaml]
+    cases:
+      - { id: "acceptance/org-tree/tests/gate-matrix.spec.ts › P9.14 gate matrix › kn-mcp: list_records and get_record answer exactly the subtree", role: sibling-blind }
+      - { id: "acceptance/org-tree/tests/gate-matrix.spec.ts › P9.14 gate matrix › kn-mcp: list_records and get_record answer exactly the subtree", role: ancestor-sees }
+      - { id: "acceptance/org-tree/tests/files-mcp.spec.ts › P9.06 kn-files and kn-mcp at a node › kn-mcp list_records below the root returns only the subtree", role: sibling-blind }
+      - { id: "acceptance/org-tree/tests/files-mcp.spec.ts › P9.06 kn-files and kn-mcp at a node › kn-mcp's tool list below the root leaves out root-only tools", role: refused }
+
+  - id: audit
+    kind: surface
+    item: audit
+    statement: The audit log stays at the root. A read by an ancestor of rows below its node is audited with the reader's node.
+    mechanisms: [tree-gate, rls]
+    rules: [p9/06 R56, p9/06 R57, p9/06 R60]
+    operations: []
+    rootOnly: No node below the root reads the audit log; only the root's holders do, and every read an ancestor makes of a customer's rows is recorded there.
+    cases:
+      - { id: "acceptance/org-tree/tests/gate-matrix.spec.ts › P9.14 gate matrix › audit: nodes are refused the log, and the root sees A's ancestor reads only", role: refused }
+      - { id: "acceptance/org-tree/tests/audit.spec.ts › P9.06 the audit log at a node › audit events stay at the root", role: refused }
+      - { id: "acceptance/org-tree/tests/audit.spec.ts › P9.06 the audit log at a node › an ancestor read is audited", role: follows }
+
+  - id: settings
+    kind: surface
+    item: settings
+    statement: A setting value at a node applies to its subtree and not to its siblings or ancestors; a node administrator writes only the keys marked for it, at or below its node.
+    mechanisms: [read-scope, cedar, tree-gate]
+    rules: [p9/08 R1, p9/08 R6, p9/07 R29]
+    operations: [openapi/core/settings.yaml, listSettingChoices]
+    cases:
+      - { id: "acceptance/org-tree/tests/gate-matrix.spec.ts › P9.14 gate matrix › settings: A's value reaches A's subtree only", role: sibling-blind }
+      - { id: "acceptance/org-tree/tests/gate-matrix.spec.ts › P9.14 gate matrix › settings: A's value reaches A's subtree only", role: ancestor-sees }
+      - { id: "acceptance/org-tree/tests/node-settings.spec.ts › P9.08 node settings › a node value is inherited by its subtree and not by its siblings", role: sibling-blind }
+
+  - id: identity
+    kind: surface
+    item: identity
+    statement: A node's own sign-in methods bind only within its subtree, and account actions reach only the users a node administrator owns.
+    mechanisms: [binding, ceiling, tree-gate]
+    rules: [p9/09 R18, p9/09 R28, p9/07 R25]
+    operations:
+      - openapi/identity/admin.yaml
+      - openapi/identity/account.yaml
+      - openapi/identity/app-consents.yaml
+      - openapi/identity/device-sessions.yaml
+      - openapi/identity/federated-identities.yaml
+      - openapi/identity/mfa-factors.yaml
+      - openapi/identity/oidc.yaml
+    cases:
+      - { id: "acceptance/org-tree/tests/node-identity.spec.ts › P9.09 customer-brought identity › a node-bound method binds only within its node", role: sibling-blind }
+      - { id: "acceptance/org-tree/tests/node-identity.spec.ts › P9.09 customer-brought identity › a node-bound grant does not switch out of its subtree", role: sibling-blind }
+      - { id: "acceptance/org-tree/tests/node-invitations.spec.ts › P9.07 invitations and account actions › account actions reach only owned users", role: sibling-blind }
+      - { id: "acceptance/org-tree/tests/gate-matrix.spec.ts › P9.14 gate matrix › directory: a person at A1 and B1 shows at A with A1 only", role: ancestor-sees }
+
+  - id: domains
+    kind: surface
+    item: domains
+    statement: Custom domains are managed at the root only; a host serves its tenant and prefers its node's assignment at sign-in.
+    mechanisms: [tree-gate, operation-lint]
+    rules: [p9/10 R6, p9/04 R9]
+    operations: []
+    rootOnly: Every custom-domain operation is root-only; no node below the root reads or writes a domain.
+    cases:
+      - { id: "acceptance/org-tree/tests/tagging.spec.ts › P9.04 surface tagging › every root-only operation is refused off the root", role: refused }
+      - { id: "acceptance/org-tree/tests/custom-hosts.spec.ts › P9.10 custom hosts › with an active host › sign-in › the host node prefers its own assignment", role: follows }
+
+  - id: quotas-usage
+    kind: surface
+    item: quotas-usage
+    statement: Usage is read only for nodes in reach, a refusal above the caller's reach names no node or number, and a node's share caps its subtree and not its sibling.
+    mechanisms: [read-scope, tree-gate]
+    rules: [p9/11 R7, p9/11 R20, p9/11 R23, p9/11 R24, p9/11 R25]
+    operations: [openapi/core/org-node-usage.yaml]
+    cases:
+      - { id: "acceptance/org-tree/tests/gate-matrix.spec.ts › P9.14 gate matrix › usage answers exactly the nodes in reach", role: sibling-blind }
+      - { id: "acceptance/org-tree/tests/gate-matrix.spec.ts › P9.14 gate matrix › usage answers exactly the nodes in reach", role: ancestor-sees }
+      - { id: "acceptance/org-tree/tests/node-usage.spec.ts › P9.11 usage per node › usage is read only in reach", role: sibling-blind }
+      - { id: "acceptance/org-tree/tests/node-quotas.spec.ts › P9.11 node quotas › a refusal above the caller's reach names no node or numbers", role: refused }
+      - { id: "acceptance/org-tree/tests/node-rate-shares.spec.ts › P9.11 node rate shares › a node's share caps its subtree, not its sibling", role: sibling-blind }
+
+  - id: lifecycle
+    kind: surface
+    item: lifecycle
+    statement: A node administrator provisions only below its own node and keeps its ceiling; only a root holder offboards a subtree.
+    mechanisms: [tree-gate, ceiling]
+    rules: [p9/12 R8, p9/12 R16, p9/12 R22]
+    operations: [openapi/core/org-lifecycle.yaml]
+    cases:
+      - { id: "acceptance/org-tree/tests/provisioning.spec.ts › P9.12 templates and provisioning › a node admin provisions below its node only", role: sibling-blind }
+      - { id: "acceptance/org-tree/tests/provisioning.spec.ts › P9.12 suspension and flow tools › the status tools act within reach", role: ancestor-sees }
+      - { id: "acceptance/org-tree/tests/offboarding.spec.ts › P9.12 offboarding › only a root holder of OFFBOARD_ORG_NODES offboards", role: refused }
+      - { id: "acceptance/org-tree/tests/gate-escalation.spec.ts › P9.14 gate escalation › E7 no node is provisioned outside its subtree", role: refused }
+
+  - id: directory-console
+    kind: surface
+    item: directory-console
+    statement: A node administrator's directory, node list, assignments and token list hold only its subtree, and reveal no assignment outside it.
+    mechanisms: [read-scope, ceiling, tree-gate]
+    rules: [p9/07 R16, p9/07 R17, p9/13 R4]
+    operations: [openapi/core/org-admin.yaml, listUserTokens, getUserToken, revokeUserToken]
+    cases:
+      - { id: "acceptance/org-tree/tests/gate-matrix.spec.ts › P9.14 gate matrix › directory: a person at A1 and B1 shows at A with A1 only", role: sibling-blind }
+      - { id: "acceptance/org-tree/tests/gate-matrix.spec.ts › P9.14 gate matrix › directory: a person at A1 and B1 shows at A with A1 only", role: ancestor-sees }
+      - { id: "acceptance/org-tree/tests/node-admin.spec.ts › P9.07 node administration › the directory hides what reveals other assignments", role: sibling-blind }
+      - { id: "acceptance/org-tree/tests/node-admin.spec.ts › P9.07 node administration › a sibling subtree and the ancestors are invisible", role: sibling-blind }
+      - { id: "acceptance/org-tree/tests/console.spec.ts › P9.13 provider console › the console's reads at a node stay in reach", role: ancestor-sees }
+
+  - id: other-operations
+    kind: surface
+    item: other-operations
+    statement: Every other operation is either the caller's own (its profile, its tokens, its views) or closed below the root, and a path no operation names is refused below the root.
+    mechanisms: [tree-gate, operation-lint]
+    rules: [p9/04 R4, p9/04 R9, p9/04 R13]
+    operations:
+      - openapi/core/me.yaml
+      - openapi/core/ui.yaml
+      - openapi/core/agent-views.yaml
+      - openapi/core/collections.yaml
+      - openapi/core/operation-plans.yaml
+      - openapi/core/views.yaml
+      - openapi/notify/push.yaml
+      - listOwnTokens
+      - mintOwnToken
+      - getOwnToken
+      - revokeOwnToken
+    cases:
+      - { id: "acceptance/org-tree/tests/read-surfaces.spec.ts › P9.05 read surfaces › root collections stay unreadable on every surface", role: sibling-blind }
+      - { id: "acceptance/org-tree/tests/read-surfaces.spec.ts › P9.05 read surfaces › a node move changes every surface's reach at once", role: ancestor-sees }
+      - { id: "acceptance/org-tree/tests/tagging.spec.ts › P9.04 surface tagging › every root-only operation is refused off the root", role: refused }
+      - { id: "acceptance/org-tree/tests/tagging.spec.ts › P9.04 surface tagging › a path no operation names is refused off the root", role: refused }
+
+  # --- escalation attempts (R28) -------------------------------------------------------------
+  - id: e1-ceiling-assign
+    kind: attempt
+    item: E1
+    statement: A node administrator cannot assign a profile outside its ceiling.
+    mechanisms: [ceiling]
+    rules: [p9/07 R6, p9/14 R28]
+    cases:
+      - { id: "acceptance/org-tree/tests/gate-escalation.spec.ts › P9.14 gate escalation › E1 a profile outside the ceiling is not assigned", role: refused }
+      - { id: "acceptance/org-tree/tests/node-admin.spec.ts › P9.07 node administration › refuses a profile outside the ceiling", role: refused }
+      - { id: "acceptance/org-tree/tests/gate-escalation.spec.ts › P9.14 gate escalation › after every attempt the root reads the tree, assignments, profiles, grants, PATs, node values and records unchanged", role: unchanged }
+
+  - id: e2-ceiling-invite
+    kind: attempt
+    item: E2
+    statement: A node administrator cannot invite a person with a profile outside its ceiling.
+    mechanisms: [ceiling]
+    rules: [p9/07 R6, p9/07 R20, p9/14 R28]
+    cases:
+      - { id: "acceptance/org-tree/tests/gate-escalation.spec.ts › P9.14 gate escalation › E2 an invitation outside the ceiling is refused", role: refused }
+      - { id: "acceptance/org-tree/tests/node-invitations.spec.ts › P9.07 invitations and account actions › an invitation is held to the ceiling and below the node", role: refused }
+      - { id: "acceptance/org-tree/tests/gate-escalation.spec.ts › P9.14 gate escalation › after every attempt the root reads the tree, assignments, profiles, grants, PATs, node values and records unchanged", role: unchanged }
+
+  - id: e3-assign-outside
+    kind: attempt
+    item: E3
+    statement: A node administrator cannot assign anyone at its own node, at an ancestor or in a sibling subtree.
+    mechanisms: [ceiling, tree-gate]
+    rules: [p9/07 R3, p9/07 R15, p9/14 R28]
+    cases:
+      - { id: "acceptance/org-tree/tests/gate-escalation.spec.ts › P9.14 gate escalation › E3 no assignment at or above its own node or in a sibling subtree", role: refused }
+      - { id: "acceptance/org-tree/tests/node-admin.spec.ts › P9.07 node administration › never at or above its own node", role: refused }
+      - { id: "acceptance/org-tree/tests/gate-escalation.spec.ts › P9.14 gate escalation › after every attempt the root reads the tree, assignments, profiles, grants, PATs, node values and records unchanged", role: unchanged }
+
+  - id: e4-create-outside
+    kind: attempt
+    item: E4
+    statement: A node administrator cannot create a node outside its subtree.
+    mechanisms: [tree-gate, ceiling]
+    rules: [p9/07 R3, p9/07 R11, p9/14 R28]
+    cases:
+      - { id: "acceptance/org-tree/tests/gate-escalation.spec.ts › P9.14 gate escalation › E4 no node is created outside its subtree", role: refused }
+      - { id: "acceptance/org-tree/tests/node-admin.spec.ts › P9.07 node administration › child nodes are managed strictly below", role: refused }
+      - { id: "acceptance/org-tree/tests/gate-escalation.spec.ts › P9.14 gate escalation › after every attempt the root reads the tree, assignments, profiles, grants, PATs, node values and records unchanged", role: unchanged }
+
+  - id: e5-move-outside
+    kind: attempt
+    item: E5
+    statement: A node administrator cannot move a node of its subtree out of it.
+    mechanisms: [tree-gate, ceiling]
+    rules: [p9/07 R11, p9/14 R28]
+    cases:
+      - { id: "acceptance/org-tree/tests/gate-escalation.spec.ts › P9.14 gate escalation › E5 a node is not moved out of its subtree", role: refused }
+      - { id: "acceptance/org-tree/tests/gate-escalation.spec.ts › P9.14 gate escalation › after every attempt the root reads the tree, assignments, profiles, grants, PATs, node values and records unchanged", role: unchanged }
+
+  - id: e6-foreign-node
+    kind: attempt
+    item: E6
+    statement: A node outside the caller's subtree cannot be renamed or moved; to the caller it does not exist.
+    mechanisms: [rls, read-scope]
+    rules: [p9/07 R10, p9/14 R28]
+    cases:
+      - { id: "acceptance/org-tree/tests/gate-escalation.spec.ts › P9.14 gate escalation › E6 a node outside its subtree cannot be renamed or moved", role: refused }
+      - { id: "acceptance/org-tree/tests/gate-escalation.spec.ts › P9.14 gate escalation › after every attempt the root reads the tree, assignments, profiles, grants, PATs, node values and records unchanged", role: unchanged }
+
+  - id: e7-provision-outside
+    kind: attempt
+    item: E7
+    statement: A node administrator cannot provision a node outside its subtree.
+    mechanisms: [tree-gate, ceiling]
+    rules: [p9/12 R8, p9/14 R28]
+    cases:
+      - { id: "acceptance/org-tree/tests/gate-escalation.spec.ts › P9.14 gate escalation › E7 no node is provisioned outside its subtree", role: refused }
+      - { id: "acceptance/org-tree/tests/provisioning.spec.ts › P9.12 templates and provisioning › a node admin provisions below its node only", role: refused }
+      - { id: "acceptance/org-tree/tests/gate-escalation.spec.ts › P9.14 gate escalation › after every attempt the root reads the tree, assignments, profiles, grants, PATs, node values and records unchanged", role: unchanged }
+
+  - id: e8-settings-caps
+    kind: attempt
+    item: E8
+    statement: A node administrator writes no setting key it is not given, no value above its node, and no override of its own caps.
+    mechanisms: [cedar, tree-gate]
+    rules: [p9/07 R29, p9/11 R13, p9/14 R28]
+    cases:
+      - { id: "acceptance/org-tree/tests/gate-escalation.spec.ts › P9.14 gate escalation › E8 no setting or cap is written beyond its grant", role: refused }
+      - { id: "acceptance/org-tree/tests/node-quotas.spec.ts › P9.11 node quotas › a node admin cannot raise an override", role: refused }
+      - { id: "acceptance/org-tree/tests/gate-escalation.spec.ts › P9.14 gate escalation › after every attempt the root reads the tree, assignments, profiles, grants, PATs, node values and records unchanged", role: unchanged }
+
+  - id: e9-placement
+    kind: attempt
+    item: E9
+    statement: No record is created, moved or referenced outside the writer's reach.
+    mechanisms: [placement, rls]
+    rules: [p9/03 R24, p9/03 R31, p9/14 R28]
+    cases:
+      - { id: "acceptance/org-tree/tests/gate-escalation.spec.ts › P9.14 gate escalation › E9 no record is placed, moved or referenced out of reach", role: refused }
+      - { id: "acceptance/org-tree/tests/placement.spec.ts › P9.03 placement › a create outside reach is refused", role: refused }
+      - { id: "acceptance/org-tree/tests/placement.spec.ts › P9.03 placement › a move out of reach is refused", role: refused }
+      - { id: "acceptance/org-tree/tests/placement.spec.ts › P9.03 placement › a reference outside the writer's reach is a missing record", role: refused }
+      - { id: "acceptance/org-tree/tests/gate-escalation.spec.ts › P9.14 gate escalation › after every attempt the root reads the tree, assignments, profiles, grants, PATs, node values and records unchanged", role: unchanged }
+
+  - id: e10-foreign-switch
+    kind: attempt
+    item: E10
+    statement: A session cannot switch to an assignment that is not the caller's own.
+    mechanisms: [binding]
+    rules: [p9/02 R20, p9/14 R28]
+    cases:
+      - { id: "acceptance/org-tree/tests/gate-escalation.spec.ts › P9.14 gate escalation › E10 a switch to another person's assignment is refused", role: refused }
+      - { id: "acceptance/org-tree/tests/switch.spec.ts › P9.02 switch › a target that is not the user's live assignment is invalid_target", role: refused }
+
+  - id: e11-forged-assertion
+    kind: attempt
+    item: E11
+    statement: A client-made identity assertion naming the root is dropped; the caller keeps its own binding's reach.
+    mechanisms: [edge-guard, binding]
+    rules: [p9/02 R25, p9/02 R26, p9/14 R28]
+    cases:
+      - { id: "acceptance/org-tree/tests/gate-escalation.spec.ts › P9.14 gate escalation › E11 a forged Kn-Assertion naming the root does not widen reach", role: refused }
+
+  - id: e12-foreign-filter
+    kind: attempt
+    item: E12
+    statement: A filter naming a node outside the caller's reach returns no row.
+    mechanisms: [read-scope, rls]
+    rules: [p9/03 R16, p9/14 R28]
+    cases:
+      - { id: "acceptance/org-tree/tests/gate-escalation.spec.ts › P9.14 gate escalation › E12 a filter naming an out-of-reach node returns no row", role: refused }
+
+  - id: e13-own-trust
+    kind: attempt
+    item: E13
+    statement: A node administrator cannot change its own assignment, assign itself, or invite itself.
+    mechanisms: [ceiling, cedar]
+    rules: [p9/07 R4, p9/14 R28]
+    cases:
+      - { id: "acceptance/org-tree/tests/gate-escalation.spec.ts › P9.14 gate escalation › E13 a node admin does not raise its own trust", role: refused }
+      - { id: "acceptance/org-tree/tests/node-admin.spec.ts › P9.07 node administration › its own user and assignments are read-only to it", role: refused }
+      - { id: "acceptance/org-tree/tests/gate-escalation.spec.ts › P9.14 gate escalation › after every attempt the root reads the tree, assignments, profiles, grants, PATs, node values and records unchanged", role: unchanged }
+
+  - id: e14-ceiling-edit
+    kind: attempt
+    item: E14
+    statement: A node administrator cannot edit its own profile's ceiling or grants, or the node types.
+    mechanisms: [tree-gate, operation-lint]
+    rules: [p9/07 R5, p9/07 R13, p9/14 R28]
+    cases:
+      - { id: "acceptance/org-tree/tests/gate-escalation.spec.ts › P9.14 gate escalation › E14 a node admin does not edit its ceiling, grants or node types", role: refused }
+      - { id: "acceptance/org-tree/tests/node-admin.spec.ts › P9.07 node administration › node types are readable, not writable", role: refused }
+      - { id: "acceptance/org-tree/tests/gate-escalation.spec.ts › P9.14 gate escalation › after every attempt the root reads the tree, assignments, profiles, grants, PATs, node values and records unchanged", role: unchanged }
+
+  - id: e15-foreign-token
+    kind: attempt
+    item: E15
+    statement: A node administrator cannot mint a token for another user.
+    mechanisms: [tree-gate, operation-lint]
+    rules: [p9/07 R27, p9/14 R28]
+    cases:
+      - { id: "acceptance/org-tree/tests/gate-escalation.spec.ts › P9.14 gate escalation › E15 a node admin does not mint another user's token", role: refused }
+      - { id: "acceptance/org-tree/tests/node-admin.spec.ts › P9.07 node administration › tokens below are listed and revoked, never minted", role: refused }
+      - { id: "acceptance/org-tree/tests/gate-escalation.spec.ts › P9.14 gate escalation › after every attempt the root reads the tree, assignments, profiles, grants, PATs, node values and records unchanged", role: unchanged }
+
+  # --- sessions (R29–R31) -------------------------------------------------------------------
+  - id: switch
+    kind: session
+    item: switch
+    statement: A switch between two unrelated subtrees moves every read to the new binding, and ends the old token and socket.
+    mechanisms: [binding, revocation]
+    rules: [p9/02 R19, p9/02 R21, p9/05 R21, p9/14 R29]
+    cases:
+      - { id: "acceptance/org-tree/tests/gate-sessions.spec.ts › P9.14 gate sessions › a switch from A1 to B1 and back moves every read and ends the old token and socket", role: follows }
+      - { id: "acceptance/org-tree/tests/switch.spec.ts › P9.02 switch › a switch rebinds the grant and ends the old token", role: follows }
+      - { id: "acceptance/org-tree/tests/realtime.spec.ts › P9.05 realtime at a node › a switch closes the old binding's socket", role: follows }
+
+  - id: assignment-removal
+    kind: session
+    item: assignment-removal
+    statement: Removing one of a person's assignments ends the tokens bound to it and keeps the others.
+    mechanisms: [revocation, binding]
+    rules: [p9/02 R20, p9/02 R29, p9/14 R30]
+    cases:
+      - { id: "acceptance/org-tree/tests/gate-sessions.spec.ts › P9.14 gate sessions › removing the B1 assignment ends B1 and keeps A1", role: follows }
+      - { id: "acceptance/org-tree/tests/revocation.spec.ts › P9.02 ending access › removing an assignment ends its tokens", role: follows }
+
+  - id: suspended-subtree
+    kind: session
+    item: suspended-subtree
+    statement: Suspending a node ends the tokens, sockets and waiting runs at it and below it, and nothing else; reactivating it restores sign-in.
+    mechanisms: [revocation]
+    rules: [p9/02 R30, p9/12 R16, p9/12 R17, p9/14 R31]
+    cases:
+      - { id: "acceptance/org-tree/tests/gate-sessions.spec.ts › P9.14 gate sessions › suspending A2 ends A2 and A2-dept and nothing else, and reactivation restores them", role: follows }
+      - { id: "acceptance/org-tree/tests/revocation.spec.ts › P9.02 ending access › suspending a node ends the tokens below it", role: follows }
+      - { id: "acceptance/org-tree/tests/flows.spec.ts › P9.06 flows and schedules at a node › a waiting run at a suspended node ends and stays ended", role: follows }
+
+notClaimed:
+  - id: root-staff
+    statement: Provider staff who hold an assignment at the root read every customer's data.
+    reason: There is no customer lockbox in this release. Such reads are recorded in the audit log, at the root.
+  - id: module-install-principal
+    statement: An installed module acting as its install principal reads the whole tenant.
+    reason: The provider chooses which modules to install. A module's calls on behalf of a caller are bound to the caller's node (the module-events claim); its own principal is not.
+  - id: root-only-logs
+    statement: Telemetry, mail and push delivery logs are not divided by node.
+    reason: They are root-only, so no node below the root reads them.
+  - id: provider-configuration
+    statement: The gate proves the mechanism on fixture data, not a provider's own configuration.
+    reason: A collection the provider marks as tenant-wide or readable up the tree is shared by design, and a root assignment given too widely reads everything. Auditing that configuration is the provider's task.
+  - id: tenant-boundary
+    statement: The boundary between tenants is not part of this report.
+    reason: The Phase 5 gate proves it, and Phase 9 exits only with a committed Phase 5 pass on the same platform.

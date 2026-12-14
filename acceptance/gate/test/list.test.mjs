@@ -29,6 +29,36 @@ describe("the gate list", () => {
       assert.equal(`p${list.phase}.yaml`, name);
       assert.equal(list.env.KN_PHASE, String(list.phase), name);
     }
+    // Spec p9/14 C1: the Phase 9 list passes every check of the list itself.
+    assert.deepEqual(listProblems(loadList(path.join(GATE_DIR, "p9.yaml")).list, REPO_ROOT), []);
+  });
+
+  test("a p9 exclusion without status: proposed is refused until approved", () => {
+    const whole = (exclusion) => problems((l) => {
+      l.wholePhase = true;
+      l.exclude = l.exclude.map((e) => ({ ...e, status: "proposed" }));
+      l.exclude[0] = { ...l.exclude[0], status: undefined, ...exclusion };
+      if (l.exclude[0].status === undefined) delete l.exclude[0].status;
+    });
+    assert.match(whole({ status: undefined }), /exclude\[0\]: a wholePhase list's exclusion states its status: proposed until Craig approves it/);
+    assert.equal(whole({ status: "proposed" }), "");
+    assert.match(whole({ status: "accepted" }), /names the date Craig approved it \(approved\)/);
+    assert.equal(whole({ status: "accepted", approved: "2026-12-14" }), "");
+    assert.match(whole({ status: "proposed", approved: "2026-12-14" }), /approved/);
+    // A list that is not wholePhase keeps its rules.
+    assert.equal(problems((l) => delete l.exclude[0].status), "");
+  });
+
+  test("every kn-org-tree entry's timeout is under the gate token's lifetime", () => {
+    // Spec p9/14 R7, C15: ADMIN_TOKEN and the cases' sign-ins come from the gate token client, whose
+    // accessTokenTtlSeconds fixtures.sh sets; an entry that outlives them fails on expired tokens.
+    const fixtures = readFileSync(path.join(GATE_DIR, "fixtures.sh"), "utf-8");
+    const ttl = Number(/clientId: env\.TOKENS, name: "Gate runner tokens", accessTokenTtlSeconds: (\d+)/.exec(fixtures)?.[1]);
+    assert.equal(ttl, 7200);
+    const { list } = loadList(path.join(GATE_DIR, "p9.yaml"));
+    const entries = list.suites.filter((s) => s.fixture === "kn-org-tree");
+    assert.equal(entries.length, 9);
+    for (const entry of entries) assert.ok(entry.timeout < ttl, `${entry.id}: timeout ${entry.timeout} reaches the token's ${ttl} s`);
   });
 
   test("timeouts.run is required and positive", () => {

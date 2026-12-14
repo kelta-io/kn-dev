@@ -22,6 +22,9 @@ trust the code and fix this file in the same PR.
   `./compose/keycloak/…` or `compose.split.yaml`, never `../`. An overlay is never the first `-f`
   file; pass `--project-directory <kn-dev>` when the base file is not given by a path in the
   checkout.
+  The one exception is a fragment reached by `include`: compose resolves its own relative paths
+  against the fragment's directory, so `compose/pebble.yaml`, which `domains.yaml`, `p9.test.yaml`
+  and `split.p9.test.yaml` include, names `./pebble/…` (the include path itself is from the root).
 
 ## Dev stack (`compose.yaml`)
 
@@ -690,8 +693,12 @@ which `kn` and the split stack's `kn-identity` already trust, so the overlay cha
 service. Its address is private: `scripts/stack-origin.sh` and `acceptance/gate/fixtures.sh` (from
 `KN_PHASE=5`, only when kn-identity defines the setting) add `client-docs.test:443` to
 `identity.client-metadata-documents.private-hosts`, never to `net.egress.allowed-hosts` (spec p8/07
-C8). No gate stack runs at phase 8 yet, so no gate overlay hands its files over by content
-(`kn/tests/compose.rs › only_the_phase_eight_test_overlay_runs_the_client_document_host`).
+C8). The host reads its config files and the documents from the checkout, which a gate's Docker
+daemon cannot see, and no gated case reads it (p8/07 is `notGated` in `acceptance/gate/p8.yaml`):
+`compose/overlays/p8.gate.yaml` (kn-dev spec p9/14 C5, layered on every gate stack from phase 8)
+puts it under a profile no gate run enables, so it never starts
+(`kn/tests/compose.rs › only_the_phase_eight_test_overlay_runs_the_client_document_host`,
+`› the_phase_nine_gate_stack_reads_no_checkout_file`).
 
 ```bash
 # all-in-one (split: the Phase 5 split test stack's files, then compose/overlays/p8.test.yaml)
@@ -700,37 +707,54 @@ docker compose -f compose.yaml -f compose/overlays/test.yaml -f compose/overlays
   up --build --wait
 ```
 
-## Custom domains overlay (`compose/overlays/domains.yaml`)
+## Custom domains stand-ins (`compose/pebble.yaml`) and overlays
 
-Kn-dev spec p9/10 §6. `compose/overlays/domains.yaml` (`x-kn-phase: 9`, all-in-one, layered last
-on a test stack) runs the two stand-ins the custom domains cases need, both pinned by digest:
+Kn-dev spec p9/10 §6, p9/14 C5. `compose/pebble.yaml` (`x-kn-phase: 9`) is the one definition of
+the two stand-ins the custom domains cases need, both pinned by digest, on the stack's default
+network and on the network `domains` (`10.254.53.0/24`):
 
 - **`dns-stand-in`**: `pebble-challtestsrv` as the DNS core asks for proofs. DNS on 8053 (UDP and
-  TCP) at the fixed address `10.254.53.53` on the network `domains` (`10.254.53.0/24`), because
-  `domains.dns.resolvers` takes `ip:port`. Every `A` query answers `10.254.53.10`, the fixed address
-  of `kn` there, and no `AAAA`. Its management API (`/set-txt`, `/clear-txt`) is published as
-  `127.0.0.1:${KN_DEV_DNS_STAND_IN_PORT:-8055}`: the suite's `DNS_STAND_IN_URL`.
-- **`pebble`**: the test ACME CA, `https://pebble:14000/dir`, with
-  `compose/pebble/pebble-config.test-only.json` (`tlsPort` 8443) and `-dnsserver` the stand-in, so
-  its `tls-alpn-01` validation of any host reaches the edge's TLS listener. It validates at once
-  (`PEBBLE_VA_NOSLEEP`), never rejects a good nonce at random and reuses no authorization. Its
-  management API is `127.0.0.1:${KN_DEV_PEBBLE_MANAGEMENT_PORT:-15000}`: `/roots/0` is the root
-  of the certificates it issues, made anew at each start, which the suite reads as
-  `CUSTOM_HOST_CA_FILE`.
-- **`kn`** gains `KN_EDGE_TLS_PORT=8443` (published as `127.0.0.1:${KN_DEV_EDGE_TLS_PORT:-8443}`,
-  the suite's `EDGE_TLS_URL`) and `KN_DOMAINS_ACME_CA_FILE`, Pebble's published test root
-  (`compose/pebble/pebble-minica-root.test-only.pem`, the image's `test/certs/pebble.minica.pem`, whose
-  key is public; a security path), so core trusts the directory's HTTPS. Pebble's own server
-  certificate names `localhost` and `pebble` and expires 2027-10-03; a newer image brings a new one.
+  TCP) at the fixed address `10.254.53.53`, because `domains.dns.resolvers` takes `ip:port`. Every
+  `A` query answers `10.254.53.10`, the edge's TLS address, and no `AAAA`. Its management API
+  (`/set-txt`, `/clear-txt`) is `http://dns-stand-in:8055` on the stack's network (the gate's
+  `DNS_STAND_IN_URL`) and published locally as `127.0.0.1:${KN_DEV_DNS_STAND_IN_PORT:-8055}`.
+- **`pebble`**: the test ACME CA, `https://pebble:14000/dir`, with its config inline (`tlsPort`
+  8443) and `-dnsserver` the stand-in, so its `tls-alpn-01` validation of any host reaches the
+  edge's TLS listener. It validates at once (`PEBBLE_VA_NOSLEEP`), never rejects a good nonce at
+  random and reuses no authorization. Its management API is `https://pebble:15000` (published
+  locally as `127.0.0.1:${KN_DEV_PEBBLE_MANAGEMENT_PORT:-15000}`): `/roots/0` is the root of the
+  certificates it issues, made anew at each start, which the suite reads as `CUSTOM_HOST_CA_FILE`.
+- The config `pebble-minica`: Pebble's published test root
+  (`compose/pebble/pebble-minica-root.test-only.pem`, the image's `test/certs/pebble.minica.pem`,
+  whose key is public; a security path), which core trusts for the directory's HTTPS
+  (`KN_DOMAINS_ACME_CA_FILE`). Pebble's own server certificate names `localhost` and `pebble` and
+  expires 2027-10-03; a newer image brings a new one.
 
-`scripts/stack-origin.sh` with `KN_DOMAINS=1` writes the fixtures: the platform values
+Three overlays include it:
+
+- **`compose/overlays/domains.yaml`** (all-in-one, layered last on a local test stack): `kn` gains
+  `KN_EDGE_TLS_PORT=8443` (published as `127.0.0.1:${KN_DEV_EDGE_TLS_PORT:-8443}`, the suite's
+  `EDGE_TLS_URL`), the CA, and the fixed address `10.254.53.10` on `domains`.
+- **`compose/overlays/p9.test.yaml`** and **`split.p9.test.yaml`**, the Phase 9 test overlays the gate
+  stacks layer: core (`kn`, or both `kn-core` replicas) joins `domains` with the CA, and the edge
+  (`kn`, or `kn-edge`) listens for TLS on 8443. The gate runs two replicas, which cannot share one
+  fixed address, so `edge-tls-front` holds `10.254.53.10`: the pinned conformance nginx
+  (`SHARED_IMAGES`) passing TCP through to `kn:8443` or `kn-edge:8443` (`stream`, no TLS
+  termination; the edge's SNI checks still see the client's handshake).
+- **`compose/overlays/p9.gate.yaml`** and **`split.p9.gate.yaml`** publish no port and take the CA
+  by content from `KN_GATE_PEBBLE_CA` (`scripts/gate.sh` reads it from the file from phase 9).
+
+Locally, `scripts/stack-origin.sh` with `KN_DOMAINS=1` writes the fixtures: the platform values
 `domains.dns.resolvers` (`["10.254.53.53:8053"]`), `domains.acme.directory-url`,
 `domains.acme.terms-of-service-agreed` (`true`) and `domains.takeover.confirm-seconds` (`5`, so the
 takeover case confirms within its checks), `pebble:14000` in `net.egress.allowed-hosts`, and
 `TENANT_SLUG`'s own `quota.max-custom-domains` and `quota.custom-domain-adds-per-day` as `null`
-(`scripts/test_stack_origin.py › test_the_domains_overlay_writes_its_fixtures`). No gate stack runs
-at phase 9 yet: the gate (slice p9/14) adds the two images to `distribution.yaml`'s
-`infrastructure` (`dns-stand-in`, `pebble`) when it pins phase 9.
+(`scripts/test_stack_origin.py › test_the_domains_overlay_writes_its_fixtures`). In the gate,
+`acceptance/gate/fixtures.sh` step 13 writes the same (spec p9/14 C4). `distribution.py pin
+--phase 9` takes the two images into `infrastructure` (`dns-stand-in`, `pebble`).
+`kn/tests/compose.rs` checks it all (`the_phase_nine_gate_overlays_*`,
+`pebble_and_the_dns_stand_in_join_both_topologies`, `the_phase_nine_gate_stack_reads_no_checkout_file`,
+`kn_core_trusts_pebbles_directory_ca_by_content`).
 
 ```bash
 docker compose -f compose.yaml -f compose/overlays/test.yaml -f compose/overlays/domains.yaml up --build --wait

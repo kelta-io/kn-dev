@@ -1557,6 +1557,7 @@
     - "kn-dev:acceptance/org-tree/tests/revocation.spec.ts"
     - "kn-dev:acceptance/org-tree/tests/sign-in.spec.ts"
     - "kn-dev:acceptance/org-tree/tests/switch.spec.ts"
+    - "kn-dev:acceptance/org-tree/tests/gate-sessions.spec.ts"
   notes: |
     planned: slice p9/02 (built 2026-12-12: the org-assignments collection, migration 0130 in kn-core and 0019 in kn-identity, the org_node and org_assignment claims, nid and aid in Kn-Assertion, the picker and the refresh-based switch; black-box cases in acceptance/org-tree/, tagged @p9-02; kn-core tests authz_it::org_assignments, org_tree_it::assignments)
     deferred: a non-root binding reaches only kn-edge's NON_ROOT_ROUTES until slices p9/03–07 scope each surface (spec p9/02 R28); Apple's in-app switcher (slice p9/13)
@@ -1585,6 +1586,9 @@
     - "kn-dev:acceptance/org-tree/tests/audit.spec.ts"
     - "kn-dev:acceptance/org-tree/tests/files-mcp.spec.ts"
     - "kn-dev:acceptance/org-tree/tests/flows.spec.ts"
+    - "kn-dev:acceptance/org-tree/tests/gate-escalation.spec.ts"
+    - "kn-dev:acceptance/org-tree/tests/gate-matrix.spec.ts"
+    - "kn-dev:acceptance/org-tree/tests/gate-modules.spec.ts"
   notes: |
     p9/03 built (2026-12-13): records (the node binding and kn_org_root, the reach policies of
       user tables, orgNode, treeScope/treeReads, placement and references, per-node unique keys,
@@ -1624,6 +1628,7 @@
   tests:
     - "kn-dev:acceptance/org-tree/tests/node-admin.spec.ts"
     - "kn-dev:acceptance/org-tree/tests/node-invitations.spec.ts"
+    - "kn-dev:acceptance/org-tree/tests/gate-escalation.spec.ts"
   notes: |
     planned: slice p9/07 (built 2026-12-13: core_authz::node_admin (the literal subtree-admin operations, the reach of nodes, the directory and assignments, the assignableProfiles ceiling, owned users, suspensions undone only from above), org_assignment under the reach policy (migration 0133), invitations to a node, admin token list and revoke below the node, kn-identity's other-user branches judged by core's admission, ui-routes.nodeAdmin and the core.org.* pages; cases tagged @p9-07).
     R22 and the retention built since: the NODE_INVITATION delivery (core's internal read GET /internal/tenants/{tenantId}/org-node-invitations/{id}, kn-identity's ACCESS_GRANTED notice and migration 0021, core migration 0136) and core.org-node-invitations.retention.
@@ -2977,6 +2982,9 @@
     - "kn-core:node_usage::api::tests"
     - "kn-core:core_metadata::quota::node::tests"
     - "kn-core:core_modules::contributors::permissions::tests::node_entitlements_share_the_one_writer"
+    - "kn-dev:acceptance/org-tree/tests/node-quotas.spec.ts"
+    - "kn-dev:acceptance/org-tree/tests/node-rate-shares.spec.ts"
+    - "kn-dev:acceptance/org-tree/tests/node-usage.spec.ts"
   notes: |
     slice p9/11: kn-dev side in review (node quotas, entitlements, meters, usage read, rate share); done when the PR merges
 
@@ -5922,7 +5930,8 @@
   owns: []
   docs:
     - "kn-dev:specs/p9/README.md"
-  tests: []
+  tests:
+    - "kn-dev:acceptance/org-tree/tests/node-billing.spec.ts"
   notes: |
     planned: slice p9/11
 

@@ -146,6 +146,13 @@ pull request, every push to `main`, `merge_group` and `workflow_dispatch`.
   each when its paths change. `acceptance` also builds the gate runner image
   (`acceptance/gate/Dockerfile`, never pushed), so it runs on that image's inputs outside
   `acceptance/` too (`kn-identity/conformance/**` and the `scripts/` and `schemas/` files it copies).
+  Its `counts` job installs every suite folder with a Playwright config when a list is
+  `wholePhase` (`acceptance/gate/p9.yaml`, spec p9/14 C2: `counts` lists each folder for the
+  phase's tag), and its `isolation claims` job (Python 3.12 by uv, as in `parity.yml`) lints the
+  org-tree claims catalog against the suite's listing at `KN_PHASE=9`, `p9.yaml` and
+  `tree-operations.json` (`inventory/gen/isolation.py lint`, R33). `parity.yml` also runs
+  `isolation.py --check`: every committed isolation report regenerates from its own gate
+  evidence (R36).
 - **Images** (`push: main` and a dispatch on main; never on a PR): `Image (<image>)` builds each
   image whose inputs are affected, with the repo root as context, labels it
   `org.opencontainers.image.source`/`.revision` and pushes `ghcr.io/kelta-io/<image>:<commit>`;

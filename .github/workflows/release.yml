@@ -6,6 +6,11 @@ name: release
 #   1. tags that commit `platform/v<YYYY>.<M>.<n>` (CalVer: the n-th platform of the month),
 #   2. adds `:platform-v<version>` to every image distribution.yaml pins, by digest,
 #   3. opens the PR that writes `platform.version` into distribution.yaml (`distribution.py pin`).
+# From Phase 9's exit on (reports/p9-gate.json exists at the commit; spec p9/14 R37), it first
+# needs a passing Phase 9 pair on that commit: a gate.yml workflow_dispatch run whose report artifact
+# `p9-gate-<run id>-<attempt>` holds a merged result with phase 9, passed and the commit's
+# distribution.yaml sha256. The release PR commits that result and the org-tree isolation report
+# generated from it under reports/releases/<version>/.
 # The `phase-N` tags stay as they are. Any other repository (the rehearsal) tags its images under a
 # `rehearsal-` prefix, as ci.yml's Images job does.
 #
@@ -117,6 +122,59 @@ jobs:
             echo "platform=$platform"
           } >> "$GITHUB_OUTPUT"
           echo "Releasing platform v$version: kn-dev $COMMIT, images of $platform." | tee -a "$GITHUB_STEP_SUMMARY"
+      - id: p9
+        name: The commit's Phase 9 pair (spec p9/14 R37)
+        timeout-minutes: 10
+        env:
+          COMMIT: ${{ inputs.commit }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if ! git cat-file -e "$COMMIT:reports/p9-gate.json" 2> /dev/null; then
+            echo "required=0" >> "$GITHUB_OUTPUT"
+            echo "Before Phase 9's exit: no Phase 9 pair is required." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          want=$(git show "$COMMIT:distribution.yaml" | sha256sum | cut -d' ' -f1)
+          # Newest run first, and in a run its newest attempt: the first pair that holds is taken.
+          ids=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow gate.yml --commit "$COMMIT" \
+            --event workflow_dispatch --limit 100 --json databaseId --jq '.[].databaseId' | sort -rn)
+          found=""
+          for id in $ids; do
+            [[ "$id" =~ ^[0-9]+$ ]] || continue
+            # Only the report job's artifact: p9-gate-<run id>-<attempt>, not a topology's.
+            names=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$id/artifacts" \
+              --jq '.artifacts[] | select(.expired | not) | .name' | { grep -E "^p9-gate-$id-[0-9]+\$" || true; } \
+              | sort -t- -k4,4rn)
+            for name in $names; do
+              dir="$RUNNER_TEMP/p9-pair/$name"
+              rm -rf "$dir"
+              mkdir -p "$dir"
+              gh run download "$id" --repo "$GITHUB_REPOSITORY" -n "$name" -D "$dir" || continue
+              if python - "$dir/report/gate.json" "$want" <<'PYTHON'
+          import json, sys
+          try:
+              gate = json.load(open(sys.argv[1]))
+          except (OSError, ValueError):
+              sys.exit(1)
+          ok = (isinstance(gate, dict) and gate.get("kind") == "gate" and gate.get("phase") == 9
+                and gate.get("passed") is True and "group" not in gate
+                and (gate.get("distribution") or {}).get("sha256") == sys.argv[2])
+          sys.exit(0 if ok else 1)
+          PYTHON
+              then
+                found="$dir/report/gate.json"
+                echo "The Phase 9 pair: run $id, artifact $name." | tee -a "$GITHUB_STEP_SUMMARY"
+                break 2
+              fi
+            done
+          done
+          if [ -z "$found" ]; then
+            echo "::error::$COMMIT has no passing Phase 9 pair: a gate.yml workflow_dispatch run on it whose p9-gate-<run id>-<attempt> artifact holds a passed phase 9 result of distribution.yaml sha256 $want (spec p9/14 R37)"
+            exit 1
+          fi
+          cp "$found" "$RUNNER_TEMP/p9-gate.json"
+          echo "required=1" >> "$GITHUB_OUTPUT"
       - name: Tag every image :platform-v<version>
         timeout-minutes: 10
         env:
@@ -166,6 +224,7 @@ jobs:
         env:
           VERSION: ${{ steps.plan.outputs.version }}
           PLATFORM: ${{ steps.plan.outputs.platform }}
+          P9_REQUIRED: ${{ steps.p9.outputs.required }}
           GITHUB_TOKEN: ${{ github.token }}
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
@@ -175,6 +234,13 @@ jobs:
           python scripts/distribution.py pin --commit "$PLATFORM" --version "$VERSION"
           git diff --quiet -- distribution.yaml && { echo "::error::pin wrote no change"; exit 1; }
           git add distribution.yaml
+          if [ "${P9_REQUIRED:-0}" = 1 ]; then
+            # Spec p9/14 R37: the release's own Phase 9 result and the isolation report made from it.
+            mkdir -p "reports/releases/$VERSION"
+            cp "$RUNNER_TEMP/p9-gate.json" "reports/releases/$VERSION/p9-gate.json"
+            python inventory/gen/isolation.py generate --release "$VERSION"
+            git add "reports/releases/$VERSION/p9-gate.json" "reports/releases/$VERSION/org-tree-isolation.md"
+          fi
           git commit -q -m "chore(release): platform v$VERSION"
           git push origin "$branch"
           gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" \

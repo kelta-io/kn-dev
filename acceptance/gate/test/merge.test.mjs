@@ -7,6 +7,9 @@ import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { merge, runsFrom } from "../lib/merge.mjs";
 import { resolve, evaluateRun as verdict } from "../lib/run.mjs";
+import YAML from "yaml";
+import { executionReceipt, provisional, sealExecution } from "../lib/execution.mjs";
+import { loadList } from "../lib/list.mjs";
 import { fixtureList, ROOT, runDir, tempDir, writeIn } from "./helpers.mjs";
 
 const VERDICT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "verdict.mjs");
@@ -154,6 +157,39 @@ describe("merge", () => {
     writeFileSync(second, JSON.stringify(changed));
     assert.throws(() => runsFrom([first, second]), /conflicting verdicts/);
     assert.throws(() => runsFrom([second, first]), /conflicting verdicts/);
+  });
+
+  test("an ungrouped phase 9 list merges into p9-gate.json", () => {
+    // Kn-dev spec p9/14 R4, C2: p9.yaml is one ungrouped, wholePhase list; its runs merge as
+    // Phases 1-5's do, into one verdict with no groups.
+    const value = YAML.parse(readFileSync(path.join(ROOT, "gate.yaml"), "utf-8"));
+    value.phase = 9;
+    value.env.KN_PHASE = "9";
+    value.wholePhase = true;
+    value.exclude = value.exclude.map((exclusion) => ({ ...exclusion, status: "accepted", approved: "2026-12-14" }));
+    const file = path.join(tempDir("kn-gate-p9-"), "p9.yaml");
+    writeFileSync(file, YAML.stringify(value));
+    const list = loadList(file, ROOT);
+    // A sealed run of phase 9: every execution check held (phases 2 and later need the seal).
+    const green = { fixtures: true, digests: true, secretScan: true, cleanup: true };
+    const runs = (topology) =>
+      [1, 2].map((run) => {
+        const value = provisional({ ...aRun({ topology, run, list }), phase: 9 });
+        return sealExecution(value, executionReceipt(value, green));
+      });
+    const gate = merge([...runs("all-in-one"), ...runs("split")], TOPOLOGIES);
+    assert.equal(gate.passed, true, gate.reasons.join("; "));
+    assert.equal(gate.phase, 9);
+    assert.equal(gate.groups, undefined, "an ungrouped list has no group verdicts");
+    const out = path.join(tempDir(), "p9-gate.json");
+    const files = [...runs("all-in-one"), ...runs("split")].map((run, i) => {
+      const verdictFile = path.join(path.dirname(out), `verdict-${i}.json`);
+      writeFileSync(verdictFile, JSON.stringify(run));
+      return verdictFile;
+    });
+    const merged = spawnSync(process.execPath, [VERDICT, "merge", "--list", file, "--root", ROOT, "--out", out, ...files], { encoding: "utf-8" });
+    assert.equal(merged.status, 0, merged.stderr + merged.stdout);
+    assert.equal(JSON.parse(readFileSync(out, "utf-8")).phase, 9);
   });
 
   test("the merge command writes gate.json and exits 0 only when the gate passed", () => {

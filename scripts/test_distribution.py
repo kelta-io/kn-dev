@@ -597,6 +597,86 @@ class ModuleGatesTest(Base):
         self.assertEqual(out.getvalue().strip(), d.platform_hash(pinned, self.repo.root, 5))
 
 
+PEBBLE = f"ghcr.io/letsencrypt/pebble:2.8.0@sha256:{'8' * 64}"
+DNS_STAND_IN = f"ghcr.io/letsencrypt/pebble-challtestsrv:2.8.0@sha256:{'6' * 64}"
+# Phase 9's test additions (compose/overlays/domains.yaml's form): Pebble and the DNS stand-in.
+P9_DOMAINS = f"""\
+x-kn-phase: 9
+services:
+  kn:
+    environment:
+      KN_EDGE_TLS_PORT: "8443"
+  pebble:
+    image: {PEBBLE}
+  dns-stand-in:
+    image: {DNS_STAND_IN}
+"""
+BILLING_NEXT = "b2" * 20
+
+
+class Phase9PinTest(Base):
+    """Spec p9/14 R4, C4: `pin --phase 9` takes Phase 6's modules, kn-billing's tag and the Phase 9
+    infrastructure from the overlays; the phase-5 platform hash ignores every addition."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.repo.add({"compose/overlays/p6.gate.yaml": P6_GATE, "compose/overlays/domains.yaml": P9_DOMAINS})
+        for repo, tag, commit in (
+            ("kelta-io/kn-alerting", "v0.2.0", ALERTING),
+            ("kelta-io/kn-alerting", "v0.1.0", ALERTING_PREVIOUS),
+            ("kelta-io/kn-support", "v0.3.0", SUPPORT),
+            ("kelta-io/kn-billing", "v0.3.0", BILLING_NEXT),
+        ):
+            self.sources.tags[(repo, tag)] = commit
+            self.sources.images[(f"ghcr.io/{repo}", commit)] = digest_of(repo, commit)
+
+    def pin(self, phase: int, modules: dict[str, str] | None = None) -> dict:
+        return d.pin(self.data, self.sources, self.repo.root, phase=phase, modules=modules, log=lambda _: None)
+
+    def test_pin_phase_9_takes_pebble_and_the_stand_in_from_the_overlays(self) -> None:
+        pinned = self.pin(9, P6_TAGS)
+        self.assertEqual((pinned["phase"], pinned["name"]), (9, "phase-9"))
+        self.assertEqual(pinned["infrastructure"]["pebble"], PEBBLE)
+        self.assertEqual(pinned["infrastructure"]["dns-stand-in"], DNS_STAND_IN)
+        self.assertEqual(pinned["infrastructure"]["minio"], MINIO)
+        self.assertEqual(sorted(pinned["modules"]), ["kn-alerting", "kn-alerting-previous", "kn-billing", "kn-support"])
+        self.assertEqual(d.check(pinned, self.sources, self.repo.root, log=lambda _: None), [])
+        # Phases 6 to 8 read neither.
+        for phase in (6, 8):
+            self.assertNotIn("pebble", self.pin(phase, P6_TAGS)["infrastructure"])
+            self.assertNotIn("dns-stand-in", self.pin(phase, P6_TAGS)["infrastructure"])
+
+    def test_pin_phase_9_takes_kn_billings_tag(self) -> None:
+        pinned = self.pin(9, dict(P6_TAGS, **{"kn-billing": "v0.3.0"}))
+        self.assertEqual(pinned["modules"]["kn-billing"], {
+            "repo": "kelta-io/kn-billing", "tag": "v0.3.0", "commit": BILLING_NEXT,
+            "digest": digest_of("kelta-io/kn-billing", BILLING_NEXT),
+        })
+        # Without --module it keeps the current file's tag.
+        self.assertEqual(self.pin(9, P6_TAGS)["modules"]["kn-billing"]["tag"], "v0.2.1")
+        with self.assertRaisesRegex(d.Problem, "kelta-io/kn-billing has no tag v9.9.9"):
+            self.pin(9, dict(P6_TAGS, **{"kn-billing": "v9.9.9"}))
+
+    def test_pin_phase_9_without_a_phase_6_modules_tag_is_refused(self) -> None:
+        for missing in P6_TAGS:
+            with self.subTest(module=missing):
+                tags = {k: v for k, v in P6_TAGS.items() if k != missing}
+                with self.assertRaisesRegex(d.Problem, f"modules.{missing}: the stacks run it and no tag is known"):
+                    self.pin(9, tags)
+
+    def test_platform_hash_phase_5_ignores_phase_9_additions(self) -> None:
+        phase_5 = self.pin(5)
+        root = self.repo.root
+        base = d.platform_hash(phase_5, root, 5)
+        phase_9 = self.pin(9, P6_TAGS)
+        self.assertEqual(d.platform_hash(phase_9, root, 5), base, "Phase 6's modules, Pebble, the stand-in and the phase leave it alone")
+        self.assertNotEqual(d.platform_hash(phase_9, root, 9), base, "at phase 9 its additions count")
+        self.assertNotEqual(d.platform_hash(phase_9, root, 9), d.platform_hash(phase_9, root, 6), "Pebble and the stand-in count at 9")
+        # A kn-billing a Phase 5 stack runs is part of the platform: a new tag is a new platform.
+        moved = self.pin(9, dict(P6_TAGS, **{"kn-billing": "v0.3.0"}))
+        self.assertNotEqual(d.platform_hash(moved, root, 5), base)
+
+
 def sha(text: str) -> str:
     return d.hashlib.sha256(text.encode()).hexdigest()
 

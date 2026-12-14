@@ -20,6 +20,10 @@
       "description": "Variables every suite and probe runs with. KN_SLICES is refused here and in every suite (spec R8).",
       "$ref": "#/$defs/env"
     },
+    "wholePhase": {
+      "description": "kn-dev spec p9/14 C2: every case of the list's phase, in any suite folder of acceptance/, is selected by exactly one entry. `verdict.mjs counts` lists every folder with --grep @p<phase>- and refuses a case no entry selects or two entries select; every exclusion then states its `status` (proposed until Craig approves it, then accepted with its `approved` date). Lists without the key are unchanged.",
+      "type": "boolean"
+    },
     "groups": {
       "description": "Gate groups (kn-dev spec p6/11 C2): a name to the slices whose cases its entries hold, the groups it needs and why it exists. Each group has its own verdict, report and exit; every entry then names its group. Lists of phases 1-5 have none: the whole list is one implicit group.",
       "type": "object",
@@ -130,7 +134,7 @@
         "config": { "type": "string", "pattern": "^playwright(?:\\.[a-z0-9-]+)?\\.config\\.(ts|mjs)$" },
         "files": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "pattern": "^tests/(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\\.spec\\.ts$" } },
         "group": { "$ref": "#/$defs/groupName" },
-        "fixture": { "enum": ["kn-api", "kn-edge", "kn-identity", "kn-identity-direct-login-off", "kn-platform", "kn-ui", "kn-authz", "kn-authz-runtime", "kn-metadata-contract", "kn-config", "kn-ui-runtime", "kn-auth", "kn-automation", "kn-platform-modules", "kn-tenant-modules"] },
+        "fixture": { "enum": ["kn-api", "kn-edge", "kn-identity", "kn-identity-direct-login-off", "kn-platform", "kn-ui", "kn-authz", "kn-authz-runtime", "kn-metadata-contract", "kn-config", "kn-ui-runtime", "kn-auth", "kn-automation", "kn-platform-modules", "kn-tenant-modules", "kn-org-tree"] },
         "grep": { "description": "Playwright's --grep (a pass of its own).", "type": "string", "minLength": 1 },
         "grepInvert": { "description": "Playwright's --grep-invert: the cases another entry of the same folder runs in a pass of its own.", "type": "string", "minLength": 1 },
         "env": { "$ref": "#/$defs/env" },
@@ -178,6 +182,11 @@
           "description": "accepted (the default): Craig agreed (spec Q1). proposed: waiting for his OK; the gate cannot pass while a run's list holds one.",
           "enum": ["accepted", "proposed"],
           "default": "accepted"
+        },
+        "approved": {
+          "description": "The date Craig approved an accepted exclusion (YYYY-MM-DD). A wholePhase list requires it on every accepted exclusion (spec p9/14 R2).",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
         }
       }
     }

@@ -1,0 +1,65 @@
+# The Phase 9 gate cases: every case of every Phase 9 slice (kn-dev specs p9/01–p9/14), the org
+# tree inside a tenant (spec p9/14). Not cumulative and not grouped (spec p9/14 C1, D1): one list,
+# one verdict, one report and one exit, since isolation is one claim about the whole tree. No case
+# of Phases 1–8 runs here; Phase 9 exits only with a committed Phase 5 pass of the same phase-5
+# platform hash (spec p9/14 R4, C18). Read by scripts/gate.sh (KN_GATE_PHASE=9) through
+# `verdict.mjs plan` and by verdict.mjs. Schema: schema/gate-list.schema.json; check with
+# `node acceptance/gate/verdict.mjs validate --list acceptance/gate/p9.yaml`.
+#
+# The rules are p1.yaml's (R1–R5): a gate case must pass on its first and only attempt; a skip, a
+# retry or a missing case fails the run. `wholePhase: true` (spec p9/14 C2): `verdict.mjs counts`
+# also lists every suite folder of acceptance/ with --grep @p9- and refuses a Phase 9 case no entry
+# selects, or one two entries select, so a later Phase 9 case in another folder needs its own entry
+# here (with that folder's fixture). Every exclusion needs Craig (R2): `status: proposed` until he
+# approves it, then `status: accepted` with the date (`approved`). This file is a security path
+# (.github/security-paths.yaml): its exclusions decide what the provider's isolation evidence
+# leaves out.
+#
+# The gate phase may not exceed distribution.yaml's phase (.claude/docs/gate.md), so this list
+# cannot run as a gate until the platform is pinned at phase 9 (spec p9/14 C6): acceptance.yml
+# validates and counts it, and the cases run on a local test stack until then.
+#
+# One entry per slice family (spec p9/14 D2), each with fresh tokens (env.sh kn-org-tree) and a
+# `timeout` under the gate token's 7200 s lifetime (R7). `cases` is what `playwright test --list`
+# names for the entry with KN_PHASE=9, KN_SLICES unset and the entry's grep
+# (`node acceptance/gate/verdict.mjs counts --list acceptance/gate/p9.yaml`).
+schema: 1
+phase: 9
+topologies: [all-in-one, split]
+env: { KN_PHASE: "9" }                 # KN_SLICES must be unset (R8): the schema refuses it here
+wholePhase: true
+suites:                                # in run order
+  # The tree, its assignments and sessions (p9/01, p9/02).
+  - { id: kn-org-tree-model, dir: acceptance/org-tree, fixture: kn-org-tree, grep: "@p9-01|@p9-02", cases: 51, timeout: 1800 }
+  # Reach, surface tagging and the read surfaces (p9/03, p9/04, p9/05).
+  - { id: kn-org-tree-reach, dir: acceptance/org-tree, fixture: kn-org-tree, grep: "@p9-03|@p9-04|@p9-05", cases: 65, timeout: 2700 }
+  # Flows, jobs, approvals, kn-files, kn-mcp and the audit log at a node (p9/06).
+  - { id: kn-org-tree-async, dir: acceptance/org-tree, fixture: kn-org-tree, grep: "@p9-06", cases: 30, timeout: 3600 }
+  # Delegated node administration, node settings and branding (p9/07, p9/08).
+  - { id: kn-org-tree-admin, dir: acceptance/org-tree, fixture: kn-org-tree, grep: "@p9-07|@p9-08", cases: 47, timeout: 2700 }
+  # Customer-brought identity: email domains, node sign-in, Keycloak federation (p9/09).
+  - { id: kn-org-tree-identity, dir: acceptance/org-tree, fixture: kn-org-tree, grep: "@p9-09", cases: 32, timeout: 3600 }
+  # Custom domains: Pebble, the DNS stand-in and the edge's TLS listener (p9/10).
+  - { id: kn-org-tree-domains, dir: acceptance/org-tree, fixture: kn-org-tree, grep: "@p9-10", cases: 29, timeout: 3600 }
+  # Node quotas, usage, rate shares and kn-billing's node plans (p9/11).
+  - { id: kn-org-tree-quotas, dir: acceptance/org-tree, fixture: kn-org-tree, grep: "@p9-11", cases: 29, timeout: 2700 }
+  # Node lifecycle and the provider console (p9/12, p9/13).
+  - { id: kn-org-tree-lifecycle, dir: acceptance/org-tree, fixture: kn-org-tree, grep: "@p9-12|@p9-13", cases: 36, timeout: 3600 }
+  # The gate's own cases on the fixture tree (p9/14): the matrix, modules, escalation, sessions.
+  - { id: kn-org-tree-gate, dir: acceptance/org-tree, fixture: kn-org-tree, grep: "@p9-14", cases: 36, timeout: 3600 }
+exclude: []
+timeouts:                              # seconds, except run
+  run: 360                             # minutes: the binding limit; the entries' ceilings sum above it (C15)
+  job: 50400
+  preflight: 300
+  pull: 900
+  build: 1200
+  leftover: 300
+  up: 900
+  digests: 120
+  fixtures: 1800                       # Keycloak, Pebble and every Phase 6 module's /livez
+  probe: 300
+  verdict: 120
+  scan: 900
+  teardown: 300
+  report: 900

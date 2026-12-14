@@ -138,6 +138,13 @@ export function listProblems(list, root = REPO_ROOT) {
     for (const topology of exclusion.topologies ?? []) {
       if (!list.topologies.includes(topology)) problems.push(`exclude[${i}]: topology ${topology} is not in the list's topologies`);
     }
+    // Spec p9/14 R2: in a wholePhase list every exclusion needs Craig. It says `status: proposed`
+    // until he approves it, then `status: accepted` with the date he did (`approved`).
+    if (list.wholePhase === true) {
+      if (exclusion.status === undefined) problems.push(`exclude[${i}]: a wholePhase list's exclusion states its status: proposed until Craig approves it`);
+      else if (exclusion.status === "accepted" && exclusion.approved === undefined) problems.push(`exclude[${i}]: an accepted exclusion of a wholePhase list names the date Craig approved it (approved)`);
+    }
+    if (exclusion.approved !== undefined && exclusion.status !== "accepted") problems.push(`exclude[${i}]: only an accepted exclusion has an approved date`);
   }
   problems.push(...groupProblems(list));
   return problems;

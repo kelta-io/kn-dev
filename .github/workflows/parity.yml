@@ -68,6 +68,11 @@ jobs:
           import os, pathlib, re, subprocess, sys
           reports = pathlib.Path("reports")
           phases, grouped = set(), set()
+          for path in reports.glob("p*-gate-*.json"):
+              # The only gate result with a suffix: a Phase 5 pass kept by its phase-5 platform hash
+              # (spec p9/14 C18), evidence a later exit reads (parity.py `phase5_problems`), not a phase report.
+              if not re.fullmatch(r"p5-gate-[0-9a-f]{12}\.json", path.name):
+                  sys.exit(f"invalid phase report filename: {path}")
           for pattern in ("p*-gate.json", "p*-parity.md"):
               for path in reports.glob(pattern):
                   # A phase's gate result, its parity report, or a group's report (p6-<group>-gate.json, spec p6/11 C3).
@@ -93,3 +98,8 @@ jobs:
               with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
                   summary.write(f"Phase {phase} parity matches its gate and cumulative exit checks passed.\n")
           PY
+      - name: Isolation report
+        # Spec p9/14 R36: every committed org-tree isolation report (the exit's and each release's)
+        # regenerates byte for byte from its own committed gate evidence.
+        timeout-minutes: 3
+        run: python inventory/gen/isolation.py --check

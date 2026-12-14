@@ -435,6 +435,15 @@ cmd_run() {
     export KN_GATE_CLI_PINNED_FILES
     content_env+=(-e KN_GATE_CLI_PINNED_FILES)
   fi
+  # Phase 9 (spec p9/14 C5): Pebble's published test root, which core trusts for Pebble's directory,
+  # by content for compose/overlays/p9.gate.yaml and compose/overlays/split.p9.gate.yaml; the runner
+  # (env.sh kn-org-tree) fetches the root of the certificates Pebble issues with it.
+  if ((PHASE >= 9)); then
+    KN_GATE_PEBBLE_CA="$(cat "$ROOT/compose/pebble/pebble-minica-root.test-only.pem")" \
+      || die "cannot read Pebble's test root" 2
+    export KN_GATE_PEBBLE_CA
+    content_env+=(-e KN_GATE_PEBBLE_CA)
+  fi
 
   PROJECT="$PREFIX-$topology"
   RUNNER="$PROJECT-runner"

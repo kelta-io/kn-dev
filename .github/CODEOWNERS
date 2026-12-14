@@ -669,3 +669,23 @@
 /kn-core/metadata/system/collections/ui-hierarchies.json @cklinker
 # spec p9/13: its nodeAdmin marks decide which setup routes, and through R2 which setup views, a binding below the root is offered (kn-dev spec p9/13 R2).
 /kn-core/metadata/system/records/ui-routes.json @cklinker
+# spec p9/14: the Phase 9 gate list: its entries and exclusions decide what the provider's isolation evidence covers (R2)
+/acceptance/gate/p9.yaml @cklinker
+# spec p9/14: the isolation claims catalog: each claim names the cases that prove it, and the report says what is claimed (R32)
+/acceptance/org-tree/isolation.yaml @cklinker
+# spec p9/14: the claims catalog's closed lists: an unlisted mechanism or surface would slip a claim past the lint (C10)
+/acceptance/org-tree/isolation.schema.json @cklinker
+# spec p9/14: it lints the claims against the cases and writes the isolation report from the gate evidence (R33-R36)
+/inventory/gen/isolation.py @cklinker
+# spec p9/14: the ACME CA and DNS stand-in the gate's custom domains cases trust, and the domains network's fixed addresses (C5)
+/compose/pebble.yaml @cklinker
+# spec p9/14: core's trust of Pebble's directory CA and the edge's TLS listener in the all-in-one Phase 9 stack (C5)
+/compose/overlays/p9.test.yaml @cklinker
+# spec p9/14: core's trust of Pebble's directory CA and the edge's TLS listener in the split Phase 9 stack (C5)
+/compose/overlays/split.p9.test.yaml @cklinker
+# spec p9/14: the all-in-one Phase 9 gate stack: no published port, Pebble's CA by content (C5, R5)
+/compose/overlays/p9.gate.yaml @cklinker
+# spec p9/14: the split Phase 9 gate stack: no published port, Pebble's CA by content (C5, R5)
+/compose/overlays/split.p9.gate.yaml @cklinker
+# spec p9/14: it keeps the checkout-reading client document host out of every gate stack from Phase 8 on (C5)
+/compose/overlays/p8.gate.yaml @cklinker

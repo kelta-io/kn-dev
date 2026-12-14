@@ -12,6 +12,7 @@
  * customer; a Keycloak realm; a provider and its `oidc` method bound to the customer; and the
  * email domain `<tag>-<run>.mail.example.test` ACTIVE at the customer, discovering that method.
  */
+import { expectNoCode } from '../../support/no-code';
 import { randomInt } from 'node:crypto';
 
 import { expect, test, type APIRequestContext, type PlaywrightWorkerArgs } from '@playwright/test';
@@ -214,7 +215,7 @@ async function twin(
 async function openPage(browser: Browser, node: string | null, extra: Record<string, string> = {}) {
   const hint: Record<string, string> = node === null ? {} : { kn_org_node: node };
   const { stop, flow } = await signIn(browser, client(), null, { ...hint, ...extra });
-  expect(stop.callback, 'a fresh browser stops on the sign-in page').toBeNull();
+  expectNoCode(stop.callback, 'a fresh browser stops on the sign-in page');
   return { page: stop.page, flow };
 }
 
@@ -454,7 +455,7 @@ test.describe('P9.09 customer-brought identity', forSlice('p9/09'), () => {
         const browser = await Browser.open(playwright);
         try {
           const { stop } = await federate(browser, world, idp);
-          expect(stop.callback, `${domain}: no code`).toBeNull();
+          expectNoCode(stop.callback, `${domain}: no code`);
           expect(hasId(stop.page, 'federation-failed'), `${domain}: the generic failure page`).toBe(true);
         } finally {
           await browser.dispose();
@@ -805,7 +806,7 @@ test.describe('P9.09 customer-brought identity', forSlice('p9/09'), () => {
       const second = await Browser.open(playwright);
       try {
         const { stop } = await signIn(second, client(), only);
-        expect(stop.callback, 'no code').toBeNull();
+        expectNoCode(stop.callback, 'no code');
         expect(stop.page.text, 'the generic failure').toContain(SIGN_IN_FAILURE);
       } finally {
         await second.dispose();
@@ -838,11 +839,11 @@ test.describe('P9.09 customer-brought identity', forSlice('p9/09'), () => {
           const { stop } = await signIn(stepped, client(), person, { prompt: 'select_account' });
           expect(rowDisabled(stop.page, target), 'a row that needs a second factor is not disabled').toBe(false);
           const done = await choose(stepped, stop.page, client(), target);
-          expect(done.callback, `${target}: no code before the second factor`).toBeNull();
+          expectNoCode(done.callback, `${target}: no code before the second factor`);
           // p9/02 R33: the pick signs in again for that assignment, and its MFA step follows the password
           expect(formWith(done.page, 'password'), `${target}: the sign-in for the picked assignment`).not.toBeNull();
           const again = await follow(stepped, done.page.url, client(), person);
-          expect(again.callback, `${target}: no code before the second factor`).toBeNull();
+          expectNoCode(again.callback, `${target}: no code before the second factor`);
           expect(formWith(again.page, 'code'), `${target}: the MFA step (enrolment or challenge)`).not.toBeNull();
         } finally {
           await stepped.dispose();

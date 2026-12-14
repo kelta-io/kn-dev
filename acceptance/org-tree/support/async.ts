@@ -12,6 +12,7 @@ import { createHash, randomBytes } from 'node:crypto';
 
 import { admin, call, isRecord, resourceOf, resourcesOf, RUN, sleep, type ApiResult, type Client, type Resource } from './org-tree';
 import type { Collection } from './reach';
+import { registerSecret } from './run-secrets';
 
 /** How long a case waits for a run, a job or a bulk job to end. */
 export const RUN_WAIT_MS = Number(process.env.RUN_WAIT_MS ?? '60000');
@@ -379,7 +380,8 @@ export async function storedAttachment(request: APIRequestContext, collection: C
   const meta = isRecord(data.meta) ? data.meta : isRecord(created.body.meta) ? created.body.meta : {};
   const upload = isRecord(meta.upload) ? meta.upload : {};
   const headers = isRecord(upload.headers) ? (upload.headers as Record<string, string>) : {};
-  expect(typeof upload.url, `meta.upload.url: ${show(created)}`).toBe('string');
+  expect(typeof upload.url, 'meta.upload.url is a string').toBe('string');
+  registerSecret(String(upload.url));
   const put = await request.fetch(String(upload.url), { method: 'PUT', headers, data: PNG, failOnStatusCode: false, maxRedirects: 0 });
   expect(put.status(), 'the upload is stored').toBe(200);
   const done = await call(request, admin, 'POST', `${ATTACHMENTS}/${id}/completions`);
@@ -387,8 +389,13 @@ export async function storedAttachment(request: APIRequestContext, collection: C
   return id;
 }
 
-export function downloadLink(request: APIRequestContext, client: Client, id: string): Promise<ApiResult> {
-  return call(request, client, 'POST', `${ATTACHMENTS}/${id}/download-links`);
+/** A download link of attachment `id` as `client`; a link it answers is registered as a run secret. */
+export async function downloadLink(request: APIRequestContext, client: Client, id: string): Promise<ApiResult> {
+  const result = await call(request, client, 'POST', `${ATTACHMENTS}/${id}/download-links`);
+  const data = isRecord(result.body.data) ? result.body.data : {};
+  const attributes = isRecord(data.attributes) ? data.attributes : {};
+  if (typeof attributes.url === 'string') registerSecret(attributes.url);
+  return result;
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -34,7 +34,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { expect, type APIRequestContext, type PlaywrightWorkerArgs } from '@playwright/test';
 
 import { credentialRequest, credentialText, generatedPassword } from '../../support/credential-results';
-import { admin, call, expectStatus, isRecord, resourceOf, resourcesOf, type ApiResult, type Client, type Resource } from './org-tree';
+import { admin, call, expectStatus, isRecord, resourceOf, resourcesOf, sleep, type ApiResult, type Client, type Resource } from './org-tree';
 
 function optional(name: string): string | null {
   const value = process.env[name];
@@ -478,7 +478,15 @@ export async function claim(playwright: PlaywrightWorkerArgs['playwright'], requ
     expect(page.status, page.text.slice(0, 300)).toBe(200);
     const form = formWith(page, 'newPassword');
     expect(form, 'the claim page has a newPassword form').not.toBeNull();
-    const done = await browser.postForm((form as Form).action, { ...(form as Form).hidden, token, newPassword: password, confirmPassword: password });
+    // A `503` "temporarily unavailable" page carries `Retry-After: 1` and redeems nothing (the link
+    // stays open): kn-identity answers it for a moment after the tenant's metadata changed, so the
+    // form is posted again, as a person would, for up to 15 s.
+    const post = () => browser.postForm((form as Form).action, { ...(form as Form).hidden, token, newPassword: password, confirmPassword: password });
+    let done = await post();
+    for (let attempt = 0; attempt < 15 && done.status === 503; attempt += 1) {
+      await sleep(1000);
+      done = await post();
+    }
     expect(done.status, done.text.slice(0, 300)).toBe(200);
   } finally {
     await browser.dispose();
