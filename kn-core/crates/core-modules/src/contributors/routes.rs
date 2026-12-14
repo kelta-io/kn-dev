@@ -5,7 +5,8 @@
 //!   permission must resolve in the tenant's catalog or the package's own permission rows, else
 //!   the blocker `PERMISSION_UNKNOWN` at its pointer into the file. Each route is a consent
 //!   capability (Annex B), and a `public` route and an `API_ACCESS` route carry a disclosure; a
-//!   route's `requestHeaders` are listed in it (kn-dev spec p5/14 C4).
+//!   route's `requestHeaders` are listed in it (kn-dev spec p5/14 C4). A route that declares
+//!   `principal` says so, and its disclosure adds the module's own access (kn-dev spec p5/01 C23).
 //! - **Apply.** Install and upgrade replace the install's rows with the version's derived routes
 //!   (`kn_routes::module::compile`), then run `check_set` on the tenant's whole set in the same
 //!   transaction. Uninstall deletes them. Enable, disable and a notice settle write nothing: the
@@ -32,6 +33,13 @@ pub const API_ACCESS_DISCLOSURE: &str =
 /// What an admin consents to with an acting route (kn-dev spec p5/01 C3).
 pub const ACTS_FOR_DISCLOSURE: &str = "This route acts for each signed-in caller: the module uses the caller's own \
      access, limited to the delegated grants above. It never gets more than the caller has.";
+
+/// What a route that declares `principal` adds to its disclosure (kn-dev spec p5/01 C23; review
+/// finding 3: portal users named).
+pub const PRINCIPAL_DISCLOSURE: &str = "On this route the module also uses its own access (the grants above) while \
+     it serves each signed-in caller, portal users included. The platform does not limit that access to the caller: \
+     the module promises to use it only for its own records, scoped to the caller and the caller's node, and to act \
+     on the caller's data with the caller's access.";
 
 /// What an acting route that is an OAuth protected resource adds to its disclosure (kn-dev spec
 /// p8/07 C1).
@@ -70,13 +78,22 @@ pub fn capability(module_id: &str, route: &ModuleRoute) -> Value {
         Access::Required { permission } if permission == API_ACCESS => Some(API_ACCESS_DISCLOSURE),
         Access::Required { .. } => None,
     };
+    // Kn-dev spec p5/01 C23: a principal route says so, and its disclosure adds the module's own
+    // access and its promise.
+    let disclosure = match disclosure {
+        Some(disclosure) if route.principal => {
+            entry["principal"] = json!(true);
+            Some(format!("{disclosure} {PRINCIPAL_DISCLOSURE}"))
+        }
+        other => other.map(str::to_owned),
+    };
     // Kn-dev spec p8/07 C1: a resource route says so, and its disclosure adds what that opens.
     let disclosure = match disclosure {
         Some(disclosure) if route.oauth_resource => {
             entry["oauthResource"] = json!(true);
             Some(format!("{disclosure} {OAUTH_RESOURCE_DISCLOSURE}"))
         }
-        other => other.map(str::to_owned),
+        other => other,
     };
     // Kn-dev spec p9/06 R46: a route opened below the root says so (`tree`), and its disclosure
     // adds the module's promise.
@@ -190,6 +207,12 @@ impl Contributor for Routes {
                 .filter(|route| !route.request_headers.is_empty())
                 .map(|route| (route.key.clone(), route.request_headers.clone()))
                 .collect();
+            let principals = file
+                .routes
+                .iter()
+                .filter(|route| route.principal)
+                .map(|route| route.key.clone())
+                .collect();
             crate::routes::replace(
                 tx,
                 target.install_id,
@@ -197,6 +220,7 @@ impl Contributor for Routes {
                 &routes,
                 &answers,
                 &request_headers,
+                &principals,
             )
             .await
             .map_err(|e| e.to_string())?;
@@ -355,6 +379,28 @@ mod tests {
         assert_eq!(found.capabilities[0]["disclosure"], ACTS_FOR_DISCLOSURE);
         assert!(found.capabilities[1].get("actsFor").is_none());
         assert_eq!(found.capabilities[1]["disclosure"], API_ACCESS_DISCLOSURE);
+    }
+
+    /// Kn-dev spec p5/01 C23: a principal route says so, and its disclosure names the module's own
+    /// access and portal users; an acting route without it does not.
+    #[test]
+    fn a_principal_route_discloses_the_modules_own_access() {
+        let files = file(json!([
+            {"key": "checkout", "path": "/checkout", "methods": ["POST"], "auth": "required",
+             "permission": "API_ACCESS", "actsFor": "caller"},
+            {"key": "pay", "path": "/pay", "methods": ["POST"], "auth": "required",
+             "permission": "ACC__PAY", "actsFor": "caller", "principal": true},
+        ]));
+        let found = planned(&files, &["API_ACCESS", "ACC__PAY"]);
+        assert!(found.blockers.is_empty(), "{:?}", found.blockers);
+        assert!(found.capabilities[0].get("principal").is_none());
+        assert_eq!(found.capabilities[0]["disclosure"], ACTS_FOR_DISCLOSURE);
+        assert_eq!(found.capabilities[1]["principal"], true);
+        assert_eq!(
+            found.capabilities[1]["disclosure"],
+            format!("{ACTS_FOR_DISCLOSURE} {PRINCIPAL_DISCLOSURE}")
+        );
+        assert!(PRINCIPAL_DISCLOSURE.contains("portal users"));
     }
 
     /// C5, Annex B: each route is a consent capability with its public path; a `public` route and

@@ -50,6 +50,7 @@ pub(crate) struct Metrics {
     calls: Counter<u64>,
     duration: Histogram<f64>,
     streams: UpDownCounter<i64>,
+    reflected: Counter<u64>,
 }
 
 impl Metrics {
@@ -69,7 +70,18 @@ impl Metrics {
                 .i64_up_down_counter("kn.module.route.streams.open")
                 .with_description("Open module route streams (sse, ws) on this replica.")
                 .build(),
+            reflected: meter
+                .u64_counter("kn.module.route.reflected_tokens")
+                .with_description(
+                    "Module answers refused for carrying a token the call sent (kn-dev spec p5/01 review finding 2).",
+                )
+                .build(),
         }
+    }
+
+    /// One module answer refused for reflecting a token the call carried.
+    pub(crate) fn reflected(&self) {
+        self.reflected.add(1, &[]);
     }
 
     /// One call ended as `outcome` after `elapsed`.

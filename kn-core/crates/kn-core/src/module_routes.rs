@@ -52,7 +52,7 @@ use core_authz::RecordGate;
 use core_authz::records::{Identity, RecordCaller};
 use core_modules::admission::{self, InstallCall};
 use core_modules::api::ModulesState;
-use core_modules::call::{CallClient, CallError, Delegation, Install, PUBLIC_BASE_URL, RouteCall};
+use core_modules::call::{CallClient, CallError, Delegation, Install, PUBLIC_BASE_URL, RouteCall, Sent};
 use core_modules::health::{self, Count};
 use core_modules::native::{self as native_calls, NativeClient};
 use core_modules::route_answer::{self, Invalid, Refused, Rules};
@@ -696,12 +696,20 @@ pub(crate) fn call_of<'a>(
         .path_and_query()
         .map_or_else(|| head.uri.path(), |target| target.as_str());
     // Kn-dev spec p5/14 C4: the matched route's declared `requestHeaders`.
-    let listed = admission
+    let served_route = admission
         .served
         .routes
         .iter()
-        .find(|served| served.key == admission.key)
-        .map_or(&[][..], |served| served.request_headers.as_slice());
+        .find(|served| served.key == admission.key);
+    let listed = served_route.map_or(&[][..], |served| served.request_headers.as_slice());
+    // Kn-dev spec p5/01 C22, C25 (4): the acting principal token only on an `http` route call
+    // whose route row, read for this call, declares `principal` (review finding 7).
+    let principal =
+        !socket && admission.route.kind == Kind::Http && served_route.is_some_and(|served| served.principal);
+    let delegation = admission.delegation.clone().map(|mut delegation| {
+        delegation.principal = principal;
+        delegation
+    });
     let mut forwarded = headers::forwarded(&head.headers, !admission.required(), listed);
     forwarded.extend(extra);
     RouteCall {
@@ -713,7 +721,7 @@ pub(crate) fn call_of<'a>(
         content_type: text(&head.headers, header::CONTENT_TYPE),
         idempotency_key: text(&head.headers, header::HeaderName::from_static("idempotency-key")),
         caller: admission.caller.clone(),
-        delegation: admission.delegation.clone(),
+        delegation,
         route: RouteClaim {
             // Kn-dev spec p5/14 C18: the call's absolute deadline, the call's start plus the
             // route's timeout, so a module gives up on the platform before core gives up on it.
@@ -806,6 +814,8 @@ impl ModuleRoutes {
             timeout: timeout_of(route),
             resource,
             assignment,
+            // Set from the served route row in `call_of`, for this call (kn-dev spec p5/01 C25).
+            principal: false,
         })
     }
 
@@ -1141,9 +1151,18 @@ impl ModuleRoutes {
                     limits,
                 )
                 .await;
-                self.counted(&admission, count_of(answer.as_ref().map(|a| a.status)))
+                self.counted(&admission, count_of(answer.as_ref().map(|(a, _)| a.status)))
                     .await;
-                let answer = answer.map_err(|e| Refusal::from(e).capped(limits.max_body))?;
+                let (answer, sent) = answer.map_err(|e| Refusal::from(e).capped(limits.max_body))?;
+                // Kn-dev spec p5/01 review findings 2 and 5: a call that carried the principal
+                // token is logged with its caller, route and token `jti`, and its answer is refused
+                // when it reflects either token.
+                let answer = if sent.carried_principal() {
+                    self.principal_answer(&admission, &sent, answer, download, started + admission.timeout)
+                        .await?
+                } else {
+                    answer
+                };
                 let Admission {
                     route,
                     limits,
@@ -1188,9 +1207,9 @@ impl ModuleRoutes {
                     limits,
                 )
                 .await;
-                self.counted(&admission, count_of(answer.as_ref().map(|a| a.status)))
+                self.counted(&admission, count_of(answer.as_ref().map(|(a, _)| a.status)))
                     .await;
-                let answer = answer?;
+                let (answer, _) = answer?;
                 let registration = inner.streams.register(admitted).ok_or_else(Refusal::busy)?;
                 let Admission {
                     limits, held, timeout, ..
@@ -1311,6 +1330,78 @@ impl ModuleRoutes {
         Ok(response)
     }
 
+    /// Kn-dev spec p5/01 review findings 2 and 5 for a call that carried the acting principal
+    /// token: the call's log line and span name the caller, the route and the token's `jti`; an
+    /// answer whose headers (`Location` among them) or buffered body hold the bytes of either token
+    /// is refused `502 MODULE_ANSWER_REFUSED`, counted and logged on the `security` target. A
+    /// `responseMode: stream` download is not buffered: its headers are checked.
+    async fn principal_answer(
+        &self,
+        admission: &Admission,
+        sent: &Sent,
+        answer: kn_egress::Streamed,
+        download: bool,
+        deadline: Instant,
+    ) -> Result<kn_egress::Streamed, Refusal> {
+        let caller = admission.caller.as_ref().map(|caller| caller.sub.clone());
+        let jti = sent.principal_jti.as_deref().unwrap_or_default();
+        tracing::Span::current().record("principal_jti", jti);
+        tracing::info!(
+            caller = caller.as_deref().unwrap_or_default(),
+            route = %admission.key,
+            module = %admission.served.module_id,
+            principal_jti = jti,
+            "module route call carried the acting principal token"
+        );
+        let refused = |this: &Self| {
+            this.inner.metrics.reflected();
+            tracing::warn!(
+                target: "security",
+                action = "module_answer.token_reflected",
+                caller = caller.as_deref().unwrap_or_default(),
+                route = %admission.key,
+                module = %admission.served.module_id,
+                principal_jti = jti,
+                "a module answer reflected a token the call carried"
+            );
+            Refusal::answer_refused(&admission.key)
+        };
+        if sent.reflected_in_headers(&answer.headers) {
+            return Err(refused(self));
+        }
+        if download && answer.status.is_success() {
+            return Ok(answer);
+        }
+        let kn_egress::Streamed {
+            status,
+            headers,
+            body: mut source,
+        } = answer;
+        let mut read = Vec::new();
+        loop {
+            match tokio::time::timeout_at(deadline, next_bytes(&mut source)).await {
+                Err(_) => return Err(Refusal::timeout()),
+                Ok(None) => break,
+                Ok(Some(Err(EgressError::TooLarge))) => return Err(Refusal::invalid(Invalid::TooLarge)),
+                Ok(Some(Err(error))) => return Err(CallError::Egress(error).into()),
+                Ok(Some(Ok(bytes))) => {
+                    read.extend_from_slice(&bytes);
+                    if read.len() as u64 > admission.limits.max_response {
+                        return Err(Refusal::invalid(Invalid::TooLarge));
+                    }
+                }
+            }
+        }
+        if sent.reflected_in(&read) {
+            return Err(refused(self));
+        }
+        Ok(kn_egress::Streamed {
+            status,
+            headers,
+            body: kn_egress::BodyStream::buffered(Bytes::from(read)),
+        })
+    }
+
     /// Records an admitted call's outcome for the install's breaker (slice p4/04 C28, C29). A
     /// failed write is logged: the call's own outcome stands. A native install has no breaker
     /// (kn-dev spec p5/14 C1), so nothing is recorded.
@@ -1419,7 +1510,7 @@ async fn send_route(
     module_id: &str,
     call: RouteCall<'_>,
     limits: StreamLimits,
-) -> Result<Streamed, CallError> {
+) -> Result<(Streamed, Sent), CallError> {
     let Some((client, address)) = native else {
         return calls.send_route(install, call, limits).await;
     };

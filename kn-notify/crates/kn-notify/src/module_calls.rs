@@ -204,6 +204,7 @@ impl Calls {
             content_type: header(&parts.headers, header::CONTENT_TYPE.as_str())?,
             idempotency_key,
             access_token: header(&parts.headers, ACCESS_TOKEN)?,
+            principal_token: None,
             body,
         };
         let now = jiff::Timestamp::now().as_second();

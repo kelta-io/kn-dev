@@ -680,6 +680,31 @@ place of the principal token, and the claim's `route.actsFor`. A failed mint ans
 **What a delegated token reaches** is the caller's grants intersected with the delegation
 profile's, decided at the edge and in core; see [authorization](authorization.md).
 
+### The install principal's token on a `principal` route (kn-dev spec p5/01 C22–C28)
+
+**Declaring.** An acting `required` `http` route whose permission is not `API_ACCESS` and that
+has no `oauthResource` may declare `principal: true` (`kn_routes::module::check`). Core stores it
+as `tenant_module_route.principal` (migration `0200`; `routes::replace`, `ServedRoute.principal`).
+The plan's route capability says `principal` with `contributors::routes::PRINCIPAL_DISCLOSURE`;
+gaining it widens (`plan::route_widening`). The warnings `PRINCIPAL_UNUSED` (no `permissions`)
+and `PRINCIPAL_PLATFORM_REACH` (with `tree: self`, a grant on a collection the package does not
+own) are `installs::grants::{principal_unused, principal_platform_reach}`.
+
+**A call.** `module_routes::call_of` sets `Delegation.principal` from the route row read for this
+call, on an `http` call only. `call::sign` then takes `TokenClient::delegated_pair(who, route)`:
+the delegated and the acting principal token share one cache entry, each call checks only the
+halves it sends, and the principal half is minted (a principal grant with `acting`, `max_exp` the
+entry's delegated expiry) under the entry's single flight. A principal token whose `max_exp` does
+not outlive the route's timeout is never sent (`token::outlives_route`); a failure is
+`503 MODULE_TOKEN_UNAVAILABLE` and nothing is sent. The call carries `Kn-Principal-Token` (a
+reserved, sensitive header) bound by the assertion's `pth`. `call::Sent` keeps the tokens the call
+carried: `ModuleRoutes::principal_answer` logs the caller, the route and the token's `jti`
+(`call::Sent.principal_jti`), and refuses an answer whose headers or buffered body hold either
+token (`502 MODULE_ANSWER_REFUSED`, `kn.module.route.reflected_tokens`, the `security` line
+`module_answer.token_reflected`). Metric: `kn.module.acting_principal_tokens{outcome}` (`cached`,
+`minted`, `failed`). Tests: `modules_it::route_calls::*principal*`, `core_modules::call::tests`,
+`core_modules::token::tests`.
+
 ### Delegated reads of another module's route (kn-dev spec p8/06 R7, p8/05 C9)
 
 Craig's decision, 2026-12-08. A delegated token (`amr` `delegated`, `act` = the calling install's

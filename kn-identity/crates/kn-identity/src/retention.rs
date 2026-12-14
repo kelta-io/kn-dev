@@ -185,6 +185,7 @@ impl JobCalls {
             content_type: header_of(&parts.headers, header::CONTENT_TYPE.as_str())?,
             idempotency_key,
             access_token: header_of(&parts.headers, ACCESS_TOKEN)?,
+            principal_token: None,
             body,
         };
         let now = state.clock.now().as_second();

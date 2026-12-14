@@ -170,6 +170,7 @@ fn signed_call(s: &Stack, key: &kn_jose::jws::SigningKey, body: &str, run: Uuid,
         content_type: Some("application/json"),
         idempotency_key: Some(&run.to_string()),
         access_token: None,
+        principal_token: None,
     };
     kn_jose::call::CallClaims::bind(
         kn_jose::call::CallSubject {

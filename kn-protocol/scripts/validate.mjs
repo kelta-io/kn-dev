@@ -168,7 +168,7 @@ if (!checkCatalog(catalog)) fail(rel(catalogFile), formatErrors(checkCatalog.err
 const validateEnvelope = ajv.getSchema(envelope.$id)
 const seen = new Set()
 // The semantic rules JSON Schema cannot state (spec p2/11 → Audit event, Coalescing).
-const COALESCED = new Set(['sign-in.failed', 'claim-link.redeem-failed', 'access.denied', 'vault-credential.read', 'platform-credential.read', 'service-token.issued', 'delegated-token.issued', 'connected-app.token-issued', 'connected-app.token-refused', 'password-reset.refused', 'portal-signup.refused', 'bot-challenge.failed', 'consent.denied'])
+const COALESCED = new Set(['sign-in.failed', 'claim-link.redeem-failed', 'access.denied', 'vault-credential.read', 'platform-credential.read', 'service-token.issued', 'delegated-token.issued', 'acting-principal-token.issued', 'connected-app.token-issued', 'connected-app.token-refused', 'password-reset.refused', 'portal-signup.refused', 'bot-challenge.failed', 'consent.denied'])
 // kn-dev spec p5/03, p5/11: a forgot-password or signup refusal names the typed address as `actor.login`, as a failed sign-in does.
 const LOGIN_EVENTS = new Set(['sign-in.failed', 'password-reset.refused', 'portal-signup.refused'])
 function auditEventProblems(event, entry) {

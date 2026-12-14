@@ -28,6 +28,7 @@
 > **Reference:** `kelta-io/kelta` at `f0d4278`. Trust the code at that SHA over any doc. It shows
 > the jobs, not the shapes: Java compatibility is dropped (Craig, 2026-11-02).
 > **Amended 2026-12-13** by spec [p5/01](../p5/01-delegated-tokens.md) C22–C28 (C11, C20 and M13: the install's principal token on an acting route that declares `principal: true`). Not built yet.
+> **Amended by p5/01 C22–C28** ([kn-dev spec p5/01](../p5/01-delegated-tokens.md), 2026-12-13): C11 and M13 (a second header, `Kn-Principal-Token`, bound by `pth`, on a `principal` route), C20 and C21 (the optional `acting` claim of a principal grant request and its `exp` cap).
 
 Reference paths are relative to the `kelta-io/kelta` checkout. `W/` =
 `kelta-worker/src/main/java/io/kelta/worker/`, `A/` = `kelta-auth/src/main/java/io/kelta/auth/`,
