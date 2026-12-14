@@ -73,7 +73,8 @@
         "EXPORT_BUSY",
         "EXPORT_TOO_LARGE",
         "ORG_CONTEXT_ENDED",
-        "EXPORT_ERROR"
+        "EXPORT_ERROR",
+        "UNCONFIRMED"
       ],
       "validation": {
         "maxLength": 17

@@ -94,9 +94,35 @@ pub enum DbError {
     #[error("security transaction refused: {0}")]
     SecurityBoundary(&'static str),
 
+    /// SQLSTATE `KN409`: the trigger `kn_org_node_frozen` refused a write at an org node an
+    /// offboarding froze (kn-dev spec p9/12 R27: `409 ORG_NODE_OFFBOARDING`). The offboarding's id,
+    /// from the error's `DETAIL`.
+    #[error("the org node is frozen by offboarding {offboarding}")]
+    OrgNodeOffboarding {
+        /// The freezing offboarding's id, as the trigger names it.
+        offboarding: String,
+    },
+
     /// Any other database or driver error.
     #[error(transparent)]
     Database(sqlx::Error),
+}
+
+/// The SQLSTATE of [`DbError::OrgNodeOffboarding`].
+pub const ORG_NODE_OFFBOARDING_SQLSTATE: &str = "KN409";
+
+/// The freezing offboarding's id when `error` is the freeze trigger's refusal (SQLSTATE `KN409`,
+/// kn-dev spec p9/12 R27), however it was carried.
+pub fn frozen_by(error: &sqlx::Error) -> Option<String> {
+    let db = error.as_database_error()?;
+    if db.code().as_deref() != Some(ORG_NODE_OFFBOARDING_SQLSTATE) {
+        return None;
+    }
+    let detail = db
+        .try_downcast_ref::<sqlx::postgres::PgDatabaseError>()
+        .and_then(|pg| pg.detail())
+        .unwrap_or_default();
+    Some(detail.to_owned())
 }
 
 /// `Result` with [`DbError`].
@@ -107,6 +133,11 @@ impl From<sqlx::Error> for DbError {
         match &error {
             sqlx::Error::PoolTimedOut => return DbError::PoolTimeout,
             sqlx::Error::Database(db) => match db.code().as_deref() {
+                Some(ORG_NODE_OFFBOARDING_SQLSTATE) => {
+                    return DbError::OrgNodeOffboarding {
+                        offboarding: frozen_by(&error).unwrap_or_default(),
+                    };
+                }
                 Some("57014") => return DbError::StatementTimeout,
                 Some("55P03") => return DbError::LockTimeout,
                 Some("42501") => return DbError::PermissionDenied(db.message().to_owned()),
@@ -152,6 +183,7 @@ impl DbError {
             DbError::UndefinedColumn(_) => Some("42703".to_owned()),
             DbError::UndefinedTable(_) => Some("42P01".to_owned()),
             DbError::DataError { sqlstate, .. } => Some(sqlstate.clone()),
+            DbError::OrgNodeOffboarding { .. } => Some(ORG_NODE_OFFBOARDING_SQLSTATE.to_owned()),
             DbError::Database(sqlx::Error::Database(db)) => db.code().map(|c| c.into_owned()),
             _ => None,
         }

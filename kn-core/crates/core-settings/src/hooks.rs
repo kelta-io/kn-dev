@@ -334,7 +334,9 @@ pub fn field_errors(failure: &SettingsFailure) -> Vec<FieldError> {
             .collect(),
         SettingsFailure::Refused(errors) => errors.clone(),
         SettingsFailure::Forbidden(detail) => vec![FieldError::new("_record", "forbidden", detail.clone())],
-        SettingsFailure::Denied { code, detail } => vec![FieldError::new("_record", code, detail.clone())],
+        SettingsFailure::Denied { code, detail } | SettingsFailure::Conflict { code, detail } => {
+            vec![FieldError::new("_record", code, detail.clone())]
+        }
         SettingsFailure::Unavailable(message) => vec![FieldError::new("_record", "unavailable", message.clone())],
     }
 }

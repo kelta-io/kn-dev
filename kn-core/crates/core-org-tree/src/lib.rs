@@ -23,6 +23,7 @@ pub mod assignments;
 mod audit;
 mod closure;
 pub mod hop;
+pub mod lifecycle;
 pub mod node_events;
 mod nodes;
 mod records;

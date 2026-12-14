@@ -217,11 +217,104 @@ async fn target_node(
     Ok(node.map(|node| (tree, node)))
 }
 
+/// The pointer of a record's placement.
+const PLACEMENT_POINTER: &str = "/data/relationships/orgNode";
+
+/// The offboarding that freezes `node` of `tenant` (kn-dev spec p9/12 R24: it or an ancestor has
+/// an `offboarding_id`), with its status; one closure probe.
+///
+/// # Errors
+/// A database error.
+pub async fn frozen(tx: &mut Tx<'_, '_>, tenant: Uuid, node: Uuid) -> Result<Option<(Uuid, String)>, WriteError> {
+    let found: Option<(Uuid, String)> = on_conn!(tx, |conn| sqlx::query_as(
+        "SELECT o.id, o.status FROM public.org_node_closure c \
+         JOIN public.org_node a ON a.tenant_id = c.tenant_id AND a.id = c.ancestor_id \
+         JOIN public.org_node_offboarding o ON o.tenant_id = a.tenant_id AND o.id = a.offboarding_id \
+         WHERE c.tenant_id = $1 AND c.descendant_id = $2 AND a.offboarding_id IS NOT NULL LIMIT 1"
+    )
+    .bind(tenant)
+    .bind(node)
+    .fetch_optional(conn)
+    .await)?;
+    Ok(found)
+}
+
+/// `409 ORG_NODE_OFFBOARDING` at `pointer` when `node` is frozen (kn-dev spec p9/12 R25, R26). A
+/// delete passes while the freezing offboarding is `PURGING` (R43), as the trigger lets it.
+///
+/// # Errors
+/// The refusal, or a database error.
+pub async fn refuse_frozen(
+    tx: &mut Tx<'_, '_>,
+    tenant: Uuid,
+    node: Uuid,
+    pointer: Option<&str>,
+    delete: bool,
+) -> Result<(), WriteError> {
+    match frozen(tx, tenant, node).await? {
+        Some((_, status)) if delete && status == "PURGING" => Ok(()),
+        Some((offboarding, _)) => Err(WriteError::frozen(&offboarding.to_string(), pointer)),
+        None => Ok(()),
+    }
+}
+
+/// Kn-dev spec p9/12 R25: an update or delete of a record at a frozen node is refused before its
+/// statement (the trigger `kn_org_node_frozen` is the guarantee).
+///
+/// # Errors
+/// `409 ORG_NODE_OFFBOARDING`, or a database error.
+pub async fn stored_frozen(
+    tx: &mut Tx<'_, '_>,
+    collection: &Collection,
+    stored: &Record,
+    delete: bool,
+) -> Result<(), WriteError> {
+    if !places(collection) {
+        return Ok(());
+    }
+    let Some(bound) = Bound::of(tx) else {
+        return Ok(());
+    };
+    match node_of(stored.get(ORG_NODE_FIELD)) {
+        Some(node) => refuse_frozen(tx, bound.tenant, node, None, delete).await,
+        None => Ok(()),
+    }
+}
+
 /// R24–R26 and R29, after authorization and before validation: a create's `orgNode` is stamped
 /// with the bound node or checked against the reach and locked; a move (an update that changes
 /// `orgNode`) is checked the same way. A `tenant` collection's records sit at the root and only a
 /// root binding writes them. A `MASTER_DETAIL` child sits at its master's node.
+///
+/// Kn-dev spec p9/12 R25: then a create, or a move, to a frozen node is `409 ORG_NODE_OFFBOARDING`
+/// at `/data/relationships/orgNode`, and any update of a record at a frozen node (a move out
+/// included) is the same `409`.
 pub async fn place(
+    tx: &mut Tx<'_, '_>,
+    registry: &SystemCollectionRegistry,
+    collection: &Collection,
+    stored: Option<&Record>,
+    body: &mut Record,
+) -> Result<(), WriteError> {
+    place_in_reach(tx, registry, collection, stored, body).await?;
+    if !places(collection) {
+        return Ok(());
+    }
+    let Some(bound) = Bound::of(tx) else {
+        return Ok(());
+    };
+    if (stored.is_none() || moved(stored, body))
+        && let Some(node) = node_of(body.get(ORG_NODE_FIELD))
+    {
+        refuse_frozen(tx, bound.tenant, node, Some(PLACEMENT_POINTER), false).await?;
+    }
+    if let Some(stored) = stored {
+        stored_frozen(tx, collection, stored, false).await?;
+    }
+    Ok(())
+}
+
+async fn place_in_reach(
     tx: &mut Tx<'_, '_>,
     registry: &SystemCollectionRegistry,
     collection: &Collection,
@@ -357,6 +450,18 @@ pub async fn references(
         let Some((tree, y)) = target_node(tx, registry, target, id).await? else {
             continue;
         };
+        // Kn-dev spec p9/12 R25: no reference into a frozen subtree appears after the start;
+        // clearing one (a null) never reaches here.
+        if body.contains_key(field.name()) {
+            refuse_frozen(
+                tx,
+                bound.tenant,
+                y,
+                Some(&format!("/data/relationships/{}", field.name())),
+                false,
+            )
+            .await?;
+        }
         if tree.scope != TreeScope::Node {
             continue;
         }

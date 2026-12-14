@@ -878,6 +878,7 @@ fn document_error(error: kn_jsonapi::DocumentError) -> ApiError {
 
 fn db_error(error: DbError) -> ApiError {
     match error {
+        DbError::OrgNodeOffboarding { offboarding } => WriteError::frozen(&offboarding, None).into(),
         DbError::StatementTimeout => ApiError::timeout(),
         DbError::PoolTimeout | DbError::Deadlock | DbError::SerializationFailure | DbError::LockTimeout => {
             ApiError::busy(&error.to_string())

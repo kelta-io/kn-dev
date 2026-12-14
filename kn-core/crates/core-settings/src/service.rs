@@ -226,6 +226,15 @@ pub enum SettingsFailure {
         /// The detail.
         detail: String,
     },
+    /// A `409` with its own code (kn-dev spec p9/12 R26: `ORG_NODE_OFFBOARDING`, a value at a
+    /// frozen node).
+    #[error("{detail}")]
+    Conflict {
+        /// The error code.
+        code: &'static str,
+        /// The detail.
+        detail: String,
+    },
     /// The settings are not loaded, or the database failed.
     #[error("{0}")]
     Unavailable(String),
@@ -238,6 +247,11 @@ impl From<WriteError> for SettingsFailure {
             WriteError::Forbidden(detail) => SettingsFailure::Forbidden(detail),
             WriteError::NotFound => SettingsFailure::NotFound(String::new()),
             WriteError::Refused { code, detail } => SettingsFailure::Denied { code, detail },
+            WriteError::Conflict { code, detail, .. } => SettingsFailure::Conflict { code, detail },
+            WriteError::ConflictAt(conflict) => SettingsFailure::Conflict {
+                code: conflict.code,
+                detail: conflict.detail,
+            },
             other => SettingsFailure::Unavailable(other.to_string()),
         }
     }
@@ -245,13 +259,19 @@ impl From<WriteError> for SettingsFailure {
 
 impl From<kn_db::DbError> for SettingsFailure {
     fn from(error: kn_db::DbError) -> Self {
-        SettingsFailure::Unavailable(error.to_string())
+        match error {
+            kn_db::DbError::OrgNodeOffboarding { .. } | kn_db::DbError::Database(_) => WriteError::from(error).into(),
+            other => SettingsFailure::Unavailable(other.to_string()),
+        }
     }
 }
 
 impl From<sqlx::Error> for SettingsFailure {
     fn from(error: sqlx::Error) -> Self {
-        SettingsFailure::Unavailable(error.to_string())
+        match WriteError::from(error) {
+            WriteError::Database(error) => SettingsFailure::Unavailable(error.to_string()),
+            other => other.into(),
+        }
     }
 }
 

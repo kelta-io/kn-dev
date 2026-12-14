@@ -179,7 +179,8 @@ pub fn create_table(table: &str, tree: Tree) -> Vec<DdlOp> {
     ops
 }
 
-/// A table's tree column, its node-order index and its tree policies (kn-dev spec p9/03 R15, C9).
+/// A table's tree column, its node-order index and its tree policies (kn-dev spec p9/03 R15, C9),
+/// and its freeze trigger (kn-dev spec p9/12 R27).
 pub fn tree_ops(table: &str, tree: Tree) -> Vec<DdlOp> {
     vec![
         DdlOp::AddOrgNodeColumn {
@@ -191,6 +192,10 @@ pub fn tree_ops(table: &str, tree: Tree) -> Vec<DdlOp> {
         DdlOp::ReplaceTreePolicies {
             table: table.to_owned(),
             scope: tree_policies(tree),
+        },
+        // Kn-dev spec p9/12 R27: a write at a node an offboarding froze is refused.
+        DdlOp::CreateFrozenTrigger {
+            table: table.to_owned(),
         },
     ]
 }

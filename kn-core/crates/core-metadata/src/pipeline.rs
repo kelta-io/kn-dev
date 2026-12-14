@@ -2108,6 +2108,8 @@ impl Pipeline {
             .ok_or(WriteError::NotFound)?;
         check_pre_locked(&before, &pre_locked)?;
         personal::check_reach(collection, &before, self.personal_owner)?;
+        // Kn-dev spec p9/12 R25: a record at a frozen node is not deleted (but by the purge).
+        crate::placement::stored_frozen(tx, collection, &before, true).await?;
         let checked = precondition(&before);
         let locked = match checked {
             Err(WriteError::NotFound) => false,

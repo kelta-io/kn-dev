@@ -175,16 +175,65 @@ pub enum WriteError {
     Module(Box<crate::extensions::ModuleError>),
     /// A database failure: `500`.
     #[error("database: {0}")]
-    Database(#[from] sqlx::Error),
+    Database(sqlx::Error),
     /// A transaction failure: `500`.
     #[error("database: {0}")]
-    Db(#[from] kn_db::DbError),
+    Db(kn_db::DbError),
     /// An event could not be enqueued: `500` (spec p1/05 C10).
     #[error("event: {0}")]
     Event(#[from] core_outbox::EmitError),
     /// A stored value or definition the pipeline cannot handle: `500`.
     #[error("{0}")]
     Internal(String),
+}
+
+/// `409 ORG_NODE_OFFBOARDING` (kn-dev spec p9/12 R25–R27): a write at an org node an offboarding
+/// froze.
+pub const ORG_NODE_OFFBOARDING: &str = "ORG_NODE_OFFBOARDING";
+
+impl WriteError {
+    /// `409 ORG_NODE_OFFBOARDING` with `meta.offboarding` the freezing offboarding's id, at
+    /// `pointer` when the pipeline can name the member (kn-dev spec p9/12 R25, R26).
+    pub fn frozen(offboarding: &str, pointer: Option<&str>) -> Self {
+        let mut meta = Map::new();
+        if !offboarding.is_empty() {
+            meta.insert("offboarding".to_owned(), Value::String(offboarding.to_owned()));
+        }
+        let detail = "The org node is frozen by an offboarding: nothing at it may be written".to_owned();
+        match pointer {
+            Some(pointer) => WriteError::ConflictAt(Box::new(ConflictAt {
+                code: ORG_NODE_OFFBOARDING,
+                detail,
+                pointer: pointer.to_owned(),
+                meta,
+            })),
+            None => WriteError::Conflict {
+                code: ORG_NODE_OFFBOARDING,
+                detail,
+                meta,
+            },
+        }
+    }
+}
+
+/// Kn-dev spec p9/12 R27: the freeze trigger's `KN409` is the write's `409`, however it arrives.
+impl From<sqlx::Error> for WriteError {
+    fn from(error: sqlx::Error) -> Self {
+        match kn_db::frozen_by(&error) {
+            Some(offboarding) => WriteError::frozen(&offboarding, None),
+            None => WriteError::Database(error),
+        }
+    }
+}
+
+impl From<kn_db::DbError> for WriteError {
+    fn from(error: kn_db::DbError) -> Self {
+        match error {
+            kn_db::DbError::OrgNodeOffboarding { offboarding } => WriteError::frozen(&offboarding, None),
+            kn_db::DbError::Database(inner) => WriteError::from(inner),
+            other => WriteError::Db(other),
+        }
+    }
 }
 
 /// [`WriteError::Derived`]'s contents (kn-dev spec p8/16), boxed so the error stays small.
