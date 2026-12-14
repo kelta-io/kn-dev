@@ -213,6 +213,11 @@ impl Frozen {
         self.definitions.get(record.get("key")?.as_str()?)
     }
 
+    /// The definition of `key` (kn-dev spec p9/12 R3: a template's settings, by key).
+    pub(crate) fn definition_named(&self, key: &str) -> Option<&Definition> {
+        self.definitions.get(key)
+    }
+
     pub(crate) fn limit(&self, name: &str) -> Result<usize, ApiError> {
         self.limits
             .get(name)

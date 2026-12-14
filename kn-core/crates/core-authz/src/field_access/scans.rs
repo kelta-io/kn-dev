@@ -597,6 +597,9 @@ fn raw_sql_reads_are_the_checked_list() {
             "core-org-tree/src/node_events.rs",
             "core-org-tree/src/records.rs",
             "core-org-tree/src/root.rs",
+            // Kn-dev spec p9/12 R2, R5: a template's seed collections' tree scope and its admin
+            // profile's flags, read in the template save's transaction.
+            "core-org-tree/src/templates.rs",
             // Kn-dev spec p9/06 R38: the emitter's reach probe of an event's node (closure ids).
             "core-outbox/src/lib.rs",
             "core-query/src/engine.rs",

@@ -31,4 +31,4 @@ sqlx.workspace = true
 sqlx.features = ["macros", "migrate", "postgres", "runtime-tokio", "uuid"]
 tracing.workspace = true
 uuid.workspace = true
-uuid.features = ["v7"]
+uuid.features = ["v5", "v7"]

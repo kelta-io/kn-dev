@@ -27,6 +27,7 @@ pub mod node_events;
 mod nodes;
 mod records;
 mod root;
+pub mod templates;
 mod types;
 
 #[cfg(test)]
@@ -112,7 +113,13 @@ pub fn bind(builder: HooksBuilder, tree: &OrgTree) -> HooksBuilder {
         .effect(NODES, CLOSURE_HOOK, nodes.clone())
         .delete_guard(NODES, ROOT_HOOK, nodes)
         .validator(TYPES, PARENTS_HOOK, types.clone())
-        .delete_guard(TYPES, TYPE_IN_USE_HOOK, types);
+        .delete_guard(TYPES, TYPE_IN_USE_HOOK, types)
+        // Kn-dev spec p9/12 R2–R5: a template's save checks.
+        .validator(
+            templates::TEMPLATES,
+            templates::CHECKS_HOOK,
+            Arc::new(templates::TemplateHooks(tree.clone())),
+        );
     // Kn-dev spec p9/02: the assignments, after the node hooks (R6's guard after R13's).
     assignments::bind(builder)
 }
