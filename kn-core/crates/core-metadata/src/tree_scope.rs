@@ -209,7 +209,8 @@ mod tests {
 
     /// Kn-dev spec p9/05 R26: `root-write` is a system collection's only; a user collection's
     /// create or update naming it is `400 enum`, as `root` is, and the registry gives it only to
-    /// the packaged collection that declares it (`list-views`).
+    /// the packaged collections that declare it (`list-views`; kn-dev spec p9/13 R3 adds
+    /// `ui-hierarchies`).
     #[test]
     fn root_write_is_system_only() {
         let error = normalized(None, &[(SCOPE, json!("root-write"))]).unwrap_err();
@@ -225,7 +226,11 @@ mod tests {
             .filter(|c| c.tree.scope == TreeScope::RootWrite)
             .map(|c| c.name())
             .collect();
-        assert_eq!(written, ["list-views"], "only list-views is root-write in this slice");
+        assert_eq!(
+            written,
+            ["list-views", "ui-hierarchies"],
+            "only the packaged rows that declare it are root-write"
+        );
         // Kn-dev spec p9/07 R14: `org-assignments` is placed in the tree; kn-dev spec p9/06: so is
         // the async work's.
         let placed = [
@@ -248,7 +253,7 @@ mod tests {
         let others: Vec<&str> = registry
             .collections()
             .iter()
-            .filter(|c| c.name() != "list-views" && !placed.contains(&c.name()))
+            .filter(|c| c.tree.scope != TreeScope::RootWrite && !placed.contains(&c.name()))
             .filter(|c| c.tree.scope != TreeScope::Root)
             .map(|c| c.name())
             .collect();

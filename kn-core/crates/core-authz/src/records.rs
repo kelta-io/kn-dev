@@ -892,6 +892,9 @@ impl Gate for RecordGate {
             if crate::approvals::is_scoped(collection.name()) {
                 crate::approvals::label_submitters(tx, resources).await?;
             }
+            if collection.name() == crate::node_admin::ORG_ASSIGNMENTS {
+                crate::node_admin::label_profiles(tx, resources).await?;
+            }
             Ok(())
         })
     }

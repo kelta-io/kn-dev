@@ -167,3 +167,27 @@ fn org_node_aggregate_is_count_only() {
     // Outside the gate's admission (a root binding) the generic `_aggregate` is unchanged.
     assert!(!admits(ORG_NODES));
 }
+
+/// Kn-dev spec p9/07 R33, p9/13 R13: a kept `profile` linkage gets the profile's name as
+/// `meta.label`; a withheld linkage, another type or an unknown profile gets none.
+#[test]
+fn profile_labels_follow_the_kept_linkage() {
+    let known = Uuid::now_v7();
+    let unknown = Uuid::now_v7();
+    let names = std::collections::HashMap::from([(known, "Member".to_owned())]);
+    let mut resources = vec![
+        json!({"relationships": {"profile": {"data": {"type": "profiles", "id": known.to_string()}}}}),
+        json!({"relationships": {"profile": {"data": {"type": "profiles", "id": unknown.to_string()}}}}),
+        json!({"relationships": {"profile": {"data": {"type": "users", "id": known.to_string()}}}}),
+        json!({"relationships": {"profile": {"data": null}}}),
+        json!({"attributes": {}}),
+    ];
+    put_profile_labels(&mut resources, &names);
+    assert_eq!(
+        resources[0].pointer("/relationships/profile/meta/label"),
+        Some(&json!("Member"))
+    );
+    for resource in &resources[1..] {
+        assert_eq!(resource.pointer("/relationships/profile/meta"), None);
+    }
+}

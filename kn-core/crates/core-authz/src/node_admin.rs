@@ -305,6 +305,55 @@ fn names(value: &Value) -> BTreeSet<String> {
         .unwrap_or_default()
 }
 
+const PROFILE_NAMES: &str = "SELECT id, name FROM profile WHERE tenant_id = $1 AND id = ANY($2)";
+
+/// The profile an assignment resource's `profile` linkage names, if any survived the projection.
+fn linked_profile(resource: &Value) -> Option<Uuid> {
+    let linkage = resource.pointer("/relationships/profile/data")?;
+    if linkage.get("type")?.as_str()? != "profiles" {
+        return None;
+    }
+    Uuid::parse_str(linkage.get("id")?.as_str()?).ok()
+}
+
+/// Puts `meta.label`, the profile's name, on each resource's `profile` relationship that `names`
+/// knows.
+fn put_profile_labels(resources: &mut [Value], names: &std::collections::HashMap<Uuid, String>) {
+    for resource in resources {
+        if let Some(name) = linked_profile(resource).and_then(|id| names.get(&id))
+            && let Some(relationship) = resource
+                .pointer_mut("/relationships/profile")
+                .and_then(Value::as_object_mut)
+        {
+            relationship.insert("meta".to_owned(), json!({ "label": name }));
+        }
+    }
+}
+
+/// R33 (and kn-dev spec p9/13 R13): every served assignment's `profile` relationship carries
+/// `meta.label`, the profile's `name`, so a page names a profile it may not include (`include=profile`
+/// is refused below the root). Only linkage the projection kept is labelled; it grants no read of
+/// `profiles`.
+pub(crate) async fn label_profiles(tx: &mut TenantTx<'_>, resources: &mut [Value]) -> Result<(), core_api::ApiError> {
+    let ids: Vec<Uuid> = resources
+        .iter()
+        .filter_map(linked_profile)
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let rows: Vec<(Uuid, String)> = sqlx::query_as(PROFILE_NAMES)
+        .bind(tx.tenant().as_uuid())
+        .bind(&ids)
+        .fetch_all(tx.conn())
+        .await
+        .map_err(|error| core_api::ApiError::internal(&error))?;
+    put_profile_labels(resources, &rows.into_iter().collect());
+    Ok(())
+}
+
 const BOUND_PROFILE: &str = "SELECT profile_id FROM org_assignment \
      WHERE tenant_id = $1 AND user_id = $2 AND org_node_id = $3 AND status = 'ACTIVE'";
 
