@@ -570,14 +570,20 @@ pub(super) fn gaps(manifest: &Value) -> Vec<Value> {
                 .iter()
                 .filter(|c| {
                     c.get("rows") != c.get("stored")
-                        || c.get("hiddenFields").and_then(Value::as_array).is_some_and(|h| !h.is_empty())
+                        || c.get("hiddenFields")
+                            .and_then(Value::as_array)
+                            .is_some_and(|h| !h.is_empty())
                 })
                 .take(100)
                 .cloned()
                 .collect()
         })
         .unwrap_or_default();
-    if found.is_empty() { vec![json!({"part": "manifest"})] } else { found }
+    if found.is_empty() {
+        vec![json!({"part": "manifest"})]
+    } else {
+        found
+    }
 }
 
 /// R39: the requester confirms the purge with the manifest's digest: `EXPORTED → PURGE_SCHEDULED`
@@ -600,7 +606,8 @@ async fn confirm(
         .fetch_optional(tx.conn())
         .await
         .map_err(database)?;
-    let (from, requester, assignment, node, sha256, bytes) = row.ok_or_else(|| ApiError::not_found("No such resource"))?;
+    let (from, requester, assignment, node, sha256, bytes) =
+        row.ok_or_else(|| ApiError::not_found("No such resource"))?;
     if from != status::EXPORTED {
         return Err(refused(
             Refusal::Transition {
@@ -611,7 +618,9 @@ async fn confirm(
         ));
     }
     if requester != user || bound.is_some_and(|bound| bound != assignment) {
-        return Err(not_requester("confirms the purge: only the requester could fetch the manifest"));
+        return Err(not_requester(
+            "confirms the purge: only the requester could fetch the manifest",
+        ));
     }
     let (Some(sha256), Some(bytes)) = (sha256, bytes) else {
         return Err(not_confirmed());

@@ -161,7 +161,10 @@ pub const PURGED: [(&str, &str); 18] = [
 /// R46: the tables with an `org_node_id` column whose rows at S block the purge instead (R39):
 /// the provider removes them first.
 pub const BLOCKING: [(&str, &str); 2] = [
-    ("org_node_domain", "a custom domain at S (10 R7): the provider removes it (R39)"),
+    (
+        "org_node_domain",
+        "a custom domain at S (10 R7): the provider removes it (R39)",
+    ),
     (
         "custom_host",
         "a domain's host, held only while its domain exists (10 R12): it goes with the domain",
@@ -191,7 +194,10 @@ pub const KEPT: [(&str, &str); 4] = [
 /// R46: the tables with a typed record-id column (`record_id` beside a collection column), and
 /// what the purge does with a row naming a record of S: the phase that deletes it, or why it stays.
 pub const RECORD_IDS: [(&str, &str); 9] = [
-    ("data_record_version", "deleted: R43 for a purged record, R44 for one deleted before"),
+    (
+        "data_record_version",
+        "deleted: R43 for a purged record, R44 for one deleted before",
+    ),
     ("kn_data.search_document", "deleted with its record (R43)"),
     ("search_retry", "deleted with its record (R43)"),
     (

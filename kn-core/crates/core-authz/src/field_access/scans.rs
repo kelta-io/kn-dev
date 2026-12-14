@@ -203,7 +203,11 @@ fn platform_writers_are_used_only_by_their_owners() {
         // Kn-dev spec p9/12 R49: a purge's anonymized users, and the guard closing its scope.
         (
             concat!("PlatformWriter::", "ORG_NODE_PURGE"),
-            &["core-metadata/src/pipeline.rs", "kn-core/src/org_lifecycle/purge.rs"],
+            &[
+                "core-authz/src/users.rs",
+                "core-metadata/src/pipeline.rs",
+                "kn-core/src/org_lifecycle/purge.rs",
+            ],
         ),
         // Kn-dev spec p6/09 C9: a bulk record job's progress, and the guard closing its scope.
         (
@@ -741,6 +745,9 @@ fn raw_sql_reads_are_the_checked_list() {
             // Kn-dev spec p9/12 R8, R12: the template row `FOR SHARE` and its admin profile's id,
             // read in the provision's transaction.
             "kn-core/src/org_lifecycle/provision.rs",
+            // Kn-dev spec p9/12 R40–R51: the purge's ids at the subtree (records, assignments,
+            // users, nodes) and its offboarding row, read under its root label; it serves nothing.
+            "kn-core/src/org_lifecycle/purge.rs",
             // Kn-dev spec p9/12 R20: a template's id by name and the root run's `actor_source`,
             // read in the step's transaction; neither serves a record field.
             "kn-core/src/org_lifecycle/tools.rs",

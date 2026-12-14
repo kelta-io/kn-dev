@@ -146,7 +146,11 @@ impl Purge {
     /// taken first (as every identity write takes it, before any row lock), since a step may
     /// delete assignments, revoke tokens or anonymize users.
     async fn begin<'a>(&'a self, tenant: &'a TenantScope) -> Result<TenantTx<'a>, BoxError> {
-        let mut tx = self.records.db().begin_tenant(tenant, NodeBinding::root(LABEL)).await?;
+        let mut tx = self
+            .records
+            .db()
+            .begin_tenant(tenant, NodeBinding::root("org-node-purge"))
+            .await?;
         let users = self
             .records
             .engine()
@@ -165,8 +169,8 @@ impl Purge {
             .bind(id)
             .fetch_optional(tx.conn())
             .await?;
-        Ok(row.map(
-            |(status, phase, cursor, node, requester, due, wait, confirmed)| Row {
+        Ok(
+            row.map(|(status, phase, cursor, node, requester, due, wait, confirmed)| Row {
                 status,
                 phase,
                 cursor,
@@ -175,8 +179,8 @@ impl Purge {
                 due,
                 wait,
                 confirmed,
-            },
-        ))
+            }),
+        )
     }
 
     async fn batch_size(&self, tenant: &TenantScope) -> i64 {
@@ -184,28 +188,18 @@ impl Purge {
             Ok(view) => view,
             Err(_) => self.records.settings().platform(),
         };
-        i64::try_from(
-            view.u64_or(core_jobs::retention::BATCH_SIZE_KEY, 1000)
-                .clamp(1, 10_000),
-        )
-        .unwrap_or(1000)
+        i64::try_from(view.u64_or(core_jobs::retention::BATCH_SIZE_KEY, 1000).clamp(1, 10_000)).unwrap_or(1000)
     }
 
-    fn outbox_commit<'a>(
-        &'a self,
-        tx: TenantTx<'a>,
-        pending: Vec<PendingReceipt>,
-    ) -> impl std::future::Future<Output = Result<(), BoxError>> + 'a {
-        async move {
-            self.records
-                .engine()
-                .pipeline()
-                .emitter()
-                .outbox()
-                .commit(tx, pending)
-                .await?;
-            Ok(())
-        }
+    async fn outbox_commit(&self, tx: TenantTx<'_>, pending: Vec<PendingReceipt>) -> Result<(), BoxError> {
+        self.records
+            .engine()
+            .pipeline()
+            .emitter()
+            .outbox()
+            .commit(tx, pending)
+            .await?;
+        Ok(())
     }
 
     /// One step of offboarding `id`'s purge.
@@ -302,7 +296,11 @@ impl Purge {
     /// One batch of the row's phase (R41–R51).
     async fn phase(&self, mut tx: TenantTx<'_>, job: &Job, id: Uuid, row: Row, size: i64) -> Result<Step, BoxError> {
         let at = row.phase.clone().unwrap_or_else(|| phase::WORK.to_owned());
-        let mut cursor = if row.cursor.is_object() { row.cursor.clone() } else { json!({}) };
+        let mut cursor = if row.cursor.is_object() {
+            row.cursor.clone()
+        } else {
+            json!({})
+        };
         // R45: a resumed purge checks R40's blockers again before it erases more records.
         if cursor["checked"] != json!(true) && matches!(at.as_str(), phase::WORK | phase::OTHER | phase::RECORDS) {
             let found = super::blockers::find(&mut tx, self.records.engine().pipeline().registry(), row.node).await?;
@@ -320,7 +318,12 @@ impl Purge {
                 tx.commit().await?;
                 let ended = self
                     .end_work
-                    .end_at(&job.tenant, NodeBinding::root(LABEL), row.node, Reason::Purged)
+                    .end_at(
+                        &job.tenant,
+                        NodeBinding::root("org-node-purge"),
+                        row.node,
+                        Reason::Purged,
+                    )
                     .await?;
                 if ended.skipped > 0 {
                     return Err(format!("{} pieces of work are held by a running step", ended.skipped).into());
@@ -399,7 +402,8 @@ impl Purge {
                 let bytes: Vec<i64> = sqlx::QueryBuilder::<sqlx::Postgres>::new(format!(
                     "DELETE FROM document WHERE ctid IN (SELECT ctid FROM document WHERE tenant_id = $1 \
                      AND org_node_id IN {SUBTREE} LIMIT $3) RETURNING stored_bytes::bigint"
-                )).build_query_scalar()
+                ))
+                .build_query_scalar()
                 .bind(tenant)
                 .bind(row.node)
                 .bind(size)
@@ -425,7 +429,8 @@ impl Purge {
                 "DELETE FROM operation_plan WHERE ctid IN (SELECT p.ctid FROM operation_plan p \
                  JOIN org_assignment a ON a.tenant_id = p.tenant_id AND a.id = p.org_assignment_id \
                  WHERE p.tenant_id = $1 AND a.org_node_id IN {SUBTREE} LIMIT $3)"
-            )).build()
+            ))
+            .build()
             .bind(tenant)
             .bind(row.node)
             .bind(size)
@@ -457,7 +462,8 @@ impl Purge {
                  JOIN {table} d ON d.tenant_id = r.tenant_id AND d.id = r.record_id \
                  WHERE r.tenant_id = $1 AND j.collection = $4 AND d.{col} IN {SUBTREE} LIMIT $3)",
                 col = kn_db::ORG_NODE_COLUMN
-            )).build()
+            ))
+            .build()
             .bind(tx.tenant().as_uuid())
             .bind(node)
             .bind(size)
@@ -491,7 +497,8 @@ impl Purge {
         let page: Vec<Uuid> = sqlx::QueryBuilder::<sqlx::Postgres>::new(format!(
             "SELECT id FROM {table} WHERE tenant_id = $1 AND {col} IN {SUBTREE} ORDER BY id LIMIT $3 FOR UPDATE",
             col = kn_db::ORG_NODE_COLUMN
-        )).build_query_scalar()
+        ))
+        .build_query_scalar()
         .bind(tenant)
         .bind(row.node)
         .bind(size)
@@ -527,7 +534,8 @@ impl Purge {
                         let found: Vec<Uuid> = sqlx::QueryBuilder::<sqlx::Postgres>::new(format!(
                             "SELECT id FROM {child_table} WHERE tenant_id = $1 AND {} = ANY($2) FOR UPDATE",
                             field.column
-                        )).build_query_scalar()
+                        ))
+                        .build_query_scalar()
                         .bind(tenant)
                         .bind(ids)
                         .fetch_all(tx.conn())
@@ -593,7 +601,8 @@ impl Purge {
             .bind(id.to_string())
             .execute(tx.conn())
             .await?;
-        sqlx::QueryBuilder::<sqlx::Postgres>::new(format!("DELETE FROM {table} WHERE tenant_id = $1 AND id = ANY($2)")).build()
+        sqlx::QueryBuilder::<sqlx::Postgres>::new(format!("DELETE FROM {table} WHERE tenant_id = $1 AND id = ANY($2)"))
+            .build()
             .bind(tenant)
             .bind(&page)
             .execute(tx.conn())
@@ -648,7 +657,8 @@ impl Purge {
                                                     WHERE tenant_id = $1 AND ancestor_id = $2) \
                           AND NOT EXISTS (SELECT 1 FROM {table} r WHERE r.tenant_id = $1 AND r.id = n.record_id) \
                         LIMIT $3)"
-                )).build()
+                ))
+                .build()
                 .bind(tx.tenant().as_uuid())
                 .bind(row.node)
                 .bind(size)
@@ -690,7 +700,8 @@ impl Purge {
         let page: Vec<(Uuid, Uuid)> = sqlx::QueryBuilder::<sqlx::Postgres>::new(format!(
             "SELECT id, user_id FROM org_assignment WHERE tenant_id = $1 AND org_node_id IN {SUBTREE} \
              ORDER BY id LIMIT $3 FOR UPDATE"
-        )).build_query_as()
+        ))
+        .build_query_as()
         .bind(tenant)
         .bind(row.node)
         .bind(size)
@@ -701,7 +712,8 @@ impl Purge {
             // The tokens bound at S, all revoked by now, and one invalidation per user (R48).
             sqlx::QueryBuilder::<sqlx::Postgres>::new(format!(
                 "DELETE FROM personal_access_token WHERE tenant_id = $1 AND org_node_id IN {SUBTREE}"
-            )).build()
+            ))
+            .build()
             .bind(tenant)
             .bind(row.node)
             .execute(tx.conn())
@@ -803,7 +815,11 @@ impl Purge {
             pending.extend(written.pending);
             let event = kn_audit::AuditEvent::builder(ANONYMIZED)
                 .user(Some(*user))
-                .target(Some(AuditTarget::new(core_model::kernel::USERS, user.to_string(), None)))
+                .target(Some(AuditTarget::new(
+                    core_model::kernel::USERS,
+                    user.to_string(),
+                    None,
+                )))
                 .details(&UserAnonymized { offboarding: id })
                 .build()?;
             pending.push(kn_audit::enqueue(self.audit()?, tx, event).await?);
@@ -822,7 +838,14 @@ impl Purge {
     }
 
     /// R51: the last probe, the tombstones, the closure and the nodes, `PURGED`.
-    async fn nodes(&self, mut tx: TenantTx<'_>, job: &Job, id: Uuid, row: &Row, cursor: Value) -> Result<Step, BoxError> {
+    async fn nodes(
+        &self,
+        mut tx: TenantTx<'_>,
+        job: &Job,
+        id: Uuid,
+        row: &Row,
+        cursor: Value,
+    ) -> Result<Step, BoxError> {
         let timeout = self
             .records
             .settings()
@@ -837,7 +860,8 @@ impl Purge {
             }
             let n: i64 = sqlx::QueryBuilder::<sqlx::Postgres>::new(format!(
                 "SELECT count(*) FROM {table} WHERE tenant_id = $1 AND org_node_id IN {SUBTREE}"
-            )).build_query_scalar()
+            ))
+            .build_query_scalar()
             .bind(tenant)
             .bind(row.node)
             .fetch_one(tx.conn())
@@ -851,7 +875,8 @@ impl Purge {
             let n: i64 = sqlx::QueryBuilder::<sqlx::Postgres>::new(format!(
                 "SELECT count(*) FROM {table} WHERE tenant_id = $1 AND {} IN {SUBTREE}",
                 kn_db::ORG_NODE_COLUMN
-            )).build_query_scalar()
+            ))
+            .build_query_scalar()
             .bind(tenant)
             .bind(row.node)
             .fetch_one(tx.conn())
@@ -869,17 +894,22 @@ impl Purge {
                 tx.commit().await?;
                 return Err(format!("rows left at the subtree after {MAX_RESTARTS} restarts: {left:?}").into());
             }
-            save(&mut tx, id, phase::WORK, &json!({"checked": true, "restarts": restarts})).await?;
+            save(
+                &mut tx,
+                id,
+                phase::WORK,
+                &json!({"checked": true, "restarts": restarts}),
+            )
+            .await?;
             tx.commit().await?;
             return Ok(Step::More);
         }
-        let nodes: Vec<Uuid> = sqlx::QueryBuilder::<sqlx::Postgres>::new(format!(
-            "SELECT descendant_id FROM org_node_closure WHERE tenant_id = $1 AND ancestor_id = $2"
-        )).build_query_scalar()
-        .bind(tenant)
-        .bind(row.node)
-        .fetch_all(tx.conn())
-        .await?;
+        let nodes: Vec<Uuid> =
+            sqlx::query_scalar("SELECT descendant_id FROM org_node_closure WHERE tenant_id = $1 AND ancestor_id = $2")
+                .bind(tenant)
+                .bind(row.node)
+                .fetch_all(tx.conn())
+                .await?;
         // R53: a tombstone per node: its id, parent, type, externalKey and depth; never its name.
         sqlx::query(
             "INSERT INTO org_node_tombstone (id, tenant_id, parent_id, node_type, external_key, depth, \
@@ -895,11 +925,14 @@ impl Purge {
         .execute(tx.conn())
         .await?;
         for table in ["org_node_usage", "org_node_period_usage"] {
-            sqlx::QueryBuilder::<sqlx::Postgres>::new(format!("DELETE FROM {table} WHERE tenant_id = $1 AND org_node_id = ANY($2)")).build()
-                .bind(tenant)
-                .bind(&nodes)
-                .execute(tx.conn())
-                .await?;
+            sqlx::QueryBuilder::<sqlx::Postgres>::new(format!(
+                "DELETE FROM {table} WHERE tenant_id = $1 AND org_node_id = ANY($2)"
+            ))
+            .build()
+            .bind(tenant)
+            .bind(&nodes)
+            .execute(tx.conn())
+            .await?;
         }
         sqlx::query("DELETE FROM node_entitlement WHERE tenant_id = $1 AND node_id = ANY($2)")
             .bind(tenant)
@@ -1003,7 +1036,8 @@ async fn delete_at(tx: &mut TenantTx<'_>, table: &str, node: Uuid, size: i64) ->
     Ok(sqlx::QueryBuilder::<sqlx::Postgres>::new(format!(
         "DELETE FROM {table} WHERE ctid IN (SELECT ctid FROM {table} WHERE tenant_id = $1 \
          AND org_node_id IN {SUBTREE} LIMIT $3)"
-    )).build()
+    ))
+    .build()
     .bind(tx.tenant().as_uuid())
     .bind(node)
     .bind(size)

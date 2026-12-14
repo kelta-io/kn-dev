@@ -143,14 +143,29 @@ impl Harness {
 
     /// A fingerprint of tenant `tenant`'s rows that are not of `nodes` (nodes, closure rows,
     /// assignments, values, tokens, records), not of `users`, and not versions of `records`.
-    async fn fingerprint(&self, tenant: Uuid, nodes: &[Uuid], users: &[Uuid], records: &[Uuid]) -> Vec<(String, String)> {
+    async fn fingerprint(
+        &self,
+        tenant: Uuid,
+        nodes: &[Uuid],
+        users: &[Uuid],
+        records: &[Uuid],
+    ) -> Vec<(String, String)> {
         let mut tables: Vec<(String, String)> = vec![
             ("org_node".into(), "NOT (x.id = ANY($2))".into()),
             ("org_node_closure".into(), "NOT (x.descendant_id = ANY($2))".into()),
-            ("org_assignment".into(), "NOT (x.org_node_id = ANY($2)) AND NOT (x.user_id = ANY($3))".into()),
-            ("setting_value".into(), "NOT (coalesce(x.org_node_id, x.tenant_id) = ANY($2))".into()),
+            (
+                "org_assignment".into(),
+                "NOT (x.org_node_id = ANY($2)) AND NOT (x.user_id = ANY($3))".into(),
+            ),
+            (
+                "setting_value".into(),
+                "NOT (coalesce(x.org_node_id, x.tenant_id) = ANY($2))".into(),
+            ),
             ("platform_user".into(), "NOT (x.id = ANY($3))".into()),
-            ("personal_access_token".into(), "NOT (coalesce(x.org_node_id, x.tenant_id) = ANY($2))".into()),
+            (
+                "personal_access_token".into(),
+                "NOT (coalesce(x.org_node_id, x.tenant_id) = ANY($2))".into(),
+            ),
             ("data_record_version".into(), "NOT (x.record_id = ANY($4))".into()),
             ("org_node_template".into(), "true".into()),
             ("custom_host".into(), "true".into()),
@@ -183,7 +198,12 @@ impl Harness {
 
     async fn scalar_i64(&self, sql: &'static str, a: Uuid, b: Uuid) -> i64 {
         let mut admin = self.tdb.admin().await;
-        sqlx::query_scalar(sql).bind(a).bind(b).fetch_one(&mut admin).await.unwrap()
+        sqlx::query_scalar(sql)
+            .bind(a)
+            .bind(b)
+            .fetch_one(&mut admin)
+            .await
+            .unwrap()
     }
 }
 
@@ -281,15 +301,17 @@ async fn never_writes_outside_the_subtree(pool: PgPoolOptions, connect: PgConnec
         assert_eq!(status, StatusCode::NOT_FOUND);
     }
     let mut admin = h.tdb.admin().await;
-    let versions: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM data_record_version WHERE tenant_id = $1 AND record_id = ANY($2)",
-    )
-    .bind(h.b.uuid())
-    .bind(&records)
-    .fetch_one(&mut admin)
-    .await
-    .unwrap();
-    assert_eq!(versions, 0, "R43, R44: no version of a purged or earlier deleted record");
+    let versions: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM data_record_version WHERE tenant_id = $1 AND record_id = ANY($2)")
+            .bind(h.b.uuid())
+            .bind(&records)
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+    assert_eq!(
+        versions, 0,
+        "R43, R44: no version of a purged or earlier deleted record"
+    );
     let left: i64 = sqlx::query_scalar(
         "SELECT (SELECT count(*) FROM org_node WHERE tenant_id = $1 AND id = ANY($2)) \
               + (SELECT count(*) FROM org_node_closure WHERE tenant_id = $1 AND descendant_id = ANY($2)) \
@@ -325,14 +347,13 @@ async fn never_writes_outside_the_subtree(pool: PgPoolOptions, connect: PgConnec
     .unwrap();
     assert_eq!(tombstones, 2);
     // R49: the owned user is anonymized; the others keep their root assignment and account.
-    let users: Vec<(Uuid, String, Option<String>)> = sqlx::query_as(
-        "SELECT id, status, email FROM platform_user WHERE tenant_id = $1 AND id = ANY($2) ORDER BY id",
-    )
-    .bind(h.b.uuid())
-    .bind(&shared)
-    .fetch_all(&mut admin)
-    .await
-    .unwrap();
+    let users: Vec<(Uuid, String, Option<String>)> =
+        sqlx::query_as("SELECT id, status, email FROM platform_user WHERE tenant_id = $1 AND id = ANY($2) ORDER BY id")
+            .bind(h.b.uuid())
+            .bind(&shared)
+            .fetch_all(&mut admin)
+            .await
+            .unwrap();
     for (user, status, email) in users {
         if user == w.owned {
             assert_eq!((status.as_str(), email), ("ANONYMIZED", None));
@@ -386,11 +407,10 @@ async fn never_runs_without_a_confirmed_export(pool: PgPoolOptions, connect: PgC
         let h = &h;
         let scope = scope.clone();
         async move {
-            let mut tx = h
-                .db
-                .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
-                .await
-                .unwrap();
+            let mut tx =
+                h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+                    .await
+                    .unwrap();
             crate::org_lifecycle::purge::enqueue(&mut tx, id, Duration::ZERO)
                 .await
                 .unwrap();
@@ -441,12 +461,14 @@ async fn never_runs_without_a_confirmed_export(pool: PgPoolOptions, connect: PgC
 
     // Cancelled: the job ends.
     let mut admin = h.tdb.admin().await;
-    sqlx::query("UPDATE org_node_offboarding SET status = 'EXPORTED', not_before = NULL WHERE tenant_id = $1 AND id = $2")
-        .bind(h.b.uuid())
-        .bind(id)
-        .execute(&mut admin)
-        .await
-        .unwrap();
+    sqlx::query(
+        "UPDATE org_node_offboarding SET status = 'EXPORTED', not_before = NULL WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(h.b.uuid())
+    .bind(id)
+    .execute(&mut admin)
+    .await
+    .unwrap();
     drop(admin);
     let (status, body) = h.offboarding_patch(id, h.b.admin, json!({"status": "CANCELLED"})).await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -507,7 +529,15 @@ async fn the_confirm_is_the_requesters_and_blockers_refuse_it(pool: PgPoolOption
     assert_eq!(body["errors"][0]["meta"]["reason"], json!("requester"), "{body}");
 
     let path = api_path(&h.b, &format!("{OFFBOARDINGS}/{id}"));
-    let (status, body) = pat(&h, Method::PATCH, &path, &h.b, h.b.admin, Some(patch(id, confirm.clone()))).await;
+    let (status, body) = pat(
+        &h,
+        Method::PATCH,
+        &path,
+        &h.b,
+        h.b.admin,
+        Some(patch(id, confirm.clone())),
+    )
+    .await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
     assert_eq!(body["errors"][0]["code"], json!("OFFBOARDING_NEEDS_SESSION"), "{body}");
 
@@ -648,7 +678,10 @@ async fn a_block_at_the_start_erases_nothing(pool: PgPoolOptions, connect: PgCon
     assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
     assert_eq!(body["errors"][0]["code"], json!("OFFBOARDING_NEEDS_SESSION"), "{body}");
     let mut admin = h.tdb.admin().await;
-    let sql = format!("UPDATE {} SET {column} = NULL WHERE tenant_id = $1 AND id = $2", tables[0]);
+    let sql = format!(
+        "UPDATE {} SET {column} = NULL WHERE tenant_id = $1 AND id = $2",
+        tables[0]
+    );
     sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(h.b.uuid())
         .bind(w.outside[2])
@@ -690,11 +723,10 @@ async fn cancel_against_the_purge_start(pool: PgPoolOptions, connect: PgConnectO
     .unwrap();
     drop(admin);
     let scope = h.scope(&h.b).await;
-    let mut tx = h
-        .db
-        .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
-        .await
-        .unwrap();
+    let mut tx =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     assert!(
         core_org_tree::lifecycle::transition(&mut tx, id, "PURGE_SCHEDULED", "PURGING")
             .await

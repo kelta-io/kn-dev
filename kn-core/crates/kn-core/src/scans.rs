@@ -454,6 +454,8 @@ fn export_parts_are_read_only_by_their_routes() {
     const READERS: &[&str] = &[
         "kn-core/src/org_lifecycle/download.rs",
         "kn-core/src/org_lifecycle/export.rs",
+        // The purge's check that the manifest exists (R39, R57): never a part's bytes.
+        "kn-core/src/org_lifecycle/purge.rs",
     ];
     let needle = ["FROM ", "org_node_export_part"].concat();
     let delete = ["DELETE FROM ", "org_node_export_part"].concat();
