@@ -664,7 +664,15 @@ pub(crate) fn resume_searches(controller: &mut Controller, io: &mut Io, node: &s
         ) else {
             continue;
         };
-        record_form::reference_search(controller, io, node, &target, &field, &text, &Value::Null);
+        record_form::reference_search(
+            controller,
+            io,
+            node,
+            (&target, None),
+            &field,
+            &text,
+            &Value::Null,
+        );
     }
 }
 
@@ -1819,7 +1827,7 @@ pub(crate) fn event(
                 controller,
                 io,
                 node,
-                &target,
+                (&target, None),
                 &field,
                 text,
                 &Value::Null,

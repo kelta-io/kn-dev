@@ -7411,6 +7411,7 @@
   notes: |
     Admin and end-user pages are thin wrappers over RecordShell / RecordForm / RecordList; in Kelta Next these are catalog blocks.
     Slice p1/11 built 2026-11-01 (kelta-io/kn-sdk-web#1–#4, tagged `v0.1.0`; kelta-io/kn-shell#1 and #2 merged, #3 and #4 open; kn-core#22 and #24, `v0.15.0` and `v0.16.0`; kn-protocol#16 and #18; kn-acceptance#19, #23 and #24): record list, detail and form as `@kn/blocks` (`kn.record-list`, `kn.record-detail`, `kn.record-form`), the collection wizard and collection detail as kn-shell core screens. Black-box: kn-acceptance `kn/ui/` (not yet run: it needs `kn` on kn-core `v0.16.0` or later, running the edge).
+    Kn-dev spec p8/22: the record form draws an `enum` string as a select and a by-key string (`x-kn-ref`) as a picker over its target, and names a lookup's starting value (kn-ui-core `record_form`).
 
 - id: shell.resource-browser
   name: "Admin resource browser (records in setup)"

@@ -168,6 +168,13 @@ waits on (spec p2/46 R14). Keep a page to one read per resource.
   prop schema judges (`json::is_token`). The core filter builder's relative mode is
   `filterRelative {key, value}` (Q1). Tests: `relative::tests` (kn-protocol
   `ui/conformance/relative-value/binding.json`), `tests/relative_values.rs`.
+- **Form pickers from metadata** (kn-dev spec p8/22, `record_form`): a text field with an `enum` is
+  a `picklist` control (`enum_options`, in `control_of`, so a grid cell too); a string whose
+  `schema.properties.<field>.x-kn-ref` is by key is a `reference` control over its target, storing
+  the target's one-field `x-kn-natural-key` (`key_ref`, form controls only; the form waits for the
+  target's definition); a reference value no record or option labels is read once
+  (`read_labels`, step `label:<field>`, node local `labels`). Fixtures
+  `render/models/kn.record-form.pickers{,-edit}.json`.
 - **The org console's blocks** (kn-dev spec p9/13):
   - `models/org_node_usage.rs` is `kn.org-node-usage` (render model `kn.org-node-usage.v1`, web
     renderer only). Node mode reads `GET /api/org-nodes/{node}` (`fields[org-nodes]=name,nodeType,status`)
