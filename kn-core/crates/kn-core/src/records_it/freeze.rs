@@ -238,3 +238,44 @@ async fn record_delete_passes_only_while_purging(pool: PgPoolOptions, connect: P
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
     h.stop().await;
 }
+
+/// R25: a rollup into the subtree is refused: a child sits at its master's node (p9/03 R29), so a
+/// child of a frozen master, created, changed or deleted from the root, is `409
+/// ORG_NODE_OFFBOARDING`, and the master's rollup keeps its value. A master beside the subtree
+/// still takes its children.
+#[sqlx::test(migrations = false)]
+async fn a_rollup_into_the_subtree_is_refused(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use super::rollups::{line, orders, total};
+
+    let h = Harness::new(pool, connect).await;
+    orders(&h).await;
+    let t = h.tree().await;
+    let inside = h.at("orders", t.a1, json!({"state": "open"})).await;
+    let beside = h.at("orders", t.b, json!({"state": "open"})).await;
+    let first = line(&h, &inside, 5).await;
+    line(&h, &inside, 7).await;
+    let offboarding = h.freeze(t.a).await.to_string();
+
+    let child = linked(json!({"amount": 30}), &[("owner", "orders", Some(inside.as_str()))]);
+    let (status, body) = h.call(Method::POST, "lines", Some(child)).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    let (code, _, named) = refusal(&body);
+    assert_eq!((code.as_str(), named.as_str()), (FROZEN, offboarding.as_str()));
+    let (status, body) = h
+        .call(
+            Method::PATCH,
+            &format!("lines/{first}"),
+            Some(document(json!({"amount": 50}))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(refusal(&body).0, FROZEN);
+    let (status, body) = h.call(Method::DELETE, &format!("lines/{first}"), None).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(refusal(&body).0, FROZEN);
+    assert_eq!(total(&h, &inside).await, 12.0);
+
+    line(&h, &beside, 4).await;
+    assert_eq!(total(&h, &beside).await, 4.0);
+    h.stop().await;
+}

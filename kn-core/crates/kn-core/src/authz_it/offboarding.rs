@@ -179,7 +179,8 @@ async fn manage_org_tree_alone_is_refused(pool: PgPoolOptions, connect: PgConnec
 }
 
 /// R23's refusals on the route, in order, with their meta; then the freeze on the routes (R25,
-/// R26): a node write, an assignment and a setting value at the frozen node are `409`.
+/// R26): a node write, an assignment, a setting value, an invitation, a domain added and a node
+/// provisioned at the frozen node are `409`; a domain removed from it passes.
 #[sqlx::test(migrations = false)]
 async fn start_refusals_and_the_freeze(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
@@ -197,6 +198,14 @@ async fn start_refusals_and_the_freeze(pool: PgPoolOptions, connect: PgConnectOp
 
     let (status, body) = h.offboarded_status(node, "SUSPENDED").await;
     assert_eq!(status, StatusCode::OK, "{body}");
+    // A domain added before the freeze may be removed after it (R26, R39 needs it).
+    let (status, body) = super::domains::add(&h, t, "before.example.com", node).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let domain = body["data"]["id"].as_str().unwrap().to_owned();
+    let template = json!({"name": "region-kit", "displayName": "Region kit", "nodeType": "region"});
+    let (status, body) = h.post(t, t.admin, "org-node-templates", template).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let template = body["data"]["id"].as_str().unwrap().to_owned();
     let (status, body) = h.start_offboarding(t.admin, node).await;
     assert_eq!(status, StatusCode::ACCEPTED, "{body}");
     let id = body["data"]["id"].as_str().unwrap().to_owned();
@@ -234,6 +243,52 @@ async fn start_refusals_and_the_freeze(pool: PgPoolOptions, connect: PgConnectOp
         .unwrap();
     drop(admin);
     let (status, body) = h.assign(t, t.admin, user, node, profile).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(first_error(&body).0, "ORG_NODE_OFFBOARDING");
+    // An invitation to the frozen node (07 R20).
+    let profile = h.profile(t, "Standard User").await;
+    let invitation = json!({"data": {"type": "org-node-invitations",
+        "attributes": {"email": "invited@tenant-b.example.com", "firstName": "Invited"},
+        "relationships": {"orgNode": {"data": {"type": "org-nodes", "id": node}},
+            "profile": {"data": {"type": "profiles", "id": profile}}}}});
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &api_path(t, "org-node-invitations"),
+            t,
+            Some(t.admin),
+            Some(invitation),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(first_error(&body).0, "ORG_NODE_OFFBOARDING");
+    // A domain added to the frozen node (10 R6); removing one is allowed.
+    let (status, body) = super::domains::add(&h, t, "frozen.example.com", node).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(first_error(&body).0, "ORG_NODE_OFFBOARDING");
+    let (status, body) = h
+        .call(
+            Method::DELETE,
+            &api_path(t, &format!("org-node-domains/{domain}")),
+            t,
+            Some(t.admin),
+            None,
+        )
+        .await;
+    assert!(status.is_success(), "{status} {body}");
+    // A node provisioned under the frozen node.
+    let provision = json!({"data": {"type": "org-node-provisions", "attributes": {"name": "Under"},
+        "relationships": {"template": {"data": {"type": "org-node-templates", "id": template}},
+            "parent": {"data": {"type": "org-nodes", "id": node}}}}});
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &api_path(t, "org-node-provisions"),
+            t,
+            Some(t.admin),
+            Some(provision),
+        )
+        .await;
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
     assert_eq!(first_error(&body).0, "ORG_NODE_OFFBOARDING");
     // Beside it, writes go on.

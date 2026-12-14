@@ -583,6 +583,10 @@
 /kn-core/crates/kn-core/src/org_lifecycle/ @cklinker
 # spec p9/12: the offboarding, its export and the purge ledger: what a purge erases and what it keeps
 /kn-core/crates/kn-core/migrations/0160_org_node_lifecycle.sql @cklinker
+# spec p9/12: the freeze trigger: which writes a frozen subtree refuses, and that only a purge deletes there
+/kn-core/crates/kn-core/migrations/0161_org_node_freeze.sql @cklinker
+# spec p9/12: the flow tools' catalog: the org node tools act on the tree as the run's identity
+/kn-core/metadata/system/records/flow-tools.json @cklinker
 # spec p9/12: who writes the settings, seed records and admin profile every provisioned node starts with
 /kn-core/metadata/system/collections/org-node-templates.json @cklinker
 # spec p9/12: who reads offboardings that freeze, export and erase a subtree

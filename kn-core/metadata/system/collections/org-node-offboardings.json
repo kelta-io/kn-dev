@@ -80,7 +80,7 @@
         "maxLength": 17
       },
       "systemMaintained": true,
-      "description": "With EXPORT_FAILED only: EXPORT_BUSY (the quiesce wait timed out), EXPORT_TOO_LARGE (`org-tree.exports.max-tenant-bytes`), ORG_CONTEXT_ENDED (the requester's assignment ended) or EXPORT_ERROR (R30, R34)."
+      "description": "With EXPORT_FAILED (kept by a cancel of it): EXPORT_BUSY (the quiesce wait timed out), EXPORT_TOO_LARGE (`org-tree.exports.max-tenant-bytes`), ORG_CONTEXT_ENDED (the requester's assignment ended) or EXPORT_ERROR (R30, R34); UNCONFIRMED on a CANCELLED row whose export expired unconfirmed (R37)."
     },
     {
       "name": "blockers",

@@ -6,7 +6,7 @@
 use super::*;
 
 /// `orders` and its `lines`, with a `total` rollup of `amount`.
-async fn orders(h: &Harness) -> (Uuid, Uuid) {
+pub(super) async fn orders(h: &Harness) -> (Uuid, Uuid) {
     let orders = h
         .define("orders", None, json!([{"name": "state", "type": "STRING"}]), true)
         .await;
@@ -53,7 +53,7 @@ async fn add_field(h: &Harness, body: Value, echo: bool) {
     h.commit(tx, written.pending, echo).await;
 }
 
-async fn line(h: &Harness, order: &str, amount: i64) -> String {
+pub(super) async fn line(h: &Harness, order: &str, amount: i64) -> String {
     super::id(
         &h.create_document(
             "lines",
@@ -69,7 +69,7 @@ async fn attribute(h: &Harness, collection: &str, id: &str, name: &str) -> Value
     body["data"]["attributes"][name].clone()
 }
 
-async fn total(h: &Harness, order: &str) -> f64 {
+pub(super) async fn total(h: &Harness, order: &str) -> f64 {
     let value = attribute(h, "orders", order, "total").await;
     value
         .as_f64()

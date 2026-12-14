@@ -59,9 +59,10 @@
             "EXPORT_TOO_LARGE",
             "ORG_CONTEXT_ENDED",
             "EXPORT_ERROR",
+            "UNCONFIRMED",
             null
           ],
-          "description": "With `EXPORT_FAILED` only (R30, R34)."
+          "description": "With `EXPORT_FAILED` (R30, R34), kept by a cancel of it; `UNCONFIRMED` on a `CANCELLED` row whose export expired unconfirmed (R37)."
         },
         "blockers": {
           "type": "array",

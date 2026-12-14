@@ -876,6 +876,12 @@ paths:
   - path: /kn-core/crates/kn-core/migrations/0160_org_node_lifecycle.sql
     spec: p9/12
     reason: "the offboarding, its export and the purge ledger: what a purge erases and what it keeps"
+  - path: /kn-core/crates/kn-core/migrations/0161_org_node_freeze.sql
+    spec: p9/12
+    reason: "the freeze trigger: which writes a frozen subtree refuses, and that only a purge deletes there"
+  - path: /kn-core/metadata/system/records/flow-tools.json
+    spec: p9/12
+    reason: "the flow tools' catalog: the org node tools act on the tree as the run's identity"
   - path: /kn-core/metadata/system/collections/org-node-templates.json
     spec: p9/12
     reason: "who writes the settings, seed records and admin profile every provisioned node starts with"
