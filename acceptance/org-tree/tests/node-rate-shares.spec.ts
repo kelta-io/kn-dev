@@ -51,12 +51,12 @@ test.describe('P9.11 node rate shares', forSlice('p9/11'), () => {
   }
 
   test('the node share is an org-node setting, not protected', async ({ request }) => {
-    // R17: owner kn-edge, category edge (as every kn-edge setting), admin exposure, not protected,
-    // default null. Its one scope is org-node: the default is the definition's, so R18's platform
+    // R17 (spec §10 D1): owner core, category rate (core decides the node key), admin exposure,
+    // not protected, default null. Its one scope is org-node: the default is the definition's, so R18's platform
     // refusal is the generic SCOPE_NOT_ALLOWED
     const { resource } = await adminSetting(request, admin, NODE_SHARE);
     const definition = resource.attributes.definition as Record<string, unknown>;
-    expect(definition).toMatchObject({ category: 'edge', exposure: 'admin', protected: false, owner: 'kn-edge' });
+    expect(definition).toMatchObject({ category: 'rate', exposure: 'admin', protected: false, owner: 'core' });
     expect(definition.allowedScopes).toEqual(['org-node']);
     expect(definition.nodeAdminEditable ?? false).toBe(false);
   });
