@@ -1133,6 +1133,12 @@ async fn a_record_moved_out_keeps_its_history(pool: PgPoolOptions, connect: PgCo
     let versions = "SELECT count(*) FROM data_record_version WHERE tenant_id = $1 AND record_id = $2";
     let before = h.scalar_i64(versions, t.uuid(), moved).await;
     assert!(before >= 1, "{before}");
+    // A tracked record deleted at S before the offboarding: its versions name its node, so the
+    // purge finds and erases them (found by the acceptance run: the snapshot left `orgNode` out).
+    let gone = h.placed(t, CASES, w.tree.north_1, "gone", None).await;
+    let (status, body) = h.delete(t, t.admin, CASES, &gone.to_string()).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    assert!(h.scalar_i64(versions, t.uuid(), gone).await >= 2);
 
     let id = h.offboard(w.tree.north).await;
     assert_eq!(h.exported(id).await.0, "EXPORTED");
@@ -1144,6 +1150,11 @@ async fn a_record_moved_out_keeps_its_history(pool: PgPoolOptions, connect: PgCo
         h.scalar_i64(versions, t.uuid(), kept).await,
         0,
         "a record purged at S keeps none"
+    );
+    assert_eq!(
+        h.scalar_i64(versions, t.uuid(), gone).await,
+        0,
+        "a record deleted at S before the offboarding keeps none"
     );
     let (status, _) = h
         .call(

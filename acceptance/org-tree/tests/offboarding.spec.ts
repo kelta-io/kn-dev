@@ -103,12 +103,16 @@ test.describe.serial('P9.12 offboarding', forSlice('p9/12'), () => {
     expectStatus(await patchNode(request, admin, tree.a2, { externalKey }), 200);
     const col = await createCollection(request, 'p912_off', { trackHistory: true });
     const rA2 = await recordAt(request, col, `rA2 ${RUN}`, tree.a2);
-    const rDCreated = await postRecord(request, admin, col, `rD ${RUN}`, { ...toNode(d), ...toRecord(col, rA2) });
+    const rDCreated = await postRecord(request, admin, col, `rD ${RUN}`, toNode(d));
     expect(rDCreated.status, show(rDCreated)).toBe(201);
     const rD = resourceOf(rDCreated).id;
+    // A reference inside the subtree (A2 to its descendant D) blocks nothing. In a `down`
+    // collection a reference points at or below its record's node (p9/03 R28).
+    expectStatus(await patchRecord(request, admin, col, rA2, {}, toRecord(col, rD)), 200);
     const rA1 = await recordAt(request, col, `rA1 ${RUN}`, tree.a1);
-    // rB points into the subtree: the purge's blocker (R39)
-    const rBCreated = await postRecord(request, admin, col, `rB ${RUN}`, { ...toNode(tree.b), ...toRecord(col, rA2) });
+    // rB, at A (A2's parent, outside the subtree), points into it: the purge's blocker (R39). A
+    // reference points into its record's own reach only (p9/03 R28), so it sits at an ancestor.
+    const rBCreated = await postRecord(request, admin, col, `rB ${RUN}`, { ...toNode(tree.a), ...toRecord(col, rA2) });
     expect(rBCreated.status, show(rBCreated)).toBe(201);
     const rB = resourceOf(rBCreated).id;
     const rGone = await recordAt(request, col, `rGone ${RUN}`, d);
@@ -148,7 +152,7 @@ test.describe.serial('P9.12 offboarding', forSlice('p9/12'), () => {
     const owned = await call(request, admin, 'GET', `/api/users/${world.owned.id}`);
     if (owned.status === 200 && resourceOf(owned).attributes.status !== 'ANONYMIZED') users.push(world.owned.id);
     await retire(request, users);
-    for (const id of [world.rB, world.rD, world.rA2, world.rA1]) await call(request, admin, 'DELETE', `/api/${col.name}/${id}`);
+    for (const id of [world.rB, world.rA2, world.rD, world.rA1]) await call(request, admin, 'DELETE', `/api/${col.name}/${id}`);
     const values = resourcesOf(await call(request, admin, 'GET', `/api/admin/setting-values?filter[orgNodeId]=${tree.a2}`));
     for (const row of values) await call(request, admin, 'DELETE', `/api/admin/setting-values/${row.id}`);
     for (const node of [...extraNodes, world.d]) await deleteNode(request, admin, node);
@@ -215,10 +219,10 @@ test.describe.serial('P9.12 offboarding', forSlice('p9/12'), () => {
     const userIds = idsOf(await exportRows(request, admin, first, manifest, 'users'));
     expect(userIds).toEqual(expect.arrayContaining([w().owned.id, w().shared.id]));
     const settings = await exportRows(request, admin, first, manifest, 'settings');
-    expect(settings.map((s) => s.key)).toContain(BRAND_NAME);
+    expect(settings.map((s) => (s.attributes as { key?: string } | undefined)?.key)).toContain(BRAND_NAME);
     const assignments = await exportRows(request, admin, first, manifest, 'assignments');
     expect(assignments.map((a) => String(a.id))).not.toContain(w().sharedAtB);
-    // rB (at B) points at rA2: listed as a blocker
+    // rB (at A) points at rA2: listed as a blocker
     expect(JSON.stringify(manifest.body.blockers)).toContain(w().col.name);
   });
 

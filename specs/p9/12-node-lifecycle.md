@@ -309,7 +309,7 @@ against a real Postgres (kn-core's `*_it` targets).
 | R41 | kn-core DB `authz_it::offboarding_purge::never_writes_outside_the_subtree` (the full purge), `…::ends_unfinished_work_first` (a run bound after the suspension's cutoff ends `node-purged`, then goes; a run outside S runs on) | DB |
 | R42 | kn-core DB `authz_it::offboarding_purge::never_writes_outside_the_subtree` (documents and node settings outside S fingerprinted), `…::one_row_of_each_table_at_s_and_lowers_document_usage` (a row at S of every table `PURGED` lists, gone after the purge; the document's stored bytes leave `document_usage`; `purgedDocuments` 1) | DB |
 | R43 | `offboarding.spec.ts › a purge erases the subtree and leaves tombstones` (the records are `404`, their `_history` is empty); kn-core DB `authz_it::offboarding_purge::never_writes_outside_the_subtree` (every row outside S and every row of the other tenant fingerprinted before and after; the records `404`, their versions gone, the ledger exactly S's records) | black-box; DB |
-| R44 | `offboarding.spec.ts › a purge erases the subtree and leaves tombstones` (a record deleted at D before the offboarding has no `_history` left); kn-core DB `authz_it::offboarding_purge::never_writes_outside_the_subtree` (a record deleted at S before), `…::a_record_moved_out_keeps_its_history` | black-box; DB |
+| R44 | `offboarding.spec.ts › a purge erases the subtree and leaves tombstones` (a record deleted at D before the offboarding has no `_history` left); kn-core DB `authz_it::offboarding_purge::never_writes_outside_the_subtree` (a record deleted at S before), `…::a_record_moved_out_keeps_its_history` (with a tracked record deleted at S before, D19) | black-box; DB |
 | R45 | kn-core DB `authz_it::offboarding_purge::a_block_at_the_start_erases_nothing` (a reference written past the freeze blocks at the start, nothing in the ledger, `org-node.purge-blocked`, a cancel `409`, a PAT resume `403`, the requester's resume after the reference is gone ends `PURGED`) | DB |
 | R46 | kn-core DB `authz_it::offboarding_purge::purge_covers_every_node_table` (node columns and typed record-id columns); unit `core_org_tree::lifecycle::tests::purge_lists_are_disjoint` | DB; unit |
 | R47 | kn-files DB `consumer::it::records_erased_deletes_each_parent`, `…::records_purged_is_not_subscribed` | kn-files DB |
@@ -499,3 +499,9 @@ change a security behavior the spec did not foresee.
   /{slug}/api/org-nodes/{id}`, `POST …/org-node-provisions`, `POST …/org-node-offboardings`), read
   from the same tree table: no wider, and a delegated run keeps 07 R31's refusal. Found by the
   acceptance run (`provisioning.spec.ts › the status tools act within reach`).
+- **D19. A version's snapshot names its record's node** (R44). `orgNode` has no field row, so
+  p2/30's field-UUID keys left it out of every snapshot and R44's purge found no deleted record's
+  node. The snapshot keys it by its own name, `orgNode` (core-metadata
+  `history::data::ORG_NODE_KEY`), which no field UUID equals; a move is then a versioned change
+  like any other reference. Found by the acceptance run (`offboarding.spec.ts › a purge erases
+  the subtree and leaves tombstones`).

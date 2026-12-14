@@ -691,7 +691,7 @@ impl Purge {
         let key = collection
             .identity
             .as_ref()
-            .and_then(|i| Some((i.id, i.fields.get(core_model::tree::ORG_NODE_FIELD)?.to_string())));
+            .map(|i| (i.id, core_metadata::history::data::ORG_NODE_KEY.to_owned()));
         let deleted = match key {
             None => 0,
             Some((collection_id, key)) => {

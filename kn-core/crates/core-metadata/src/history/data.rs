@@ -52,10 +52,19 @@ fn never_reported(field: &Field) -> bool {
     field.spec.server_only
 }
 
+/// The snapshot key of the system relationship `orgNode` (kn-dev spec p9/03 R13), which has no
+/// field row and so no field UUID: its own name, which no field UUID can equal. Kn-dev spec p9/12
+/// R44 finds a deleted record's node by it.
+pub const ORG_NODE_KEY: &str = core_model::tree::ORG_NODE_FIELD;
+
 /// The field key of `field` (C3).
 fn key_of(identity: &CollectionIdentity, field: &Field) -> Option<String> {
     match &field.companion_of {
-        None => identity.fields.get(field.name()).map(Uuid::to_string),
+        None => identity
+            .fields
+            .get(field.name())
+            .map(Uuid::to_string)
+            .or_else(|| (field.name() == ORG_NODE_KEY).then(|| ORG_NODE_KEY.to_owned())),
         Some(parent) => {
             let id = identity.fields.get(parent)?;
             let suffix = field.name().strip_prefix(parent.as_str())?.strip_prefix('_')?;
