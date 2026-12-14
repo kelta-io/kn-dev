@@ -598,6 +598,9 @@ fn raw_sql_reads_are_the_checked_list() {
             // assignment, user) and `runAs`'s covering assignment; ids and statuses only, nothing
             // served.
             "core-org-tree/src/hop.rs",
+            // Kn-dev spec p9/12 R23, R24, R57: the offboarding row, the frozen neighbours and the
+            // node's status by id, and the compare-and-set of a step; ids and statuses only.
+            "core-org-tree/src/lifecycle.rs",
             // Kn-dev spec p9/03 R20, R30: the binding's reach (closure ids, never a record) and
             // the node guard's dependants (each node collection's ids at the node, served only as
             // `meta.dependants` keys to a caller deleting the node).
@@ -705,9 +708,15 @@ fn raw_sql_reads_are_the_checked_list() {
             // Kn-dev spec p9/12 R17, R41: the subtree's unfinished runs and bulk jobs by id and
             // node, and their contexts, read in the end-work batch's transaction.
             "kn-core/src/org_lifecycle/end_work.rs",
+            // Kn-dev spec p9/12 R22, R23: the requester's root assignment id for a start, read in
+            // the start's transaction.
+            "kn-core/src/org_lifecycle/offboardings.rs",
             // Kn-dev spec p9/12 R8, R12: the template row `FOR SHARE` and its admin profile's id,
             // read in the provision's transaction.
             "kn-core/src/org_lifecycle/provision.rs",
+            // Kn-dev spec p9/12 R20: a template's id by name and the root run's `actor_source`,
+            // read in the step's transaction; neither serves a record field.
+            "kn-core/src/org_lifecycle/tools.rs",
             "kn-core/src/protection.rs",
             "kn-core/src/quota.rs",
             // Kn-dev spec p3/11 C15: `approval.submit` resolves a process name to its id; the
