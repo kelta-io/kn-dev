@@ -79,6 +79,8 @@ fn every_collection_is_served_at_api_name() {
             "message-templates",
             "user-entitlements",
             "member-quotas",
+            "node-quotas",
+            "node-entitlements",
             "auth-methods",
             "email-suppressions",
             "egress-hosts",

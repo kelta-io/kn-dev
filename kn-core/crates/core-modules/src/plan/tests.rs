@@ -1335,6 +1335,7 @@ fn delegated_setup_grants_are_setup_grade_and_bound() {
             "MANAGE_WORKFLOWS",
             "GENERATE_DOCUMENTS",
             "VIEW_CREDENTIALS",
+            "VIEW_NODE_USAGE",
             "VIEW_EMAIL_LOG",
             "SEND_EMAIL",
             "KN_FILES__USE",
@@ -1345,7 +1346,13 @@ fn delegated_setup_grants_are_setup_grade_and_bound() {
         delegated.read_only_system,
         ["MANAGE_USERS", "MANAGE_CONNECTED_APPS", "MANAGE_SANDBOXES"]
     );
-    let not_setup_grade = ["GENERATE_DOCUMENTS", "VIEW_CREDENTIALS", "SEND_EMAIL", "KN_FILES__USE"];
+    let not_setup_grade = [
+        "GENERATE_DOCUMENTS",
+        "VIEW_CREDENTIALS",
+        "VIEW_NODE_USAGE",
+        "SEND_EMAIL",
+        "KN_FILES__USE",
+    ];
     for name in &delegated.system {
         let facts = &catalog.permissions[name];
         assert!(facts.delegation_grantable && !facts.platform_only, "{name}");
@@ -1578,7 +1585,7 @@ fn seeded_catalog() -> grants::Catalog {
 
 /// Kn-dev spec p8/06 R3: a `readOnlySystem` name must be `delegationReadable` and not in
 /// `system`; otherwise `PERMISSION_NOT_GRANTABLE` with `meta.reason: delegated-read`. The shipped
-/// catalog flags exactly the four admin permissions.
+/// catalog flags exactly the four admin permissions and `VIEW_NODE_USAGE` (kn-dev spec p9/11 R25).
 #[test]
 fn read_only_system_needs_delegation_readable() {
     let catalog = seeded_catalog();
@@ -1594,7 +1601,8 @@ fn read_only_system_needs_delegation_readable() {
             "MANAGE_CONNECTED_APPS",
             "MANAGE_EGRESS",
             "MANAGE_SANDBOXES",
-            "MANAGE_USERS"
+            "MANAGE_USERS",
+            "VIEW_NODE_USAGE"
         ]
     );
     let manifest = json!({"permissions": {"delegated": {

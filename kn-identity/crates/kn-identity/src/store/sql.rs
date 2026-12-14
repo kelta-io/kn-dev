@@ -471,11 +471,23 @@ pub async fn revoke_open_links(
     reason: &str,
     before: Option<Timestamp>,
 ) -> Result<Vec<Uuid>, sqlx::Error> {
+    revoke_open_links_but(tx, user, reason, before, false).await
+}
+
+/// [`revoke_open_links`]; with `keep_activating`, a link that activates its pending invitee
+/// (kn-dev spec p9/07 R22) stays too: the sweep's rule for a `PENDING_ACTIVATION` user.
+pub async fn revoke_open_links_but(
+    tx: &mut TenantTx<'_>,
+    user: Uuid,
+    reason: &str,
+    before: Option<Timestamp>,
+    keep_activating: bool,
+) -> Result<Vec<Uuid>, sqlx::Error> {
     let tenant = tx.tenant().as_uuid();
     sqlx::query_scalar(
         "UPDATE identity.claim_link SET revoked_at = now(), revoke_reason = $3, updated_at = now() \
          WHERE tenant_id = $1 AND user_id = $2 AND redeemed_at IS NULL AND revoked_at IS NULL \
-         AND purpose <> 'PORTAL_SIGNUP' \
+         AND purpose <> 'PORTAL_SIGNUP' AND NOT ($5 AND activates_user) \
          AND ($4::double precision IS NULL OR created_at < to_timestamp($4::double precision / 1000000)) \
          RETURNING id",
     )
@@ -483,6 +495,7 @@ pub async fn revoke_open_links(
     .bind(user)
     .bind(reason)
     .bind(before.map(|t| t.as_microsecond() as f64))
+    .bind(keep_activating)
     .fetch_all(tx.conn())
     .await
 }
@@ -527,6 +540,8 @@ pub struct OpenLink {
     /// A link-code's portal app (kn-dev spec p5/11): such a link is redeemed only at the token
     /// endpoint, and every hosted page refuses it as expired, unspent.
     pub client_id: Option<String>,
+    /// Redeeming it activates its `PENDING_ACTIVATION` user (kn-dev spec p9/07 R22).
+    pub activates_user: bool,
 }
 
 /// The open, unexpired link whose token hashes to `hash`, locked for update when `lock`.
@@ -537,11 +552,11 @@ pub async fn open_link(
 ) -> Result<Option<OpenLink>, sqlx::Error> {
     let tenant = tx.tenant().as_uuid();
     let sql = if lock {
-        "SELECT id, user_id, login, minted_by_platform_admin, purpose, subject_generation, credential_epoch, pending_key, binding_hash, client_id FROM identity.claim_link \
+        "SELECT id, user_id, login, minted_by_platform_admin, purpose, subject_generation, credential_epoch, pending_key, binding_hash, client_id, activates_user FROM identity.claim_link \
          WHERE tenant_id = $1 AND token_hash = $2 AND redeemed_at IS NULL AND revoked_at IS NULL \
          AND expires_at > clock_timestamp() FOR UPDATE"
     } else {
-        "SELECT id, user_id, login, minted_by_platform_admin, purpose, subject_generation, credential_epoch, pending_key, binding_hash, client_id FROM identity.claim_link \
+        "SELECT id, user_id, login, minted_by_platform_admin, purpose, subject_generation, credential_epoch, pending_key, binding_hash, client_id, activates_user FROM identity.claim_link \
          WHERE tenant_id = $1 AND token_hash = $2 AND redeemed_at IS NULL AND revoked_at IS NULL \
          AND expires_at > clock_timestamp()"
     };
@@ -562,6 +577,7 @@ pub async fn open_link(
             pending_key: row.try_get(7)?,
             binding_hash: row.try_get(8)?,
             client_id: row.try_get(9)?,
+            activates_user: row.try_get(10)?,
         })
     })
     .transpose()

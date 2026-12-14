@@ -2234,13 +2234,14 @@ async fn probe_failure_delivers_nothing(pool: PgPoolOptions, connect: PgConnectO
     hub.stop().await;
 }
 
-/// Tenant transactions that wait at most 300 ms for a connection; platform ones as configured.
-struct ShortAcquire;
+/// Tenant transactions that wait at most this long for a connection; platform ones as
+/// configured.
+struct Acquire(Duration);
 
-impl kn_db::TxTimeouts for ShortAcquire {
+impl kn_db::TxTimeouts for Acquire {
     fn tenant(&self, scope: &TenantScope) -> kn_db::Timeouts {
         kn_db::Timeouts {
-            acquire: Duration::from_millis(300),
+            acquire: self.0,
             ..kn_db::DbOptions::default().tenant(scope)
         }
     }
@@ -2263,7 +2264,10 @@ async fn probe_timeout_delivers_nothing(pool: PgPoolOptions, connect: PgConnectO
     let assignment = assign(&h, tenant, member, t.north).await;
     let mut database = h.tdb.database();
     database.pool_max = 1;
-    let reads = h.tdb.db_for(&database).with_timeouts(Arc::new(ShortAcquire));
+    let reads = h
+        .tdb
+        .db_for(&database)
+        .with_timeouts(Arc::new(Acquire(Duration::from_millis(300))));
     let hub = Narrowed::start_with(&h, None, reads.clone()).await;
     let mut node = hub.node_socket(tenant, member, t.north, assignment).await;
     let mut root = hub.socket(tenant, member).await;
@@ -2386,11 +2390,16 @@ async fn tree_settings_change_suspends_then_rescopes(pool: PgPoolOptions, connec
     }
 }
 
-/// Kn-dev spec p9/05 §6 Timing (R19's budget): the probe on spike 00's shape, 1,000 targets on
-/// 100 nodes (their 100 distinct nodes), offered at 1,000 events a second for 60 s and run
-/// one after another as a replica's delivery runs them, each in its own root-bound read
-/// transaction (`realtime-reach`). It reports the probe's p99 and the lag at the end; a p99
-/// above 2 ms or a lag of a second or more fails it, a finding for Craig.
+/// Kn-dev spec p9/05 §6 Timing (R19's budget, R19 → Batching): the probe on spike 00's shape,
+/// 1,000 targets on 100 nodes (their 100 distinct nodes), events offered at 1,000 a second for
+/// 60 s, each an update whose two images name two nodes. They are probed as a replica's
+/// delivery probes them: one after another, the events offered while a probe ran joining the
+/// next one's batch (up to `realtime.delivery.max-batch-events`' default), each batch one
+/// statement in its own root-bound read transaction (`realtime-reach`). It reports the
+/// statement's time, its cost per event (a batch's time over its events), the wait from an
+/// event's offer to its probe's answer, the batches' sizes and the lag at the end. A wait p99
+/// above 50 ms or a lag of a second or more fails it, a finding for Craig. The statement's own
+/// p99 is reported, not gated: a slower probe only makes the next batch larger.
 #[ignore = "timing: 60 s, run by the nightly job"]
 #[sqlx::test(migrations = false)]
 async fn probe_timing(pool: PgPoolOptions, connect: PgConnectOptions) {
@@ -2434,30 +2443,303 @@ async fn probe_timing(pool: PgPoolOptions, connect: PgConnectOptions) {
         }
     }
     let scope = h.scope(tenant).await;
-    const EVENTS: u32 = 60_000;
+    let max = core_realtime::settings::MAX_BATCH_EVENTS_DEFAULT;
+    const EVENTS: usize = 60_000;
     let started = tokio::time::Instant::now();
-    let mut took = Vec::with_capacity(EVENTS as usize);
-    for i in 0..EVENTS {
-        tokio::time::sleep_until(started + Duration::from_millis(u64::from(i))).await;
-        let at = i as usize;
-        // An update's two images, at two nodes.
-        let event = [nodes[at % 100], nodes[(at * 7 + 3) % 100]];
-        let begun = Instant::now();
+    let offered = |i: usize| started + Duration::from_millis(u64::try_from(i).unwrap());
+    let mut cost = Vec::with_capacity(EVENTS);
+    let mut waits = Vec::with_capacity(EVENTS);
+    let mut sizes = Vec::new();
+    let mut statements = Vec::new();
+    let mut next = 0;
+    while next < EVENTS {
+        tokio::time::sleep_until(offered(next)).await;
+        let now = tokio::time::Instant::now();
+        let mut end = next + 1;
+        while end < EVENTS && end - next < max && offered(end) <= now {
+            end += 1;
+        }
+        // Each event an update's two images, at two nodes: the batch's union.
+        let mut events: Vec<Uuid> = (next..end)
+            .flat_map(|at| [nodes[at % 100], nodes[(at * 7 + 3) % 100]])
+            .collect();
+        events.sort_unstable();
+        events.dedup();
+        let begun = tokio::time::Instant::now();
         let mut tx =
             h.db.begin_tenant_read(&scope, kn_db::NodeBinding::root("realtime-reach"))
                 .await
                 .unwrap();
-        core_org_tree::reach_pairs(&mut tx, &nodes, &event).await.unwrap();
+        core_org_tree::reach_pairs(&mut tx, &nodes, &events).await.unwrap();
         tx.commit().await.unwrap();
-        took.push(begun.elapsed());
+        let answered = tokio::time::Instant::now();
+        let size = end - next;
+        statements.push(answered - begun);
+        let per_event = (answered - begun) / u32::try_from(size).unwrap();
+        for at in next..end {
+            cost.push(per_event);
+            waits.push(answered - offered(at));
+        }
+        sizes.push(size);
+        next = end;
     }
     let lag = started.elapsed().saturating_sub(Duration::from_secs(60));
-    took.sort_unstable();
-    let p99 = took[took.len() * 99 / 100];
+    cost.sort_unstable();
+    waits.sort_unstable();
+    sizes.sort_unstable();
+    statements.sort_unstable();
+    let p99 = |values: &[Duration]| values[values.len() * 99 / 100];
+    let (cost_p99, wait_p99) = (p99(&cost), p99(&waits));
     eprintln!(
-        "probe_timing: p99 {p99:?}, median {:?}, lag at the end {lag:?}",
-        took[took.len() / 2]
+        "probe_timing: {} probes for {EVENTS} events (batch median {}, p99 {}, max {}); statement p99 {:?}; cost per event p99 {cost_p99:?}, median {:?}; wait p99 {wait_p99:?}, median {:?}; lag at the end {lag:?}",
+        sizes.len(),
+        sizes[sizes.len() / 2],
+        sizes[sizes.len() * 99 / 100],
+        sizes[sizes.len() - 1],
+        p99(&statements),
+        cost[cost.len() / 2],
+        waits[waits.len() / 2],
     );
-    assert!(p99 <= Duration::from_millis(2), "probe p99 {p99:?} above 2 ms");
+    assert!(
+        wait_p99 <= Duration::from_millis(50),
+        "wait p99 {wait_p99:?} above 50 ms"
+    );
     assert!(lag < Duration::from_secs(1), "one replica fell behind by {lag:?}");
+}
+
+// --- Kn-dev spec p9/05 R19 → Batching ---
+
+/// A hub whose delivery reads have one connection and wait at most `acquire` for it: holding
+/// that connection stalls the hub's next probe, so the events written meanwhile queue up behind
+/// it and form one batch.
+async fn stalling_hub(h: &Harness, acquire: Duration) -> (Narrowed, Db) {
+    let mut database = h.tdb.database();
+    database.pool_max = 1;
+    let reads = h.tdb.db_for(&database).with_timeouts(Arc::new(Acquire(acquire)));
+    (Narrowed::start_with(h, None, reads.clone()).await, reads)
+}
+
+/// The number of events each probe since `before` answered (`kn.realtime.events`).
+fn batch_sizes(traced: &Traced, before: usize) -> Vec<String> {
+    probes(traced)[before..]
+        .iter()
+        .map(|span| {
+            span.attributes
+                .iter()
+                .find(|kv| kv.key.as_str() == "kn.realtime.events")
+                .map(|kv| kv.value.to_string())
+                .unwrap_or_default()
+        })
+        .collect()
+}
+
+/// Long enough for the events written before it to reach the hub's consumer.
+const QUEUED: Duration = Duration::from_millis(1000);
+
+/// Moves the record `id` to `node` (kn-dev spec p9/03 R26): an `UPDATED` whose two images name
+/// two nodes.
+async fn move_record(h: &Harness, tenant: &T, id: &str, node: Uuid) {
+    let path = format!("/{}/api/gadgets/{id}", tenant.slug);
+    let body = json!({"data": {"type": "gadgets", "id": id,
+        "relationships": {"orgNode": {"data": {"type": "org-nodes", "id": node.to_string()}}}}});
+    let (status, body) = h
+        .call(&h.running, Method::PATCH, &path, tenant, tenant.admin, Some(body))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
+
+/// Kn-dev spec p9/05 R19 → Batching, R21 (d): the team moves from North to South between two
+/// events of one batch (the recompute held back). The batch's one probe reads the closure after
+/// both arrived, so both are decided on the moved closure: neither is delivered at North, and
+/// the batch's North event is.
+#[sqlx::test(migrations = false)]
+async fn a_node_move_partway_through_a_batch(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let traced = Traced::new();
+    let _default = tracing::dispatcher::set_default(traced.dispatch());
+    let h = Harness::new(pool, connect).await;
+    let tenant = &h.a;
+    let t = tree(&h, tenant).await;
+    let member = h.reader_user(tenant, "member@acme.example.test").await;
+    let assignment = assign(&h, tenant, member, t.north).await;
+    let (hub, reads) = stalling_hub(&h, Duration::from_secs(20)).await;
+    let mut node = hub.node_socket(tenant, member, t.north, assignment).await;
+    let mut root = hub.socket(tenant, member).await;
+    settle(&h, tenant, &mut node, t.north).await;
+    while next_within(&mut root, Duration::from_millis(300)).await.is_some() {}
+
+    let before = probes(&traced).len();
+    let held = reads.begin_platform("test: stall the hub's probe").await.unwrap();
+    let stall = create_at(&h, tenant, t.north, json!({"name": "stall"})).await;
+    tokio::time::sleep(QUEUED).await;
+    let before_move = create_at(&h, tenant, t.team, json!({"name": "before the move"})).await;
+    move_leaf(&h, tenant, t.team, t.north, t.south).await;
+    let after_move = create_at(&h, tenant, t.team, json!({"name": "after the move"})).await;
+    let marker = create_at(&h, tenant, t.north, json!({"name": "marker"})).await;
+    tokio::time::sleep(QUEUED).await;
+    held.rollback().await.unwrap();
+
+    assert_eq!(change(&mut node).await, ("CREATED".to_owned(), stall.clone()));
+    assert_eq!(change(&mut node).await, ("CREATED".to_owned(), marker.clone()));
+    for id in [stall, before_move, after_move, marker] {
+        assert_eq!(change(&mut root).await, ("CREATED".to_owned(), id));
+    }
+    assert_eq!(
+        batch_sizes(&traced, before),
+        ["1", "3"],
+        "the stall, then one batch of three"
+    );
+    quiet(&mut node).await;
+    hub.stop().await;
+}
+
+/// Kn-dev spec p9/05 R19 → Batching: one batch holds two gadget events at a node (probed) and
+/// a `tenant` collection's note (no reach): its one probe answers the two, the note and the root
+/// socket's events need none, and each socket hears its events in order.
+#[sqlx::test(migrations = false)]
+async fn a_mixed_batch_probes_only_its_probed_events(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let traced = Traced::new();
+    let _default = tracing::dispatcher::set_default(traced.dispatch());
+    let h = Harness::new(pool, connect).await;
+    let tenant = &h.a;
+    let body = json!({"data": {"type": "collection-definitions", "attributes": {
+        "name": "notes", "displayName": "Notes", "displayField": "name", "treeScope": "tenant",
+        "fields": [{"name": "name", "type": "STRING", "required": true}]}}});
+    let path = format!("/{}/api/collection-definitions", tenant.slug);
+    let (status, body) = h
+        .call(&h.running, Method::POST, &path, tenant, tenant.admin, Some(body))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    h.served(&h.running, tenant, "notes").await;
+    let member = h.user(tenant, "member@acme.example.test", "System Administrator").await;
+    let t = tree(&h, tenant).await;
+    let assignment = assign(&h, tenant, member, t.north).await;
+    let (hub, reads) = stalling_hub(&h, Duration::from_secs(20)).await;
+    let mut node = hub.node_socket(tenant, member, t.north, assignment).await;
+    subscribed(&mut node, "notes").await;
+    let mut root = hub.socket(tenant, member).await;
+    settle(&h, tenant, &mut node, t.north).await;
+    while next_within(&mut root, Duration::from_millis(300)).await.is_some() {}
+    let note = async |name: &str| {
+        let path = format!("/{}/api/notes", tenant.slug);
+        let body = json!({"data": {"type": "notes", "attributes": {"name": name}}});
+        let (status, body) = h
+            .call(&h.running, Method::POST, &path, tenant, tenant.admin, Some(body))
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        body["data"]["id"].as_str().unwrap().to_owned()
+    };
+
+    let before = probes(&traced).len();
+    let held = reads.begin_platform("test: stall the hub's probe").await.unwrap();
+    let stall = create_at(&h, tenant, t.north, json!({"name": "stall"})).await;
+    tokio::time::sleep(QUEUED).await;
+    let team = create_at(&h, tenant, t.team, json!({"name": "in reach"})).await;
+    let noted = note("a tenant collection's").await;
+    let south = create_at(&h, tenant, t.south, json!({"name": "out of reach"})).await;
+    tokio::time::sleep(QUEUED).await;
+    held.rollback().await.unwrap();
+
+    for id in [stall.clone(), team.clone(), noted] {
+        assert_eq!(change(&mut node).await, ("CREATED".to_owned(), id));
+    }
+    for id in [stall, team, south] {
+        assert_eq!(change(&mut root).await, ("CREATED".to_owned(), id));
+    }
+    assert_eq!(
+        batch_sizes(&traced, before),
+        ["1", "2"],
+        "the stall, then one probe for the batch's two gadget events"
+    );
+    quiet(&mut node).await;
+    hub.stop().await;
+}
+
+/// Kn-dev spec p9/05 R19 → Batching (rule 8): a batch of two whose probe times out (the
+/// delivery reads' one connection held) delivers neither below the root, while the root socket
+/// hears both; the batch after it, once the connection is back, is delivered.
+#[sqlx::test(migrations = false)]
+async fn a_failed_probe_fails_only_its_batch(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let traced = Traced::new();
+    let _default = tracing::dispatcher::set_default(traced.dispatch());
+    let h = Harness::new(pool, connect).await;
+    let tenant = &h.a;
+    let t = tree(&h, tenant).await;
+    let member = h.reader_user(tenant, "member@acme.example.test").await;
+    let assignment = assign(&h, tenant, member, t.north).await;
+    let (hub, reads) = stalling_hub(&h, Duration::from_millis(1500)).await;
+    let mut node = hub.node_socket(tenant, member, t.north, assignment).await;
+    let mut root = hub.socket(tenant, member).await;
+    settle(&h, tenant, &mut node, t.north).await;
+    while next_within(&mut root, Duration::from_millis(300)).await.is_some() {}
+
+    let before = probes(&traced).len();
+    let held = reads.begin_platform("test: time the hub's probes out").await.unwrap();
+    let stall = create_at(&h, tenant, t.north, json!({"name": "stall"})).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let first = create_at(&h, tenant, t.north, json!({"name": "first"})).await;
+    let second = create_at(&h, tenant, t.team, json!({"name": "second"})).await;
+    for id in [stall, first, second] {
+        assert_eq!(change(&mut root).await, ("CREATED".to_owned(), id));
+    }
+    held.rollback().await.unwrap();
+    let marker = create_at(&h, tenant, t.north, json!({"name": "marker"})).await;
+    assert_eq!(change(&mut node).await, ("CREATED".to_owned(), marker.clone()));
+    assert_eq!(change(&mut root).await, ("CREATED".to_owned(), marker));
+    assert_eq!(batch_sizes(&traced, before), ["1", "2", "1"]);
+    quiet(&mut node).await;
+    hub.stop().await;
+}
+
+/// Kn-dev spec p9/05 R19 → Batching, R21 (e): within one batch a South record moves into the
+/// team, changes there, and moves back out. Each socket hears its events in commit order; the
+/// node socket hears the three `UPDATED`s (previous ∨ data), not the South create or the
+/// update after the record left.
+#[sqlx::test(migrations = false)]
+async fn a_batch_keeps_each_sockets_order(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let traced = Traced::new();
+    let _default = tracing::dispatcher::set_default(traced.dispatch());
+    let h = Harness::new(pool, connect).await;
+    let tenant = &h.a;
+    let t = tree(&h, tenant).await;
+    let member = h.reader_user(tenant, "member@acme.example.test").await;
+    let assignment = assign(&h, tenant, member, t.north).await;
+    let (hub, reads) = stalling_hub(&h, Duration::from_secs(20)).await;
+    let mut node = hub.node_socket(tenant, member, t.north, assignment).await;
+    let mut root = hub.socket(tenant, member).await;
+    settle(&h, tenant, &mut node, t.north).await;
+    while next_within(&mut root, Duration::from_millis(300)).await.is_some() {}
+
+    let before = probes(&traced).len();
+    let held = reads.begin_platform("test: stall the hub's probe").await.unwrap();
+    let stall = create_at(&h, tenant, t.north, json!({"name": "stall"})).await;
+    tokio::time::sleep(QUEUED).await;
+    let id = create_at(&h, tenant, t.south, json!({"name": "travels"})).await;
+    move_record(&h, tenant, &id, t.team).await;
+    h.update(tenant, &id, json!({"name": "in the team"})).await;
+    move_record(&h, tenant, &id, t.south).await;
+    h.update(tenant, &id, json!({"name": "back in the south"})).await;
+    let marker = create_at(&h, tenant, t.north, json!({"name": "marker"})).await;
+    tokio::time::sleep(QUEUED).await;
+    held.rollback().await.unwrap();
+
+    let created = |id: &str| ("CREATED".to_owned(), id.to_owned());
+    let updated = || ("UPDATED".to_owned(), id.clone());
+    assert_eq!(change(&mut node).await, created(&stall));
+    for _ in 0..3 {
+        assert_eq!(change(&mut node).await, updated());
+    }
+    assert_eq!(change(&mut node).await, created(&marker));
+    assert_eq!(change(&mut root).await, created(&stall));
+    assert_eq!(change(&mut root).await, created(&id));
+    for _ in 0..4 {
+        assert_eq!(change(&mut root).await, updated());
+    }
+    assert_eq!(change(&mut root).await, created(&marker));
+    assert_eq!(
+        batch_sizes(&traced, before),
+        ["1", "6"],
+        "the stall, then one batch of six"
+    );
+    quiet(&mut node).await;
+    hub.stop().await;
 }

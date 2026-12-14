@@ -25,6 +25,22 @@ pub enum Error {
 /// Acquires metadata before user, retaining the original request budget across both waits.
 /// Cancellation/failure requires the caller to roll back, never continue on this transaction.
 pub async fn lock(tx: &mut TenantTx<'_>, user: Uuid, deadline: Instant) -> Result<UserLock, Error> {
+    lock_with(tx, user, deadline, false).await
+}
+
+/// [`lock`] for a redemption that may activate its user (kn-dev spec p9/07 R22): a status change
+/// moves the tenant's identity coordination, which needs the exclusive metadata guard, taken
+/// here before the user lock, since a shared guard is never upgraded.
+pub async fn lock_activating(
+    tx: &mut TenantTx<'_>,
+    user: Uuid,
+    deadline: Instant,
+    activating: bool,
+) -> Result<UserLock, Error> {
+    lock_with(tx, user, deadline, activating).await
+}
+
+async fn lock_with(tx: &mut TenantTx<'_>, user: Uuid, deadline: Instant, exclusive: bool) -> Result<UserLock, Error> {
     if user.is_nil() {
         return Err(Error::Unavailable);
     }
@@ -34,9 +50,12 @@ pub async fn lock(tx: &mut TenantTx<'_>, user: Uuid, deadline: Instant) -> Resul
         .ok_or(Error::Unavailable)?;
     let tenant = tx.tenant();
     tokio::time::timeout(remaining, async {
-        tx.security_metadata_shared(tenant)
-            .await
-            .map_err(|_| Error::Unavailable)?;
+        if exclusive {
+            tx.security_metadata_exclusive(tenant).await
+        } else {
+            tx.security_metadata_shared(tenant).await
+        }
+        .map_err(|_| Error::Unavailable)?;
         sql::lock_user(tx, user).await.map_err(|_| Error::Unavailable)
     })
     .await
@@ -78,6 +97,15 @@ impl Current {
             && self.row.status == "PENDING_ACTIVATION"
             && self.row.user_type == "PORTAL"
             && self.row.signup_pending
+    }
+    /// A user an org node invitation created and nobody activated yet (kn-dev spec p9/07 R22,
+    /// decided 2026-12-13): `INTERNAL` or `PORTAL`, `PENDING_ACTIVATION`, not a self-signup user.
+    /// Only a link marked `activates_user` may go to one, and redeeming it activates the user.
+    pub fn invitee_pending(&self) -> bool {
+        self.row.tenant_active
+            && self.row.status == "PENDING_ACTIVATION"
+            && matches!(self.row.user_type.as_str(), "INTERNAL" | "PORTAL")
+            && !self.row.signup_pending
     }
     /// Whether a mail of `purpose` may still go to this target. An invite and an admin reset
     /// are `INTERNAL` only; a portal sign-in link is `PORTAL` only; a signup link only a signup

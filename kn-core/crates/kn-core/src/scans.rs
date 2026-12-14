@@ -334,6 +334,7 @@ const ROOT_BINDINGS: &[(&str, &str)] = &[
     ("kn-core:module_fanout", BACKGROUND),
     ("kn-core:module_routes", ROUTE),
     ("kn-core:module_routes/streams", BACKGROUND),
+    ("kn-core:node_usage", OPERATOR),
     ("kn-core:oauth_resources", INTERNAL),
     ("kn-core:operation_plans/api", ENTRY),
     ("kn-core:operation_plans/consume", ENTRY),
@@ -519,5 +520,32 @@ fn claim_is_the_only_path_to_custom_host() {
             "custom-host certificate"
         ],
         "the labelled PlatformTxs of custom_host"
+    );
+}
+
+/// Kn-dev spec p9/11 R9, R34: the counters `org_node_usage` and `member_quota_usage` are kept by
+/// the database (the triggers of migration 0150 and the ones kn-db's `DdlOp::AddNodeMeter`
+/// renders) and rebuilt by kn-db's `RebuildNodeMeter` and `RebuildSeatMeters`; no kn-core source
+/// writes them, so a count cannot drift from a write path that forgot the trigger's rule.
+#[test]
+fn org_node_usage_has_no_rust_writer() {
+    let mut writers = BTreeSet::new();
+    for (path, text) in sources() {
+        let lower = text.to_ascii_lowercase();
+        for table in ["org_node_usage", "member_quota_usage"] {
+            for write in ["insert into ", "update ", "delete from "] {
+                let needle = format!("{write}{table}");
+                for (at, _) in lower.match_indices(needle.as_str()) {
+                    let next = lower[at + needle.len()..].chars().next();
+                    if !next.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_') {
+                        writers.insert(path.clone());
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        writers.is_empty(),
+        "only the database writes the node counters: {writers:?}"
     );
 }

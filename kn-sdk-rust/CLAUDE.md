@@ -99,7 +99,11 @@ the ruleset blocks the merge until a code owner approves (root `CLAUDE.md` rule 
   internal calls timed out (`503`, kn-identity `Unavailable`). `tiers` events and deliveries
   with no instant (local echo, tests) always reload. Tests:
   `cache::a_platform_event_held_before_a_registry_read_is_skipped`,
-  `it::messages_already_held_are_stamped_when_the_first_is_taken`.
+  `it::messages_already_held_are_stamped_when_the_first_is_taken`. `Broadcast::next_held` hands
+  out only a delivery already here (taken ahead or buffered by the client, or a pending
+  `Reloaded`) and `None` otherwise, never waiting: core's realtime hub batches the record events
+  queued behind the one it handles (kn-dev spec p9/05 R19 → Batching;
+  `it::next_held_takes_only_what_is_here`).
   A caller's context (spec p2/23): `View::with_profile` reads that profile's values from the
   tenant snapshot; `View::with_user` takes the values the caller read in its transaction, and
   nothing caches them. The layers wire stays scope `tenant`: `to_layer` leaves profile values out.
@@ -151,7 +155,14 @@ the ruleset blocks the merge until a code owner approves (root `CLAUDE.md` rule 
   ops/ui-portability R31: a converted column replaces the old one), `AddReference`, `CreateIndex`/`DropIndex`
   (`ix_<t>_<c>`, `uq_<t>_<c>`), `CreateUniqueKey`/`DropUniqueKey` (1–31 field or audit columns,
   index `uc_<t>_<h>` on `(tenant_id, <columns>)`, spec p2/05 D6), `DropTable`, `EnableRls`,
-  `CreatePolicy`, `LockTableShare` (spec p2/27: `LOCK TABLE … IN SHARE MODE`, held to the transaction's end). Object names come from `ddl::names` (`names::unique_key(table, columns)` for a
+  `CreatePolicy`, `LockTableShare` (spec p2/27: `LOCK TABLE … IN SHARE MODE`, held to the transaction's end),
+  and kn-dev spec p9/11's meters: `AddNodeMeter`/`DropNodeMeter` (the three statement triggers
+  `NODE_METER_TRIGGERS` that run core's `public.kn_node_meter()`) and `RebuildNodeMeter { table,
+  meter: Meter::{NodeQuota, MemberQuota}(id), fill }` (empties one quota's counter rows for the
+  session's tenant and, with `fill`, recounts them from the table: the one fixed DML a session
+  renders, R10), and `RebuildSeatMeters` (locks `org_assignment` and `platform_user` in `SHARE`
+  mode and recounts the session's tenant's `seats` and `portal-seats` rows from them, R2, R10).
+  Object names come from `ddl::names` (`names::unique_key(table, columns)` for a
   `uc_` index): callers compute a name from the definition to find an object or map a `23505`,
   never parse one.
   The template's keys (`TableKey::ALL`) are `pk_<t>`, `tk_<t>` and `ck_<t>_tenant`, a constant
@@ -900,6 +911,16 @@ never set (`begin_is_one_message`). `NodeBinding::node` is unchanged. `NodeBindi
 adds the user to a binding that already names its assignment (p9/06's `assigned`): core binds a
 verified caller below the root with both, at the root with the assignment only. `kn-audit`'s catalog gains
 `org-node-invitation.sent` and its typed details `OrgNodeInvitationSent`. New public items only.
+
+## P9/11 node meters
+
+kn-dev spec p9/11 R9, R10, R34 (a security path: `kn-db`'s `ddl.rs`). `DdlOp` gains `AddNodeMeter`,
+`DropNodeMeter`, `RebuildNodeMeter` and `RebuildSeatMeters`, and the crate exports `Meter` and `NODE_METER_TRIGGERS`. The
+trigger function and the counter tables are kn-core's (migration `0150_node_quotas.sql`): kn-db
+renders only the triggers that call it and the rebuild over the counters. New enum variants change
+an exhaustive match on `DdlOp` in a consumer: the next SDK release is a minor bump. Tests:
+`ddl::tests::{node_meter_renders_no_value, node_meter_rebuild_names_the_tenant_and_the_quota,
+seat_meter_rebuild_names_the_tenant}`.
 
 ## P9/10 custom hosts
 

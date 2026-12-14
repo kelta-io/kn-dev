@@ -36,6 +36,7 @@ collections validator system-definition-guard
 collections validator owner-rules
 collections validator writable-by
 collections validator user-definitions
+collections validator node-quota-counted
 collections validator icon-check
 collections validator reference-guard
 collections effect user-definitions
@@ -44,6 +45,7 @@ collections delete-guard reference-guard
 collections delete-guard grants-follow-their-target
 collections delete-guard document-collection-delete
 collections delete-guard user-definitions
+collections delete-guard node-quota-counted
 collections delete-guard rollups
 collections delete-guard connected-app-grant-prune
 collections delete-effect user-definitions
@@ -160,7 +162,9 @@ list-views validator reference-guard
 list-views delete-guard reference-guard
 member-quotas validator member-quota-rules
 member-quotas validator reference-guard
+member-quotas effect member-quota-meter
 member-quotas delete-guard reference-guard
+member-quotas delete-effect member-quota-meter
 message-templates validator message-template
 message-templates validator reference-guard
 message-templates delete-guard reference-guard
@@ -168,6 +172,13 @@ metrics normalize metric-format-default
 metrics validator metric-rules
 metrics validator reference-guard
 metrics delete-guard reference-guard
+node-entitlements access provider
+node-entitlements defaults provider
+node-quotas validator node-quota-rules
+node-quotas validator reference-guard
+node-quotas effect node-quota-meter
+node-quotas delete-guard reference-guard
+node-quotas delete-effect node-quota-meter
 oidc-providers normalize oidc-provider-rules
 oidc-providers validator oidc-provider-rules
 oidc-providers validator reference-guard

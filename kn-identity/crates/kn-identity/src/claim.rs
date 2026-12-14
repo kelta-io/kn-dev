@@ -205,6 +205,7 @@ pub async fn mint(
             credential_epoch: epoch,
             resume: None,
             headless: None,
+            activates: false,
         },
     )
     .await
@@ -654,7 +655,8 @@ pub async fn revoke_for_event(
 }
 
 /// The sweep (start, reconnect, gap): revokes every open link whose user's principal no longer
-/// matches (missing, not `ACTIVE` `INTERNAL` or `PORTAL`, or another email). A portal user only
+/// matches (missing, not `ACTIVE` `INTERNAL` or `PORTAL`, or another email); a pending invitee's
+/// activating link stays while the email matches (kn-dev spec p9/07 R22). A portal user only
 /// ever holds sign-in links (kn-dev spec p5/10 → Sign-in links); the redeem re-checks the rest
 /// (the offer, the grant holder) under the user lock.
 pub async fn sweep(state: &Identity) -> Result<usize, String> {
@@ -673,11 +675,19 @@ pub async fn sweep(state: &Identity) -> Result<usize, String> {
             open
         };
         for (user, login) in open {
-            let stale = match state.core.principal(tenant.id, user).await {
+            // Kn-dev spec p9/07 R22: a pending invitee keeps the link that activates it, while
+            // its email is the link's; the redeem checks the rest under the user lock.
+            let (stale, keep_activating) = match state.core.principal(tenant.id, user).await {
                 Ok(p) => {
-                    !(p.is_active_internal() || p.is_active_portal()) || p.email.as_deref() != Some(login.as_str())
+                    let same_email = p.email.as_deref() == Some(login.as_str());
+                    let invitee = p.status == "PENDING_ACTIVATION"
+                        && matches!(p.user_type.as_str(), "INTERNAL" | crate::core_client::sign_in::PORTAL);
+                    (
+                        !(p.is_active_internal() || p.is_active_portal()) || !same_email,
+                        invitee && same_email,
+                    )
                 }
-                Err(CoreError::NotFound) => true,
+                Err(CoreError::NotFound) => (true, false),
                 Err(CoreError::Unavailable(e)) => return Err(e),
             };
             if stale {
@@ -686,7 +696,7 @@ pub async fn sweep(state: &Identity) -> Result<usize, String> {
                     .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:claim"))
                     .await
                     .map_err(|e| e.to_string())?;
-                let swept = sql::revoke_open_links(&mut tx, user, "user-changed", None)
+                let swept = sql::revoke_open_links_but(&mut tx, user, "user-changed", None, keep_activating)
                     .await
                     .map_err(|e| e.to_string())?;
                 let mut staged = Staged::new();

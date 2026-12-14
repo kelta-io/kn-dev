@@ -1,6 +1,5 @@
 ---
 source: kn-core/crates/kn-core/src/wiring.rs
-assertion_line: 676
 expression: "lines.join(\"\\n\")"
 ---
 tenants on AnyUpdate: tenants.edition
@@ -712,12 +711,16 @@ ui-hierarchies on AnyUpdate: ui-hierarchies.levels
 ui-hierarchies on Delete: ui-hierarchies.name
 org-node-types on write allowedParents: org-node-types.allowedParents
 org-node-types on write allowedParents: org-node-types.name
+org-node-types on write name: node-quotas.name
+org-node-types on write name: node-quotas.nodeTypes
 org-node-types on write name: org-node-templates.name
 org-node-types on write name: org-node-templates.nodeType
 org-node-types on write name: org-node-types.allowedParents
 org-node-types on write name: org-node-types.name
 org-node-types on AnyUpdate: org-node-types.allowedParents
 org-node-types on AnyUpdate: org-node-types.name
+org-node-types on Delete: node-quotas.name
+org-node-types on Delete: node-quotas.nodeTypes
 org-node-types on Delete: org-node-templates.name
 org-node-types on Delete: org-node-templates.nodeType
 org-node-types on Delete: org-node-types.allowedParents
@@ -725,6 +728,7 @@ org-node-types on Delete: org-node-types.name
 org-nodes on AnyCreate: org-node-types.allowedParents
 org-nodes on AnyCreate: org-nodes.nodeType
 org-nodes on AnyUpdate: org-node-types.allowedParents
+org-nodes on AnyUpdate: org-nodes.entitlementOverrides
 org-nodes on AnyUpdate: org-nodes.externalKey
 org-nodes on AnyUpdate: org-nodes.nodeType
 org-nodes on AnyUpdate: org-nodes.parent
@@ -1098,6 +1102,13 @@ user-entitlements on AnyUpdate: user-entitlements.provider
 user-entitlements on Delete: user-entitlements.provider
 member-quotas on write name: member-quotas.name
 member-quotas on Delete: member-quotas.name
+node-quotas on write name: node-quotas.name
+node-quotas on write nodeTypes: org-node-types.name
+node-quotas on AnyUpdate: node-quotas.nodeTypes
+node-quotas on AnyUpdate: org-node-types.name
+node-quotas on Delete: node-quotas.name
+node-entitlements on AnyUpdate: node-entitlements.provider
+node-entitlements on Delete: node-entitlements.provider
 message-templates on write key: message-templates.key
 message-templates on write key: message-templates.locale
 message-templates on write locale: message-templates.key

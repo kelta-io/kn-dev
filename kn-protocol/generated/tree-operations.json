@@ -646,7 +646,7 @@
       "operationId": "listSettingValues",
       "file": "openapi/core/settings.yaml",
       "tree": {
-        "scope": "root-only"
+        "scope": "subtree-admin"
       }
     },
     {
@@ -658,7 +658,7 @@
       "operationId": "createSettingValue",
       "file": "openapi/core/settings.yaml",
       "tree": {
-        "scope": "root-only"
+        "scope": "subtree-admin"
       }
     },
     {
@@ -670,7 +670,7 @@
       "operationId": "getSettingValue",
       "file": "openapi/core/settings.yaml",
       "tree": {
-        "scope": "root-only"
+        "scope": "subtree-admin"
       }
     },
     {
@@ -682,7 +682,7 @@
       "operationId": "updateSettingValue",
       "file": "openapi/core/settings.yaml",
       "tree": {
-        "scope": "root-only"
+        "scope": "subtree-admin"
       }
     },
     {
@@ -694,7 +694,7 @@
       "operationId": "deleteSettingValue",
       "file": "openapi/core/settings.yaml",
       "tree": {
-        "scope": "root-only"
+        "scope": "subtree-admin"
       }
     },
     {
@@ -2601,6 +2601,18 @@
       "owner": "core",
       "base": "root",
       "tenant": true,
+      "pattern": "/api/org-node-usage",
+      "method": "GET",
+      "operationId": "listOrgNodeUsage",
+      "file": "openapi/core/org-node-usage.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
       "pattern": "/api/org-nodes",
       "method": "GET",
       "operationId": "listOrgNodesAsNodeAdmin",
@@ -2667,6 +2679,18 @@
       "file": "openapi/core/port-calls.yaml",
       "tree": {
         "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/setting-choices",
+      "method": "GET",
+      "operationId": "listSettingChoices",
+      "file": "openapi/core/org-admin.yaml",
+      "tree": {
+        "scope": "subtree-admin"
       }
     },
     {

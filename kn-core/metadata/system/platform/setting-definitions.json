@@ -1816,7 +1816,9 @@
         "org-node",
         "profile"
       ],
-      "exposure": "client"
+      "exposure": "client",
+      "nodeAdminEditable": true,
+      "nodeAdminChoices": "ui.theme.choices"
     },
     {
       "key": "ui.messages.set",
@@ -1836,7 +1838,9 @@
         "tenant",
         "org-node"
       ],
-      "exposure": "client"
+      "exposure": "client",
+      "nodeAdminEditable": true,
+      "nodeAdminChoices": "ui.messages.choices"
     },
     {
       "key": "ui.home.route",
@@ -1862,7 +1866,9 @@
         "org-node",
         "profile"
       ],
-      "exposure": "client"
+      "exposure": "client",
+      "nodeAdminEditable": true,
+      "nodeAdminChoices": "ui.home.choices"
     },
     {
       "key": "ui.brand.name",
@@ -1883,7 +1889,86 @@
         "tenant",
         "org-node"
       ],
-      "exposure": "client"
+      "exposure": "client",
+      "nodeAdminEditable": true
+    },
+    {
+      "key": "ui.theme.choices",
+      "label": "Theme choices",
+      "description": "The ui-themes rows a node admin may pick for ui.theme.active at an org node and below (kn-dev spec p9/07 R30). The provider places them at a customer's node; empty: a node admin picks none. A theme this names cannot be deleted.",
+      "category": "ui.theme",
+      "schema": {
+        "type": "array",
+        "maxItems": 100,
+        "uniqueItems": true,
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "x-kn-ref": {
+            "by": "key",
+            "onDelete": "restrict",
+            "scope": "tenant",
+            "type": "ui-themes"
+          }
+        }
+      },
+      "default": [],
+      "allowedScopes": [
+        "tenant",
+        "org-node"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "ui.messages.choices",
+      "label": "Message set choices",
+      "description": "The ui-messages sets a node admin may pick for ui.messages.set at an org node and below (kn-dev spec p9/07 R30). The provider places them at a customer's node; empty: a node admin picks none.",
+      "category": "ui.theme",
+      "schema": {
+        "type": "array",
+        "maxItems": 100,
+        "uniqueItems": true,
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        }
+      },
+      "default": [],
+      "allowedScopes": [
+        "tenant",
+        "org-node"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "ui.home.choices",
+      "label": "Home route choices",
+      "description": "The ui-routes rows a node admin may pick for ui.home.route at an org node and below (kn-dev spec p9/07 R30). The provider places them at a customer's node; empty: a node admin picks none. A route this names cannot be deleted.",
+      "category": "ui.theme",
+      "schema": {
+        "type": "array",
+        "maxItems": 100,
+        "uniqueItems": true,
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "x-kn-ref": {
+            "by": "key",
+            "onDelete": "restrict",
+            "scope": "tenant",
+            "type": "ui-routes"
+          }
+        }
+      },
+      "default": [],
+      "allowedScopes": [
+        "tenant",
+        "org-node"
+      ],
+      "exposure": "admin"
     },
     {
       "key": "ui.theme.mode",
@@ -2646,6 +2731,22 @@
       "exposure": "platform"
     },
     {
+      "key": "realtime.delivery.max-batch-events",
+      "label": "Realtime events per delivery batch",
+      "description": "The most record events one core replica takes into one delivery batch: the events already queued behind the one it handles, never waiting for more. One closure probe per tenant answers a batch's events at a node (kn-dev spec p9/05 R19). 1 turns batching off.",
+      "category": "realtime",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000
+      },
+      "default": 100,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
       "key": "pat.max-live-per-user",
       "label": "Personal access tokens per user",
       "description": "The most live (not revoked, not expired) personal access tokens one user may hold; a mint over it answers 409 TOO_MANY_TOKENS (spec p2/01).",
@@ -3101,6 +3202,25 @@
       "exposure": "platform"
     },
     {
+      "key": "rate.node-share",
+      "label": "Org node share of the tenant budget",
+      "description": "The share of a tenant's API rate and burst one org node's subtree may use together (kn-dev spec p9/11 R17-R22). Set on an org node; the nearest node at or above a request's node that holds a value decides, and null there means no node cap for that subtree. Core reads it in the admission transaction. It does nothing until quota.api-calls-per-day is finite.",
+      "category": "rate",
+      "schema": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "minimum": 0.001,
+        "exclusiveMaximum": 1
+      },
+      "default": null,
+      "allowedScopes": [
+        "org-node"
+      ],
+      "exposure": "admin"
+    },
+    {
       "key": "quotas.member.max-per-collection",
       "label": "Member quotas per collection",
       "description": "How many active member quotas (kn-dev spec p4/13 C5) one collection may carry. Every write of the collection reads and counts for each of them.",
@@ -3111,6 +3231,23 @@
         "maximum": 100
       },
       "default": 20,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "quotas.node.max-active",
+      "label": "Active node quotas per tenant",
+      "description": "How many active node quotas (kn-dev spec p9/11 R1) one tenant may hold. A write that adds under a capped node locks and reads once for each quota it adds to.",
+      "category": "quota",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 200
+      },
+      "default": 50,
       "allowedScopes": [
         "platform"
       ],

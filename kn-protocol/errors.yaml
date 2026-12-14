@@ -316,7 +316,7 @@ codes:
     title: Conflict
     detail: "<type> '<key>' is used by <type> '<key>', …; change or delete them first"
     since: p2/05
-    description: "A delete of a config item that other config items still use (kn-dev spec p2/08 G2; spec p2/05 D8): an item outside the delete's cascade set has a `restrict` reference into it. Nothing is deleted, and `?confirmDestructive=true` does not override it. The detail names at most five dependants, then `and <n> more`; `meta.dependants` lists the first 50 as `{type, key, path}` sorted by (type, key, path), `path` the JSON pointer of the reference in the dependant's item form, and `meta.dependantCount` counts all of them. Examples: a collection a field of another collection looks up, a tenant field type that fields have (`fields.fieldType`), a field a collection's `uniqueConstraints` names. Also (kn-dev spec p9/02 R6) an `org-nodes` delete while an `org-assignments` row names the node: `meta.dependants` names the assignments as `{type: \"org-assignments\", key: <id>, path: \"/orgNode\"}`, judged after `ORG_NODE_ROOT` and `ORG_NODE_HAS_CHILDREN`. Also a rename of an item that by-key references name (G4): `<type> '<key>' is used by <type> '<key>', … by key; change them first`, with the same meta. (kn-dev spec p3/14 C3) Also a `credentials` write, while an active webhook flow names the credential in `trigger.config.secret`, that deactivates it, clears its secret (`secret: null`) or changes its `properties.flow`, with the same meta naming the flows; replacing the secret is allowed. (kn-dev spec p5/05 C2) Also a `profiles` delete while an `auth-methods` row names the profile in `profiles` or `mfa.profiles`: `meta.dependants` names the methods as `{type: \"auth-methods\", key: <name>, path}`; judged on the end state of the transaction, so a config apply that removes the name from the rule and deletes the profile passes, and a config plan that would leave the reference shows the step `blocked`. (kn-dev spec p8/16 R6) Also a `fields` delete or deactivation of a field a derived field reads: in its own collection through `derive.expression` or a lookup's `reference`, or a lookup's target field of another collection; `meta.dependants` names the derived fields as `{type: \"fields\", key: <collection>.<field>, path: \"/derive\"}`. (kn-dev spec p9/03 R30) Also an `org-nodes` delete while a record of any `treeScope: node` collection sits at the node: judged after `ORG_NODE_ROOT` and `ORG_NODE_HAS_CHILDREN` and after the node row's lock, in one answer with the assignments (listed first); one probe per `node` table (at most 50 rows each, on its `no_<t>` index); `meta.dependants` names the records found as `{type: <collection>, key: <record id>, path: \"/orgNode\"}`, after the assignments and within the 50 every `IN_USE` lists, and `meta.dependantCount` counts what the probes found. `?confirmDestructive=true` does not override it."
+    description: "A delete of a config item that other config items still use (kn-dev spec p2/08 G2; spec p2/05 D8): an item outside the delete's cascade set has a `restrict` reference into it. Nothing is deleted, and `?confirmDestructive=true` does not override it. The detail names at most five dependants, then `and <n> more`; `meta.dependants` lists the first 50 as `{type, key, path}` sorted by (type, key, path), `path` the JSON pointer of the reference in the dependant's item form, and `meta.dependantCount` counts all of them. Examples: a collection a field of another collection looks up, a tenant field type that fields have (`fields.fieldType`), a field a collection's `uniqueConstraints` names. Also (kn-dev spec p9/02 R6) an `org-nodes` delete while an `org-assignments` row names the node: `meta.dependants` names the assignments as `{type: \"org-assignments\", key: <id>, path: \"/orgNode\"}`, judged after `ORG_NODE_ROOT` and `ORG_NODE_HAS_CHILDREN`. Also a rename of an item that by-key references name (G4): `<type> '<key>' is used by <type> '<key>', … by key; change them first`, with the same meta. (kn-dev spec p3/14 C3) Also a `credentials` write, while an active webhook flow names the credential in `trigger.config.secret`, that deactivates it, clears its secret (`secret: null`) or changes its `properties.flow`, with the same meta naming the flows; replacing the secret is allowed. (kn-dev spec p5/05 C2) Also a `profiles` delete while an `auth-methods` row names the profile in `profiles` or `mfa.profiles`: `meta.dependants` names the methods as `{type: \"auth-methods\", key: <name>, path}`; judged on the end state of the transaction, so a config apply that removes the name from the rule and deletes the profile passes, and a config plan that would leave the reference shows the step `blocked`. (kn-dev spec p8/16 R6) Also a `fields` delete or deactivation of a field a derived field reads: in its own collection through `derive.expression` or a lookup's `reference`, or a lookup's target field of another collection; `meta.dependants` names the derived fields as `{type: \"fields\", key: <collection>.<field>, path: \"/derive\"}`. (kn-dev spec p9/03 R30) Also an `org-nodes` delete while a record of any `treeScope: node` collection sits at the node: judged after `ORG_NODE_ROOT` and `ORG_NODE_HAS_CHILDREN` and after the node row's lock, in one answer with the assignments (listed first); one probe per `node` table (at most 50 rows each, on its `no_<t>` index); `meta.dependants` names the records found as `{type: <collection>, key: <record id>, path: \"/orgNode\"}`, after the assignments and within the 50 every `IN_USE` lists, and `meta.dependantCount` counts what the probes found. `?confirmDestructive=true` does not override it. (kn-dev spec p9/11 R1) Also a `collections` delete, deactivation or `treeScope` change away from `node` while an active `node-quotas` row of meter `records` names the collection: `meta.dependants` names the quotas as `{type: \"node-quotas\", key: <name>, path: \"/collection\"}`."
   - code: COLUMN_NAME_CONFLICT
     status: 400
     title: Validation Error
@@ -609,7 +609,7 @@ codes:
     title: Conflict
     detail: "Quota '<label>' allows <limit>; <used> in use"
     since: p2/06
-    description: "A create, update or restore that would add a row to a `count` quota's usage at or above the tenant's effective limit (kn-dev spec p2/06 → Enforcement: the quota stage, write stage 8b). `meta.quota` is the setting key, `meta.limit` and `meta.used` integers, `meta.parentId` the parent with a `per` quota. No `source`. Nothing was written; raise the limit (a platform admin) or remove rows. Also a `QuotaMeter::consume` that would pass a `period` quota. (kn-dev spec p4/01) A tenant fetch past `quota.module-versions` (its own versions), and a registration past `modules.registry.max-versions` (`meta.quota` is that key). (kn-dev spec p4/03 C20) An install apply past `quota.module-installs`; its plan holds the blocker `QUOTA_EXCEEDED` (`findings`). (kn-dev spec p4/13 C6) A create, update or restore past a **member quota** (`member-quotas`, counted per owner, the limit read from the owner's `user-entitlements` row): `meta.kind` is `member`, `meta.quota` the member quota's `name`, `meta.entitlement` its entitlement key, `meta.limit` and `meta.used` integers and `meta.owner` the owner's user id; `detail` is the quota's `message`, else `Quota '<label>' allows <limit>; <used> in use`. Every other `QUOTA_EXCEEDED` carries `meta.kind: tenant`, so the kind is a closed discriminator. (kn-dev spec p9/01 R16) An `org-nodes` create or move that would put a node deeper than `quota.max-tree-depth`: `meta.quota` `quota.max-tree-depth`, `meta.limit` the depth allowed and `meta.used` the depth the write would make (a move: its subtree's deepest node), checked under the tenant's tree lock."
+    description: "A create, update or restore that would add a row to a `count` quota's usage at or above the tenant's effective limit (kn-dev spec p2/06 → Enforcement: the quota stage, write stage 8b). `meta.quota` is the setting key, `meta.limit` and `meta.used` integers, `meta.parentId` the parent with a `per` quota. No `source`. Nothing was written; raise the limit (a platform admin) or remove rows. Also a `QuotaMeter::consume` that would pass a `period` quota. (kn-dev spec p4/01) A tenant fetch past `quota.module-versions` (its own versions), and a registration past `modules.registry.max-versions` (`meta.quota` is that key). (kn-dev spec p4/03 C20) An install apply past `quota.module-installs`; its plan holds the blocker `QUOTA_EXCEEDED` (`findings`). (kn-dev spec p4/13 C6) A create, update or restore past a **member quota** (`member-quotas`, counted per owner, the limit read from the owner's `user-entitlements` row): `meta.kind` is `member`, `meta.quota` the member quota's `name`, `meta.entitlement` its entitlement key, `meta.limit` and `meta.used` integers and `meta.owner` the owner's user id; `detail` is the quota's `message`, else `Quota '<label>' allows <limit>; <used> in use`. Every other `QUOTA_EXCEEDED` carries `meta.kind: tenant`, so the kind is a closed discriminator. (kn-dev spec p9/01 R16) An `org-nodes` create or move that would put a node deeper than `quota.max-tree-depth`: `meta.quota` `quota.max-tree-depth`, `meta.limit` the depth allowed and `meta.used` the depth the write would make (a move: its subtree's deepest node), checked under the tenant's tree lock. (kn-dev spec p9/11 R7) A write past a **node quota** (`node-quotas`, write stage 8c: a capped node's subtree usage plus what the write adds): `meta.kind` is `node`, `meta.quota` the node quota's `name` and `meta.entitlement` its entitlement key. When the capped node is in the caller's reach (the bound node or below it, or a system writer with no binding), also `meta.orgNode` (that node's id), `meta.limit` and `meta.used`, and the `detail` is the quota's `message`, else `Quota '<label>' allows <limit>; <used> in use`. When the capped node is above the bound node, `meta.scope` is `ancestor` and no node, limit or used is given (its usage counts other customers' rows); the `detail` is the quota's `message`, else `Quota '<label>' is used up above your node`. (kn-dev spec p9/11 R6, R32) Also an `org-nodes` move, or a retype into a capped type, that would put a capped node's subtree over its cap, in the same forms."
   - code: MEMBER_QUOTA_COLLECTION_INVALID
     status: 422
     title: Unprocessable Content
@@ -628,6 +628,36 @@ codes:
     detail: "This collection already has the most member quotas allowed"
     since: p4/13
     description: "A `member-quotas` write that would make more active member quotas name one collection than `quotas.member.max-per-collection` allows (kn-dev spec p4/13 C5, C20). `source.pointer` is `/data/attributes/collection`, and `meta.limit` the setting's value. Deactivate or delete a quota of that collection first."
+  - code: NODE_QUOTA_COLLECTION_INVALID
+    status: 422
+    title: Unprocessable Content
+    detail: "Node quotas cannot count this collection"
+    since: p9/11
+    description: "A `node-quotas` write (kn-dev spec p9/11 R1) whose `collection` is not a tenant data collection (`meta.reason: not-a-tenant-collection`: unknown, inactive or a system collection), is `writableBy` (`writable-by`), or is not `treeScope: node` (`tree-scope`). `source.pointer` is `/data/attributes/collection`."
+  - code: NODE_QUOTA_WHERE_INVALID
+    status: 422
+    title: Unprocessable Content
+    detail: "The quota's filter is not valid for the collection"
+    since: p9/11
+    description: "A `node-quotas` write whose `where` fails the quota definition check of kn-dev spec p2/06 (check 7: a field the collection does not have, an operator or value its type does not take). `source.pointer` is `/data/attributes/where`."
+  - code: NODE_QUOTA_LIMIT
+    status: 422
+    title: Unprocessable Content
+    detail: "The tenant already has the most active node quotas allowed"
+    since: p9/11
+    description: "A `node-quotas` write that would make more active node quotas than `quotas.node.max-active` allows (kn-dev spec p9/11 R1). `source.pointer` is `/data/attributes/active`, and `meta.limit` the setting's value. Deactivate or delete a node quota first."
+  - code: NODE_QUOTA_RETYPE
+    status: 403
+    title: Forbidden
+    detail: "This change of node type would take the node out of a quota's cap"
+    since: p9/11
+    description: "An `org-nodes` update by a non-root writer that changes `nodeType` from a type an active node quota lists in `nodeTypes` to one it does not (kn-dev spec p9/11 R32): the node would leave the cap. A root writer may retype out of a cap. Nothing is written."
+  - code: ORG_NODE_OVERRIDE_EXCEEDS
+    status: 403
+    title: Forbidden
+    detail: "A node admin may only lower a node's cap"
+    since: p9/11
+    description: "A node admin's write of `org-nodes.entitlementOverrides` (kn-dev spec p9/11 R13) that sets a key to anything but an integer or `false`, to an integer above the cap the node has without the override (its bought value, else the quota's default), or that removes a key whose value is below that cap. `source.pointer` is `/data/attributes/entitlementOverrides/<key>` and `meta.limit` that cap (`null` for no limit). A root caller with `MANAGE_ORG_TREE` may set any value. Nothing is written."
   - code: SECRET_LIMIT_REACHED
     status: 409
     title: Conflict
@@ -2069,7 +2099,7 @@ constraints:
     description: An array repeats an item while `uniqueItems` is true.
   - code: notApplicable
     since: p8/13
-    description: "A field whose `applicableWhen` is false or blank on the record about to be stored holds a value: `Field does not apply to this record`, pointer `/data/attributes/<field>` (kn-dev spec p8/13 R7). A write that sets the field to `null` in the same body passes; an encrypted field is judged by whether its column holds a value (R12). (kn-dev spec p9/03 R14) A `treeReads` value on a `treeScope: tenant` or `root` collection, pointer `/data/attributes/treeReads`: it applies to `node` collections only, and is `null` elsewhere."
+    description: "A field whose `applicableWhen` is false or blank on the record about to be stored holds a value: `Field does not apply to this record`, pointer `/data/attributes/<field>` (kn-dev spec p8/13 R7). A write that sets the field to `null` in the same body passes; an encrypted field is judged by whether its column holds a value (R12). (kn-dev spec p9/03 R14) A `treeReads` value on a `treeScope: tenant` or `root` collection, pointer `/data/attributes/treeReads`: it applies to `node` collections only, and is `null` elsewhere. (kn-dev spec p9/07 R28) A setting definition's `nodeAdminEditable` that is true on a definition whose `allowedScopes` lack `org-node`, that is `protected`, or that is a quota (category `quota` or a `quota` member), and a `nodeAdminChoices` without `nodeAdminEditable` or that names no array setting of the same package allowing `org-node`: a package check problem at `/nodeAdminEditable` or `/nodeAdminChoices`. (kn-dev spec p9/11 R1) A `node-quotas` `collection` or `where` on a quota whose `meter` is not `records`, pointer `/data/attributes/collection` or `/data/attributes/where`."
   - code: reserved
     since: p1/06
     description: "A tenant slug equals a top-level path segment the edge serves or a value of the setting `tenancy.reserved-slugs` (spec p1/06 C6). Pointer `/data/attributes/slug`. (kn-dev spec p9/03 R16) A field named `orgNode`, `orgNodeId` or `org_node_id`: the system relationship `orgNode` and its column `org_node_id`. Pointer `/data/attributes/name` (`/data/attributes/fields/<i>/name` on `POST /api/collection-definitions`)."
@@ -2411,19 +2441,25 @@ constraints:
     description: "A list view's `columnDisplay` names a key that is not one of its `columns` (kn-dev spec p8/14 R24). Pointer `/data/attributes/columnDisplay/<key>`."
   - code: orgNodeNotInReach
     since: p9/03
-    description: "A record create or move whose `orgNode` names no org node of the writer's reach (kn-dev spec p9/03 R24, R26): the bound node or one of its descendants, down only even on a `treeReads: down-and-up` collection. A node that does not exist, is in another tenant, is an ancestor or a sibling gets the same answer. In a `treeScope: tenant` collection every record sits at the root: an `orgNode` other than the root answers it. Pointer `/data/relationships/orgNode`. Nothing is written."
+    description: "A record create or move whose `orgNode` names no org node of the writer's reach (kn-dev spec p9/03 R24, R26): the bound node or one of its descendants, down only even on a `treeReads: down-and-up` collection. A node that does not exist, is in another tenant, is an ancestor or a sibling gets the same answer. In a `treeScope: tenant` collection every record sits at the root: an `orgNode` other than the root answers it. Pointer `/data/relationships/orgNode`. Nothing is written. (kn-dev spec p9/07 R29, R30) A node admin's `org-node` setting value at a node outside its reach (the root and the binding node's ancestors included; the binding node itself is in reach), pointer `/data/relationships/orgNodeId`; on `GET /api/setting-choices`, `source.parameter` `filter[orgNode]`."
   - code: referenceNotInReach
     since: p9/03
     description: "A reference (`LOOKUP` or `MASTER_DETAIL`) to a record the writer reads but some reader of the referencing record does not (kn-dev spec p9/03 R28): every node that can read the record, at its own node (and, with `treeReads: down-and-up`, below it), must read the target. A writer at A placing a record at A1 with a reference to A2's record, or a `down-and-up` record at A referencing A2's record, answers it; a move re-checks the record's outgoing references from its new node. A target outside the writer's reach answers `reference`, as a missing record. Pointer `/data/relationships/<field>`, `meta.field` the field."
   - code: orgNodeFollowsMaster
     since: p9/03
     description: "A `MASTER_DETAIL` child sits at its master's org node (kn-dev spec p9/03 R29): a create whose `orgNode` differs from the master's, or a move of the child alone, answers it. A master's move moves its children (`CASCADE_TOO_LARGE` past `query.cascade.max-records`). Pointer `/data/relationships/orgNode`."
+  - code: notAChoice
+    since: p9/07
+    description: "A node admin's `org-node` setting value of a key whose definition names `nodeAdminChoices` (kn-dev spec p9/07 R29, R30): the value is not one of the choices the provider placed at that node (the effective value of the choices setting through the node's path; `GET /api/setting-choices`). `null` is always allowed. Pointer `/data/attributes/value`. Nothing is written."
   - code: profileNotAssignable
     since: p9/07
     description: "A profile's `assignableProfiles` names a service profile or a delegation profile (kn-dev spec p9/07 R5): neither is ever granted through an assignment. Pointer `/data/attributes/assignableProfiles/<i>`."
   - code: treeScopeMismatch
     since: p9/03
     description: "A `MASTER_DETAIL` field whose collection and target collection have different tree settings (`treeScope`, `treeReads`), or whose target is a `treeScope: root` collection (kn-dev spec p9/03 R29, C21): a child's readers must be its master's. Pointer `/data/relationships/referenceCollectionId` on a `fields` write, `/data/attributes/fields/<i>/reference/collection` on `POST /api/collection-definitions`."
+  - code: rootTypeNotAllowed
+    since: p9/11
+    description: "A `node-quotas` write whose `nodeTypes` lists the type `root` (kn-dev spec p9/11 R1): the root is never capped. Pointer `/data/attributes/nodeTypes/<i>`."
   - code: rootTypeReserved
     since: p9/01
     description: "An `org-nodes` create or retype to the type `root`, which only the root node has (kn-dev spec p9/01 R1, R10, R12). Pointer `/data/attributes/nodeType`."
@@ -2487,7 +2523,7 @@ meta:
     description: "The id of the first child, in id order, whose type does not allow a retyped org node's new type (`childTypeNotAllowed`, kn-dev spec p9/01 R12)."
   - key: scope
     since: p6/09
-    description: "Which active-job count a bulk job create reached: `tenant` or `user` (`BULK_JOB_LIMIT`, kn-dev spec p6/09 C6)."
+    description: "Which active-job count a bulk job create reached: `tenant` or `user` (`BULK_JOB_LIMIT`, kn-dev spec p6/09 C6). (kn-dev spec p9/11 R7) `ancestor` on a node quota's `QUOTA_EXCEEDED` whose capped node is above the caller's bound node: no node, limit or used is given."
   - key: column
     since: p6/09
     description: "A bulk job file's column, the header text as the caller sent it (`bulkColumn*`, kn-dev spec p6/09 C8)."
@@ -2562,7 +2598,7 @@ meta:
     description: The name of the rule on VALIDATION_RULE_FAILED and VALIDATION_RULE_ERROR.
   - key: limit
     since: p3/02
-    description: "The limit a `FLOW_LIMIT_EXCEEDED` (kn-dev spec p3/02 C12) or `FLOW_SIGNAL_BUFFER_FULL` (spec p3/08 C8) error is about. (kn-dev spec p4/01) The byte limit of `MODULE_STORAGE_FULL`. (kn-dev spec p6/04) The effective size limit of `ATTACHMENT_TOO_LARGE`, the per-record count of `ATTACHMENT_LIMIT_REACHED` and the tenant byte budget of `FILES_STORAGE_FULL`. (kn-dev spec p4/16) The byte cap of `MODULE_RESPONSE_INVALID` `TOO_LARGE`: `modules.routes.max-response-bytes`, or `modules.routes.max-stream-bytes` for a stream route."
+    description: "The limit a `FLOW_LIMIT_EXCEEDED` (kn-dev spec p3/02 C12) or `FLOW_SIGNAL_BUFFER_FULL` (spec p3/08 C8) error is about. (kn-dev spec p4/01) The byte limit of `MODULE_STORAGE_FULL`. (kn-dev spec p6/04) The effective size limit of `ATTACHMENT_TOO_LARGE`, the per-record count of `ATTACHMENT_LIMIT_REACHED` and the tenant byte budget of `FILES_STORAGE_FULL`. (kn-dev spec p4/16) The byte cap of `MODULE_RESPONSE_INVALID` `TOO_LARGE`: `modules.routes.max-response-bytes`, or `modules.routes.max-stream-bytes` for a stream route. (kn-dev spec p9/11) A quota's limit (`QUOTA_EXCEEDED`), `quotas.node.max-active` (`NODE_QUOTA_LIMIT`), and the cap a node has without its override (`ORG_NODE_OVERRIDE_EXCEEDS`, `null` for no limit)."
   - key: sniffedType
     since: p6/04
     description: "The type kn-files sniffed from an upload's first 8 KiB, when it is outside `files.allowed-types` at completion (`ATTACHMENT_TYPE_NOT_ALLOWED`, kn-dev spec p6/04 C10)."
@@ -2607,19 +2643,22 @@ meta:
     description: "The key of the module route whose answer was refused (`MODULE_ANSWER_REFUSED`, kn-dev spec p4/12 C19)."
   - key: kind
     since: p4/13
-    description: "Which kind of quota refused a write (`QUOTA_EXCEEDED`): `tenant` (a spec p2/06 `count` quota of the tenant's tier) or `member` (a member quota, kn-dev spec p4/13 C6)."
+    description: "Which kind of quota refused a write (`QUOTA_EXCEEDED`): `tenant` (a spec p2/06 `count` quota of the tenant's tier), `member` (a member quota, kn-dev spec p4/13 C6) or `node` (a node quota, kn-dev spec p9/11 R7)."
+  - key: orgNode
+    since: p9/11
+    description: "The capped node a node quota's `QUOTA_EXCEEDED` is about, when it is in the caller's reach (kn-dev spec p9/11 R7)."
   - key: quota
     since: p2/06
-    description: "The quota a `QUOTA_EXCEEDED` error is about: the setting key of a tenant quota, the `name` of a member quota."
+    description: "The quota a `QUOTA_EXCEEDED` error is about: the setting key of a tenant quota, the `name` of a member or node quota."
   - key: entitlement
     since: p4/13
-    description: "The entitlement key a member quota reads its limit from (`QUOTA_EXCEEDED` with `meta.kind: member`)."
+    description: "The entitlement key a member or node quota reads its limit from (`QUOTA_EXCEEDED` with `meta.kind: member` or `node`)."
   - key: owner
     since: p4/13
     description: "The user id whose rows a member quota counted (`QUOTA_EXCEEDED` with `meta.kind: member`)."
   - key: writer
     since: p4/13
-    description: "The module id of the install that already writes the tenant's `user-entitlements` (`ENTITLEMENTS_WRITER_CONFLICT`)."
+    description: "The module id of the install that already writes the tenant's `user-entitlements` or `node-entitlements` (`ENTITLEMENTS_WRITER_CONFLICT`)."
   - key: reason
     since: p4/01
     description: "Why a module fetch failed (`MODULE_FETCH_FAILED`): `CONNECT`, `TLS`, `TIMEOUT`, `STATUS`, `REDIRECT`, `CONTENT_TYPE`, `CONTENT_ENCODING`, `TOO_LARGE` or `DEADLINE`. Why a route call could not be made (`MODULE_UNREACHABLE`: `CONNECT`, `TLS`, `BLOCKED`, `RESET`, `NOT_DEPLOYED`) or its answer not passed on (`MODULE_RESPONSE_INVALID`: `STATUS`, `CONTENT_TYPE`, `CONTENT_ENCODING`, `TOO_LARGE`, `HANDSHAKE`; kn-dev spec p4/06 C16, C17; `CONTENT_LENGTH`, kn-dev spec p4/16). (kn-dev spec p4/11) Why a module's hook or validator could not answer: `MODULE_FAILED`'s `fuel`, `memory`, `stack`, `trap`, `invalid-verdict`, `invalid-change`, `input-too-large`, `output-too-large`, `call-limit`, `forbidden`; `MODULE_UNAVAILABLE`'s `deadline`, `busy`, `compiling`, `unavailable`, `not-deployed`. (kn-dev spec p4/14 C2) The rule a settings value breaks (`SETTING_INVALID`): `ISOLATED_ORIGIN_SHARED`, retired by kn-dev spec p4/16 C17. (kn-dev spec p4/07 C10, C12) Why a port call's provider could not serve it (`PORT_PROVIDER_UNAVAILABLE`): `no-provider`, `not-active`, `degraded`, `not-deployed`, `unreachable`; or why its answer was refused (`PORT_ANSWER_INVALID`): `shape`, `too-large`. (kn-dev spec p4/13 C5) Why a `member-quotas` collection is refused beyond its kind (`MEMBER_QUOTA_COLLECTION_INVALID`): `owner-scope`. (kn-dev spec p5/18 C22) Why kn-observability's metrics store refused a route (`TELEMETRY_QUERY_FAILED`): `metric-missing`. (kn-dev spec p5/16 C4, C5) Why a direct action call could not reach its module (`MODULE_UNAVAILABLE`: `degraded`, `unreachable`, `module-status`, `not-deployed`) or its answer was refused (`MODULE_RESPONSE_INVALID`: `accepted`, `shape`, `output`, `error-name`, `too-large`). (kn-dev spec p5/16 C8) Why a delegated request may not write a flow run (`FORBIDDEN`): `delegatedTestRun` (a `test: true` launch), `delegatedRetry` (a `retryOf`). (kn-dev spec p8/06 R12) Why a request does not carry out its operation plan (`PLAN_MISMATCH`): `state`, `session`, `actor`, `operation`, `digest`, `binding` (kn-dev spec p9/06 R33). (kn-dev spec p8/06 R3) `delegated-read` on `PERMISSION_NOT_GRANTABLE`: a `readOnlySystem` name whose catalog entry is not `delegationReadable`, or that is also in `delegated.system`. (kn-dev spec p9/12 R39) `requester` on `FORBIDDEN`: a purge confirm by a caller other than the offboarding's requester at its assignment."
@@ -2694,7 +2733,7 @@ findings:
     kinds: [blocker]
     detail: "Another module already writes the tenant's entitlements"
     since: p4/13
-    description: "A module version whose consent holds `create`, `edit` or `delete` on `user-entitlements` while another install of the tenant, enabled or disabled, holds one (kn-dev spec p4/13 C3). `pointer` is `/permissions/objects/<n>`, and `meta.writer` names the other install's module id. Checked at install, upgrade and enable plans and again in their applies, under the tenant guard, so two concurrent applies cannot both pass."
+    description: "A module version whose consent holds `create`, `edit` or `delete` on `user-entitlements` or `node-entitlements` while another install of the tenant, enabled or disabled, holds one on either (kn-dev spec p4/13 C3, p9/11 R15: one writer for both). `pointer` is `/permissions/objects/<n>`, and `meta.writer` names the other install's module id. Checked at install, upgrade and enable plans and again in their applies, under the tenant guard, so two concurrent applies cannot both pass."
   - code: PERMISSION_UNKNOWN
     kinds: [blocker]
     detail: "Permission '<name>' does not exist"

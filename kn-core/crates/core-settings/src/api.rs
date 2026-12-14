@@ -31,6 +31,7 @@ use kn_db::TenantScope;
 use crate::authz::{self, Level, Principal, VIEW_SETUP};
 use crate::hooks::{NODE_FIELD, PROFILE_FIELD};
 use crate::layers::TenantScopes;
+use crate::node_admin::NodeAdmin;
 use crate::quota::Quotas;
 use crate::service::{SettingsFailure, SettingsService, StoredValue, Target};
 
@@ -230,7 +231,7 @@ where
         .get_api("/{slug}/api/admin/setting-values/{id}", &NONE, get_value)
         .patch_api("/{slug}/api/admin/setting-values/{id}", &NONE, update_value)
         .delete_api("/{slug}/api/admin/setting-values/{id}", &NONE, delete_value);
-    let routes = crate::own::add(crate::tiers::add(routes));
+    let routes = crate::node_admin::add(crate::own::add(crate::tiers::add(routes)));
     crate::tenant_settings::add(routes)
 }
 
@@ -996,9 +997,13 @@ async fn list_values(
         .values(&call.principal.tenant)
         .await
         .map_err(|f| call.fail_all(errors_of(f)))?;
+    let node_admin = NodeAdmin::of(&state, &call).await?;
     let items = values
         .iter()
-        .filter(|v| sees(&state, &call.principal, v))
+        .filter(|v| match &node_admin {
+            Some(admin) => admin.sees(v),
+            None => sees(&state, &call.principal, v),
+        })
         .filter(|v| keys.as_ref().is_none_or(|k| k.contains(&v.key)))
         .filter(|v| scopes.iter().all(|s| *s == v.scope.as_str()))
         .filter(|v| {
@@ -1015,13 +1020,23 @@ async fn list_values(
     )
 }
 
-/// The value `id` names, if the caller may see it; else `404`.
-async fn stored(state: &ApiState, call: &Call, id: &str) -> Result<StoredValue, Errors> {
+/// The value `id` names, if the caller may see it (a node admin: kn-dev spec p9/07 R29); else
+/// `404`.
+async fn stored(
+    state: &ApiState,
+    call: &Call,
+    node_admin: Option<&NodeAdmin>,
+    id: &str,
+) -> Result<StoredValue, Errors> {
     let Ok(uuid) = id.parse::<Uuid>() else {
         return Err(call.fail(value_not_found(id)));
     };
+    let visible = |value: &StoredValue| match node_admin {
+        Some(admin) => admin.sees(value),
+        None => sees(state, &call.principal, value),
+    };
     match state.service.value(&call.principal.tenant, uuid).await {
-        Ok(Some(value)) if sees(state, &call.principal, &value) => Ok(value),
+        Ok(Some(value)) if visible(&value) => Ok(value),
         Ok(_) => Err(call.fail(value_not_found(id))),
         Err(failure) => Err(call.fail_all(errors_of(failure))),
     }
@@ -1033,7 +1048,8 @@ async fn get_value(
     Path((slug, id)): Path<(String, String)>,
 ) -> Result<Response, Errors> {
     let call = admin_reader(&state, &head, &slug).await?;
-    let value = stored(&state, &call, &id).await?;
+    let node_admin = NodeAdmin::of(&state, &call).await?;
+    let value = stored(&state, &call, node_admin.as_ref(), &id).await?;
     let data = call.rendered(value_resource(&value, call.links()))?;
     call.document(StatusCode::OK, Document::resource(data))
 }
@@ -1068,9 +1084,10 @@ pub(crate) fn write_checks(
     if !authz::may_write(&call.principal, definition, level) {
         return Err(call.fail(forbidden()));
     }
-    // Kn-dev spec p9/08 R6: only a root binding writes a node's values (until slice 07).
-    if level == Level::OrgNode && call.principal.org_node.is_some() {
-        return Err(call.fail(forbidden()));
+    // Kn-dev spec p9/07 R29 (spec p9/08 R6): a binding below the root writes only org-node
+    // values; `node_admin::check_write` judges the key, the node and the value next.
+    if level != Level::OrgNode && call.principal.org_node.is_some() {
+        return Err(call.fail(crate::node_admin::refused()));
     }
     // Tier and platform values are `Actor::PlatformAdmin`: the access hook does not run.
     if matches!(level, Level::Tier | Level::Platform | Level::Profile) {
@@ -1312,6 +1329,9 @@ async fn create_value(
         return Err(call.fail(invalid_payload("value is required", "/data/attributes/value")));
     };
     let target = write_checks(&state, &call, &key, level_of(scope), tier.as_deref(), profile, node)?;
+    if let Some(admin) = NodeAdmin::of(&state, &call).await? {
+        crate::node_admin::check_write(&state, &call, &admin, &key, scope, node, Some(&value)).await?;
+    }
     if let Target::Profile(tenant, id) = &target {
         let found = state.service.profile_exists(tenant, *id).await;
         if !found.map_err(|f| call.fail_all(errors_of(f)))? {
@@ -1386,7 +1406,8 @@ async fn update_value(
             &format!("/data/attributes/{name}"),
         )));
     }
-    let stored = stored(&state, &call, &id).await?;
+    let node_admin = NodeAdmin::of(&state, &call).await?;
+    let stored = stored(&state, &call, node_admin.as_ref(), &id).await?;
     let target = write_checks(
         &state,
         &call,
@@ -1396,6 +1417,18 @@ async fn update_value(
         stored.profile,
         stored.org_node,
     )?;
+    if let Some(admin) = &node_admin {
+        crate::node_admin::check_write(
+            &state,
+            &call,
+            admin,
+            &stored.key,
+            stored.scope,
+            stored.org_node,
+            Some(&value),
+        )
+        .await?;
+    }
     let actor = actor(&call.principal, &target);
     state
         .service
@@ -1413,7 +1446,8 @@ async fn delete_value(
     Path((slug, id)): Path<(String, String)>,
 ) -> Result<Response, Errors> {
     let call = admin_writer(&state, &head, &slug).await?;
-    let stored = stored(&state, &call, &id).await?;
+    let node_admin = NodeAdmin::of(&state, &call).await?;
+    let stored = stored(&state, &call, node_admin.as_ref(), &id).await?;
     let target = write_checks(
         &state,
         &call,
@@ -1423,6 +1457,9 @@ async fn delete_value(
         stored.profile,
         stored.org_node,
     )?;
+    if let Some(admin) = &node_admin {
+        crate::node_admin::check_write(&state, &call, admin, &stored.key, stored.scope, stored.org_node, None).await?;
+    }
     let actor = actor(&call.principal, &target);
     state
         .service

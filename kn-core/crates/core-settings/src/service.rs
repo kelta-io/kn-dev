@@ -11,7 +11,7 @@
 //! After the commit, each receipt is echoed to this process's config handlers, so the next read
 //! here sees the write (R9); other processes get it from `KN_CONFIG`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use core_events::{ConfigChange, ConfigChanged, ConfigDispatcher, emit_platform_config_changed};
@@ -25,6 +25,9 @@ use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use crate::hooks::{NODE_FIELD, PROFILE_FIELD};
+
+/// The label of the platform read of the node-admin marks (kn-dev spec p9/07 R28).
+const NODE_ADMIN_TX: &str = "settings.node-admin-keys";
 use crate::schema::Violation;
 use crate::value::{self, Limits};
 
@@ -505,6 +508,51 @@ impl SettingsService {
         let path = crate::nodes::path_in(&mut tx, node).await;
         tx.rollback().await?;
         Ok(path?)
+    }
+
+    /// Kn-dev spec p9/07 R28: the keys whose definitions are `nodeAdminEditable`, each with the
+    /// list setting its `nodeAdminChoices` names, read now from `setting_definition` (the loader
+    /// writes every package's definitions there; nothing caches the marks).
+    pub async fn node_admin_keys(&self) -> Result<BTreeMap<String, Option<String>>, SettingsFailure> {
+        let mut tx = self.inner.db.begin_platform(NODE_ADMIN_TX).await?;
+        let rows: Vec<(String, Option<String>)> = sqlx::query_as(
+            "SELECT key, node_admin_choices FROM setting_definition WHERE node_admin_editable ORDER BY key",
+        )
+        .fetch_all(tx.conn())
+        .await?;
+        tx.rollback().await?;
+        Ok(rows.into_iter().collect())
+    }
+
+    /// Kn-dev spec p9/07 R29: the nodes in the reach of `node` in `tenant`, it and every node
+    /// below it, read now from `org_node_closure`.
+    pub async fn subtree(&self, tenant: &TenantScope, node: Uuid) -> Result<BTreeSet<Uuid>, SettingsFailure> {
+        let mut tx = self
+            .inner
+            .db
+            .begin_tenant(tenant, kn_db::NodeBinding::root("core-settings:service"))
+            .await?;
+        let below = crate::nodes::subtree_in(&mut tx, node).await;
+        tx.rollback().await?;
+        Ok(below?)
+    }
+
+    /// Kn-dev spec p9/07 R30: the display name of each of `names` that names a row of
+    /// `collection` in `tenant`, by name; a name that names no row is left out.
+    pub async fn display_names(
+        &self,
+        tenant: &TenantScope,
+        collection: &str,
+        names: &[String],
+    ) -> Result<BTreeMap<String, String>, SettingsFailure> {
+        let mut tx = self
+            .inner
+            .db
+            .begin_tenant(tenant, kn_db::NodeBinding::root("core-settings:service"))
+            .await?;
+        let found = crate::nodes::display_names_in(&mut tx, collection, names).await;
+        tx.rollback().await?;
+        found
     }
 
     /// Every value stored for `tenant`, its profiles, its org nodes, its tiers and the platform,

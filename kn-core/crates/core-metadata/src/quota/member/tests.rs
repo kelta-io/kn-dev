@@ -4,6 +4,7 @@ use super::*;
 
 fn quota(matching: Vec<(&str, Vec<Value>)>) -> MemberQuota {
     MemberQuota {
+        id: Uuid::nil(),
         name: "projects".into(),
         label: "Projects".into(),
         entitlement: "projects".into(),

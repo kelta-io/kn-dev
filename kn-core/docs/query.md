@@ -621,3 +621,18 @@ row (no `MANAGE_DATA` bypass). Code: `crates/kn-core/src/bulk_jobs.rs`, `bulk_jo
   queue job for twice the batch timeout: `FAILED` `ABANDONED`, logged), then
   deletes final jobs older than `bulk.retention.max-age-days` with their results (dry-run while
   `bulk.retention.dry-run`).
+
+## Usage per node (kn-dev spec p9/11 R23–R25, R27)
+
+`GET /{slug}/api/org-node-usage` (`node_usage::api`, tag `x-kn-tree: reach`, permission
+`VIEW_NODE_USAGE`, `Cache-Control: private, no-store`) answers resources of type `org-node-usage`,
+one per node, with exactly one filter: `filter[orgNode][eq]=<id>` (one node, `404` outside the
+caller's reach; a `page` parameter is `400 INVALID_QUERY` at `page`) or `filter[parent][eq]=<id>`
+(the node's children by name, number pages up to 100; a parent out of reach is an empty page).
+Each resource carries `meters`: `seats`, `portal-seats`, `nodes`, `api-calls` and `flow-runs`
+(today's UTC period, `periodStart`/`periodEnd`), then one `quota:<name>` per active `records`
+quota whose collection the caller may read. `used` is the subtree's total and `direct` the node's
+own; at the root `used` is the live tenant total and `direct` is that less every non-root
+counter. A capped non-root node's quota meter adds `limit` and `limitSource` (`override`,
+`entitlement` or `default`).
+

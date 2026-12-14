@@ -1,6 +1,5 @@
 ---
 source: kn-core/crates/kn-core/src/routes.rs
-assertion_line: 386
 expression: "lines.join(\"\\n\")"
 ---
 GET /actuator/health
@@ -137,6 +136,7 @@ POST /{slug}/api/me/setting-values
 GET /{slug}/api/me/setting-values/{id}
 PATCH /{slug}/api/me/setting-values/{id}
 DELETE /{slug}/api/me/setting-values/{id}
+GET /{slug}/api/setting-choices
 GET /{slug}/api/admin/tenants/{id}/settings
 GET /{slug}/api/admin/tenants/{id}/settings/{key}
 GET /{slug}/api/admin/tenants/{id}/setting-values
@@ -199,6 +199,7 @@ GET /{slug}/api/org-node-offboardings/{id}
 GET /{slug}/api/org-node-offboardings/{id}/export/manifest
 GET /{slug}/api/org-node-offboardings/{id}/export/parts/{n}
 DELETE /{slug}/api/org-node-offboardings/{id}/export
+GET /{slug}/api/org-node-usage
 POST /{slug}/hooks/{*flow}
 GET /{slug}/api/module-versions
 POST /{slug}/api/module-versions

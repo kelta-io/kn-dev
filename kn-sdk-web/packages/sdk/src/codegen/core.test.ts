@@ -19,10 +19,13 @@ describe('bundled core records', () => {
     expect(() =>
       execFileSync(process.execPath, ['scripts/sdk-core-types.ts', '--check'], { cwd: process.cwd(), stdio: 'pipe' }),
     ).not.toThrow();
-    // Kn-dev spec p6/12: document-templates and document-assets; p2/42: ui-hierarchies; p8/09: metrics.
-    expect(CORE_SCHEMA_IDS).toHaveLength(42);
+    // Kn-dev spec p6/12: document-templates and document-assets; p2/42: ui-hierarchies; p8/09: metrics;
+    // p9/11: node-quotas; p9/12: org-node-templates.
+    expect(CORE_SCHEMA_IDS).toHaveLength(44);
     expect(CORE_SCHEMA_IDS).toContain(typeId('ui-hierarchies'));
     expect(CORE_SCHEMA_IDS).toContain(typeId('metrics'));
+    expect(CORE_SCHEMA_IDS).toContain(typeId('node-quotas'));
+    expect(CORE_SCHEMA_IDS).toContain(typeId('org-node-templates'));
     expect(CORE_SCHEMA_IDS).toContain(typeId('document-templates'));
     expect(CORE_SCHEMA_IDS).toContain(typeId('message-templates'));
     expect(CORE_SCHEMA_IDS).toContain(typeId('connected-apps'));

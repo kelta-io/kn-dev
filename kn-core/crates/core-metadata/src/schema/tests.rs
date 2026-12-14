@@ -64,6 +64,7 @@ fn phase1_types_snapshot() {
             "member-quotas",
             "message-templates",
             "metrics",
+            "node-quotas",
             "oidc-providers",
             "org-node-templates",
             "org-node-types",

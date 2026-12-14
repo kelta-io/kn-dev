@@ -445,6 +445,8 @@ mod tests {
             "platform",
             false,
         ),
+        // Kn-dev spec p9/05 R19 → Batching.
+        ("realtime.delivery.max-batch-events", r#"100"#, "P", "platform", false),
         // Spec p2/01 → Settings.
         ("pat.max-live-per-user", r#"10"#, "P N", "client", false),
         ("pat.max-lifetime-days", r#"365"#, "P N", "client", false),
@@ -618,6 +620,9 @@ mod tests {
         // Kn-dev spec p2/18 → Ledger capacity.
         ("rate.ledger.max-heads", r#"33554432"#, "P", "platform", false),
         ("rate.ledger.max-receipt-slots", r#"67108864"#, "P", "platform", false),
+        // Kn-dev spec p9/11 R1, R17.
+        ("rate.node-share", r#"null"#, "O", "admin", false),
+        ("quotas.node.max-active", r#"50"#, "P", "platform", false),
         // Kn-dev spec p4/13 C20.
         ("quotas.member.max-per-collection", r#"20"#, "P", "platform", false),
         ("tenancy.request-concurrency", r#"10"#, "P T N", "admin", true),
@@ -680,6 +685,10 @@ mod tests {
         ("ui.messages.set", r#"null"#, "N O", "client", false),
         ("ui.home.route", r#"null"#, "N O R", "client", false),
         ("ui.brand.name", r#"null"#, "N O", "client", false),
+        // Kn-dev spec p9/07 R30: the choices a node admin picks from, placed by the provider.
+        ("ui.theme.choices", r#"[]"#, "N O", "admin", false),
+        ("ui.messages.choices", r#"[]"#, "N O", "admin", false),
+        ("ui.home.choices", r#"[]"#, "N O", "admin", false),
         ("ui.theme.mode", r#"null"#, "R U", "client", false),
         ("ui.density", r#"null"#, "R U", "client", false),
         // Spec p2/28 → Settings.
@@ -1097,8 +1106,8 @@ mod tests {
         s
     }
 
-    /// Kn-dev spec p9/08 R9: the four branding keys take the `org-node` scope, and no other key
-    /// of core's does.
+    /// Kn-dev spec p9/08 R9: the four branding keys take the `org-node` scope, and, with p9/07
+    /// R30's three choice lists, no other key of core's does.
     #[test]
     fn branding_keys_take_the_org_node_scope() {
         let mut keys: Vec<String> = crate::definitions::embedded()
@@ -1107,9 +1116,19 @@ mod tests {
             .map(|d| d.key)
             .collect();
         keys.sort();
+        // Kn-dev spec p9/11 R17: core's rate share is a node value too.
         assert_eq!(
             keys,
-            ["ui.brand.name", "ui.home.route", "ui.messages.set", "ui.theme.active"]
+            [
+                "rate.node-share",
+                "ui.brand.name",
+                "ui.home.choices",
+                "ui.home.route",
+                "ui.messages.choices",
+                "ui.messages.set",
+                "ui.theme.active",
+                "ui.theme.choices"
+            ]
         );
     }
 

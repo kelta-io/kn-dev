@@ -186,6 +186,16 @@
       "treeScope": "root"
     },
     {
+      "name": "node-entitlements",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "node-quotas",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
       "name": "oidc-providers",
       "treeReads": null,
       "treeScope": "root"

@@ -11,6 +11,7 @@
     {"profileId": "System Administrator", "permissionName": "BULK_RECORD_JOBS"},
     {"profileId": "System Administrator", "permissionName": "DELETE_DOCUMENTS"},
     {"profileId": "System Administrator", "permissionName": "GENERATE_DOCUMENTS"},
+    {"profileId": "System Administrator", "permissionName": "VIEW_NODE_USAGE"},
     {"profileId": "System Administrator", "permissionName": "MANAGE_GROUPS"},
     {"profileId": "System Administrator", "permissionName": "MANAGE_LISTVIEWS"},
     {"profileId": "System Administrator", "permissionName": "MANAGE_MODULES"},

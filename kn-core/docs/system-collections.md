@@ -64,6 +64,8 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`module-tasks`](#module-tasks) | `module_task` | core package | `log` |
 | [`user-entitlements`](#user-entitlements) | `user_entitlement` | core package | `data` |
 | [`member-quotas`](#member-quotas) | `member_quota` | core package | `config` |
+| [`node-quotas`](#node-quotas) | `node_quota` | core package | `config` |
+| [`node-entitlements`](#node-entitlements) | `node_entitlement` | core package | `data` |
 | [`tenant-module-applies`](#tenant-module-applies) | `tenant_module_apply` | core package | `log` |
 | [`tenant-modules`](#tenant-modules) | `tenant_module` | core package | `log` |
 | [`tenant-module-dead-letters`](#tenant-module-dead-letters) | `tenant_module_dead_letter` | core package | `log` |
@@ -738,6 +740,7 @@ Org nodes · table `org_node` · core package · kind `data` · tenancy `tenant`
 | `externalKey` | `STRING` | `external_key` | unique, ≤ 200 chars | The provider's own id for the node (a CRM account, a billing id), unique in the tenant: an integration finds a node by it. |
 | `parent` | `LOOKUP` → `org-nodes` | `parent_id` |  | The node above it. Every node but the root has one (`400 required` without it, from the org tree's own check: the root has none and never gets one); a move changes it, never into the node's own subtree (HIERARCHY_CYCLE). |
 | `offboarding` | `LOOKUP` → `org-node-offboardings` | `offboarding_id` | system-maintained | The offboarding started at this node (kn-dev spec p9/12 R24): while set, the node and every node below it are frozen (`409 ORG_NODE_OFFBOARDING` on every write to them, their records, assignments and node values). Cleared by a cancel; a purge deletes the node. |
+| `entitlementOverrides` | `ENTITLEMENTS` | `entitlement_overrides` |  | This node's own caps, read before what it bought (kn-dev spec p9/11 R13): a node admin may only lower or divide a cap below their node. |
 
 ## `org-assignments`
 
@@ -1495,6 +1498,52 @@ Immutable: `name`.
 | `message` | `STRING` | `message` | ≤ 500 chars | The refusal's detail; empty uses the standard text. |
 | `active` | `BOOLEAN` | `active` | default `true` | An inactive quota is not enforced. |
 
+## `node-quotas`
+
+A cap per org node (kn-dev spec p9/11 R1): how many rows of a collection, seats, portal seats or child nodes a node of a listed type and everything below it may hold. The cap comes from the node's override, its node-entitlements row or the quota's default, in that order (R3); core checks it inside every write that adds under a capped node.
+
+Node quotas · table `node_quota` · core package · kind `config` · tenancy `tenant` · natural key `name`
+
+Immutable: `name`, `meter`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `name` | `STRING` | `name` | required, unique, ≤ 63 chars, pattern `^[a-z][a-z0-9-]{0,62}$` | The quota's key. |
+| `label` | `STRING` | `label` | required, ≤ 200 chars | What the quota counts, for the refusal's detail and the usage read. |
+| `meter` | `STRING` | `meter` | required, one of records, seats, portal-seats, nodes | What is counted: rows of a collection, seats, portal seats or child nodes. Never changes. |
+| `collection` | `STRING` | `collection` | ≤ 100 chars | The node-scoped tenant data collection a records quota counts; only for records. |
+| `where` | `JSON` | `where_filter` |  | Which rows count, for records only: field name to a non-empty array of values (spec p2/06's where). |
+| `nodeTypes` | `JSON` | `node_types` | required | The org node types capped: 1-20 names, never the root type. |
+| `entitlement` | `STRING` | `entitlement` | required, ≤ 255 chars, pattern `^[a-z][a-z0-9-]{0,62}(\.[a-z][a-z0-9-]{0,62}){0,3}$` | The entitlement key whose value is the cap. |
+| `default` | `JSON` | `default_limit` |  | The cap of a node with no override and no bought value: an integer from 0 to 1000000000, or null for no limit. |
+| `message` | `STRING` | `message` | ≤ 500 chars | The refusal's detail; empty uses the standard text. |
+| `active` | `BOOLEAN` | `active` | default `true` | An inactive quota is not enforced and keeps no counter. |
+
+## `node-entitlements`
+
+One org node's bought entitlements (kn-dev spec p9/11 R14): caps and features a node's plan grants, read by node quotas inside every write after the node's own overrides. Written by the one module install that holds the entitlements write grant (writableBy: modules); a root collection, read by a node only through its usage.
+
+Node entitlements · table `node_entitlement` · core package · kind `data` · tenancy `tenant` · natural key `node`
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `node` | `LOOKUP` → `org-nodes` | `node_id` | required, unique | The org node. |
+| `values` | `ENTITLEMENTS` | `values` | required | Entitlement key to value: true or false, an integer cap, null for no limit, or a list of strings. |
+| `planCode` | `STRING` | `plan_code` | ≤ 64 chars | The node plan the entitlements come from. |
+| `source` | `STRING` | `source` | one of subscription, pass | Where the entitlements come from: a subscription or a pass. |
+| `subscriptionStatus` | `STRING` | `subscription_status` | ≤ 32 chars | The base subscription's status. |
+| `validUntil` | `DATETIME` | `valid_until` |  | The earliest end of a live pass. |
+| `provider` | `STRING` | `provider` | system-maintained, ≤ 100 chars | The writing module's id, set by core. |
+| `computedAt` | `DATETIME` | `computed_at` | required | When the writer computed the row. |
+
 ## `tenant-module-applies`
 
 The consent record of every committed module install, upgrade and uninstall (kn-dev spec p4/03 C3). Written by the apply route only, never updated or purged.
@@ -1909,6 +1958,8 @@ setting-definitions · table `setting_definition` · platform resource · kind `
 | `guard` | `BOOLEAN` | `guard` | default `false` |  |
 | `local` | `BOOLEAN` | `local` | default `false` |  |
 | `sandboxInherit` | `BOOLEAN` | `sandbox_inherit` | default `false` |  |
+| `nodeAdminEditable` | `BOOLEAN` | `node_admin_editable` | default `false` |  |
+| `nodeAdminChoices` | `STRING` | `node_admin_choices` |  |  |
 | `secret` | `BOOLEAN` | `secret` | default `false` |  |
 | `restartRequired` | `BOOLEAN` | `restart_required` | default `false` |  |
 | `quota` | `JSON` | `quota` |  |  |

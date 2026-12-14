@@ -120,10 +120,12 @@ impl StepTool for LifecycleTool {
                     Some((actor, identity))
                 })
                 .ok_or_else(|| FlowError::new(ACTOR_UNAVAILABLE, "the run has no user to act as"))?;
-            spend(&self.records, call.tenant, actor).await.map_err(|mut busy| {
-                BUSY.clone_into(&mut busy.name);
-                busy
-            })?;
+            spend(&self.records, call.tenant, actor, binding.map(|binding| binding.node))
+                .await
+                .map_err(|mut busy| {
+                    BUSY.clone_into(&mut busy.name);
+                    busy
+                })?;
             let ready = entry::tool_ready(&self.records, &identity)
                 .await
                 .map_err(|error| refusal(&ApiError::from(error)))?;

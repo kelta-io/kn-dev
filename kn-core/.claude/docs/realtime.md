@@ -47,12 +47,24 @@ the messages. This page is how kn-core builds it.
   read from the tree per event.
 - Delivery groups the targets by `(user, assignment)` (`Gate::bound`): one user's root and node
   sockets are decided apart.
-- **The probe** (R19): one statement per event for every reach-holding binding of the event,
-  `core_org_tree::reach_pairs` over the event images' `orgNode`s (data and previous) and the
-  bound nodes, in a read `TenantTx` bound `NodeBinding::root("realtime-reach")` (listed in
-  `scans::root_bindings`) under the delivery reads' permit, its timeouts the transaction's
-  (acquire and `statement_timeout`), traced as the span `PROBE_SPAN`. A failed or timed-out
-  probe delivers nothing to those bindings (`Filtered::Error`). No probe runs when no target holds a reach (root, `tenant`, `root-write`).
+- **The probe** (R19): one statement per tenant of a delivery batch,
+  `core_org_tree::reach_pairs` over the union of the batch's event images' `orgNode`s (data and
+  previous) and the union of their reach-holding bindings' nodes, in a read `TenantTx` bound
+  `NodeBinding::root("realtime-reach")` (listed in `scans::root_bindings`) under the delivery
+  reads' permit, its timeouts the transaction's (acquire and `statement_timeout`), traced as the
+  root span `PROBE_SPAN` (`kn.realtime.events`: the events it answers). A failed or timed-out
+  probe delivers nothing below the root for the events it covers (`Filtered::Error`). No probe
+  runs for an event no target of which holds a reach (root, `tenant`, `root-write`).
+- **The batch** (R19 → Batching): `run_events` takes a record message, then the ones the
+  consumer already holds (`Broadcast::next_held`, never waiting), up to
+  `realtime.delivery.max-batch-events` (platform, default 100; `1` turns it off). `deliver`
+  plans each event (`plan`: its reach bindings' nodes and its image nodes), runs the batch's
+  probes (`probe_batch`), then decides and queues each event in order (`decide`, re-reads
+  included), so a socket's events stay in commit order. `decide` reads the event's targets
+  again, so their scope and its epoch are current (a recompute during the batch does not turn
+  the batch's events into `resync`s); a reach binding the batch's probe did not cover (one
+  subscribed since the plan) gets a probe of its own (`reach_answers`). A `Reloaded` met while draining ends the
+  batch; its `resync` follows the batch's deliveries.
 - **The check** (`check::check` with `InReach`): per image a three-valued AND of the reach
   (`Some(true|false)`) and the rest of the scope (`eval::matches_in_reach`). Its table (R21):
 

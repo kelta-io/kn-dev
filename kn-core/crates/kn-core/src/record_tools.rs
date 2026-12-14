@@ -466,7 +466,7 @@ impl StepTool for RecordTool {
                     Some((actor, identity))
                 })
                 .ok_or_else(|| FlowError::new(ACTOR_UNAVAILABLE, "the run has no user to act as"))?;
-            spend(&self.records, call.tenant, actor).await?;
+            spend(&self.records, call.tenant, actor, binding.map(|binding| binding.node)).await?;
             let (collection, operation) = operation(self.kind, call.parameters)?;
             let ready = entry::tool_ready(&self.records, &identity)
                 .await
@@ -533,6 +533,7 @@ pub(crate) async fn spend(
     records: &RecordsState<RecordGate>,
     tenant: &TenantScope,
     actor: Uuid,
+    node: Option<Uuid>,
 ) -> Result<(), FlowError> {
     let finite = match records.settings().tenant(tenant.id()).await {
         Ok(view) => !matches!(view.get::<Option<u64>>(API_CALLS_PER_DAY), Ok(None)),
@@ -541,7 +542,7 @@ pub(crate) async fn spend(
     if !finite {
         return Ok(());
     }
-    match ledger::spend(records.db(), tenant, actor).await {
+    match ledger::spend(records.db(), tenant, actor, node).await {
         Ok(Spend::Unlimited | Spend::Spent) => Ok(()),
         Ok(Spend::Exhausted { retry_ms }) => {
             Err(FlowError::new(BUSY, "the tenant's admission budget is spent")

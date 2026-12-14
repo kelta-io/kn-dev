@@ -90,6 +90,12 @@
       },
       "systemMaintained": true,
       "description": "The offboarding started at this node (kn-dev spec p9/12 R24): while set, the node and every node below it are frozen (`409 ORG_NODE_OFFBOARDING` on every write to them, their records, assignments and node values). Cleared by a cancel; a purge deletes the node."
+    },
+    {
+      "name": "entitlementOverrides",
+      "type": "ENTITLEMENTS",
+      "column": "entitlement_overrides",
+      "description": "This node's own caps, read before what it bought (kn-dev spec p9/11 R13): a node admin may only lower or divide a cap below their node."
     }
   ]
 }

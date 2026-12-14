@@ -26242,7 +26242,8 @@
           "name": "user.status-changed",
           "payloadSchema": "audit-event.v1.schema.json",
           "producers": [
-            "kn-core"
+            "kn-core",
+            "kn-identity"
           ],
           "readPermission": "MANAGE_USERS",
           "scope": "tenant",
@@ -34928,6 +34929,18 @@
           "sortOrder": 60
         },
         {
+          "category": "Data & Reporting",
+          "dataActions": [],
+          "delegationGrantable": true,
+          "delegationReadable": true,
+          "description": "Read the usage and caps of the org nodes you can reach (kn-dev spec p9/11 R25)",
+          "displayName": "View Node Usage",
+          "name": "VIEW_NODE_USAGE",
+          "platformOnly": false,
+          "setupGrade": false,
+          "sortOrder": 70
+        },
+        {
           "category": "Integration & API",
           "dataActions": [],
           "delegationGrantable": false,
@@ -35148,6 +35161,10 @@
         },
         {
           "permissionName": "GENERATE_DOCUMENTS",
+          "profileId": "System Administrator"
+        },
+        {
+          "permissionName": "VIEW_NODE_USAGE",
           "profileId": "System Administrator"
         },
         {
@@ -38838,6 +38855,12 @@
           },
           "systemMaintained": true,
           "type": "LOOKUP"
+        },
+        {
+          "column": "entitlement_overrides",
+          "description": "This node's own caps, read before what it bought (kn-dev spec p9/11 R13): a node admin may only lower or divide a cap below their node.",
+          "name": "entitlementOverrides",
+          "type": "ENTITLEMENTS"
         }
       ],
       "kind": "data",
@@ -61682,6 +61705,203 @@
     },
     {
       "agent": {
+        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "read": true,
+        "write": "direct"
+      },
+      "description": "A cap per org node (kn-dev spec p9/11 R1): how many rows of a collection, seats, portal seats or child nodes a node of a listed type and everything below it may hold. The cap comes from the node's override, its node-entitlements row or the quota's default, in that order (R3); core checks it inside every write that adds under a capped node.",
+      "displayField": "label",
+      "displayName": "Node quotas",
+      "fields": [
+        {
+          "description": "The quota's key.",
+          "name": "name",
+          "required": true,
+          "type": "STRING",
+          "unique": true,
+          "validation": {
+            "maxLength": 63,
+            "pattern": "^[a-z][a-z0-9-]{0,62}$"
+          }
+        },
+        {
+          "description": "What the quota counts, for the refusal's detail and the usage read.",
+          "name": "label",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 200
+          }
+        },
+        {
+          "description": "What is counted: rows of a collection, seats, portal seats or child nodes. Never changes.",
+          "enum": [
+            "records",
+            "seats",
+            "portal-seats",
+            "nodes"
+          ],
+          "name": "meter",
+          "required": true,
+          "type": "STRING"
+        },
+        {
+          "description": "The node-scoped tenant data collection a records quota counts; only for records.",
+          "name": "collection",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "column": "where_filter",
+          "description": "Which rows count, for records only: field name to a non-empty array of values (spec p2/06's where).",
+          "name": "where",
+          "type": "JSON"
+        },
+        {
+          "column": "node_types",
+          "description": "The org node types capped: 1-20 names, never the root type.",
+          "name": "nodeTypes",
+          "required": true,
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/quotas/node-quota-node-types.v1.schema.json",
+          "type": "JSON"
+        },
+        {
+          "description": "The entitlement key whose value is the cap.",
+          "name": "entitlement",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 255,
+            "pattern": "^[a-z][a-z0-9-]{0,62}(\\.[a-z][a-z0-9-]{0,62}){0,3}$"
+          }
+        },
+        {
+          "column": "default_limit",
+          "description": "The cap of a node with no override and no bought value: an integer from 0 to 1000000000, or null for no limit.",
+          "name": "default",
+          "type": "JSON"
+        },
+        {
+          "description": "The refusal's detail; empty uses the standard text.",
+          "name": "message",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 500
+          }
+        },
+        {
+          "default": true,
+          "description": "An inactive quota is not enforced and keeps no counter.",
+          "name": "active",
+          "type": "BOOLEAN"
+        }
+      ],
+      "immutableFields": [
+        "name",
+        "meter"
+      ],
+      "name": "node-quotas",
+      "naturalKey": [
+        "name"
+      ],
+      "readPermission": [
+        "VIEW_SETUP"
+      ],
+      "table": "node_quota",
+      "writePermission": [
+        "CUSTOMIZE_APPLICATION"
+      ]
+    },
+    {
+      "agent": {
+        "detail": "writableBy: modules; only a module install's principal writes it.",
+        "read": true,
+        "reason": "module-principal",
+        "write": "never"
+      },
+      "description": "One org node's bought entitlements (kn-dev spec p9/11 R14): caps and features a node's plan grants, read by node quotas inside every write after the node's own overrides. Written by the one module install that holds the entitlements write grant (writableBy: modules); a root collection, read by a node only through its usage.",
+      "displayName": "Node entitlements",
+      "fields": [
+        {
+          "column": "node_id",
+          "description": "The org node.",
+          "name": "node",
+          "reference": {
+            "collection": "org-nodes",
+            "onDelete": "cascade"
+          },
+          "required": true,
+          "type": "LOOKUP",
+          "unique": true
+        },
+        {
+          "description": "Entitlement key to value: true or false, an integer cap, null for no limit, or a list of strings.",
+          "name": "values",
+          "required": true,
+          "type": "ENTITLEMENTS"
+        },
+        {
+          "column": "plan_code",
+          "description": "The node plan the entitlements come from.",
+          "name": "planCode",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 64
+          }
+        },
+        {
+          "description": "Where the entitlements come from: a subscription or a pass.",
+          "enum": [
+            "subscription",
+            "pass"
+          ],
+          "name": "source",
+          "type": "STRING"
+        },
+        {
+          "column": "subscription_status",
+          "description": "The base subscription's status.",
+          "name": "subscriptionStatus",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 32
+          }
+        },
+        {
+          "column": "valid_until",
+          "description": "The earliest end of a live pass.",
+          "name": "validUntil",
+          "type": "DATETIME"
+        },
+        {
+          "description": "The writing module's id, set by core.",
+          "name": "provider",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "column": "computed_at",
+          "description": "When the writer computed the row.",
+          "name": "computedAt",
+          "required": true,
+          "type": "DATETIME"
+        }
+      ],
+      "kind": "data",
+      "name": "node-entitlements",
+      "naturalKey": [
+        "node"
+      ],
+      "table": "node_entitlement",
+      "writableBy": "modules"
+    },
+    {
+      "agent": {
         "detail": "The module apply records it; applies are plans a person approves.",
         "read": true,
         "reason": "platform",
@@ -65541,6 +65761,8 @@
           "exposure": "client",
           "key": "ui.theme.active",
           "label": "Theme",
+          "nodeAdminChoices": "ui.theme.choices",
+          "nodeAdminEditable": true,
           "schema": {
             "maxLength": 100,
             "pattern": "^[a-z][a-z0-9-]*$",
@@ -65567,6 +65789,8 @@
           "exposure": "client",
           "key": "ui.messages.set",
           "label": "Message set",
+          "nodeAdminChoices": "ui.messages.choices",
+          "nodeAdminEditable": true,
           "schema": {
             "maxLength": 100,
             "pattern": "^[a-z][a-z0-9-]*$",
@@ -65588,6 +65812,8 @@
           "exposure": "client",
           "key": "ui.home.route",
           "label": "Home route",
+          "nodeAdminChoices": "ui.home.choices",
+          "nodeAdminEditable": true,
           "schema": {
             "maxLength": 100,
             "type": [
@@ -65613,6 +65839,7 @@
           "exposure": "client",
           "key": "ui.brand.name",
           "label": "Brand name",
+          "nodeAdminEditable": true,
           "schema": {
             "maxLength": 100,
             "minLength": 1,
@@ -65621,6 +65848,84 @@
               "string",
               "null"
             ]
+          }
+        },
+        {
+          "allowedScopes": [
+            "tenant",
+            "org-node"
+          ],
+          "category": "ui.theme",
+          "default": [],
+          "description": "The ui-themes rows a node admin may pick for ui.theme.active at an org node and below (kn-dev spec p9/07 R30). The provider places them at a customer's node; empty: a node admin picks none. A theme this names cannot be deleted.",
+          "exposure": "admin",
+          "key": "ui.theme.choices",
+          "label": "Theme choices",
+          "schema": {
+            "items": {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string",
+              "x-kn-ref": {
+                "by": "key",
+                "onDelete": "restrict",
+                "scope": "tenant",
+                "type": "ui-themes"
+              }
+            },
+            "maxItems": 100,
+            "type": "array",
+            "uniqueItems": true
+          }
+        },
+        {
+          "allowedScopes": [
+            "tenant",
+            "org-node"
+          ],
+          "category": "ui.theme",
+          "default": [],
+          "description": "The ui-messages sets a node admin may pick for ui.messages.set at an org node and below (kn-dev spec p9/07 R30). The provider places them at a customer's node; empty: a node admin picks none.",
+          "exposure": "admin",
+          "key": "ui.messages.choices",
+          "label": "Message set choices",
+          "schema": {
+            "items": {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 100,
+            "type": "array",
+            "uniqueItems": true
+          }
+        },
+        {
+          "allowedScopes": [
+            "tenant",
+            "org-node"
+          ],
+          "category": "ui.theme",
+          "default": [],
+          "description": "The ui-routes rows a node admin may pick for ui.home.route at an org node and below (kn-dev spec p9/07 R30). The provider places them at a customer's node; empty: a node admin picks none. A route this names cannot be deleted.",
+          "exposure": "admin",
+          "key": "ui.home.choices",
+          "label": "Home route choices",
+          "schema": {
+            "items": {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string",
+              "x-kn-ref": {
+                "by": "key",
+                "onDelete": "restrict",
+                "scope": "tenant",
+                "type": "ui-routes"
+              }
+            },
+            "maxItems": 100,
+            "type": "array",
+            "uniqueItems": true
           }
         },
         {
@@ -66385,6 +66690,22 @@
         },
         {
           "allowedScopes": [
+            "platform"
+          ],
+          "category": "realtime",
+          "default": 100,
+          "description": "The most record events one core replica takes into one delivery batch: the events already queued behind the one it handles, never waiting for more. One closure probe per tenant answers a batch's events at a node (kn-dev spec p9/05 R19). 1 turns batching off.",
+          "exposure": "platform",
+          "key": "realtime.delivery.max-batch-events",
+          "label": "Realtime events per delivery batch",
+          "schema": {
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
             "platform",
             "tenant"
           ],
@@ -66840,6 +67161,25 @@
         },
         {
           "allowedScopes": [
+            "org-node"
+          ],
+          "category": "rate",
+          "default": null,
+          "description": "The share of a tenant's API rate and burst one org node's subtree may use together (kn-dev spec p9/11 R17-R22). Set on an org node; the nearest node at or above a request's node that holds a value decides, and null there means no node cap for that subtree. Core reads it in the admission transaction. It does nothing until quota.api-calls-per-day is finite.",
+          "exposure": "admin",
+          "key": "rate.node-share",
+          "label": "Org node share of the tenant budget",
+          "schema": {
+            "exclusiveMaximum": 1,
+            "minimum": 0.001,
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        {
+          "allowedScopes": [
             "platform"
           ],
           "category": "quota",
@@ -66851,6 +67191,23 @@
           "label": "Member quotas per collection",
           "schema": {
             "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "quota",
+          "default": 50,
+          "description": "How many active node quotas (kn-dev spec p9/11 R1) one tenant may hold. A write that adds under a capped node locks and reads once for each quota it adds to.",
+          "exposure": "platform",
+          "guard": true,
+          "key": "quotas.node.max-active",
+          "label": "Active node quotas per tenant",
+          "schema": {
+            "maximum": 200,
             "minimum": 1,
             "type": "integer"
           }

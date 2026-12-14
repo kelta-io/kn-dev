@@ -271,16 +271,19 @@ test.describe('P9.08 branding by node', forSlice('p9/08'), () => {
     }
   });
 
-  test('an administrator bound at a node cannot write a node value', async ({ playwright, request }) => {
-    // R6, §9 S9: a System Administrator assignment at customer A is refused at the edge; no row is written
+  test('an administrator bound at a node writes no value above it', async ({ playwright, request }) => {
+    // R6, §9 S9, as p9/07 R29 changed it: a System Administrator assignment at customer A may brand
+    // customer A (node-admin.spec.ts), but its reseller and the tenant scope are refused; no row is written
     const tree = await buildTree(request, 'br8');
     const people: string[] = [];
     try {
       const { person, atNode } = await personAt(playwright, request, tree.customerA, people, ADMIN_PROFILE);
       const nodeAdmin = asBearer(await tokenAt(playwright, request, person, atNode), 'administrator bound at customer A');
-      const refused = await postNodeValue(request, nodeAdmin, BRAND_NAME, tree.customerA, `Self ${RUN}`);
-      expect(refused.status, JSON.stringify(refused.body)).toBe(403);
-      expect(await valuesAt(request, tree.customerA), 'nothing was written').toEqual([]);
+      const above = await postNodeValue(request, nodeAdmin, BRAND_NAME, tree.resellerA, `Above ${RUN}`);
+      expect(above.status, JSON.stringify(above.body)).toBe(400);
+      const tenant = await postNodeValue(request, nodeAdmin, BRAND_NAME, null, `Tenant ${RUN}`, 'tenant');
+      expect(tenant.status, JSON.stringify(tenant.body)).toBe(403);
+      expect(await valuesAt(request, tree.resellerA), 'nothing was written').toEqual([]);
     } finally {
       await retire(request, people);
       await tearDownTree(request, tree);

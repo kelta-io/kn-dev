@@ -75,7 +75,7 @@ pub struct Item {
     pub object: String,
     /// What happened.
     pub action: Action,
-    /// Why, on `FAILED` only.
+    /// Why, on `FAILED`, and on an `ORPHANED` node meter (kn-dev spec p9/11 R10).
     pub detail: Option<String>,
 }
 
@@ -183,7 +183,13 @@ impl Diff {
 fn object_of(op: &DdlOp, schema: &SchemaName) -> String {
     match op {
         DdlOp::CreateSchema => format!("schema {}", schema.as_str()),
-        DdlOp::CreateTable { table } | DdlOp::DropTable { table } | DdlOp::LockTableShare { table } => {
+        DdlOp::RebuildSeatMeters => "seat meters".to_owned(),
+        DdlOp::CreateTable { table }
+        | DdlOp::DropTable { table }
+        | DdlOp::LockTableShare { table }
+        | DdlOp::AddNodeMeter { table }
+        | DdlOp::DropNodeMeter { table }
+        | DdlOp::RebuildNodeMeter { table, .. } => {
             format!("table {table}")
         }
         DdlOp::AddSystemColumn { column, .. } => format!("column {}", column.name()),
@@ -668,6 +674,7 @@ pub async fn reconcile_tenant(
     let desired = definition::load_all(tx).await?;
     let tenant = tx.tenant().as_uuid();
     let schema = tx.data_schema().clone();
+    let meters = meter_mismatches(tx).await?;
     let mut session = tx.ddl(lock_timeout).await.map_err(|e| match e {
         kn_db::DbError::LockTimeout => StorageError::Busy,
         other => StorageError::Db(other),
@@ -693,7 +700,61 @@ pub async fn reconcile_tenant(
         items.push(item);
     }
     items.extend(diff.others);
+    items.extend(meters);
     session.finish().await?;
+    Ok(items)
+}
+
+/// The trigger every node meter has ([`kn_db::NODE_METER_TRIGGERS`]' first): its presence marks a
+/// metered table.
+const METER_TRIGGER: &str = kn_db::NODE_METER_TRIGGERS[0].0;
+
+/// Kn-dev spec p9/11 R10: a user table whose node meter trigger and active quotas disagree, as an
+/// `ORPHANED` item with a detail (reconcile never adds or drops a meter: the quota's own write and
+/// the `build-quota-meters` step do, and `org-tree recount-usage` rebuilds the counts). A trigger
+/// with no active quota counts for nothing; an active quota with no trigger stops counting.
+pub async fn meter_mismatches(tx: &mut TenantTx<'_>) -> Result<Vec<Item>, StorageError> {
+    let tenant = tx.tenant().as_uuid();
+    let schema = tx.data_schema().as_str().to_owned();
+    let triggered: Vec<String> = sqlx::query_scalar(
+        "SELECT c.relname::text FROM pg_catalog.pg_trigger t \
+         JOIN pg_catalog.pg_class c ON c.oid = t.tgrelid \
+         JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace \
+         WHERE n.nspname = $1 AND t.tgname = $2 ORDER BY 1",
+    )
+    .bind(&schema)
+    .bind(METER_TRIGGER)
+    .fetch_all(tx.conn())
+    .await
+    .map_err(|e| StorageError::Db(e.into()))?;
+    let counted: Vec<String> = sqlx::query_scalar(
+        "SELECT meter_table FROM node_quota \
+         WHERE tenant_id = $1 AND active AND meter = 'records' AND meter_table IS NOT NULL \
+         UNION SELECT meter_table FROM member_quota \
+         WHERE tenant_id = $1 AND active AND meter_table IS NOT NULL ORDER BY 1",
+    )
+    .bind(tenant)
+    .fetch_all(tx.conn())
+    .await
+    .map_err(|e| StorageError::Db(e.into()))?;
+    let item = |table: &String, detail: &str| Item {
+        tenant,
+        collection: None,
+        object: format!("node meter {table}"),
+        action: Action::Orphaned,
+        detail: Some(detail.to_owned()),
+    };
+    let mut items: Vec<Item> = triggered
+        .iter()
+        .filter(|t| !counted.contains(t))
+        .map(|t| item(t, "a node meter trigger with no active quota"))
+        .collect();
+    items.extend(
+        counted
+            .iter()
+            .filter(|t| !triggered.contains(t))
+            .map(|t| item(t, "an active quota with no node meter trigger: run build-quota-meters")),
+    );
     Ok(items)
 }
 

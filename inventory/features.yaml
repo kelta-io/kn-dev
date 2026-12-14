@@ -1616,7 +1616,7 @@
   decisionSource: reviewed
   why: "Kelta Next only (Craig, 2026-12-11): a customer's admins manage their own sub-nodes, users and assignments inside their subtree, assigning only profiles their own profile allows; does the job of core.authz.delegated-admin"
   target: { repo: kn-core, phase: 9 }
-  status: partial
+  status: complete
   owns: []
   docs:
     - "kn-dev:specs/p9/README.md"
@@ -1627,7 +1627,7 @@
   notes: |
     planned: slice p9/07 (built 2026-12-13: core_authz::node_admin (the literal subtree-admin operations, the reach of nodes, the directory and assignments, the assignableProfiles ceiling, owned users, suspensions undone only from above), org_assignment under the reach policy (migration 0133), invitations to a node, admin token list and revoke below the node, kn-identity's other-user branches judged by core's admission, ui-routes.nodeAdmin and the core.org.* pages; cases tagged @p9-07).
     R22 and the retention built since: the NODE_INVITATION delivery (core's internal read GET /internal/tenants/{tenantId}/org-node-invitations/{id}, kn-identity's ACCESS_GRANTED notice and migration 0021, core migration 0136) and core.org-node-invitations.retention.
-    Missing: R28–R30 (node-admin setting values, choices, branding) and R22's branding at the node, which build on slice p9/08's org-node setting scope; R22's mail to a PENDING_ACTIVATION invitee (open question).
+    Follow-up (decided by Craig, 2026-12-13): R28–R30 (nodeAdminEditable and nodeAdminChoices on setting definitions, core migration 0170; node admins write marked keys' values at their node and below; GET /api/setting-choices; the choices ui.theme.choices, ui.messages.choices, ui.home.choices placed per node), R22's branding at the invited node, and invitee activation (redeeming the link of the invitation that created a PENDING_ACTIVATION user activates it; kn-identity migration 0050, claim_link.activates_user).
 
 - id: core.authz.system-maintained-fields
   name: "System-maintained fields (flow-writable, API read-only)"
@@ -2958,7 +2958,7 @@
     - "kn-dev:acceptance/org-tree/tests/node-settings.spec.ts"
   notes: |
     planned: slice p9/08 (built 2026-12-13: the org-node settings scope between tenant and profile, kn-core migration 0134 and kn-notify 0011, the keys ui.theme.active, ui.messages.set, ui.home.route, ui.brand.name and notify.from.name per node, the internal effective-settings route, sign-in pages branded from the unsigned kn_org_node hint; black-box cases in acceptance/org-tree/, tagged @p9-08)
-    deferred: writes from a non-root binding wait for slice p9/07 (spec p9/08 R6); a per-node From address waits for slice p9/10 (Q4)
+    node admins write marked keys (nodeAdminEditable) at their node and below since slice p9/07's follow-up (R28–R30); a per-node From address waits for slice p9/10 (Q4)
 
 - id: core.tenancy.org-node-quotas
   name: "Quotas, rate-limit shares and usage metering per org node, rolled up the tree"
@@ -2967,13 +2967,18 @@
   decisionSource: reviewed
   why: "Kelta Next only (Craig, 2026-12-11): a provider caps and meters each customer (users, records, API calls) and keeps one noisy customer from exhausting the tenant's budgets"
   target: { repo: kn-core, phase: 9 }
-  status: planned
+  status: in-progress
   owns: []
   docs:
     - "kn-dev:specs/p9/README.md"
-  tests: []
+    - "kn-dev:specs/p9/11-node-quotas-and-metering.md"
+  tests:
+    - "kn-core:records_it::node_quotas"
+    - "kn-core:node_usage::api::tests"
+    - "kn-core:core_metadata::quota::node::tests"
+    - "kn-core:core_modules::contributors::permissions::tests::node_entitlements_share_the_one_writer"
   notes: |
-    planned: slice p9/11
+    slice p9/11: kn-dev side in review (node quotas, entitlements, meters, usage read, rate share); done when the PR merges
 
 - id: core.tenancy.org-node-lifecycle
   name: "Org node lifecycle: provision from a template, suspend a subtree, offboard with export and purge"

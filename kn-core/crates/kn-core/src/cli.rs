@@ -94,6 +94,12 @@ pub enum Command {
         #[command(subcommand)]
         command: ConfigCommand,
     },
+    /// The org tree's quota counters (kn-dev spec p9/11 R10).
+    OrgTree {
+        /// What to do.
+        #[command(subcommand)]
+        command: crate::node_usage::OrgTreeCommand,
+    },
 }
 
 /// `kn-core config …`: `DATABASE_*` only.
@@ -294,7 +300,37 @@ pub fn main() -> ExitCode {
         Command::Modules { command } => crate::module_signing::cli::modules(command),
         Command::Ui { command } => ui(command),
         Command::Config { command } => config(command),
+        Command::OrgTree { command } => org_tree_with(command, &[crate::config::VARS]),
     }
+}
+
+/// `org-tree recount-usage <tenant-slug>`: reads only the `DATABASE_*` values (the accepted
+/// `KN_*` names are `declared`'s). Exit `0` when done, `1` when it failed or the tenant is
+/// unknown, `78` on a config problem.
+pub fn org_tree_with(command: crate::node_usage::OrgTreeCommand, declared: &[ServiceVars]) -> ExitCode {
+    let crate::node_usage::OrgTreeCommand::RecountUsage { tenant } = command;
+    let config = match database_config(declared) {
+        Ok(config) => config,
+        Err(code) => return code,
+    };
+    if let Err(code) = load_distribution(&config.database) {
+        return code;
+    }
+    let registry = match crate::wiring::registry() {
+        Ok(registry) => registry,
+        Err(problems) => {
+            for problem in problems {
+                eprintln!("error: {problem}");
+            }
+            return ExitCode::FAILURE;
+        }
+    };
+    run_command(async move {
+        let db = Db::connect(&config.database, DbOptions::default())?;
+        let done = crate::node_usage::recount_usage(&db, &registry, &tenant, &mut std::io::stdout().lock()).await;
+        db.close().await;
+        done
+    })
 }
 
 /// `ui reset …`: reads only the `DATABASE_*` values. Exit `0` when done, `1` when refused or

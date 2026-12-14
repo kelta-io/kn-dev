@@ -137,6 +137,8 @@ struct Entry {
     key: String,
     period_start: jiff::Timestamp,
     amount: i64,
+    /// Kn-dev spec p9/11 R26: the node the amount was counted at, recorded beside the total.
+    org_node: Option<Uuid>,
 }
 
 /// The entries of a report body, or why it is refused (kn-protocol `quotas.yaml`).
@@ -161,7 +163,7 @@ fn parse_report(meter: &QuotaMeter, body: &[u8], now: jiff::Timestamp) -> Result
             let entry = entry.as_object().ok_or_else(|| bad("not an object"))?;
             if let Some(name) = entry
                 .keys()
-                .find(|k| !["tenantId", "key", "periodStart", "amount"].contains(&k.as_str()))
+                .find(|k| !["tenantId", "key", "periodStart", "amount", "orgNodeId"].contains(&k.as_str()))
             {
                 return Err(bad(&format!("unknown member {name}")));
             }
@@ -181,6 +183,14 @@ fn parse_report(meter: &QuotaMeter, body: &[u8], now: jiff::Timestamp) -> Result
                 .and_then(serde_json::Value::as_i64)
                 .filter(|a| (1..=MAX_AMOUNT).contains(a))
                 .ok_or_else(|| bad(&format!("amount is an integer from 1 to {MAX_AMOUNT}")))?;
+            let org_node = match entry.get("orgNodeId") {
+                None => None,
+                Some(node) => Some(
+                    node.as_str()
+                        .and_then(|n| n.parse::<Uuid>().ok())
+                        .ok_or_else(|| bad("orgNodeId is not a UUID"))?,
+                ),
+            };
             if !meter.reportable(key, period_start, now) {
                 return Err(bad(&format!(
                     "{key} is not a period quota, or periodStart is not one of its periods up to now"
@@ -191,6 +201,7 @@ fn parse_report(meter: &QuotaMeter, body: &[u8], now: jiff::Timestamp) -> Result
                 key: key.to_owned(),
                 period_start,
                 amount,
+                org_node,
             })
         })
         .collect()
@@ -221,6 +232,17 @@ async fn record(state: &QuotaUsageState, entries: Vec<Entry>) -> Result<(usize, 
                 .meter
                 .record_at(&mut tx, &entry.key, entry.period_start, entry.amount)
                 .await
+            {
+                let _ = tx.rollback().await;
+                return Err(error.to_string());
+            }
+            // Kn-dev spec p9/11 R26: the node's row; a node that no longer exists keeps only the
+            // tenant's total.
+            if let Some(node) = entry.org_node
+                && let Err(error) = state
+                    .meter
+                    .record_node_at(&mut tx, node, &entry.key, entry.period_start, entry.amount)
+                    .await
             {
                 let _ = tx.rollback().await;
                 return Err(error.to_string());
@@ -464,6 +486,14 @@ mod tests {
             assert!(parse_report(&meter(), &body(vec![bad.clone()]), now).is_err(), "{bad}");
         }
         assert!(parse_report(&meter(), &body(Vec::new()), now).is_err());
+        // Kn-dev spec p9/11 R26: an entry may name the node it was counted at.
+        let node = Uuid::now_v7();
+        let mut at_node = entry("quota.api-calls-per-day", "2026-11-02T00:00:00Z", 5);
+        at_node["orgNodeId"] = serde_json::json!(node);
+        let parsed = parse_report(&meter(), &body(vec![at_node.clone()]), now).unwrap();
+        assert_eq!(parsed[0].org_node, Some(node));
+        at_node["orgNodeId"] = serde_json::json!("not-a-node");
+        assert!(parse_report(&meter(), &body(vec![at_node]), now).is_err());
         let many = vec![entry("quota.api-calls-per-day", "2026-11-02T00:00:00Z", 1); MAX_ENTRIES + 1];
         assert!(parse_report(&meter(), &body(many), now).is_err());
     }

@@ -572,7 +572,10 @@ An unlimited bundle is omitted, with no call of any kind (item 3).
    omits the user key. JWT/PAT bind the same verified tenant/user UUIDs. An anonymous request on a
    tenant open to guests forms a guest bundle in this place instead, with no tenant or user key.
 3. There are at most two physical admission RPCs per public request, one for each applicable
-   bundle, never one per key. Each bundle has at most two keys (four total per request).
+   bundle, never one per key. Each bundle has at most three keys: a postauth bundle bound at an
+   org node also holds kn-dev spec p9/11's node key (`node:<share node>`, R21), which Core reads in
+   the admission transaction and the Edge never computes, so a preauth and a postauth bundle hold
+   six keys in all. The three postauth keys debit atomically.
    No applicable finite rule means no admission RPC and no context work: with `D = null` the
    postauth bundle does not exist, whatever the share says, and `check` warns of a finite share
    with no finite `D` for any tenant it reaches, since that cap does nothing. No Edge retry, hedging, refreshed-policy

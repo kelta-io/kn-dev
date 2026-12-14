@@ -14,18 +14,18 @@ Owners that enforce the reach themselves: `core`, `kn-identity`, `module:kn-file
 
 | Owner | reach | self | subtree-admin | root-only | public | Total |
 |---|---:|---:|---:|---:|---:|---:|
-| core | 42 | 43 | 22 | 155 | 3 | 265 |
+| core | 43 | 43 | 28 | 150 | 3 | 267 |
 | kn-edge | 0 | 0 | 0 | 0 | 1 | 1 |
 | kn-identity | 0 | 7 | 13 | 8 | 27 | 55 |
 | kn-notify | 0 | 3 | 0 | 5 | 4 | 12 |
 | module:kn-files | 7 | 0 | 0 | 0 | 0 | 7 |
 | module:kn-mcp | 2 | 0 | 0 | 0 | 0 | 2 |
 | module:kn-observability | 0 | 0 | 0 | 8 | 0 | 8 |
-| **All** | **51** | **53** | **35** | **176** | **35** | **350** |
+| **All** | **52** | **53** | **41** | **171** | **35** | **352** |
 
 ## What a non-root binding reaches today
 
-51 `reach` operations (on collections whose `treeScope` is not `root`: 9 of 70 system collections, and every user collection), 53 `self` operations and 35 `subtree-admin` operations.
+52 `reach` operations (on collections whose `treeScope` is not `root`: 9 of 72 system collections, and every user collection), 53 `self` operations and 41 `subtree-admin` operations.
 
 ## Pending, by slice
 
@@ -307,6 +307,7 @@ The operations each slice is to open. A slice that opens none of them retags eac
 | GET | `/{slug}/api/org-nodes/{id}` | getOrgNodeAsNodeAdmin | subtree-admin |  |
 | PATCH | `/{slug}/api/org-nodes/{id}` | updateOrgNodeAsNodeAdmin | subtree-admin |  |
 | DELETE | `/{slug}/api/org-nodes/{id}` | deleteOrgNodeAsNodeAdmin | subtree-admin |  |
+| GET | `/{slug}/api/setting-choices` | listSettingChoices | subtree-admin |  |
 | GET | `/{slug}/api/users` | listUsersAsNodeAdmin | subtree-admin |  |
 | POST | `/{slug}/api/users` | createUserAtRoot | root-only |  |
 | GET | `/{slug}/api/users/{id}` | getUserAsNodeAdmin | subtree-admin |  |
@@ -344,6 +345,12 @@ The operations each slice is to open. A slice that opens none of them retags eac
 | GET | `/{slug}/api/org-node-domains/{id}` | getOrgNodeDomain | root-only |  |
 | PATCH | `/{slug}/api/org-node-domains/{id}` | updateOrgNodeDomain | root-only |  |
 | DELETE | `/{slug}/api/org-node-domains/{id}` | deleteOrgNodeDomain | root-only |  |
+
+#### `openapi/core/org-node-usage.yaml`
+
+| Method | Path | Operation | Scope | Until |
+|---|---|---|---|---|
+| GET | `/{slug}/api/org-node-usage` | listOrgNodeUsage | reach |  |
 
 #### `openapi/core/platform-admin.yaml`
 
@@ -424,11 +431,11 @@ The operations each slice is to open. A slice that opens none of them retags eac
 
 | Method | Path | Operation | Scope | Until |
 |---|---|---|---|---|
-| GET | `/{slug}/api/admin/setting-values` | listSettingValues | root-only |  |
-| POST | `/{slug}/api/admin/setting-values` | createSettingValue | root-only |  |
-| GET | `/{slug}/api/admin/setting-values/{id}` | getSettingValue | root-only |  |
-| PATCH | `/{slug}/api/admin/setting-values/{id}` | updateSettingValue | root-only |  |
-| DELETE | `/{slug}/api/admin/setting-values/{id}` | deleteSettingValue | root-only |  |
+| GET | `/{slug}/api/admin/setting-values` | listSettingValues | subtree-admin |  |
+| POST | `/{slug}/api/admin/setting-values` | createSettingValue | subtree-admin |  |
+| GET | `/{slug}/api/admin/setting-values/{id}` | getSettingValue | subtree-admin |  |
+| PATCH | `/{slug}/api/admin/setting-values/{id}` | updateSettingValue | subtree-admin |  |
+| DELETE | `/{slug}/api/admin/setting-values/{id}` | deleteSettingValue | subtree-admin |  |
 | GET | `/{slug}/api/admin/settings` | listAdminSettings | root-only |  |
 | GET | `/{slug}/api/admin/settings/{key}` | getAdminSetting | root-only |  |
 | GET | `/{slug}/api/me/setting-values` | listOwnSettingValues | self |  |
@@ -751,6 +758,8 @@ A `reach` records operation reaches a collection only when its `treeScope` is no
 | message-templates | root |  |
 | metrics | root |  |
 | module-tasks | root |  |
+| node-entitlements | root |  |
+| node-quotas | root |  |
 | oidc-providers | root |  |
 | org-assignments | node | down |
 | org-node-domain-checks | root |  |
