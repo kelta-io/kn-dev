@@ -74651,6 +74651,23 @@
             "platform"
           ],
           "category": "domains",
+          "default": 10,
+          "description": "How long after a custom host turns ACTIVE its first certificate order starts, so the edge has learned the host (kn-dev spec p9/10 R15).",
+          "exposure": "platform",
+          "key": "domains.acme.activation-delay-seconds",
+          "label": "ACME activation delay",
+          "protected": true,
+          "schema": {
+            "maximum": 600,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "domains",
           "default": 30,
           "description": "Without a renewal window from the CA, a certificate is renewed when fewer days than this remain (kn-dev spec p9/10 R16).",
           "exposure": "platform",
