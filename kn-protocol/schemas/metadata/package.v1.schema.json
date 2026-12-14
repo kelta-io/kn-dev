@@ -56632,6 +56632,49 @@
           "timeoutSeconds": 600
         },
         {
+          "description": "Cancels offboardings whose export stayed unconfirmed past org-tree.offboarding.unconfirmed-days (errorCode UNCONFIRMED), erases purged nodes' exports past exportExpiresAt, and drains erased exports' purged-record ledgers with records.erased events. No dry-run: an erasure the customer was promised is not optional (kn-dev spec p9/12 R37).",
+          "displayName": "Offboarding export expiry",
+          "key": "core.org-node.export-expiry",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "cancelled": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "drained": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "erased": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "cancelled",
+              "erased",
+              "drained"
+            ],
+            "type": "object"
+          },
+          "owner": "core",
+          "parametersSchema": {
+            "additionalProperties": false,
+            "type": "object"
+          },
+          "retry": {
+            "backoffSeconds": 60,
+            "maxAttempts": 3
+          },
+          "runsAs": "system",
+          "scopes": [
+            "tenant"
+          ],
+          "since": "p9/12",
+          "timeoutSeconds": 600
+        },
+        {
           "description": "Deletes org node invitations written longer ago than org-tree.invitations.retention.max-age-days (kn-dev spec p9/07 R23). Dry-run counts only (org-tree.invitations.retention.dry-run).",
           "displayName": "Org node invitation retention",
           "key": "core.org-node-invitations.retention",
@@ -57354,6 +57397,17 @@
           "jobType": "core.pats.retention",
           "missedRuns": "once",
           "name": "pats-retention",
+          "overlap": "skip",
+          "parameters": {},
+          "timeZone": "UTC"
+        },
+        {
+          "active": true,
+          "cron": "41 * * * *",
+          "description": "Cancels unconfirmed offboarding exports and erases expired ones (kn-dev spec p9/12 R37).",
+          "jobType": "core.org-node.export-expiry",
+          "missedRuns": "once",
+          "name": "org-node-export-expiry",
           "overlap": "skip",
           "parameters": {},
           "timeZone": "UTC"

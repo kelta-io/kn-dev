@@ -697,6 +697,9 @@ fn raw_sql_reads_are_the_checked_list() {
             // user by email and the user's last version; the routes answer ids and the subject
             // generation only.
             "kn-core/src/internal/portal_signups.rs",
+            // Kn-dev spec p9/12 R36: the purged-record ledger of a live export, which answers
+            // record access for a purged record (ids only).
+            "kn-core/src/internal/record_access.rs",
             // Kn-dev spec p9/02 C8: migrate reads each tenant's users without a root assignment
             // and its unbound PATs; it serves no record field.
             "kn-core/src/migrate/org_tree.rs",
@@ -715,7 +718,18 @@ fn raw_sql_reads_are_the_checked_list() {
             "kn-core/src/operation_plans/store.rs",
             // Kn-dev spec p9/12 R17, R41: the subtree's unfinished runs and bulk jobs by id and
             // node, and their contexts, read in the end-work batch's transaction.
+            // Kn-dev spec p9/12 R39: the purge's blockers, counts of references into the
+            // subtree and its domains' ids; no record field is served.
+            "kn-core/src/org_lifecycle/blockers.rs",
+            // Kn-dev spec p9/12 R35, R37: the export's own parts and the offboarding row, served
+            // only to its requester.
+            "kn-core/src/org_lifecycle/download.rs",
             "kn-core/src/org_lifecycle/end_work.rs",
+            // Kn-dev spec p9/12 R37: the offboarding rows due for expiry and the ledger's ids.
+            "kn-core/src/org_lifecycle/erase.rs",
+            // Kn-dev spec p9/12 R30–R34: the ids and counts a page reads under the root label
+            // (records themselves go through the record entry as the requester), and the parts.
+            "kn-core/src/org_lifecycle/export.rs",
             // Kn-dev spec p9/12 R22, R23: the requester's root assignment id for a start, read in
             // the start's transaction.
             "kn-core/src/org_lifecycle/offboardings.rs",
