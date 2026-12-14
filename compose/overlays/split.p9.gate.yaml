@@ -7,6 +7,11 @@
 # TLS front by digest, no port published (EDGE_TLS_URL https://kn-edge:8443 on the stack's
 # network), and both kn-core replicas' copy of Pebble's directory CA by content from
 # KN_GATE_PEBBLE_CA (scripts/gate.sh).
+#
+# The two topology jobs run at once and can share one Docker daemon, which refuses a second network
+# on a subnet in use: the split stack's `domains` network is 10.254.54.0/24, with the same host
+# addresses as compose/pebble.yaml's 10.254.53.0/24 (acceptance/gate/fixtures.sh points core at
+# this stack's stand-in).
 x-kn-phase: 9
 
 services:
@@ -14,8 +19,39 @@ services:
     ports: !reset []
   dns-stand-in:
     ports: !reset []
+    command:
+      - -defaultIPv4
+      - 10.254.54.10
+      - -defaultIPv6
+      - ""
+      - -dnsserver
+      - :8053
+      - -management
+      - :8055
+      - -http01
+      - ""
+      - -https01
+      - ""
+      - -tlsalpn01
+      - ""
+      - -doh
+      - ""
+    networks:
+      domains:
+        ipv4_address: 10.254.54.53
   pebble:
     ports: !reset []
+    command: [-config, /etc/pebble/pebble-config.json, -dnsserver, "10.254.54.53:8053"]
+  edge-tls-front:
+    networks:
+      domains:
+        ipv4_address: 10.254.54.10
+
+networks:
+  domains:
+    ipam:
+      config: !override
+        - subnet: 10.254.54.0/24
 
 configs:
   pebble-minica: !override

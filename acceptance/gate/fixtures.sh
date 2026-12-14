@@ -170,7 +170,8 @@ KEYCLOAK_HOST=keycloak:8443
 # (compose/client-docs.yaml, which compose/overlays/p8.test.yaml runs).
 CLIENT_DOCS_HOST=client-docs.test:443
 # Phase 9 (spec p9/14 C4, compose/pebble.yaml): Pebble's ACME directory as core reaches it, and the
-# DNS stand-in's fixed address on the domains network (core's resolver for domain proofs).
+# DNS stand-in's fixed address on the domains network (core's resolver for domain proofs). The split
+# gate stack's network is its own subnet (compose/overlays/split.p9.gate.yaml), set below.
 PEBBLE_HOST=pebble:14000
 DNS_STAND_IN_RESOLVER=10.254.53.53:8053
 A_LOGIN_NAME=gate-a-admin
@@ -218,7 +219,8 @@ KN_PHASE="${KN_PHASE:-1}"
 
 case "${KN_GATE_TOPOLOGY:-}" in
   all-in-one) default_origin=http://localhost:8080; default_issuer_base=http://localhost:8080/auth ;;
-  split) default_origin=http://app.localhost:8080; default_issuer_base=http://auth.app.localhost:8080 ;;
+  split) default_origin=http://app.localhost:8080; default_issuer_base=http://auth.app.localhost:8080
+    DNS_STAND_IN_RESOLVER=10.254.54.53:8053 ;;
   *) die "set KN_GATE_TOPOLOGY to all-in-one or split" ;;
 esac
 ORIGIN="${KN_GATE_ORIGIN:-$default_origin}"

@@ -743,6 +743,9 @@ Three overlays include it:
   termination; the edge's SNI checks still see the client's handshake).
 - **`compose/overlays/p9.gate.yaml`** and **`split.p9.gate.yaml`** publish no port and take the CA
   by content from `KN_GATE_PEBBLE_CA` (`scripts/gate.sh` reads it from the file from phase 9).
+  `split.p9.gate.yaml` also moves `domains` to `10.254.54.0/24` (the same host addresses, and
+  `acceptance/gate/fixtures.sh` points core at `10.254.54.53` on split): both topology jobs can
+  share one Docker daemon, which refuses a second network on a subnet in use.
 
 Locally, `scripts/stack-origin.sh` with `KN_DOMAINS=1` writes the fixtures: the platform values
 `domains.dns.resolvers` (`["10.254.53.53:8053"]`), `domains.acme.directory-url`,
