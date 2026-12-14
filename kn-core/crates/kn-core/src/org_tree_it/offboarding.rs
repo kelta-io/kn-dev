@@ -163,19 +163,28 @@ async fn frozen_subtree_stays_effectively_suspended(pool: PgPoolOptions, connect
     let frozen = f.frozen(&t).await;
     let mut tx = f.begin(&t).await;
     for (node, suspended) in [(frozen.region, true), (frozen.site, true), (frozen.other, false)] {
-        assert_eq!(core_org_tree::effectively_suspended(&mut tx, node).await.unwrap(), suspended);
+        assert_eq!(
+            core_org_tree::effectively_suspended(&mut tx, node).await.unwrap(),
+            suspended
+        );
     }
     tx.rollback().await.unwrap();
     let id = frozen.offboarding.to_string();
     // A rename, a status change, a child, a move under it and a move of it.
     let refused = [
-        f.update(&t, NODES, frozen.site, json!({"name": "Bergen"})).await.unwrap_err(),
+        f.update(&t, NODES, frozen.site, json!({"name": "Bergen"}))
+            .await
+            .unwrap_err(),
         f.update(&t, NODES, frozen.region, json!({"status": "ACTIVE"}))
             .await
             .unwrap_err(),
-        f.create(&t, NODES, json!({"name": "Ops", "nodeType": "team", "parent": frozen.site.to_string()}))
-            .await
-            .unwrap_err(),
+        f.create(
+            &t,
+            NODES,
+            json!({"name": "Ops", "nodeType": "team", "parent": frozen.site.to_string()}),
+        )
+        .await
+        .unwrap_err(),
         f.update(&t, NODES, frozen.region, json!({"parent": frozen.other.to_string()}))
             .await
             .unwrap_err(),
@@ -194,7 +203,9 @@ async fn frozen_subtree_stays_effectively_suspended(pool: PgPoolOptions, connect
     f.update(&t, NODES, frozen.other, json!({"name": "Sud"})).await.unwrap();
     f.types(&f.b).await;
     let foreign = f.node(&f.b, "North", "region", f.b.root).await;
-    f.update(&f.b, NODES, foreign, json!({"status": "SUSPENDED"})).await.unwrap();
+    f.update(&f.b, NODES, foreign, json!({"status": "SUSPENDED"}))
+        .await
+        .unwrap();
     f.update(&f.b, NODES, foreign, json!({"name": "Nord"})).await.unwrap();
     f.node(&f.b, "Oslo", "site", foreign).await;
     // N's status stays SUSPENDED.
@@ -234,7 +245,11 @@ async fn trigger_fires_inside_the_statement(pool: PgPoolOptions, connect: PgConn
         .execute(tx.conn())
         .await
         .unwrap_err();
-        assert_eq!(kn_db::frozen_by(&error), Some(frozen.offboarding.to_string()), "{error}");
+        assert_eq!(
+            kn_db::frozen_by(&error),
+            Some(frozen.offboarding.to_string()),
+            "{error}"
+        );
         tx.rollback().await.unwrap();
     }
 }
@@ -254,7 +269,12 @@ async fn delete_passes_only_while_purging(pool: PgPoolOptions, connect: PgConnec
     f.delete(&t, NODES, frozen.site).await.unwrap();
     // An update is still refused while purging.
     assert_eq!(
-        frozen_conflict(&f.update(&t, NODES, frozen.region, json!({"name": "x"})).await.unwrap_err()).as_deref(),
+        frozen_conflict(
+            &f.update(&t, NODES, frozen.region, json!({"name": "x"}))
+                .await
+                .unwrap_err()
+        )
+        .as_deref(),
         Some(id.as_str())
     );
 }
@@ -281,7 +301,9 @@ async fn cancel_stamps_no_cutoff(pool: PgPoolOptions, connect: PgConnectOptions)
         };
         assert_eq!(strip(before), strip(after), "{:?}", t.mode);
         assert_eq!(f.offboarding_status(&t, frozen.offboarding).await, status::CANCELLED);
-        f.update(&t, NODES, frozen.site, json!({"name": "Bergen"})).await.unwrap();
+        f.update(&t, NODES, frozen.site, json!({"name": "Bergen"}))
+            .await
+            .unwrap();
         // Cancelled is final.
         assert!(matches!(
             f.cancel(&t, frozen.offboarding).await,
@@ -407,7 +429,10 @@ async fn partial_index_probe_when_nothing_is_frozen(pool: PgPoolOptions, connect
             .await
             .unwrap();
     assert!(definition.contains("(tenant_id)"), "{definition}");
-    assert!(definition.contains("WHERE (offboarding_id IS NOT NULL)"), "{definition}");
+    assert!(
+        definition.contains("WHERE (offboarding_id IS NOT NULL)"),
+        "{definition}"
+    );
     // Nothing frozen: a node write passes the trigger's first probe.
     drop(admin);
     f.types(&f.a).await;

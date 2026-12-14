@@ -90,7 +90,12 @@ async fn frozen_subtree_refuses_record_writes(pool: PgPoolOptions, connect: PgCo
     let inside = h.at("gadgets", t.a1, json!({"name": "in"})).await;
     let outside = h.at("gadgets", t.b, json!({"name": "out"})).await;
     let linked_in = h
-        .at_linked("parts", t.root, json!({"name": "p"}), &[("gadget", "gadgets", Some(inside.as_str()))])
+        .at_linked(
+            "parts",
+            t.root,
+            json!({"name": "p"}),
+            &[("gadget", "gadgets", Some(inside.as_str()))],
+        )
         .await;
     let offboarding = h.freeze(t.a).await.to_string();
     let a1 = t.a1.to_string();
@@ -98,15 +103,27 @@ async fn frozen_subtree_refuses_record_writes(pool: PgPoolOptions, connect: PgCo
     let create = linked(json!({"name": "new"}), &[("orgNode", "org-nodes", Some(a1.as_str()))]);
     let (status, body) = h.call(Method::POST, "gadgets", Some(create)).await;
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
-    assert_eq!(refusal(&body), (FROZEN.to_owned(), AT_NODE.to_owned(), offboarding.clone()));
+    assert_eq!(
+        refusal(&body),
+        (FROZEN.to_owned(), AT_NODE.to_owned(), offboarding.clone())
+    );
 
     let move_in = linked(json!({}), &[("orgNode", "org-nodes", Some(a1.as_str()))]);
-    let (status, body) = h.call(Method::PATCH, &format!("gadgets/{outside}"), Some(move_in)).await;
+    let (status, body) = h
+        .call(Method::PATCH, &format!("gadgets/{outside}"), Some(move_in))
+        .await;
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
-    assert_eq!(refusal(&body), (FROZEN.to_owned(), AT_NODE.to_owned(), offboarding.clone()));
+    assert_eq!(
+        refusal(&body),
+        (FROZEN.to_owned(), AT_NODE.to_owned(), offboarding.clone())
+    );
 
     let (status, body) = h
-        .call(Method::PATCH, &format!("gadgets/{inside}"), Some(document(json!({"size": 2}))))
+        .call(
+            Method::PATCH,
+            &format!("gadgets/{inside}"),
+            Some(document(json!({"size": 2}))),
+        )
         .await;
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
     assert_eq!(refusal(&body).0, FROZEN);
@@ -128,15 +145,25 @@ async fn frozen_subtree_refuses_record_writes(pool: PgPoolOptions, connect: PgCo
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
     assert_eq!(
         refusal(&body),
-        (FROZEN.to_owned(), "/data/relationships/gadget".to_owned(), offboarding.clone())
+        (
+            FROZEN.to_owned(),
+            "/data/relationships/gadget".to_owned(),
+            offboarding.clone()
+        )
     );
 
     // Clearing a reference into the subtree passes (R39 needs it); so does every write outside.
     let cleared = linked(json!({}), &[("gadget", "gadgets", None)]);
-    let (status, body) = h.call(Method::PATCH, &format!("parts/{linked_in}"), Some(cleared)).await;
+    let (status, body) = h
+        .call(Method::PATCH, &format!("parts/{linked_in}"), Some(cleared))
+        .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let (status, body) = h
-        .call(Method::PATCH, &format!("gadgets/{outside}"), Some(document(json!({"size": 3}))))
+        .call(
+            Method::PATCH,
+            &format!("gadgets/{outside}"),
+            Some(document(json!({"size": 3}))),
+        )
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     h.at("gadgets", t.b, json!({"name": "beside"})).await;
@@ -150,9 +177,13 @@ async fn an_outside_delete_that_sets_null_inside_is_refused(pool: PgPoolOptions,
     let h = Harness::new(pool, connect).await;
     let t = h.tree().await;
     // A tenant collection's record is read by every node, so a record at A1 may reference it.
-    h.define_with("hubs", json!([{"name": "name", "type": "STRING"}]), json!({"treeScope": "tenant"}))
-        .await
-        .unwrap();
+    h.define_with(
+        "hubs",
+        json!([{"name": "name", "type": "STRING"}]),
+        json!({"treeScope": "tenant"}),
+    )
+    .await
+    .unwrap();
     h.define(
         "spokes",
         None,
@@ -167,8 +198,13 @@ async fn an_outside_delete_that_sets_null_inside_is_refused(pool: PgPoolOptions,
         .as_str()
         .unwrap()
         .to_owned();
-    h.at_linked("spokes", t.a1, json!({"name": "s"}), &[("hub", "hubs", Some(hub.as_str()))])
-        .await;
+    h.at_linked(
+        "spokes",
+        t.a1,
+        json!({"name": "s"}),
+        &[("hub", "hubs", Some(hub.as_str()))],
+    )
+    .await;
     let offboarding = h.freeze(t.a).await.to_string();
     let (status, body) = h.call(Method::DELETE, &format!("hubs/{hub}"), None).await;
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
@@ -193,7 +229,11 @@ async fn record_delete_passes_only_while_purging(pool: PgPoolOptions, connect: P
     let (status, body) = h.call(Method::DELETE, &format!("gadgets/{first}"), None).await;
     assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
     let (status, body) = h
-        .call(Method::PATCH, &format!("gadgets/{second}"), Some(document(json!({"size": 1}))))
+        .call(
+            Method::PATCH,
+            &format!("gadgets/{second}"),
+            Some(document(json!({"size": 1}))),
+        )
         .await;
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
     h.stop().await;

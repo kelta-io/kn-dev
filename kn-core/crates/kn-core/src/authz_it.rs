@@ -3359,6 +3359,7 @@ mod native_jobs;
 pub(crate) mod node_admin;
 pub(crate) mod node_settings;
 mod notify_seed;
+mod offboarding;
 mod oidc_discovery;
 mod oidc_providers;
 mod org_assignments;

@@ -309,10 +309,23 @@ pub(crate) async fn identity_record_access(
         *answer = match access {
             RecordAccess::Read => readable,
             RecordAccess::Update => {
-                readable
-                    && entry::admit_update(gate, &engine, &mut tx, &caller, &collection, id, None, None)
+                if readable {
+                    match entry::admit_update(gate, &engine, &mut tx, &caller, &collection, id, None, None).await {
+                        // Kn-dev spec p9/12 R26: a record at a frozen node takes no update, so a
+                        // native module (kn-files) adds and removes nothing there.
+                        Ok(stored) => core_metadata::placement::stored_frozen(
+                            &mut core_metadata::store::Tx::Tenant(&mut tx),
+                            &collection,
+                            &stored,
+                            false,
+                        )
                         .await
-                        .is_ok()
+                        .is_ok(),
+                        Err(_) => false,
+                    }
+                } else {
+                    false
+                }
             }
         };
         tx.rollback_to_savepoint(savepoint)

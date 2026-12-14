@@ -200,7 +200,12 @@ fn parse_update(bytes: &[u8], id: Uuid) -> Result<(String, Map<String, Value>), 
             "/data/type",
         ));
     }
-    if data.get("id").and_then(Value::as_str).and_then(|s| Uuid::parse_str(s).ok()) != Some(id) {
+    if data
+        .get("id")
+        .and_then(Value::as_str)
+        .and_then(|s| Uuid::parse_str(s).ok())
+        != Some(id)
+    {
         return Err(ApiError::at(
             StatusCode::CONFLICT,
             "ID_MISMATCH",
@@ -486,13 +491,16 @@ mod tests {
     #[test]
     fn a_start_names_its_node_only() {
         let node = Uuid::now_v7();
-        let parsed =
-            parse_start(&start_doc(json!({"orgNode": {"data": {"type": ORG_NODES, "id": node.to_string()}}})));
+        let parsed = parse_start(&start_doc(
+            json!({"orgNode": {"data": {"type": ORG_NODES, "id": node.to_string()}}}),
+        ));
         assert_eq!(parsed.unwrap(), node);
         let refused = parse_start(&start_doc(json!({"parent": {"data": null}}))).unwrap_err();
         assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
-        let typed = parse_start(&start_doc(json!({"orgNode": {"data": {"type": "users", "id": node.to_string()}}})))
-            .unwrap_err();
+        let typed = parse_start(&start_doc(
+            json!({"orgNode": {"data": {"type": "users", "id": node.to_string()}}}),
+        ))
+        .unwrap_err();
         assert_eq!(typed.code(), "INVALID_PAYLOAD");
     }
 
@@ -511,7 +519,12 @@ mod tests {
 
     #[test]
     fn refusals_carry_their_meta() {
-        let frozen = refused(Refusal::Frozen { offboarding: Uuid::nil() }, "/data/relationships/orgNode");
+        let frozen = refused(
+            Refusal::Frozen {
+                offboarding: Uuid::nil(),
+            },
+            "/data/relationships/orgNode",
+        );
         assert_eq!(frozen.status(), StatusCode::CONFLICT);
         assert_eq!(frozen.code(), lifecycle::ORG_NODE_OFFBOARDING);
         let transition = refused(
