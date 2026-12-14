@@ -98,6 +98,8 @@ enum Purpose {
     ApiTools,
     BulkJobs,
     OrgInvitations,
+    OrgNodeProvision,
+    OrgNodePurge,
     #[cfg(any(test, feature = "testing"))]
     Testing,
 }
@@ -299,6 +301,16 @@ impl PlatformWriter {
     /// row, after the route judged the inviter's binding (R3, R4, R6) itself. Only those two
     /// collections; the quota stage runs, so a new user takes a seat (R21).
     pub const ORG_INVITATIONS: Self = Self(Purpose::OrgInvitations);
+    /// A provision's node values (kn-dev spec p9/12 R10; kn-core's `org_lifecycle::provision`): the
+    /// template's `settings`, created as `setting-values` rows of scope `org-node` at the new node
+    /// in the provision's transaction. The template is their authority (its author's write access
+    /// was checked at save, R3), so the provisioning caller's own is not asked. Only creates of
+    /// `setting-values`; every value check of the collection runs.
+    pub const ORG_NODE_PROVISION: Self = Self(Purpose::OrgNodeProvision);
+    /// A purge's anonymization of the accounts only the purged subtree held (kn-dev spec p9/12
+    /// R49; kn-core's `org_lifecycle::purge`): `users` updates only, setting `status`
+    /// `ANONYMIZED` and nulling the personal fields. Every other stage of the `users` pipeline runs.
+    pub const ORG_NODE_PURGE: Self = Self(Purpose::OrgNodePurge);
     /// A test's platform writes.
     #[cfg(any(test, feature = "testing"))]
     pub const TESTING: Self = Self(Purpose::Testing);
@@ -327,6 +339,8 @@ impl PlatformWriter {
             Purpose::ApiTools => "api-tools",
             Purpose::BulkJobs => "bulk-jobs",
             Purpose::OrgInvitations => "org-invitations",
+            Purpose::OrgNodeProvision => "org-node-provision",
+            Purpose::OrgNodePurge => "org-node-purge",
             #[cfg(any(test, feature = "testing"))]
             Purpose::Testing => "testing",
         }
@@ -356,6 +370,8 @@ impl PlatformWriter {
             Purpose::ApiTools => &Actor::Platform(Self::API_TOOLS),
             Purpose::BulkJobs => &Actor::Platform(Self::BULK_JOBS),
             Purpose::OrgInvitations => &Actor::Platform(Self::ORG_INVITATIONS),
+            Purpose::OrgNodeProvision => &Actor::Platform(Self::ORG_NODE_PROVISION),
+            Purpose::OrgNodePurge => &Actor::Platform(Self::ORG_NODE_PURGE),
             #[cfg(any(test, feature = "testing"))]
             Purpose::Testing => &Actor::Platform(Self::TESTING),
         }
@@ -385,6 +401,8 @@ impl PlatformWriter {
             Self::API_TOOLS,
             Self::BULK_JOBS,
             Self::ORG_INVITATIONS,
+            Self::ORG_NODE_PROVISION,
+            Self::ORG_NODE_PURGE,
             #[cfg(any(test, feature = "testing"))]
             Self::TESTING,
         ]
@@ -415,7 +433,9 @@ impl PlatformWriter {
             | Purpose::SandboxLifecycle
             | Purpose::ApiTools
             | Purpose::BulkJobs
-            | Purpose::OrgInvitations => false,
+            | Purpose::OrgInvitations
+            | Purpose::OrgNodeProvision
+            | Purpose::OrgNodePurge => false,
             #[cfg(any(test, feature = "testing"))]
             Purpose::Testing => false,
         }
@@ -445,7 +465,9 @@ impl PlatformWriter {
             | Purpose::SandboxLimits
             | Purpose::SandboxLifecycle
             | Purpose::ApiTools
-            | Purpose::BulkJobs => false,
+            | Purpose::BulkJobs
+            | Purpose::OrgNodeProvision
+            | Purpose::OrgNodePurge => false,
             #[cfg(any(test, feature = "testing"))]
             Purpose::Testing => false,
         }
@@ -476,6 +498,10 @@ impl PlatformWriter {
             Purpose::BulkJobs => BULK_JOB_FIELDS,
             // Every field it writes an admin writes too.
             Purpose::OrgInvitations => &[],
+            // A node value has no system-maintained field.
+            Purpose::OrgNodeProvision => &[],
+            // It writes only fields an admin writes too.
+            Purpose::OrgNodePurge => &[],
             // The converter's own validated set lands with it (Phase 7).
             Purpose::Converter => &[],
             #[cfg(any(test, feature = "testing"))]

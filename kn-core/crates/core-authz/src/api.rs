@@ -272,7 +272,9 @@ impl AuthzState {
         }
     }
 
-    pub(crate) async fn echo(&self, receipts: &[OutboxReceipt]) {
+    /// Echoes `receipts`' `ConfigChanged` on this pod, after their commit (rule 3: in addition to
+    /// the broadcast).
+    pub async fn echo(&self, receipts: &[OutboxReceipt]) {
         for receipt in receipts {
             if let Err(error) = self.dispatcher.echo(receipt).await {
                 // The NATS delivery of the same event applies it shortly.

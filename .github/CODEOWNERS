@@ -641,6 +641,30 @@
 /kn-core/metadata/system/collections/node-entitlements.json @cklinker
 # spec p9/11: the caps a tenant sets on its org nodes
 /kn-core/metadata/system/collections/node-quotas.json @cklinker
+# spec p9/12: the offboarding export's routes: only the requester fetches or erases a node's exported data
+/kn-core/crates/kn-core/src/org_lifecycle.rs @cklinker
+# spec p9/12: provision (a node, its values written with the template's authority, seeds as the caller, its first admin), the end of a suspended subtree's work, offboarding and purge
+/kn-core/crates/kn-core/src/org_lifecycle/ @cklinker
+# spec p9/12: the offboarding, its export and the purge ledger: what a purge erases and what it keeps
+/kn-core/crates/kn-core/migrations/0160_org_node_lifecycle.sql @cklinker
+# spec p9/12: the freeze trigger: which writes a frozen subtree refuses, and that only a purge deletes there
+/kn-core/crates/kn-core/migrations/0161_org_node_freeze.sql @cklinker
+# spec p9/12: the freeze trigger's one update exception: the purge's own reference clears, in its transaction only
+/kn-core/crates/kn-core/migrations/0162_org_node_purge_updates.sql @cklinker
+# spec p9/12: the flow tools' catalog: the org node tools act on the tree as the run's identity
+/kn-core/metadata/system/records/flow-tools.json @cklinker
+# spec p9/12: who writes the settings, seed records and admin profile every provisioned node starts with
+/kn-core/metadata/system/collections/org-node-templates.json @cklinker
+# spec p9/12: who reads offboardings that freeze, export and erase a subtree
+/kn-core/metadata/system/collections/org-node-offboardings.json @cklinker
+# spec p9/12: what is kept of a purged node
+/kn-core/metadata/system/collections/org-node-tombstones.json @cklinker
+# spec p9/12: the contract of provisioning, offboarding, the export and the purge
+/kn-protocol/openapi/core/org-lifecycle.yaml @cklinker
+# spec p9/12: the purge confirmation's shape: the export digest that authorizes an erasure
+/kn-protocol/schemas/core/org-node-offboarding.v1.schema.json @cklinker
+# spec p9/12: the event on which kn-files deletes a purged record's attachments
+/kn-protocol/schemas/events/records-erased.v1.schema.json @cklinker
 # spec p9/13: its treeScope decides which bindings read and write tree definitions (kn-dev spec p9/13 R3).
 /kn-core/metadata/system/collections/ui-hierarchies.json @cklinker
 # spec p9/13: its nodeAdmin marks decide which setup routes, and through R2 which setup views, a binding below the root is offered (kn-dev spec p9/13 R2).

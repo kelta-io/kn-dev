@@ -696,6 +696,21 @@ pub(crate) fn org_tree_exceptions() -> Vec<kn_db::testing::Exception> {
             Convention::Ids,
             "node_type references org_node_type by name (spec p9/01)",
         ),
+        Exception::new(
+            "org_node_template",
+            Convention::Ids,
+            "node_type references org_node_type by name, as org_node's does (kn-dev spec p9/12 R1)",
+        ),
+        Exception::new(
+            "org_node_export_part",
+            Convention::Ids,
+            "a part is keyed by its offboarding and its number, 0 the manifest (kn-dev spec p9/12 R32)",
+        ),
+        Exception::new(
+            "org_node_purged_record",
+            Convention::Ids,
+            "a ledger row is keyed by its offboarding and the record it names (kn-dev spec p9/12 R43)",
+        ),
     ]
 }
 
@@ -725,7 +740,12 @@ pub(crate) fn tree_scope_exceptions() -> Vec<kn_db::testing::Exception> {
             )
         })
         .collect();
-    let groups: [(&str, &[&str]); 10] = [
+    let groups: [(&str, &[&str]); 11] = [
+        (
+            "an offboarding's export and purge ledger: reached only through its offboarding, a root \
+             collection (kn-dev spec p9/12 R32, R43)",
+            &["org_node_export_part", "org_node_purged_record"],
+        ),
         (
             "the org tree itself: a node's ancestry, read by the reach (spec p9/01)",
             &["org_node_closure"],

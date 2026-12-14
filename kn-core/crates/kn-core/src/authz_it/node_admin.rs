@@ -155,17 +155,17 @@ async fn assignable_profiles_are_a_checked_set(pool: PgPoolOptions, connect: PgC
 /// a `Member` profile (`API_ACCESS`), a `Lead` profile (`API_ACCESS`, `MANAGE_USERS`,
 /// `MANAGE_ORG_TREE`, `VIEW_SETUP`, ceiling `["Member"]`), a lead bound at North, a member at
 /// North-1 and an outsider at South.
-struct Tree {
-    north: Uuid,
-    north_1: Uuid,
-    south: Uuid,
-    member_profile: Uuid,
-    lead_profile: Uuid,
-    lead: Uuid,
-    at_north: Binding,
-    member: Uuid,
-    member_at_north_1: Uuid,
-    outsider: Uuid,
+pub(super) struct Tree {
+    pub(super) north: Uuid,
+    pub(super) north_1: Uuid,
+    pub(super) south: Uuid,
+    pub(super) member_profile: Uuid,
+    pub(super) lead_profile: Uuid,
+    pub(super) lead: Uuid,
+    pub(super) at_north: Binding,
+    pub(super) member: Uuid,
+    pub(super) member_at_north_1: Uuid,
+    pub(super) outsider: Uuid,
 }
 
 fn id_in(body: &Value) -> Uuid {
@@ -202,7 +202,7 @@ async fn granted(h: &Harness, name: &str, permissions: &[&str], ceiling: Value) 
 }
 
 impl Tree {
-    async fn new(h: &Harness) -> Self {
+    pub(super) async fn new(h: &Harness) -> Self {
         let t = &h.b;
         let north = h.region_node(t, "North").await;
         let south = h.region_node(t, "South").await;
@@ -278,7 +278,13 @@ impl Tree {
     }
 
     /// A request of the lead bound at North.
-    async fn call(&self, h: &Harness, method: Method, path: &str, body: Option<Value>) -> (StatusCode, Value) {
+    pub(super) async fn call(
+        &self,
+        h: &Harness,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
         h.call_bound(self.at_north, method, path, &h.b, self.lead, body).await
     }
 }

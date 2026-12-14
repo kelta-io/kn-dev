@@ -344,6 +344,49 @@
       "since": "p3/04"
     },
     {
+      "key": "core.org-node.export-expiry",
+      "displayName": "Offboarding export expiry",
+      "description": "Cancels offboardings whose export stayed unconfirmed past org-tree.offboarding.unconfirmed-days (errorCode UNCONFIRMED), erases purged nodes' exports past exportExpiresAt, and drains erased exports' purged-record ledgers with records.erased events. No dry-run: an erasure the customer was promised is not optional (kn-dev spec p9/12 R37).",
+      "owner": "core",
+      "scopes": [
+        "tenant"
+      ],
+      "runsAs": "system",
+      "parametersSchema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "cancelled",
+          "erased",
+          "drained"
+        ],
+        "properties": {
+          "cancelled": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "erased": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "drained": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "timeoutSeconds": 600,
+      "retry": {
+        "maxAttempts": 3,
+        "backoffSeconds": 60
+      },
+      "since": "p9/12"
+    },
+    {
       "key": "core.org-node-invitations.retention",
       "displayName": "Org node invitation retention",
       "description": "Deletes org node invitations written longer ago than org-tree.invitations.retention.max-age-days (kn-dev spec p9/07 R23). Dry-run counts only (org-tree.invitations.retention.dry-run).",

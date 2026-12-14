@@ -159,7 +159,7 @@ cannot alter a table, drop a policy or turn RLS off (`app_role_has_dml_only`).
 | `field` | tenant, child of `collection` | `0003`, `0006`, `0013`, `0114`, `0126` | `fields`, unique `(tenant_id, collection_id, name)`; `(tenant_id, collection_id)` → `collection` `CASCADE`. Today's `field`, plus `immutable` and `column_name` (spec p1/07 Q6). `0006`: unique `(tenant_id, collection_id, column_name)` (C7). `0013` (spec p2/03): `inverse_name` (nullable text, the to-many relationship a reference field gives its target; unique per target is checked by the field validator, not a constraint, since it spans collections). `0114` (kn-dev spec p2/42): `hierarchical` (boolean, default false; a self lookup that is a tree). `0126` (kn-dev spec p8/14 R17): `display` (`jsonb`, null: `field-display.v1`). |
 | `field_type` | tenant | `0003`, `0009`, `0113` | `field-types`, the catalog (`docs/field-types.md`), unique `(tenant_id, key)`. Today an enum. `0009` adds `companions`, `"unique"` and `schema` (spec p2/05); `0113` adds `codec` (`rich-text` or null, kn-dev spec ops/ui-portability §9 D1); a tenant's own rows start `CUSTOM_`. |
 | `record_version` | tenant | `0003` | Metadata history: `collection_id`, `record_id` (no foreign key: history outlives the record), `version_number` (unique per record), `change_type`, `changed_fields`, `snapshot`, `change_source`, `changed_by`, `created_at`. Today's `record_version`. Append-only (`0035`: the trigger `record_version_append_only` refuses an `UPDATE`); `record_version_by_time` (`tenant_id`, `created_at DESC`, `id DESC`) serves the setup audit's keyset (spec p2/19). |
-| `data_record_version` | tenant | `0033` | User collections' history (spec p2/30): `collection_id`, `record_id` (no foreign key), `version_number`, `change_type`, `changed_fields` and `snapshot` keyed by field id, `change_source`, `changed_by`, `created_at`. Random ids. Its statements name no other table, so it can move with the tenant's data (p8/01). |
+| `data_record_version` | tenant | `0033` | User collections' history (spec p2/30): `collection_id`, `record_id` (no foreign key), `version_number`, `change_type`, `changed_fields` and `snapshot` keyed by field id (the system relationship `orgNode`, which has no field row, by its name: kn-dev spec p9/12 D19), `change_source`, `changed_by`, `created_at`. Random ids. Its statements name no other table, so it can move with the tenant's data (p8/01). |
 | `document_asset` | tenant | `0110` | `document-assets` config items (kn-dev spec p6/12 C9): `key` (unique per tenant), `label`, `media_type` (`image/png` or `image/jpeg`), `content` (standard base64). |
 | `document_template` | tenant | `0110` | `document-templates` config items (kn-dev spec p6/12 C5): `key` (unique per tenant), `collection` (indexed), `active`, `permission`, the JSONB layout (`page`, `style`, `header`, `footer`, `first_page`, `body`), `file_name`, `locale`, `time_zone`, `theme`. |
 | `document` | tenant | `0111` | Generated documents (kn-dev spec p6/12 C22): one issued PDF of one record: `name`, `template`, `template_version`, `collection`, `record`, `locale`, `time_zone`, `page_count`, `byte_size`, `sha256`, `viewer_pages`, `warnings` (codes and counts only), `generated_by`, `actor_via`, `generated_via` (`api` or `flow`, `flow_run` set exactly for `flow`), `idempotency_key` (never served; partial unique per generator), `stored_bytes` (what `document_usage` counts). Indexes `document_record_list` (newest first per record), `document_created` (retention). Never updated. |
@@ -580,6 +580,26 @@ domains, the node setting values, the node-bound methods and then the node-bound
 
 Repairs: `DdlOp::RebuildNodeMeter` and `RebuildSeatMeters` (the migrate step
 `build-quota-meters`, `kn-core org-tree recount-usage`).
+
+### Node lifecycle (migrations 0160–0162, kn-dev spec p9/12)
+
+| Table | Holds |
+|---|---|
+| `org_node_template` | the `org-node-templates` config rows: `name`, `node_type`, `admin_profile`, `settings`, `seed`. A root table. |
+| `org_node_offboarding` | one row per offboarding, never deleted: `org_node_id` (no foreign key: it outlives the node), `status`, `node_count`, `requested_by`, `requested_assignment_id`, `confirmed_by`, `not_before`, the step times (`export_ready_at`, `export_expires_at`, `export_erased_at`, `confirmed_at`, `purge_started_at`, `purged_at`, `cancelled_at`), `error_code`, `blockers`, `counts`, `phase` and `cursor` (the export's and the purge's progress), `purge_xid`. The manifest's digest is part 0's `sha256`. Status writes are compare-and-set (R57). |
+| `org_node.offboarding_id` | the offboarding that freezes the node's subtree; the partial index `ix_org_node_offboarding` makes the trigger's first probe free when nothing is frozen. |
+| `org_node_export_part` | the export's parts: `n` (0 is the manifest), `name`, `kind` (`manifest`, `ndjson`, `file`), `media_type`, `bytes`, `sha256`, `rows`. Read only by the export job and the download routes (`scan::export_parts_are_read_only_by_their_routes`). |
+| `org_node_purged_record` | the ledger of purged record ids while their export lives (R36): `internal/record_access` answers from it, and the erasure drains it into `records.erased`. |
+| `org_node_tombstone` | one row per purged node: `id`, `parent_id`, `node_type` (a copied name, no foreign key), `external_key`, `depth`, `offboarding_id`, `purged_at`. No name. |
+
+The trigger `kn_org_node_frozen` (migration 0161) runs `BEFORE INSERT OR UPDATE OR DELETE` on the
+tables `core_org_tree::lifecycle::FROZEN` lists and on every user collection's table (core-storage's
+`DdlOp::CreateFrozenTrigger`); `org_node_domain`, `org_node_email_domain`, `oidc_provider` and `auth_method` take it on `INSERT` only. A frozen row raises
+SQLSTATE `KN409`. A delete passes while the offboarding is `PURGING`, and an update passes only in
+the purge's own transaction (`purge_xid = pg_current_xact_id()`, migration 0162). `UNFROZEN` lists
+the other `org_node_id` tables with their reasons (`freeze_trigger_covers_node_tables`).
+`PURGED`, `BLOCKING`, `KEPT` and `RECORD_IDS` classify every table with a node or a typed record
+id for the purge (R46, `purge_covers_every_node_table`).
 
 ## Export guards (spec p2/20)
 

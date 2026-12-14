@@ -57,6 +57,28 @@ channels:
     messages:
       recordChanged:
         $ref: '#/components/messages/recordChanged'
+  recordsPurged:
+    address: kelta.record.purged.{tenantId}.{collectionName}
+    description: "Records of an offboarded subtree purged for good (kn-dev spec p9/12 R43, R54), one per page of the purge and collection, beside no `record.deleted`. Stream `KELTA_RECORDS`. Tenant events only; the envelope's `orgNodeId` is the offboarded node. Every existing consumer of `KELTA_RECORDS` filters `kelta.record.changed.>` and does not see it; a module or the search indexer that drops what it holds of a record takes it."
+    parameters:
+      tenantId:
+        description: The purge's tenant.
+      collectionName:
+        description: The collection's `name`.
+    messages:
+      recordsPurged:
+        $ref: '#/components/messages/recordsPurged'
+  recordsErased:
+    address: kelta.record.erased.{tenantId}.{collectionName}
+    description: "An offboarding's ledger of purged records erased with its export (kn-dev spec p9/12 R37, R47, R54), one per batch. Stream `KELTA_RECORDS`. Tenant events only; the envelope's `orgNodeId` is the offboarded node. Read by kn-files' durable `kn-files-record-deletes`, which deletes each named record's attachments as for a deleted parent."
+    parameters:
+      tenantId:
+        description: The erasure's tenant.
+      collectionName:
+        description: The collection's `name`.
+    messages:
+      recordsErased:
+        $ref: '#/components/messages/recordsErased'
   configChangedTenant:
     address: kn.config.{collection}.changed.{tenantId}
     description: One per committed write to a tenant's `config` collection row. P2/14 also emits internal `authz-generations` on `kn.config.authz-generations.changed.{tenantId}`, with recordId equal to tenantId and required version equal to the committed tenant authz_revision. Relevant API/package/apply/cascade writes bump once per transaction and enqueue in the same transactional outbox. Revisions are JSON-safe nonnegative integers; rollback emits nothing. Duplicate and out-of-order deliveries take the maximum revision; follower loss/gap invalidates admission until authoritative resync. Stream `KN_CONFIG` (24 h, 2 min). Subscribe to `kn.config.<collection>.>` to receive tenant and platform events of one name.
@@ -248,6 +270,16 @@ operations:
     channel:
       $ref: '#/channels/recordChanged'
     description: kn-core's outbox relay. Emitted only by the write pipeline (spec p1/05 C5).
+  publishRecordsPurged:
+    action: send
+    channel:
+      $ref: '#/channels/recordsPurged'
+    description: kn-core's outbox relay. Emitted only by an offboarding's purge (kn-dev spec p9/12 R43).
+  publishRecordsErased:
+    action: send
+    channel:
+      $ref: '#/channels/recordsErased'
+    description: kn-core's outbox relay. Emitted only by an offboarding's export erasure (kn-dev spec p9/12 R37).
   publishConfigChangedTenant:
     action: send
     channel:
@@ -408,6 +440,28 @@ components:
           - properties:
               payload:
                 $ref: '../schemas/events/record-changed.v1.schema.json'
+    recordsPurged:
+      name: recordsPurged
+      title: records.purged
+      traits:
+        - $ref: '#/components/messageTraits/outbox'
+      payload:
+        allOf:
+          - $ref: '../schemas/events/platform-event.v1.schema.json'
+          - properties:
+              payload:
+                $ref: '../schemas/events/records-purged.v1.schema.json'
+    recordsErased:
+      name: recordsErased
+      title: records.erased
+      traits:
+        - $ref: '#/components/messageTraits/outbox'
+      payload:
+        allOf:
+          - $ref: '../schemas/events/platform-event.v1.schema.json'
+          - properties:
+              payload:
+                $ref: '../schemas/events/records-erased.v1.schema.json'
     configChanged:
       name: configChanged
       title: kn.config.changed

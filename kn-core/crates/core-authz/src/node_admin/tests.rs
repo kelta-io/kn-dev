@@ -55,6 +55,9 @@ fn modify_all_data_does_not_administer_below_the_root() {
     assert!(holds(ORG_NODES, true, only(&["MANAGE_ORG_TREE"])));
     assert!(holds(ORG_NODE_TYPES, false, only(&["MANAGE_ORG_TREE"])));
     assert!(!holds(ORG_NODE_TYPES, false, only(&["VIEW_SETUP"])));
+    // Kn-dev spec p9/12 R6: a node admin reads templates with MANAGE_ORG_TREE, as node types.
+    assert!(holds(ORG_NODE_TEMPLATES, false, only(&["MANAGE_ORG_TREE"])));
+    assert!(!holds(ORG_NODE_TEMPLATES, false, only(&["VIEW_SETUP"])));
     assert!(holds("accounts", true, only(&[])), "not a node admin's collection");
 }
 

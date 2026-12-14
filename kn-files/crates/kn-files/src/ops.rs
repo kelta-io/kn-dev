@@ -749,8 +749,24 @@ impl Files {
         record: &str,
         reason: Reason,
     ) -> Result<Vec<Uuid>, FilesError> {
+        self.parents_gone(tenant, collection, &[record.to_owned()], reason)
+            .await
+    }
+
+    /// Every row of each parent in `records` → `DELETING` with their events, in one
+    /// transaction (kn-dev spec p9/12 R47: a `records.erased` batch, as a `DELETED` event each).
+    ///
+    /// # Errors
+    /// [`FilesError::Unavailable`]: nothing changed.
+    pub async fn parents_gone(
+        &self,
+        tenant: TenantId,
+        collection: &str,
+        records: &[String],
+        reason: Reason,
+    ) -> Result<Vec<Uuid>, FilesError> {
         let mut tx = self.begin(tenant).await?;
-        let rows = attachments::mark_parent_deleting(&mut tx, collection, record, reason).await?;
+        let rows = attachments::mark_parents_deleting(&mut tx, collection, records, reason).await?;
         if rows.is_empty() {
             tx.commit().await?;
             return Ok(Vec::new());

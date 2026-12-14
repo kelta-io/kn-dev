@@ -286,7 +286,7 @@ codes:
     title: Conflict
     detail: "Tenant status cannot change from '<from>' to '<to>'"
     since: p1/06
-    description: A tenant PATCH asks for a status transition the tenant lifecycle does not allow, or changes a `DECOMMISSIONED` tenant in any way (spec p1/06 C4).
+    description: "A tenant PATCH asks for a status transition the tenant lifecycle does not allow, or changes a `DECOMMISSIONED` tenant in any way (spec p1/06 C4). (kn-dev spec p9/12 R28, R37, R57) Also an `org-node-offboardings` `PATCH` whose transition the offboarding's state machine does not allow from its current status (a cancel once the purge has started, a confirm from any status but `EXPORTED`), a lost compare-and-set race, and `DELETE …/export` before the purge."
   - code: LAST_PLATFORM_ADMIN
     status: 409
     title: Conflict
@@ -995,6 +995,36 @@ codes:
     detail: "The org node context of this request has ended"
     since: p9/06
     description: "A request that queues work (a bulk job) checks its own node context first (kn-dev spec p9/06 R2): its node no longer exists, it or an ancestor is suspended, or the credential's assignment is no longer live. Nothing is written. A bulk job whose context ends later stops with `errorCode` `ORG_CONTEXT_ENDED` (R4). Sign in again, or choose another assignment."
+  - code: ORG_NODE_OFFBOARDING
+    status: 409
+    title: Conflict
+    detail: "The node is being offboarded: its subtree takes no write"
+    since: p9/12
+    description: "A write that would change a frozen subtree, for every binding, the root's included (kn-dev spec p9/12 R24–R27): a node is frozen while it or an ancestor names an offboarding (`org_node.offboarding_id`). A record create or move at a frozen node (`/data/relationships/orgNode`), an update or delete of a record there, a reference field naming a record there (at that field's pointer; clearing one is allowed), any write of a frozen node or a node created or moved under one (a provision included), an `org-assignments`, `setting-values` or invitation write at one, a domain added to one, and the start of an offboarding whose subtree overlaps another's (`meta.offboarding` the other's id). The pipeline names the pointer; the database trigger `kn_org_node_frozen` (SQLSTATE `KN409`) is the guarantee and also refuses a write outside the subtree whose side effect would change a row inside it (a cascade, a roll-up). Nothing is written. A cancel of the offboarding unfreezes the subtree."
+  - code: ORG_NODE_NOT_SUSPENDED
+    status: 409
+    title: Conflict
+    detail: "Suspend the node before you offboard it"
+    since: p9/12
+    description: "An offboarding start (`POST /api/org-node-offboardings`) for a node whose own `status` is not `SUSPENDED` (kn-dev spec p9/12 R23): a node below a suspended one is already effectively suspended, but the provider suspends the very node it offboards. `meta.status` is the node's status. Nothing is written."
+  - code: ORG_NODE_PURGE_BLOCKED
+    status: 409
+    title: Conflict
+    detail: "Something outside the subtree still depends on it: remove it first"
+    since: p9/12
+    description: "A purge confirm or resume (`PATCH /api/org-node-offboardings/{id}` to `PURGE_SCHEDULED` or `PURGING`) while a record outside the subtree references a record in it, or a custom domain sits at one of its nodes (kn-dev spec p9/12 R39, R45). `meta.blockers` lists them: `{kind: \"reference\", collection, field, count}` and `{kind: \"domain\", id}`, computed through a root binding so no read rule hides one. Nothing changes."
+  - code: EXPORT_INCOMPLETE
+    status: 409
+    title: Conflict
+    detail: "The export does not hold everything the purge would erase"
+    since: p9/12
+    description: "A purge confirm on an offboarding whose export is not `complete` (kn-dev spec p9/12 R33, R39): a content's exported rows differ from the rows stored in the subtree, or the requester's read left fields out. `meta.gaps` lists the contents that differ, each `{part, rows, stored, hiddenFields}` as the manifest's `contents` writes them. A purge never erases what its export left out: retry the export as a caller who reads everything (`PATCH` `status` `EXPORTING` after a cancel and a new start), or cancel."
+  - code: OFFBOARDING_NEEDS_SESSION
+    status: 403
+    title: Forbidden
+    detail: "Handing out or erasing a customer's data needs a signed-in session"
+    since: p9/12
+    description: "A fetch of an offboarding's export file, its early erasure, a purge confirm or a resume (kn-dev spec p9/12 R58) by a caller whose `amr` is not `oidc`: a personal access token, a delegated, service or connected app's token. A start and a cancel take a token."
   - code: ORG_NODE_HAS_CHILDREN
     status: 409
     title: Conflict
@@ -2496,6 +2526,24 @@ constraints:
   - code: signInMethodNotAbove
     since: p9/09
     description: "An `org-node-email-domains` write whose `signInMethod` names a node-bound method whose node is neither the domain's node nor an ancestor of it (kn-dev spec p9/09 R5, R23). Pointer `/data/attributes/signInMethod` on an add or a change of the method, `/data/relationships/orgNode` on a move."
+  - code: settingNotNodeScoped
+    since: p9/12
+    description: "An `org-node-templates` `settings` key that names no setting definition taking the `org-node` scope, or a `protected` one (kn-dev spec p9/12 R3). Pointer `/data/attributes/settings/<key>`."
+  - code: seedCollectionNotNodeScoped
+    since: p9/12
+    description: "An `org-node-templates` seed whose `collection` is not a user collection with `treeScope: node` (kn-dev spec p9/12 R4): a seed record sits at the provisioned node. Pointer `/data/attributes/seed/<i>/collection`."
+  - code: seedReference
+    since: p9/12
+    description: "An `org-node-templates` seed reference that names no other seed of the same template by `{collection, key}` (kn-dev spec p9/12 R4): a template holds no ids. Pointer `/data/attributes/seed/<i>/references/<field>`."
+  - code: seedCycle
+    since: p9/12
+    description: "The seeds of an `org-node-templates` item reference each other in a cycle, so no order writes each after the seeds it names (kn-dev spec p9/12 R4). Pointer `/data/attributes/seed`."
+  - code: adminProfileMissing
+    since: p9/12
+    description: "A provision with `admin` from a template that names no `adminProfile` (kn-dev spec p9/12 R12). Pointer `/data/attributes/admin`."
+  - code: exportNotConfirmed
+    since: p9/12
+    description: "A purge confirm whose `confirmExportSha256` is not the SHA-256 of the export's manifest (kn-dev spec p9/12 R39): only the requester can fetch the manifest, so the digest proves the export was fetched. Pointer `/data/attributes/confirmExportSha256`."
 meta:
   - key: children
     since: p9/01
@@ -2646,10 +2694,10 @@ meta:
     description: "The module id of the install that already writes the tenant's `user-entitlements` or `node-entitlements` (`ENTITLEMENTS_WRITER_CONFLICT`)."
   - key: reason
     since: p4/01
-    description: "Why a module fetch failed (`MODULE_FETCH_FAILED`): `CONNECT`, `TLS`, `TIMEOUT`, `STATUS`, `REDIRECT`, `CONTENT_TYPE`, `CONTENT_ENCODING`, `TOO_LARGE` or `DEADLINE`. Why a route call could not be made (`MODULE_UNREACHABLE`: `CONNECT`, `TLS`, `BLOCKED`, `RESET`, `NOT_DEPLOYED`) or its answer not passed on (`MODULE_RESPONSE_INVALID`: `STATUS`, `CONTENT_TYPE`, `CONTENT_ENCODING`, `TOO_LARGE`, `HANDSHAKE`; kn-dev spec p4/06 C16, C17; `CONTENT_LENGTH`, kn-dev spec p4/16). (kn-dev spec p4/11) Why a module's hook or validator could not answer: `MODULE_FAILED`'s `fuel`, `memory`, `stack`, `trap`, `invalid-verdict`, `invalid-change`, `input-too-large`, `output-too-large`, `call-limit`, `forbidden`; `MODULE_UNAVAILABLE`'s `deadline`, `busy`, `compiling`, `unavailable`, `not-deployed`. (kn-dev spec p4/14 C2) The rule a settings value breaks (`SETTING_INVALID`): `ISOLATED_ORIGIN_SHARED`, retired by kn-dev spec p4/16 C17. (kn-dev spec p4/07 C10, C12) Why a port call's provider could not serve it (`PORT_PROVIDER_UNAVAILABLE`): `no-provider`, `not-active`, `degraded`, `not-deployed`, `unreachable`; or why its answer was refused (`PORT_ANSWER_INVALID`): `shape`, `too-large`. (kn-dev spec p4/13 C5) Why a `member-quotas` collection is refused beyond its kind (`MEMBER_QUOTA_COLLECTION_INVALID`): `owner-scope`. (kn-dev spec p5/18 C22) Why kn-observability's metrics store refused a route (`TELEMETRY_QUERY_FAILED`): `metric-missing`. (kn-dev spec p5/16 C4, C5) Why a direct action call could not reach its module (`MODULE_UNAVAILABLE`: `degraded`, `unreachable`, `module-status`, `not-deployed`) or its answer was refused (`MODULE_RESPONSE_INVALID`: `accepted`, `shape`, `output`, `error-name`, `too-large`). (kn-dev spec p5/16 C8) Why a delegated request may not write a flow run (`FORBIDDEN`): `delegatedTestRun` (a `test: true` launch), `delegatedRetry` (a `retryOf`). (kn-dev spec p8/06 R12) Why a request does not carry out its operation plan (`PLAN_MISMATCH`): `state`, `session`, `actor`, `operation`, `digest`, `binding` (kn-dev spec p9/06 R33). (kn-dev spec p8/06 R3) `delegated-read` on `PERMISSION_NOT_GRANTABLE`: a `readOnlySystem` name whose catalog entry is not `delegationReadable`, or that is also in `delegated.system`."
+    description: "Why a module fetch failed (`MODULE_FETCH_FAILED`): `CONNECT`, `TLS`, `TIMEOUT`, `STATUS`, `REDIRECT`, `CONTENT_TYPE`, `CONTENT_ENCODING`, `TOO_LARGE` or `DEADLINE`. Why a route call could not be made (`MODULE_UNREACHABLE`: `CONNECT`, `TLS`, `BLOCKED`, `RESET`, `NOT_DEPLOYED`) or its answer not passed on (`MODULE_RESPONSE_INVALID`: `STATUS`, `CONTENT_TYPE`, `CONTENT_ENCODING`, `TOO_LARGE`, `HANDSHAKE`; kn-dev spec p4/06 C16, C17; `CONTENT_LENGTH`, kn-dev spec p4/16). (kn-dev spec p4/11) Why a module's hook or validator could not answer: `MODULE_FAILED`'s `fuel`, `memory`, `stack`, `trap`, `invalid-verdict`, `invalid-change`, `input-too-large`, `output-too-large`, `call-limit`, `forbidden`; `MODULE_UNAVAILABLE`'s `deadline`, `busy`, `compiling`, `unavailable`, `not-deployed`. (kn-dev spec p4/14 C2) The rule a settings value breaks (`SETTING_INVALID`): `ISOLATED_ORIGIN_SHARED`, retired by kn-dev spec p4/16 C17. (kn-dev spec p4/07 C10, C12) Why a port call's provider could not serve it (`PORT_PROVIDER_UNAVAILABLE`): `no-provider`, `not-active`, `degraded`, `not-deployed`, `unreachable`; or why its answer was refused (`PORT_ANSWER_INVALID`): `shape`, `too-large`. (kn-dev spec p4/13 C5) Why a `member-quotas` collection is refused beyond its kind (`MEMBER_QUOTA_COLLECTION_INVALID`): `owner-scope`. (kn-dev spec p5/18 C22) Why kn-observability's metrics store refused a route (`TELEMETRY_QUERY_FAILED`): `metric-missing`. (kn-dev spec p5/16 C4, C5) Why a direct action call could not reach its module (`MODULE_UNAVAILABLE`: `degraded`, `unreachable`, `module-status`, `not-deployed`) or its answer was refused (`MODULE_RESPONSE_INVALID`: `accepted`, `shape`, `output`, `error-name`, `too-large`). (kn-dev spec p5/16 C8) Why a delegated request may not write a flow run (`FORBIDDEN`): `delegatedTestRun` (a `test: true` launch), `delegatedRetry` (a `retryOf`). (kn-dev spec p8/06 R12) Why a request does not carry out its operation plan (`PLAN_MISMATCH`): `state`, `session`, `actor`, `operation`, `digest`, `binding` (kn-dev spec p9/06 R33). (kn-dev spec p8/06 R3) `delegated-read` on `PERMISSION_NOT_GRANTABLE`: a `readOnlySystem` name whose catalog entry is not `delegationReadable`, or that is also in `delegated.system`. (kn-dev spec p9/12 R39) `requester` on `FORBIDDEN`: a purge confirm by a caller other than the offboarding's requester at its assignment."
   - key: status
     since: p4/01
-    description: "The HTTP status the module's host answered (`MODULE_FETCH_FAILED` `STATUS`), or the module's `5xx` on a route call (`MODULE_ERROR`, kn-dev spec p4/06 C16), or a port provider's status other than `200`, `502`, `503` and `504` (`PORT_ANSWER_INVALID`, kn-dev spec p4/07 C12)."
+    description: "The HTTP status the module's host answered (`MODULE_FETCH_FAILED` `STATUS`), or the module's `5xx` on a route call (`MODULE_ERROR`, kn-dev spec p4/06 C16), or a port provider's status other than `200`, `502`, `503` and `504` (`PORT_ANSWER_INVALID`, kn-dev spec p4/07 C12). (kn-dev spec p9/12 R23) The node's status on `ORG_NODE_NOT_SUSPENDED`."
   - key: expected
     since: p4/01
     description: "The digest a module file was pinned to, lower-case hex (`MODULE_DIGEST_MISMATCH`)."
@@ -2673,7 +2721,7 @@ meta:
     description: "The id of the install a module error is about (`MODULE_ALREADY_INSTALLED`, a tenant's `MODULE_VERSION_IN_USE`; kn-dev spec p4/03)."
   - key: blockers
     since: p4/03
-    description: "A module plan's blockers, each `{code, detail, pointer?, meta?}` (`findings`; `PLAN_BLOCKED` of a module apply, `MODULE_ENABLE_BLOCKED`; kn-dev spec p4/03 C5, C23)."
+    description: "A module plan's blockers, each `{code, detail, pointer?, meta?}` (`findings`; `PLAN_BLOCKED` of a module apply, `MODULE_ENABLE_BLOCKED`; kn-dev spec p4/03 C5, C23). (kn-dev spec p9/12 R39) What blocks a purge (`ORG_NODE_PURGE_BLOCKED`): `{kind: \"reference\", collection, field, count}` and `{kind: \"domain\", id}`."
   - key: port
     since: p4/07
     description: "The port a port call names (`PORT_NOT_DECLARED`, `PORT_PROVIDER_UNAVAILABLE`, `PORT_OPERATION_UNKNOWN`, `PORT_TIMEOUT`, `PORT_ANSWER_INVALID`; kn-dev spec p4/07)."
@@ -2686,6 +2734,15 @@ meta:
   - key: collection
     since: p8/06
     description: "The system collection whose `agent.write` is `plan`, on a delegated records write refused `OPERATION_NEEDS_APPROVAL` (kn-dev spec p8/06 R8)."
+  - key: offboarding
+    since: p9/12
+    description: "The id of the offboarding that froze an overlapping subtree (`ORG_NODE_OFFBOARDING` on an offboarding start, kn-dev spec p9/12 R23)."
+  - key: gaps
+    since: p9/12
+    description: "The export contents whose counts or fields differ, each `{part, rows, stored, hiddenFields}` (`EXPORT_INCOMPLETE`, kn-dev spec p9/12 R33, R39)."
+  - key: template
+    since: p9/12
+    description: "Which member of a provision's template failed, as `{member}`: `/settings/<key>` or `/seed/<i>` (a provision's failed setting or seed write, kn-dev spec p9/12 R10, R11); a seed's own pointer is in `meta.pointer`."
 notServed:
   - code: COLLECTION_REFERENCED
     status: 409

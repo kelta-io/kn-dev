@@ -812,6 +812,312 @@
       ],
       "idempotent": true,
       "since": "p6/12"
+    },
+    {
+      "key": "org-node.provision",
+      "displayName": "Provision an org node",
+      "category": "org-tree",
+      "description": "Provisions a node from a template, as the run's identity at the run's node, with the checks of POST /api/org-node-provisions (kn-dev spec p9/12 R7-R15, R20). The node, its values and its seeds commit with the step, so a retried or resumed step never makes a second one.",
+      "kind": "core",
+      "owner": "core",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "template",
+          "parent",
+          "name"
+        ],
+        "properties": {
+          "template": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "The `org-node-templates` key (its `name`). A literal is a reference of the flow (`x-kn-ref`): the template cannot be deleted while a flow names it (`409 IN_USE`).",
+            "x-kn-ref": {
+              "type": "org-node-templates",
+              "by": "key",
+              "scope": "tenant",
+              "onDelete": "restrict"
+            }
+          },
+          "parent": {
+            "type": "string",
+            "minLength": 36,
+            "maxLength": 36,
+            "description": "The new node's parent, within the run's reach."
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "The new node's name."
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "externalKey": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "admin": {
+            "type": "object",
+            "description": "The first admin to invite (R12). A run has no signed-in session, so a step that names one fails with `OrgNode.Forbidden` (`details.pointer` `/admin`)."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "orgNode",
+          "seedCount",
+          "settingCount",
+          "invitation"
+        ],
+        "properties": {
+          "orgNode": {
+            "type": "string",
+            "minLength": 36,
+            "maxLength": 36,
+            "description": "The new node's id."
+          },
+          "seedCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "settingCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "invitation": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The first admin's invitation id, else null."
+          }
+        }
+      },
+      "errors": [
+        "OrgNode.Forbidden",
+        "OrgNode.NotFound",
+        "OrgNode.Conflict",
+        "OrgNode.Invalid",
+        "OrgNode.Busy",
+        "Record.ActorUnavailable"
+      ],
+      "timeoutSeconds": 30,
+      "maxTimeoutSeconds": 30,
+      "retry": [
+        {
+          "errorEquals": [
+            "OrgNode.Busy"
+          ],
+          "maxRetries": 10,
+          "intervalSeconds": 5,
+          "backoffRate": 1.5
+        }
+      ],
+      "idempotent": true,
+      "since": "p9/12"
+    },
+    {
+      "key": "org-node.suspend",
+      "displayName": "Suspend an org node",
+      "category": "org-tree",
+      "description": "Suspends a node within the run's reach, as the run's identity, with the checks of a status PATCH of /api/org-nodes (kn-dev spec p9/12 R20). Commits with the step.",
+      "kind": "core",
+      "owner": "core",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "node"
+        ],
+        "properties": {
+          "node": {
+            "type": "string",
+            "minLength": 36,
+            "maxLength": 36,
+            "description": "The node to suspend."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "orgNode",
+          "status"
+        ],
+        "properties": {
+          "orgNode": {
+            "type": "string",
+            "minLength": 36,
+            "maxLength": 36,
+            "description": "The node's id."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ACTIVE",
+              "SUSPENDED"
+            ]
+          }
+        }
+      },
+      "errors": [
+        "OrgNode.Forbidden",
+        "OrgNode.NotFound",
+        "OrgNode.Conflict",
+        "OrgNode.Invalid",
+        "OrgNode.Busy",
+        "Record.ActorUnavailable"
+      ],
+      "timeoutSeconds": 30,
+      "maxTimeoutSeconds": 30,
+      "retry": [
+        {
+          "errorEquals": [
+            "OrgNode.Busy"
+          ],
+          "maxRetries": 10,
+          "intervalSeconds": 5,
+          "backoffRate": 1.5
+        }
+      ],
+      "idempotent": true,
+      "since": "p9/12"
+    },
+    {
+      "key": "org-node.resume",
+      "displayName": "Resume an org node",
+      "category": "org-tree",
+      "description": "Resumes a suspended node within the run's reach, as the run's identity, with the checks of a status PATCH of /api/org-nodes; a node suspended above the run's node stays suspended (kn-dev spec p9/12 R20). Commits with the step.",
+      "kind": "core",
+      "owner": "core",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "node"
+        ],
+        "properties": {
+          "node": {
+            "type": "string",
+            "minLength": 36,
+            "maxLength": 36,
+            "description": "The node to resume."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "orgNode",
+          "status"
+        ],
+        "properties": {
+          "orgNode": {
+            "type": "string",
+            "minLength": 36,
+            "maxLength": 36,
+            "description": "The node's id."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ACTIVE",
+              "SUSPENDED"
+            ]
+          }
+        }
+      },
+      "errors": [
+        "OrgNode.Forbidden",
+        "OrgNode.NotFound",
+        "OrgNode.Conflict",
+        "OrgNode.Invalid",
+        "OrgNode.Busy",
+        "Record.ActorUnavailable"
+      ],
+      "timeoutSeconds": 30,
+      "maxTimeoutSeconds": 30,
+      "retry": [
+        {
+          "errorEquals": [
+            "OrgNode.Busy"
+          ],
+          "maxRetries": 10,
+          "intervalSeconds": 5,
+          "backoffRate": 1.5
+        }
+      ],
+      "idempotent": true,
+      "since": "p9/12"
+    },
+    {
+      "key": "org-node.offboard",
+      "displayName": "Offboard an org node",
+      "category": "org-tree",
+      "description": "Starts the offboarding of a suspended node, as the run's identity, with the checks of POST /api/org-node-offboardings (kn-dev spec p9/12 R20, R23). Only a run at the root binding that a person started (not under runAs) may; the export's hand-out and the purge stay a signed-in person's steps (R58). Commits with the step.",
+      "kind": "core",
+      "owner": "core",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "node"
+        ],
+        "properties": {
+          "node": {
+            "type": "string",
+            "minLength": 36,
+            "maxLength": 36,
+            "description": "The suspended node to offboard."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "offboarding"
+        ],
+        "properties": {
+          "offboarding": {
+            "type": "string",
+            "minLength": 36,
+            "maxLength": 36,
+            "description": "The started `org-node-offboardings` row's id."
+          }
+        }
+      },
+      "errors": [
+        "OrgNode.Forbidden",
+        "OrgNode.NotFound",
+        "OrgNode.Conflict",
+        "OrgNode.Invalid",
+        "OrgNode.Busy",
+        "Record.ActorUnavailable"
+      ],
+      "timeoutSeconds": 30,
+      "maxTimeoutSeconds": 30,
+      "retry": [
+        {
+          "errorEquals": [
+            "OrgNode.Busy"
+          ],
+          "maxRetries": 10,
+          "intervalSeconds": 5,
+          "backoffRate": 1.5
+        }
+      ],
+      "idempotent": true,
+      "since": "p9/12"
     }
   ]
 }

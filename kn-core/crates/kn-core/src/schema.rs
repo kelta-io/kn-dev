@@ -662,8 +662,13 @@ mod tests {
             "org_node_domain_check",
             "org_node_email_domain",
             "org_node_email_domain_check",
+            "org_node_export_part",
             "org_node_invitation",
+            "org_node_offboarding",
             "org_node_period_usage",
+            "org_node_purged_record",
+            "org_node_template",
+            "org_node_tombstone",
             "org_node_type",
             "org_node_usage",
             "outbox",
@@ -814,6 +819,8 @@ mod tests {
         // `acme_account` and `acme_order_start` are platform tables (RLS forced, no policy).
         // Kn-dev spec p9/09's `org_node_email_domain` and `org_node_email_domain_check` are tenant
         // tables (no platform table, R10).
+        // Kn-dev spec p9/12's `org_node_template`, `org_node_offboarding`, `org_node_export_part`,
+        // `org_node_purged_record` and `org_node_tombstone` are tenant tables.
         let tables = [
             "acme_account",
             "acme_order_start",
@@ -914,8 +921,13 @@ mod tests {
             "org_node_domain_check",
             "org_node_email_domain",
             "org_node_email_domain_check",
+            "org_node_export_part",
             "org_node_invitation",
+            "org_node_offboarding",
             "org_node_period_usage",
+            "org_node_purged_record",
+            "org_node_template",
+            "org_node_tombstone",
             "org_node_type",
             "org_node_usage",
             "outbox",

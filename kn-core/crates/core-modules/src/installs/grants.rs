@@ -1160,6 +1160,8 @@ mod tests {
                 "MANAGE_TENANTS",
                 "MANAGE_USERS",
                 "MODIFY_ALL_DATA",
+                // Kn-dev spec p9/12 R22: offboarding is never delegated.
+                "OFFBOARD_ORG_NODES",
             ]
         );
         for row in seed["records"].as_array().unwrap() {

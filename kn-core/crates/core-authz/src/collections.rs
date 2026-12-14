@@ -1069,7 +1069,7 @@ mod tests {
             .filter(|name| defined_at(false, &registry, name, |_| true))
             .collect();
         opened.sort_unstable();
-        assert_eq!(opened, ["org-node-types", "org-nodes", "users"]);
+        assert_eq!(opened, ["org-node-templates", "org-node-types", "org-nodes", "users"]);
 
         let mut schema = json!({
             "fields": [{"name": "email"}, {"name": "profileId"}, {"name": "firstName"}],

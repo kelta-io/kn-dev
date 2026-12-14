@@ -439,6 +439,18 @@ pub const CORE_FILES: &[(&str, &str)] = &[
         include_str!("../../../metadata/system/collections/org-node-domains.json"),
     ),
     (
+        "collections/org-node-templates.json",
+        include_str!("../../../metadata/system/collections/org-node-templates.json"),
+    ),
+    (
+        "collections/org-node-offboardings.json",
+        include_str!("../../../metadata/system/collections/org-node-offboardings.json"),
+    ),
+    (
+        "collections/org-node-tombstones.json",
+        include_str!("../../../metadata/system/collections/org-node-tombstones.json"),
+    ),
+    (
         "collections/org-node-domain-checks.json",
         include_str!("../../../metadata/system/collections/org-node-domain-checks.json"),
     ),

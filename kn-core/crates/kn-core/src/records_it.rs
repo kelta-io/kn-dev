@@ -59,6 +59,7 @@ mod cascade;
 mod hooks;
 mod org_node;
 // Kn-dev spec p9/06.
+mod freeze;
 mod outbox_it;
 mod placement;
 mod reach;

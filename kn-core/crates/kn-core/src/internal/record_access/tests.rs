@@ -255,3 +255,55 @@ fn a_route_call_names_the_callers_binding() {
     .unwrap();
     assert!(port.binding.is_none());
 }
+
+/// Kn-dev spec p9/12 R36: a purged record in a live export's ledger `exists`; it is `read` by its
+/// requester at the requesting assignment only (not through a delegation, not by another user,
+/// an install or at another assignment), and never `update`d. An id not in the ledger keeps
+/// the decision's answer.
+#[test]
+fn purged_record_answers_from_the_ledger() {
+    let purged = Uuid::now_v7();
+    let other_id = Uuid::now_v7();
+    let requester = Uuid::parse_str(USER).unwrap();
+    let assignment = Uuid::parse_str(ASSIGNMENT).unwrap();
+    let node = Uuid::parse_str(NODE).unwrap();
+    let held = [(purged, requester, assignment)];
+    let forwarded = |principal: Principal, via: Option<Uuid>, assignment: Uuid| Forwarded {
+        module_id: "kn-files".to_owned(),
+        tenant: TenantId::parse(TENANT).unwrap(),
+        principal,
+        via,
+        binding: Some(kn_service::assertion::Binding { node, assignment }),
+    };
+    let decided = || json!({"records": [{"id": purged, "allowed": false}, {"id": other_id, "allowed": true}]});
+    let answer = |action: Action, f: &Forwarded| {
+        let mut body = decided();
+        apply_ledger(&mut body, &held, action, f);
+        (
+            body["records"][0]["allowed"].clone(),
+            body["records"][1]["allowed"].clone(),
+        )
+    };
+    let own = forwarded(Principal::User(requester), None, assignment);
+    assert_eq!(answer(Action::Read, &own), (json!(true), json!(true)));
+    assert_eq!(answer(Action::Update, &own), (json!(false), json!(true)));
+    let elsewhere = forwarded(Principal::User(requester), None, Uuid::now_v7());
+    assert_eq!(answer(Action::Read, &elsewhere).0, json!(false));
+    let delegated = forwarded(Principal::User(requester), Some(Uuid::now_v7()), assignment);
+    assert_eq!(answer(Action::Read, &delegated).0, json!(false));
+    let someone = forwarded(Principal::User(Uuid::now_v7()), None, assignment);
+    assert_eq!(answer(Action::Read, &someone).0, json!(false));
+    let install = forwarded(Principal::Service(Uuid::now_v7()), None, assignment);
+    assert_eq!(answer(Action::Read, &install).0, json!(false));
+    // A job's `exists`.
+    let mut body = json!({"collectionExists": false, "records": [{"id": purged, "exists": false}, {"id": other_id, "exists": false}]});
+    apply_ledger(
+        &mut body,
+        &held,
+        Action::Exists,
+        &forwarded(Principal::Job, None, assignment),
+    );
+    assert_eq!(body["collectionExists"], json!(true));
+    assert_eq!(body["records"][0]["exists"], json!(true));
+    assert_eq!(body["records"][1]["exists"], json!(false));
+}

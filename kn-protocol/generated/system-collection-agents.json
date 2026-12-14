@@ -642,6 +642,53 @@
     },
     {
       "agent": {
+        "detail": "An offboarding erases a subtree for good: a person starts, confirms and cancels it, and reads it, never an agent (kn-dev spec p9/12 R22, R55).",
+        "read": false,
+        "reason": "refused",
+        "write": "never"
+      },
+      "kind": "log",
+      "name": "org-node-offboardings",
+      "readOnly": true,
+      "readPermission": [
+        "OFFBOARD_ORG_NODES",
+        "VIEW_SETUP"
+      ],
+      "source": "collections/org-node-offboardings.json"
+    },
+    {
+      "agent": {
+        "detail": "A template decides what every node made from it starts with, and MANAGE_ORG_TREE is not delegation-grantable: a template is written only through a plan a person approves (spec p9/12 R6).",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "config",
+      "name": "org-node-templates",
+      "readOnly": false,
+      "readPermission": [
+        "MANAGE_ORG_TREE",
+        "VIEW_SETUP"
+      ],
+      "source": "collections/org-node-templates.json"
+    },
+    {
+      "agent": {
+        "detail": "What is left of a purged node; written by the purge only, read by a person (kn-dev spec p9/12 R55).",
+        "read": false,
+        "reason": "refused",
+        "write": "never"
+      },
+      "kind": "log",
+      "name": "org-node-tombstones",
+      "readOnly": true,
+      "readPermission": [
+        "MANAGE_ORG_TREE",
+        "VIEW_SETUP"
+      ],
+      "source": "collections/org-node-tombstones.json"
+    },
+    {
+      "agent": {
         "detail": "MANAGE_ORG_TREE is not delegation-grantable, so a type is written only through a plan a person approves (spec p9/01 C10).",
         "read": true,
         "write": "plan"

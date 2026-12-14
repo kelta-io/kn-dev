@@ -402,6 +402,35 @@ of spec p3/03. The documents tool `document.generate` (kn-dev spec p6/12 C29,
   with a dynamic value (`"amount.$"`) still names its field; a dynamic member is checked when the
   step runs. A literal that names no collection is the reference walker's `400 reference`.
 
+## Org node tools (kn-dev spec p9/12 R20, R21)
+
+Four step tools act on the org tree: `org-node.provision`, `org-node.suspend`, `org-node.resume`
+and `org-node.offboard` (`flow-tools` rows of kind `core`, owner `core`, category `org-tree`;
+kn-core `org_lifecycle::tools`, a security path). Each runs in its step's transaction at the run's
+node as the run's identity (p9/06 R18) and makes the decision its HTTP operation makes for that
+binding; each commits with its step (`idempotent: true`).
+
+- `org-node.provision` (`template` the `org-node-templates` key, an `x-kn-ref` `onDelete:
+  restrict`; `parent`, `name`, `description`, `externalKey`, `admin`) is
+  `POST /api/org-node-provisions`' `provision_in` (R7–R15), output `{orgNode, seedCount,
+  settingCount, invitation}`. A run has no signed-in caller, so a step that names `admin` fails
+  `OrgNode.Forbidden` at `/data/attributes/admin` (an invitation needs a person's session).
+- `org-node.suspend` and `org-node.resume` (`node`) are a status `PATCH` of `org-nodes` through
+  the record entry (`core_api::records::composed_update`), with 01's, 02's and 07's rules (07
+  R11's stamp is the run's node), output `{orgNode, status}`.
+- `org-node.offboard` (`node`) is `POST /api/org-node-offboardings`' start (R22, R23), output
+  `{offboarding}`, only in a run bound at the root and never in a run tree whose root acts as its
+  flow's `runAs` (`flow_run.actor_source` `RUN_AS`): both `OrgNode.Forbidden`. It hands out and
+  erases nothing; the export, the confirmation and the purge need a signed-in person (R58).
+- **Errors** (R21): `OrgNode.Forbidden` (403), `OrgNode.NotFound` (404, or a `reference` /
+  `orgNodeNotInReach` refusal), `OrgNode.Conflict` (409), `OrgNode.Invalid` (400, 422),
+  `OrgNode.Busy` (429, 503), each with `details` `code` and `pointer`. p9/06 R18's
+  `root-collection` refusal does not apply: these are not record tools. A tree lock not granted
+  within `org-tree.lock-timeout-ms` poisons the step's transaction (kn-db `lock_org_tree`): the
+  tool answers `OrgNode.Busy`, and the engine, which can only roll that transaction back, retries
+  the step's job, so the step runs again once the lock is free (DB test
+  `authz_it::org_node_tools::busy_is_retryable`).
+
 ## Webhook flows (spec p3/14)
 
 A flow whose trigger is `{"type": "webhook", "config": {"secret": "<credential>"}}` is started by

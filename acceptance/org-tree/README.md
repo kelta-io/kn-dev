@@ -18,6 +18,31 @@ picked up the previous case's read, and now counts only events at A1. The server
 tool below the root read a `root` collection, because the record entry's tool path skipped
 `refused_off_root` (fixed in core-api).
 
+**p9/12's run (2026-12-14): with `KN_PHASE=9
+KN_SLICES=p9/01,p9/02,p9/03,p9/04,p9/05,p9/06,p9/07,p9/08,p9/10,p9/11,p9/12,p9/13`, 249 cases passed,
+3 failed and 67 were skipped or not run** (the last full run; its `tagging.spec.ts` failure was
+fixed after it and that file then passed alone, 8 of 8), on a local all-in-one test stack built from
+the branch (`compose.yaml`, `compose/overlays/test.yaml`, `compose/overlays/p2.yaml`,
+`compose/minio.yaml`), with tenants A, B and C, the accounts and tokens of
+`acceptance/gate/fixtures.sh` (`KN_PHASE=2`, run in the gate runner): `ADMIN_TOKEN`, `MEMBER_TOKEN` (a
+Standard User's access token), `TENANT_B_TOKEN`, `PLATFORM_TOKEN`, `ALLOW_MUTATION=1` and the sign-in
+variables, and kn-files' store set by hand as fixtures step 11 does (its sweep schedule left at 15
+minutes). All 23 `@p9-12` cases pass (`provisioning.spec.ts` 12, `offboarding.spec.ts` 11). The two
+failures left are not this slice's: `audit.spec.ts › the tenant can turn ancestor-read audits off`
+writes the protected `audit.ancestor-reads`, which needs the platform-admin grant this stack's
+tenant admin does not hold, and `domains.spec.ts` (no domains overlay or its quota fixture). The
+runs found three faults in the server, fixed in the slice: a template seed's `relationships` member
+is reserved inside a JSON:API attribute value, so a template with a seed reference answered `500`
+(now `references`, spec p9/12 D16); a lifecycle flow tool in a run bound below the root was refused
+`ORG_NODE_NOT_ENFORCED`, since a step runs outside the tree gate (D18); and a history snapshot left
+out `orgNode`, so the purge never erased a deleted record's versions (D19). They found seven in the
+suite: a repeated `externalKey` is `400 unique` (D17), a root lookup read a list as one resource, a
+waiting flow did not declare its signal, a reference in a `down` collection points at or below its
+record (p9/03 R28), the export's settings rows are `setting-values` resources, an erased
+attachment's object goes only once its upload link expires (the case now checks the row), and
+`tagging.spec.ts` had not listed p9/12's three node-admin operations. The stack needed p9/11's
+`kn_infra` grant to `kn_org_root` before bootstrap.
+
 **p9/11's run (2026-12-14): with `KN_PHASE=9
 KN_SLICES=p9/01,p9/02,p9/03,p9/04,p9/05,p9/06,p9/07,p9/08,p9/10,p9/11`, 206 cases passed, 3 failed and
 110 were skipped or not run,** on a local all-in-one test stack with rate admission
@@ -255,7 +280,7 @@ RATE_LIMIT_UNAVAILABLE` to every call of the tenant, the put-back included. `nod
 skips unless `KN_BILLING_INSTALLED=1`: kn-billing, at the
 version with node plans, installed in tenant A. Run them with `p9/11` in `KN_SLICES`.
 
-Slice p9/12's cases (specified, not built yet) need nothing new. `provisioning.spec.ts` builds
+Slice p9/12's cases (built) need nothing new. `provisioning.spec.ts` builds
 p9/07's node-admin fixture and p9/03's person at A and A1 with the `OIDC_*` variables p9/02 uses;
 `ADMIN_TOKEN` writes `org-node-templates` (it needs `MANAGE_ORG_TREE`) and launches flows whose
 runs end on a suspension. `offboarding.spec.ts` runs on `ADMIN_TOKEN`, which must hold `OFFBOARD_ORG_NODES` at a root
@@ -266,7 +291,7 @@ built twice, cancels the first while its purge is scheduled and purges the secon
 tenant's own `org-tree.offboarding.purge-delay-hours` to 1, then 0, and puts the old value back.
 Its cases run in order (`test.describe.serial`). `OFFBOARDING_WAIT_MS` (120000) bounds each wait
 for an export or a purge. The attachment case skips on a stack without kn-files; the member and
-tenant B cases need those tokens. Add `p9/12` to `KN_SLICES` once the slice is built.
+tenant B cases need those tokens. Run them with `p9/12` in `KN_SLICES`.
 
 Slice p9/13's cases need nothing new: `console.spec.ts` builds p9/07's
 node-admin fixture (`support/node-admin.ts`) and signs in one more person, a member at A1, with the

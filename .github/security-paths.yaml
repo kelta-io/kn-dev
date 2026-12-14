@@ -963,6 +963,42 @@ paths:
   - path: /kn-core/metadata/system/collections/node-quotas.json
     spec: p9/11
     reason: "the caps a tenant sets on its org nodes"
+  - path: /kn-core/crates/kn-core/src/org_lifecycle.rs
+    spec: p9/12
+    reason: "the offboarding export's routes: only the requester fetches or erases a node's exported data"
+  - path: /kn-core/crates/kn-core/src/org_lifecycle/
+    spec: p9/12
+    reason: "provision (a node, its values written with the template's authority, seeds as the caller, its first admin), the end of a suspended subtree's work, offboarding and purge"
+  - path: /kn-core/crates/kn-core/migrations/0160_org_node_lifecycle.sql
+    spec: p9/12
+    reason: "the offboarding, its export and the purge ledger: what a purge erases and what it keeps"
+  - path: /kn-core/crates/kn-core/migrations/0161_org_node_freeze.sql
+    spec: p9/12
+    reason: "the freeze trigger: which writes a frozen subtree refuses, and that only a purge deletes there"
+  - path: /kn-core/crates/kn-core/migrations/0162_org_node_purge_updates.sql
+    spec: p9/12
+    reason: "the freeze trigger's one update exception: the purge's own reference clears, in its transaction only"
+  - path: /kn-core/metadata/system/records/flow-tools.json
+    spec: p9/12
+    reason: "the flow tools' catalog: the org node tools act on the tree as the run's identity"
+  - path: /kn-core/metadata/system/collections/org-node-templates.json
+    spec: p9/12
+    reason: "who writes the settings, seed records and admin profile every provisioned node starts with"
+  - path: /kn-core/metadata/system/collections/org-node-offboardings.json
+    spec: p9/12
+    reason: "who reads offboardings that freeze, export and erase a subtree"
+  - path: /kn-core/metadata/system/collections/org-node-tombstones.json
+    spec: p9/12
+    reason: "what is kept of a purged node"
+  - path: /kn-protocol/openapi/core/org-lifecycle.yaml
+    spec: p9/12
+    reason: "the contract of provisioning, offboarding, the export and the purge"
+  - path: /kn-protocol/schemas/core/org-node-offboarding.v1.schema.json
+    spec: p9/12
+    reason: "the purge confirmation's shape: the export digest that authorizes an erasure"
+  - path: /kn-protocol/schemas/events/records-erased.v1.schema.json
+    spec: p9/12
+    reason: "the event on which kn-files deletes a purged record's attachments"
   - path: /kn-core/metadata/system/collections/ui-hierarchies.json
     spec: p9/13
     reason: "its treeScope decides which bindings read and write tree definitions (kn-dev spec p9/13 R3)."

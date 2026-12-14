@@ -42,6 +42,7 @@ nothing (spec 05 C1).
 | `password-change` | the self-service change (`UserExcept(caller grant)`) and the forced change (`User`) (`passwords.md`) |
 | `user-inactive` | the refresh grant's user check (`Grant`); the user rule (`User`, `UserCreatedBefore`); the service-token mint's stale `kn-module-host` grant (`Grant`, `service-tokens.md`) |
 | `tenant-inactive` | the refresh grant's tenant check (`Grant`); the tenant rule (`User`, `UserCreatedBefore`) |
+| `user-anonymized` | the user rule for a user core anonymized (`User`; kn-dev spec p9/12 R50: the same transaction erases the user's credentials, `sessions.md` → An anonymized user). Like `user-inactive` and `tenant-inactive`, it also revokes the delegated grants in which the user is the acting principal |
 
 `refresh::revoke_in_own_tx(state, ctx, user, selector, reason)` runs the procedure in a
 `TenantTx` of its own under `user`'s lock. The refresh grant, code reuse and the revocation

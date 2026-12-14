@@ -1187,6 +1187,8 @@ impl Pipeline {
         api_tools_scope(request.actor, collection)?;
         bulk_jobs_scope(request.actor, collection)?;
         org_invitations_scope(request.actor, collection)?;
+        org_node_provision_scope(request.actor, collection, matches!(write, Some(Write::Create)))?;
+        org_node_purge_scope(request.actor, collection, matches!(write, Some(Write::Update)))?;
         if !request.actor.is_api_caller() {
             return Ok(());
         }
@@ -2111,6 +2113,8 @@ impl Pipeline {
             .ok_or(WriteError::NotFound)?;
         check_pre_locked(&before, &pre_locked)?;
         personal::check_reach(collection, &before, self.personal_owner)?;
+        // Kn-dev spec p9/12 R25: a record at a frozen node is not deleted (but by the purge).
+        crate::placement::stored_frozen(tx, collection, &before, true).await?;
         let checked = precondition(&before);
         let locked = match checked {
             Err(WriteError::NotFound) => false,
@@ -2647,6 +2651,31 @@ fn bulk_jobs_scope(actor: &Actor, collection: &Collection) -> Result<(), WriteEr
     }
     Err(WriteError::Forbidden(format!(
         "The bulk jobs writer does not write {}",
+        collection.name()
+    )))
+}
+
+/// Kn-dev spec p9/12 R49: `ORG_NODE_PURGE`'s scope is closed: `users` updates only.
+fn org_node_purge_scope(actor: &Actor, collection: &Collection, update: bool) -> Result<(), WriteError> {
+    if *actor != Actor::Platform(PlatformWriter::ORG_NODE_PURGE) || (update && collection.name() == "users") {
+        return Ok(());
+    }
+    Err(WriteError::Forbidden(format!(
+        "The purge writer does not write {}",
+        collection.name()
+    )))
+}
+
+/// Kn-dev spec p9/12 R10: `ORG_NODE_PROVISION`'s scope is closed: a provision's `setting-values`
+/// rows only, never an update or a delete.
+fn org_node_provision_scope(actor: &Actor, collection: &Collection, create: bool) -> Result<(), WriteError> {
+    if *actor != Actor::Platform(PlatformWriter::ORG_NODE_PROVISION)
+        || (create && collection.name() == "setting-values")
+    {
+        return Ok(());
+    }
+    Err(WriteError::Forbidden(format!(
+        "The provision writer does not write {}",
         collection.name()
     )))
 }

@@ -1336,6 +1336,95 @@ pub const ENTRIES: &[CatalogEntry] = &[
         lane: Some(Lane::Ordinary),
         producers: &["kn-core"],
     },
+    // Kn-dev spec p9/12 R54: provisioning, offboarding, the export, the purge and anonymization.
+    CatalogEntry {
+        name: "org-node.provisioned",
+        category: "config",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "org-node.offboarding-started",
+        category: "config",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "org-node.offboarding-cancelled",
+        category: "config",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "org-node.export-ready",
+        category: "config",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "org-node.export-failed",
+        category: "config",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "org-node.export-downloaded",
+        category: "access",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "org-node.purge-scheduled",
+        category: "config",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "org-node.purge-blocked",
+        category: "config",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "org-node.purged",
+        category: "config",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "org-node.export-erased",
+        category: "config",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "user.anonymized",
+        category: "user",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
     // Kn-dev spec p6/04 → Events: kn-files' attachments.
     CatalogEntry {
         name: "files.attachment.created",
@@ -1432,7 +1521,7 @@ mod tests {
     #[test]
     fn entries_match_the_vendored_catalog() {
         let file: Vec<FileEntry> = file_entries().unwrap().into_iter().filter(|e| e.audit).collect();
-        assert_eq!(file.len(), 158);
+        assert_eq!(file.len(), 169);
         assert_eq!(file.len(), ENTRIES.len());
         for found in file {
             let entry = entry(&found.event_type).unwrap();
@@ -1452,12 +1541,15 @@ mod tests {
     #[test]
     fn triggerable_entries_carry_their_permission_and_input() {
         let triggerable: Vec<FileEntry> = file_entries().unwrap().into_iter().filter(|e| e.triggerable).collect();
-        assert_eq!(triggerable.len(), 19);
+        assert_eq!(triggerable.len(), 20);
         for entry in triggerable {
             assert!(entry.audit && entry.scope == "tenant", "{}", entry.event_type);
             // Kn-dev spec p4/04 C31: a module's health entries are read with the installs' permission.
             let permission = if entry.event_type.starts_with("tenant-module.") {
                 "VIEW_SETUP"
+            } else if entry.event_type.starts_with("org-node.") {
+                // Kn-dev spec p9/12 R54: a purge is read with the tree's permission.
+                "MANAGE_ORG_TREE"
             } else {
                 "MANAGE_USERS"
             };

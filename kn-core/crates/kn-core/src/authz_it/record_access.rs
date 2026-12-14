@@ -403,3 +403,78 @@ async fn answers_within_the_users_reach(pool: PgPoolOptions, connect: PgConnectO
         assert_eq!(bound, [false, true], "{access:?}");
     }
 }
+
+/// Kn-dev spec p9/12 R26: a record at a frozen node is readable and never updatable, so a native
+/// module (kn-files) adds and removes nothing there; a record beside it is unchanged.
+#[sqlx::test(migrations = false)]
+async fn frozen_record_is_not_updatable(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let (_, owner, _, _) = world(&h).await;
+    let x = h.region_node(&h.b, "X").await;
+    let at_root = note(&h, owner, "root").await;
+    let placed = json!({"data": {"type": COLLECTION, "attributes": {"title": "x"},
+        "relationships": {"orgNode": {"data": {"type": "org-nodes", "id": x.to_string()}}}}});
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &api_path(&h.b, COLLECTION),
+            &h.b,
+            Some(h.b.admin),
+            Some(placed),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let at_x = resource_id(&body);
+    let (records, _gate) = state(&h).await;
+    settled(
+        &records,
+        &h,
+        owner,
+        &[&at_root, &at_x],
+        RecordAccess::Update,
+        &[true, true],
+    )
+    .await;
+
+    let suspend = json!({"data": {"type": "org-nodes", "id": x, "attributes": {"status": "SUSPENDED"}}});
+    let (status, body) = h
+        .call(
+            Method::PATCH,
+            &api_path(&h.b, &format!("org-nodes/{x}")),
+            &h.b,
+            Some(h.b.admin),
+            Some(suspend),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let start = json!({"data": {"type": "org-node-offboardings",
+        "relationships": {"orgNode": {"data": {"type": "org-nodes", "id": x}}}}});
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &api_path(&h.b, "org-node-offboardings"),
+            &h.b,
+            Some(h.b.admin),
+            Some(start),
+        )
+        .await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    settled(
+        &records,
+        &h,
+        owner,
+        &[&at_root, &at_x],
+        RecordAccess::Read,
+        &[true, true],
+    )
+    .await;
+    settled(
+        &records,
+        &h,
+        owner,
+        &[&at_root, &at_x],
+        RecordAccess::Update,
+        &[true, false],
+    )
+    .await;
+}

@@ -347,6 +347,26 @@ impl Engine {
     }
 }
 
+impl Engine {
+    /// Kn-dev spec p9/12 R17, R41 (p9/06 R4's ending): fails `run_id` with `Flow.OrgContextEnded`
+    /// and `reason` in `tx`, its tree locked first; its waits close, its signals drop and the runs
+    /// below it are cancelled as any failure does. `false` when the run is gone or already final.
+    /// The caller decides which runs end, and holds or skips their locks.
+    ///
+    /// # Errors
+    /// The run's statements.
+    pub async fn end_context(&self, tx: &mut TenantTx<'_>, run_id: Uuid, reason: &str) -> Result<bool, JobError> {
+        let Some(run) = lock_tree(tx, run_id).await? else {
+            return Ok(false);
+        };
+        if run.is_final() {
+            return Ok(false);
+        }
+        self.0.fail(tx, &run, errors::org_context_ended(reason)).await?;
+        Ok(true)
+    }
+}
+
 /// The span of one flow step.
 pub const STEP_SPAN: &str = "kn.flow.step";
 

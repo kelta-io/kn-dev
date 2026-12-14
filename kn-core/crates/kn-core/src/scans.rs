@@ -329,6 +329,10 @@ const ROOT_BINDINGS: &[(&str, &str)] = &[
     ("kn-core:connected_apps", INTERNAL),
     ("kn-core:documents/preview", ROUTE),
     ("kn-core:documents/retention", BACKGROUND),
+    ("kn-core:org_lifecycle/export", BACKGROUND),
+    ("kn-core:org_lifecycle/erase", BACKGROUND),
+    ("offboarding-blockers", BACKGROUND),
+    ("org-node-purge", BACKGROUND),
     ("kn-core:federation", ROUTE),
     ("kn-core:federation/job", BACKGROUND),
     ("kn-core:federation/provision", INTERNAL),
@@ -336,6 +340,7 @@ const ROOT_BINDINGS: &[(&str, &str)] = &[
     ("kn-core:flow_records", BACKGROUND),
     ("kn-core:internal/email_verifications", INTERNAL),
     ("kn-core:internal/module_records", INTERNAL),
+    ("kn-core:internal/record_access", INTERNAL),
     ("kn-core:internal/portal_signups", INTERNAL),
     ("kn-core:migrate/org_tree", OPERATOR),
     ("kn-core:module_deliveries", BACKGROUND),
@@ -452,6 +457,27 @@ fn request_handlers_bind_the_caller() {
         ROOT_BINDINGS.iter().filter(|(_, why)| *why == ROUTE).count() > 0,
         "request handlers that refuse below the root are classified"
     );
+}
+
+/// Kn-dev spec p9/12 R38: an export's parts are read only by its job (which writes them and
+/// digests them) and its routes; the lifecycle and the erasure only delete them.
+#[test]
+fn export_parts_are_read_only_by_their_routes() {
+    const READERS: &[&str] = &[
+        "kn-core/src/org_lifecycle/download.rs",
+        "kn-core/src/org_lifecycle/export.rs",
+        // The purge's check that the manifest exists (R39, R57): never a part's bytes.
+        "kn-core/src/org_lifecycle/purge.rs",
+    ];
+    let needle = ["FROM ", "org_node_export_part"].concat();
+    let delete = ["DELETE FROM ", "org_node_export_part"].concat();
+    let mut found: Vec<String> = sources()
+        .into_iter()
+        .filter(|(_, text)| text.replace(delete.as_str(), "").contains(needle.as_str()))
+        .map(|(path, _)| path)
+        .collect();
+    found.sort();
+    assert_eq!(found, READERS, "the export parts' readers (kn-dev spec p9/12 R38)");
 }
 
 /// Kn-dev spec p9/08 R11: every SQL reader of `ui_message` names the set it reads, and the

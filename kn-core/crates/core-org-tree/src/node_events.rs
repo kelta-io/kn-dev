@@ -24,6 +24,9 @@ use crate::closure::failed;
 pub const ORG_NODE_CACHE: &str = "org-node";
 /// The queue kind that revokes a suspended subtree's PATs (C7).
 pub const PAT_REVOKE_KIND: &str = "org-node-pat-revoke";
+/// The queue kind that ends a suspended subtree's unfinished flow runs and bulk jobs (kn-dev spec
+/// p9/12 R17); kn-core runs it.
+pub const END_WORK_KIND: &str = "core.org-node.end-work";
 /// The PATs one job attempt revokes per transaction (C7).
 pub const BATCH: i64 = 500;
 
@@ -108,6 +111,12 @@ pub(crate) async fn changed(
             .enqueue(t, &system, new_job(node, context.actor.stamp(tenant)))
             .await
             .map_err(|e| WriteError::Internal(format!("enqueue {PAT_REVOKE_KIND}: {e}")))?;
+        // Kn-dev spec p9/12 R17: the subtree's unfinished work ends at once, by the cutoff.
+        let system = kn_jobs::NodeContext::system(tenant, "org-node-end-work");
+        JobQueue::core()
+            .enqueue(t, &system, end_work_job(node))
+            .await
+            .map_err(|e| WriteError::Internal(format!("enqueue {END_WORK_KIND}: {e}")))?;
     }
     Ok(vec![pending])
 }
@@ -115,6 +124,11 @@ pub(crate) async fn changed(
 /// The job of node `node`, written by `actor` (stamped as the revoker).
 pub fn new_job(node: Uuid, actor: Option<Uuid>) -> NewJob {
     NewJob::new(PAT_REVOKE_KIND, json!({ "nodeId": node, "actorId": actor }))
+}
+
+/// The end-work job of node `node` (kn-dev spec p9/12 R17).
+pub fn end_work_job(node: Uuid) -> NewJob {
+    NewJob::new(END_WORK_KIND, json!({ "nodeId": node }))
 }
 
 /// The handler of [`PAT_REVOKE_KIND`]: batches of [`BATCH`], each in its own `TenantTx` with its

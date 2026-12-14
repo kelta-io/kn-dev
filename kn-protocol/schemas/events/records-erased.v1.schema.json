@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/events/records-erased.v1.schema.json",
+  "title": "RecordsErased v1 (payload of records.erased)",
+  "description": "The payload of `records.erased` (kn-dev spec p9/12 R37, R47, R54), inside a platform-event.v1 envelope on `kelta.record.erased.<tenantId>.<collection>` (stream `KELTA_RECORDS`), whose `orgNodeId` is the offboarded node N. One per batch when an offboarding's export is erased (its retention ends, or the requester erases it): the records named were purged earlier and their ledger rows are gone. kn-files deletes each record's attachments as for a deleted parent (p6/04 C11). Keys in this order: collection, ids, offboarding.",
+  "type": "object",
+  "required": [
+    "collection",
+    "ids",
+    "offboarding"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "collection": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]*$",
+      "maxLength": 63,
+      "description": "The collection's `name`; also the last subject token."
+    },
+    "ids": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 500,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "description": "The records' ids, at most 500 per event (`retention.batch-size` pages are split)."
+    },
+    "offboarding": {
+      "type": "string",
+      "format": "uuid",
+      "description": "The `org-node-offboardings` row whose purge or export erasure this is."
+    }
+  }
+}

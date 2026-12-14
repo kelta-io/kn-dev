@@ -226,6 +226,21 @@
       "treeScope": "root"
     },
     {
+      "name": "org-node-offboardings",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "org-node-templates",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "org-node-tombstones",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
       "name": "org-node-types",
       "treeReads": null,
       "treeScope": "root"

@@ -627,6 +627,14 @@ pub enum DdlOp {
         /// The table.
         table: String,
     },
+    /// The row trigger `kn_org_node_frozen` (kn-dev spec p9/12 R27): `BEFORE INSERT OR UPDATE OR
+    /// DELETE … FOR EACH ROW EXECUTE FUNCTION public.kn_org_node_frozen()`, which refuses a write
+    /// at a node an offboarding froze with SQLSTATE `KN409` ([`crate::DbError::OrgNodeOffboarding`]).
+    /// Dropped first, so it is rerunnable.
+    CreateFrozenTrigger {
+        /// The table.
+        table: String,
+    },
     /// The three statement-level triggers that keep a table's meters (kn-dev spec p9/11 R9):
     /// `kn_node_meter_ins`, `_upd` and `_del`, `AFTER … FOR EACH STATEMENT` with their transition
     /// tables (`kn_new`, `kn_old`), each executing `public.kn_node_meter()`, the function core's
@@ -677,6 +685,9 @@ pub const NODE_METER_TRIGGERS: [(&str, &str, &str); 3] = [
     ("kn_node_meter_upd", "UPDATE", "OLD TABLE AS kn_old NEW TABLE AS kn_new"),
     ("kn_node_meter_del", "DELETE", "OLD TABLE AS kn_old"),
 ];
+
+/// The name of the freeze trigger of [`DdlOp::CreateFrozenTrigger`] (kn-dev spec p9/12 R27).
+pub const FROZEN_TRIGGER: &str = "kn_org_node_frozen";
 
 /// Checks a user table name: an identifier of at most 63 bytes, kebab-case allowed (as
 /// [`crate::UserTable`]).
@@ -980,6 +991,16 @@ pub fn render(scope: &TenantScope, op: &DdlOp) -> Result<Vec<String>> {
         DdlOp::LockTableShare { table } => {
             vec![format!("LOCK TABLE {} IN SHARE MODE", qualified(&table_name(table)?))]
         }
+        DdlOp::CreateFrozenTrigger { table } => {
+            let table = qualified(&table_name(table)?);
+            vec![
+                format!("DROP TRIGGER IF EXISTS {FROZEN_TRIGGER} ON {table}"),
+                format!(
+                    "CREATE TRIGGER {FROZEN_TRIGGER} BEFORE INSERT OR UPDATE OR DELETE ON {table} \
+                     FOR EACH ROW EXECUTE FUNCTION public.{FROZEN_TRIGGER}()"
+                ),
+            ]
+        }
         DdlOp::AddNodeMeter { table } => {
             let table = qualified(&table_name(table)?);
             NODE_METER_TRIGGERS
@@ -1097,6 +1118,8 @@ pub struct CatalogTable {
     pub tree_scope: Option<TreeScope>,
     /// Whether the table has any policy named like a tree policy.
     pub has_tree_policies: bool,
+    /// The names of its user triggers (kn-dev spec p9/12 R27: [`FROZEN_TRIGGER`]).
+    pub triggers: Vec<String>,
 }
 
 impl CatalogTable {
@@ -1551,6 +1574,20 @@ async fn read_catalog(tx: &mut TenantTx<'_>, schema: &str) -> Result<DataCatalog
                 columns: row.try_get("columns")?,
                 backs_constraint: row.try_get("backs_constraint")?,
             });
+        }
+    }
+    for row in sqlx::query(
+        "SELECT c.relname::text AS table_name, t.tgname::text AS name \
+         FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace \
+         WHERE n.nspname = $1 AND NOT t.tgisinternal ORDER BY c.relname, t.tgname",
+    )
+    .bind(schema)
+    .fetch_all(&mut *conn)
+    .await?
+    {
+        let table: String = row.try_get("table_name")?;
+        if let Some(t) = catalog.tables.get_mut(&table) {
+            t.triggers.push(row.try_get("name")?);
         }
     }
     let contract = contract_policy(conn).await?;

@@ -226,3 +226,21 @@ fn diff_is_computed_after_projection() {
     let lacking = Map::from_iter([("note".to_owned(), json!("n"))]);
     assert!(diff(&c, &lacking, &side("b", "y")).is_empty());
 }
+
+/// Kn-dev spec p9/12 R44, D19: the record's node is stored under `orgNode` for the purge, and is
+/// never a changed field nor served in a projected snapshot.
+#[test]
+fn the_node_is_stored_but_never_reported() {
+    let c = gadgets();
+    let node = id(900).to_string();
+    let stored = record(json!({"title": "t", "orgNode": node}));
+    let kept = snapshot(&c, &stored);
+    assert_eq!(kept[ORG_NODE_KEY], json!(node));
+    assert_eq!(created_keys(&c, &stored, &[]), vec![key(&c, "title")]);
+    let moved = record(json!({"title": "t", "orgNode": id(901).to_string()}));
+    assert!(updated_keys(&c, &stored, &moved, &[]).is_empty());
+    let mut v = version("CREATED", kept, vec![key(&c, "title")]);
+    project(&c, &everything, &mut v);
+    assert!(!v.snapshot.contains_key(ORG_NODE_KEY), "{:?}", v.snapshot);
+    assert_eq!(v.changed_fields, ["title"]);
+}

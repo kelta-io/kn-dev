@@ -34,8 +34,11 @@ pub const ORG_NODES: &str = "org-nodes";
 pub const ORG_NODE_TYPES: &str = "org-node-types";
 /// `org-assignments`.
 pub const ORG_ASSIGNMENTS: &str = "org-assignments";
-/// The collections a node admin reaches through the literal operations (R31, R33).
-pub const COLLECTIONS: [&str; 4] = [USERS, ORG_NODES, ORG_NODE_TYPES, ORG_ASSIGNMENTS];
+/// `org-node-templates` (kn-dev spec p9/12 R6): read by a node admin, written at the root only.
+pub const ORG_NODE_TEMPLATES: &str = "org-node-templates";
+/// The collections a node admin reaches through the literal operations (R31, R33; kn-dev spec
+/// p9/12 R6 adds the templates, read-only: their writes are `root-only`).
+pub const COLLECTIONS: [&str; 5] = [USERS, ORG_NODES, ORG_NODE_TYPES, ORG_ASSIGNMENTS, ORG_NODE_TEMPLATES];
 
 /// `MANAGE_USERS`: users, assignments and account actions (R1).
 pub const MANAGE_USERS: &str = "MANAGE_USERS";
@@ -99,7 +102,7 @@ pub fn needed(collection: &str, write: bool) -> Option<&'static [&'static str]> 
     match collection {
         USERS | ORG_ASSIGNMENTS => Some(&[MANAGE_USERS]),
         ORG_NODES if !write => Some(&[MANAGE_ORG_TREE, VIEW_SETUP]),
-        ORG_NODES | ORG_NODE_TYPES => Some(&[MANAGE_ORG_TREE]),
+        ORG_NODES | ORG_NODE_TYPES | ORG_NODE_TEMPLATES => Some(&[MANAGE_ORG_TREE]),
         _ => None,
     }
 }
@@ -198,10 +201,16 @@ pub use core_metadata::ceiling::{Ceiling, ProfileFacts, judge, profile_facts};
 
 /// `403 PROFILE_NOT_ASSIGNABLE` at `/data/relationships/<member>`, with `meta.reason` (R6).
 pub fn refusal(ceiling: &Ceiling, member: &str) -> WriteError {
+    refusal_at(ceiling, &format!("/data/relationships/{member}"))
+}
+
+/// `403 PROFILE_NOT_ASSIGNABLE` at `pointer`, with `meta.reason` (R6; kn-dev spec p9/12: an
+/// invitation's profile at its own attribute).
+pub fn refusal_at(ceiling: &Ceiling, pointer: &str) -> WriteError {
     refused_at(
         PROFILE_NOT_ASSIGNABLE,
         "The profile is outside what this binding may assign",
-        &format!("/data/relationships/{member}"),
+        pointer,
         ceiling.meta(),
     )
 }

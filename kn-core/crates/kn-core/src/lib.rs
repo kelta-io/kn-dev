@@ -42,6 +42,7 @@ pub mod module_signing;
 pub mod node_usage;
 pub mod oauth_resources;
 pub mod operation_plans;
+pub mod org_lifecycle;
 pub mod protection;
 pub mod quota;
 pub mod realtime;
@@ -570,7 +571,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         settings.clone(),
         job_queue.clone(),
         outbox.clone(),
-        record_tools::tools(records.clone())
+        org_lifecycle::tools::with_tools(record_tools::tools(records.clone()), records.clone())
             .with_step(
                 record_tools::documents::KEY,
                 record_tools::documents::tool(documents_state.clone()),
@@ -809,6 +810,11 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
                     operation_plans::SWEEP_TYPE,
                     operation_plans::sweep::Sweep::new(operation_plans.clone()),
                 ),
+                // Kn-dev spec p9/12 R37: unconfirmed exports cancelled, expired ones erased.
+                (
+                    org_lifecycle::erase::EXPIRY_TYPE,
+                    org_lifecycle::erase::ExportExpiry::new(records.clone()),
+                ),
                 // Kn-dev spec p9/10 R12–R14: due checks, expiry and reconcile, per tenant.
                 (
                     domains::jobs::CHECKS_TYPE,
@@ -825,7 +831,25 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
                 ),
             ],
             handlers: vec![
-                (core_flow_runs::STEP_KIND, Arc::new(flow_engine)),
+                (core_flow_runs::STEP_KIND, Arc::new(flow_engine.clone())),
+                // Kn-dev spec p9/12 R17: a suspended subtree's unfinished work, in batches.
+                (
+                    core_org_tree::node_events::END_WORK_KIND,
+                    Arc::new(org_lifecycle::end_work::EndWork::new(
+                        records.clone(),
+                        flow_engine.clone(),
+                    )),
+                ),
+                // Kn-dev spec p9/12 R40–R51: a confirmed offboarding's purge, step by step.
+                (
+                    org_lifecycle::purge::KIND,
+                    Arc::new(org_lifecycle::purge::Purge::new(records.clone(), flow_engine)),
+                ),
+                // Kn-dev spec p9/12 R30: an offboarding's export (not built yet: the job ends).
+                (
+                    org_lifecycle::offboardings::EXPORT_KIND,
+                    Arc::new(org_lifecycle::export::Export::new(records.clone())),
+                ),
                 (config_git::PUSH_KIND, config_git.push_handler()),
                 (core_modules::installs::NOTICE_KIND, Arc::new(module_notices)),
                 (core_modules::health::PROBE_KIND, Arc::new(module_probes)),

@@ -218,6 +218,7 @@ fn object_of(op: &DdlOp, schema: &SchemaName) -> String {
         DdlOp::CreateCreationOrderIndex { table } => format!("index {}", names::creation_order(table)),
         DdlOp::EnableRls { table } => format!("rls {table}"),
         DdlOp::CreatePolicy { .. } => format!("policy {}", names::POLICY),
+        DdlOp::CreateFrozenTrigger { .. } => format!("trigger {}", kn_db::FROZEN_TRIGGER),
     }
 }
 
@@ -644,6 +645,10 @@ fn tree_diff(b: &mut Builder<'_>, collection: &UserCollection, table: &CatalogTa
             b.failed(name, format!("index {order}"), "differs from the template".into());
         }
         Some(_) => {}
+    }
+    // Kn-dev spec p9/12 R27: every user collection's table carries the freeze trigger.
+    if !table.triggers.iter().any(|t| t == kn_db::FROZEN_TRIGGER) {
+        b.create(2, Some(name), DdlOp::CreateFrozenTrigger { table: name.to_owned() });
     }
     let wanted = plan::tree_policies(collection.tree);
     if table.tree_scope != Some(wanted) {

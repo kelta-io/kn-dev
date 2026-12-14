@@ -93,7 +93,7 @@ test.describe('P9.12 templates and provisioning', forSlice('p9/12'), () => {
       await postTemplate(request, admin, { name: templateName('ref'), displayName: 'x', nodeType, seed: [seed(col(), 'one', 'One', 'missing')] }),
       400,
       'seedReference',
-      '/data/attributes/seed/0/relationships/ref',
+      '/data/attributes/seed/0/references/ref',
     );
     expectError(
       await postTemplate(request, admin, {
@@ -174,7 +174,7 @@ test.describe('P9.12 templates and provisioning', forSlice('p9/12'), () => {
     expect(two).toHaveLength(1);
     expect(one[0].id).not.toBe(two[0].id);
 
-    expectError(await provision(request, admin, { template: id, parent: w().tree.b, name: `Third ${RUN}`, externalKey }), 409, 'UNIQUE_VIOLATION');
+    expectError(await provision(request, admin, { template: id, parent: w().tree.b, name: `Third ${RUN}`, externalKey }), 400, 'unique', '/data/attributes/externalKey');
     const found = resourcesOf(await call(request, admin, 'GET', `/api/org-nodes?filter[externalKey][eq]=${externalKey}`));
     expect(found.map((row) => row.id)).toEqual([first]);
   });
@@ -205,7 +205,7 @@ test.describe('P9.12 templates and provisioning', forSlice('p9/12'), () => {
     const below = await provisioned(request, w().atA, { template: id, parent: w().tree.a1, name: `Below ${RUN}` });
     nodes.push(below);
     expectError(await provision(request, w().atA, { template: id, parent: w().tree.b, name: `Sibling ${RUN}` }), 400, 'orgNodeNotInReach', '/data/relationships/parent');
-    const root = resourceOf(await call(request, admin, 'GET', '/api/org-nodes?filter[nodeType][eq]=root')).id;
+    const root = resourcesOf(await call(request, admin, 'GET', '/api/org-nodes?filter[nodeType][eq]=root'))[0].id;
     expectError(await provision(request, w().atA, { template: id, parent: root, name: `Root ${RUN}` }), 400, 'orgNodeNotInReach', '/data/relationships/parent');
     expectError(
       await provision(request, w().atA, { template: id, parent: w().tree.a1, name: `Keyed ${RUN}`, externalKey: `acc-p912-na-${RUN}` }),
@@ -299,7 +299,7 @@ test.describe('P9.12 suspension and flow tools', forSlice('p9/12'), () => {
 
   test('suspension ends waiting runs at once', async ({ request }) => {
     // R16–R18: a run bound at A1 waits for a signal that never comes; the suspension's job ends it
-    const flow = await createFlow(request, { definition: waitThenQuery(w().nodeCol) });
+    const flow = await createFlow(request, { signals: { go: {} }, definition: waitThenQuery(w().nodeCol) });
     flows.push(flow.id);
     const run = await launched(request, w().atA1, flow.id);
     await runIn(request, admin, run, ['WAITING']);

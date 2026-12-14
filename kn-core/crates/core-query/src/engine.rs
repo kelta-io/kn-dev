@@ -326,6 +326,10 @@ pub(crate) fn write_error(
         WriteError::Db(e) => e,
         other => return EngineError::Write(other),
     };
+    // Kn-dev spec p9/12 R27: the freeze trigger refused a row of the write (a cascade's too).
+    if let DbError::OrgNodeOffboarding { offboarding } = &db {
+        return EngineError::Write(WriteError::frozen(offboarding, None));
+    }
     match constraint::kind(&db) {
         Kind::Timeout => EngineError::Timeout,
         Kind::Busy => EngineError::Busy(db.to_string()),

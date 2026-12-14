@@ -38,6 +38,18 @@ use crate::records::trusted_evidence;
 
 /// The access hook of `setting-values`.
 pub const SETTING_ACCESS: &str = "setting-access";
+/// The org node templates (kn-dev spec p9/12 R3), whose `settings` the access hook checks too.
+pub const ORG_NODE_TEMPLATES: &str = "org-node-templates";
+
+/// The setting keys a template's `settings` names (kn-dev spec p9/12 R3).
+pub(crate) fn template_setting_keys(record: &Record) -> Vec<String> {
+    record
+        .get("settings")
+        .and_then(Value::as_object)
+        .map(|settings| settings.keys().cloned().collect())
+        .unwrap_or_default()
+}
+
 /// The consent hook of every collection, and the delete guard of every config type.
 pub const PAT_CONSENT: &str = "pat-consent";
 /// The tenant setting that lets a PAT make destructive changes.
@@ -60,11 +72,16 @@ pub const CONNECTED_APP_NEEDS_SESSION: &str = "CONNECTED_APP_NEEDS_SESSION";
 pub fn bind(builder: HooksBuilder, registry: &SystemCollectionRegistry, settings: &Settings) -> HooksBuilder {
     let consent = Arc::new(PatConsent(settings.clone()));
     let managed = Arc::new(ManagedByGit(settings.clone()));
-    let builder = builder.access_every(PAT_CONSENT, consent.clone()).access(
-        SETTING_VALUES,
-        SETTING_ACCESS,
-        Arc::new(SettingAccess(settings.clone())),
-    );
+    let access = Arc::new(SettingAccess(settings.clone()));
+    let builder =
+        builder
+            .access_every(PAT_CONSENT, consent.clone())
+            .access(SETTING_VALUES, SETTING_ACCESS, access.clone());
+    // Kn-dev spec p9/12 R3: a template's settings are checked as writes of those values.
+    let builder = match registry.get(ORG_NODE_TEMPLATES) {
+        Some(_) => builder.access(ORG_NODE_TEMPLATES, SETTING_ACCESS, access),
+        None => builder,
+    };
     let builder = match registry.get(CONNECTED_APPS) {
         Some(_) => builder.access(CONNECTED_APPS, CONNECTED_APP_SESSION, Arc::new(ConnectedAppSession)),
         None => builder,
@@ -587,14 +604,28 @@ impl AccessHook for SettingAccess {
             let Actor::User { tenant_id, user_id, .. } = context.actor else {
                 return Ok(());
             };
-            let row = if access == Access::Create { body } else { stored };
-            let Some(key) = row.and_then(|row| row.get("key")).and_then(Value::as_str) else {
-                return Ok(());
+            let template = context.collection.name() == ORG_NODE_TEMPLATES;
+            let keys: Vec<String> = if template {
+                // R3: the values the write sends, on a create and an update alike.
+                match (access, body) {
+                    (Access::Delete, _) | (_, None) => return Ok(()),
+                    (_, Some(body)) => template_setting_keys(body),
+                }
+            } else {
+                let row = if access == Access::Create { body } else { stored };
+                match row.and_then(|row| row.get("key")).and_then(Value::as_str) {
+                    Some(key) => vec![key.to_owned()],
+                    None => return Ok(()),
+                }
             };
             let registry = registry_of(&self.0, &context);
-            let Some(definition) = registry.definition(key) else {
+            let definitions: Vec<(&str, &Definition)> = keys
+                .iter()
+                .filter_map(|key| registry.definition(key).map(|d| (key.as_str(), d)))
+                .collect();
+            if definitions.is_empty() {
                 return Ok(());
-            };
+            }
             let forbidden = || WriteError::Forbidden(authz::FORBIDDEN_DETAIL.to_owned());
             let evidence = context
                 .user_authorization
@@ -615,20 +646,41 @@ impl AccessHook for SettingAccess {
                 }
             };
             let session = on_session(&context);
-            match setting_verdict(definition, holds, evidence.is_platform_admin(), apply, session) {
-                SettingVerdict::Pass => Ok(()),
-                SettingVerdict::Hidden => Err(WriteError::Validation(core_settings::hooks::field_errors(
-                    &SettingsFailure::NotFound(key.to_owned()),
-                ))),
-                SettingVerdict::Forbidden => Err(forbidden()),
-                SettingVerdict::NeedsSession => Err(needs_session(&format!(
-                    "Setting '{key}' needs a signed-in session or an approved plan"
-                ))),
+            for (key, definition) in definitions {
+                let verdict = setting_verdict(definition, &holds, evidence.is_platform_admin(), apply, session);
+                match (verdict, template) {
+                    (SettingVerdict::Pass, _) => {}
+                    // R3: a value the template's writer may not write, at its member.
+                    (SettingVerdict::Hidden | SettingVerdict::Forbidden, true) => {
+                        return Err(WriteError::RefusedAt(Box::new(core_metadata::ConflictAt {
+                            code: "FORBIDDEN",
+                            detail: authz::FORBIDDEN_DETAIL.to_owned(),
+                            pointer: format!("/data/attributes/settings/{key}"),
+                            meta: serde_json::Map::new(),
+                        })));
+                    }
+                    (SettingVerdict::Hidden, false) => {
+                        return Err(WriteError::Validation(core_settings::hooks::field_errors(
+                            &SettingsFailure::NotFound(key.to_owned()),
+                        )));
+                    }
+                    (SettingVerdict::Forbidden, false) => return Err(forbidden()),
+                    (SettingVerdict::NeedsSession, _) => {
+                        return Err(needs_session(&format!(
+                            "Setting '{key}' needs a signed-in session or an approved plan"
+                        )));
+                    }
+                }
             }
+            Ok(())
         })
     }
 
     fn reads(&self, collection: &Collection) -> Vec<StoredRead> {
+        // A template's keys are the body's (R3): nothing stored is read.
+        if collection.name() == ORG_NODE_TEMPLATES {
+            return Vec::new();
+        }
         // The definition is the stored row's `key`, on an update and a delete.
         [Trigger::AnyUpdate, Trigger::Delete]
             .iter()

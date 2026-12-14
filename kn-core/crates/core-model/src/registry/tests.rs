@@ -48,6 +48,9 @@ fn built_from_embedded_package_without_db() {
             "org-nodes",
             "org-assignments",
             "org-node-domains",
+            "org-node-templates",
+            "org-node-offboardings",
+            "org-node-tombstones",
             "org-node-domain-checks",
             "org-node-email-domains",
             "org-node-email-domain-checks",
@@ -327,7 +330,7 @@ fn native_write_is_core_only_and_names_declared_fields() {
 /// core seed sets it `false` on exactly the entries that would let a principal reach beyond its
 /// install: spec p4/02's six, kn-dev spec p4/03 C4's four (`MANAGE_MODULES` and the three that
 /// gate access-model writes in code), kn-dev spec p6/03's `MANAGE_SANDBOXES` and kn-dev spec
-/// p6/10's `MANAGE_EGRESS`.
+/// p6/10's `MANAGE_EGRESS` and kn-dev spec p9/12 R22's `OFFBOARD_ORG_NODES`.
 #[test]
 fn service_grantable_defaults_and_seeds() {
     let core = package::core_without_platform();
@@ -356,6 +359,7 @@ fn service_grantable_defaults_and_seeds() {
             "MANAGE_TENANTS",
             "MANAGE_USERS",
             "MANAGE_WORKFLOWS",
+            "OFFBOARD_ORG_NODES",
         ]
     );
     // Every other entry is grantable, by default or by an explicit `true`.
@@ -395,6 +399,7 @@ fn every_permission_declares_delegation_grantable() {
             "MANAGE_TENANTS",
             "MANAGE_USERS",
             "MODIFY_ALL_DATA",
+            "OFFBOARD_ORG_NODES",
         ]
     );
     for record in &core.records_of(PERMISSIONS).unwrap().records {

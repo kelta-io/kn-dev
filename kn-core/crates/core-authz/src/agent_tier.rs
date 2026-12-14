@@ -120,6 +120,8 @@ pub const PLAN_ROUTES: &[PlanRoute] = &[
         "/api/org-node-email-domain-checks",
         "createOrgNodeEmailDomainCheck",
     ),
+    // Kn-dev spec p9/12 R20: a provision makes a node, its values, its seeds and an invitation.
+    plan("POST", "/api/org-node-provisions", "provisionOrgNode"),
     plan("POST", "/api/tenant-module-applies", "applyTenantModulePlan"),
     plan(
         "POST",

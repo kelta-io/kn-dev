@@ -2766,8 +2766,9 @@ async fn the_catalog_and_the_held_rows(pool: PgPoolOptions, connect: PgConnectOp
     assert_eq!(status, StatusCode::OK, "{body}");
     let entries = body["data"].as_array().unwrap();
     // Kn-dev spec p6/12 C34: GENERATE_DOCUMENTS and DELETE_DOCUMENTS; p8/02 R52: SEND_PUSH;
-    // p9/01 C9: MANAGE_ORG_TREE; p9/10 R4: MANAGE_DOMAINS; p9/11 R25: VIEW_NODE_USAGE.
-    assert_eq!(entries.len(), 29);
+    // p9/01 C9: MANAGE_ORG_TREE; p9/10 R4: MANAGE_DOMAINS; p9/11 R25: VIEW_NODE_USAGE;
+    // p9/12: OFFBOARD_ORG_NODES.
+    assert_eq!(entries.len(), 30);
     let platform_only: Vec<&str> = entries
         .iter()
         .filter(|e| e["attributes"]["platformOnly"] == json!(true))
@@ -2791,8 +2792,9 @@ async fn the_catalog_and_the_held_rows(pool: PgPoolOptions, connect: PgConnectOp
         .await,
         // Kn-dev spec p6/12 C34: seven rows of GENERATE_DOCUMENTS and DELETE_DOCUMENTS;
         // p8/02 R52: one row of SEND_PUSH; p9/01 C9: System Administrator's MANAGE_ORG_TREE;
-        // p9/10 R4: System Administrator's MANAGE_DOMAINS; p9/11 R25: its VIEW_NODE_USAGE.
-        47
+        // p9/10 R4: System Administrator's MANAGE_DOMAINS; p9/11 R25: its VIEW_NODE_USAGE;
+        // p9/12 R22: its OFFBOARD_ORG_NODES.
+        48
     );
 }
 
@@ -3015,8 +3017,8 @@ async fn me_reports_the_access_model(pool: PgPoolOptions, connect: PgConnectOpti
     let system = body["data"]["attributes"]["systemPermissions"].as_object().unwrap();
     assert_eq!(
         system.len(),
-        29,
-        "28 grantable entries (kn-dev spec p5/12 C15: MANAGE_EMAIL_RELAY; p6/03: MANAGE_SANDBOXES; p6/10: MANAGE_EGRESS; p6/09: BULK_RECORD_JOBS; p6/12: GENERATE_DOCUMENTS, DELETE_DOCUMENTS; p8/02 R52: SEND_PUSH; p9/01 C9: MANAGE_ORG_TREE; p9/10 R4: MANAGE_DOMAINS; p9/11 R25: VIEW_NODE_USAGE) and MANAGE_TENANTS: {system:?}"
+        30,
+        "29 grantable entries (kn-dev spec p5/12 C15: MANAGE_EMAIL_RELAY; p6/03: MANAGE_SANDBOXES; p6/10: MANAGE_EGRESS; p6/09: BULK_RECORD_JOBS; p6/12: GENERATE_DOCUMENTS, DELETE_DOCUMENTS; p8/02 R52: SEND_PUSH; p9/01 C9: MANAGE_ORG_TREE; p9/10 R4: MANAGE_DOMAINS; p9/11 R25: VIEW_NODE_USAGE; p9/12: OFFBOARD_ORG_NODES) and MANAGE_TENANTS: {system:?}"
     );
     assert_eq!(system["VIEW_ALL_DATA"], json!(true));
     assert_eq!(system["MANAGE_USERS"], json!(false));
@@ -3366,9 +3368,16 @@ pub(crate) mod node_federation;
 pub(crate) mod node_identity;
 pub(crate) mod node_settings;
 mod notify_seed;
+mod offboarding;
+mod offboarding_export;
+mod offboarding_purge;
 mod oidc_discovery;
 mod oidc_providers;
 mod org_assignments;
+mod org_node_end_work;
+mod org_node_provisions;
+mod org_node_templates;
+mod org_node_tools;
 pub(crate) mod platform_modules;
 mod record_access;
 mod record_tools;

@@ -204,6 +204,9 @@ org-node-email-domains defaults org-node-email-domain-add
 org-node-email-domains validator org-node-email-domain-method
 org-node-email-domains effect org-node-email-domain-events
 org-node-email-domains delete-guard org-node-email-domain-events
+org-node-templates validator org-node-template-checks
+org-node-templates validator reference-guard
+org-node-templates delete-guard reference-guard
 org-node-types validator org-node-type-parents
 org-node-types validator reference-guard
 org-node-types delete-guard reference-guard

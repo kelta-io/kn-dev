@@ -157,7 +157,8 @@ the `isolated-ui` header profile, `{isolatedUiOrigin}` → `'none'`), and `enque
 platform content and its tenant content, through kn-core's `module_seed::register`; kn-core no
 longer carries kn-notify's package), then kn-observability's `seed-module` (spec p5/17 C9: no
 schema, its version only), then kn-mcp's `seed-mcp-module` (spec p5/14 C21, the same), then
-kn-files' `provision-files-consumer` (its durable `kn-files-record-deletes` on `KELTA_RECORDS`)
+kn-files' `provision-files-consumer` (its durable `kn-files-record-deletes` on `KELTA_RECORDS`,
+filters `kelta.record.changed.>` and `kelta.record.erased.>`, updated in place on an existing durable)
 and `seed-files-module` (spec p6/04 C1; its schema `files` migrates after kn-notify's;
 `kn::tests::steps_end_with_the_modules_registering_their_own_versions`), reading only the
 `DATABASE_*` and `NATS_*` values through `kn_core::migrate::run`. A service with a schema joins

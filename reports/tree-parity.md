@@ -14,18 +14,18 @@ Owners that enforce the reach themselves: `core`, `kn-identity`, `module:kn-file
 
 | Owner | reach | self | subtree-admin | root-only | public | Total |
 |---|---:|---:|---:|---:|---:|---:|
-| core | 43 | 43 | 26 | 146 | 3 | 261 |
+| core | 43 | 43 | 29 | 158 | 3 | 276 |
 | kn-edge | 0 | 0 | 0 | 0 | 1 | 1 |
 | kn-identity | 0 | 7 | 13 | 8 | 29 | 57 |
 | kn-notify | 0 | 3 | 0 | 5 | 4 | 12 |
 | module:kn-files | 7 | 0 | 0 | 0 | 0 | 7 |
 | module:kn-mcp | 2 | 0 | 0 | 0 | 0 | 2 |
 | module:kn-observability | 0 | 0 | 0 | 8 | 0 | 8 |
-| **All** | **52** | **53** | **39** | **167** | **37** | **348** |
+| **All** | **52** | **53** | **42** | **179** | **37** | **363** |
 
 ## What a non-root binding reaches today
 
-52 `reach` operations (on collections whose `treeScope` is not `root`: 10 of 71 system collections, and every user collection), 53 `self` operations and 39 `subtree-admin` operations.
+52 `reach` operations (on collections whose `treeScope` is not `root`: 10 of 74 system collections, and every user collection), 53 `self` operations and 42 `subtree-admin` operations.
 
 ## Pending, by slice
 
@@ -313,6 +313,26 @@ The operations each slice is to open. A slice that opens none of them retags eac
 | POST | `/{slug}/api/users` | createUserAtRoot | root-only |  |
 | GET | `/{slug}/api/users/{id}` | getUserAsNodeAdmin | subtree-admin |  |
 | PATCH | `/{slug}/api/users/{id}` | updateUserAsNodeAdmin | subtree-admin |  |
+
+#### `openapi/core/org-lifecycle.yaml`
+
+| Method | Path | Operation | Scope | Until |
+|---|---|---|---|---|
+| GET | `/{slug}/api/org-node-offboardings` | listOrgNodeOffboardings | root-only |  |
+| POST | `/{slug}/api/org-node-offboardings` | startOrgNodeOffboarding | root-only |  |
+| GET | `/{slug}/api/org-node-offboardings/{id}` | getOrgNodeOffboarding | root-only |  |
+| PATCH | `/{slug}/api/org-node-offboardings/{id}` | updateOrgNodeOffboarding | root-only |  |
+| DELETE | `/{slug}/api/org-node-offboardings/{id}/export` | eraseOrgNodeExport | root-only |  |
+| GET | `/{slug}/api/org-node-offboardings/{id}/export/manifest` | downloadOrgNodeExportManifest | root-only |  |
+| GET | `/{slug}/api/org-node-offboardings/{id}/export/parts/{n}` | downloadOrgNodeExportPart | root-only |  |
+| POST | `/{slug}/api/org-node-provisions` | provisionOrgNode | subtree-admin |  |
+| GET | `/{slug}/api/org-node-templates` | listOrgNodeTemplates | subtree-admin |  |
+| POST | `/{slug}/api/org-node-templates` | createOrgNodeTemplate | root-only |  |
+| GET | `/{slug}/api/org-node-templates/{id}` | getOrgNodeTemplate | subtree-admin |  |
+| PATCH | `/{slug}/api/org-node-templates/{id}` | updateOrgNodeTemplate | root-only |  |
+| DELETE | `/{slug}/api/org-node-templates/{id}` | deleteOrgNodeTemplate | root-only |  |
+| GET | `/{slug}/api/org-node-tombstones` | listOrgNodeTombstones | root-only |  |
+| GET | `/{slug}/api/org-node-tombstones/{id}` | getOrgNodeTombstone | root-only |  |
 
 #### `openapi/core/org-node-domains.yaml`
 
@@ -762,6 +782,9 @@ A `reach` records operation reaches a collection only when its `treeScope` is no
 | org-node-domains | root |  |
 | org-node-email-domain-checks | root |  |
 | org-node-email-domains | root |  |
+| org-node-offboardings | root |  |
+| org-node-templates | root |  |
+| org-node-tombstones | root |  |
 | org-node-types | root |  |
 | org-nodes | root |  |
 | permissions | root |  |

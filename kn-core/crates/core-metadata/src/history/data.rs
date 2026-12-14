@@ -52,6 +52,12 @@ fn never_reported(field: &Field) -> bool {
     field.spec.server_only
 }
 
+/// The snapshot key of the system relationship `orgNode` (kn-dev spec p9/03 R13), which has no
+/// field row and so no field UUID: its own name, which no field UUID can equal. Kn-dev spec p9/12
+/// R44 finds a deleted record's node by it. It is stored only: never a changed field, never served
+/// (no current field answers it, so `project` drops it), never compared by `_diff`.
+pub const ORG_NODE_KEY: &str = core_model::tree::ORG_NODE_FIELD;
+
 /// The field key of `field` (C3).
 fn key_of(identity: &CollectionIdentity, field: &Field) -> Option<String> {
     match &field.companion_of {
@@ -92,10 +98,15 @@ pub fn snapshot(collection: &Collection, record: &Record) -> Map<String, Value> 
     let Some(identity) = identity(collection) else {
         return Map::new();
     };
-    versioned(collection)
+    let mut snapshot: Map<String, Value> = versioned(collection)
         .filter(|f| !keeps_no_value(owner(collection, f)))
         .filter_map(|f| Some((key_of(identity, f)?, record.get(f.name())?.clone())))
-        .collect()
+        .collect();
+    // The record's node, kept for the purge (kn-dev spec p9/12 R44, D19).
+    if let Some(node) = record.get(ORG_NODE_KEY).filter(|v| !v.is_null()) {
+        snapshot.insert(ORG_NODE_KEY.to_owned(), node.clone());
+    }
+    snapshot
 }
 
 /// The keys of a created record's fields that are not null (R3), and of the encrypted fields

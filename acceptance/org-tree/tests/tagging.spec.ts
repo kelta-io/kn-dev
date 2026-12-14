@@ -87,6 +87,8 @@ const OPEN = [
   'GET /api/org-node-usage',
   // spec p9/13 R7: a node admin's count of the nodes in reach
   'GET /api/org-nodes/_aggregate',
+  // spec p9/12 R2, R7: a node admin reads templates and provisions below its node
+  ...['GET /api/org-node-templates', 'GET /api/org-node-templates/{id}', 'POST /api/org-node-provisions'],
   // spec p9/07 R29, R30, R32: a node admin's branding values and their choices
   ...['GET /api/admin/setting-values', 'POST /api/admin/setting-values', 'GET /api/admin/setting-values/{id}'],
   ...['PATCH /api/admin/setting-values/{id}', 'DELETE /api/admin/setting-values/{id}', 'GET /api/setting-choices'],

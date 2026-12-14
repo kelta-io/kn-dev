@@ -371,6 +371,7 @@ pub(crate) fn errors_of(failure: SettingsFailure) -> Vec<ErrorObject> {
         SettingsFailure::Refused(errors) => errors.iter().map(field_error).collect(),
         SettingsFailure::Forbidden(detail) => vec![error(StatusCode::FORBIDDEN, "FORBIDDEN", detail)],
         SettingsFailure::Denied { code, detail } => vec![error(StatusCode::FORBIDDEN, code, detail)],
+        SettingsFailure::Conflict { code, detail } => vec![error(StatusCode::CONFLICT, code, detail)],
         SettingsFailure::Unavailable(message) => {
             tracing::warn!(%message, "settings unavailable");
             vec![unavailable("Settings are not available; try again")]

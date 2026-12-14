@@ -885,6 +885,7 @@ fn document_error(error: kn_jsonapi::DocumentError) -> ApiError {
 
 fn db_error(error: DbError) -> ApiError {
     match error {
+        DbError::OrgNodeOffboarding { offboarding } => WriteError::frozen(&offboarding, None).into(),
         DbError::StatementTimeout => ApiError::timeout(),
         DbError::PoolTimeout | DbError::Deadlock | DbError::SerializationFailure | DbError::LockTimeout => {
             ApiError::busy(&error.to_string())
@@ -991,8 +992,8 @@ impl<G: Gate> Call<'_, G> {
         tenant: Uuid,
     ) -> crate::formulas::Projection<'k> {
         match self.origin {
-            Origin::Http => projection.opening(keys.map(AsRef::as_ref), tenant),
-            Origin::Tool(_) | Origin::Bulk(_) | Origin::Documents => projection.withholding(),
+            Origin::Http | Origin::Export => projection.opening(keys.map(AsRef::as_ref), tenant),
+            Origin::Tool(_) | Origin::Bulk(_) | Origin::Documents | Origin::Composed(_) => projection.withholding(),
         }
     }
 }
@@ -1010,6 +1011,14 @@ enum Origin<'a> {
     /// `GET` with the request's include and sparse fieldset branches and labels, no page limits,
     /// and no sealed value opened.
     Documents,
+    /// One write of a composed command, in a savepoint of the command's transaction (kn-dev spec
+    /// p9/12 R9, R11: a provision's node and seeds): a request's write as its caller, every stage
+    /// of `POST /{collection}`, with the id the command derived (a seed's UUIDv5) or a new one.
+    Composed(Option<Uuid>),
+    /// An offboarding's export page (kn-dev spec p9/12 R30, R31): a list as the requester, in a
+    /// savepoint of the page's transaction, as its HTTP read serves the rows (sealed values
+    /// opened), with the internal page limits and no include.
+    Export,
 }
 
 /// The collection gate a non-HTTP origin adds before the access stage (kn-dev spec p3/06 C12,
@@ -1073,15 +1082,17 @@ async fn admit<G: Gate>(
 ) -> Result<Admitted<G::Caller>, Failure> {
     // 4.
     let caller = gate.caller(identity, tx).await?;
-    if matches!(origin, Origin::Tool(_) | Origin::Bulk(_) | Origin::Documents)
-        && !gate.permission_result(&caller, API_ACCESS)?
+    if matches!(
+        origin,
+        Origin::Tool(_) | Origin::Bulk(_) | Origin::Documents | Origin::Composed(_)
+    ) && !gate.permission_result(&caller, API_ACCESS)?
     {
         return Err(ApiError::unauthorized().into());
     }
     let borrow = match origin {
         Origin::Tool(call) if !call.module_read => Borrow::Flow,
         Origin::Bulk(_) => Borrow::Bulk,
-        Origin::Http | Origin::Tool(_) | Origin::Documents => Borrow::None,
+        Origin::Http | Origin::Tool(_) | Origin::Documents | Origin::Composed(_) | Origin::Export => Borrow::None,
     };
     let admitted = match admit_collection(gate, engine, tx, &caller, name, fresh, operation, borrow).await {
         // Kn-dev spec p8/19 R19: refused, a read of one record by id may still be of the caller's
@@ -2016,7 +2027,7 @@ async fn perform<G: Gate>(
     };
     // A write needs an actor; a read does not. A record tool's is the run's (kn-dev spec p3/06 C5).
     let request = || match (actor, admissions, call.origin) {
-        (Some(actor), Some(admissions), Origin::Http) => {
+        (Some(actor), Some(admissions), Origin::Http | Origin::Composed(_)) => {
             Ok(
                 Request::caller(actor, admissions, Some(ctx.request_id.as_str()), client.as_ref())
                     .within(call.session)
@@ -2090,7 +2101,9 @@ async fn perform<G: Gate>(
             let included = scanned(call, tx, collection, caller, scope, params, &["sort"]).await?;
             let related = match call.origin {
                 Origin::Http => related_sorts(call, tx, collection, caller, scope, params).await?,
-                Origin::Tool(_) | Origin::Bulk(_) | Origin::Documents => std::collections::BTreeMap::new(),
+                Origin::Tool(_) | Origin::Bulk(_) | Origin::Documents | Origin::Composed(_) | Origin::Export => {
+                    std::collections::BTreeMap::new()
+                }
             };
             let mut query =
                 grammar::parse_with_related_sorts(params, collection, in_max, &related).map_err(ApiError::from)?;
@@ -2104,10 +2117,12 @@ async fn perform<G: Gate>(
                     default_size: view.u64_or(PAGE_SIZE_DEFAULT, 20),
                     max_size: view.u64_or(PAGE_SIZE_MAX_HTTP, 200),
                 },
-                Origin::Tool(_) | Origin::Bulk(_) | Origin::Documents => PageLimits {
-                    default_size: view.u64_or(FLOWS_PAGE_SIZE, 200),
-                    max_size: view.u64_or(PAGE_SIZE_MAX_INTERNAL, 1000),
-                },
+                Origin::Tool(_) | Origin::Bulk(_) | Origin::Documents | Origin::Composed(_) | Origin::Export => {
+                    PageLimits {
+                        default_size: view.u64_or(FLOWS_PAGE_SIZE, 200),
+                        max_size: view.u64_or(PAGE_SIZE_MAX_INTERNAL, 1000),
+                    }
+                }
             };
             if let Some(after) = query.page_after.as_deref() {
                 // Kn-dev spec ops/db-query-load C1–C4: a cursor page, HTTP only.
@@ -2172,7 +2187,9 @@ async fn perform<G: Gate>(
                 return Ok(Done::Read(Answer::of(document).at(rows)));
             }
             let page = Page::parse(query.page_number.as_deref(), query.page_size.as_deref(), &limits);
-            if let Origin::Tool(_) | Origin::Bulk(_) | Origin::Documents = call.origin {
+            if let Origin::Tool(_) | Origin::Bulk(_) | Origin::Documents | Origin::Composed(_) | Origin::Export =
+                call.origin
+            {
                 // Kn-dev spec p3/06 C9: one row ahead instead of a count; no include.
                 let ahead = state
                     .engine
@@ -2393,18 +2410,23 @@ async fn perform<G: Gate>(
             definition(None, Some(&sent.attributes))?;
             let relationships = body::reference_fields(collection);
             let guest = state.gate.is_guest(identity);
-            state
-                .engine
-                .create(tx, &request()?, collection, sent.attributes)
-                .await
-                .map_err(|e| redacted(e, entry().ok().as_deref()))
-                .map_err(|e| {
-                    if guest && field_gate::refuses_reference(&e) {
-                        ApiError::guest_refused().into()
-                    } else {
-                        Failure::from(e).at_relationships(&relationships)
-                    }
-                })?
+            let created = match call.origin {
+                // Kn-dev spec p9/12 R11: a seed takes the id its command derived.
+                Origin::Composed(Some(id)) => {
+                    state
+                        .engine
+                        .create_identified(tx, &request()?, collection, sent.attributes, id)
+                        .await
+                }
+                _ => state.engine.create(tx, &request()?, collection, sent.attributes).await,
+            };
+            created.map_err(|e| redacted(e, entry().ok().as_deref())).map_err(|e| {
+                if guest && field_gate::refuses_reference(&e) {
+                    ApiError::guest_refused().into()
+                } else {
+                    Failure::from(e).at_relationships(&relationships)
+                }
+            })?
         }
         Op::Update(id, bytes) => {
             let target = Target::Update(collection.name(), id);
@@ -3629,10 +3651,19 @@ async fn entry_call<G: Gate>(
     // Kn-dev spec p9/06 R18 with p9/03 R36, p9/05 R25: a run or bulk row below the root is refused
     // a `root` collection, the unscoped forms and a `root-write` write before any read, as the
     // route's own `attempt` refuses them.
+    // A composed command's write (kn-dev spec p9/12 R9) is the caller's literal operation, as the
+    // HTTP route's: a node admin's org-tree collection is not refused here (p9/07 R33).
+    let composed_admin = matches!(origin, Origin::Composed(_)) && state.gate.node_admin(collection);
     if let Some(refused) = refused_off_root(
         state.gate.at_root(identity),
         &op,
-        state.engine.pipeline().registry().get(collection).map(|c| c.tree.scope),
+        state
+            .engine
+            .pipeline()
+            .registry()
+            .get(collection)
+            .filter(|_| !composed_admin)
+            .map(|c| core_model::tree::below_root_scope(collection, c.tree.scope)),
     ) {
         return Err(refused);
     }
@@ -3757,6 +3788,82 @@ pub async fn bulk_call<G: Gate>(
     .await
 }
 
+// ---- Composed commands (kn-dev spec p9/12 R9, R11) -----------------------------------------
+
+/// One write of a composed command: `POST /{collection}` with `body` (a JSON:API document) as the
+/// identity, with `id` when the command derived it.
+#[derive(Debug)]
+pub struct ComposedCall<'a> {
+    /// The tenant's slug: the base of the answer's links.
+    pub slug: &'a str,
+    /// The collection.
+    pub collection: &'a str,
+    /// The id the command derived (a seed's), else `None` for a new one.
+    pub id: Option<Uuid>,
+    /// The JSON:API document, references as relationships.
+    pub body: Bytes,
+    /// The command's request id.
+    pub request: Uuid,
+}
+
+/// **One write of a composed command** (kn-dev spec p9/12 R9, R11): `call` as `identity` in `tx`
+/// (the command's own transaction, which it commits), through every stage of the request's
+/// `POST /{collection}` (`API_ACCESS`, the access stage, the field gate, the pipeline with its
+/// hooks, history and events), with the request's caller as the writer. A relationship's refusal
+/// keeps its `/data/relationships/<field>` pointer. Nothing is committed; each attempt runs in a
+/// nested savepoint. `ready` is [`tool_ready`]'s, read before the transaction.
+///
+/// # Errors
+/// The route's answer: the status and code it would serve.
+pub async fn composed_call<G: Gate>(
+    state: &RecordsState<G>,
+    identity: &G::Identity,
+    ready: &ToolReady,
+    tx: &mut TenantTx<'_>,
+    call: &ComposedCall<'_>,
+) -> Result<ToolAnswer, ApiError> {
+    entry_call(
+        state,
+        identity,
+        ready,
+        tx,
+        call.slug,
+        call.collection,
+        &ToolOperation::Create(call.body.clone()),
+        call.request,
+        Origin::Composed(call.id),
+    )
+    .await
+}
+
+/// **One update of a composed command** (kn-dev spec p9/12 R20): `PATCH /{collection}/{id}` with
+/// `body` as `identity` in `tx`, as [`composed_call`] runs its create: every stage of the
+/// request's route, the caller the writer, nothing committed.
+///
+/// # Errors
+/// The route's answer: the status and code it would serve.
+pub async fn composed_update<G: Gate>(
+    state: &RecordsState<G>,
+    identity: &G::Identity,
+    ready: &ToolReady,
+    tx: &mut TenantTx<'_>,
+    call: &ComposedCall<'_>,
+    id: &str,
+) -> Result<ToolAnswer, ApiError> {
+    entry_call(
+        state,
+        identity,
+        ready,
+        tx,
+        call.slug,
+        call.collection,
+        &ToolOperation::Update(id.to_owned(), call.body.clone()),
+        call.request,
+        Origin::Composed(None),
+    )
+    .await
+}
+
 // ---- Documents (kn-dev spec p6/12 C10) ------------------------------------------------------
 
 /// One document's snapshot read at the record entry: the root record by id with the template's
@@ -3846,6 +3953,95 @@ pub async fn documents_read<G: Gate>(
                 return Err(ApiError::busy(&format!(
                     "the definition of {} changed twice",
                     read.collection
+                )));
+            }
+        }
+    }
+}
+
+/// One page of an offboarding's export (kn-dev spec p9/12 R31): `GET /{collection}` with `params`
+/// as the requester.
+#[derive(Debug)]
+pub struct ExportList<'a> {
+    /// The tenant's slug: the base of the answer's links.
+    pub slug: &'a str,
+    /// The collection.
+    pub collection: &'a str,
+    /// The list's query parameters (a page of ids: `filter[id][in]`, `sort`, `page[size]`).
+    pub params: Vec<(String, String)>,
+    /// The export job's id, the read's correlation id.
+    pub request: Uuid,
+}
+
+/// **An export page's read** (kn-dev spec p9/12 R31): `list` as `identity` (the requester's run
+/// identity at its root assignment) in `tx`, through the list route's own steps: the access stage,
+/// the read scope's rows and fields, the field gate, sealed values opened as the HTTP read opens
+/// them. Nothing is written; the read runs in a nested savepoint. `ready` is [`tool_ready`]'s.
+///
+/// # Errors
+/// The route's answer: the status and code it would serve.
+pub async fn export_list<G: Gate>(
+    state: &RecordsState<G>,
+    identity: &G::Identity,
+    ready: &ToolReady,
+    tx: &mut TenantTx<'_>,
+    list: &ExportList<'_>,
+) -> Result<Value, ApiError> {
+    let op = Op::List;
+    let mut target = format!("/{}/api/{}", list.slug, list.collection);
+    if !list.params.is_empty() {
+        target.push('?');
+        target.push_str(
+            &url::form_urlencoded::Serializer::new(String::new())
+                .extend_pairs(&list.params)
+                .finish(),
+        );
+    }
+    let head = RequestHead {
+        method: axum::http::Method::GET,
+        uri: target
+            .parse()
+            .map_err(|_| ApiError::from(EngineError::CollectionNotFound(list.collection.to_owned())))?,
+        headers: axum::http::HeaderMap::new(),
+    };
+    let request_id = RequestId::parse(&list.request.to_string()).unwrap_or_else(RequestId::generate);
+    let ctx = context(request_id, &head, &state.settings);
+    let session = core_metadata::extensions::WriteSession::new();
+    let entry = Call {
+        state,
+        ctx: &ctx,
+        head: &head,
+        identity,
+        view: &ready.view,
+        formula: &ready.formula,
+        name: list.collection,
+        op: &op,
+        params: &list.params,
+        origin: Origin::Export,
+        session: &session,
+    };
+    let mut fresh = Fresh::Registry;
+    loop {
+        let savepoint = tx.savepoint().await.map_err(db_error)?;
+        let failure = match within(&entry, tx, None, fresh).await {
+            Ok(Entered::Read(answer)) => {
+                tx.release_savepoint(savepoint).await.map_err(db_error)?;
+                return Ok(answer.document);
+            }
+            Ok(Entered::Write(_)) => {
+                tx.rollback_to_savepoint(savepoint).await.map_err(db_error)?;
+                return Err(ApiError::internal(&"an export page wrote"));
+            }
+            Err(failure) => failure,
+        };
+        tx.rollback_to_savepoint(savepoint).await.map_err(db_error)?;
+        match failure {
+            Failure::Api(error) => return Err(error),
+            Failure::Stale if fresh == Fresh::Registry => fresh = Fresh::Database { lock: false },
+            Failure::Stale => {
+                return Err(ApiError::busy(&format!(
+                    "the definition of {} changed twice",
+                    list.collection
                 )));
             }
         }

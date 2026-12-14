@@ -10,14 +10,14 @@ where kn-mcp generates the operation's tool (spec [p8/05](../specs/p8/05-mcp-ope
 C7); a `tool`, `records` or `config` operation with none is not generated, unless a hand-written
 tool serves it.
 
-311 operations, 71 system collections.
+324 operations, 74 system collections.
 
 | Agent path | Operations |
 |---|---|
 | tool read | 94 |
+| never (refused) | 46 |
 | never (platform) | 41 |
-| never (refused) | 34 |
-| tool plan | 33 |
+| tool plan | 34 |
 | never (caller-credential) | 24 |
 | tool write | 20 |
 | config read | 18 |
@@ -290,6 +290,24 @@ tool serves it.
 | POST | `/api/users` | createUserAtRoot | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root. |
 | GET | `/api/users/{id}` | getUserAsNodeAdmin | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root. |
 | PATCH | `/api/users/{id}` | updateUserAsNodeAdmin | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root. |
+
+### core/org-lifecycle
+
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/api/org-node-offboardings` | listOrgNodeOffboardings | never (refused) |  | Offboarding erases a subtree for good: a person starts, confirms and cancels it, never an agent (kn-dev spec p9/12 R22). |
+| POST | `/api/org-node-offboardings` | startOrgNodeOffboarding | never (refused) |  | Offboarding erases a subtree for good: a person starts, confirms and cancels it, never an agent (kn-dev spec p9/12 R22). |
+| GET | `/api/org-node-offboardings/{id}` | getOrgNodeOffboarding | never (refused) |  | Offboarding erases a subtree for good: a person starts, confirms and cancels it, never an agent (kn-dev spec p9/12 R22). |
+| PATCH | `/api/org-node-offboardings/{id}` | updateOrgNodeOffboarding | never (refused) |  | Offboarding erases a subtree for good: a person starts, confirms and cancels it, never an agent (kn-dev spec p9/12 R22). |
+| DELETE | `/api/org-node-offboardings/{id}/export` | eraseOrgNodeExport | never (refused) |  | Offboarding erases a subtree for good: a person starts, confirms and cancels it, never an agent (kn-dev spec p9/12 R22). |
+| POST | `/api/org-node-provisions` | provisionOrgNode | tool plan | admin | A provision creates a node, its values, its seed records and an invitation; a person approves (kn-dev spec p9/12 R20). |
+| GET | `/api/org-node-templates` | listOrgNodeTemplates | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches templates through the generic records tools at the root, writes at the plan tier (kn-dev spec p9/12 R6). |
+| POST | `/api/org-node-templates` | createOrgNodeTemplate | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches templates through the generic records tools at the root, writes at the plan tier (kn-dev spec p9/12 R6). |
+| GET | `/api/org-node-templates/{id}` | getOrgNodeTemplate | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches templates through the generic records tools at the root, writes at the plan tier (kn-dev spec p9/12 R6). |
+| PATCH | `/api/org-node-templates/{id}` | updateOrgNodeTemplate | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches templates through the generic records tools at the root, writes at the plan tier (kn-dev spec p9/12 R6). |
+| DELETE | `/api/org-node-templates/{id}` | deleteOrgNodeTemplate | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches templates through the generic records tools at the root, writes at the plan tier (kn-dev spec p9/12 R6). |
+| GET | `/api/org-node-tombstones` | listOrgNodeTombstones | never (refused) |  | Offboarding erases a subtree for good: a person starts, confirms and cancels it, never an agent (kn-dev spec p9/12 R22). |
+| GET | `/api/org-node-tombstones/{id}` | getOrgNodeTombstone | never (refused) |  | Offboarding erases a subtree for good: a person starts, confirms and cancels it, never an agent (kn-dev spec p9/12 R22). |
 
 ### core/org-node-domains
 
@@ -679,6 +697,9 @@ User collections are not listed: an agent reads and writes them directly, as the
 | org-node-domains | data | yes | plan |  | A proven domain routes a host to the tenant (spec p9/10 R4), and MANAGE_DOMAINS is not delegation-grantable: a domain is written only through a plan a person approves. |
 | org-node-email-domain-checks (read-only) | log | yes | never | platform | The check route records it; the check itself is a tool write. |
 | org-node-email-domains | data | yes | plan |  | A verified email domain lets a node-bound identity provider speak for its people (spec p9/09 C3): a domain is written only through a plan a person approves. |
+| org-node-offboardings (read-only) | log | no | never | refused | An offboarding erases a subtree for good: a person starts, confirms and cancels it, and reads it, never an agent (kn-dev spec p9/12 R22, R55). |
+| org-node-templates | config | yes | plan |  | A template decides what every node made from it starts with, and MANAGE_ORG_TREE is not delegation-grantable: a template is written only through a plan a person approves (spec p9/12 R6). |
+| org-node-tombstones (read-only) | log | no | never | refused | What is left of a purged node; written by the purge only, read by a person (kn-dev spec p9/12 R55). |
 | org-node-types | config | yes | plan |  | MANAGE_ORG_TREE is not delegation-grantable, so a type is written only through a plan a person approves (spec p9/01 C10). |
 | org-nodes | data | yes | plan |  | A move changes who sees what (spec p9/03), and MANAGE_ORG_TREE is not delegation-grantable: nodes are written only through a plan a person approves (spec p9/01 C10). |
 | permissions (read-only) | config | yes | never | platform | A catalog the core package and the module host seed; no tenant caller writes it. |

@@ -680,6 +680,18 @@ fn for_caller(
                 })
         {
             Some(Reason::Setting)
+        } else if kind == crate::hooks::ORG_NODE_TEMPLATES
+            && desired.as_ref().is_some_and(|r| {
+                crate::hooks::template_setting_keys(r).iter().any(|key| {
+                    frozen.definition_named(key).is_some_and(|definition| {
+                        !principal.has_write(&definition.write_permission)
+                            || (definition.protected && !principal.platform_admin)
+                    })
+                })
+            })
+        {
+            // Kn-dev spec p9/12 R3: a template writes no node value its author could not.
+            Some(Reason::Setting)
         } else if [SYSTEM_GRANTS, OBJECT_GRANTS, FIELD_GRANTS].contains(&kind)
             && (desired.as_ref().is_some_and(platform_profile) || stored.is_some_and(platform_profile))
         {

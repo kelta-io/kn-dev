@@ -37,6 +37,9 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`org-nodes`](#org-nodes) | `org_node` | core package | `data` |
 | [`org-assignments`](#org-assignments) | `org_assignment` | core package | `data` |
 | [`org-node-domains`](#org-node-domains) | `org_node_domain` | core package | `data` |
+| [`org-node-templates`](#org-node-templates) | `org_node_template` | core package | `config` |
+| [`org-node-offboardings`](#org-node-offboardings) | `org_node_offboarding` | core package | `log` |
+| [`org-node-tombstones`](#org-node-tombstones) | `org_node_tombstone` | core package | `log` |
 | [`org-node-domain-checks`](#org-node-domain-checks) | `org_node_domain_check` | core package | `log` |
 | [`org-node-email-domains`](#org-node-email-domains) | `org_node_email_domain` | core package | `data` |
 | [`org-node-email-domain-checks`](#org-node-email-domain-checks) | `org_node_email_domain_check` | core package | `log` |
@@ -738,6 +741,7 @@ Org nodes · table `org_node` · core package · kind `data` · tenancy `tenant`
 | `status` | `STRING` | `status` | required, default `"ACTIVE"`, one of ACTIVE, SUSPENDED | ACTIVE or SUSPENDED. A node is effectively suspended when it or an ancestor is SUSPENDED; the root is always ACTIVE. |
 | `externalKey` | `STRING` | `external_key` | unique, ≤ 200 chars | The provider's own id for the node (a CRM account, a billing id), unique in the tenant: an integration finds a node by it. |
 | `parent` | `LOOKUP` → `org-nodes` | `parent_id` |  | The node above it. Every node but the root has one (`400 required` without it, from the org tree's own check: the root has none and never gets one); a move changes it, never into the node's own subtree (HIERARCHY_CYCLE). |
+| `offboarding` | `LOOKUP` → `org-node-offboardings` | `offboarding_id` | system-maintained | The offboarding started at this node (kn-dev spec p9/12 R24): while set, the node and every node below it are frozen (`409 ORG_NODE_OFFBOARDING` on every write to them, their records, assignments and node values). Cleared by a cancel; a purge deletes the node. |
 | `entitlementOverrides` | `ENTITLEMENTS` | `entitlement_overrides` |  | This node's own caps, read before what it bought (kn-dev spec p9/11 R13): a node admin may only lower or divide a cap below their node. |
 
 ## `org-assignments`
@@ -789,6 +793,76 @@ Immutable: `host`.
 | `certificateNotAfter` | `DATETIME` | `certificate_not_after` | server-only, system-maintained | Served inside certificate. |
 | `certificateErrorType` | `STRING` | `certificate_error_type` | server-only, system-maintained | The last ACME problem type: served inside certificate. |
 | `certificateErrorDetail` | `STRING` | `certificate_error_detail` | server-only, system-maintained | The last ACME problem detail: served inside certificate. |
+
+## `org-node-templates`
+
+What a new node of the tenant's org tree starts with (kn-dev spec p9/12 R1-R6): its type, its node values and its seed records. `POST /api/org-node-provisions` makes a node from one. Read with MANAGE_ORG_TREE or VIEW_SETUP, at the root and by a node admin below it; written with MANAGE_ORG_TREE at the root only. A change never touches a node provisioned before it.
+
+Org node templates · table `org_node_template` · core package · kind `config` · tenancy `tenant` · natural key `name`
+
+Immutable: `name`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `name` | `STRING` | `name` | required, ≤ 63 chars, pattern `^[a-z][a-z0-9-]{0,62}$` | The natural key a provision names. Immutable. |
+| `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The template's label. |
+| `description` | `STRING` | `description` | ≤ 500 chars | What a node made from it is for. |
+| `nodeType` | `STRING` | `node_type` | required, ≤ 63 chars | The type of a node made from it, an org-node-types name; never `root` (`400 rootTypeReserved`, R2). |
+| `settings` | `JSON` | `settings` | required, default `{}` | Node values written at the new node (kn-protocol org-node-template-settings.v1): 0-50 setting keys, each a definition whose `allowedScopes` take `org-node` (`400 settingNotNodeScoped`, R3), each value valid for it. |
+| `adminProfile` | `STRING` | `admin_profile` | ≤ 100 chars | The profile the first admin is invited with (R12): a profile a delegation or service principal cannot hold (`400 profileNotAssignable`, R5). Absent: a provision takes no `admin`. |
+| `seed` | `JSON` | `seed` | required, default `[]` | Records written at the new node as the provisioning caller (kn-protocol org-node-template-seed.v1): 0-200 items, each a collection that is node-scoped (`400 seedCollectionNotNodeScoped`, R4) and a key unique in the template; a `references` member names another seed by its key (`400 seedReference`, `400 seedCycle`). |
+
+## `org-node-offboardings`
+
+Offboardings of a suspended node and its subtree (kn-dev spec p9/12 R22-R52): frozen from the start, exported, then purged once the requester confirms the export's digest, or cancelled before the purge starts. Started, confirmed and cancelled only through `/api/org-node-offboardings`; the generic routes read them. Read with OFFBOARD_ORG_NODES or VIEW_SETUP at the root only. A row is kept after its offboarding ends; it never holds a digest, a part or a file name.
+
+Org node offboardings · table `org_node_offboarding` · core package · kind `log` · tenancy `tenant` · read-only
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` | required, system-maintained | The offboarded node. Kept after the purge deletes the node: its tombstone has the same id (R53). |
+| `status` | `STRING` | `status` | required, system-maintained, one of EXPORTING, EXPORT_FAILED, EXPORTED, PURGE_SCHEDULED, PURGING, PURGE_BLOCKED, PURGED, CANCELLED, ≤ 15 chars | EXPORTING, EXPORT_FAILED, EXPORTED, PURGE_SCHEDULED, PURGING, PURGE_BLOCKED, PURGED or CANCELLED (R57). |
+| `nodeCount` | `INTEGER` | `node_count` | required, system-maintained | The nodes the subtree held when the offboarding started. |
+| `counts` | `JSON` | `counts` | required, system-maintained, default `{}` | Rows per kind (`nodes`, `records`, `versions`, `assignments`, `users`, `settings`, `files`), set by the export and the purge. |
+| `errorCode` | `STRING` | `error_code` | system-maintained, one of EXPORT_BUSY, EXPORT_TOO_LARGE, ORG_CONTEXT_ENDED, EXPORT_ERROR, UNCONFIRMED, ≤ 17 chars | With EXPORT_FAILED (kept by a cancel of it): EXPORT_BUSY (the quiesce wait timed out), EXPORT_TOO_LARGE (`org-tree.exports.max-tenant-bytes`), ORG_CONTEXT_ENDED (the requester's assignment ended) or EXPORT_ERROR (R30, R34); UNCONFIRMED on a CANCELLED row whose export expired unconfirmed (R37). |
+| `blockers` | `JSON` | `blockers` | required, system-maintained, default `[]` | What keeps the purge from starting (R40): `{kind, collection, field, count}` items, `kind` `reference` or `domain`. Counts only, never a record id. |
+| `requestedBy` | `LOOKUP` → `users` | `requested_by` | required, system-maintained | The user who started it: the only one who reads the export, confirms the purge or erases the export (R35, R39). |
+| `confirmedBy` | `LOOKUP` → `users` | `confirmed_by` | system-maintained | The user who confirmed the purge: the requester (R39). |
+| `notBefore` | `DATETIME` | `not_before` | system-maintained | PURGE_SCHEDULED: when the purge may start, the confirmation plus `org-tree.offboarding.purge-delay-hours` (R39). |
+| `exportReadyAt` | `DATETIME` | `export_ready_at` | system-maintained | When the export was stored. |
+| `exportExpiresAt` | `DATETIME` | `export_expires_at` | system-maintained | When the export is erased: the purge plus `org-tree.offboarding.export-retention-days`; before the purge, an unconfirmed export's end (R37). |
+| `exportErasedAt` | `DATETIME` | `export_erased_at` | system-maintained | When the export was erased (R37). |
+| `confirmedAt` | `DATETIME` | `confirmed_at` | system-maintained | When the purge was confirmed. |
+| `purgeStartedAt` | `DATETIME` | `purge_started_at` | system-maintained | When the purge started (R40). |
+| `purgedAt` | `DATETIME` | `purged_at` | system-maintained | When the purge finished (R51). |
+| `cancelledAt` | `DATETIME` | `cancelled_at` | system-maintained | When it was cancelled (R28). |
+
+## `org-node-tombstones`
+
+What is left of each purged node (kn-dev spec p9/12 R53): its id, kept so no node reuses it, its parent, type, externalKey and depth, the offboarding and when it was purged; never its name. Written by the purge only. Read with MANAGE_ORG_TREE or VIEW_SETUP at the root only.
+
+Org node tombstones · table `org_node_tombstone` · core package · kind `log` · tenancy `tenant` · read-only
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `parent` | `STRING` | `parent_id` | ≤ 36 chars, pattern `^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$` | The purged node's parent's id: a live node or another tombstone. |
+| `nodeType` | `STRING` | `node_type` | required, ≤ 63 chars | The node's type, by name (the type may be gone). |
+| `externalKey` | `STRING` | `external_key` | ≤ 200 chars | The node's externalKey, kept so an integration finds what became of it; free again for a live node. |
+| `depth` | `INTEGER` | `depth` | required | The node's depth below the root. |
+| `offboarding` | `LOOKUP` → `org-node-offboardings` | `offboarding_id` | required | The offboarding that purged it. |
+| `purgedAt` | `DATETIME` | `purged_at` | required | When it was purged. |
 
 ## `org-node-domain-checks`
 

@@ -14,10 +14,12 @@ fn only_the_record_tools_build_it() {
         users_of(&[concat!(".run_", "identity(")]),
         // Kn-dev spec p6/09 C2: a bulk record job's batch acts as the job's owner. Kn-dev spec
         // p9/03 R39: `RecordGate::bound_run_identity` is `run_identity` bound to the node a
-        // verified call named, so records.rs calls it.
+        // verified call named, so records.rs calls it. Kn-dev spec p9/12 R20: the org node flow
+        // tools act as the run's identity, as the record tools do.
         set(&[
             "core-authz/src/records.rs",
             "kn-core/src/bulk_jobs/batch.rs",
+            "kn-core/src/org_lifecycle/tools.rs",
             "kn-core/src/record_tools.rs",
         ])
     );

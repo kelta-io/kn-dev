@@ -16,8 +16,8 @@
 //!   `grant_token` rows' `jti`): a sign-out, a refresh reuse or an RFC 7009 revocation ends the
 //!   delegated tokens minted from it. A delegated grant's user is its source's user, so the lock is
 //!   the right one;
-//! - `user-inactive` and `tenant-inactive` by [`Selector::User`] or [`Selector::UserCreatedBefore`]
-//!   also revoke the delegated grants in which the lock user is the acting principal
+//! - `user-inactive`, `user-anonymized` and `tenant-inactive` by [`Selector::User`] or
+//!   [`Selector::UserCreatedBefore`] also revoke the delegated grants in which the lock user is the acting principal
 //!   (`actor_user_id`). Their user is the caller, not the lock user: the mint holds both users'
 //!   locks, so this lock alone serializes the revoke with every mint the principal is in.
 //!
@@ -160,6 +160,8 @@ pub enum Reason {
     /// The node-bound sign-in method that signed the grant's session in was removed (kn-dev spec
     /// p9/09 R34).
     MethodRemoved,
+    /// Core anonymized the user (kn-dev spec p9/12 R50): the user rule erases its credentials.
+    UserAnonymized,
 }
 
 impl Reason {
@@ -195,11 +197,12 @@ impl Reason {
             Self::BindingMissing => "binding-missing",
             Self::AssignmentSwitch => "assignment-switch",
             Self::MethodRemoved => "method-removed",
+            Self::UserAnonymized => "user-anonymized",
         }
     }
 
     /// Every reason.
-    pub const ALL: [Self; 29] = [
+    pub const ALL: [Self; 30] = [
         Self::SignOut,
         Self::RefreshReuse,
         Self::CodeReuse,
@@ -229,6 +232,7 @@ impl Reason {
         Self::BindingMissing,
         Self::AssignmentSwitch,
         Self::MethodRemoved,
+        Self::UserAnonymized,
     ];
 }
 
@@ -404,10 +408,13 @@ impl Revocations {
             }
         }
         let acting = match (selector, reason) {
-            (Selector::User, Reason::UserInactive | Reason::TenantInactive) => Some(base(UPDATE_ACTING)),
-            (Selector::UserCreatedBefore(at), Reason::UserInactive | Reason::TenantInactive) => {
-                Some(base(UPDATE_ACTING_BEFORE).bind(crate::store::sql::micros_f64(at)))
+            (Selector::User, Reason::UserInactive | Reason::UserAnonymized | Reason::TenantInactive) => {
+                Some(base(UPDATE_ACTING))
             }
+            (
+                Selector::UserCreatedBefore(at),
+                Reason::UserInactive | Reason::UserAnonymized | Reason::TenantInactive,
+            ) => Some(base(UPDATE_ACTING_BEFORE).bind(crate::store::sql::micros_f64(at))),
             _ => None,
         };
         if let Some(acting) = acting {
@@ -609,10 +616,10 @@ mod tests {
 
     /// The newest `CHECK` of each `revoke_reason` lists exactly the stored values (kn-dev spec
     /// p9/02 C8: migration `0019` adds the token's; kn-dev spec p9/09 R34: `0023` redefines the
-    /// grant's).
+    /// grant's, and p9/12 R50: `0040` again).
     #[test]
     fn reasons_match_the_checks() {
-        let grants = include_str!("../../migrations/0023_sign_in_by_node.sql");
+        let grants = include_str!("../../migrations/0040_user_anonymized.sql");
         let tokens = include_str!("../../migrations/0019_org_assignments.sql");
         let check = |migration: &str, name: &str| -> Vec<String> {
             let start = migration.find(name).unwrap_or_else(|| panic!("{name}"));

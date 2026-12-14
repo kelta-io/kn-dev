@@ -849,6 +849,7 @@ fn ddl_line(op: &DdlOp) -> DdlLine {
         | DdlOp::AddOrgNodeColumn { table }
         | DdlOp::CreateNodeOrderIndex { table }
         | DdlOp::ReplaceTreePolicies { table, .. }
+        | DdlOp::CreateFrozenTrigger { table }
         | DdlOp::LockTableShare { table }
         | DdlOp::AddNodeMeter { table }
         | DdlOp::DropNodeMeter { table }

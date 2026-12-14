@@ -302,6 +302,8 @@ fn table(routes: Routes<CoreState>) -> Routes<CoreState> {
     let routes = crate::flow_runs::add(routes);
     // Kn-dev spec p8/09 R7, R9, R15: the metric catalog, results and drivers.
     let routes = crate::metric_definitions::add::<CoreState, RecordGate>(routes);
+    // Kn-dev spec p9/12 R35, R37: an offboarding's export files and its erasure.
+    let routes = crate::org_lifecycle::add(routes);
     // Kn-dev spec p9/11 R23–R25: a node's usage.
     let routes = crate::node_usage::api::add::<CoreState, RecordGate>(routes);
     let routes = crate::webhooks::add(routes);

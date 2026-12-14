@@ -194,6 +194,23 @@ fn platform_writers_are_used_only_by_their_owners() {
             concat!("PlatformWriter::", "ORG_INVITATIONS"),
             &["core-authz/src/org_invitations.rs", "core-metadata/src/pipeline.rs"],
         ),
+        // Kn-dev spec p9/12 R10: a provision's node values, and the guard closing its scope.
+        (
+            concat!("PlatformWriter::", "ORG_NODE_PROVISION"),
+            &[
+                "core-metadata/src/pipeline.rs",
+                "kn-core/src/org_lifecycle/provision.rs",
+            ],
+        ),
+        // Kn-dev spec p9/12 R49: a purge's anonymized users, and the guard closing its scope.
+        (
+            concat!("PlatformWriter::", "ORG_NODE_PURGE"),
+            &[
+                "core-authz/src/users.rs",
+                "core-metadata/src/pipeline.rs",
+                "kn-core/src/org_lifecycle/purge.rs",
+            ],
+        ),
         // Kn-dev spec p6/09 C9: a bulk record job's progress, and the guard closing its scope.
         (
             concat!("PlatformWriter::", "BULK_JOBS"),
@@ -614,6 +631,9 @@ fn raw_sql_reads_are_the_checked_list() {
             // assignment, user) and `runAs`'s covering assignment; ids and statuses only, nothing
             // served.
             "core-org-tree/src/hop.rs",
+            // Kn-dev spec p9/12 R23, R24, R57: the offboarding row, the frozen neighbours and the
+            // node's status by id, and the compare-and-set of a step; ids and statuses only.
+            "core-org-tree/src/lifecycle.rs",
             // Kn-dev spec p9/03 R20, R30: the binding's reach (closure ids, never a record) and
             // the node guard's dependants (each node collection's ids at the node, served only as
             // `meta.dependants` keys to a caller deleting the node).
@@ -621,6 +641,9 @@ fn raw_sql_reads_are_the_checked_list() {
             "core-org-tree/src/node_events.rs",
             "core-org-tree/src/records.rs",
             "core-org-tree/src/root.rs",
+            // Kn-dev spec p9/12 R2, R5: a template's seed collections' tree scope and its admin
+            // profile's flags, read in the template save's transaction.
+            "core-org-tree/src/templates.rs",
             // Kn-dev spec p9/06 R38: the emitter's reach probe of an event's node (closure ids).
             "core-outbox/src/lib.rs",
             "core-query/src/engine.rs",
@@ -699,6 +722,9 @@ fn raw_sql_reads_are_the_checked_list() {
             // user by email and the user's last version; the routes answer ids and the subject
             // generation only.
             "kn-core/src/internal/portal_signups.rs",
+            // Kn-dev spec p9/12 R36: the purged-record ledger of a live export, which answers
+            // record access for a purged record (ids only).
+            "kn-core/src/internal/record_access.rs",
             // Kn-dev spec p9/02 C8: migrate reads each tenant's users without a root assignment
             // and its unbound PATs; it serves no record field.
             "kn-core/src/migrate/org_tree.rs",
@@ -715,6 +741,32 @@ fn raw_sql_reads_are_the_checked_list() {
             // Kn-dev spec p8/06 R9–R12: the `operation_plan` table, which is no system collection
             // and serves no record field; its routes render the plan resource themselves.
             "kn-core/src/operation_plans/store.rs",
+            // Kn-dev spec p9/12 R17, R41: the subtree's unfinished runs and bulk jobs by id and
+            // node, and their contexts, read in the end-work batch's transaction.
+            // Kn-dev spec p9/12 R39: the purge's blockers, counts of references into the
+            // subtree and its domains' ids; no record field is served.
+            "kn-core/src/org_lifecycle/blockers.rs",
+            // Kn-dev spec p9/12 R35, R37: the export's own parts and the offboarding row, served
+            // only to its requester.
+            "kn-core/src/org_lifecycle/download.rs",
+            "kn-core/src/org_lifecycle/end_work.rs",
+            // Kn-dev spec p9/12 R37: the offboarding rows due for expiry and the ledger's ids.
+            "kn-core/src/org_lifecycle/erase.rs",
+            // Kn-dev spec p9/12 R30–R34: the ids and counts a page reads under the root label
+            // (records themselves go through the record entry as the requester), and the parts.
+            "kn-core/src/org_lifecycle/export.rs",
+            // Kn-dev spec p9/12 R22, R23: the requester's root assignment id for a start, read in
+            // the start's transaction.
+            "kn-core/src/org_lifecycle/offboardings.rs",
+            // Kn-dev spec p9/12 R8, R12: the template row `FOR SHARE` and its admin profile's id,
+            // read in the provision's transaction.
+            "kn-core/src/org_lifecycle/provision.rs",
+            // Kn-dev spec p9/12 R40–R51: the purge's ids at the subtree (records, assignments,
+            // users, nodes) and its offboarding row, read under its root label; it serves nothing.
+            "kn-core/src/org_lifecycle/purge.rs",
+            // Kn-dev spec p9/12 R20: a template's id by name and the root run's `actor_source`,
+            // read in the step's transaction; neither serves a record field.
+            "kn-core/src/org_lifecycle/tools.rs",
             "kn-core/src/protection.rs",
             "kn-core/src/quota.rs",
             // Kn-dev spec p3/11 C15: `approval.submit` resolves a process name to its id; the

@@ -146,6 +146,10 @@ impl NodeHooks {
         }
         let mut errors = Vec::new();
         let parent = id_of(after, PARENT);
+        // Kn-dev spec p9/12 R26: no node is created under a frozen one.
+        if let Some(parent) = parent {
+            core_metadata::placement::refuse_frozen(tx, closure::tenant_of(tx)?, parent, None, false).await?;
+        }
         if parent.is_none() {
             errors.push(required());
         }
@@ -178,6 +182,11 @@ impl NodeHooks {
             return Ok(Vec::new());
         }
         let id = record_id(before)?;
+        // Kn-dev spec p9/12 R24, R26: a frozen node takes no write; a status change names its
+        // member. The trigger `kn_org_node_frozen` is the guarantee.
+        let status_changed = after.get(STATUS) != before.get(STATUS);
+        let pointer = status_changed.then_some("/data/attributes/status");
+        core_metadata::placement::refuse_frozen(tx, closure::tenant_of(tx)?, id, pointer, false).await?;
         let moved = after.get(PARENT) != before.get(PARENT);
         let node_type = text(after, NODE_TYPE).unwrap_or_default().to_owned();
         let retyped = text(before, NODE_TYPE) != Some(node_type.as_str());

@@ -103,12 +103,16 @@ test.describe.serial('P9.12 offboarding', forSlice('p9/12'), () => {
     expectStatus(await patchNode(request, admin, tree.a2, { externalKey }), 200);
     const col = await createCollection(request, 'p912_off', { trackHistory: true });
     const rA2 = await recordAt(request, col, `rA2 ${RUN}`, tree.a2);
-    const rDCreated = await postRecord(request, admin, col, `rD ${RUN}`, { ...toNode(d), ...toRecord(col, rA2) });
+    const rDCreated = await postRecord(request, admin, col, `rD ${RUN}`, toNode(d));
     expect(rDCreated.status, show(rDCreated)).toBe(201);
     const rD = resourceOf(rDCreated).id;
+    // A reference inside the subtree (A2 to its descendant D) blocks nothing. In a `down`
+    // collection a reference points at or below its record's node (p9/03 R28).
+    expectStatus(await patchRecord(request, admin, col, rA2, {}, toRecord(col, rD)), 200);
     const rA1 = await recordAt(request, col, `rA1 ${RUN}`, tree.a1);
-    // rB points into the subtree: the purge's blocker (R39)
-    const rBCreated = await postRecord(request, admin, col, `rB ${RUN}`, { ...toNode(tree.b), ...toRecord(col, rA2) });
+    // rB, at A (A2's parent, outside the subtree), points into it: the purge's blocker (R39). A
+    // reference points into its record's own reach only (p9/03 R28), so it sits at an ancestor.
+    const rBCreated = await postRecord(request, admin, col, `rB ${RUN}`, { ...toNode(tree.a), ...toRecord(col, rA2) });
     expect(rBCreated.status, show(rBCreated)).toBe(201);
     const rB = resourceOf(rBCreated).id;
     const rGone = await recordAt(request, col, `rGone ${RUN}`, d);
@@ -148,7 +152,7 @@ test.describe.serial('P9.12 offboarding', forSlice('p9/12'), () => {
     const owned = await call(request, admin, 'GET', `/api/users/${world.owned.id}`);
     if (owned.status === 200 && resourceOf(owned).attributes.status !== 'ANONYMIZED') users.push(world.owned.id);
     await retire(request, users);
-    for (const id of [world.rB, world.rD, world.rA2, world.rA1]) await call(request, admin, 'DELETE', `/api/${col.name}/${id}`);
+    for (const id of [world.rB, world.rA2, world.rD, world.rA1]) await call(request, admin, 'DELETE', `/api/${col.name}/${id}`);
     const values = resourcesOf(await call(request, admin, 'GET', `/api/admin/setting-values?filter[orgNodeId]=${tree.a2}`));
     for (const row of values) await call(request, admin, 'DELETE', `/api/admin/setting-values/${row.id}`);
     for (const node of [...extraNodes, world.d]) await deleteNode(request, admin, node);
@@ -215,10 +219,10 @@ test.describe.serial('P9.12 offboarding', forSlice('p9/12'), () => {
     const userIds = idsOf(await exportRows(request, admin, first, manifest, 'users'));
     expect(userIds).toEqual(expect.arrayContaining([w().owned.id, w().shared.id]));
     const settings = await exportRows(request, admin, first, manifest, 'settings');
-    expect(settings.map((s) => s.key)).toContain(BRAND_NAME);
+    expect(settings.map((s) => (s.attributes as { key?: string } | undefined)?.key)).toContain(BRAND_NAME);
     const assignments = await exportRows(request, admin, first, manifest, 'assignments');
     expect(assignments.map((a) => String(a.id))).not.toContain(w().sharedAtB);
-    // rB (at B) points at rA2: listed as a blocker
+    // rB (at A) points at rA2: listed as a blocker
     expect(JSON.stringify(manifest.body.blockers)).toContain(w().col.name);
   });
 
@@ -353,24 +357,22 @@ test.describe.serial('P9.12 offboarding', forSlice('p9/12'), () => {
       expect((await downloadLink(request, other, attachment)).status).toBeGreaterThanOrEqual(400);
       expect((await call(request, other, 'DELETE', `/api/${OFFBOARDINGS}/${second}/export`)).status).toBe(404);
     }
-    // The requester still downloads it. The presigned link, issued just before the erase, lets the
-    // case look at the stored object itself afterwards, until the link expires.
+    // The requester still downloads it until the export is erased.
     const issued = await downloadLink(request, admin, attachment);
     expect([200, 201], `download link: ${issued.status}`).toContain(issued.status);
-    const url = String(resourceOf(issued).attributes.url);
-    const expiresAt = Date.parse(String(resourceOf(issued).attributes.expiresAt));
-    expect((await request.fetch(url, { failOnStatusCode: false, maxRedirects: 0 })).status()).toBe(200);
     expectStatus(await call(request, admin, 'DELETE', `/api/${OFFBOARDINGS}/${second}/export`), 204);
     expect((await fetchBytes(request, admin, `/api/${OFFBOARDINGS}/${second}/export/manifest`)).status).toBe(404);
-    // kn-files erases on records.erased: the stored object is gone, not merely unreachable through
-    // kn-files (whose parent check now fails either way). The link was signed before the erase.
-    const deadline = Math.min(Date.now() + 60_000, expiresAt - 2_000);
-    let status = 200;
-    while (Date.now() < deadline && status === 200) {
-      status = (await request.fetch(url, { failOnStatusCode: false, maxRedirects: 0 })).status();
-      if (status === 200) await new Promise((resolve) => setTimeout(resolve, 1000));
+    // R47: kn-files erases on records.erased: the row leaves the requester's reach at once. Its
+    // object is deleted once the row's upload link has expired (p6/04 C11, the sweep), minutes
+    // later, so the case checks the row; kn-files DB `consumer::it::records_erased_deletes_each_parent`
+    // checks the object.
+    const deadline = Date.now() + 60_000;
+    let status = 201;
+    while (Date.now() < deadline && status < 400) {
+      status = (await downloadLink(request, admin, attachment)).status;
+      if (status < 400) await new Promise((resolve) => setTimeout(resolve, 1000));
     }
-    expect(status, 'the held object is erased').toBe(404);
+    expect(status, 'the held attachment is erased').toBeGreaterThanOrEqual(400);
   });
 
   test('another tenant sees none of it', async ({ request }) => {
