@@ -4,9 +4,12 @@
 -- `ON DELETE SET NULL`, an UPDATE of a frozen row, which 0161's trigger refused, so the purge
 -- could not delete a record another record of S names (a lookup or a tree's parent). The trigger
 -- now also lets an UPDATE pass while the offboarding that freezes the row is `PURGING` and the
--- transaction is the purge's own: kn-core's purge step sets `kn.org_node_purge` to the
--- offboarding's id with `set_config(…, true)` (transaction-local). Every other writer's UPDATE is
--- refused as before, PURGING or not.
+-- transaction is the purge's own: kn-core's purge step stamps the locked offboarding row's
+-- `purge_xid` with its own transaction id before it deletes a page, and only that transaction
+-- matches. Every other writer's UPDATE is refused as before, PURGING or not; only kn-core's
+-- offboarding code writes `org_node_offboarding`.
+
+ALTER TABLE org_node_offboarding ADD COLUMN purge_xid xid8;
 
 CREATE OR REPLACE FUNCTION kn_org_node_frozen() RETURNS trigger LANGUAGE plpgsql
     SET search_path = pg_catalog, public AS $$
@@ -15,6 +18,7 @@ DECLARE
     nodes uuid[];
     found uuid;
     found_status text;
+    found_xid xid8;
 BEGIN
     IF TG_OP = 'DELETE' THEN
         tenant := OLD.tenant_id;
@@ -69,7 +73,7 @@ BEGIN
     ELSE
         nodes := ARRAY[OLD.org_node_id];
     END IF;
-    SELECT o.id, o.status INTO found, found_status
+    SELECT o.id, o.status, o.purge_xid INTO found, found_status, found_xid
       FROM public.org_node_closure c
       JOIN public.org_node a ON a.tenant_id = c.tenant_id AND a.id = c.ancestor_id
       JOIN public.org_node_offboarding o ON o.tenant_id = a.tenant_id AND o.id = a.offboarding_id
@@ -77,7 +81,7 @@ BEGIN
      LIMIT 1;
     IF found IS NULL OR (TG_OP = 'DELETE' AND found_status = 'PURGING')
        OR (TG_OP = 'UPDATE' AND found_status = 'PURGING'
-           AND current_setting('kn.org_node_purge', true) = found::text) THEN
+           AND found_xid = pg_current_xact_id()) THEN
         IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
         RETURN NEW;
     END IF;

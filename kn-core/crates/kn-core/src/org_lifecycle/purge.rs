@@ -596,11 +596,14 @@ impl Purge {
         }
         // The page's rows; its descendants go with them (`ON DELETE CASCADE`). R27's trigger lets a
         // delete pass while the offboarding is PURGING, and (migration 0162) the `ON DELETE SET
-        // NULL` of a reference from another record of S, in this transaction only.
-        sqlx::query("SELECT set_config('kn.org_node_purge', $1, true)")
-            .bind(id.to_string())
-            .execute(tx.conn())
-            .await?;
+        // NULL` of a reference from another record of S, in this transaction only (`purge_xid`).
+        sqlx::query(
+            "UPDATE org_node_offboarding SET purge_xid = pg_current_xact_id() WHERE tenant_id = $1 AND id = $2",
+        )
+        .bind(tx.tenant().as_uuid())
+        .bind(id)
+        .execute(tx.conn())
+        .await?;
         sqlx::QueryBuilder::<sqlx::Postgres>::new(format!("DELETE FROM {table} WHERE tenant_id = $1 AND id = ANY($2)"))
             .build()
             .bind(tenant)

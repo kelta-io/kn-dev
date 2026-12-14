@@ -183,7 +183,8 @@ impl Harness {
                 "SELECT count(*)::text || ':' || md5(coalesce(string_agg(x::text, '|' ORDER BY x::text), '')) \
                  FROM {table} x WHERE x.tenant_id = $1 AND {condition}"
             );
-            let hash: String = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+            let hash: String = sqlx::QueryBuilder::<sqlx::Postgres>::new(sql)
+                .build_query_scalar()
                 .bind(tenant)
                 .bind(nodes)
                 .bind(users)
@@ -613,7 +614,8 @@ async fn a_block_at_the_start_erases_nothing(pool: PgPoolOptions, connect: PgCon
     let mut tables = Vec::new();
     for table in h.tables_of(NOTES).await {
         let sql = format!("SELECT count(*) FROM {table} WHERE tenant_id = $1 AND id = $2");
-        let n: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+        let n: i64 = sqlx::QueryBuilder::<sqlx::Postgres>::new(sql)
+            .build_query_scalar()
             .bind(h.b.uuid())
             .bind(w.outside[2])
             .fetch_one(&mut admin)
@@ -636,7 +638,8 @@ async fn a_block_at_the_start_erases_nothing(pool: PgPoolOptions, connect: PgCon
         "UPDATE {} SET {column} = $3 WHERE tenant_id = $1 AND id = $2",
         tables[0]
     );
-    sqlx::query(sqlx::AssertSqlSafe(sql))
+    sqlx::QueryBuilder::<sqlx::Postgres>::new(sql)
+        .build()
         .bind(h.b.uuid())
         .bind(w.outside[2])
         .bind(w.inside[0])
@@ -682,7 +685,8 @@ async fn a_block_at_the_start_erases_nothing(pool: PgPoolOptions, connect: PgCon
         "UPDATE {} SET {column} = NULL WHERE tenant_id = $1 AND id = $2",
         tables[0]
     );
-    sqlx::query(sqlx::AssertSqlSafe(sql))
+    sqlx::QueryBuilder::<sqlx::Postgres>::new(sql)
+        .build()
         .bind(h.b.uuid())
         .bind(w.outside[2])
         .execute(&mut admin)
