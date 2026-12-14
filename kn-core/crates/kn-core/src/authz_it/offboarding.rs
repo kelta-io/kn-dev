@@ -127,9 +127,12 @@ async fn a_pat_may_start_and_cancel(pool: PgPoolOptions, connect: PgConnectOptio
     assert_eq!(started[0].details, json!({"orgNode": node, "nodeCount": 1}));
     let cancelled = h.events("org-node.offboarding-cancelled").await;
     assert_eq!(cancelled.len(), 1);
+    // The export runs meanwhile: the cancel may find it done.
+    let from = cancelled[0].details["fromStatus"].clone();
+    assert!(from == json!("EXPORTING") || from == json!("EXPORTED"), "{from}");
     assert_eq!(
         cancelled[0].details,
-        json!({"orgNode": node, "fromStatus": "EXPORTING", "reason": "requested"})
+        json!({"orgNode": node, "fromStatus": from, "reason": "requested"})
     );
 
     // Cancelled is final (R57).

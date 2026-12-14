@@ -30,6 +30,12 @@
 //! answers `allowed: false`) or, for `exists`, `record_tools::records_exist`. A missing record
 //! and an unreadable one both answer `allowed: false`. Answers are plain JSON with
 //! `Cache-Control: no-store`; nothing in the body is logged.
+//!
+//! **A purged record answers from the offboarding's ledger** (kn-dev spec p9/12 R36): while its
+//! export lives (`exportErasedAt` unset), a record in `org_node_purged_record` `exists`, is `read`
+//! only by the offboarding's requester bound to its requesting assignment, and never takes an
+//! `update`. So the requester still downloads the record's attachments, nobody else can, and
+//! kn-files' sweep never takes the parent for gone.
 
 use axum::extract::State;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
@@ -361,10 +367,90 @@ pub(crate) async fn post(State(calls): State<super::InternalCalls>, headers: Hea
                 json!({ "collectionExists": collection_exists, "records": records })
             }),
     };
+    let answered = match answered {
+        Ok(body) => ledger(records, &tenant.scope(), &forwarded, &request, body).await,
+        Err(error) => Err(error),
+    };
     match answered {
         Ok(body) => plain(body),
         Err(error) => ApiError::from(error).into_response(),
     }
+}
+
+/// The ledger's rows among `ids` of `collection` whose export lives: each id with the
+/// offboarding's requester and requesting assignment (R36).
+const LEDGER: &str = "SELECT p.record_id, o.requested_by, o.requested_assignment_id \
+     FROM org_node_purged_record p \
+     JOIN org_node_offboarding o ON o.tenant_id = p.tenant_id AND o.id = p.offboarding_id \
+     WHERE p.tenant_id = $1 AND p.collection = $2 AND p.record_id = ANY($3) \
+       AND o.export_erased_at IS NULL";
+
+/// R36's answer over `body`: a purged record of the ledger exists, is read by its requester at
+/// its assignment only, and is never updated.
+async fn ledger(
+    records: &core_api::RecordsState<core_authz::RecordGate>,
+    scope: &kn_db::TenantScope,
+    forwarded: &Forwarded,
+    request: &Body,
+    mut body: Value,
+) -> Result<Value, core_api::ApiError> {
+    let ids: Vec<Uuid> = request
+        .records
+        .iter()
+        .filter_map(|id| Uuid::parse_str(id).ok())
+        .collect();
+    if ids.is_empty() {
+        return Ok(body);
+    }
+    // No verified caller reads the ledger: the assertion's principal is decided below.
+    let mut tx = records
+        .db()
+        .begin_tenant_read(scope, kn_db::NodeBinding::root("kn-core:internal/record_access"))
+        .await
+        .map_err(|e| core_api::ApiError::internal(&e))?;
+    let held: Vec<(Uuid, Uuid, Uuid)> = sqlx::query_as(LEDGER)
+        .bind(scope.id().as_uuid())
+        .bind(&request.collection)
+        .bind(&ids)
+        .fetch_all(tx.conn())
+        .await
+        .map_err(|e| core_api::ApiError::internal(&e))?;
+    tx.commit().await.map_err(|e| core_api::ApiError::internal(&e))?;
+    if held.is_empty() {
+        return Ok(body);
+    }
+    let requester = |user: Uuid, assignment: Uuid| match forwarded.principal {
+        Principal::User(principal) => {
+            principal == user
+                && forwarded.via.is_none()
+                && forwarded.binding.is_some_and(|b| b.assignment == assignment)
+        }
+        Principal::Service(_) | Principal::Job => false,
+    };
+    if body.get("collectionExists").is_some() {
+        body["collectionExists"] = Value::Bool(true);
+    }
+    if let Some(rows) = body.get_mut("records").and_then(Value::as_array_mut) {
+        for row in rows {
+            let Some(id) = row
+                .get("id")
+                .and_then(Value::as_str)
+                .and_then(|s| Uuid::parse_str(s).ok())
+            else {
+                continue;
+            };
+            let Some((_, user, assignment)) = held.iter().find(|(record, _, _)| *record == id) else {
+                continue;
+            };
+            if row.get("exists").is_some() {
+                row["exists"] = Value::Bool(true);
+            } else {
+                let allowed = request.action == Action::Read && requester(*user, *assignment);
+                row["allowed"] = Value::Bool(allowed);
+            }
+        }
+    }
+    Ok(body)
 }
 
 #[cfg(test)]

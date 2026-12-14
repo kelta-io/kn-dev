@@ -3,19 +3,20 @@
 //! - [`provision`]: `POST /{slug}/api/org-node-provisions` (R7–R15).
 //! - [`offboardings`]: an offboarding's start and cancel (R22–R28).
 //!
-//! The export's files and its early erasure live below an offboarding
-//! (`/{slug}/api/org-node-offboardings/{id}/export/…`), where no generic route reaches. Until the
-//! export lands they are registered here and answer `404 NOT_FOUND`, as a missing export does
-//! (R35, R37), so the tree table and core's routes agree (spec p9/04 R16) and nothing is served.
+//! - [`export`]: the export job (R30–R34), [`blockers`] (R39), [`download`]: the export's files and
+//!   its early erasure below an offboarding (`/{slug}/api/org-node-offboardings/{id}/export/…`,
+//!   R35, R37, R58), [`erase`]: the erasure, the ledger's `records.erased` and the expiry job
+//!   (R37, R54).
 
-use axum::extract::State;
-use axum::response::Response;
 use core_api::records::RecordsState;
 use core_authz::records::RecordGate;
-use core_settings::api::RequestHead;
-use kn_service::{RequestId, Routes};
+use kn_service::Routes;
 
+pub mod blockers;
+pub mod download;
 pub mod end_work;
+pub mod erase;
+pub mod export;
 pub mod offboardings;
 pub mod provision;
 pub mod tools;
@@ -45,12 +46,8 @@ where
         .get_api(offboardings::PATH, &core_api::routes::LIST, offboardings::list)
         .patch_api(offboardings::ONE_PATH, &core_api::routes::NONE, offboardings::update)
         .get_api(offboardings::ONE_PATH, &core_api::routes::GET, offboardings::one)
-        .get(MANIFEST_PATH, not_yet)
-        .get(PART_PATH, not_yet)
-        .delete(EXPORT_PATH, not_yet)
-}
-
-/// `404 NOT_FOUND`: no export is served yet.
-async fn not_yet(state: State<RecordsState<RecordGate>>, request_id: RequestId, head: RequestHead) -> Response {
-    core_api::routes::not_found(state.settings().clone(), request_id, head).await
+        // R35, R37: files, not JSON:API documents (rule 2), and the early erasure.
+        .get(MANIFEST_PATH, download::manifest)
+        .get(PART_PATH, download::part)
+        .delete(EXPORT_PATH, download::delete)
 }

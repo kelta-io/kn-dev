@@ -1,0 +1,143 @@
+//! Kn-dev spec p9/12 R39: what blocks a purge of the subtree S under a node, read through a root
+//! binding under [`LABEL`] so no read rule of the requester hides one. The export (R32) and the
+//! confirm run the same queries.
+//!
+//! - `{kind: "reference", collection, field, count}`: records outside S whose reference field (a
+//!   `LOOKUP` or `MASTER_DETAIL` by its id column, or a polymorphic reference by its type and id
+//!   columns) names a record in S. A record is in S when its `orgNode` is a node of S; a
+//!   reference to an `org-nodes` row of S counts too. The `orgNode` field itself is the placement,
+//!   never a reference.
+//! - `{kind: "domain", id}`: a custom domain at a node of S (slice 10 R7).
+
+use core_model::tree::TreeScope;
+use core_model::{Collection, SystemCollectionRegistry};
+use kn_db::TenantTx;
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+/// The root binding's label (R39, `scans::ROOT_BINDINGS`).
+pub const LABEL: &str = "offboarding-blockers";
+/// The manifest holds at most this many (`export-manifest.v1` `blockers.maxItems`).
+pub const MAX: usize = 100;
+
+type BoxError = Box<dyn std::error::Error + Send + Sync>;
+
+const DOMAINS: &str = "SELECT d.id FROM org_node_domain d JOIN org_node_closure c \
+     ON c.tenant_id = d.tenant_id AND c.descendant_id = d.org_node_id AND c.ancestor_id = $2 \
+     WHERE d.tenant_id = $1 ORDER BY d.id LIMIT 100";
+
+/// A target a reference may name: its collection name, its table and whether its rows sit at a
+/// node (`None`: the `org-nodes` table, whose row is the node).
+struct Target {
+    name: String,
+    table: String,
+    node_scoped: bool,
+}
+
+/// The blockers of S under `node`, in a transaction bound at the root under [`LABEL`].
+pub async fn find(
+    tx: &mut TenantTx<'_>,
+    registry: &SystemCollectionRegistry,
+    node: Uuid,
+) -> Result<Vec<Value>, BoxError> {
+    let tenant = tx.tenant().as_uuid();
+    let mut found = Vec::new();
+    let mut collections: Vec<Collection> = Vec::new();
+    for user in core_storage::definition::load_all(tx).await? {
+        if !user.active {
+            continue;
+        }
+        if let Ok(collection) = user.resolve(registry) {
+            collections.push(collection);
+        }
+    }
+    let mut targets = vec![Target {
+        name: "org-nodes".into(),
+        table: "org_node".into(),
+        node_scoped: false,
+    }];
+    for collection in &collections {
+        if collection.tree.scope == TreeScope::Node {
+            targets.push(Target {
+                name: collection.name().to_owned(),
+                table: tx.user_table(collection.table())?.quoted(),
+                node_scoped: true,
+            });
+        }
+    }
+    for source in &collections {
+        let table = tx.user_table(source.table())?.quoted();
+        let source_scoped = source.tree.scope == TreeScope::Node;
+        for field in &source.fields {
+            if field.name() == core_model::tree::ORG_NODE_FIELD || field.companion_of.is_some() {
+                continue;
+            }
+            let (named, type_column): (Vec<&Target>, Option<String>) = match (field.target(), field.type_field()) {
+                (_, Some(type_field)) => {
+                    let Some(column) = source
+                        .fields
+                        .iter()
+                        .find(|f| f.name() == type_field)
+                        .map(|f| f.column.clone())
+                    else {
+                        continue;
+                    };
+                    (targets.iter().collect(), Some(column))
+                }
+                (Some(target), None) => (targets.iter().filter(|t| t.name == target).collect(), None),
+                (None, None) => continue,
+            };
+            let mut count: i64 = 0;
+            for target in named {
+                let mut qb = sqlx::QueryBuilder::<sqlx::Postgres>::new(format!(
+                    "SELECT count(*) FROM {table} AS r JOIN {} AS t ON t.tenant_id = r.tenant_id AND t.id = r.{} \
+                     JOIN org_node_closure c ON c.tenant_id = t.tenant_id AND c.ancestor_id = ",
+                    target.table, field.column
+                ));
+                qb.push_bind(node).push(format!(
+                    " AND c.descendant_id = t.{} WHERE r.tenant_id = ",
+                    if target.node_scoped {
+                        kn_db::ORG_NODE_COLUMN
+                    } else {
+                        "id"
+                    }
+                ));
+                qb.push_bind(tenant);
+                if let Some(column) = &type_column {
+                    qb.push(format!(" AND r.{column} = ")).push_bind(target.name.clone());
+                }
+                if source_scoped {
+                    // A record in S referencing S blocks nothing: both go.
+                    qb.push(format!(
+                        " AND NOT EXISTS (SELECT 1 FROM org_node_closure s WHERE s.tenant_id = r.tenant_id \
+                         AND s.descendant_id = r.{} AND s.ancestor_id = ",
+                        kn_db::ORG_NODE_COLUMN
+                    ))
+                    .push_bind(node)
+                    .push(")");
+                }
+                let n: i64 = qb.build_query_scalar().fetch_one(tx.conn()).await?;
+                count += n;
+            }
+            if count > 0 && found.len() < MAX {
+                found.push(json!({
+                    "kind": "reference",
+                    "collection": source.name(),
+                    "field": field.name(),
+                    "count": count,
+                }));
+            }
+        }
+    }
+    let domains: Vec<Uuid> = sqlx::query_scalar(DOMAINS)
+        .bind(tenant)
+        .bind(node)
+        .fetch_all(tx.conn())
+        .await?;
+    for id in domains {
+        if found.len() < MAX {
+            found.push(json!({"kind": "domain", "id": id}));
+        }
+    }
+    Ok(found)
+}

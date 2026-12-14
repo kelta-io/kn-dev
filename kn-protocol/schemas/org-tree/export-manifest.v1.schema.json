@@ -64,20 +64,15 @@
           },
           "name": {
             "type": "string",
-            "pattern": "^[a-z0-9][a-z0-9._-]{0,199}$",
-            "description": "The file's name inside the export, `<kind>[.<collection>].<n>.ndjson.gz` or `<document>.pdf`."
+            "pattern": "^[a-z0-9][a-z0-9._/-]{0,199}$",
+            "description": "The file's name inside the export (R32): `nodes.ndjson.gz`, `assignments.ndjson.gz`, `users.ndjson.gz`, `settings.ndjson.gz`, `records/<collection>/<k>.ndjson.gz`, `documents.ndjson.gz` (a part past 8 MiB continues in `<name>-<k>.ndjson.gz`), or `documents/<id>.pdf`."
           },
           "kind": {
             "enum": [
-              "nodes",
-              "records",
-              "versions",
-              "assignments",
-              "users",
-              "settings",
-              "files",
-              "documents"
-            ]
+              "ndjson",
+              "file"
+            ],
+            "description": "`ndjson`: gzip-compressed JSON Lines, one resource object per line as its read path serves it; `file`: one document's PDF."
           },
           "mediaType": {
             "enum": [
@@ -114,12 +109,9 @@
         "additionalProperties": false,
         "properties": {
           "part": {
-            "type": "integer",
-            "minimum": 1
-          },
-          "collection": {
             "type": "string",
-            "maxLength": 63
+            "pattern": "^(nodes|assignments|users|settings|documents|records/[a-z0-9_-]{1,63})$",
+            "description": "The content: `nodes`, `assignments`, `users`, `settings`, `documents` or `records/<collection>`."
           },
           "rows": {
             "type": "integer",
@@ -138,14 +130,14 @@
               "type": "string",
               "maxLength": 63
             },
-            "description": "Server-only fields left out (never a secret, R31)."
+            "description": "The fields the requester's read omitted, masked or did not decrypt on an exported row (R33): any makes the export incomplete."
           }
         }
       }
     },
     "complete": {
       "type": "boolean",
-      "description": "True when every content's `rows` equals its `stored`."
+      "description": "True when every content's `rows` equals its `stored` and no content has `hiddenFields` (R33)."
     },
     "blockers": {
       "type": "array",
@@ -153,8 +145,7 @@
       "items": {
         "type": "object",
         "required": [
-          "kind",
-          "count"
+          "kind"
         ],
         "additionalProperties": false,
         "properties": {
@@ -177,7 +168,13 @@
           },
           "count": {
             "type": "integer",
-            "minimum": 1
+            "minimum": 1,
+            "description": "`reference`: how many referencing records."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "`domain`: the domain's id."
           }
         }
       }
@@ -194,8 +191,8 @@
       "parts": [
         {
           "n": 1,
-          "name": "nodes.1.ndjson.gz",
-          "kind": "nodes",
+          "name": "nodes.ndjson.gz",
+          "kind": "ndjson",
           "mediaType": "application/gzip",
           "bytes": 312,
           "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
@@ -203,8 +200,8 @@
         },
         {
           "n": 2,
-          "name": "records.orders.2.ndjson.gz",
-          "kind": "records",
+          "name": "records/orders/1.ndjson.gz",
+          "kind": "ndjson",
           "mediaType": "application/gzip",
           "bytes": 801,
           "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
@@ -213,14 +210,13 @@
       ],
       "contents": [
         {
-          "part": 1,
+          "part": "nodes",
           "rows": 2,
           "stored": 2,
           "hiddenFields": []
         },
         {
-          "part": 2,
-          "collection": "orders",
+          "part": "records/orders",
           "rows": 2,
           "stored": 2,
           "hiddenFields": []

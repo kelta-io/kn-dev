@@ -389,7 +389,7 @@ async fn cancel_waits_for_an_export_page_and_deletes_its_part(pool: PgPoolOption
         .unwrap();
     sqlx::query(
         "INSERT INTO org_node_export_part (tenant_id, offboarding_id, n, name, kind, media_type, bytes, sha256, rows) \
-         VALUES ($1, $2, 1, 'nodes.jsonl.gz', 'nodes', 'application/gzip', '\\x00', repeat('0', 64), 1)",
+         VALUES ($1, $2, 1, 'nodes.ndjson.gz', 'ndjson', 'application/gzip', '\\x00', repeat('0', 64), 1)",
     )
     .bind(t.scope.id().as_uuid())
     .bind(frozen.offboarding)

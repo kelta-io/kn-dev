@@ -90,8 +90,7 @@ CREATE TABLE org_node_export_part (
     offboarding_id uuid NOT NULL,
     n integer NOT NULL CHECK (n >= 0),
     name text NOT NULL CHECK (char_length(name) BETWEEN 1 AND 200),
-    kind text NOT NULL CHECK (kind IN ('manifest', 'nodes', 'records', 'versions', 'assignments', 'users',
-        'settings', 'files', 'documents')),
+    kind text NOT NULL CHECK (kind IN ('manifest', 'ndjson', 'file')),
     media_type text NOT NULL CHECK (media_type IN ('application/json', 'application/gzip', 'application/pdf')),
     bytes bytea NOT NULL,
     sha256 text NOT NULL CHECK (sha256 ~ '^[0-9a-f]{64}$'),
@@ -100,6 +99,7 @@ CREATE TABLE org_node_export_part (
     PRIMARY KEY (tenant_id, offboarding_id, n),
     CHECK ((n = 0) = (kind = 'manifest')),
     CHECK ((kind = 'manifest') = (media_type = 'application/json')),
+    CHECK ((kind = 'file') = (media_type = 'application/pdf')),
     FOREIGN KEY (tenant_id, offboarding_id) REFERENCES org_node_offboarding (tenant_id, id) ON DELETE CASCADE
 );
 

@@ -79,6 +79,7 @@ kn-telemetry.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+flate2 = "1"
 sha2.workspace = true
 sqlx.workspace = true
 sqlx.features = ["macros", "migrate", "postgres", "runtime-tokio", "uuid"]

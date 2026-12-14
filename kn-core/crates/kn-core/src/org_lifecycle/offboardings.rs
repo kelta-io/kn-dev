@@ -30,7 +30,7 @@ use super::OFFBOARDINGS;
 
 /// `POST` (start) and `GET` (the list).
 pub const PATH: &str = "/{slug}/api/org-node-offboardings";
-/// `PATCH` (cancel; the confirm, retry and resume are later steps) and `GET` (one).
+/// `PATCH` (cancel and retry; the confirm and resume are later steps) and `GET` (one).
 pub const ONE_PATH: &str = "/{slug}/api/org-node-offboardings/{id}";
 /// The permission of every write (R22).
 pub const OFFBOARD_ORG_NODES: &str = "OFFBOARD_ORG_NODES";
@@ -55,13 +55,13 @@ fn payload(detail: impl Into<String>, pointer: &str) -> ApiError {
     ApiError::at(StatusCode::BAD_REQUEST, "INVALID_PAYLOAD", detail, pointer)
 }
 
-fn api(error: core_api::ApiError) -> ApiError {
+pub(super) fn api(error: core_api::ApiError) -> ApiError {
     let retry = error.status() == StatusCode::SERVICE_UNAVAILABLE;
     let refused = ApiError::from(error);
     if retry { refused.with_retry_after(1) } else { refused }
 }
 
-fn database(error: impl std::fmt::Display) -> ApiError {
+pub(super) fn database(error: impl std::fmt::Display) -> ApiError {
     ApiError::internal(&error)
 }
 
@@ -268,7 +268,7 @@ async fn read(
 
 /// The caller's write transaction and actor: a user holding `OFFBOARD_ORG_NODES` at the root,
 /// not delegated (R22).
-async fn admitted<'a>(
+pub(super) async fn admitted<'a>(
     records: &'a RecordsState<RecordGate>,
     identity: &'a core_authz::records::Identity,
     operation: Operation,
@@ -436,7 +436,20 @@ pub(crate) async fn update(
     let (to, _) = parse_update(&bytes, id)?;
     let identity = records.gate().identify(&head).await.map_err(api)?;
     let correlation = request_id.to_string();
-    let (mut tx, actor, _, _) = admitted(&records, &identity, Operation::Update).await?;
+    let (mut tx, actor, user, bound) = admitted(&records, &identity, Operation::Update).await?;
+    if to == status::EXPORTING {
+        retry(&mut tx, id, user, bound).await?;
+        records
+            .engine()
+            .pipeline()
+            .emitter()
+            .outbox()
+            .commit(tx, Vec::new())
+            .await
+            .map_err(database)?;
+        wake(&core_jobs::engine::queue());
+        return Ok(read(records, request_id, head, slug, id, StatusCode::OK).await);
+    }
     if to != status::CANCELLED {
         let from: Option<String> =
             sqlx::query_scalar("SELECT status FROM org_node_offboarding WHERE tenant_id = $1 AND id = $2")
@@ -480,6 +493,70 @@ pub(crate) async fn update(
     Ok(read(records, request_id, head, slug, id, StatusCode::OK).await)
 }
 
+const RETRY_ROW: &str = "SELECT status, requested_by, requested_assignment_id FROM org_node_offboarding \
+     WHERE tenant_id = $1 AND id = $2 FOR UPDATE";
+const RETRY: &str = "UPDATE org_node_offboarding SET status = 'EXPORTING', error_code = NULL, phase = NULL, \
+     cursor = '{}'::jsonb, blockers = '[]'::jsonb, updated_at = now() \
+     WHERE tenant_id = $1 AND id = $2 AND status = 'EXPORT_FAILED' RETURNING id";
+const RETRY_PARTS: &str = "DELETE FROM org_node_export_part WHERE tenant_id = $1 AND offboarding_id = $2";
+
+/// R34, R57: the requester's retry of a failed export, from nothing: `EXPORT_FAILED → EXPORTING`,
+/// the old parts deleted, the export's job enqueued in the requester's context.
+async fn retry(tx: &mut TenantTx<'_>, id: Uuid, user: Uuid, bound: Option<Uuid>) -> Result<(), ApiError> {
+    let tenant = tx.tenant().as_uuid();
+    let row: Option<(String, Uuid, Uuid)> = sqlx::query_as(RETRY_ROW)
+        .bind(tenant)
+        .bind(id)
+        .fetch_optional(tx.conn())
+        .await
+        .map_err(database)?;
+    let (from, requester, assignment) = row.ok_or_else(|| ApiError::not_found("No such resource"))?;
+    if from != status::EXPORT_FAILED {
+        return Err(refused(
+            Refusal::Transition {
+                from,
+                to: status::EXPORTING.to_owned(),
+            },
+            "/data/attributes/status",
+        ));
+    }
+    // Only the requester at its assignment reads the export it starts again.
+    if requester != user || bound.is_some_and(|bound| bound != assignment) {
+        return Err(
+            ApiError::forbidden("Only the requester retries its export").with_meta(meta("reason", json!("requester")))
+        );
+    }
+    sqlx::query(RETRY_PARTS)
+        .bind(tenant)
+        .bind(id)
+        .execute(tx.conn())
+        .await
+        .map_err(database)?;
+    let moved: Option<Uuid> = sqlx::query_scalar(RETRY)
+        .bind(tenant)
+        .bind(id)
+        .fetch_optional(tx.conn())
+        .await
+        .map_err(database)?;
+    if moved.is_none() {
+        return Err(refused(
+            Refusal::Transition {
+                from: status::EXPORT_FAILED.to_owned(),
+                to: status::EXPORTING.to_owned(),
+            },
+            "/data/attributes/status",
+        ));
+    }
+    let context = NodeContext::bound(tx, Some(assignment), Some(user), &core_org_tree::hop::HopCheck)
+        .await
+        .map_err(|e| ApiError::forbidden(&format!("The requester's context ended: {e}")))?;
+    core_jobs::engine::queue()
+        .enqueue(tx, &context, export_job(id))
+        .await
+        .map_err(database)?;
+    Ok(())
+}
+
 /// `GET /{slug}/api/org-node-offboardings`: the generic list (R29).
 pub(crate) async fn list(
     state: State<RecordsState<RecordGate>>,
@@ -498,29 +575,6 @@ pub(crate) async fn one(
     Path((slug, id)): Path<(String, String)>,
 ) -> Response {
     core_api::records::get::<RecordGate>(state, request_id, head, Path((slug, OFFBOARDINGS.to_owned(), id))).await
-}
-
-/// The export's queue handler until the export lands: it ends the job and leaves the offboarding
-/// `EXPORTING`, so a cancel is the way out.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct ExportPending;
-
-impl kn_jobs::Handler for ExportPending {
-    fn run<'a>(&'a self, job: &'a kn_jobs::Job) -> futures::future::BoxFuture<'a, kn_jobs::Outcome> {
-        Box::pin(async move {
-            tracing::info!(job = %job.id, "org-node export: not built yet; the offboarding stays EXPORTING");
-            kn_jobs::Outcome::Done
-        })
-    }
-
-    fn give_up<'a, 'db: 'a>(
-        &'a self,
-        _job: &'a kn_jobs::Job,
-        _tx: &'a mut TenantTx<'db>,
-        _why: kn_jobs::GiveUp,
-    ) -> futures::future::BoxFuture<'a, kn_jobs::Result<()>> {
-        Box::pin(async { Ok(()) })
-    }
 }
 
 #[cfg(test)]

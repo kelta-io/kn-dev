@@ -792,6 +792,11 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
                     operation_plans::SWEEP_TYPE,
                     operation_plans::sweep::Sweep::new(operation_plans.clone()),
                 ),
+                // Kn-dev spec p9/12 R37: unconfirmed exports cancelled, expired ones erased.
+                (
+                    org_lifecycle::erase::EXPIRY_TYPE,
+                    org_lifecycle::erase::ExportExpiry::new(records.clone()),
+                ),
                 // Kn-dev spec p9/10 R12–R14: due checks, expiry and reconcile, per tenant.
                 (
                     domains::jobs::CHECKS_TYPE,
@@ -817,7 +822,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
                 // Kn-dev spec p9/12 R30: an offboarding's export (not built yet: the job ends).
                 (
                     org_lifecycle::offboardings::EXPORT_KIND,
-                    Arc::new(org_lifecycle::offboardings::ExportPending),
+                    Arc::new(org_lifecycle::export::Export::new(records.clone())),
                 ),
                 (config_git::PUSH_KIND, config_git.push_handler()),
                 (core_modules::installs::NOTICE_KIND, Arc::new(module_notices)),

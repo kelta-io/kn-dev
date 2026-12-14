@@ -984,7 +984,7 @@ impl<G: Gate> Call<'_, G> {
         tenant: Uuid,
     ) -> crate::formulas::Projection<'k> {
         match self.origin {
-            Origin::Http => projection.opening(keys.map(AsRef::as_ref), tenant),
+            Origin::Http | Origin::Export => projection.opening(keys.map(AsRef::as_ref), tenant),
             Origin::Tool(_) | Origin::Bulk(_) | Origin::Documents | Origin::Composed(_) => projection.withholding(),
         }
     }
@@ -1007,6 +1007,10 @@ enum Origin<'a> {
     /// p9/12 R9, R11: a provision's node and seeds): a request's write as its caller, every stage
     /// of `POST /{collection}`, with the id the command derived (a seed's UUIDv5) or a new one.
     Composed(Option<Uuid>),
+    /// An offboarding's export page (kn-dev spec p9/12 R30, R31): a list as the requester, in a
+    /// savepoint of the page's transaction, as its HTTP read serves the rows (sealed values
+    /// opened), with the internal page limits and no include.
+    Export,
 }
 
 /// The collection gate a non-HTTP origin adds before the access stage (kn-dev spec p3/06 C12,
@@ -1080,7 +1084,7 @@ async fn admit<G: Gate>(
     let borrow = match origin {
         Origin::Tool(call) if !call.module_read => Borrow::Flow,
         Origin::Bulk(_) => Borrow::Bulk,
-        Origin::Http | Origin::Tool(_) | Origin::Documents | Origin::Composed(_) => Borrow::None,
+        Origin::Http | Origin::Tool(_) | Origin::Documents | Origin::Composed(_) | Origin::Export => Borrow::None,
     };
     let admitted = match admit_collection(gate, engine, tx, &caller, name, fresh, operation, borrow).await {
         // Kn-dev spec p8/19 R19: refused, a read of one record by id may still be of the caller's
@@ -2089,7 +2093,7 @@ async fn perform<G: Gate>(
             let included = scanned(call, tx, collection, caller, scope, params, &["sort"]).await?;
             let related = match call.origin {
                 Origin::Http => related_sorts(call, tx, collection, caller, scope, params).await?,
-                Origin::Tool(_) | Origin::Bulk(_) | Origin::Documents | Origin::Composed(_) => {
+                Origin::Tool(_) | Origin::Bulk(_) | Origin::Documents | Origin::Composed(_) | Origin::Export => {
                     std::collections::BTreeMap::new()
                 }
             };
@@ -2105,10 +2109,12 @@ async fn perform<G: Gate>(
                     default_size: view.u64_or(PAGE_SIZE_DEFAULT, 20),
                     max_size: view.u64_or(PAGE_SIZE_MAX_HTTP, 200),
                 },
-                Origin::Tool(_) | Origin::Bulk(_) | Origin::Documents | Origin::Composed(_) => PageLimits {
-                    default_size: view.u64_or(FLOWS_PAGE_SIZE, 200),
-                    max_size: view.u64_or(PAGE_SIZE_MAX_INTERNAL, 1000),
-                },
+                Origin::Tool(_) | Origin::Bulk(_) | Origin::Documents | Origin::Composed(_) | Origin::Export => {
+                    PageLimits {
+                        default_size: view.u64_or(FLOWS_PAGE_SIZE, 200),
+                        max_size: view.u64_or(PAGE_SIZE_MAX_INTERNAL, 1000),
+                    }
+                }
             };
             if let Some(after) = query.page_after.as_deref() {
                 // Kn-dev spec ops/db-query-load C1–C4: a cursor page, HTTP only.
@@ -2173,7 +2179,9 @@ async fn perform<G: Gate>(
                 return Ok(Done::Read(Answer::of(document).at(rows)));
             }
             let page = Page::parse(query.page_number.as_deref(), query.page_size.as_deref(), &limits);
-            if let Origin::Tool(_) | Origin::Bulk(_) | Origin::Documents | Origin::Composed(_) = call.origin {
+            if let Origin::Tool(_) | Origin::Bulk(_) | Origin::Documents | Origin::Composed(_) | Origin::Export =
+                call.origin
+            {
                 // Kn-dev spec p3/06 C9: one row ahead instead of a count; no include.
                 let ahead = state
                     .engine
@@ -3937,6 +3945,95 @@ pub async fn documents_read<G: Gate>(
                 return Err(ApiError::busy(&format!(
                     "the definition of {} changed twice",
                     read.collection
+                )));
+            }
+        }
+    }
+}
+
+/// One page of an offboarding's export (kn-dev spec p9/12 R31): `GET /{collection}` with `params`
+/// as the requester.
+#[derive(Debug)]
+pub struct ExportList<'a> {
+    /// The tenant's slug: the base of the answer's links.
+    pub slug: &'a str,
+    /// The collection.
+    pub collection: &'a str,
+    /// The list's query parameters (a page of ids: `filter[id][in]`, `sort`, `page[size]`).
+    pub params: Vec<(String, String)>,
+    /// The export job's id, the read's correlation id.
+    pub request: Uuid,
+}
+
+/// **An export page's read** (kn-dev spec p9/12 R31): `list` as `identity` (the requester's run
+/// identity at its root assignment) in `tx`, through the list route's own steps: the access stage,
+/// the read scope's rows and fields, the field gate, sealed values opened as the HTTP read opens
+/// them. Nothing is written; the read runs in a nested savepoint. `ready` is [`tool_ready`]'s.
+///
+/// # Errors
+/// The route's answer: the status and code it would serve.
+pub async fn export_list<G: Gate>(
+    state: &RecordsState<G>,
+    identity: &G::Identity,
+    ready: &ToolReady,
+    tx: &mut TenantTx<'_>,
+    list: &ExportList<'_>,
+) -> Result<Value, ApiError> {
+    let op = Op::List;
+    let mut target = format!("/{}/api/{}", list.slug, list.collection);
+    if !list.params.is_empty() {
+        target.push('?');
+        target.push_str(
+            &url::form_urlencoded::Serializer::new(String::new())
+                .extend_pairs(&list.params)
+                .finish(),
+        );
+    }
+    let head = RequestHead {
+        method: axum::http::Method::GET,
+        uri: target
+            .parse()
+            .map_err(|_| ApiError::from(EngineError::CollectionNotFound(list.collection.to_owned())))?,
+        headers: axum::http::HeaderMap::new(),
+    };
+    let request_id = RequestId::parse(&list.request.to_string()).unwrap_or_else(RequestId::generate);
+    let ctx = context(request_id, &head, &state.settings);
+    let session = core_metadata::extensions::WriteSession::new();
+    let entry = Call {
+        state,
+        ctx: &ctx,
+        head: &head,
+        identity,
+        view: &ready.view,
+        formula: &ready.formula,
+        name: list.collection,
+        op: &op,
+        params: &list.params,
+        origin: Origin::Export,
+        session: &session,
+    };
+    let mut fresh = Fresh::Registry;
+    loop {
+        let savepoint = tx.savepoint().await.map_err(db_error)?;
+        let failure = match within(&entry, tx, None, fresh).await {
+            Ok(Entered::Read(answer)) => {
+                tx.release_savepoint(savepoint).await.map_err(db_error)?;
+                return Ok(answer.document);
+            }
+            Ok(Entered::Write(_)) => {
+                tx.rollback_to_savepoint(savepoint).await.map_err(db_error)?;
+                return Err(ApiError::internal(&"an export page wrote"));
+            }
+            Err(failure) => failure,
+        };
+        tx.rollback_to_savepoint(savepoint).await.map_err(db_error)?;
+        match failure {
+            Failure::Api(error) => return Err(error),
+            Failure::Stale if fresh == Fresh::Registry => fresh = Fresh::Database { lock: false },
+            Failure::Stale => {
+                return Err(ApiError::busy(&format!(
+                    "the definition of {} changed twice",
+                    list.collection
                 )));
             }
         }
