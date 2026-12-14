@@ -80,3 +80,6 @@ export const ORG_NODES = 'org-nodes';
 export const ORG_NODE_TYPES = 'org-node-types';
 export const ORG_NODE_TEMPLATES = 'org-node-templates';
 export const ORG_NODE_PROVISIONS = 'org-node-provisions';
+// Kn-dev spec p9/07 R20, R34: the invitation block's profile choices and its one command.
+export const ASSIGNABLE_PROFILES = 'assignable-profiles';
+export const ORG_NODE_INVITATIONS = 'org-node-invitations';

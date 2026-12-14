@@ -341,6 +341,11 @@
     "entry": "src/blocks/index.ts",
     "export": "orgNodeProvisionBlock"
   },
+  "core.org-node-invite": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "orgNodeInviteBlock"
+  },
   "kn.flow-designer": {
     "kind": "block",
     "entry": "src/blocks/flows/index.ts",

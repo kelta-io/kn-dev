@@ -21,6 +21,7 @@ import { AuditColumn, AuditFilter, SetupAudit } from './config/SetupAudit.tsx';
 import { Tenants } from './config/Tenants.tsx';
 import { defineBlock } from './define.ts';
 import { EmailTestSend } from './notify/EmailTestSend.tsx';
+import { OrgNodeInvite } from './org/OrgNodeInvite.tsx';
 import { OrgNodeProvision } from './org/OrgNodeProvision.tsx';
 import { CollectionHeader } from './pages/collections/CollectionHeader.tsx';
 import { FieldListEditor } from './pages/collections/FieldListEditor.tsx';
@@ -106,6 +107,9 @@ export const emailTestSendBlock = defineBlock('kn.email-test-send', EmailTestSen
 
 // Kn-dev spec p9/13 R16: the provider console's provisioning block.
 export const orgNodeProvisionBlock = defineBlock('core.org-node-provision', OrgNodeProvision);
+
+// Kn-dev spec p9/07 R20, R34: the people directory's invitation block.
+export const orgNodeInviteBlock = defineBlock('core.org-node-invite', OrgNodeInvite);
 
 // Spec p4/09: the modules pages.
 export const moduleVersionsBlock = defineBlock('kn.module-versions', ModuleVersions);

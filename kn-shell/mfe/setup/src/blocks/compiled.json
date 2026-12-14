@@ -27,6 +27,28 @@
       "pattern": "form"
     },
     "events": [],
+    "key": "core.org-node-invite",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "personRoute": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "renderers": [
+      "web"
+    ],
+    "slots": [],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "form"
+    },
+    "events": [],
     "key": "core.org-node-provision",
     "props": {
       "additionalProperties": false,

@@ -47,6 +47,7 @@
     ],
     "view": [
       "core.auth-methods.mfa-rule",
+      "core.org-node-invite",
       "core.org-node-provision",
       "kn.accordion",
       "kn.accordion-item",

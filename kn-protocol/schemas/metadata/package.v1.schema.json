@@ -2331,6 +2331,107 @@
           "a11y": {
             "keyboard": [
               {
+                "action": "Moves through the fields and the Invite button.",
+                "keys": "Tab"
+              }
+            ],
+            "notes": "Each field is labelled and a refusal is tied to its field with role alert; the node is a combobox; the outcome is announced in a polite status region.",
+            "pattern": "form"
+          },
+          "authorPermission": "MANAGE_USERS",
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "Invites a person by email to a node in the caller's reach with a profile, in one POST /api/org-node-invitations (kn-dev spec p9/07 R20): the node is searched by name among the nodes the caller lists, the profile is one of GET /api/assignable-profiles. A 202 opens personRoute with the invited user's id; each refusal shows at its field; a lost answer is never sent again. Without MANAGE_USERS it reads nothing.",
+          "displayName": "Invite a person to a node",
+          "events": [],
+          "icon": "mail",
+          "key": "core.org-node-invite",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "personRoute": {
+                "description": "The route an invitation opens, with the invited user's id as its id parameter.",
+                "title": "Person page",
+                "type": "string",
+                "x-kn-order": 0,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              }
+            },
+            "type": "object"
+          },
+          "renderers": [
+            "web"
+          ],
+          "slots": [],
+          "surface": "authoring",
+          "testIds": {
+            "parts": [
+              {
+                "description": "The person's email.",
+                "id": "org-node-invite-email"
+              },
+              {
+                "description": "Their first name, used only for a new account.",
+                "id": "org-node-invite-first-name"
+              },
+              {
+                "description": "Their last name, used only for a new account.",
+                "id": "org-node-invite-last-name"
+              },
+              {
+                "description": "A member or a portal user, used only for a new account.",
+                "id": "org-node-invite-user-type"
+              },
+              {
+                "description": "The node, searched by name among the nodes in reach.",
+                "id": "org-node-invite-org-node"
+              },
+              {
+                "description": "The profiles the caller may grant.",
+                "id": "org-node-invite-profile"
+              },
+              {
+                "description": "Sends the one invitation.",
+                "id": "org-node-invite-submit"
+              },
+              {
+                "description": "A refusal with no field of its own.",
+                "id": "org-node-invite-form-error"
+              },
+              {
+                "description": "The live region: sent, or a lost answer.",
+                "id": "org-node-invite-status"
+              },
+              {
+                "description": "The profiles could not be read; Retry reads them again.",
+                "id": "org-node-invite-error"
+              },
+              {
+                "description": "The profiles are being read.",
+                "id": "org-node-invite-loading"
+              },
+              {
+                "description": "The caller lacks MANAGE_USERS.",
+                "id": "org-node-invite-not-allowed"
+              }
+            ],
+            "root": "org-node-invite"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
                 "action": "Moves through the fields and the Add button.",
                 "keys": "Tab"
               }
@@ -38747,6 +38848,26 @@
           "area": "setup",
           "chrome": "setup",
           "enabled": true,
+          "name": "core.org.people.invite",
+          "nodeAdmin": true,
+          "path": "/org/people/invite",
+          "permissions": [
+            "MANAGE_USERS"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "params": {
+              "slots": true
+            },
+            "ref": "core.org.people.invite"
+          },
+          "title": "Invite someone"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
           "name": "core.org.people.detail",
           "nodeAdmin": true,
           "path": "/org/people/:id",
@@ -38833,6 +38954,26 @@
           "name": "core.org.assignments.new",
           "nodeAdmin": true,
           "path": "/org/nodes/:orgNode/assignments/new",
+          "permissions": [
+            "MANAGE_USERS"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "params": {
+              "slots": true
+            },
+            "ref": "core.org.assignments.new"
+          },
+          "title": "New assignment"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.org.people.assignments.new",
+          "nodeAdmin": true,
+          "path": "/org/people/:user/assignments/new",
           "permissions": [
             "MANAGE_USERS"
           ],
@@ -50382,6 +50523,120 @@
         },
         {
           "area": "setup",
+          "key": "setup.orgNodeInvite.chooseProfile",
+          "locale": "en",
+          "text": "Choose a profile"
+        },
+        {
+          "area": "setup",
+          "key": "setup.orgNodeInvite.email",
+          "locale": "en",
+          "text": "Email"
+        },
+        {
+          "area": "setup",
+          "key": "setup.orgNodeInvite.failed",
+          "locale": "en",
+          "text": "The invitation was not sent."
+        },
+        {
+          "area": "setup",
+          "key": "setup.orgNodeInvite.firstName",
+          "locale": "en",
+          "text": "First name"
+        },
+        {
+          "area": "setup",
+          "key": "setup.orgNodeInvite.internal",
+          "locale": "en",
+          "text": "Member"
+        },
+        {
+          "area": "setup",
+          "key": "setup.orgNodeInvite.lastName",
+          "locale": "en",
+          "text": "Last name"
+        },
+        {
+          "area": "setup",
+          "key": "setup.orgNodeInvite.loading",
+          "locale": "en",
+          "text": "Loading profiles…"
+        },
+        {
+          "area": "setup",
+          "key": "setup.orgNodeInvite.lost",
+          "locale": "en",
+          "text": "We lost the answer, so the invitation may have been sent. Look for the person in People before you try again."
+        },
+        {
+          "area": "setup",
+          "key": "setup.orgNodeInvite.notAllowed",
+          "locale": "en",
+          "text": "You cannot invite people here."
+        },
+        {
+          "area": "setup",
+          "key": "setup.orgNodeInvite.orgNode",
+          "locale": "en",
+          "text": "Place"
+        },
+        {
+          "area": "setup",
+          "key": "setup.orgNodeInvite.orgNodeHint",
+          "locale": "en",
+          "text": "A place below yours. At the top of your organization, any place."
+        },
+        {
+          "area": "setup",
+          "key": "setup.orgNodeInvite.portal",
+          "locale": "en",
+          "text": "Portal user"
+        },
+        {
+          "area": "setup",
+          "key": "setup.orgNodeInvite.profile",
+          "locale": "en",
+          "text": "Profile"
+        },
+        {
+          "area": "setup",
+          "key": "setup.orgNodeInvite.readFailed",
+          "locale": "en",
+          "text": "Could not load the profiles you may grant."
+        },
+        {
+          "area": "setup",
+          "key": "setup.orgNodeInvite.retry",
+          "locale": "en",
+          "text": "Try again"
+        },
+        {
+          "area": "setup",
+          "key": "setup.orgNodeInvite.searchNodes",
+          "locale": "en",
+          "text": "Search places by name"
+        },
+        {
+          "area": "setup",
+          "key": "setup.orgNodeInvite.sent",
+          "locale": "en",
+          "text": "Invitation sent. Opening their page…"
+        },
+        {
+          "area": "setup",
+          "key": "setup.orgNodeInvite.submit",
+          "locale": "en",
+          "text": "Invite"
+        },
+        {
+          "area": "setup",
+          "key": "setup.orgNodeInvite.userType",
+          "locale": "en",
+          "text": "Kind of account"
+        },
+        {
+          "area": "setup",
           "key": "setup.orgNodeProvision.admin",
           "locale": "en",
           "text": "First admin"
@@ -57173,6 +57428,19 @@
             "actions": {},
             "nodes": [
               {
+                "componentVersion": "1.3.0",
+                "events": {},
+                "id": "invite",
+                "kind": "component",
+                "props": {
+                  "icon": "mail",
+                  "label": "Invite someone",
+                  "route": "core.org.people.invite"
+                },
+                "slots": {},
+                "type": "kn.action-button"
+              },
+              {
                 "componentVersion": "1.7.0",
                 "events": {},
                 "id": "record-list",
@@ -57214,7 +57482,7 @@
             "sources": {},
             "state": {}
           },
-          "description": "The people with an assignment at your node or below (kn-dev spec p9/07 R16, R34).",
+          "description": "The people with an assignment at your node or below, and the invitation of a new one (kn-dev spec p9/07 R16, R20, R34).",
           "displayName": "People",
           "name": "core.org.people",
           "published": true
@@ -57226,7 +57494,45 @@
             "actions": {},
             "nodes": [
               {
+                "componentVersion": "1.1.0",
+                "events": {},
+                "id": "header",
+                "kind": "component",
+                "props": {
+                  "title": "Invite someone"
+                },
+                "slots": {},
+                "type": "kn.page-header"
+              },
+              {
                 "componentVersion": "1.0.0",
+                "events": {},
+                "id": "invite",
+                "kind": "component",
+                "props": {
+                  "personRoute": "core.org.people.detail"
+                },
+                "slots": {},
+                "type": "core.org-node-invite"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Invites a person by email to a node at or below yours, with a profile you may grant (kn-dev spec p9/07 R20, R34).",
+          "displayName": "Invite someone",
+          "name": "core.org.people.invite",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.5.0",
                 "events": {},
                 "id": "record-detail",
                 "kind": "component",
@@ -57250,7 +57556,68 @@
                     "list": "core.org.people"
                   }
                 },
-                "slots": {},
+                "slots": {
+                  "tabs": [
+                    {
+                      "componentVersion": "1.2.0",
+                      "events": {},
+                      "id": "assignments",
+                      "kind": "component",
+                      "props": {
+                        "title": "Assignments"
+                      },
+                      "slots": {
+                        "children": [
+                          {
+                            "componentVersion": "1.11.0",
+                            "events": {},
+                            "id": "assignment-list",
+                            "kind": "component",
+                            "props": {
+                              "collection": "org-assignments",
+                              "columnLayout": [
+                                {
+                                  "field": "orgNode"
+                                },
+                                {
+                                  "field": "profile"
+                                },
+                                {
+                                  "field": "status"
+                                },
+                                {
+                                  "field": "lastUsedAt"
+                                }
+                              ],
+                              "fixedFilters": [
+                                {
+                                  "field": "user",
+                                  "op": "eq",
+                                  "value": {
+                                    "$route": "id"
+                                  }
+                                }
+                              ],
+                              "routes": {
+                                "detail": "core.org.assignments.edit",
+                                "edit": "core.org.assignments.edit",
+                                "list": "core.org.people",
+                                "new": "core.org.people.assignments.new"
+                              },
+                              "rowActions": [
+                                "edit",
+                                "delete"
+                              ]
+                            },
+                            "slots": {},
+                            "type": "kn.record-list"
+                          }
+                        ]
+                      },
+                      "type": "kn.record-section"
+                    }
+                  ]
+                },
                 "type": "kn.record-detail"
               }
             ],
@@ -57258,7 +57625,7 @@
             "sources": {},
             "state": {}
           },
-          "description": "A person in your organization: their attributes and the account actions on a user you own.",
+          "description": "A person in your organization: their attributes, their assignments at your node or below, and the account actions on a user you own (kn-dev spec p9/07 R34).",
           "displayName": "Person",
           "name": "core.org.people.detail",
           "published": true
@@ -57576,6 +57943,34 @@
                         ]
                       },
                       "type": "kn.record-section"
+                    },
+                    {
+                      "componentVersion": "1.2.0",
+                      "events": {},
+                      "id": "add-below",
+                      "kind": "component",
+                      "props": {
+                        "title": "Add below"
+                      },
+                      "slots": {
+                        "children": [
+                          {
+                            "componentVersion": "1.0.0",
+                            "events": {},
+                            "id": "provision",
+                            "kind": "component",
+                            "props": {
+                              "nodeRoute": "core.org.nodes.detail",
+                              "parent": {
+                                "$route": "id"
+                              }
+                            },
+                            "slots": {},
+                            "type": "core.org-node-provision"
+                          }
+                        ]
+                      },
+                      "type": "kn.record-section"
                     }
                   ]
                 },
@@ -57586,7 +57981,7 @@
             "sources": {},
             "state": {}
           },
-          "description": "A node at or below yours: its attributes, health, usage, the nodes below it and its people (kn-dev spec p9/13 R9, R13).",
+          "description": "A node at or below yours: its attributes, health, usage, the nodes below it, its people, and a new node below it (kn-dev spec p9/13 R9, R13, R16).",
           "displayName": "Node",
           "name": "core.org.nodes.detail",
           "published": true
@@ -57646,6 +58041,11 @@
                     },
                     "profile": {
                       "choicesFrom": "/api/assignable-profiles"
+                    },
+                    "user": {
+                      "value": {
+                        "$route": "user"
+                      }
                     }
                   },
                   "routes": {
@@ -57661,7 +58061,7 @@
             "sources": {},
             "state": {}
           },
-          "description": "Assigns a person a profile at a node (kn-dev spec p9/13 R15).",
+          "description": "Assigns a person a profile at a node; from a node's page the node, from a person's page the person (kn-dev spec p9/13 R15, p9/07 R34).",
           "displayName": "New assignment",
           "name": "core.org.assignments.new",
           "published": true

@@ -842,6 +842,107 @@
       "a11y": {
         "keyboard": [
           {
+            "action": "Moves through the fields and the Invite button.",
+            "keys": "Tab"
+          }
+        ],
+        "notes": "Each field is labelled and a refusal is tied to its field with role alert; the node is a combobox; the outcome is announced in a polite status region.",
+        "pattern": "form"
+      },
+      "authorPermission": "MANAGE_USERS",
+      "bundle": "setup",
+      "category": "setup",
+      "codeExport": null,
+      "description": "Invites a person by email to a node in the caller's reach with a profile, in one POST /api/org-node-invitations (kn-dev spec p9/07 R20): the node is searched by name among the nodes the caller lists, the profile is one of GET /api/assignable-profiles. A 202 opens personRoute with the invited user's id; each refusal shows at its field; a lost answer is never sent again. Without MANAGE_USERS it reads nothing.",
+      "displayName": "Invite a person to a node",
+      "events": [],
+      "icon": "mail",
+      "key": "core.org-node-invite",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "personRoute": {
+            "description": "The route an invitation opens, with the invited user's id as its id parameter.",
+            "title": "Person page",
+            "type": "string",
+            "x-kn-order": 0,
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
+          }
+        },
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "authoring",
+      "testIds": {
+        "parts": [
+          {
+            "description": "The person's email.",
+            "id": "org-node-invite-email"
+          },
+          {
+            "description": "Their first name, used only for a new account.",
+            "id": "org-node-invite-first-name"
+          },
+          {
+            "description": "Their last name, used only for a new account.",
+            "id": "org-node-invite-last-name"
+          },
+          {
+            "description": "A member or a portal user, used only for a new account.",
+            "id": "org-node-invite-user-type"
+          },
+          {
+            "description": "The node, searched by name among the nodes in reach.",
+            "id": "org-node-invite-org-node"
+          },
+          {
+            "description": "The profiles the caller may grant.",
+            "id": "org-node-invite-profile"
+          },
+          {
+            "description": "Sends the one invitation.",
+            "id": "org-node-invite-submit"
+          },
+          {
+            "description": "A refusal with no field of its own.",
+            "id": "org-node-invite-form-error"
+          },
+          {
+            "description": "The live region: sent, or a lost answer.",
+            "id": "org-node-invite-status"
+          },
+          {
+            "description": "The profiles could not be read; Retry reads them again.",
+            "id": "org-node-invite-error"
+          },
+          {
+            "description": "The profiles are being read.",
+            "id": "org-node-invite-loading"
+          },
+          {
+            "description": "The caller lacks MANAGE_USERS.",
+            "id": "org-node-invite-not-allowed"
+          }
+        ],
+        "root": "org-node-invite"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
             "action": "Moves through the fields and the Add button.",
             "keys": "Tab"
           }

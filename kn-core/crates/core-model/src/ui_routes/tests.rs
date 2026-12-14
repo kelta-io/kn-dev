@@ -417,6 +417,8 @@ fn org_routes_are_node_admin() {
     for name in [
         "core.org.people",
         "core.org.people.detail",
+        "core.org.people.invite",
+        "core.org.people.assignments.new",
         "core.org.nodes",
         "core.org.nodes.detail",
         "core.org.nodes.edit",
@@ -473,4 +475,39 @@ fn console_routes_are_node_admin() {
     }
     let hub = routes.iter().find(|r| r.name == "core.setup").unwrap();
     assert!(!hub.node_admin, "the hub reads root collections");
+}
+
+/// Kn-dev spec p9/07 R34: the People pages invite (`core.org.people.invite`, its own view) and
+/// add an assignment from a person's page (`core.org.people.assignments.new`, the assignment form
+/// of p9/13 R15 with `user` from the path), each `nodeAdmin` behind `MANAGE_USERS`.
+#[test]
+fn people_routes_invite_and_assign() {
+    let routes = core_routes();
+    for (name, path, target, parameters) in [
+        (
+            "core.org.people.invite",
+            "/org/people/invite",
+            "core.org.people.invite",
+            vec![],
+        ),
+        (
+            "core.org.people.assignments.new",
+            "/org/people/:user/assignments/new",
+            "core.org.assignments.new",
+            vec!["user"],
+        ),
+    ] {
+        let route = routes
+            .iter()
+            .find(|r| r.name == name)
+            .unwrap_or_else(|| panic!("{name} is seeded"));
+        assert!(route.node_admin, "{name} is node-admin");
+        assert_eq!(route.area, Area::Setup, "{name}");
+        assert_eq!(route.path, path, "{name}");
+        assert_eq!(route.permissions(), ["MANAGE_USERS".to_owned()], "{name}");
+        assert_eq!(route.parameters(), parameters, "{name}");
+        assert_eq!(route.target.kind, TargetKind::View, "{name}");
+        assert_eq!(route.target.reference, target, "{name}");
+        assert!(route.enabled, "{name}");
+    }
 }

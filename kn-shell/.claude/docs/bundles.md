@@ -129,8 +129,24 @@ shown at the field) and, when the template names an `adminProfile` and the calle
 `MANAGE_USERS`, the first admin's email and names. One `POST /api/org-node-provisions` (kn-dev spec
 p9/12 R7); a `201` opens `nodeRoute`; each refusal shows at its pointer (`refusalsByField`; the
 parent's and unknown pointers are the form's); a timeout or failed fetch is a lost answer, never
-sent again (the button stays off; p9/12 R13). kn-core seeds it into no view yet. Test
-`OrgNodeProvision.test.tsx`, on a mocked API.
+sent again (the button stays off; p9/12 R13). kn-core places it on the node page's Add below tab
+(`core.org.nodes.detail`, `parent` `$route.id`, `nodeRoute` `core.org.nodes.detail`; that route
+needs `MANAGE_ORG_TREE`, so the tab's gate is the route's). Test `OrgNodeProvision.test.tsx`, on a
+mocked API.
+
+## The invitation block (kn-dev spec p9/07 R20, R34)
+
+`core.org-node-invite` (`src/blocks/org/OrgNodeInvite.tsx`, descriptor `src/descriptors/org.ts`,
+`authorPermission` `MANAGE_USERS`), placed by kn-core's view `core.org.people.invite`. Prop:
+`personRoute` (the page an invitation opens, with the invited user's id). Without `MANAGE_USERS` it
+reads nothing. It reads `GET /api/assignable-profiles` (the profiles the caller may grant) and
+searches `GET /api/org-nodes` by name (`filter[name][icontains]`, the nodes in the caller's reach).
+The form: email, first and last name and the kind of account (used only for a new user, p9/07
+R21), the node and the profile. One `POST /api/org-node-invitations`; a `202` opens `personRoute`
+with the answer's `user`; each refusal shows at its pointer (`refusalsByField`; one with no known
+pointer, such as `NODE_ADMIN_SELF`, is the form's); a timeout or failed fetch is a lost answer,
+never sent again. The block does not guess the binding node: the server's `ORG_NODE_NOT_BELOW`
+shows at the node. Test `OrgNodeInvite.test.tsx`, on a mocked API.
 
 `kn.setup-breadcrumb`'s `homeRoute` falls back like the user menu's Setup entry (kn-dev spec p9/13
 R1): a hub the manifest does not list is the first offered setup route by category, then

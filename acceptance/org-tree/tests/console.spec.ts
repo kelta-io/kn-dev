@@ -17,8 +17,16 @@ import { clientFor } from '../support/reach';
 import { assign, issuer, newPerson, oidcClient, SIGN_IN_WAIT } from '../support/sign-in';
 import { forSlice } from '../support/slices';
 
-/** The routes core's package seeds for the console (R1, R6, R9, R15), beside 07's. */
-const CONSOLE_ROUTES = ['core.org.nodes', 'core.org.nodes.detail', 'core.org.nodes.edit', 'core.org.assignments.new', 'core.org.assignments.edit'] as const;
+/** The routes core's package seeds for the console (R1, R6, R9, R15; 07 R34's People pages), beside 07's. */
+const CONSOLE_ROUTES = [
+  'core.org.nodes',
+  'core.org.nodes.detail',
+  'core.org.nodes.edit',
+  'core.org.assignments.new',
+  'core.org.assignments.edit',
+  'core.org.people.invite',
+  'core.org.people.assignments.new',
+] as const;
 /** How long a config change may take to reach every pod (rule 3). */
 const CONFIG_WAIT_MS = 30_000;
 const TREE = 'core.org-tree';
@@ -291,6 +299,11 @@ test.describe('P9.13 provider console', forSlice('p9/13'), () => {
     const people = components.find((c) => c.type === 'kn.record-list' && c.props.collection === 'org-assignments');
     expect(people, 'the People tab lists org-assignments').toBeDefined();
     expect(JSON.stringify(people?.props.include ?? null)).not.toContain('profile');
+    // R9, R16: the Add below tab places the provision block under this node
+    const provision = components.find((c) => c.type === 'core.org-node-provision');
+    expect(provision, 'the Add below tab').toBeDefined();
+    expect(provision?.props.parent).toEqual({ $route: 'id' });
+    expect(provision?.props.nodeRoute).toBe('core.org.nodes.detail');
   });
 
   test("assignments at a node carry their profile's label", async ({ request }) => {
@@ -312,6 +325,26 @@ test.describe('P9.13 provider console', forSlice('p9/13'), () => {
     const controls = isRecord(form?.props.fieldControls) ? form.props.fieldControls : {};
     const profile = isRecord(controls.profile) ? controls.profile : {};
     expect(profile.choicesFrom).toBe('/api/assignable-profiles');
+  });
+
+  test('the people pages render at a node', async ({ request }) => {
+    // 07 R34, R20: the directory offers the invitation, whose view places the invite block
+    const people = await rendered(request, w().atA, 'core.org.people');
+    expect(people.some((c) => c.type === 'kn.action-button' && c.props.route === 'core.org.people.invite')).toBe(true);
+    const invite = await rendered(request, w().atA, 'core.org.people.invite');
+    const block = invite.find((c) => c.type === 'core.org-node-invite');
+    expect(block?.props.personRoute).toBe('core.org.people.detail');
+    // 07 R34, R14: a person's page lists their assignments by user, with no include=profile
+    const person = await rendered(request, w().atA, 'core.org.people.detail');
+    const list = person.find((c) => c.type === 'kn.record-list' && c.props.collection === 'org-assignments');
+    expect(list, "the person's assignments").toBeDefined();
+    expect(JSON.stringify(list?.props.fixedFilters)).toContain('"user"');
+    expect(JSON.stringify(list?.props.include ?? null)).not.toContain('profile');
+    // what that list reads at A: the shared person's assignment at A1, never theirs at B
+    const rows = resourcesOf(await call(request, w().atA, 'GET', `/api/org-assignments?filter[user][eq]=${w().shared.id}`));
+    const ids = rows.map((row) => row.id);
+    expect(ids).toContain(w().sharedAtA1);
+    expect(ids).not.toContain(w().sharedAtB);
   });
 
   // ---------------------------------------------------------------------------------------------
