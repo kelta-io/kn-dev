@@ -41,6 +41,9 @@ pub async fn of_recipient(tx: &mut TenantTx<'_>, lock: &UserLock) -> Result<Opti
             profile_name: row.profile_name,
             last_used_at: row.last_used_at,
             created_at: row.created_at,
+            // Only the node is read here (a mailed link's branding), never a method check.
+            org_node_path: Vec::new(),
+            sign_in_policy: None,
         })
         .collect();
     Ok(default_node(tenant, &live))
@@ -80,6 +83,8 @@ mod tests {
             profile_name: "Standard User".to_owned(),
             last_used_at: last.map(|s| Timestamp::from_second(s).unwrap()),
             created_at: Timestamp::from_second(created).unwrap(),
+            org_node_path: Vec::new(),
+            sign_in_policy: None,
         }
     }
 

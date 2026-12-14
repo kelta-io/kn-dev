@@ -66,6 +66,7 @@ pub struct SecondFactorDone {
     amr: Vec<String>,
     second_factor: Option<SecondFactor>,
     recovery_codes_left: Option<u32>,
+    method: Option<crate::session::MethodId>,
 }
 
 impl SecondFactorDone {
@@ -74,18 +75,35 @@ impl SecondFactorDone {
             amr: crate::oidc::claims::session_amr(method_kind, second_factor, idp),
             second_factor,
             recovery_codes_left: left,
+            method: None,
         }
     }
 
     /// The forced change's ticket carries the value of the sign-in it continues (C6 → Order): the
     /// ticket is written only by [`crate::password::forced::start`], which takes a
     /// [`SecondFactorDone`] and stores these parts.
-    pub(crate) fn carried(amr: Vec<String>, second_factor: Option<SecondFactor>) -> Self {
+    pub(crate) fn carried(
+        amr: Vec<String>,
+        second_factor: Option<SecondFactor>,
+        method: Option<crate::session::MethodId>,
+    ) -> Self {
         Self {
             amr,
             second_factor,
             recovery_codes_left: None,
+            method,
         }
+    }
+
+    /// (kn-dev spec p9/09 R34) The method the sign-in proved, which the session records.
+    pub fn method(&self) -> Option<crate::session::MethodId> {
+        self.method
+    }
+
+    /// Sets the method the sign-in proved: the MFA step's completion, whose method is re-read
+    /// under the lock (C6).
+    pub(crate) fn set_method(&mut self, method: crate::session::MethodId) {
+        self.method = Some(method);
     }
 
     /// The session's `amr`.
@@ -113,7 +131,8 @@ pub enum Decision {
     Step(Option<Uuid>),
 }
 
-/// C4 for the locked user after `method` succeeded: reads the user's factor in `tx`.
+/// C4 for the locked user after `method` succeeded, judged on `target` (the bound assignment's
+/// profile and node, kn-dev spec p9/09 R27): reads the user's factor in `tx`.
 ///
 /// # Errors
 ///
@@ -122,17 +141,19 @@ pub async fn decide(
     tx: &mut kn_db::TenantTx<'_>,
     lock: &UserLock,
     method: &SignInMethod,
-    profile: Option<&str>,
+    target: rule::Target<'_>,
     idp_amr: Option<&[String]>,
 ) -> Result<Decision, sqlx::Error> {
     lock.check(tx)?;
     let factor = store::factor_of(tx, lock.user()).await?;
-    Ok(match rule::decide(method, profile, factor.is_some(), idp_amr) {
+    Ok(match rule::decide(method, target, factor.is_some(), idp_amr) {
         rule::Step::Challenge => Decision::Step(factor.map(|f| f.id)),
         rule::Step::Enrol => Decision::Step(None),
         rule::Step::Nothing { idp } => {
             let factor = (!idp.is_empty()).then_some(SecondFactor::Idp);
-            Decision::Done(SecondFactorDone::new(&method.kind, factor, &idp, None))
+            let mut done = SecondFactorDone::new(&method.kind, factor, &idp, None);
+            done.set_method(crate::session::MethodId::of(method));
+            Decision::Done(done)
         }
     })
 }

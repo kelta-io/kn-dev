@@ -15,7 +15,7 @@
 <form id="assignment-picker" method="post" action="{{ action }}">
 <input type="hidden" name="assignment_request" value="{{ request }}">
 <ul id="assignment-picker-rows">
-{% for r in rows %}<li data-assignment="{{ r.id }}" data-allowed="{{ "true" if r.allowed else "false" }}"><label><input type="radio" name="org_assignment" value="{{ r.id }}"{% if not r.allowed %} disabled{% elif loop.first %} checked{% endif %}> <strong>{{ r.node }}</strong> <span class="node-type">{{ r.node_type }}</span> <span class="profile">{{ r.profile }}</span></label>{% if not r.allowed %} <span class="hint">{{ t["assignment-picker.other-method"]|default("Sign in another way to use this", true) }}</span>{% endif %}</li>
+{% for r in rows %}<li data-assignment="{{ r.id }}" data-allowed="{{ "true" if r.allowed else "false" }}"><label><input type="radio" name="org_assignment" value="{{ r.id }}"{% if not r.allowed %} disabled{% elif loop.first %} checked{% endif %}> <strong>{{ r.node }}</strong> <span class="node-type">{{ r.node_type }}</span> <span class="profile">{{ r.profile }}</span></label>{% if not r.allowed %} <a class="hint" id="assignment-other-{{ r.id }}" href="{{ r.other }}">{{ t["assignment-picker.other-method"]|default("Sign in another way to use this", true) }}</a>{% endif %}</li>
 {% endfor %}</ul>
 <button id="assignment-picker-continue" type="submit" class="btn-primary">{{ t["assignment-picker.continue"]|default("Continue", true) }}</button>
 </form>

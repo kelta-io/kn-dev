@@ -287,3 +287,90 @@ async fn migrate_0016_backfills_last_used_at(pool: PgPoolOptions, connect: PgCon
         assert_eq!(at, expected, "{grant}");
     }
 }
+
+/// Kn-dev spec p9/09 R34: migration 0023's backfill records each live grant's method by its name
+/// (every method is tenant-wide before it: the node is the tenant's), a grant with no recorded
+/// name the tenant's first `INTERNAL` password method, and leaves a grant whose method is gone
+/// and every revoked grant without one. Run on grants whose columns were emptied.
+#[sqlx::test(migrations = false)]
+async fn migration_records_existing_methods(pool: PgPoolOptions, connect: PgConnectOptions) {
+    const MIGRATION: &str = include_str!("../../migrations/0023_sign_in_by_node.sql");
+    let start = MIGRATION.find("UPDATE identity.grant g").unwrap();
+    let end = MIGRATION.find("CREATE INDEX grant_method_open").unwrap();
+    let backfill = &MIGRATION[start..end];
+
+    let s = stack_with(pool, connect, vec![(crate::settings::CLIENTS, test_clients())], false).await;
+    let ada = s.user_with_password("ada@example.test", PASSWORD).await;
+    let mut db = s.tdb.admin().await;
+    let tenant = s.tenant;
+    let (password, corp) = (Uuid::now_v7(), Uuid::now_v7());
+    for (id, name, kind, position) in [(password, "pw", "password", 5), (corp, "corp", "oidc", 10)] {
+        sqlx::query(
+            "INSERT INTO public.auth_method (id, tenant_id, name, kind, position, updated_at) \
+             VALUES ($1, $2, $3, $4, $5, now())",
+        )
+        .bind(id)
+        .bind(tenant)
+        .bind(name)
+        .bind(kind)
+        .bind(position)
+        .execute(&mut db)
+        .await
+        .unwrap();
+    }
+    // The first `INTERNAL` password row by position, then name.
+    let first_password: Uuid = sqlx::query_scalar(
+        "SELECT id FROM public.auth_method WHERE tenant_id = $1 AND kind = 'password' \
+         AND user_types ? 'INTERNAL' ORDER BY position, name LIMIT 1",
+    )
+    .bind(tenant)
+    .fetch_one(&mut db)
+    .await
+    .unwrap();
+    assert_eq!(first_password, password);
+    let mut grants = Vec::new();
+    for name in [Some("corp"), None, Some("gone"), Some("corp")] {
+        let grant = s.seed_grant(&ada, BODY_CLIENT, None).await.grant;
+        sqlx::query("UPDATE identity.grant SET sign_in_method = $2 WHERE id = $1")
+            .bind(grant)
+            .bind(name)
+            .execute(&mut db)
+            .await
+            .unwrap();
+        grants.push(grant);
+    }
+    let revoked = grants[3];
+    sqlx::query("UPDATE identity.grant SET revoked_at = now(), revoke_reason = 'sign-out' WHERE id = $1")
+        .bind(revoked)
+        .execute(&mut db)
+        .await
+        .unwrap();
+    sqlx::raw_sql("UPDATE identity.grant SET sign_in_method_id = NULL, sign_in_method_node = NULL")
+        .execute(&mut db)
+        .await
+        .unwrap();
+    sqlx::raw_sql(backfill).execute(&mut db).await.unwrap();
+    let recorded = async |db: &mut sqlx::PgConnection, grant: Uuid| -> (Option<Uuid>, Option<Uuid>) {
+        sqlx::query_as("SELECT sign_in_method_id, sign_in_method_node FROM identity.grant WHERE id = $1")
+            .bind(grant)
+            .fetch_one(db)
+            .await
+            .unwrap()
+    };
+    assert_eq!(
+        recorded(&mut db, grants[0]).await,
+        (Some(corp), Some(tenant)),
+        "by name"
+    );
+    assert_eq!(
+        recorded(&mut db, grants[1]).await,
+        (Some(password), Some(tenant)),
+        "no name"
+    );
+    assert_eq!(
+        recorded(&mut db, grants[2]).await,
+        (None, None),
+        "a method that is gone"
+    );
+    assert_eq!(recorded(&mut db, revoked).await, (None, None), "revoked");
+}

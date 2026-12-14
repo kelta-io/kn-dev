@@ -249,3 +249,107 @@ async fn the_hint_never_picks(pool: PgPoolOptions, connect: PgConnectOptions) {
         .await;
     assert!(picker_of(&posted).is_some(), "the picker: {}", posted.location());
 }
+
+/// Kn-dev spec p9/09 R28: the sign-in data with a tenant-wide password method and the `oidc`
+/// method `corp` bound to `node`.
+fn with_node_method(s: &Stack, node: Uuid) {
+    let mut data = crate::testing::seeded_sign_in();
+    data["methods"].as_array_mut().unwrap().push(json!({
+        "name": "corp", "kind": "oidc", "label": "Corp", "position": 10,
+        "userTypes": ["INTERNAL"], "provider": "corp-idp", "mfa": {"required": "never"},
+        "orgNodeId": node,
+        "oidc": {"displayName": "Corp", "issuer": "https://idp.corp.test", "clientId": "c",
+                 "authorizationEndpoint": "https://idp.corp.test/a",
+                 "tokenEndpoint": "https://idp.corp.test/t", "jwksUri": "https://idp.corp.test/j",
+                 "tokenEndpointAuthMethod": "client_secret_basic", "scopes": ["openid", "email"],
+                 "idTokenSigningAlgs": ["RS256"], "linkRule": "verified-email", "emailTrust": "claim",
+                 "issParameterSupported": false},
+    }));
+    s.h.core.set_sign_in(crate::testing::SignInStub::Data(data));
+}
+
+/// The `href` of the picker page's `a#assignment-other-<assignment>`, as a path.
+fn other_link(page: &Answer, assignment: Uuid) -> String {
+    let marker = format!("id=\"assignment-other-{assignment}\" href=\"");
+    let at = page
+        .body
+        .find(&marker)
+        .unwrap_or_else(|| panic!("no link: {}", page.body))
+        + marker.len();
+    let href = &page.body[at..at + page.body[at..].find('"').unwrap()];
+    let href = href.replace("&#x2f;", "/").replace("&#x3d;", "=").replace("&amp;", "&");
+    href.strip_prefix(ISSUER_BASE).unwrap_or(&href).to_owned()
+}
+
+/// Ada signed in by password at her root assignment, with a second one at `node`, whose policy
+/// allows only `corp`; then `prompt=select_account`'s picker: `(ada, team, jar, request)`.
+async fn picker_with_a_disabled_row(s: &Stack) -> (Principal, Uuid, Uuid, Jar, String) {
+    let (ada, team, node) = s.ada_with_two().await;
+    s.h.core.set_node_policy(node, crate::it::assignments::only(&["corp"]));
+    with_node_method(s, node);
+    let mut jar = Jar::default();
+    let posted = s.sign_in(&mut jar, "ada@example.test", PASSWORD).await;
+    assert_eq!(posted.status, 303, "{}", posted.body);
+    let request = match picker_of(&posted) {
+        Some(request) => request,
+        None => {
+            let asked = s.authorize_with(&mut jar, &[("prompt", "select_account")]).await;
+            picker_of(&asked).expect("the picker")
+        }
+    };
+    (ada, team, node, jar, request)
+}
+
+/// Kn-dev spec p9/09 R28: a disabled row links to `I/assignment-picker/other`, which sets the
+/// session aside (purging nothing) and shows the sign-in page discovering at the row's node, so
+/// that node's method is offered there.
+#[sqlx::test(migrations = false)]
+async fn other_method_link_sets_the_session_aside(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = stack(pool, connect).await;
+    let (ada, team, node, jar, request) = picker_with_a_disabled_row(&s).await;
+    let page = s.picker_page(&jar, &request).await;
+    assert_eq!(page.status, 200, "{}", page.body);
+    let session = s.session_key_of(ada.user_id, &jar);
+    let link = other_link(&page, team);
+    assert!(!page.body.contains(&format!(
+        "id=\"assignment-other-{}\"",
+        root_assignment(s.tenant, ada.user_id)
+    )));
+    let answer = s.send("GET", &link, None, &[("cookie", jar.header())], None).await;
+    assert_eq!(answer.status, 303, "{}", answer.body);
+    let login = answer.location();
+    let login = login.strip_prefix(ISSUER_BASE).unwrap_or(&login).to_owned();
+    assert!(login.starts_with(&format!("/{SLUG}/login?auth_request=")), "{login}");
+    assert!(s.has_session(&session).await, "nothing is purged");
+    let shown = s.send("GET", &login, None, &[("cookie", jar.header())], None).await;
+    assert_eq!(shown.status, 200, "{}", shown.body);
+    assert!(shown.body.contains("id=\"method-corp\""), "{}", shown.body);
+    assert_eq!(s.h.core.sign_in_queries().last().unwrap().0, Some(node));
+}
+
+/// Kn-dev spec p9/09 R28: the route is bound to the picker's browser, and only a live assignment
+/// of the request's user names its node: any other id, or a suspended one, discovers at the root.
+#[sqlx::test(migrations = false)]
+async fn other_route_needs_a_live_assignment(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = stack(pool, connect).await;
+    let (_, team, _, jar, request) = picker_with_a_disabled_row(&s).await;
+    let page = s.picker_page(&jar, &request).await;
+    let link = other_link(&page, team);
+    // Another browser.
+    let other = s.send("GET", &link, None, &[], None).await;
+    assert_eq!(other.status, 400, "{}", other.body);
+    // Not a live assignment: the root.
+    let bob = s.user("bob@example.test").await;
+    let foreign = link.replace(&team.to_string(), &root_assignment(s.tenant, bob.user_id).to_string());
+    s.h.core.suspend_assignment(team, Timestamp::now());
+    for path in [foreign, link] {
+        let answer = s.send("GET", &path, None, &[("cookie", jar.header())], None).await;
+        assert_eq!(answer.status, 303, "{}", answer.body);
+        let login = answer.location();
+        let login = login.strip_prefix(ISSUER_BASE).unwrap_or(&login).to_owned();
+        let shown = s.send("GET", &login, None, &[("cookie", jar.header())], None).await;
+        assert_eq!(shown.status, 200, "{}", shown.body);
+        assert!(!shown.body.contains("id=\"method-corp\""), "{}", shown.body);
+        assert_eq!(s.h.core.sign_in_queries().last().unwrap().0, None, "the root");
+    }
+}

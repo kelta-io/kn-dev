@@ -682,6 +682,7 @@ async fn run(state: &Identity, slug: &str, method: &Method, uri: &Uri, headers: 
         org_node: None,
         prompt_consent: request.prompt.consent,
         max_age: request.max_age,
+        discovery_node: None,
     };
     let max_bytes = values.max_request_bytes() + PENDING_OVERHEAD_BYTES;
     match state
@@ -695,10 +696,17 @@ async fn run(state: &Identity, slug: &str, method: &Method, uri: &Uri, headers: 
     }
     // `idp_hint` (kn-dev spec p5/06): a ready `oidc` method of that name skips the page. Any
     // other value is ignored, never an error and never echoed.
+    // Kn-dev spec p9/09 R22: with no `idp_hint`, a `login_hint` at a discoverable email domain
+    // starts that domain's method the same way (only its domain reaches core). A session already
+    // signed in above, and `prompt=none` never gets here; a reset's resumption shows its page.
     let hinted = match single(&pairs(raw), "idp_hint") {
         Ok(Some(hint)) if !hint.is_empty() => {
             crate::federation::flow::hinted(state, &ctx, headers, &id, &pending, hint).await
         }
+        Ok(None) if !pending.password_reset => match pending.login_hint.as_deref() {
+            Some(hint) => crate::federation::discover::hinted(state, &ctx, headers, &id, &pending, hint).await,
+            None => None,
+        },
         _ => None,
     };
     let mut response = hinted.unwrap_or_else(|| found(&format!("{}?auth_request={id}", ctx.url("/login"))));

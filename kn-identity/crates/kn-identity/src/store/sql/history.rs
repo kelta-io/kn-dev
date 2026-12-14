@@ -97,15 +97,20 @@ pub async fn prune(tx: &mut TenantTx<'_>, lock: &UserLock, depth: u32) -> Result
 /// Deletes every entry of the transaction's tenant beyond each user's newest `depth - 1`: the
 /// prune a lowered `identity.password.history-depth` enqueues (C5). It takes no user lock: it only
 /// deletes rows no check reads at the new depth, so a concurrent set loses nothing it needs.
+/// Kn-dev spec p9/09 R29: a user whose last set recorded a deeper node depth
+/// (`password_credential.node_history_depth`) keeps that depth (`crate::password::history::kept`).
 pub async fn prune_tenant(tx: &mut TenantTx<'_>, depth: u32) -> Result<u64, sqlx::Error> {
     let done = sqlx::query(
         "DELETE FROM identity.password_history h USING \
-         (SELECT id, row_number() OVER (PARTITION BY user_id ORDER BY replaced_at DESC, id DESC) AS n \
-          FROM identity.password_history WHERE tenant_id = $1) ranked \
-         WHERE h.tenant_id = $1 AND h.id = ranked.id AND ranked.n > $2",
+         (SELECT ph.id, row_number() OVER (PARTITION BY ph.user_id ORDER BY ph.replaced_at DESC, ph.id DESC) AS n, \
+          greatest($2::int, coalesce(c.node_history_depth::int, 0)) - 1 AS kept \
+          FROM identity.password_history ph LEFT JOIN identity.password_credential c \
+          ON c.tenant_id = ph.tenant_id AND c.user_id = ph.user_id \
+          WHERE ph.tenant_id = $1) ranked \
+         WHERE h.tenant_id = $1 AND h.id = ranked.id AND ranked.n > ranked.kept",
     )
     .bind(tx.tenant().as_uuid())
-    .bind(i64::from(depth.saturating_sub(1)))
+    .bind(i32::try_from(depth).unwrap_or(i32::MAX))
     .execute(tx.conn())
     .await?;
     Ok(done.rows_affected())

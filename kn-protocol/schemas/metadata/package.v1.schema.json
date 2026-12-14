@@ -21927,7 +21927,8 @@
                   "PROVISIONING_CONDITION",
                   "QUOTA_EXCEEDED",
                   "AUTH_METHODS_LOCKOUT",
-                  "PROVISIONING_INVALID"
+                  "PROVISIONING_INVALID",
+                  "PROVISIONING_CEILING"
                 ],
                 "type": "string"
               },
@@ -21986,7 +21987,10 @@
                   "mfa-recovery-wrong",
                   "mfa-recovery-none",
                   "mfa-enrol-wrong",
-                  "mfa-required"
+                  "mfa-required",
+                  "email-domain-not-verified",
+                  "method-not-allowed",
+                  "link-node-mismatch"
                 ],
                 "type": "string"
               },

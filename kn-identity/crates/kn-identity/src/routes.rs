@@ -239,6 +239,7 @@ pub const CREDENTIALS: &[(&str, &str, Credential)] = &[
     ("DELETE", "/{slug}/connected-app-grants/{id}", Credential::OidcAssertion),
     ("OPTIONS", "/{slug}/connected-app-grants/{id}", Credential::NoBearer),
     ("POST", "/{slug}/federation/start", Credential::NoBearer),
+    ("POST", "/{slug}/federation/discover", Credential::NoBearer),
     ("GET", "/{slug}/federation/callback/{provider}", Credential::NoBearer),
     ("POST", "/{slug}/federation/confirm", Credential::NoBearer),
     ("GET", "/{slug}/federated-identities", Credential::UserAssertion),
@@ -258,6 +259,7 @@ pub const CREDENTIALS: &[(&str, &str, Credential)] = &[
     ("POST", "/{slug}/consent", Credential::NoBearer),
     ("GET", "/{slug}/assignment-picker", Credential::NoBearer),
     ("POST", "/{slug}/assignment-picker", Credential::NoBearer),
+    ("GET", "/{slug}/assignment-picker/other", Credential::NoBearer),
     ("GET", "/{slug}/app-consents", Credential::OidcAssertion),
     ("OPTIONS", "/{slug}/app-consents", Credential::NoBearer),
     ("GET", "/{slug}/app-consents/{id}", Credential::OidcAssertion),
@@ -403,6 +405,7 @@ fn table(routes: Routes<AppState>) -> Routes<AppState> {
         )
         .options("/{slug}/connected-app-grants/{id}", preflight::connected_app_item)
         .post("/{slug}/federation/start", federation::flow::start)
+        .post("/{slug}/federation/discover", federation::discover::discover)
         .get("/{slug}/federation/callback/{provider}", federation::flow::callback)
         .post("/{slug}/federation/confirm", federation::flow::confirm)
         .get_api("/{slug}/federated-identities", &IDENTITIES_QUERY, federation::api::list)
@@ -422,6 +425,7 @@ fn table(routes: Routes<AppState>) -> Routes<AppState> {
         .post("/{slug}/consent", crate::consent::decide_post)
         .get("/{slug}/assignment-picker", crate::assignments::picker::page)
         .post("/{slug}/assignment-picker", crate::assignments::picker::choose)
+        .get("/{slug}/assignment-picker/other", crate::assignments::picker::other)
         .get_api("/{slug}/app-consents", &CONSENTS_QUERY, crate::consent::api::list)
         .options("/{slug}/app-consents", preflight::app_consents)
         .get_api("/{slug}/app-consents/{id}", &CONSENT_QUERY, crate::consent::api::get)

@@ -374,10 +374,9 @@ impl Plan<'_> {
             let found = core_identity_data::signin::by_id(&mut tx, self.user)
                 .await
                 .map_err(|_| Failure::Unavailable)?;
-            let offered = found.as_ref().is_some_and(|(row, _)| {
-                data.magic_link_allowing(&row.user_type, live.iter().map(|a| a.profile_name.as_str()))
-                    .is_some()
-            });
+            let offered = found
+                .as_ref()
+                .is_some_and(|(row, _)| data.magic_link_allowing(&row.user_type, live).is_some());
             if !offered {
                 return Err(Failure::MagicLinkNotOffered);
             }
@@ -592,10 +591,15 @@ pub async fn execute(
     // A portal invite's offer check (kn-dev spec p5/10), read outside every lock; best effort, so
     // an `INTERNAL` target never waits on it.
     let sign_in = if command == Command::Invite {
-        let data = tokio::time::timeout_at(deadline, state.core.sign_in_data(tenant, None, &[]))
-            .await
-            .ok()
-            .and_then(Result::ok);
+        let data = tokio::time::timeout_at(
+            deadline,
+            state
+                .core
+                .sign_in_data(tenant, crate::core_client::sign_in::Query::default(), &[]),
+        )
+        .await
+        .ok()
+        .and_then(Result::ok);
         let live = tokio::time::timeout_at(deadline, crate::assignments::live_of_user(state, tenant, target.user))
             .await
             .ok()

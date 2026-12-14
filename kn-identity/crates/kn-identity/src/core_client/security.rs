@@ -1148,8 +1148,37 @@ pub struct PasswordPolicy {
     values: PasswordValues,
     expires_at: Timestamp,
     deadline: Instant,
+    node_depth: Option<u32>,
 }
 impl PasswordPolicy {
+    /// Kn-dev spec p9/09 R29: the policy a person's new password meets: the tenant's tightened by
+    /// the `password` policy of each of `live`, the user's live assignments (core combined each
+    /// along its node's path): the larger minimum length and history depth, each check when any
+    /// asks it, every class any requires. The maximum length, the argon2 work and the refusal
+    /// limit stay the tenant's. A user with no live assignment keeps the tenant's.
+    #[must_use]
+    pub fn for_person(mut self, live: &[crate::core_client::LiveAssignment]) -> Self {
+        use crate::password::policy;
+        let nodes = policy::node_policies(live);
+        let rules = policy::tightened(self.rules(), &nodes);
+        self.values.min = u32::try_from(rules.min_length).unwrap_or(u32::MAX);
+        self.values.dictionary = rules.dictionary_check;
+        self.values.personal = rules.personal_data_check;
+        self.values.classes = policy::CharacterClass::ALL
+            .into_iter()
+            .filter(|class| rules.classes.contains(*class))
+            .collect();
+        self.values.history_depth = policy::deepest(self.values.history_depth, &nodes);
+        self.node_depth = policy::node_depth(self.tenant, live);
+        self
+    }
+
+    /// Kn-dev spec p9/09 R29: the depth the person's non-root assignments ask, recorded on the
+    /// credential at the set so the tenant's history prune keeps it.
+    pub fn node_depth(&self) -> Option<u32> {
+        self.node_depth
+    }
+
     /// Remaining original/P lease budget for the entire final phase, including remote KV.
     pub fn effective_deadline(&self, now: Timestamp, clock_started: Instant) -> Result<Instant, Error> {
         lease_deadline(self.expires_at, self.deadline, now, clock_started)
@@ -1254,6 +1283,7 @@ fn password(bytes: &[u8], request: &PolicyRequest, deadline: Instant) -> Result<
         values: raw.values,
         expires_at,
         deadline,
+        node_depth: None,
     })
 }
 

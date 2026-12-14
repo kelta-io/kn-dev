@@ -28,6 +28,16 @@ steps:
   says and whatever the IdP's `amr`.
 - **enrol**: the rule asks for MFA and the user has no factor.
 
+**A node's requirement (kn-dev spec p9/09 R27).** `mfa::rule::Target` carries the profile and
+whether the assignment's node requires a factor (`signInPolicy.mfaRequired`, combined `any` by
+core along the node's path, so a child's `false` never loosens a parent's `true`). A node that
+requires one makes the step due whatever the method's rule says; an `oidc` method's `acceptAmr`
+satisfies it as it satisfies the rule. The target is the assignment the grant will be bound to
+(`assignments::target_of`); a choice outside the live assignments fails closed. Paths without a
+page for the step refuse: direct login answers `401 mfa_required`, a headless link-code is not
+minted and its redemption is `invalid_grant` (the code left open), and the picker's step-up and
+a switch (`insufficient_user_authentication`) judge the target node too.
+
 The magic-link landing (`magic_link.rs`) also calls `decide`. Since a `magic-link` row serves
 only `never`, only an enrolled user has a step there, and the landing fails closed: the refusal
 page, no session, the link left open, `sign-in.failed` `mfa-required`.

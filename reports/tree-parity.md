@@ -16,12 +16,12 @@ Owners that enforce the reach themselves: `core`, `kn-identity`.
 |---|---:|---:|---:|---:|---:|---:|
 | core | 13 | 34 | 19 | 189 | 3 | 258 |
 | kn-edge | 0 | 0 | 0 | 0 | 1 | 1 |
-| kn-identity | 0 | 7 | 13 | 8 | 27 | 55 |
+| kn-identity | 0 | 7 | 13 | 8 | 29 | 57 |
 | kn-notify | 0 | 3 | 0 | 5 | 4 | 12 |
 | module:kn-files | 0 | 0 | 0 | 7 | 0 | 7 |
 | module:kn-mcp | 0 | 0 | 0 | 2 | 0 | 2 |
 | module:kn-observability | 0 | 0 | 0 | 8 | 0 | 8 |
-| **All** | **13** | **44** | **32** | **219** | **35** | **343** |
+| **All** | **13** | **44** | **32** | **219** | **37** | **345** |
 
 ## What a non-root binding reaches today
 
@@ -664,6 +664,7 @@ The operations each slice is to open. A slice that opens none of them retags eac
 |---|---|---|---|---|
 | GET | `{issuer}/{slug}/.well-known/oauth-authorization-server` | getOAuthAuthorizationServerMetadata | public |  |
 | GET | `{issuer}/{slug}/.well-known/openid-configuration` | getOpenIdConfiguration | public |  |
+| GET | `{issuer}/{slug}/assignment-picker/other` | assignmentPickerOther | public |  |
 | POST | `{issuer}/{slug}/auth/direct-login` | directLogin | public |  |
 | POST | `{issuer}/{slug}/change-password` | forcedChangePassword | public |  |
 | GET | `{issuer}/{slug}/claim` | claimPage | public |  |
@@ -673,6 +674,7 @@ The operations each slice is to open. A slice that opens none of them retags eac
 | POST | `{issuer}/{slug}/connect/logout/confirm` | confirmEndSession | public |  |
 | GET | `{issuer}/{slug}/consent` | consentPage | public |  |
 | POST | `{issuer}/{slug}/consent` | consentDecision | public |  |
+| POST | `{issuer}/{slug}/federation/discover` | federationDiscover | public |  |
 | GET | `{issuer}/{slug}/login` | signInForm | public |  |
 | POST | `{issuer}/{slug}/login` | signIn | public |  |
 | POST | `{issuer}/{slug}/mfa/cancel` | mfaCancel | public |  |

@@ -301,13 +301,16 @@ pub async fn change_password(
     old: &Secret<String>,
     new: &Secret<String>,
     history_depth: u32,
+    node_depth: Option<u32>,
 ) -> Result<bool, sqlx::Error> {
     lock.check(tx)?;
     credential_fence(tx, lock, false).await?;
     let tenant = tx.tenant().as_uuid();
+    // Kn-dev spec p9/09 R29: the depth the person's nodes ask, which the tenant's prune keeps.
     let done = sqlx::query(
         "UPDATE identity.password_credential SET password_hash = $4, password_set_at = now(), \
-         failed_attempts = 0, locked_until = NULL, force_change = false, updated_at = now() \
+         failed_attempts = 0, locked_until = NULL, force_change = false, updated_at = now(), \
+         node_history_depth = $6 \
          WHERE tenant_id = $1 AND id = $2 AND user_id = $3 AND password_hash = $5",
     )
     .bind(tenant)
@@ -315,6 +318,7 @@ pub async fn change_password(
     .bind(lock.user())
     .bind(new.expose())
     .bind(old.expose())
+    .bind(node_depth.map(|d| i16::try_from(d).unwrap_or(i16::MAX)))
     .execute(tx.conn())
     .await?;
     if done.rows_affected() == 1 {
@@ -329,6 +333,39 @@ pub async fn change_password(
     } else {
         Ok(false)
     }
+}
+
+/// Kn-dev spec p9/09 R34: the users with a live grant recorded with the node-bound method
+/// `method` (its node is not the tenant).
+pub async fn users_of_method(tx: &mut TenantTx<'_>, method: Uuid) -> Result<Vec<Uuid>, sqlx::Error> {
+    let rows = sqlx::query(
+        "SELECT DISTINCT user_id FROM identity.grant WHERE tenant_id = $1 AND sign_in_method_id = $2 \
+         AND sign_in_method_node <> $1 AND revoked_at IS NULL ORDER BY user_id",
+    )
+    .bind(tx.tenant().as_uuid())
+    .bind(method)
+    .fetch_all(tx.conn())
+    .await?;
+    rows.iter().map(|row| row.try_get("user_id")).collect()
+}
+
+/// Kn-dev spec p9/09 R29: records on the locked user's credential the history depth the
+/// person's nodes ask (`None`: the tenant's), which the tenant's prune keeps.
+pub async fn set_node_history_depth(
+    tx: &mut TenantTx<'_>,
+    lock: &UserLock,
+    depth: Option<u32>,
+) -> Result<(), sqlx::Error> {
+    lock.check(tx)?;
+    sqlx::query(
+        "UPDATE identity.password_credential SET node_history_depth = $3 WHERE tenant_id = $1 AND user_id = $2",
+    )
+    .bind(tx.tenant().as_uuid())
+    .bind(lock.user())
+    .bind(depth.map(|d| i16::try_from(d).unwrap_or(i16::MAX)))
+    .execute(tx.conn())
+    .await?;
+    Ok(())
 }
 
 /// Inserts `user`'s first credential. `Ok(false)` when one exists (`UNIQUE (tenant_id,
@@ -862,6 +899,8 @@ pub struct NewGrant<'a> {
     pub binding: Bound,
     /// The `auth-methods` row the session signed in with, when not the password method (R20).
     pub sign_in_method: Option<&'a str>,
+    /// (kn-dev spec p9/09 R34) Its id and node, the password method's included.
+    pub method: Option<crate::session::MethodId>,
 }
 
 /// The live grants of the locked user for `client_id`, oldest first (kn-dev spec p8/07 C13: the
@@ -960,11 +999,12 @@ pub async fn insert_grant(
     let result = sqlx::query(
         "INSERT INTO identity.grant (id, tenant_id, user_id, client_id, session_sid, code_hash, scope, \
          auth_time, acr, expires_at, refresh_expires_at, updated_at, grant_type, amr, dpop_jkt, user_agent, \
-         last_used_at, resource, org_assignment_id, org_node_id, bound_at, sign_in_method) \
+         last_used_at, resource, org_assignment_id, org_node_id, bound_at, sign_in_method, sign_in_method_id, \
+         sign_in_method_node) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, to_timestamp($8::double precision / 1000000), $9, \
          to_timestamp($10::double precision / 1000000), to_timestamp($11::double precision / 1000000), now(), \
          CASE WHEN $15 THEN 'device_code' WHEN $6::bytea IS NULL THEN 'password' ELSE 'authorization_code' END, \
-         $12, $13, $14, now(), $16, $17, $18, now(), $19)",
+         $12, $13, $14, now(), $16, $17, $18, now(), $19, $20, $21)",
     )
     .bind(grant.id)
     .bind(tenant)
@@ -985,6 +1025,8 @@ pub async fn insert_grant(
     .bind(grant.binding.assignment)
     .bind(grant.binding.node)
     .bind(grant.sign_in_method)
+    .bind(grant.method.map(|m| m.id))
+    .bind(grant.method.map(|m| m.stored_node(tenant)))
     .execute(tx.conn())
     .await;
     match result {
@@ -1083,6 +1125,30 @@ pub struct GrantRow {
     pub bound_at: Timestamp,
     /// The `auth-methods` row its session signed in with, `None` for the password method (R20).
     pub sign_in_method: Option<String>,
+    /// (kn-dev spec p9/09 R34) That row's id; `None` only on a grant older than the slice whose
+    /// method migration 0023 found no row for.
+    pub sign_in_method_id: Option<Uuid>,
+    /// (R34) Its node: the tenant's id for a tenant-wide method.
+    pub sign_in_method_node: Option<Uuid>,
+}
+
+impl GrantRow {
+    /// The recorded method as a device approval carries it to its grant (R34).
+    pub fn method_id(&self, tenant: Uuid) -> Option<crate::session::MethodId> {
+        self.sign_in_method_id.map(|id| crate::session::MethodId {
+            id,
+            node: self.sign_in_method_node.filter(|node| *node != tenant),
+        })
+    }
+
+    /// The method this grant recorded (kn-dev spec p9/09 R34).
+    pub fn method_record(&self) -> crate::session::MethodRecord<'_> {
+        crate::session::MethodRecord::new(
+            self.sign_in_method.as_deref(),
+            self.sign_in_method_id,
+            self.sign_in_method_node,
+        )
+    }
 }
 
 fn grant_row(row: &sqlx::postgres::PgRow) -> Result<GrantRow, sqlx::Error> {
@@ -1106,6 +1172,8 @@ fn grant_row(row: &sqlx::postgres::PgRow) -> Result<GrantRow, sqlx::Error> {
         },
         bound_at: ts(row.try_get("bound_us")?).unwrap_or(Timestamp::UNIX_EPOCH),
         sign_in_method: row.try_get("sign_in_method")?,
+        sign_in_method_id: row.try_get("sign_in_method_id")?,
+        sign_in_method_node: row.try_get("sign_in_method_node")?,
     })
 }
 
@@ -1129,7 +1197,7 @@ pub async fn refresh_token(tx: &mut TenantTx<'_>, hash: &Secret<[u8; 32]>) -> Re
          (extract(epoch FROM g.refresh_expires_at) * 1000000)::bigint AS family_expires_us, \
          (extract(epoch FROM g.revoked_at) * 1000000)::bigint AS revoked_us, \
          (extract(epoch FROM g.created_at) * 1000000)::bigint AS created_us, \
-         g.org_assignment_id, g.org_node_id, g.sign_in_method, \
+         g.org_assignment_id, g.org_node_id, g.sign_in_method, g.sign_in_method_id, g.sign_in_method_node, \
          (extract(epoch FROM g.bound_at) * 1000000)::bigint AS bound_us \
          FROM identity.grant_token t JOIN identity.grant g ON g.tenant_id = t.tenant_id AND g.id = t.grant_id \
          WHERE t.tenant_id = $1 AND t.refresh_hash = $2";
@@ -1156,7 +1224,7 @@ pub async fn refresh_token_for_update(
          (extract(epoch FROM g.refresh_expires_at) * 1000000)::bigint AS family_expires_us, \
          (extract(epoch FROM g.revoked_at) * 1000000)::bigint AS revoked_us, \
          (extract(epoch FROM g.created_at) * 1000000)::bigint AS created_us, \
-         g.org_assignment_id, g.org_node_id, g.sign_in_method, \
+         g.org_assignment_id, g.org_node_id, g.sign_in_method, g.sign_in_method_id, g.sign_in_method_node, \
          (extract(epoch FROM g.bound_at) * 1000000)::bigint AS bound_us \
          FROM identity.grant_token t JOIN identity.grant g ON g.tenant_id = t.tenant_id AND g.id = t.grant_id \
          WHERE t.tenant_id = $1 AND t.id = $2 AND g.user_id = $3 FOR UPDATE OF t, g";
@@ -1362,7 +1430,7 @@ pub async fn grant_of_jti(tx: &mut TenantTx<'_>, jti: Uuid) -> Result<Option<Gra
          (extract(epoch FROM g.refresh_expires_at) * 1000000)::bigint AS family_expires_us, \
          (extract(epoch FROM g.revoked_at) * 1000000)::bigint AS revoked_us, \
          (extract(epoch FROM g.created_at) * 1000000)::bigint AS created_us, \
-         g.org_assignment_id, g.org_node_id, g.sign_in_method, \
+         g.org_assignment_id, g.org_node_id, g.sign_in_method, g.sign_in_method_id, g.sign_in_method_node, \
          (extract(epoch FROM g.bound_at) * 1000000)::bigint AS bound_us \
          FROM identity.grant_token t JOIN identity.grant g ON g.tenant_id = t.tenant_id AND g.id = t.grant_id \
          WHERE t.tenant_id = $1 AND t.access_jti = $2";

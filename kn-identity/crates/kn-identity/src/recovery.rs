@@ -120,7 +120,7 @@ pub async fn unrecoverable(state: &Identity, tenant: TenantId, user: Uuid) -> Re
     };
     let data = state
         .core
-        .sign_in_data(tenant.as_uuid(), None, &[])
+        .sign_in_data(tenant.as_uuid(), crate::core_client::sign_in::Query::default(), &[])
         .await
         .map_err(|_| CoreError::Unavailable("sign-in data".to_owned()))?;
     let live = crate::assignments::live_of(state, tenant.as_uuid(), user, principal.email.as_deref()).await?;

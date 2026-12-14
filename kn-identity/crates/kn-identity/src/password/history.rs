@@ -423,6 +423,17 @@ impl Prunes {
     }
 }
 
+/// Kn-dev spec p9/09 R29: the depth the tenant's prune keeps for a user: the deeper of the
+/// tenant's `depth` and the node depth the user's last set recorded (the deepest of their non-root
+/// assignments' policies then, `None` when they had none). `sql::history::prune_tenant` computes
+/// the same in its statement. kn-identity reads no node setting value (kn-dev spec p9/08 R21), so
+/// the record is the one place a node's depth reaches the prune: a node that raised its depth
+/// since never lost an entry (each set keeps the person's depth), and one that lowered it keeps
+/// the older, deeper history until the person's next set.
+pub fn kept(depth: u32, node_depth: Option<u32>) -> u32 {
+    node_depth.map_or(depth, |node| depth.max(node))
+}
+
 /// Deletes every entry of `tenant` beyond each user's newest `depth - 1`, in one `TenantTx`.
 pub async fn prune_tenant(state: &crate::web::Identity, tenant: TenantId, depth: u32) -> Result<u64, sqlx::Error> {
     let mut tx = state

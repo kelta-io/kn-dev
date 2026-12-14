@@ -248,7 +248,7 @@ async fn run(
     // The new user's one assignment is its root one, of the app's signup profile (kn-dev spec p9/02
     // R33).
     if data
-        .magic_link_allowing("PORTAL", [checked.app.signup_profile.as_str()])
+        .magic_link_for_profile("PORTAL", checked.app.signup_profile.as_str())
         .is_none()
     {
         return refuse(

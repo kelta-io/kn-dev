@@ -145,6 +145,11 @@ pub struct Pending {
     /// page shows `#password-reset-notice`, and `login_hint` is the user's login.
     #[serde(default)]
     pub password_reset: bool,
+    /// (kn-dev spec p9/09 R28) The node of the assignment a picker's "Sign in another way" link
+    /// named: the page's discovery node when the request has no host node (R20). It never brands
+    /// and never binds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub discovery_node: Option<Uuid>,
 }
 
 impl Expires for Pending {
@@ -157,7 +162,9 @@ impl Pending {
     /// What brands this request's pages (kn-dev spec p9/08 R15 (a), (b); p9/10 R30): the picked
     /// node, else the request's `kn_org_node` judged against the host node, else the host node.
     pub fn branding(&self) -> crate::pages::Branding<'_> {
-        crate::pages::Branding::request(&self.authorize_url, self.org_node).of_grant(&self.grant)
+        crate::pages::Branding::request(&self.authorize_url, self.org_node)
+            .of_grant(&self.grant)
+            .discovering(self.discovery_node)
     }
 
     /// The node that brands this request's pages ([`crate::pages::branding_node`]); `None`: the
@@ -202,6 +209,10 @@ pub struct Code {
     /// the grant keeps it for a switch's method check.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sign_in_method: Option<String>,
+    /// (kn-dev spec p9/09 R34) The session's method by id and node, the password method's
+    /// included: the grant records it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sign_in_method_id: Option<crate::session::MethodId>,
     /// Issued or redeemed.
     pub state: CodeState,
     /// The grant of the redemption.

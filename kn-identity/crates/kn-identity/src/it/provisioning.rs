@@ -59,6 +59,8 @@ async fn a_lost_link_write_is_recovered_by_the_receipt(pool: PgPoolOptions, conn
     f.s.h.core.answer_provisioning(Arc::new(move |_, request| {
         assert_eq!(request.mode, Mode::Create);
         Ok(Provisioned {
+            org_node: None,
+            assignment: None,
             outcome: Outcome::Existing,
             user: provisioned_user(id, "ada@example.test", "PENDING_ACTIVATION", None),
         })
@@ -118,6 +120,8 @@ async fn sends_only_the_named_claims(pool: PgPoolOptions, connect: PgConnectOpti
     let id = unknown_user(&f, "ada@example.test").await;
     f.s.h.core.answer_provisioning(Arc::new(move |_, _| {
         Ok(Provisioned {
+            org_node: None,
+            assignment: None,
             outcome: Outcome::Created,
             user: provisioned_user(id, "ada@example.test", "ACTIVE", Some("Standard")),
         })
@@ -178,6 +182,8 @@ async fn reapply_runs_before_the_offer_check(pool: PgPoolOptions, connect: PgCon
         assert_eq!(request.user_id, Some(id));
         if request.claims.get("/groups") == Some(&json!(["sales"])) {
             Ok(Provisioned {
+                org_node: None,
+                assignment: None,
                 outcome: Outcome::Updated,
                 user: provisioned_user(id, "ada@example.test", "ACTIVE", Some("Sales")),
             })
@@ -236,6 +242,8 @@ async fn a_verified_email_link_reapplies(pool: PgPoolOptions, connect: PgConnect
         assert_eq!(request.user_id, Some(id));
         if request.claims.get("/groups") == Some(&json!(["sales"])) {
             Ok(Provisioned {
+                org_node: None,
+                assignment: None,
                 outcome: Outcome::Updated,
                 user: provisioned_user(id, "ada@example.test", "ACTIVE", Some("Sales")),
             })

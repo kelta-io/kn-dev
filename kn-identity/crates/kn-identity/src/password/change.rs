@@ -189,6 +189,8 @@ enum Refused {
 struct Caller {
     grant: LiveGrant,
     user: uuid::Uuid,
+    /// The user's live assignments (kn-dev spec p9/09 R29: their password policies).
+    live: Vec<crate::core_client::LiveAssignment>,
 }
 
 /// Authentication (spec p1/09b → Password change (self-service), contract `changePassword`).
@@ -235,6 +237,7 @@ async fn authenticate(state: &Identity, ctx: &TenantCtx, headers: &HeaderMap) ->
     Ok(Caller {
         grant,
         user: user.user_id,
+        live: user.assignments,
     })
 }
 
@@ -364,8 +367,9 @@ async fn run_bounded(
     let Ok(values) = state.settings.tenant(tenant_id).await else {
         return answers.unavailable(false, "tenant settings unavailable");
     };
+    // Kn-dev spec p9/09 R29: the tenant's policy tightened by every live assignment's.
     let admitted = match state.core.password_policy(ctx.id(), deadline).await {
-        Ok(value) => value,
+        Ok(value) => value.for_person(&caller.live),
         Err(_) => return answers.unavailable(false, "password policy unavailable"),
     };
     // Observed before the credential check and the hash, outside every lock: the final fence
@@ -391,7 +395,7 @@ async fn run_bounded(
         &values,
         Some(caller.user),
         current,
-        true,
+        crate::assignments::Verdict::Allowed,
     )
     .await;
     let matched = match checked {
@@ -520,6 +524,7 @@ async fn run_bounded(
                 &credential.password_hash,
                 &hashed,
                 admitted.history_depth(),
+                admitted.node_depth(),
             )
             .await
             .map_err(|_| Unchanged::Unavailable)?;

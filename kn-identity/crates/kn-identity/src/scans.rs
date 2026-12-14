@@ -115,7 +115,7 @@ const ROUTE: &str = "a self-service or admin route on kn-identity's own tables (
     token's subject, and no reach narrows the rows (R38)";
 const INTERNAL: &str = "the internal token endpoint or core's internal reads: the caller is a service, \
     never a node (R38)";
-const BACKGROUND: &str = "no verified caller: a sweep, retention, cleanup or delivery worker (R38)";
+const BACKGROUND: &str = "no verified caller: a sweep, retention, cleanup, delivery or config-change worker (R38)";
 const OPERATOR: &str = "an operator command (`kn bootstrap`, the MFA break-glass runners) (R38)";
 
 /// Every `NodeBinding::root` label in kn-identity's non-test sources, with why (R38). Test code's
@@ -147,6 +147,7 @@ const ROOT_BINDINGS: &[(&str, &str)] = &[
     ("kn-identity:headless/token", FLOW),
     ("kn-identity:magic_link", FLOW),
     ("kn-identity:magic_link/cleanup", BACKGROUND),
+    ("kn-identity:method_removal", BACKGROUND),
     ("kn-identity:mfa/api", ROUTE),
     ("kn-identity:mfa/flow", FLOW),
     ("kn-identity:mfa/ops", OPERATOR),

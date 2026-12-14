@@ -125,6 +125,22 @@ pub(crate) struct StubCore {
     custom_hosts: Mutex<std::collections::BTreeMap<String, crate::core_client::CustomHost>>,
     /// The custom-host read fails.
     custom_hosts_failing: std::sync::atomic::AtomicBool,
+    /// The tenants' email domains (kn-dev spec p9/09 R1, R15, R21).
+    email_domains: Mutex<Vec<StubEmailDomain>>,
+    /// Node sign-in policy values (kn-dev spec p9/09 R24), by node; combined along the path.
+    node_policies: Mutex<HashMap<Uuid, crate::core_client::SignInPolicy>>,
+    /// Every sign-in data read's `(discoveryNode, homeRealmDomain)`, in order (R20, R21).
+    sign_in_queries: Mutex<Vec<(Option<Uuid>, Option<String>)>>,
+}
+
+/// One email domain the stub knows (kn-dev spec p9/09 R1).
+#[derive(Clone, Debug)]
+pub(crate) struct StubEmailDomain {
+    pub(crate) tenant: Uuid,
+    pub(crate) domain: String,
+    pub(crate) node: Uuid,
+    pub(crate) method: Option<String>,
+    pub(crate) active: bool,
 }
 
 /// One org assignment the stub answers (kn-dev spec p9/02).
@@ -325,6 +341,12 @@ pub(crate) enum SignInStub {
 }
 
 /// The sign-in data of a tenant with the seeded `password` row.
+/// The id the stub gives a method that names none: stable per name.
+pub(crate) fn stub_method_id(name: &str) -> Uuid {
+    let hex = crate::util::sha256_hex(format!("kn-identity-stub-method:{name}").as_bytes());
+    Uuid::parse_str(&hex[..32]).unwrap_or_default()
+}
+
 pub(crate) fn seeded_sign_in() -> serde_json::Value {
     serde_json::json!({
         "tenantId": Uuid::nil(),
@@ -754,6 +776,141 @@ impl StubCore {
         self.custom_hosts_failing.store(failing, Ordering::SeqCst);
     }
 
+    /// Adds an email domain of `tenant` at `node`, `ACTIVE` or `PENDING`, naming `method` (kn-dev
+    /// spec p9/09 R1).
+    pub(crate) fn put_email_domain(&self, tenant: Uuid, domain: &str, node: Uuid, method: Option<&str>, active: bool) {
+        let mut domains = self.email_domains.lock().unwrap();
+        domains.retain(|d| !(d.tenant == tenant && d.domain == domain));
+        domains.push(StubEmailDomain {
+            tenant,
+            domain: domain.to_owned(),
+            node,
+            method: method.map(str::to_owned),
+            active,
+        });
+    }
+
+    /// Removes an email domain.
+    pub(crate) fn remove_email_domain(&self, tenant: Uuid, domain: &str) {
+        self.email_domains
+            .lock()
+            .unwrap()
+            .retain(|d| !(d.tenant == tenant && d.domain == domain));
+    }
+
+    /// Sets the node sign-in policy value at `node` (kn-dev spec p9/09 R24).
+    pub(crate) fn set_node_policy(&self, node: Uuid, policy: crate::core_client::SignInPolicy) {
+        self.node_policies.lock().unwrap().insert(node, policy);
+    }
+
+    /// Every sign-in data read's `(discoveryNode, homeRealmDomain)`.
+    pub(crate) fn sign_in_queries(&self) -> Vec<(Option<Uuid>, Option<String>)> {
+        self.sign_in_queries.lock().unwrap().clone()
+    }
+
+    /// Kn-dev spec p9/09 R12, R15, R20, R21 as core answers them: a method without an `id` gets
+    /// one derived from its name; a node-bound oidc method gets its subtree's `ACTIVE` domains;
+    /// the discovery path, the form flag and the discovered domain.
+    fn discovery(&self, tenant: Uuid, query: crate::core_client::sign_in::Query<'_>, value: &mut serde_json::Value) {
+        let known = query
+            .discovery_node
+            .filter(|node| self.nodes.lock().unwrap().contains_key(node));
+        let path = known.map_or_else(|| vec![tenant], |node| self.path_of(tenant, node));
+        let domains: Vec<StubEmailDomain> = self
+            .email_domains
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|d| d.tenant == tenant)
+            .cloned()
+            .collect();
+        let mut method_nodes: HashMap<String, Option<Uuid>> = HashMap::new();
+        if let Some(methods) = value.get_mut("methods").and_then(serde_json::Value::as_array_mut) {
+            for method in methods {
+                let name = method["name"].as_str().unwrap_or_default().to_owned();
+                if method.get("id").is_none() {
+                    method["id"] = serde_json::json!(stub_method_id(&name));
+                }
+                let node = method
+                    .get("orgNodeId")
+                    .and_then(serde_json::Value::as_str)
+                    .and_then(|n| Uuid::parse_str(n).ok());
+                method_nodes.insert(name, node);
+                if let (Some(node), Some(oidc)) = (node, method.get_mut("oidc").filter(|o| o.is_object()))
+                    && oidc.get("emailDomains").is_none()
+                {
+                    let mut list: Vec<String> = domains
+                        .iter()
+                        .filter(|d| d.active && self.path_of(tenant, d.node).contains(&node))
+                        .map(|d| d.domain.clone())
+                        .collect();
+                    list.sort();
+                    oidc["emailDomains"] = serde_json::json!(list);
+                }
+            }
+        }
+        value["discoveryPath"] = serde_json::json!(path);
+        value["homeRealmForm"] = serde_json::json!(domains.iter().any(|d| d.active && d.method.is_some()));
+        let discovery = *path.first().unwrap_or(&tenant);
+        let found = query.home_realm_domain.and_then(|domain| {
+            domains.iter().find(|d| {
+                d.active
+                    && d.domain == domain
+                    && self.path_of(tenant, d.node).contains(&discovery)
+                    && d.method.as_ref().is_some_and(|m| {
+                        method_nodes
+                            .get(m)
+                            .is_some_and(|node| node.is_none_or(|n| self.path_of(tenant, d.node).contains(&n)))
+                    })
+            })
+        });
+        value["homeRealm"] = match found {
+            Some(d) => serde_json::json!({"domain": d.domain, "orgNodeId": d.node, "method": d.method}),
+            None => serde_json::Value::Null,
+        };
+    }
+
+    /// The ids of `node` and its ancestors, nearest first, `tenant` (the root) last.
+    pub(crate) fn path_of(&self, tenant: Uuid, node: Uuid) -> Vec<Uuid> {
+        let nodes = self.nodes.lock().unwrap();
+        let mut out = Vec::new();
+        let mut at = Some(node);
+        while let Some(id) = at {
+            if id == tenant {
+                break;
+            }
+            let Some(n) = nodes.get(&id) else { break };
+            out.push(id);
+            at = n.parent;
+        }
+        out.push(tenant);
+        out
+    }
+
+    /// The policy at a path, combined as core combines it (R24): `allowedMethods` intersects,
+    /// `mfaRequired` is any, the password keys the strictest.
+    fn policy_at(&self, path: &[Uuid]) -> crate::core_client::SignInPolicy {
+        let policies = self.node_policies.lock().unwrap();
+        let mut out = crate::core_client::SignInPolicy::default();
+        for node in path.iter().rev() {
+            let Some(p) = policies.get(node) else { continue };
+            out.mfa_required |= p.mfa_required;
+            if let Some(list) = &p.allowed_methods {
+                out.allowed_methods = Some(match out.allowed_methods.take() {
+                    None => list.clone(),
+                    Some(have) => have.into_iter().filter(|m| list.contains(m)).collect(),
+                });
+            }
+            if let Some(password) = &p.password {
+                out.password = Some(match out.password.take() {
+                    None => password.clone(),
+                    Some(have) => crate::password::policy::strictest_node(&have, password),
+                });
+            }
+        }
+        out
+    }
+
     /// Adds an org node under `parent` (`None`: the root); answers its id.
     pub(crate) fn add_node(&self, name: &str, parent: Option<Uuid>) -> Uuid {
         let id = Uuid::now_v7();
@@ -944,6 +1101,8 @@ impl StubCore {
                     profile_name,
                     last_used_at: a.last_used_at,
                     created_at: a.created_at,
+                    org_node_path: self.path_of(a.tenant, a.node),
+                    sign_in_policy: Some(self.policy_at(&self.path_of(a.tenant, a.node))),
                 }
             })
             .collect();
@@ -1468,14 +1627,19 @@ impl CoreApi for StubCore {
     fn sign_in_data<'a>(
         &'a self,
         tenant: Uuid,
-        org_node: Option<Uuid>,
+        query: crate::core_client::sign_in::Query<'a>,
         locales: &'a [String],
     ) -> BoxFuture<'a, Result<crate::core_client::sign_in::SignInData, crate::core_client::sign_in::SignInDataError>>
     {
         use crate::core_client::sign_in::SignInDataError;
+        let org_node = query.org_node;
         Box::pin(async move {
             self.sign_in_reads.lock().unwrap().push((tenant, locales.to_vec()));
             self.sign_in_nodes.lock().unwrap().push(org_node);
+            self.sign_in_queries
+                .lock()
+                .unwrap()
+                .push((query.discovery_node, query.home_realm_domain.map(str::to_owned)));
             if *self.failing.lock().unwrap() {
                 return Err(SignInDataError::Unavailable("stub failing".to_owned()));
             }
@@ -1508,6 +1672,7 @@ impl CoreApi for StubCore {
                 value["brandName"] = serde_json::json!(brand);
             }
             drop(brands);
+            self.discovery(tenant, query, &mut value);
             serde_json::from_value(value).map_err(|e| SignInDataError::Unavailable(e.to_string()))
         })
     }

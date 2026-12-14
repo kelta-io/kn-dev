@@ -16,6 +16,23 @@ pub fn expired(set_at: Timestamp, max_age: Option<SignedDuration>, now: Timestam
         .is_some_and(|end| now >= end)
 }
 
+/// Kn-dev spec p9/09 R29: the maximum age a person's password takes at sign-in: the smallest
+/// non-zero of the tenant's (`tenant`, `None` when 0) and every live assignment's node policy
+/// `maxAgeDays` (core combined each along its path, R25); `None` when all are 0. A user with no
+/// live assignment takes the tenant's.
+pub fn max_age_for(
+    tenant: Option<SignedDuration>,
+    live: &[crate::core_client::LiveAssignment],
+) -> Option<SignedDuration> {
+    live.iter()
+        .filter_map(|a| a.sign_in_policy.as_ref()?.password.as_ref())
+        .map(|p| p.max_age_days)
+        .filter(|days| *days > 0)
+        .map(|days| SignedDuration::from_hours(i64::from(days.min(3650)) * 24))
+        .chain(tenant)
+        .min()
+}
+
 #[cfg(test)]
 mod it;
 #[cfg(test)]

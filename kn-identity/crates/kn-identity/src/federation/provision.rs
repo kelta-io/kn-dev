@@ -62,8 +62,9 @@ impl Refused {
 }
 
 /// The codes `sign-in.failed` may carry (the catalog's closed enum).
-const DETAIL_CODES: [&str; 6] = [
+const DETAIL_CODES: [&str; 7] = [
     "PROVISIONING_OFF",
+    "PROVISIONING_CEILING",
     "PROVISIONING_DOMAIN",
     "PROVISIONING_CONDITION",
     "QUOTA_EXCEEDED",
@@ -92,7 +93,10 @@ pub fn refusal(error: &ProvisionError, mode: Mode, user: Option<Uuid>) -> Refuse
         "PROVISIONING_EMAIL_TAKEN" => Stop::Refused(reasons::PROVISIONING_CONFLICT, user).into(),
         "PROVISIONING_UNMAPPED" => Stop::Refused(reasons::PROFILE_UNMAPPED, user).into(),
         "PROVISIONING_USER" => Stop::Refused(reasons::USER_NOT_ACTIVE, user).into(),
-        // PROVISIONING_OFF on a reapply, QUOTA_EXCEEDED, AUTH_METHODS_LOCKOUT,
+        // Kn-dev spec p9/09 R15, R16: core's own domain check on a node-bound create.
+        "PROVISIONING_DOMAIN_NOT_VERIFIED" => Stop::Refused(reasons::EMAIL_DOMAIN_NOT_VERIFIED, user).into(),
+        // PROVISIONING_CEILING (kn-dev spec p9/09 R16, R17: the profile over the node's ceiling;
+        // `meta.reason` is not kept), PROVISIONING_OFF on a reapply, QUOTA_EXCEEDED, AUTH_METHODS_LOCKOUT,
         // PROVISIONING_INVALID, and any code this release does not know.
         _ => with_code(reasons::PROVISIONING_REFUSED),
     }
@@ -161,6 +165,7 @@ pub async fn link(
     ctx: &TenantCtx,
     who: &Identified<'_>,
     user: &provisioning::User,
+    org_node: Option<Uuid>,
 ) -> Result<Uuid, Stop> {
     let scope = ctx.scope().ok_or(Stop::Unavailable)?;
     let mut tx = state
@@ -177,6 +182,10 @@ pub async fn link(
     if let Some(found) = current {
         if found.user_id != user.user_id {
             return Err(Stop::Refused(reasons::ALREADY_LINKED, Some(user.user_id)));
+        }
+        // Kn-dev spec p9/09 R35.
+        if found.org_node_id != org_node {
+            return Err(Stop::Refused(reasons::LINK_NODE_MISMATCH, Some(user.user_id)));
         }
         tx.commit().await.map_err(|_| Stop::Unavailable)?;
         return Ok(found.id);
@@ -198,6 +207,7 @@ pub async fn link(
         who.subject.expose(),
         VIA_JIT,
         &user.email,
+        org_node,
     )
     .await
     .map_err(|_| Stop::Unavailable)?
@@ -268,6 +278,18 @@ mod tests {
             ),
             ("PROVISIONING_UNMAPPED", Mode::Reapply, reasons::PROFILE_UNMAPPED, None),
             ("PROVISIONING_USER", Mode::Reapply, reasons::USER_NOT_ACTIVE, None),
+            (
+                "PROVISIONING_DOMAIN_NOT_VERIFIED",
+                Mode::Create,
+                reasons::EMAIL_DOMAIN_NOT_VERIFIED,
+                None,
+            ),
+            (
+                "PROVISIONING_CEILING",
+                Mode::Reapply,
+                reasons::PROVISIONING_REFUSED,
+                Some("PROVISIONING_CEILING"),
+            ),
             (
                 "QUOTA_EXCEEDED",
                 Mode::Create,

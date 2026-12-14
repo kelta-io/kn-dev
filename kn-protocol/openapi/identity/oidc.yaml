@@ -845,6 +845,58 @@ paths:
         '303': { description: "To `redirect_uri` with `code`, `state` and `iss` (approve), or with `error=access_denied`, `error_description`, `state` and `iss` (deny)." }
         '400': { description: "The error page: an unknown decision, a cross-site post, a request already answered, or a failed check." }
         '503': { description: "Unavailable (KV, core or the database down)." }
+  /{slug}/federation/discover:
+    post:
+      operationId: federationDiscover
+      x-kn-tree: {scope: public}
+      description: |
+        Not external contract (kn-dev spec p9/09 R21). The sign-in page's home-realm form
+        (`form#home-realm`), bound to the browser as `I/federation/start` is (the pending request's
+        binding). It reads the domain of `email` (the part after the last `@`, ASCII lower-cased; an
+        `email` over 320 characters or without `@` is a miss) and sends core only that domain with
+        the request's discovery node (R20: the host node, else the picked assignment's node, else
+        the root; the `kn_org_node` hint never chooses it). A domain core finds `ACTIVE` with an
+        enabled, ready `signInMethod` at or below the discovery node starts that method exactly as
+        `I/federation/start` does, with nothing of the email sent to the provider. Every miss (an
+        unknown, pending or lapsed domain, one without a method, outside the discovery node, a
+        disabled method, a tenant without such a domain) renders the sign-in page again with
+        `#username` filled and the notice `#home-realm-none`.
+      parameters: [{ $ref: '#/components/parameters/slug' }]
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [auth_request, email]
+              properties:
+                auth_request: { type: string, description: "The pending authorization request's id." }
+                email: { type: string, description: "The person's email. Never logged and never sent to a provider." }
+      responses:
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '303': { description: "To the discovered provider's authorization endpoint, as `I/federation/start`." }
+        '200': { description: "A miss: the sign-in form with `#username` filled and `#home-realm-none` (HTML, `no-store`)." }
+        '400': { description: "An unknown or expired pending request, or one bound to another browser: the error page." }
+        '503': { description: "Unavailable (core, KV or the database down)." }
+  /{slug}/assignment-picker/other:
+    get:
+      operationId: assignmentPickerOther
+      x-kn-tree: {scope: public}
+      description: |
+        Not external contract (kn-dev spec p9/09 R28). A disabled picker row's "Sign in another
+        way to use this" link (`a#assignment-other-<id>`). Bound to the browser's picker request
+        and its session; the assignment `assignment` must be one of the user's live assignments,
+        else the root. The session is set aside (nothing is purged) and the answer is the sign-in
+        page of a new pending request of the same authorization request, its discovery node the
+        assignment's node, so that node's methods are offered.
+      parameters:
+        - { $ref: '#/components/parameters/slug' }
+        - { name: request, in: query, required: true, schema: { type: string }, description: "The picker request id. A secret: never logged." }
+        - { name: assignment, in: query, required: true, schema: { type: string, format: uuid }, description: "The disabled row's assignment." }
+      responses:
+        '303': { description: "To the sign-in page of the new pending request (`I/login?auth_request=…`)." }
+        '400': { description: "An unknown or expired picker request, or another browser's: the error page." }
+        '503': { description: "Unavailable (core, KV or the database down)." }
   /{slug}/userinfo:
     get:
       operationId: userinfo

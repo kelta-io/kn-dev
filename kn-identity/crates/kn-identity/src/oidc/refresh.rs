@@ -525,16 +525,26 @@ async fn run(
             if crate::assignments::judge_principal(&read, target, issued_at).is_err() {
                 return Err(bad_request("invalid_target", NOT_A_TARGET));
             }
-            // R20, R33: the grant's sign-in method allows the target's profile, and its MFA rule
-            // is met by the grant's `amr`.
-            let method = crate::assignments::picker::method_of(state, ctx, locked.grant.sign_in_method.as_deref())
+            // R20, R33 with kn-dev spec p9/09 R26 to R28: the grant's sign-in method (R34: the one
+            // it recorded) allows the target (its profile, node path and `allowedMethods`, from
+            // core's lookup), and the grant's `amr` meets its MFA rule and its node's.
+            let method = crate::assignments::picker::method_of(state, ctx, locked.grant.method_record())
                 .await
                 .map_err(|_| unavailable())?;
-            let profile = read.profile_name.clone().unwrap_or_default();
-            let satisfied = method.as_ref().is_some_and(|method| {
-                crate::assignments::method_allows(method, &read.user_type, [profile.as_str()])
-                    && !crate::assignments::needs_step_up(method, &profile, &grant.amr)
-            });
+            let live = crate::assignments::live_of_user(state, ctx.id(), grant.user_id)
+                .await
+                .map_err(|_| unavailable())?;
+            let satisfied = match (method.as_ref(), live.iter().find(|a| a.id == target.assignment)) {
+                (Some(method), Some(assignment)) => {
+                    crate::assignments::allowed(method, &read.user_type, assignment)
+                        && !crate::assignments::needs_step_up(
+                            method,
+                            crate::mfa::rule::Target::assignment(assignment),
+                            &grant.amr,
+                        )
+                }
+                _ => false,
+            };
             if !satisfied {
                 return Err(bad_request(
                     "insufficient_user_authentication",
