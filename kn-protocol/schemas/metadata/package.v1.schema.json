@@ -65099,6 +65099,22 @@
         },
         {
           "allowedScopes": [
+            "platform"
+          ],
+          "category": "realtime",
+          "default": 100,
+          "description": "The most record events one core replica takes into one delivery batch: the events already queued behind the one it handles, never waiting for more. One closure probe per tenant answers a batch's events at a node (kn-dev spec p9/05 R19). 1 turns batching off.",
+          "exposure": "platform",
+          "key": "realtime.delivery.max-batch-events",
+          "label": "Realtime events per delivery batch",
+          "schema": {
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
             "platform",
             "tenant"
           ],

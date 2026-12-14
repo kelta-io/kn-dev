@@ -191,9 +191,11 @@ impl ReachPairs {
 }
 
 /// Kn-dev spec p9/05 R19's probe: one statement reads the closure rows between `targets` (the
-/// distinct nodes an event's non-root targets are bound to) and `events` (the event's images'
-/// nodes), both ways, by primary-key and descendant-index probes. At most `2 × targets × events`
-/// rows. It reads the closure as it is in `tx`'s snapshot, never a held reach (p9/03 C19).
+/// distinct nodes the non-root targets of an event, or of a delivery batch's events, are bound
+/// to) and `events` (those events' images' nodes), both ways, by primary-key and
+/// descendant-index probes. At most `2 × targets × events` rows. Whether a pair is read does not
+/// depend on the others, so one statement answers a batch as each event's own would. It reads
+/// the closure as it is in `tx`'s snapshot, never a held reach (p9/03 C19).
 ///
 /// # Errors
 /// The statement's error (a timeout included): the caller delivers nothing for the event.

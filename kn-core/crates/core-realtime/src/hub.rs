@@ -32,7 +32,7 @@ use crate::check::{self, Images, Verdict};
 use crate::consumer::{self, ORG_NODE_SUBJECTS, PRINCIPAL_SUBJECTS, RECORD_SUBJECTS, RecordEvent};
 use crate::metrics::{Filtered, Metrics};
 use crate::protocol::{self, ClientMessage, ErrorMessage, SUBPROTOCOL, close};
-use crate::registry::{Held, Registry, SocketId, Subscription};
+use crate::registry::{Held, Registry, SocketId, Subscription, Target};
 use crate::settings as keys;
 use crate::socket::{Liveness, NotificationGuard, Outgoing, Pushed, Rate, SendQueue};
 use crate::watches::{Admitted, Refused, Watches};
@@ -40,8 +40,10 @@ use crate::watches::{Admitted, Refused, Watches};
 /// One access token's sockets: its tenant, user and `jti` (kn-dev spec p9/02 R32).
 type TokenKey = (TenantId, Uuid, String);
 
-/// The span of one closure probe (kn-dev spec p9/05 R19): one per event of a `node` collection
-/// with targets below the root, one read statement, bound `NodeBinding::root("realtime-reach")`.
+/// The span of one closure probe (kn-dev spec p9/05 R19): one per tenant of a delivery batch
+/// whose events of a `node` collection have targets below the root, one read statement, bound
+/// `NodeBinding::root("realtime-reach")`. Its attribute `kn.realtime.events` counts the events
+/// it answers.
 pub const PROBE_SPAN: &str = "realtime.reach.probe";
 
 /// The socket's route, after the tenant's slug (spec p2/02; core's `realtime.socket` route).
@@ -196,6 +198,30 @@ struct Slots {
     records: Option<Broadcast>,
     principals: Option<Broadcast>,
     follower: Option<Follower>,
+}
+
+/// One record event of a delivery batch, planned before the batch's probe (kn-dev spec p9/05
+/// R19 → Batching).
+struct Planned<I> {
+    tenant: TenantId,
+    event: RecordEvent,
+    /// Its targets by `(user, assignment)` (R18).
+    by_binding: BTreeMap<(Uuid, Option<Uuid>), Vec<Target<I>>>,
+    /// The distinct nodes of its bindings whose subscription holds a reach: empty, no probe.
+    probed: Vec<Uuid>,
+    /// The nodes its images name (`data`'s and `previousData`'s).
+    nodes: Vec<Uuid>,
+    /// Its delivery span (kn-dev spec p5/17 C5).
+    span: tracing::Span,
+}
+
+/// One tenant's probe of a batch: the union of its planned events' nodes and probed targets.
+struct Probe<'a, I> {
+    /// Any target's identity: it names the tenant.
+    identity: &'a I,
+    targets: BTreeSet<Uuid>,
+    nodes: BTreeSet<Uuid>,
+    events: usize,
 }
 
 /// The realtime service. Cheap to clone; every clone is the same service.
@@ -690,34 +716,129 @@ where
 
     // --- delivery ---
 
-    /// Hands one `KELTA_RECORDS` message to the subscriptions of its tenant and collection, in
-    /// the consumer's order: an event's deliveries (re-reads included) finish before the next
-    /// event's start, so a socket sees a record's changes in commit order.
-    async fn deliver(&self, received: &Received) {
-        let inner = &self.inner;
-        let Some((tenant, collection)) = consumer::record_subject(&received.subject) else {
+    /// Hands a batch of `KELTA_RECORDS` messages, in the consumer's order, to the subscriptions
+    /// of their tenants and collections (kn-dev spec p9/05 R19 → Batching). Each event is
+    /// planned (its targets by binding), then one closure probe per tenant of the batch answers
+    /// every planned event that needs one, then each event is decided and queued in order: an
+    /// event's deliveries (re-reads included) finish before the next event's start, so a socket
+    /// sees a record's changes in commit order.
+    async fn deliver(&self, batch: &[Received]) {
+        let planned: Vec<_> = batch.iter().filter_map(|received| self.plan(received)).collect();
+        if planned.is_empty() {
             return;
-        };
+        }
+        let answers = self.probe_batch(&planned).await;
+        let unanswered = core_org_tree::ReachPairs::default();
+        for planned in planned {
+            let span = planned.span.clone();
+            let pairs = if planned.probed.is_empty() {
+                None
+            } else if planned.nodes.is_empty() {
+                // No image names a node: the reach has no answer (re-read, R20).
+                Some(Some(&unanswered))
+            } else {
+                Some(answers.get(&planned.tenant).and_then(Option::as_ref))
+            };
+            tracing::Instrument::instrument(self.decide(planned, pairs), span).await;
+        }
+    }
+
+    /// One message's plan: its event, its targets grouped by binding (R18) and the nodes the
+    /// batch's probe reads for it (R19). `None` for a message nobody on the replica subscribes
+    /// to (dropped before its payload is decoded) or one that is not a record event.
+    fn plan(&self, received: &Received) -> Option<Planned<G::Identity>> {
+        let inner = &self.inner;
+        let (tenant, collection) = consumer::record_subject(&received.subject)?;
         // Nobody subscribes: dropped before the payload is decoded.
         if !inner.registry.has_subscribers(tenant, collection) {
-            return;
+            return None;
         }
         // The event's work for its tenant's subscribers (kn-dev spec p5/17 C5).
         let span = tracing::info_span!(parent: None, DELIVERY_SPAN, collection);
         kn_telemetry::tenant::record(&span, tenant.as_uuid());
-        tracing::Instrument::instrument(self.deliver_to(received, tenant, collection), span).await;
-    }
-
-    async fn deliver_to(&self, received: &Received, tenant: TenantId, collection: &str) {
-        let inner = &self.inner;
-        let Some(event) = consumer::decode(&received.payload) else {
-            return;
-        };
+        let entered = span.enter();
+        let event = consumer::decode(&received.payload)?;
         if event.collection != collection {
             tracing::warn!(subject = %received.subject, "realtime: a record event whose collection is not its subject's is skipped");
-            return;
+            return None;
         }
-        let targets = inner.registry.targets(tenant, collection);
+        // Kn-dev spec p9/05 R18: one decision per (event, user, binding): the sockets of one
+        // user's one binding share it; one user's two bindings are decided apart.
+        let mut by_binding: BTreeMap<(Uuid, Option<Uuid>), Vec<_>> = BTreeMap::new();
+        for target in inner.registry.targets(tenant, collection) {
+            let assignment = inner.gate.bound(&target.identity).map(|(_, assignment)| assignment);
+            by_binding.entry((target.user, assignment)).or_default().push(target);
+        }
+        // R19: the nodes of every binding whose subscription holds a reach.
+        let probed: Vec<Uuid> = by_binding
+            .values()
+            .filter(|targets| targets[0].subscription.reach)
+            .filter_map(|targets| inner.gate.bound(&targets[0].identity).map(|(node, _)| node))
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        let nodes = check::event_nodes(Images {
+            data: event.data.as_ref(),
+            previous: event.previous.as_ref(),
+        });
+        drop(entered);
+        Some(Planned {
+            tenant,
+            event,
+            by_binding,
+            probed,
+            nodes,
+            span,
+        })
+    }
+
+    /// R19 → Batching: one probe per tenant of the batch, over the union of its planned events'
+    /// nodes and of their probed bindings' nodes, all run before any event of the batch is
+    /// decided. A tenant's answer is `None` when its probe failed or timed out.
+    async fn probe_batch(
+        &self,
+        planned: &[Planned<G::Identity>],
+    ) -> HashMap<TenantId, Option<core_org_tree::ReachPairs>> {
+        let mut probes: BTreeMap<TenantId, Probe<'_, G::Identity>> = BTreeMap::new();
+        for planned in planned {
+            if planned.probed.is_empty() || planned.nodes.is_empty() {
+                continue;
+            }
+            // Any target's identity names the tenant the probe reads in.
+            let Some(identity) = planned
+                .by_binding
+                .values()
+                .flatten()
+                .next()
+                .map(|target| &target.identity)
+            else {
+                continue;
+            };
+            let probe = probes.entry(planned.tenant).or_insert_with(|| Probe {
+                identity,
+                targets: BTreeSet::new(),
+                nodes: BTreeSet::new(),
+                events: 0,
+            });
+            probe.targets.extend(&planned.probed);
+            probe.nodes.extend(&planned.nodes);
+            probe.events += 1;
+        }
+        let runs = probes.into_iter().map(|(tenant, probe)| async move {
+            let targets: Vec<Uuid> = probe.targets.into_iter().collect();
+            let nodes: Vec<Uuid> = probe.nodes.into_iter().collect();
+            let pairs = self.probe(tenant, probe.identity, &targets, &nodes, probe.events).await;
+            (tenant, pairs)
+        });
+        futures::future::join_all(runs).await.into_iter().collect()
+    }
+
+    /// Decides one planned event for each of its bindings and queues it. `pairs`: `None` when no
+    /// binding of it holds a reach; `Some(None)` when its batch's probe failed.
+    async fn decide(&self, planned: Planned<G::Identity>, pairs: Option<Option<&core_org_tree::ReachPairs>>) {
+        let inner = &self.inner;
+        let Planned { event, by_binding, .. } = planned;
+        let collection = event.collection.as_str();
         let text = protocol::record_changed(
             collection,
             event.change.as_str(),
@@ -727,31 +848,6 @@ where
         let images = Images {
             data: event.data.as_ref(),
             previous: event.previous.as_ref(),
-        };
-        // Kn-dev spec p9/05 R18: one decision per (event, user, binding): the sockets of one
-        // user's one binding share it; one user's two bindings are decided apart.
-        let mut by_binding: BTreeMap<(Uuid, Option<Uuid>), Vec<_>> = BTreeMap::new();
-        for target in targets {
-            let assignment = inner.gate.bound(&target.identity).map(|(_, assignment)| assignment);
-            by_binding.entry((target.user, assignment)).or_default().push(target);
-        }
-        // R19: one probe of the closure for every binding whose subscription holds a reach.
-        let probed: Vec<Uuid> = by_binding
-            .values()
-            .filter(|targets| targets[0].subscription.reach)
-            .filter_map(|targets| inner.gate.bound(&targets[0].identity).map(|(node, _)| node))
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .collect();
-        let pairs = if probed.is_empty() {
-            None
-        } else {
-            // Any target's identity names the tenant the probe reads in.
-            let identity = by_binding.values().flatten().next().map(|target| &target.identity);
-            match identity {
-                Some(identity) => Some(self.probe(identity, &probed, images, &event.collection).await),
-                None => None,
-            }
         };
         let mut deliver = Vec::new();
         let mut reread = Vec::new();
@@ -771,14 +867,14 @@ where
             }
             let reach = if subscription.reach {
                 let node = inner.gate.bound(&first.identity).map(|(node, _)| node);
-                match (pairs.as_ref(), node) {
+                match (pairs, node) {
                     (Some(Some(pairs)), Some(node)) => Some(check::InReach::of(
                         pairs,
                         node,
                         subscription.collection.tree.up(),
                         images,
                     )),
-                    // A failed or timed-out probe delivers nothing for the event (R19).
+                    // A failed or timed-out probe delivers nothing for the events it covers (R19).
                     _ => {
                         for _ in &targets {
                             inner.metrics.filtered(Filtered::Error);
@@ -854,24 +950,21 @@ where
         }
     }
 
-    /// Kn-dev spec p9/05 R19's probe: the closure rows between the event's nodes and `targets`
-    /// (the distinct nodes of the bindings whose subscription holds a reach), in one statement,
-    /// in a read `TenantTx` bound at the root (the closure is the tree's, read for many bindings
-    /// at once), under the delivery reads' permit and the transaction's statement timeout. `None`
-    /// when it failed or timed out: nothing is delivered to those bindings. An event whose images
-    /// name no node reads nothing, and its reach has no answer (re-read, R20).
+    /// Kn-dev spec p9/05 R19's probe: the closure rows between `nodes` (the images' nodes of the
+    /// batch's events of one tenant) and `targets` (the distinct nodes of their bindings whose
+    /// subscription holds a reach), in one statement, in a read `TenantTx` bound at the root
+    /// (the closure is the tree's, read for many bindings at once), under the delivery reads'
+    /// permit and the transaction's statement timeout. `None` when it failed or timed out:
+    /// nothing is delivered below the root for the events it covers.
     async fn probe(
         &self,
+        tenant: TenantId,
         identity: &G::Identity,
         targets: &[Uuid],
-        images: Images<'_>,
-        collection: &str,
+        nodes: &[Uuid],
+        events: usize,
     ) -> Option<core_org_tree::ReachPairs> {
         let inner = &self.inner;
-        let events = check::event_nodes(images);
-        if events.is_empty() {
-            return Some(core_org_tree::ReachPairs::default());
-        }
         let _permit = inner
             .reads
             .acquire(keys::max_concurrent_reads(&inner.settings.platform()))
@@ -883,18 +976,24 @@ where
                 .begin_tenant_read(&scope, kn_db::NodeBinding::root("realtime-reach"))
                 .await
                 .ok()?;
-            let pairs = core_org_tree::reach_pairs(&mut tx, targets, &events).await.ok()?;
+            let pairs = core_org_tree::reach_pairs(&mut tx, targets, nodes).await.ok()?;
             tx.commit().await.ok()?;
             Some(pairs)
         };
         let span = tracing::info_span!(
+            parent: None,
             PROBE_SPAN,
             kn.realtime.targets = targets.len(),
-            kn.realtime.event_nodes = events.len()
+            kn.realtime.event_nodes = nodes.len(),
+            kn.realtime.events = events
         );
+        kn_telemetry::tenant::record(&span, tenant.as_uuid());
         let pairs = tracing::Instrument::instrument(read, span).await;
         if pairs.is_none() {
-            tracing::warn!(collection = %collection, "realtime reach probe failed; the event is not delivered below the root");
+            tracing::warn!(
+                events,
+                "realtime reach probe failed; its events are not delivered below the root"
+            );
         }
         pairs
     }
@@ -1368,7 +1467,27 @@ where
             tokio::select! {
                 () = cancel.cancelled() => break,
                 delivery = records.next(&cancel) => match delivery {
-                    Some(Delivery::Message(received)) => self.deliver(&received).await,
+                    Some(Delivery::Message(received)) => {
+                        // Kn-dev spec p9/05 R19 → Batching: the events already queued behind
+                        // this one join its batch, up to the setting; it never waits for more.
+                        let max = keys::max_batch_events(&self.inner.settings.platform());
+                        let mut batch = vec![received];
+                        let mut reloaded = false;
+                        while batch.len() < max {
+                            match records.next_held(&cancel).await {
+                                Some(Delivery::Message(received)) => batch.push(received),
+                                Some(Delivery::Reloaded) => {
+                                    reloaded = true;
+                                    break;
+                                }
+                                None => break,
+                            }
+                        }
+                        self.deliver(&batch).await;
+                        if reloaded {
+                            self.resync_all();
+                        }
+                    }
                     Some(Delivery::Reloaded) => self.resync_all(),
                     None => break,
                 },

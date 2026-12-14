@@ -26,11 +26,13 @@ pub const SEND_QUEUE_MESSAGES: &str = "realtime.socket.send-queue-messages";
 pub const PING_INTERVAL_MS: &str = "realtime.socket.ping-interval-ms";
 /// `realtime.delivery.max-concurrent-reads` (platform).
 pub const MAX_CONCURRENT_READS: &str = "realtime.delivery.max-concurrent-reads";
+/// `realtime.delivery.max-batch-events` (platform; kn-dev spec p9/05 R19 → Batching).
+pub const MAX_BATCH_EVENTS: &str = "realtime.delivery.max-batch-events";
 /// The edge's tunnel idle timeout, which the ping interval must stay below half of.
 pub const EDGE_WS_IDLE_TIMEOUT_MS: &str = "edge.upstream.ws-idle-timeout-ms";
 
 /// Every key, in the package's order.
-pub const KEYS: [&str; 9] = [
+pub const KEYS: [&str; 10] = [
     MAX_PER_TENANT,
     MAX_PER_USER,
     MAX_PER_PROCESS,
@@ -40,6 +42,7 @@ pub const KEYS: [&str; 9] = [
     SEND_QUEUE_MESSAGES,
     PING_INTERVAL_MS,
     MAX_CONCURRENT_READS,
+    MAX_BATCH_EVENTS,
 ];
 
 fn usize_or(view: &View, key: &str, fallback: usize) -> usize {
@@ -85,6 +88,15 @@ pub fn ping_interval(platform: &View) -> Duration {
 pub fn max_concurrent_reads(platform: &View) -> usize {
     usize_or(platform, MAX_CONCURRENT_READS, 32).max(1)
 }
+
+/// `realtime.delivery.max-batch-events`: the most record events one delivery batch takes, and
+/// so one closure probe answers (kn-dev spec p9/05 R19 → Batching). `1` turns batching off.
+pub fn max_batch_events(platform: &View) -> usize {
+    usize_or(platform, MAX_BATCH_EVENTS, MAX_BATCH_EVENTS_DEFAULT).max(1)
+}
+
+/// `realtime.delivery.max-batch-events`' seeded default (core's package).
+pub const MAX_BATCH_EVENTS_DEFAULT: usize = 100;
 
 /// Warns when the ping interval is not below half of the edge's tunnel idle timeout (spec p2/02
 /// → Backpressure and liveness): the edge would cut live sockets.

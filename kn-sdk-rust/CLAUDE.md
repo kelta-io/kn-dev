@@ -99,7 +99,11 @@ the ruleset blocks the merge until a code owner approves (root `CLAUDE.md` rule 
   internal calls timed out (`503`, kn-identity `Unavailable`). `tiers` events and deliveries
   with no instant (local echo, tests) always reload. Tests:
   `cache::a_platform_event_held_before_a_registry_read_is_skipped`,
-  `it::messages_already_held_are_stamped_when_the_first_is_taken`.
+  `it::messages_already_held_are_stamped_when_the_first_is_taken`. `Broadcast::next_held` hands
+  out only a delivery already here (taken ahead or buffered by the client, or a pending
+  `Reloaded`) and `None` otherwise, never waiting: core's realtime hub batches the record events
+  queued behind the one it handles (kn-dev spec p9/05 R19 → Batching;
+  `it::next_held_takes_only_what_is_here`).
   A caller's context (spec p2/23): `View::with_profile` reads that profile's values from the
   tenant snapshot; `View::with_user` takes the values the caller read in its transaction, and
   nothing caches them. The layers wire stays scope `tenant`: `to_layer` leaves profile values out.
