@@ -1344,7 +1344,8 @@ fn below_root_rank(tree: Option<kn_routes::tree::Scope>) -> u8 {
 /// is matched by its `key`. An added route widens, and so does a route that becomes `public`, a
 /// changed `permission`, an added method, a changed `kind`, a changed `path`, a newly listed
 /// request header (kn-dev spec p5/14 C4), a newly set `oauthResource` (kn-dev spec p8/07 C1) and
-/// a newly set `delegatedCallers` (kn-dev spec p8/05 C9) and a `tree` that opens the route below
+/// a newly set `delegatedCallers` (kn-dev spec p8/05 C9), a newly set `principal` (kn-dev spec
+/// p5/01 C23) and a `tree` that opens the route below
 /// the root or moves it from `self` to `reach` (kn-dev spec p9/06 R46);
 /// `before` and
 /// `after` hold the members that widen. A removed route or method, a route that stops being
@@ -1369,6 +1370,9 @@ pub fn route_widening(before: Option<&ModuleRoutesFile>, after: Option<&ModuleRo
                 }
                 if route.acts_for {
                     now["actsFor"] = json!("caller");
+                }
+                if route.principal {
+                    now["principal"] = json!(true);
                 }
                 if route.oauth_resource {
                     now["oauthResource"] = json!(true);
@@ -1414,6 +1418,11 @@ pub fn route_widening(before: Option<&ModuleRoutesFile>, after: Option<&ModuleRo
                 if route.acts_for && !old.acts_for {
                     was.insert("actsFor".into(), Value::Null);
                     now.insert("actsFor".into(), json!("caller"));
+                }
+                // Kn-dev spec p5/01 C23: a route that starts carrying the principal token widens.
+                if route.principal && !old.principal {
+                    was.insert("principal".into(), Value::Null);
+                    now.insert("principal".into(), json!(true));
                 }
                 // Kn-dev spec p8/07 C1: a route that becomes an OAuth protected resource widens.
                 if route.oauth_resource && !old.oauth_resource {

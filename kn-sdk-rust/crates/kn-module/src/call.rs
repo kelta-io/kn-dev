@@ -31,6 +31,10 @@ pub struct CallContext {
     pub(crate) traceparent: Option<String>,
     /// `Kn-Access-Token`, bound by `ath` (M10). Never logged, never kept past the call.
     pub(crate) access_token: Option<Secret<String>>,
+    /// `Kn-Principal-Token`, bound by `pth` (M10; kn-dev spec p5/01 C27): the install's principal
+    /// token on an acting route that declares `principal`. Reached only through
+    /// `RouteCall::principal()`; never logged, never kept past the call.
+    pub(crate) principal_token: Option<Secret<String>>,
     /// The compact JWS of the verified call, as received (kn-dev spec p6/04 C6). Never logged.
     pub(crate) assertion: Secret<String>,
     /// When the request arrived.
@@ -266,6 +270,12 @@ impl<B> Call<B> {
     /// module's own call). An installed native call carries one (kn-dev spec p5/14 C3).
     pub fn platform(&self) -> Option<PlatformClient<'_>> {
         PlatformClient::for_call(&self.ctx, self.deadline(), self.meta.flow_run())
+    }
+
+    /// The client with the call's `Kn-Principal-Token` (kn-dev spec p5/01 C27), with
+    /// `platform()`'s deadline: only [`crate::RouteCall::principal`] reaches it.
+    pub(crate) fn principal_platform(&self) -> Option<PlatformClient<'_>> {
+        PlatformClient::for_principal(&self.ctx, self.deadline())
     }
 }
 

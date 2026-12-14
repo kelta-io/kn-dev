@@ -21,6 +21,7 @@
 > tenant. It was read for the jobs this slice keeps: a flow runs as its trigger's user or as
 > `runAs`, a schedule runs as its `runAs`, an approval goes to resolved approvers, a module
 > receives events and calls back. Every claim about kn-dev was checked at `ef353d625`.
+> **Amended by p5/01 C22–C28** ([kn-dev spec p5/01](../p5/01-delegated-tokens.md), 2026-12-13): R46 (on a `principal` route the module also holds its principal's token, for its own state filtered to the caller, C26).
 
 Terms are the README's (→ Terms): provider, org tree, node, assignment, active node, reach. "02
 R<n>", "03 R<n>" and "04 R<n>" are slices 02's, 03's and 04's rules. A **binding** is the

@@ -518,6 +518,7 @@ async fn refuses_a_module_call_assertion() {
         content_type: Some("application/json"),
         idempotency_key: None,
         access_token: None,
+        principal_token: None,
     };
     let tenant = g.tenant.to_string();
     let install = Uuid::now_v7().to_string();
@@ -1227,3 +1228,5 @@ async fn carry_the_root_assignment(pool: PgPoolOptions, connect: PgConnectOption
     let refused = request(&s.h.state, &g.assertion()).await;
     assert_ne!(refused.status, StatusCode::OK, "{:?}", refused.body);
 }
+
+mod acting;

@@ -3250,3 +3250,398 @@ pub(crate) async fn caller_holds_follows_the_route_permission(pool: PgPoolOption
     let (status, _) = p.oauth_resource(&uri, Some(Uuid::now_v7())).await;
     assert_eq!(status, StatusCode::NOT_FOUND, "an unknown caller");
 }
+
+// --- Kn-dev spec p5/01 C22–C28: the install principal's token on an acting route ---
+
+/// What the identity stand-in answers an acting principal grant with: `{PRINCIPAL_CANARY}-{n}`.
+const PRINCIPAL_CANARY: &str = "p501-acting-principal-canary";
+
+/// How the stand-in answers an acting principal grant (one with `acting`).
+#[derive(Clone, Debug)]
+struct ActingMinting {
+    expires_in: u64,
+    refuse: bool,
+    minted: u64,
+}
+
+/// [`acting_routes`] and the `principal` ones: `/pay` (30 s) and `/pay-quick` (5 s).
+fn principal_routes() -> Value {
+    let principal = |extra: Value| {
+        let mut route = json!({ "auth": "required", "permission": "MANAGE_USERS", "actsFor": "caller",
+            "principal": true });
+        if let (Some(route), Some(extra)) = (route.as_object_mut(), extra.as_object()) {
+            route.extend(extra.clone());
+        }
+        route
+    };
+    let mut all = acting_routes().as_array().unwrap().clone();
+    all.extend([
+        route("pay", "/pay", &["GET", "POST"], principal(json!({}))),
+        route(
+            "pay-quick",
+            "/pay-quick",
+            &["GET"],
+            principal(json!({ "timeoutMs": 5000 })),
+        ),
+    ]);
+    Value::Array(all)
+}
+
+/// Whether `seen` is a principal grant request with `acting` (kn-dev spec p5/01 C24).
+fn is_acting(seen: &Seen) -> bool {
+    grant_assertion(seen)
+        .and_then(|assertion| kn_jose::jws::decode(&assertion, 16_384).ok())
+        .is_some_and(|decoded| {
+            decoded.header["typ"] == kn_jose::grant::GRANT_TYP && decoded.claims.contains_key("acting")
+        })
+}
+
+impl Proxy {
+    /// [`Proxy::acting_on`] on [`principal_routes`], the stand-in also answering acting principal
+    /// grants as the second handle says.
+    async fn principal(
+        pool: PgPoolOptions,
+        connect: PgConnectOptions,
+        settings: &[(&str, &str)],
+    ) -> (Self, Arc<Mutex<Minting>>, Arc<Mutex<ActingMinting>>) {
+        let (p, minting) = Self::acting_on(pool, connect, settings, principal_routes()).await;
+        let acting = Arc::new(Mutex::new(ActingMinting {
+            expires_in: 600,
+            refuse: false,
+            minted: 0,
+        }));
+        let (delegating, principal) = (minting.clone(), acting.clone());
+        *p.f._identity.respond.lock().unwrap() = Some(Arc::new(move |seen: &Seen| {
+            if is_acting(seen) {
+                let mut acting = principal.lock().unwrap();
+                if acting.refuse {
+                    let mut answer = Answer::ok(r#"{"error":"invalid_grant"}"#);
+                    answer.status = 400;
+                    return Some(answer);
+                }
+                acting.minted += 1;
+                return Some(super::super::module_calls::token_answer(
+                    &format!("{PRINCIPAL_CANARY}-{}", acting.minted),
+                    acting.expires_in,
+                ));
+            }
+            if !is_delegation(seen) {
+                return None;
+            }
+            let mut minting = delegating.lock().unwrap();
+            minting.minted += 1;
+            let mut answer = super::super::module_calls::token_answer(
+                &format!("{DELEGATED_CANARY}-{}", minting.minted),
+                minting.expires_in,
+            );
+            answer.delay = minting.delay;
+            Some(answer)
+        }));
+        (p, minting, acting)
+    }
+
+    /// The claims of every acting principal grant request kn-identity received, oldest first.
+    fn acting_grants(&self) -> Vec<Value> {
+        self.f
+            ._identity
+            .requests()
+            .iter()
+            .filter(|seen| is_acting(seen))
+            .filter_map(grant_assertion)
+            .map(|assertion| Value::Object(kn_jose::jws::decode(&assertion, 16_384).unwrap().claims))
+            .collect()
+    }
+
+    /// The delegation (`d`) and acting principal (`a`) grant requests in the order kn-identity
+    /// received them; plain principal grants (the lifecycle notices') are left out.
+    fn grant_order(&self) -> String {
+        self.f
+            ._identity
+            .requests()
+            .iter()
+            .filter(|seen| grant_assertion(seen).is_some())
+            .filter_map(|seen| {
+                if is_delegation(seen) {
+                    Some('d')
+                } else if is_acting(seen) {
+                    Some('a')
+                } else {
+                    None
+                }
+            })
+            .collect()
+    }
+}
+
+/// C25 (1), (3): a `principal` route's call carries the delegated token as `Kn-Access-Token`
+/// (`ath`) and the acting principal token as `Kn-Principal-Token` (`pth`); core minted the
+/// delegated token first, then the principal token with `acting` and `max_exp` the delegated
+/// token's recorded expiry. The acting token never enters the per-install principal cache.
+pub(crate) async fn a_principal_route_sends_both_tokens_bound_by_ath_and_pth(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let (p, _, _) = Proxy::principal(pool, connect, &[]).await;
+    let principal = p.f.row(p.install).await.unwrap().principal;
+    let jti = Uuid::now_v7().to_string();
+    let before = now();
+    let cached = p.tokens().len();
+    let call = Call::acting(Method::POST, "/pay", p.admin(), &jti).body("application/json", "{}");
+    assert_eq!(p.send(call).await.status(), StatusCode::OK);
+    let [seen] = p.calls().try_into().unwrap();
+    let access = seen.header("kn-access-token").unwrap();
+    let acting = seen.header("kn-principal-token").unwrap();
+    assert_eq!(access, format!("{DELEGATED_CANARY}-1"));
+    assert_eq!(acting, format!("{PRINCIPAL_CANARY}-1"));
+    let claims = claims_of(&seen);
+    assert_eq!(claims["ath"], kn_jose::sha256_b64url(&access));
+    assert_eq!(claims["pth"], kn_jose::sha256_b64url(&acting));
+    assert_eq!(claims["route"]["actsFor"], "caller");
+    assert_eq!(
+        p.grant_order(),
+        "da",
+        "the delegated token first, then the principal token"
+    );
+    let [grant] = p.acting_grants().try_into().unwrap();
+    assert_eq!(grant["sub"], json!(principal), "{grant}");
+    assert_eq!(grant["acting"]["caller"], p.admin().to_string(), "{grant}");
+    assert_eq!(grant["acting"]["tenant_module_id"], p.install.to_string(), "{grant}");
+    assert_eq!(grant["acting"]["route"], "pay", "{grant}");
+    let max_exp = grant["acting"]["max_exp"].as_i64().unwrap();
+    assert!(
+        (before + 300..=now() + 300).contains(&max_exp),
+        "max_exp is the delegated token's recorded expiry: {grant}"
+    );
+    assert_eq!(
+        p.tokens().len(),
+        cached,
+        "the acting token never enters the install's principal cache"
+    );
+}
+
+/// C25 (4), C27: an acting route without `principal`, and a route without `actsFor`, carry no
+/// principal token and no `pth`; nothing asks for one.
+pub(crate) async fn no_principal_token_without_the_declaration(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let (p, _, _) = Proxy::principal(pool, connect, &[]).await;
+    let jti = Uuid::now_v7().to_string();
+    assert_eq!(
+        p.send(Call::acting(Method::GET, "/act", p.admin(), &jti))
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        p.send(Call::new(Method::GET, "/plans", Some(p.admin()))).await.status(),
+        StatusCode::OK
+    );
+    for seen in p.calls() {
+        assert!(seen.header("kn-principal-token").is_none(), "{:?}", seen.names());
+        assert!(claims_of(&seen).get("pth").is_none());
+    }
+    assert!(p.acting_grants().is_empty());
+}
+
+/// C25 (1), review finding 8: the pair is cached as one entry; a stale principal half is
+/// re-minted alone under the entry's flight, and a delegated-only call never re-mints for it;
+/// every drop of the entry drops both.
+pub(crate) async fn the_pair_is_cached_and_dropped_together(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let (p, _, acting) = Proxy::principal(pool, connect, &[]).await;
+    p.quiet().await;
+    let jti = Uuid::now_v7().to_string();
+    for _ in 0..2 {
+        assert_eq!(
+            p.send(Call::acting(Method::GET, "/pay-quick", p.admin(), &jti))
+                .await
+                .status(),
+            StatusCode::OK
+        );
+    }
+    assert_eq!(p.grant_order(), "da", "the second call took the cached pair");
+    // A principal half of 8 s is stale after 4 s: the next principal call re-mints it alone.
+    acting.lock().unwrap().expires_in = 8;
+    p.tokens().drop_principal(p.admin());
+    assert_eq!(
+        p.send(Call::acting(Method::GET, "/pay-quick", p.admin(), &jti))
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    assert_eq!(p.grant_order(), "dada", "a drop dropped both halves");
+    tokio::time::sleep(Duration::from_millis(4500)).await;
+    assert_eq!(
+        p.send(Call::acting(Method::GET, "/act-quick", p.admin(), &jti))
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        p.grant_order(),
+        "dada",
+        "a delegated-only call takes the delegated half alone"
+    );
+    assert_eq!(
+        p.send(Call::acting(Method::GET, "/pay-quick", p.admin(), &jti))
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        p.grant_order(),
+        "dadaa",
+        "the stale principal half alone was minted again"
+    );
+    let last = p.calls().pop().unwrap();
+    assert_eq!(last.header("kn-access-token").unwrap(), format!("{DELEGATED_CANARY}-2"));
+    assert_eq!(
+        last.header("kn-principal-token").unwrap(),
+        format!("{PRINCIPAL_CANARY}-3")
+    );
+}
+
+/// Review finding 6: a principal token whose life does not outlive the route's timeout is never
+/// sent: the call is `503` and nothing reaches the module.
+pub(crate) async fn a_principal_token_too_short_for_the_route_is_not_sent(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let (p, _, acting) = Proxy::principal(pool, connect, &[]).await;
+    acting.lock().unwrap().expires_in = 20;
+    let jti = Uuid::now_v7().to_string();
+    let (status, code, body) = p.refused(Call::acting(Method::GET, "/pay", p.admin(), &jti)).await;
+    assert_eq!(
+        (status, code.as_str()),
+        (StatusCode::SERVICE_UNAVAILABLE, "MODULE_TOKEN_UNAVAILABLE"),
+        "{body}"
+    );
+    assert!(p.calls().is_empty());
+    // The 5 s route takes the same token.
+    assert_eq!(
+        p.send(Call::acting(Method::GET, "/pay-quick", p.admin(), &jti))
+            .await
+            .status(),
+        StatusCode::OK
+    );
+}
+
+/// C25 (2): a refused acting principal grant fails the call `503` with `Retry-After: 1`, and
+/// nothing is sent, not even with the delegated token alone.
+pub(crate) async fn a_failed_principal_mint_is_503_and_nothing_is_sent(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let (p, _, acting) = Proxy::principal(pool, connect, &[]).await;
+    acting.lock().unwrap().refuse = true;
+    let jti = Uuid::now_v7().to_string();
+    let response = p.send(Call::acting(Method::GET, "/pay", p.admin(), &jti)).await;
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(response.headers()["retry-after"], "1");
+    let body: Value = serde_json::from_slice(&response.bytes().await.unwrap()).unwrap();
+    assert_eq!(body["errors"][0]["code"], "MODULE_TOKEN_UNAVAILABLE", "{body}");
+    assert!(p.calls().is_empty(), "never sent with one token");
+    acting.lock().unwrap().refuse = false;
+    assert_eq!(
+        p.send(Call::acting(Method::GET, "/pay", p.admin(), &jti))
+            .await
+            .status(),
+        StatusCode::OK
+    );
+}
+
+/// Review finding 7: whether a call carries the principal token comes from the route row read for
+/// this call, never from a cached pair.
+pub(crate) async fn a_route_that_loses_principal_stops_carrying_it_with_a_cached_pair(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let (p, _, _) = Proxy::principal(pool, connect, &[]).await;
+    p.quiet().await;
+    let jti = Uuid::now_v7().to_string();
+    assert_eq!(
+        p.send(Call::acting(Method::GET, "/pay", p.admin(), &jti))
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    assert!(p.calls()[0].header("kn-principal-token").is_some());
+    let mut admin = p.f.h.tdb.admin().await;
+    sqlx::query("UPDATE tenant_module_route SET principal = false WHERE tenant_module_id = $1 AND route_key = 'pay'")
+        .bind(p.install)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    assert_eq!(
+        p.send(Call::acting(Method::GET, "/pay", p.admin(), &jti))
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    let last = p.calls().pop().unwrap();
+    assert!(last.header("kn-principal-token").is_none(), "{:?}", last.names());
+    assert!(claims_of(&last).get("pth").is_none());
+}
+
+/// C25 (5), review finding 11: a caller's `Kn-Principal-Token` never reaches the module: not on a
+/// `principal` route (core's own goes), not on a plain one, not on a `public` one.
+pub(crate) async fn kn_principal_token_is_reserved(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let (p, _, _) = Proxy::principal(pool, connect, &[]).await;
+    let jti = Uuid::now_v7().to_string();
+    let forged = "forged-principal-token";
+    let call = Call::acting(Method::GET, "/pay", p.admin(), &jti).header("kn-principal-token", forged);
+    assert_eq!(p.send(call).await.status(), StatusCode::OK);
+    let call = Call::new(Method::GET, "/plans", Some(p.admin())).header("kn-principal-token", forged);
+    assert_eq!(p.send(call).await.status(), StatusCode::OK);
+    let call = Call::new(Method::POST, "/webhooks/stripe", None)
+        .header("kn-principal-token", forged)
+        .body("application/json", "{}");
+    assert_eq!(p.send(call).await.status(), StatusCode::OK);
+    let calls = p.calls();
+    assert_eq!(calls.len(), 3);
+    assert_eq!(
+        calls[0].header("kn-principal-token").unwrap(),
+        format!("{PRINCIPAL_CANARY}-1")
+    );
+    assert!(calls[1].header("kn-principal-token").is_none());
+    assert!(calls[2].header("kn-principal-token").is_none());
+}
+
+/// Review finding 2: a module answer whose body or headers (`Location` too) carry either token is
+/// `502 MODULE_ANSWER_REFUSED`, never passed on.
+pub(crate) async fn a_module_answer_reflecting_a_token_is_refused(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let (p, _, _) = Proxy::principal(pool, connect, &[]).await;
+    let jti = Uuid::now_v7().to_string();
+    for case in ["principal-body", "delegated-body", "location"] {
+        p.script(move |seen| {
+            let principal = seen.header("kn-principal-token").unwrap_or_default();
+            let access = seen.header("kn-access-token").unwrap_or_default();
+            let raw = match case {
+                "principal-body" => http(
+                    200,
+                    &[("content-type", "application/json")],
+                    format!(r#"{{"echo":"{principal}"}}"#).as_bytes(),
+                ),
+                "delegated-body" => http(
+                    200,
+                    &[("content-type", "application/json")],
+                    format!(r#"{{"echo":"{access}"}}"#).as_bytes(),
+                ),
+                _ => {
+                    let location = format!("https://example.test/?t={principal}");
+                    http(302, &[("location", location.as_str())], b"")
+                }
+            };
+            respond(raw)
+        });
+        let (status, code, body) = p.refused(Call::acting(Method::GET, "/pay", p.admin(), &jti)).await;
+        assert_eq!(
+            (status, code.as_str()),
+            (StatusCode::BAD_GATEWAY, "MODULE_ANSWER_REFUSED"),
+            "{case}: {body}"
+        );
+        assert!(!body.to_string().contains(PRINCIPAL_CANARY), "{case}");
+    }
+    // An answer without either token passes.
+    p.answers(http(200, &[("content-type", "application/json")], b"{\"ok\":true}"));
+    assert_eq!(
+        p.send(Call::acting(Method::GET, "/pay", p.admin(), &jti))
+            .await
+            .status(),
+        StatusCode::OK
+    );
+}

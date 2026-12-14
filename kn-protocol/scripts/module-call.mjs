@@ -102,6 +102,8 @@ const BOUND = [
   ['hct', 'content-type', (value) => value],
   ['idk', 'idempotency-key', (value) => value],
   ['ath', 'kn-access-token', (value) => sha256(Buffer.from(value, 'utf8'))],
+  // Kn-dev spec p5/01 C25, C27: the install's principal token on an acting `principal` route.
+  ['pth', 'kn-principal-token', (value) => sha256(Buffer.from(value, 'utf8'))],
 ]
 
 /**
@@ -146,6 +148,10 @@ export function verifyCall(request, context) {
       return fail('M10', `${claim}`)
     }
   }
+  // Kn-dev spec p5/01 C27: `pth` only on a route call whose `route` claim carries `actsFor`.
+  if (claims.pth !== undefined && claims.route?.actsFor !== 'caller') return fail('M10', 'pth off an acting route call')
+  // The two tokens are never the same token (§9 review finding 10).
+  if (claims.pth !== undefined && claims.pth === claims.ath) return fail('M10', 'pth equals ath')
   // Kn-dev spec p4/07 C15: a native module's own call (`sub` its module id) carries no
   // `Kn-Access-Token`, so no `ath`. Kn-dev spec p5/14 C3: an installed native call (`sub` an
   // install id) carries both, and the loop above bound them.
@@ -259,9 +265,11 @@ function claimsFor(request, overrides = {}) {
   const contentType = header(request, 'content-type')
   const idempotencyKey = header(request, 'idempotency-key')
   const token = header(request, 'kn-access-token')
+  const principalToken = header(request, 'kn-principal-token')
   if (contentType !== undefined) claims.hct = contentType
   if (idempotencyKey !== undefined) claims.idk = idempotencyKey
   if (token !== undefined) claims.ath = sha256(Buffer.from(token, 'utf8'))
+  if (principalToken !== undefined) claims.pth = sha256(Buffer.from(principalToken, 'utf8'))
   for (const [name, value] of Object.entries(overrides)) {
     if (value === undefined) delete claims[name]
     else claims[name] = value
@@ -403,6 +411,69 @@ export function buildVectors() {
     claims: { jti: `${m14}07`, route },
     expect: { ok: false, check: 'M14' },
     description: '`/routesx` is not below `/routes`: the prefix ends at a segment boundary.',
+  })
+  // Kn-dev spec p5/01 C25, C27: an acting route that declares `principal` carries the install's
+  // principal token in `Kn-Principal-Token`, bound by `pth`, beside the delegated `Kn-Access-Token`.
+  const PRINCIPAL_TOKEN = 'eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJwcmluY2lwYWwifQ.c2lnbmF0dXJlLXA'
+  const OTHER_PRINCIPAL_TOKEN = 'eyJ0eXAiOiJhdCtqd3QiLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJwcmluY2lwYWwiLCJqdGkiOiJvdGhlciJ9.c2lnbmF0dXJlLXE'
+  const principalRoute = {
+    method: 'POST',
+    url: `${BASE}/routes/checkout`,
+    headers: { 'content-type': 'application/vnd.api+json', 'kn-access-token': TOKEN, 'kn-principal-token': PRINCIPAL_TOKEN },
+    body: Buffer.from('{"data":{"type":"checkout-sessions"}}').toString('base64'),
+  }
+  const actingClaim = { key: 'checkout', url: 'https://platform.example.com/acme/modules/example/checkout', actsFor: 'caller' }
+  const p501 = 'f4a5b6c7-0000-4000-8000-0000000501'
+  const withHeaders = (headers) => (r) => ({ ...r, headers: { ...headers, authorization: r.headers.authorization } })
+  const { 'kn-principal-token': _dropped, ...withoutPrincipal } = principalRoute.headers
+  add('route-acting-with-principal-token', principalRoute, {
+    claims: { jti: `${p501}01`, route: actingClaim, caller: user },
+    expect: { ok: true },
+    description: 'An acting route that declares `principal` (kn-dev spec p5/01 C25): `Kn-Access-Token` is the caller\'s delegated token bound by `ath`, and `Kn-Principal-Token` the install\'s principal token bound by `pth`, on a route claim with `actsFor`.',
+  })
+  add('pth-mismatch', principalRoute, {
+    claims: { jti: `${p501}02`, route: actingClaim, caller: user },
+    mutate: withHeaders({ ...principalRoute.headers, 'kn-principal-token': `${PRINCIPAL_TOKEN}x` }),
+    expect: { ok: false, check: 'M10' },
+    description: '`Kn-Principal-Token` whose hash is not `pth` (kn-dev spec p5/01 C27).',
+  })
+  add('pth-another-calls-principal-token', principalRoute, {
+    claims: { jti: `${p501}03`, route: actingClaim, caller: user },
+    mutate: withHeaders({ ...principalRoute.headers, 'kn-principal-token': OTHER_PRINCIPAL_TOKEN }),
+    expect: { ok: false, check: 'M10' },
+    description: 'A principal token captured from another call, sent with this call\'s assertion: `pth` binds this call\'s token only (kn-dev spec p5/01 C27).',
+  })
+  add('pth-without-the-header', principalRoute, {
+    claims: { jti: `${p501}04`, route: actingClaim, caller: user },
+    mutate: withHeaders(withoutPrincipal),
+    expect: { ok: false, check: 'M10' },
+    description: '`pth` without `Kn-Principal-Token` (kn-dev spec p5/01 C27).',
+  })
+  add('principal-token-without-pth', principalRoute, {
+    claims: { jti: `${p501}05`, route: actingClaim, caller: user, pth: undefined },
+    expect: { ok: false, check: 'M10' },
+    description: '`Kn-Principal-Token` without `pth` (kn-dev spec p5/01 C27).',
+  })
+  add('pth-without-acts-for', principalRoute, {
+    claims: { jti: `${p501}06`, route: { key: 'checkout', url: actingClaim.url }, caller: user },
+    expect: { ok: false, check: 'M10' },
+    description: '`pth` on a route call whose `route` claim has no `actsFor`: a principal token rides only on an acting route (kn-dev spec p5/01 C27).',
+  })
+  add('principal-and-access-token-swapped', principalRoute, {
+    claims: { jti: `${p501}08`, route: actingClaim, caller: user },
+    mutate: withHeaders({ ...principalRoute.headers, 'kn-access-token': PRINCIPAL_TOKEN, 'kn-principal-token': TOKEN }),
+    expect: { ok: false, check: 'M10' },
+    description: 'The two headers swapped: each hash differs from its claim, so the module never takes the principal token for the delegated one (kn-dev spec p5/01 C27).',
+  })
+  add('same-token-in-both-headers', { ...principalRoute, headers: { ...principalRoute.headers, 'kn-principal-token': TOKEN } }, {
+    claims: { jti: `${p501}09`, route: actingClaim, caller: user },
+    expect: { ok: false, check: 'M10' },
+    description: 'One token in both headers, each bound: `pth` equal to `ath` is refused, so the two tokens are always two (kn-dev spec p5/01 C27, §9 review finding 10).',
+  })
+  add('pth-on-a-lifecycle-path', { ...post, headers: { ...post.headers, 'kn-principal-token': PRINCIPAL_TOKEN } }, {
+    claims: { jti: `${p501}07` },
+    expect: { ok: false, check: 'M10' },
+    description: '`pth` off a route path (a lifecycle notice, an action, a job, a delivery, a port call): never valid (kn-dev spec p5/01 C27).',
   })
   const nativePort = {
     method: 'POST',

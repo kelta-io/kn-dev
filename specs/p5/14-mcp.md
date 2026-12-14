@@ -16,6 +16,7 @@
 > changed at `be3a3e7fd`). Trust the code at that SHA over any doc. It shows the jobs, not the
 > shapes: Java compatibility is dropped (Craig, 2026-11-02).
 > **Amended by p8/07** ([kn-dev spec p8/07](../p8/07-mcp-oauth-discovery.md)): §4's OAuth row and C10's last sentence: an MCP client may now sign in with OAuth, without a token. The route `mcp` sets `oauthResource` (kn-mcp 1.6.0), the edge serves its protected-resource metadata and names it in each `401`, and a URL client's resource token reaches the endpoint as the usual delegated token (C1, C3–C6, C18). `listChanged` stays `false` and prompts are not built (C19, C20).
+> **Amended by p5/01 C22–C28** ([kn-dev spec p5/01](../p5/01-delegated-tokens.md), 2026-12-13): C4 (`Kn-Principal-Token` is a refused `requestHeaders` name, by its `*-Token` pattern).
 
 Reference paths are relative to the `kelta-io/kelta` checkout. `M/` =
 `kelta-mcp/src/main/java/io/kelta/mcp/`. "Spec pN/NN" is an earlier slice, and its terms are used

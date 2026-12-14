@@ -13,6 +13,7 @@
 > **Reference:** `kelta-io/kelta` at `4d681b2a7`. Trust the code at that SHA over any doc. It shows
 > the jobs, not the shapes: Java compatibility is dropped (Craig, 2026-11-02).
 > **Amended 2026-12-13** by spec [p5/01](../p5/01-delegated-tokens.md) C22–C28 (C24: the install's principal token on an acting route that declares `principal: true`). Not built yet.
+> **Amended by p5/01 C22–C28** ([kn-dev spec p5/01](../p5/01-delegated-tokens.md), 2026-12-13): C24 (`RouteCall::principal()`, a second `PlatformClient` with the acting principal token, borrowed from the call) and C9 (the router refuses a `pth` that disagrees with the route's `principal`).
 
 Reference paths are relative to the `kelta-io/kelta` checkout. `SDK/` = `kelta-modules/sdk-rust/`,
 `BIL/` = `kelta-modules/billing/`. "Spec p4/NN" is an earlier Phase 4 slice, and its terms are used
