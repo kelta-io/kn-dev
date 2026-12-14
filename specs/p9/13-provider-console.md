@@ -1,8 +1,11 @@
 # P9.13 — Provider console
 
-> **Status:** 🟡 Spec reviewed. §5 Q1–Q5 are decided as recommended (Craig's standing approval,
-> 2026-12-13, "approve all recommendations and PR's"), and every reviewer bot finding is answered
-> (§9). No code, no contract and no passing test exists.
+> **Status:** 🔵 Built, in review (the implementation PR). §5 Q1–Q5 are decided as recommended
+> (Craig's standing approval, 2026-12-13), and every reviewer bot finding is answered (§9). Waits on
+> p9/12: the node page's "Add below" tab (R9, R16: the provision block is built and unit-tested,
+> not placed in a view, since `POST /api/org-node-provisions` is 12's) and a black-box case for
+> the `offboarding` level (R11, R17: the core reads the relationship when it is served). §10 lists
+> what the build settled.
 > **Security slice:** it changes core-authz's view admission and record gate, Apple's token
 > handling and kn-cli's token requests.
 > **Security paths:** the slice touches kn-apple (a security path in full), kn-shell's
@@ -332,3 +335,18 @@ the fix.
 | S26 | R22's test map lacked `invalid_grant`. | Fixed: `› invalid grant ends the stored session`. |
 | S27 | README row 13 was not marked security; its dependencies (05, 07, 11, 12) differ from the wave line (07 and 11). | Row marked "(security)", and the status line says so. The dependencies stay: 05 and 12 are in earlier waves, so wave 6 still holds, and the wave line is left as it is. |
 | S28 | 05 R26 says only `list-views` takes `root-write`. | Fixed: §8 adds the note in 05 R26. |
+
+## 10. What the build settled
+
+| # | Where | What |
+|---|---|---|
+| B1 | R13 | The People list asks for **no** `include`: `kn.record-list` includes only `relationship.field` columns. The profile's name is the served `meta.label` (kept by kn-ui-core, R13), and a user's label is the list's reference read of `users` (07 R16's directory at a node). It never asks `include=profile`, which is what the case checks. |
+| B2 | R13, R15 | The list's New link carries each route-bound `eq` fixed filter under its field's name (kn-ui-core `record_list::new_params`, test `new_link_carries_route_bound_eq_filters`), so the People tab's `orgNode eq $route.id` opens `core.org.assignments.new` (path `…/:orgNode/assignments/new`) at that node. A route path takes only the names it declares. Generic: no new prop. |
+| B3 | R10 | The node read is `fields[org-nodes]=name,nodeType,status` (the row shows the type). `offboarding` joins the fields once 12 serves it. |
+| B4 | R16 | Route names are props in the setup bundle (B12), so `core.org-node-provision` takes `nodeRoute` (the page a `201` opens) beside `parent` (required). |
+| B5 | R1 | `kn.setup-breadcrumb` is the setup bundle's (`kn-shell/mfe/setup/src/chrome/`), not `@kn/blocks`'; its fallback is `setupHome.ts`, the same rule as the shell's `setupEntry.ts` (the shell and the bundle import neither). |
+| B6 | R15 | A refusal whose every error points at a field (`403`, `409`, `422`) shows at those fields (kn-ui-core `record_write::save_error`), so `PROFILE_NOT_ASSIGNABLE` sits on the profile control; one with no pointer stays the form's failure with its `detail`. |
+| B7 | R22 | kn-cli's binary is `kelta`: the commands are `kelta auth switch` and `kelta auth login --select-account`. A lost switch answer exits 3 (`SESSION_UNCERTAIN`) and is never resent; a PAT profile cannot switch. |
+| B8 | R3 | `ui-hierarchies`' name pattern takes dots (`core.org-tree`), as `ui-views`' and `ui-routes'` do. Migration `0190_ui_hierarchy_root_write.sql`. |
+| B9 | R10 | `kn.org-node-usage` is drawn by the MCP view app too: two `GET`s, no write, no port. |
+
