@@ -99,7 +99,8 @@ jobs:
           for name, entry in data["images"].items():
               print(name, data["platform"]["commit"], f"ghcr.io/kelta-io/{name}@{entry['digest']}")
           for name, entry in data["modules"].items():
-              print(name, entry["commit"], f"ghcr.io/kelta-io/{name}@{entry['digest']}")
+              # The image is the module's repository: two keys may share one (kn-alerting-previous).
+              print(name, entry["commit"], f"ghcr.io/{entry['repo']}@{entry['digest']}")
           PYTHON
           count=$(wc -l < "$RUNNER_TEMP/images")
           [ "$count" -ge 1 ] || { echo "::error::no image found in distribution.yaml"; exit 1; }
