@@ -19,7 +19,7 @@ fn patch(id: Uuid, attributes: Value) -> Value {
 
 impl Harness {
     /// `cases` (a title) and `notes` (a title and a lookup to `cases`) in tenant `t`.
-    async fn purge_collections(&self, t: &T) {
+    pub(super) async fn purge_collections(&self, t: &T) {
         let cases = json!([{"name": "title", "type": "STRING"}]);
         let (status, body) = self
             .call(
@@ -46,7 +46,7 @@ impl Harness {
     }
 
     /// A record of `collection` at `node` in `t`, with `case` when given.
-    async fn placed(&self, t: &T, collection: &str, node: Uuid, title: &str, case: Option<Uuid>) -> Uuid {
+    pub(super) async fn placed(&self, t: &T, collection: &str, node: Uuid, title: &str, case: Option<Uuid>) -> Uuid {
         let mut relationships = json!({"orgNode": {"data": {"type": "org-nodes", "id": node}}});
         if let Some(case) = case {
             relationships["case"] = json!({"data": {"type": CASES, "id": case}});
@@ -1371,4 +1371,224 @@ async fn ends_unfinished_work_first(pool: PgPoolOptions, connect: PgConnectOptio
         .await;
     assert_eq!(left, 0, "then deleted with S");
     assert_eq!(h.run_status(outside).await.0, "RUNNING", "work outside S runs on");
+}
+
+/// One row at North-1 of each table R42 and R46's `PURGED` list, written straight into the
+/// tables (after the export, with the freeze trigger off for this session: the purge, not the
+/// export, is under test). The document's stored bytes are added to the tenant's usage.
+async fn seed_each_purged_table(h: &Harness, tree: &Tree, stored: i64) {
+    let t = h.b.uuid();
+    let n = tree.north_1;
+    let a = tree.member_at_north_1;
+    let u = tree.member;
+    let run = Uuid::now_v7();
+    let job = Uuid::now_v7();
+    let request = Uuid::now_v7();
+    let generation = "g".repeat(130);
+    let statements: Vec<String> = vec![
+        format!(
+            "INSERT INTO job_queue (id, tenant_id, kind, payload, run_at, max_attempts, backoff_seconds, \
+             timeout_seconds, org_node_id, org_assignment_id, bound_at) VALUES ('{}', '{t}', 'test.never', '{{}}', \
+             now() + interval '1 day', 1, 0, 60, '{n}', '{a}', now())",
+            Uuid::now_v7()
+        ),
+        format!(
+            "INSERT INTO job_queue_dead (id, tenant_id, kind, payload, attempts, max_attempts, backoff_seconds, \
+             timeout_seconds, reason, org_node_id, org_assignment_id, bound_at) VALUES ('{}', '{t}', 'test.never', \
+             '{{}}', 1, 1, 0, 60, 'test', '{n}', '{a}', now())",
+            Uuid::now_v7()
+        ),
+        format!(
+            "INSERT INTO outbox_dead (partition, seq, id, tenant_id, kind, headers, payload, reason, org_node_id) \
+             VALUES (0, 9000000000000001, '{}', '{t}', 'test', '{{}}', '\\x00', 'test', '{n}')",
+            Uuid::now_v7()
+        ),
+        format!(
+            "INSERT INTO flow_run (id, tenant_id, flow_name, flow_version, status, trigger, actor_source, \
+             flow_display_name, org_node_id, org_assignment_id, bound_at) VALUES ('{run}', '{t}', 'seeded', 1, \
+             'SUCCEEDED', '{{}}', 'CALLER', 'Seeded', '{n}', '{a}', now())"
+        ),
+        format!(
+            "INSERT INTO flow_run_step (id, tenant_id, run_id, sequence, state_name, state_type, status, started_at, \
+             org_node_id) VALUES ('{}', '{t}', '{run}', 1, 'Done', 'Succeed', 'SUCCEEDED', now(), '{n}')",
+            Uuid::now_v7()
+        ),
+        format!(
+            "INSERT INTO flow_signal (id, tenant_id, run_id, name, key, status, org_node_id) VALUES ('{}', '{t}', \
+             '{run}', 'go', 'k', 'DISCARDED', '{n}')",
+            Uuid::now_v7()
+        ),
+        format!(
+            "INSERT INTO bulk_job (id, tenant_id, operation, collection, collection_ref_id, format, file_bytes, \
+             status, rows_total, org_node_id, org_assignment_id, bound_at) VALUES ('{job}', '{t}', 'insert', 'cases', \
+             '{}', 'csv', 1, 'CANCELLED', 1, '{n}', '{a}', now())",
+            Uuid::now_v7()
+        ),
+        format!(
+            "INSERT INTO bulk_job_row (id, tenant_id, job_id, row, cells, org_node_id) VALUES ('{}', '{t}', '{job}', \
+             1, '[]', '{n}')",
+            Uuid::now_v7()
+        ),
+        format!(
+            "INSERT INTO bulk_job_result (id, tenant_id, job_id, collection_ref_id, row, outcome, org_node_id) \
+             VALUES ('{}', '{t}', '{job}', '{}', 1, 'FAILED', '{n}')",
+            Uuid::now_v7(),
+            Uuid::now_v7()
+        ),
+        format!(
+            "INSERT INTO approval_request (id, tenant_id, collection_name, record_id, status, submitted_by, pinned, \
+             record_editability, org_node_id) VALUES ('{request}', '{t}', 'cases', '{}', 'RECALLED', '{u}', '{{}}', \
+             'LOCKED', '{n}')",
+            Uuid::now_v7()
+        ),
+        format!(
+            "INSERT INTO approval_assignment (id, tenant_id, request_id, approver_id, status, step, step_index, \
+             collection_name, record_id, submitted_by, org_node_id) VALUES ('{}', '{t}', '{request}', '{u}', \
+             'CANCELLED', 'one', 0, 'cases', '{}', '{u}', '{n}')",
+            Uuid::now_v7(),
+            Uuid::now_v7()
+        ),
+        format!(
+            "INSERT INTO document (id, tenant_id, name, template, template_version, collection, record, locale, \
+             time_zone, page_count, byte_size, sha256, viewer_pages, generated_by, generated_via, stored_bytes, \
+             org_node_id) VALUES ('{}', '{t}', 'seeded.pdf', 'seeded', 1, 'cases', '{}', 'en', 'UTC', 1, {stored}, \
+             '{}', 0, '{u}', 'api', {stored}, '{n}')",
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+            "0".repeat(64)
+        ),
+        format!(
+            "INSERT INTO document_usage (id, tenant_id, bytes) VALUES ('{}', '{t}', {stored}) \
+             ON CONFLICT (tenant_id) DO UPDATE SET bytes = document_usage.bytes + {stored}",
+            Uuid::now_v7()
+        ),
+        format!(
+            "INSERT INTO org_node_invitation (id, tenant_id, org_node_id, inviter_id, binding_node_id, profile_id, \
+             org_assignment_id, user_id, existing_user, user_type, subject_generation, initiator) VALUES ('{}', \
+             '{t}', '{n}', '{}', '{t}', '{}', '{a}', '{u}', true, 'INTERNAL', '{generation}', '{{}}')",
+            Uuid::now_v7(),
+            h.b.admin,
+            tree.member_profile
+        ),
+        format!(
+            "INSERT INTO org_node_usage (id, tenant_id, org_node_id, meter, used, updated_at) VALUES ('{}', '{t}', \
+             '{n}', 'seeded', 1, now())",
+            Uuid::now_v7()
+        ),
+        format!(
+            "INSERT INTO org_node_period_usage (id, tenant_id, org_node_id, key, period_start, used, updated_at) \
+             VALUES ('{}', '{t}', '{n}', 'seeded', date_trunc('month', now()), 1, now())",
+            Uuid::now_v7()
+        ),
+    ];
+    let mut admin = h.tdb.admin().await;
+    sqlx::query("SET session_replication_role = replica")
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    for statement in statements {
+        sqlx::QueryBuilder::<sqlx::Postgres>::new(statement.clone())
+            .build()
+            .execute(&mut admin)
+            .await
+            .unwrap_or_else(|e| panic!("{statement}: {e}"));
+    }
+    sqlx::query("SET session_replication_role = origin")
+        .execute(&mut admin)
+        .await
+        .unwrap();
+}
+
+/// The tenant `b`'s `document_usage` bytes.
+async fn usage(h: &Harness) -> i64 {
+    let mut admin = h.tdb.admin().await;
+    sqlx::query_scalar::<_, i64>("SELECT bytes FROM document_usage WHERE tenant_id = $1")
+        .bind(h.b.uuid())
+        .fetch_optional(&mut admin)
+        .await
+        .unwrap()
+        .unwrap_or(0)
+}
+
+/// The rows at `nodes` of each table `PURGED` lists, by table.
+async fn rows_at(h: &Harness, nodes: &[Uuid]) -> Vec<(String, i64)> {
+    let mut admin = h.tdb.admin().await;
+    let mut found = Vec::new();
+    for (table, _) in core_org_tree::lifecycle::PURGED {
+        let sql = format!("SELECT count(*) FROM {table} WHERE tenant_id = $1 AND org_node_id = ANY($2)");
+        let count: i64 = sqlx::QueryBuilder::<sqlx::Postgres>::new(sql)
+            .build_query_scalar()
+            .bind(h.b.uuid())
+            .bind(nodes)
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+        found.push((table.to_owned(), count));
+    }
+    found
+}
+
+/// R42, R46: one row at S of every table `PURGED` lists is gone after the purge (the node's
+/// setting value and a bound token written through their APIs, the rest seeded), and the
+/// documents' stored bytes leave the tenant's `document_usage` in the same purge (p6/12 C23).
+#[sqlx::test(migrations = false)]
+async fn one_row_of_each_table_at_s_and_lowers_document_usage(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::with_settings(pool, connect, &[NO_DELAY]).await;
+    let tree = Tree::new(&h).await;
+    let t = &h.b;
+    let value = json!({"data": {"type": "setting-values",
+        "attributes": {"scope": "org-node", "key": "ui.brand.name", "value": "North-1"},
+        "relationships": {"orgNodeId": {"data": {"type": "org-nodes", "id": tree.north_1}}}}});
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &admin_path(t, "setting-values"),
+            t,
+            Some(t.admin),
+            Some(value),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let mint = json!({"data": {"type": "personal-access-tokens",
+        "attributes": {"name": "at-north-1",
+            "expiresAt": (jiff::Timestamp::now() + jiff::SignedDuration::from_hours(24)).to_string()},
+        "relationships": {"orgAssignment": {"data": {"type": "org-assignments", "id": tree.member_at_north_1}}}}});
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &format!("/{}/api/admin/users/{}/tokens", t.slug, tree.member),
+            t,
+            Some(t.admin),
+            Some(mint),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+
+    let id = h.offboard(tree.north).await;
+    assert_eq!(h.exported(id).await.0, "EXPORTED");
+    const STORED: i64 = 4096;
+    let before = usage(&h).await;
+    seed_each_purged_table(&h, &tree, STORED).await;
+    assert_eq!(usage(&h).await, before + STORED);
+    let nodes = [tree.north, tree.north_1];
+    let seeded = rows_at(&h, &nodes).await;
+    for (table, count) in &seeded {
+        assert!(*count > 0, "no row of {table} at S before the purge: {seeded:?}");
+    }
+
+    let (status, body) = h.confirm(id).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(h.status_becomes(id, "PURGED").await, "PURGED");
+    let left = rows_at(&h, &nodes).await;
+    assert!(left.iter().all(|(_, count)| *count == 0), "left at S: {left:?}");
+    assert_eq!(usage(&h).await, before, "the documents' bytes left the usage");
+    let counts = h
+        .scalar_i64(
+            "SELECT coalesce((counts ->> 'purgedDocuments')::bigint, 0) FROM org_node_offboarding \
+             WHERE tenant_id = $1 AND id = $2",
+            h.b.uuid(),
+            id,
+        )
+        .await;
+    assert_eq!(counts, 1);
 }

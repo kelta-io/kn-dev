@@ -236,7 +236,7 @@ RATE_LIMIT_UNAVAILABLE` to every call of the tenant, the put-back included. `nod
 skips unless `KN_BILLING_INSTALLED=1`: kn-billing, at the
 version with node plans, installed in tenant A. Run them with `p9/11` in `KN_SLICES`.
 
-Slice p9/12's cases (specified, not built yet) need nothing new. `provisioning.spec.ts` builds
+Slice p9/12's cases (built) need nothing new. `provisioning.spec.ts` builds
 p9/07's node-admin fixture and p9/03's person at A and A1 with the `OIDC_*` variables p9/02 uses;
 `ADMIN_TOKEN` writes `org-node-templates` (it needs `MANAGE_ORG_TREE`) and launches flows whose
 runs end on a suspension. `offboarding.spec.ts` runs on `ADMIN_TOKEN`, which must hold `OFFBOARD_ORG_NODES` at a root
@@ -247,7 +247,7 @@ built twice, cancels the first while its purge is scheduled and purges the secon
 tenant's own `org-tree.offboarding.purge-delay-hours` to 1, then 0, and puts the old value back.
 Its cases run in order (`test.describe.serial`). `OFFBOARDING_WAIT_MS` (120000) bounds each wait
 for an export or a purge. The attachment case skips on a stack without kn-files; the member and
-tenant B cases need those tokens. Add `p9/12` to `KN_SLICES` once the slice is built.
+tenant B cases need those tokens. Run them with `p9/12` in `KN_SLICES`.
 
 Slice p9/13's cases (specified, not built yet) need nothing new: `console.spec.ts` builds p9/07's
 node-admin fixture (`support/node-admin.ts`) and signs in one more person, a member at A1, with the

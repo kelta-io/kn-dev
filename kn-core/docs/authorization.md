@@ -716,3 +716,30 @@ packaged_marked_keys, node_admin_choices_names_a_list_setting}`,
 `authz_it::node_admin` (`a_node_admin_brands_its_reach`, `a_value_outside_the_choices_is_refused`,
 `choices_follow_the_node`); black-box
 `acceptance/org-tree/tests/node-admin.spec.ts`, `node-invitations.spec.ts`.
+
+## Offboarding (kn-dev spec p9/12)
+
+Offboarding a subtree is root-only: the routes of `openapi/core/org-lifecycle.yaml` are tagged
+`root-only`, so a node admin gets `403 ORG_NODE_NOT_ENFORCED` from the tree gate, and the caller
+needs `OFFBOARD_ORG_NODES` (System Administrator holds it; setup grade, never delegation- or
+service-grantable). `MANAGE_ORG_TREE` alone is refused.
+
+- **Start and cancel** admit a PAT (R58). The start records the requester's user and assignment
+  (`requested_assignment_id`: the bound assignment, else the user's root assignment).
+- **The export is the requester's alone** (R35): the manifest, the parts and the early erase are
+  served only to the requester at its assignment in a signed-in session (`amr` `oidc`, not
+  delegated; else `403 OFFBOARDING_NEEDS_SESSION`); anyone else, another System Administrator
+  included, gets `404`. Every fetch is audited (`org-node.export-downloaded`) before the body is
+  sent. The export job reads each content through the record read as the requester, so the
+  export holds no more than the requester may read; a row or field it may not read makes the
+  manifest incomplete (R33) and the confirm `409 EXPORT_INCOMPLETE`.
+- **Confirm and resume** are the requester's, in a session, with the fetched manifest's digest
+  (R39, R45): another caller is `403 FORBIDDEN` `meta.reason: requester`.
+- **Writers.** The purge runs at the root under the labelled binding `org-node-purge`
+  (`scans::root_bindings`); it anonymizes users as `PlatformWriter::ORG_NODE_PURGE` (scope: `users`
+  updates), which `users::GrantHolders` admits as it does `FEDERATION`, and it refuses to anonymize
+  a grant holder. A provision writes the template's node settings as
+  `PlatformWriter::ORG_NODE_PROVISION` (scope: `setting-values` creates), since R3 checked the
+  template's author at save.
+- **Composed calls.** A provision's node and seeds go through core-api's record entry as the
+  caller (`Origin::Composed`); a composed call gets the node-admin exemption the HTTP route has.

@@ -769,3 +769,168 @@ async fn a_user_part_without_manage_users_is_incomplete(pool: PgPoolOptions, con
     assert!(gaps.contains("users"), "{body}");
     assert_eq!(h.exported(id).await.0, "EXPORTED", "nothing scheduled");
 }
+
+/// Starts `node`'s offboarding as `requester` (already suspended), once its grants reached the
+/// process; the offboarding's id.
+async fn start_as(h: &Harness, requester: Uuid, node: Uuid) -> Uuid {
+    let t = &h.b;
+    let mut started = (StatusCode::IM_A_TEAPOT, Value::Null);
+    for _ in 0..200 {
+        started = h
+            .call(
+                Method::POST,
+                &api_path(t, OFFBOARDINGS),
+                t,
+                Some(requester),
+                Some(start_body(node)),
+            )
+            .await;
+        if started.0 == StatusCode::ACCEPTED {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(started.0, StatusCode::ACCEPTED, "{}", started.1);
+    Uuid::parse_str(started.1["data"]["id"].as_str().unwrap()).unwrap()
+}
+
+/// Suspends `node` as `b`'s admin.
+async fn suspend(h: &Harness, node: Uuid) {
+    let t = &h.b;
+    let body = json!({"data": {"type": "org-nodes", "id": node, "attributes": {"status": "SUSPENDED"}}});
+    let (status, answer) = h
+        .call(
+            Method::PATCH,
+            &api_path(t, &format!("org-nodes/{node}")),
+            t,
+            Some(t.admin),
+            Some(body),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+}
+
+/// R30 (p9/06 R3, R4): the export acts through the requester's assignment. A requester who loses
+/// its root assignment while the export runs ends it at the next hop: `EXPORT_FAILED`,
+/// `ORG_CONTEXT_ENDED`, nothing held.
+#[sqlx::test(migrations = false)]
+async fn ends_when_the_requester_loses_its_root_assignment(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::with_settings(pool, connect, &[("org-tree.offboarding.quiesce-timeout-ms", "60000")]).await;
+    let tree = Tree::new(&h).await;
+    let t = &h.b;
+    let requester = h
+        .user(t, "requester@tenant-b.example.com", "System Administrator")
+        .await;
+    suspend(&h, tree.north).await;
+    // A writer that holds a transaction id across the start keeps the export in its quiesce.
+    let mut holder = h.tdb.admin().await;
+    sqlx::query("BEGIN").execute(&mut holder).await.unwrap();
+    sqlx::query("SELECT pg_current_xact_id()")
+        .execute(&mut holder)
+        .await
+        .unwrap();
+    let id = start_as(&h, requester, tree.north).await;
+    let root = h.root_of(t, requester).await;
+    let (status, body) = h
+        .change(t, t.admin, root, json!({"status": "SUSPENDED"}), json!({}))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    sqlx::query("COMMIT").execute(&mut holder).await.unwrap();
+    drop(holder);
+    assert_eq!(
+        h.exported(id).await,
+        ("EXPORT_FAILED".to_owned(), Some("ORG_CONTEXT_ENDED".to_owned()))
+    );
+    assert_eq!(h.parts_of(id).await, 0, "a failed export holds nothing");
+    let failed = h.events("org-node.export-failed").await;
+    assert_eq!(failed.len(), 1, "{failed:?}");
+}
+
+/// R33: a field the requester's read leaves out makes its content incomplete: the content names
+/// it in `hiddenFields`, `complete` is false, and the confirm is `409 EXPORT_INCOMPLETE` naming it.
+#[sqlx::test(migrations = false)]
+async fn a_masked_field_makes_it_incomplete(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let tree = Tree::new(&h).await;
+    let t = &h.b;
+    h.purge_collections(t).await;
+    h.placed(t, "cases", tree.north, "inside", None).await;
+    let (status, body) = h.post(t, t.admin, "profiles", json!({"name": "Offboarder"})).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let profile = Uuid::parse_str(body["data"]["id"].as_str().unwrap()).unwrap();
+    for permission in [
+        "API_ACCESS",
+        "OFFBOARD_ORG_NODES",
+        "MANAGE_ORG_TREE",
+        "MANAGE_USERS",
+        "VIEW_SETUP",
+    ] {
+        let grant = json!({"profileId": profile, "permissionName": permission});
+        let (status, body) = h.post(t, t.admin, "profile-system-permissions", grant).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+    }
+    let collection = h.collection_id(t, "cases").await;
+    let crud = json!({"profileId": profile, "collectionId": collection,
+        "canCreate": true, "canRead": true, "canEdit": true, "canDelete": true});
+    let (status, body) = h.post(t, t.admin, "profile-object-permissions", crud).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let mut admin = h.tdb.admin().await;
+    let title: Uuid = sqlx::query_scalar("SELECT id FROM field WHERE collection_id = $1 AND name = 'title'")
+        .bind(collection)
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+    drop(admin);
+    let hide = json!({"profileId": profile, "fieldId": title, "visibility": "HIDDEN"});
+    let (status, body) = h.post(t, t.admin, "profile-field-permissions", hide).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let requester = h.user(t, "masked@tenant-b.example.com", "Offboarder").await;
+    // The requester's bundle hides the title before the export reads.
+    let path = format!("/{}/api/me/permissions", t.slug);
+    let mut converged = false;
+    for _ in 0..200 {
+        let (status, body) = h.get(&path, t, requester).await;
+        if status == StatusCode::OK
+            && body["data"]["attributes"]["fieldPermissions"]["cases"]["title"] == json!("HIDDEN")
+        {
+            converged = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(converged, "the title never became hidden");
+    suspend(&h, tree.north).await;
+    let id = start_as(&h, requester, tree.north).await;
+    assert_eq!(h.exported(id).await.0, "EXPORTED");
+    let file = h
+        .export_call(Method::GET, &h.export_path(id, "/manifest"), requester, None)
+        .await;
+    assert_eq!(file.status, StatusCode::OK);
+    let manifest: Value = serde_json::from_slice(&file.bytes).unwrap();
+    assert_eq!(manifest["complete"], json!(false), "{manifest}");
+    let cases = manifest["contents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["part"] == json!("records/cases"))
+        .unwrap_or_else(|| panic!("no cases content: {manifest}"))
+        .clone();
+    assert_eq!(cases["rows"], cases["stored"], "{manifest}");
+    assert_eq!(cases["hiddenFields"], json!(["title"]), "{manifest}");
+    let digest = crate::org_lifecycle::export::sha256(&file.bytes);
+    let confirm = json!({"data": {"type": OFFBOARDINGS, "id": id,
+        "attributes": {"status": "PURGE_SCHEDULED", "confirmExportSha256": digest}}});
+    let (status, body) = h
+        .call(
+            Method::PATCH,
+            &api_path(t, &format!("{OFFBOARDINGS}/{id}")),
+            t,
+            Some(requester),
+            Some(confirm),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["errors"][0]["code"], json!("EXPORT_INCOMPLETE"), "{body}");
+    let gaps = body["errors"][0]["meta"]["gaps"].to_string();
+    assert!(gaps.contains("records/cases") && gaps.contains("title"), "{body}");
+}

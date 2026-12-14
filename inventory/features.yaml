@@ -2987,14 +2987,28 @@
   decisionSource: reviewed
   why: "Kelta Next only (Craig, 2026-12-11): a provider signs a customer up, suspends it for non-payment and hands back and erases its data when it leaves"
   target: { repo: kn-core, phase: 9 }
-  status: planned
+  status: complete
   owns: []
   docs:
     - "kn-dev:specs/p9/README.md"
-  tests: []
+    - "kn-dev:specs/p9/12-node-lifecycle.md"
+  tests:
+    - "kn-core:authz_it::org_node_provisions"
+    - "kn-core:authz_it::org_node_end_work"
+    - "kn-core:authz_it::org_node_tools"
+    - "kn-core:authz_it::offboarding"
+    - "kn-core:authz_it::offboarding_export"
+    - "kn-core:authz_it::offboarding_purge"
+    - "kn-core:org_tree_it::offboarding"
+    - "kn-core:records_it::freeze"
+    - "kn-core:core_org_tree::templates::tests"
+    - "kn-core:core_org_tree::lifecycle::tests"
+    - "kn-files:consumer::it::records_erased_deletes_each_parent"
+    - "kn-identity:it::sweeps::anonymized_user_loses_every_credential"
+    - "kn-dev:acceptance/org-tree/tests/provisioning.spec.ts"
+    - "kn-dev:acceptance/org-tree/tests/offboarding.spec.ts"
   notes: |
-    planned: slice p9/12
-
+    slice p9/12 (built 2026-12-14, security; §5 Q1–Q6 decided as recommended): templates as config, one-transaction provisioning, suspension ending the subtree's work, the four org-node flow tools, the offboarding freeze (kn-core 0161, 0162), the requester-only export, the confirmed purge with tombstones, `records.purged`/`records.erased`, kn-files' erasure and kn-identity's anonymized-user sweep. Decided gaps: the spec's §10.
 - id: core.tenancy.credentials-vault
   name: "Credentials vault (typed, encrypted, OAuth-capable)"
   area: core.tenancy

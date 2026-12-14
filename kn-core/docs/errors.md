@@ -573,3 +573,25 @@ reserves the plan before the handler and records the outcome after it (D10).
 | `403` | `FORBIDDEN` | `meta.reason: delegated` on a `subtree-admin` operation (R31); `meta.reason: nodeAdmin` for a member a node admin may not change |
 | `429` | `INVITATION_LIMIT_EXCEEDED` | more invitations in the last hour than `org-tree.invitations.max-per-hour`, with `Retry-After` |
 | `400` | `orgNodeNotInReach` | a field error: a parent or invited node out of the binding's reach |
+
+## Node lifecycle (kn-dev spec p9/12, `crates/kn-core/src/org_lifecycle/`)
+
+| Status | Code | When |
+|---|---|---|
+| `409` | `ORG_NODE_OFFBOARDING` | a write at, into or out of a frozen subtree (R25–R27): a record create, update, move or delete at a frozen node (`/data/relationships/orgNode`), a reference into it (`/data/relationships/<field>`), a node status write (`/data/attributes/status`); a start at a node whose node, ancestor or descendant is offboarding. `meta.offboarding`. The trigger `kn_org_node_frozen` raises SQLSTATE `KN409`, which kn-db maps to the same answer |
+| `409` | `ORG_NODE_NOT_SUSPENDED` | an offboarding of a node that is not `SUSPENDED` (`meta.status`) |
+| `409` | `ORG_NODE_ROOT` | an offboarding of the root |
+| `409` | `ORG_NODE_PURGE_BLOCKED` | a confirm or resume while something outside the subtree still references it, or a domain is bound in it (`meta.blockers`: `reference`, `domain` with `id`) |
+| `409` | `EXPORT_INCOMPLETE` | a confirm of an export whose manifest is not complete (`meta.gaps`: the contents whose `rows` differ from `stored` or that hide fields) |
+| `409` | `INVALID_STATUS_TRANSITION` | a transition R57 does not list (a restart from `CANCELLED`; an early erase before `PURGED`) |
+| `403` | `OFFBOARDING_NEEDS_SESSION` | fetching the export, confirming, resuming or erasing with a PAT or a delegated token (R58) |
+| `403` | `FORBIDDEN` | `meta.reason: requester` for a confirm, resume or retry by anyone but the requester |
+| `403` | `ORG_NODE_NOT_ENFORCED` | a node admin's template write or offboarding (the routes are `root-only`) |
+| `400` | `exportNotConfirmed` | a field error: `confirmExportSha256` is not the manifest's digest |
+| `400` | `rootTypeReserved`, `settingNotNodeScoped`, `seedCollectionNotNodeScoped`, `seedReference`, `seedCycle` | field errors of a template save (R1–R5) |
+| `400` | `adminProfileMissing` | a provision names `admin` but the template has no `adminProfile` |
+| — | `EXPORT_BUSY`, `EXPORT_TOO_LARGE`, `EXPORT_ERROR`, `ORG_CONTEXT_ENDED`, `UNCONFIRMED` | an offboarding's `errorCode` (R30, R34, R37) |
+
+A provision's error from a template part carries `meta.template.member` (e.g. `/seed/1`) beside
+the pipeline's `source.pointer`. The flow tools answer `OrgNode.Forbidden`, `NotFound`,
+`Conflict`, `Invalid` and `Busy` (`docs/flows.md` → Org node tools).

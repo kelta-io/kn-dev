@@ -1,9 +1,10 @@
 # P9.12 — Node lifecycle
 
-> **Status:** 🟡 Spec reviewed. §5 Q1–Q6 are decided as recommended (Craig's standing approval,
-> 2026-12-13). The reviewer bot's 36 findings are answered in §9 (kelta-io/kn-dev#1049). No code,
-> no contract and no passing test exists. Rule numbers were kept through the review; R57 and R58
-> were added by it and sit with the offboarding rules.
+> **Status:** 🔵 Implemented (2026-12-14, PR `feat(p9): p9/12 node lifecycle`), in review. §5 Q1–Q6
+> are decided as recommended (Craig's standing approval, 2026-12-13). The reviewer bot's 36
+> findings are answered in §9 (kelta-io/kn-dev#1049). Rule numbers were kept through the review;
+> R57 and R58 were added by it and sit with the offboarding rules. The gaps the implementer decided
+> are in §10.
 > **Security slice:** it creates nodes, settings, records and invitations in one step, ends work
 > across a subtree, and erases a subtree's data for good: its records, history, search documents,
 > files, assignments and the accounts only it held. Every one of these runs on a security path or
@@ -176,8 +177,8 @@ Implementation notes (R20, R21): `org-node.provision`'s `admin` needs 07 R20's s
 
 | # | Rule | Reference |
 |---|---|---|
-| R53 | **Tombstones.** `org-node-tombstones` is a read-only system collection (`kind: data`, `treeScope: root`, table `org_node_tombstone`), one row per purged node: `id` (the node's id), `parent` (the parent's id, a node or another tombstone), `nodeType` (the type's name, copied: no foreign key, so a type a tombstone names can still be deleted), `externalKey`, `depth`, `offboarding` and `purgedAt` (§5 Q6). It holds no `name` or `description`. Reads need `MANAGE_ORG_TREE` or `VIEW_SETUP` at a root binding (`root-only`). Rows are never deleted. A new node may take a purged node's `externalKey` (the unique index covers live nodes only). Node ids are UUIDv7 and never reused, so an id in the audit log, a finished `job-run` or an event resolves to a node or a tombstone. | 01 C12 |
-| R54 | **Events and audit.** New audit types (spec p2/11, kn-protocol's catalog first; target `org-node` or the new `org-node-offboarding`): `org-node.provisioned`, `org-node.offboarding-started`, `org-node.offboarding-cancelled`, `org-node.export-ready`, `org-node.export-failed`, `org-node.export-downloaded`, `org-node.purge-scheduled`, `org-node.purge-blocked`, `org-node.purged`, `org-node.export-erased`, `user.anonymized`. They name ids, counts and statuses, never a node's name, an `externalKey` or a record value. New platform events through the outbox, on `KELTA_RECORDS`: `records.purged` (subject `kelta.record.purged.<collection>`) and `records.erased` (subject `kelta.record.erased.<collection>`), both `{collection, ids (1–500), offboarding}` with `orgNodeId` N; and `org-node.purged` (`{offboarding, nodes}`). | rule 8; p2/11 |
+| R53 | **Tombstones.** `org-node-tombstones` is a read-only system collection (`kind: log`, `treeScope: root`, table `org_node_tombstone`; §10 D3), one row per purged node: `id` (the node's id), `parent` (the parent's id, a node or another tombstone), `nodeType` (the type's name, copied: no foreign key, so a type a tombstone names can still be deleted), `externalKey`, `depth`, `offboarding` and `purgedAt` (§5 Q6). It holds no `name` or `description`. Reads need `MANAGE_ORG_TREE` or `VIEW_SETUP` at a root binding (`root-only`). Rows are never deleted. A new node may take a purged node's `externalKey` (the unique index covers live nodes only). Node ids are UUIDv7 and never reused, so an id in the audit log, a finished `job-run` or an event resolves to a node or a tombstone. | 01 C12 |
+| R54 | **Events and audit.** New audit types (spec p2/11, kn-protocol's catalog first; target `org-node` or the new `org-node-offboarding`): `org-node.provisioned`, `org-node.offboarding-started`, `org-node.offboarding-cancelled`, `org-node.export-ready`, `org-node.export-failed`, `org-node.export-downloaded`, `org-node.purge-scheduled`, `org-node.purge-blocked`, `org-node.purged`, `org-node.export-erased`, `user.anonymized`. They name ids, counts and statuses, never a node's name, an `externalKey` or a record value. New platform events through the outbox, on `KELTA_RECORDS`: `records.purged` (subject `kelta.record.purged.<tenantId>.<collection>`) and `records.erased` (subject `kelta.record.erased.<tenantId>.<collection>`; §10 D1), both `{collection, ids (1–500), offboarding}` with `orgNodeId` N; and `org-node.purged` (`{offboarding, nodes}`). | rule 8; p2/11 |
 
 ### Tags and isolation
 
@@ -295,9 +296,9 @@ against a real Postgres (kn-core's `*_it` targets).
 | R27 | kn-core DB `org_tree_it::offboarding::{freeze_trigger_covers_node_tables, trigger_fires_inside_the_statement, partial_index_probe_when_nothing_is_frozen, delete_passes_only_while_purging}`, `records_it::freeze::record_delete_passes_only_while_purging` | DB |
 | R28 | `offboarding.spec.ts › a purge needs the fetched manifest's digest` (a cancel while scheduled: `SUSPENDED` with no `offboarding`, the manifest `404`, a write at A2 passes, no restart from `CANCELLED`); kn-core DB `org_tree_it::offboarding::{cancel_waits_for_an_export_page_and_deletes_its_part, purging_cannot_be_cancelled}` | black-box; DB |
 | R29 | `offboarding.spec.ts › offboardings are listed without their files` | black-box |
-| R30 | kn-core DB `authz_it::offboarding_export::quiesce_timeout_is_export_busy` (a transaction holding an id across the start: `EXPORT_BUSY`, then the retry passes once it ended), `…::a_user_part_without_manage_users_is_incomplete` (the export reads as the requester); not yet: `ends_when_the_requester_loses_its_root_assignment` (the job's hop check is 06's, `kn_jobs` `GiveUp::ContextEnded` → `ORG_CONTEXT_ENDED` in `export::give_up`) | DB |
+| R30 | kn-core DB `authz_it::offboarding_export::quiesce_timeout_is_export_busy` (a transaction holding an id across the start: `EXPORT_BUSY`, then the retry passes once it ended), `…::ends_when_the_requester_loses_its_root_assignment` (the requester's root assignment suspended mid-export: `EXPORT_FAILED`, `ORG_CONTEXT_ENDED`, nothing held), `…::a_user_part_without_manage_users_is_incomplete` (the export reads as the requester) | DB |
 | R31, R32 | `offboarding.spec.ts › the export holds the subtree and nothing else` (nodes, assignments, users, node values and the records of A2 and D, none of A1's or B's; each part's digest is the manifest's); kn-core DB `authz_it::offboarding_export::export_holds_only_the_subtree_and_only_the_requester_fetches` | black-box; DB |
-| R33 | kn-core DB `authz_it::offboarding_export::a_user_part_without_manage_users_is_incomplete` (a requester without `MANAGE_USERS`: `users` `rows` < `stored`, `complete` false, the confirm `409 EXPORT_INCOMPLETE` naming `users`); `offboarding.spec.ts › the export holds the subtree and nothing else` (`complete` is true); not yet: `a_masked_field_makes_it_incomplete` | DB; black-box |
+| R33 | kn-core DB `authz_it::offboarding_export::a_user_part_without_manage_users_is_incomplete` (a requester without `MANAGE_USERS`: `users` `rows` < `stored`, `complete` false, the confirm `409 EXPORT_INCOMPLETE` naming `users`); `offboarding.spec.ts › the export holds the subtree and nothing else` (`complete` is true); kn-core DB `authz_it::offboarding_export::a_masked_field_makes_it_incomplete` (a field hidden from the requester's profile: the content's `hiddenFields` names it, `complete` false, the confirm `409 EXPORT_INCOMPLETE` naming it) | DB; black-box |
 | R34 | kn-core DB `authz_it::offboarding_export::a_failed_export_restarts_from_nothing`, `…::export_holds_only_the_subtree_and_only_the_requester_fetches` (the stored manifest is its own RFC 8785 form), `…::tenant_cap_fails_the_export` (`EXPORT_FAILED`, `EXPORT_TOO_LARGE`, no part held), unit `org_lifecycle::export::tests` | DB |
 | R35 | `offboarding.spec.ts › only the requester fetches the export` (the headers; a second System Administrator at the root, a member and tenant B get `404` or `403`); kn-core DB `authz_it::offboarding_export::export_holds_only_the_subtree_and_only_the_requester_fetches` (the headers, the audit, another admin, a member and tenant A refused) | black-box; DB |
 | R36 | `offboarding.spec.ts › attachments are held for the export, then erased` (needs kn-files: after the purge the requester lists and downloads the record's attachment and the second System Administrator cannot); kn-core unit `internal::record_access::tests::purged_record_answers_from_the_ledger` (`exists` true, `read` the requester at its assignment only, never through a delegation, `update` false), DB `authz_it::offboarding_purge::never_writes_outside_the_subtree` (the ledger is exactly S's records) | black-box; DB |
@@ -306,7 +307,7 @@ against a real Postgres (kn-core's `*_it` targets).
 | R39 | `offboarding.spec.ts › a purge needs the fetched manifest's digest` (a wrong digest `400`; the second System Administrator `403`); `offboarding.spec.ts › a reference from outside blocks the purge until it is removed`; kn-core DB `authz_it::offboarding_purge::the_confirm_is_the_requesters_and_blockers_refuse_it` (another admin `403` `requester`, a PAT `403 OFFBOARDING_NEEDS_SESSION`, an outside reference `409 ORG_NODE_PURGE_BLOCKED`, the default 24 h fixed on the row, `org-node.purge-scheduled`), `authz_it::offboarding_purge::never_runs_without_a_confirmed_export` (a wrong digest `400 exportNotConfirmed`), `authz_it::offboarding_purge::{delay_floor_wins, a_later_setting_moves_no_scheduled_purge, a_domain_blocks_the_confirm}`. A polymorphic reference has no test: only system collections declare one (`reference.typeField`; a tenant's field on a system collection is refused, p1/07 C15), and those (`approval-requests`, `approval-assignments`, `flow-runs`) are work R42 deletes at S and R52 keeps outside S, so R39's polymorphic branch has no row to find today; the blocker query handles one should a user collection ever declare it | black-box; DB |
 | R40 | `offboarding.spec.ts › a purge needs the fetched manifest's digest` (a cancel while scheduled); kn-core DB `authz_it::offboarding_purge::{never_runs_without_a_confirmed_export, a_block_at_the_start_erases_nothing}` (a job enqueued for an unconfirmed or cancelled row does nothing), `…::{runs_at_not_before, resumes_after_a_crash_at_each_phase}` (every step's commit followed by a fresh job, the outside fingerprinted as in `never_writes_outside_the_subtree`), `authz_it::offboarding_export::expiry_job_erases_without_dry_run` (a scheduled purge whose job is gone is enqueued again) | black-box; DB |
 | R41 | kn-core DB `authz_it::offboarding_purge::never_writes_outside_the_subtree` (the full purge), `…::ends_unfinished_work_first` (a run bound after the suspension's cutoff ends `node-purged`, then goes; a run outside S runs on) | DB |
-| R42 | kn-core DB `authz_it::offboarding_purge::never_writes_outside_the_subtree` (documents and node settings outside S fingerprinted); not yet: one row of each table at S, `lowers_document_usage` | DB |
+| R42 | kn-core DB `authz_it::offboarding_purge::never_writes_outside_the_subtree` (documents and node settings outside S fingerprinted), `…::one_row_of_each_table_at_s_and_lowers_document_usage` (a row at S of every table `PURGED` lists, gone after the purge; the document's stored bytes leave `document_usage`; `purgedDocuments` 1) | DB |
 | R43 | `offboarding.spec.ts › a purge erases the subtree and leaves tombstones` (the records are `404`, their `_history` is empty); kn-core DB `authz_it::offboarding_purge::never_writes_outside_the_subtree` (every row outside S and every row of the other tenant fingerprinted before and after; the records `404`, their versions gone, the ledger exactly S's records) | black-box; DB |
 | R44 | `offboarding.spec.ts › a purge erases the subtree and leaves tombstones` (a record deleted at D before the offboarding has no `_history` left); kn-core DB `authz_it::offboarding_purge::never_writes_outside_the_subtree` (a record deleted at S before), `…::a_record_moved_out_keeps_its_history` | black-box; DB |
 | R45 | kn-core DB `authz_it::offboarding_purge::a_block_at_the_start_erases_nothing` (a reference written past the freeze blocks at the start, nothing in the ledger, `org-node.purge-blocked`, a cancel `409`, a PAT resume `403`, the requester's resume after the reference is gone ends `PURGED`) | DB |
@@ -331,7 +332,7 @@ against a real Postgres (kn-core's `*_it` targets).
 |---|---|
 | New | `kn-protocol/openapi/core/org-lifecycle.yaml`: `POST /api/org-node-provisions`; `GET`, `POST /api/org-node-offboardings`, `GET`, `PATCH /api/org-node-offboardings/{id}`, `GET …/{id}/export/manifest`, `GET …/{id}/export/parts/{n}`, `DELETE …/{id}/export`; `GET /api/org-node-tombstones[/{id}]`; each with `x-kn-tree` and `x-kn-agent` (R55) |
 | New | `schemas/config/types/org-node-templates.v1.schema.json` (generated), `schemas/config/org-node-template-seed.v1.schema.json`; `schemas/org-tree/export-manifest.v1.schema.json` (R32) |
-| New | `schemas/events/`: `records-purged.v1`, `records-erased.v1` (subjects `kelta.record.purged.<collection>`, `kelta.record.erased.<collection>` on `KELTA_RECORDS`), `org-node-purged.v1` payloads; the audit types of R54 in `event-types.v1.yaml`, with examples; audit target type `org-node-offboarding` |
+| New | `schemas/events/`: `records-purged.v1`, `records-erased.v1` (subjects `kelta.record.purged.<tenantId>.<collection>`, `kelta.record.erased.<tenantId>.<collection>` on `KELTA_RECORDS`), `org-node-purged.v1` payloads; the audit types of R54 in `event-types.v1.yaml`, with examples; audit target type `org-node-offboarding` |
 | Changed | `errors.yaml`: `ORG_NODE_OFFBOARDING` (409), `ORG_NODE_NOT_SUSPENDED` (409, `meta.status`), `ORG_NODE_PURGE_BLOCKED` (409, `meta.blockers`), `EXPORT_INCOMPLETE` (409, `meta.gaps`), `OFFBOARDING_NEEDS_SESSION` (403); kn-db's SQLSTATE `KN409` mapped to `ORG_NODE_OFFBOARDING`; field codes `settingNotNodeScoped`, `seedCollectionNotNodeScoped`, `seedReference`, `seedCycle`, `adminProfileMissing`, `exportNotConfirmed`; export `errorCode`s `EXPORT_BUSY`, `EXPORT_TOO_LARGE`, `ORG_CONTEXT_ENDED`, `UNCONFIRMED`; `meta.template` on a provision's failure |
 | Changed | the `org-nodes` read-only relationship `offboarding` (R24); `org-assignments` and `org-nodes` errors (`ORG_NODE_OFFBOARDING`); the flow error catalog (`OrgNode.Forbidden`, `NotFound`, `Conflict`, `Invalid`, `Busy`); `internal/modules.yaml` record-access (R36's ledger answer, described) |
 | Changed | settings: `org-tree.offboarding.purge-delay-hours`, `org-tree.offboarding.min-purge-delay-hours`, `org-tree.offboarding.export-retention-days`, `org-tree.offboarding.unconfirmed-days`, `org-tree.offboarding.quiesce-timeout-ms`, `org-tree.exports.max-tenant-bytes`; permission `OFFBOARD_ORG_NODES`; job types `core.org-node.end-work`, `core.org-node.export`, `core.org-node.purge`, `core.org-node.export-expiry`; flow tools `org-node.provision`, `.suspend`, `.resume`, `.offboard` in `kn-core/metadata/system/records/flow-tools.json` |
@@ -416,3 +417,67 @@ blockers, 12 major, 14 minor, 8 nits. Every finding was accepted; where each is 
 | 34 `body.links` is not `Location` | Fixed: the assertion is removed; `no_location_header` is a DB test. |
 | 35 phase order | Fixed: the phases follow the rule order (R41 work, R42 other rows, R43 records, R44 deleted records' history). |
 | 36 fixed constants | Answered: R32 states why the part size and poll interval are fixed (they shape a file and a wait, not a policy). |
+
+## 10. Implementation notes (decided gaps)
+
+The implementer decided these where the spec was silent or did not match the code. Each is the
+simplest sound reading, recorded here as the operating procedure asks. Items marked **for Craig**
+change a security behavior the spec did not foresee.
+
+- **D1. Record subjects carry the tenant** (R54). `KELTA_RECORDS` subjects are
+  `kelta.record.<kind>.<tenantId>.<collection>` (spec p1/05's `changed` shape), so the new ones are
+  `kelta.record.purged.<tenantId>.<collection>` and `kelta.record.erased.<tenantId>.<collection>`.
+  The tenant is in the subject, the envelope and the relay's `X-Tenant-Id` header (kn-nats
+  `headers`), not a `Kn-Tenant-Id` header. kn-files' consumer reads it there (R47).
+- **D2. `org-node.purged` is a triggerable audit event** whose outbox copy is the `KELTA_EVENTS`
+  event (p3/09's audit writer), not a second, separate event: one catalog row, one payload
+  `{offboarding, nodes}`.
+- **D3. Offboardings and tombstones are `kind: log`** (R29, R53): a `data` collection needs a
+  natural key, and neither has a name. They are read-only and never deleted, as the rules say.
+- **D4. The manifest's parts** (R32): `parts[].kind` is `ndjson` or `file` (a document's PDF,
+  `application/pdf`); names are `nodes.ndjson.gz`, `records/<collection>/<k>.ndjson.gz`,
+  `documents/<id>.pdf`; `contents[].part` is `nodes`, `assignments`, `users`, `settings`,
+  `documents` or `records/<collection>`. A domain blocker carries its `id`.
+- **D5. Two new platform writers.** `PlatformWriter::ORG_NODE_PROVISION` may only create
+  `setting-values` (R10: the template, checked against its author at save by R3, is the
+  authority). `PlatformWriter::ORG_NODE_PURGE` may only update `users` (R49); core-authz
+  `users::GrantHolders` lets it through as it does `FEDERATION` and `PORTAL_SIGNUP`, and the purge
+  itself refuses to anonymize a grant holder under the user's row lock. **For Craig.**
+- **D6. The freeze lets the purge's own reference clears through** (R27, R43; migration 0162).
+  Deleting a record that another record of S references with `ON DELETE SET NULL` is an `UPDATE`
+  of the referencing row, which the freeze trigger refused. `org_node_offboarding.purge_xid`
+  (`xid8`) is stamped by each purge page before its delete; the trigger lets an `UPDATE` pass only
+  while that offboarding is `PURGING` and `purge_xid = pg_current_xact_id()`. No setting or GUC
+  opens it. **For Craig.**
+- **D7. The node-admin exception for composed calls.** A provision's node and seeds go through
+  core-api's record entry as the caller (`Origin::Composed`); the entry gives a composed call the
+  same node-admin exemption the HTTP route has, so a node admin's provision is not
+  `ORG_NODE_NOT_ENFORCED` inside its own handler. **For Craig** (security path).
+- **D8. `admin` in the `org-node.provision` tool** (R20): 07 R20's invitation needs a signed-in
+  inviter, which a run never is, so a step that names `admin` fails `OrgNode.Forbidden` at
+  `/data/attributes/admin`.
+- **D9. `OrgNode.Busy` is a job retry** (R21). A tree-lock timeout leaves the step's transaction
+  unusable, so the engine cannot roll back to the step's savepoint: the queue retries the step's
+  job, and a flow-level `Retry` never sees the error. The run succeeds once the lock frees. A
+  clean fix needs kn-db to keep the transaction usable after a savepoint rollback; not done.
+- **D10. What the purge keeps beyond R52.** `search_coverage` (one row per collection, not per
+  record); `member_quota_usage` (keyed by user, tenant-wide, p9/11 R34) and `node_quota`
+  (configuration); `record_version` (configuration history: no config record is at a node).
+  `custom_host` blocks the purge like `org_node_domain` (it lives only while its domain does).
+  p9/11's `org_node_usage`, `org_node_period_usage` and `node_entitlement` rows at S are deleted
+  with the nodes.
+- **D11. Counts are flat keys** (R51): `purgedNodes`, `purgedRecords`, `purgedAssignments`,
+  `purgedDocuments`, `anonymizedUsers`.
+- **D12. Anonymized fields** (R49): tenants cannot add fields to `users` (a system collection), so
+  the kernel personal fields are the whole list; `locale`, `timezone` and `managerId` are kept.
+- **D13. The quiesce horizon is cluster-wide** (R30). `pg_snapshot_xmin` sees every transaction of
+  the Postgres cluster, so a long or idle-in-transaction session in any database makes an export
+  wait, then fail `EXPORT_BUSY` past `org-tree.offboarding.quiesce-timeout-ms`. The runbook says
+  how to find it. **For Craig.**
+- **D14. The purge job's policy.** One job runs steps for at most 120 s, then enqueues a fresh job
+  in the same transaction; 10 attempts from 15 s, doubling. The hourly
+  `core.org-node.export-expiry` re-enqueues a `PURGE_SCHEDULED` or `PURGING` row whose job is gone
+  (output `resumed`).
+- **D15. A polymorphic reference has no row to block** (R39): see R39's test-map row. Open risk:
+  a pending approval request bound outside S on a record of S survives the purge naming a missing
+  record, until approval retention removes it.

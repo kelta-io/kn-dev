@@ -569,6 +569,26 @@ plan below the root (`PLAN_MISMATCH` reason `binding`).
 Repairs: `DdlOp::RebuildNodeMeter` and `RebuildSeatMeters` (the migrate step
 `build-quota-meters`, `kn-core org-tree recount-usage`).
 
+### Node lifecycle (migrations 0160–0162, kn-dev spec p9/12)
+
+| Table | Holds |
+|---|---|
+| `org_node_template` | the `org-node-templates` config rows: `name`, `node_type`, `admin_profile`, `settings`, `seed`. A root table. |
+| `org_node_offboarding` | one row per offboarding, never deleted: `org_node_id` (no foreign key: it outlives the node), `status`, `node_count`, `requested_by`, `requested_assignment_id`, `confirmed_by`, `not_before`, the step times (`export_ready_at`, `export_expires_at`, `export_erased_at`, `confirmed_at`, `purge_started_at`, `purged_at`, `cancelled_at`), `error_code`, `blockers`, `counts`, `phase` and `cursor` (the export's and the purge's progress), `purge_xid`. The manifest's digest is part 0's `sha256`. Status writes are compare-and-set (R57). |
+| `org_node.offboarding_id` | the offboarding that freezes the node's subtree; the partial index `ix_org_node_offboarding` makes the trigger's first probe free when nothing is frozen. |
+| `org_node_export_part` | the export's parts: `n` (0 is the manifest), `name`, `kind` (`manifest`, `ndjson`, `file`), `media_type`, `bytes`, `sha256`, `rows`. Read only by the export job and the download routes (`scan::export_parts_are_read_only_by_their_routes`). |
+| `org_node_purged_record` | the ledger of purged record ids while their export lives (R36): `internal/record_access` answers from it, and the erasure drains it into `records.erased`. |
+| `org_node_tombstone` | one row per purged node: `id`, `parent_id`, `node_type` (a copied name, no foreign key), `external_key`, `depth`, `offboarding_id`, `purged_at`. No name. |
+
+The trigger `kn_org_node_frozen` (migration 0161) runs `BEFORE INSERT OR UPDATE OR DELETE` on the
+tables `core_org_tree::lifecycle::FROZEN` lists and on every user collection's table (core-storage's
+`DdlOp::CreateFrozenTrigger`); `org_node_domain` takes it on `INSERT` only. A frozen row raises
+SQLSTATE `KN409`. A delete passes while the offboarding is `PURGING`, and an update passes only in
+the purge's own transaction (`purge_xid = pg_current_xact_id()`, migration 0162). `UNFROZEN` lists
+the other `org_node_id` tables with their reasons (`freeze_trigger_covers_node_tables`).
+`PURGED`, `BLOCKING`, `KEPT` and `RECORD_IDS` classify every table with a node or a typed record
+id for the purge (R46, `purge_covers_every_node_table`).
+
 ## Export guards (spec p2/20)
 
 `public.kn_export_catalog_guard` and each tenant's `<data_schema>._kn_export_snapshot_guard` are
