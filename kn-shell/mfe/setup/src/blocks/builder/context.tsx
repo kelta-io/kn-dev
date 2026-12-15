@@ -18,8 +18,3 @@ export function useBuilder<T>(select: (state: BuilderState) => T): T {
   const store = useBuilderStore();
   return useSyncExternalStore(store.subscribe, () => select(store.get()));
 }
-
-/** Setup views and record detail layouts share a live design surface. */
-export function useLiveDesign(): boolean {
-  return useBuilder((state) => state.row?.area === 'setup' || state.recordKind?.slot === 'detail.page');
-}

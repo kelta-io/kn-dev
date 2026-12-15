@@ -7,7 +7,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { Profiler, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SETUP_MESSAGES } from '../../i18n.ts';
-import { Canvas } from './Canvas.tsx';
+import { Outline } from './Canvas.tsx';
 import { BuilderContext } from './context.tsx';
 import type { ComponentNode } from './model.ts';
 import { Palette } from './Palette.tsx';
@@ -115,7 +115,7 @@ describe('the view builder', () => {
     const unknown = section('gone', 'kn.retired', '3.2.1');
     const { store, patches } = harness(definitionOf([unknown, section('kept')]));
     await store.load();
-    shown(store, <Canvas />);
+    shown(store, <Outline />);
     expect(screen.getByTestId('builder-unknown-gone').textContent).toContain('kn.retired');
     act(() => store.edit((old) => ({ ...old, description: 'edited' }) as ViewDefinition));
     await act(() => store.save());
@@ -136,7 +136,7 @@ describe('the view builder', () => {
     shown(
       store,
       <>
-        <Canvas />
+        <Outline />
         <UpgradeDialog />
       </>,
     );
@@ -166,7 +166,7 @@ describe('the view builder', () => {
     shown(
       store,
       <Profiler id="canvas" onRender={(_, __, actual) => commits.push(actual)}>
-        <Canvas />
+        <Outline />
       </Profiler>,
     );
     commits.length = 0;
@@ -280,7 +280,7 @@ describe('the view builder', () => {
         CATALOG,
       );
       await store.load();
-      shown(store, <Canvas />);
+      shown(store, <Outline />);
       for (const text of ['One', 'Two', 'inOne', 'inTwo', 'First', 'Second', 'inA', 'inB']) {
         expect(screen.getAllByText(text).length, text).toBeGreaterThan(0);
       }
