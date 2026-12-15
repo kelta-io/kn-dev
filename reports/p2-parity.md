@@ -960,6 +960,10 @@ Every §3 row of a spec from Phase 1 through Phase 2 whose "Visible to a client?
 | C5 | Preview has data and honors visibility. | yes | Today's comment claims end-user parity that its code lacks. |
 | C6 | Publish by attribute works. Today's three POST routes are not served. | yes | Reference bug. |
 | C8 | Deep links; palette search; history; upgrade. | yes | New in the generalized builder. |
+| C9 | One design surface for every view; the classic canvas is removed. | yes | Two renderers could never match the page (Craig, 2026-12-15). |
+| C10 | A stage that cannot read still draws, with sample data, instead of opening the Outline. | yes | A blank stage is not WYSIWYG (Craig, 2026-12-15). |
+| C11 | Editing happens on the stage itself (selection toolbar, drop line, add-block, inline text), not beside it. | yes | Dashed drop boxes and name labels were the canvas's own drawing, which the stage no longer has (Craig, 2026-12-15). |
+| C12 | The stage applies an edit to its open session and keeps its data, scroll and selection. | yes | Today every draft change opens a new session (`Preview.tsx` `revision`), which re-reads and flashes (Craig, 2026-12-15). |
 
 ### P2.36 — Bundles (`specs/p2/36-bundles.md`)
 
