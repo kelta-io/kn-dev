@@ -6,7 +6,7 @@
 import { Badge, Button, Input, useT } from '@kn/ui';
 import { type ReactNode, useMemo, useState } from 'react';
 import { useBuilder, useBuilderStore } from './context.tsx';
-import { addComponent, addField, COMPONENT_DRAG, clickPlace, slotAccepts } from './edits.ts';
+import { addComponent, addField, COMPONENT_DRAG, clickPlace, endDrag, slotAccepts, startDrag } from './edits.ts';
 import { formable, placedFields } from './recordPage.ts';
 import type { Descriptor } from './store.ts';
 
@@ -53,7 +53,11 @@ export function Palette(): ReactNode {
               variant="secondary"
               size="sm"
               draggable
-              onDragStart={(event) => event.dataTransfer.setData(COMPONENT_DRAG, entry.key)}
+              onDragStart={(event) => {
+                event.dataTransfer.setData(COMPONENT_DRAG, entry.key);
+                startDrag({ key: entry.key });
+              }}
+              onDragEnd={endDrag}
               onClick={() => addComponent(store, entry, t)}
             >
               {entry.displayName}

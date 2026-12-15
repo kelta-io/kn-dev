@@ -8,9 +8,8 @@ import { Button, Field, Input, NativeSelect, useT } from '@kn/ui';
 import { type ReactNode, useId } from 'react';
 import { ActionEditor } from './Actions.tsx';
 import { BindingEditor, emptyBinding, isBinding, isMessage } from './Binding.tsx';
-import { intoPlace } from './Canvas.tsx';
 import { useBuilder, useBuilderStore } from './context.tsx';
-import { descriptorOf } from './edits.ts';
+import { descriptorOf, intoPlace } from './edits.ts';
 import {
   type BuilderNode,
   type ComponentNode,

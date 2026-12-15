@@ -7,6 +7,32 @@ import type { BuilderStore, Descriptor } from './store.ts';
 export const COMPONENT_DRAG = 'application/x-kn-component';
 export const NODE_DRAG = 'application/x-kn-node';
 
+/**
+ * What is being dragged, for the stage's drop indicator: a browser hides a drag's data until the
+ * drop, so the drag's start says what it carries (R31).
+ */
+export const dragging: { key: string | null; node: string | null } = { key: null, node: null };
+
+export const startDrag = (what: { key?: string; node?: string }): void => {
+  dragging.key = what.key ?? null;
+  dragging.node = what.node ?? null;
+};
+
+export const endDrag = (): void => startDrag({});
+
+/** Whether the drag in progress would be refused at `where` (R31): a full or non-accepting slot, or a cycle. */
+export function dragRefused(store: BuilderStore, where: Place): boolean {
+  if (dragging.node !== null) {
+    const moving = locate(store.definition, dragging.node)?.node;
+    return (
+      (where.parent !== null && isWithin(store.definition, where.parent, dragging.node)) ||
+      !slotHasRoom(store, where, dragging.node) ||
+      (moving?.kind === 'component' && !takes(store, where, moving.type))
+    );
+  }
+  return dragging.key !== null && (!slotHasRoom(store, where) || !takes(store, where, dragging.key));
+}
+
 export function descriptorOf(store: BuilderStore, key: string): Descriptor | undefined {
   return store.get().catalog.find((entry) => entry.key === key);
 }
@@ -142,4 +168,23 @@ export function addField(store: BuilderStore, field: string, label: string, t: T
   const node: ComponentNode = { ...newComponent(store.definition, entry.key, entry.version), props: { field } };
   store.edit((definition) => insertNode(definition, where, node), t('core.builder.added', { name: label }));
   store.select(node.id);
+}
+
+/** Into the first slot of the sibling before: where "Move in" goes. */
+export function intoPlace(store: BuilderStore, id: string): Place | null {
+  const found = locate(store.definition, id);
+  if (found === undefined || found.index === 0) {
+    return null;
+  }
+  const siblings = [...walk(store.definition)].filter(
+    (item) => item.parent === found.parent && item.slot === found.slot,
+  );
+  const before = siblings[found.index - 1]?.node;
+  if (before?.kind !== 'component') {
+    return null;
+  }
+  const slot = descriptorOf(store, before.type)?.slots[0];
+  return slot === undefined
+    ? null
+    : { parent: before.id, slot: slot.name, index: (before.slots[slot.name] ?? []).length };
 }

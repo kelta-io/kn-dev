@@ -7338,6 +7338,8 @@ export type ComponentDescriptorProp = {
   "x-kn-state"?: "boolean" | "integer" | "string" | "string-array";
   /** The prop's value is an icon name of kn-protocol `ui/icons/icon-set.json` (kn-dev spec p8/14 R3, R5): any other string is `VIEW_PROP_INVALID` at the node, in kn-core, kn-ui-core and `@kn/blocks`' check. A string prop only. The builder edits it with `kn.icon-picker`. */
   "x-kn-icon"?: true;
+  /** The builder edits the prop's text in place on its stage (kn-dev spec p2/35 R33): a double click on the node opens a text field when the value is a literal string or a `$message` binding. A string prop only. An annotation: it never changes what validates. */
+  "x-kn-inline"?: true;
   /** The prop's value is a value format (kn-protocol `schemas/ui/value-format.v1`, kn-dev spec p8/14 R16): a member that does not fit its `kind`, `minDigits` above `digits`, or a `unit` kind's unit that `ui/units.json` does not list is `VIEW_PROP_INVALID` at the member, in kn-core, kn-ui-core and `@kn/blocks`' check. An object prop only. */
   "x-kn-value-format"?: true;
   /** The prop's literal value names a view source the component reads whole, with its paging (kn-dev spec p4/16 G2): on a view node the value must name an entry of the view's `sources` (`VIEW_SOURCE_UNRESOLVED`, a draft's warning and a publish's error). A string prop only, given literally. The node holds that source while it is mounted, as a binding into it would. An annotation: it never changes what validates the prop itself. */

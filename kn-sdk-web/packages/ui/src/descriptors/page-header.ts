@@ -7,7 +7,7 @@ export const pageHeaderDescriptor: ComponentDescriptor = {
   description: "The page's h1 with a description and actions.",
   category: 'layout',
   icon: 'layout-grid',
-  version: '1.1.0',
+  version: '1.2.0',
   placements: ['view'],
   surface: 'runtime',
   renderers: ['web', 'apple'],
@@ -22,6 +22,7 @@ export const pageHeaderDescriptor: ComponentDescriptor = {
         type: 'string',
         title: 'Title',
         'x-kn-bindable': true,
+        'x-kn-inline': true,
         'x-kn-order': 0,
       },
       titleTestId: {

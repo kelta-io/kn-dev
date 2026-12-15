@@ -4,6 +4,7 @@ import {
   COALESCE_MS,
   type ComponentNode,
   commit,
+  duplicateNode,
   EMPTY_DEFINITION,
   insertNode,
   isWithin,
@@ -18,6 +19,7 @@ import {
   startHistory,
   UNDO_DEPTH,
   undo,
+  walk,
 } from './model.ts';
 
 const nodeAt = (definition: ViewDefinition, id: string): ComponentNode =>
@@ -113,5 +115,35 @@ describe('undo', () => {
     }
     expect(history.past).toHaveLength(UNDO_DEPTH);
     expect(commit(undo(history), edit('new'), 1e9).future).toEqual([]);
+  });
+});
+
+describe('duplicateNode (spec p2/35 R30)', () => {
+  const leaf = (id: string, children: ComponentNode[] = []): ComponentNode => ({
+    kind: 'component',
+    id,
+    type: 'kn.section',
+    componentVersion: '1.0.0',
+    props: { title: id },
+    slots: children.length > 0 ? { children } : {},
+    events: {},
+  });
+  const base = { schemaVersion: 1, state: {}, sources: {}, actions: {} };
+
+  it('copies the node and everything under it with new ids, right after the original', () => {
+    const definition = { ...base, nodes: [leaf('a', [leaf('b')]), leaf('c')] } as unknown as ViewDefinition;
+    const copy = duplicateNode(definition, 'a');
+    expect(copy).toBeDefined();
+    const ids = [...walk(copy?.definition as ViewDefinition)].map(({ node }) => node.id);
+    expect(ids).toEqual(['a', 'b', 'a2', 'b2', 'c']);
+    expect(copy?.id).toBe('a2');
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it('answers nothing for an unknown id and leaves its input alone', () => {
+    const definition = { ...base, nodes: [leaf('a')] } as unknown as ViewDefinition;
+    expect(duplicateNode(definition, 'missing')).toBeUndefined();
+    duplicateNode(definition, 'a');
+    expect(definition.nodes).toHaveLength(1);
   });
 });

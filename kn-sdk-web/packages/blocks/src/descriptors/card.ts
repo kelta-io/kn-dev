@@ -8,7 +8,7 @@ export const cardDescriptor: ComponentDescriptor = {
   description: 'A titled surface for a block of content. With a route, its title is its one link.',
   category: 'layout',
   icon: 'square',
-  version: '2.1.0',
+  version: '2.2.0',
   placements: ['view'],
   surface: 'runtime',
   renderers: ['web', 'apple'],
@@ -17,7 +17,7 @@ export const cardDescriptor: ComponentDescriptor = {
     type: 'object',
     additionalProperties: false,
     properties: {
-      title: { ...TEXT, title: 'Title', 'x-kn-order': 0 },
+      title: { ...TEXT, title: 'Title', 'x-kn-inline': true, 'x-kn-order': 0 },
       description: { ...TEXT, title: 'Description', 'x-kn-order': 1 },
       headingLevel: { ...HEADING_LEVEL, 'x-kn-order': 2 },
       route: { ...ROUTE, description: 'The title links to this route.', 'x-kn-order': 3 },

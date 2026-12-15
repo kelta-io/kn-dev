@@ -6,7 +6,7 @@
 import { Badge, cn, useT } from '@kn/ui';
 import { type DragEvent, type KeyboardEvent, memo, type ReactNode, useCallback } from 'react';
 import { useBuilder, useBuilderStore } from './context.tsx';
-import { COMPONENT_DRAG, descriptorOf, dropComponent, dropNode, NODE_DRAG } from './edits.ts';
+import { COMPONENT_DRAG, dropComponent, dropNode, endDrag, intoPlace, NODE_DRAG, startDrag } from './edits.ts';
 import {
   type BuilderNode,
   type ComponentNode,
@@ -17,7 +17,6 @@ import {
   type Place,
   removeNode,
   siblingPlace,
-  walk,
 } from './model.ts';
 import { Preview } from './Preview.tsx';
 import { fieldLabel, RECORD_CONTROL, RECORD_FIELD } from './recordPage.ts';
@@ -167,25 +166,6 @@ function keyMove(store: BuilderStore, id: string, key: string): boolean {
   return true;
 }
 
-/** Into the first slot of the sibling before: where "Move in" goes. */
-export function intoPlace(store: BuilderStore, id: string): Place | null {
-  const found = locate(store.definition, id);
-  if (found === undefined || found.index === 0) {
-    return null;
-  }
-  const siblings = [...walk(store.definition)].filter(
-    (item) => item.parent === found.parent && item.slot === found.slot,
-  );
-  const before = siblings[found.index - 1]?.node;
-  if (before?.kind !== 'component') {
-    return null;
-  }
-  const slot = descriptorOf(store, before.type)?.slots[0];
-  return slot === undefined
-    ? null
-    : { parent: before.id, slot: slot.name, index: (before.slots[slot.name] ?? []).length };
-}
-
 const CanvasNode = memo(function CanvasNode({ node }: { readonly node: BuilderNode }): ReactNode {
   const t = useT();
   const store = useBuilderStore();
@@ -247,7 +227,9 @@ const CanvasNode = memo(function CanvasNode({ node }: { readonly node: BuilderNo
       onDragStart={(event) => {
         event.stopPropagation();
         event.dataTransfer.setData(NODE_DRAG, node.id);
+        startDrag({ node: node.id });
       }}
+      onDragEnd={endDrag}
     >
       {invalid ? <Badge tone="danger">{t('core.builder.hasError')}</Badge> : null}
       {node.kind === 'text' ? (

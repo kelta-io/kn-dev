@@ -16,6 +16,7 @@ import { useQuery } from '@tanstack/react-query';
 import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useBuilder, useBuilderStore } from './context.tsx';
 import { locate } from './model.ts';
+import { StageOverlay } from './StageOverlay.tsx';
 import type { MessageCatalog } from './store.ts';
 
 type Messages = Readonly<Record<string, string | Readonly<Record<string, string>>>>;
@@ -253,7 +254,7 @@ export function Preview({ designing = false }: { readonly designing?: boolean } 
       <div
         ref={surface}
         data-designing={designing}
-        className={cn('layout-record w-full', WIDTHS[width])}
+        className={cn('layout-record relative w-full', WIDTHS[width])}
         onClickCapture={(event) => {
           if (!designing || !(event.target instanceof Element)) return;
           event.preventDefault();
@@ -286,6 +287,7 @@ export function Preview({ designing = false }: { readonly designing?: boolean } 
             />
           )}
         </ViewBlocks>
+        {designing && <StageOverlay surface={surface} />}
       </div>
     </section>
   );
