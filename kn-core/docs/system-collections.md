@@ -92,10 +92,10 @@ Immutable: `slug`.
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `slug` | `STRING` | `slug` | required, unique, ≤ 63 chars, pattern `^[a-z][a-z0-9-]{1,61}[a-z0-9]$` | URL slug the tenant is reached at. |
 | `name` | `STRING` | `name` | required, ≤ 200 chars | Display name of the tenant organization. |
 | `edition` | `STRING` | `edition` | required, ≤ 64 chars | Licensed platform edition, which sets the tenant's feature ceiling. |
@@ -110,10 +110,10 @@ Immutable: `tenantId`, `userType`.
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `tenantId` | `LOOKUP` → `tenants` | `tenant_id` |  | Tenant that owns this record. |
 | `email` | `STRING` | `email` | unique, ≤ 320 chars, pattern `^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$` | Email address. Null for a module's service principal. |
 | `userType` | `STRING` | `user_type` | required, default `"INTERNAL"`, one of INTERNAL, PORTAL, SERVICE, ≤ 20 chars | INTERNAL for staff users, PORTAL for external/portal users, SERVICE for a module install's service principal (read-only). |
@@ -138,10 +138,10 @@ Profiles · table `profile` · kernel · kind `config` · tenancy `tenant` · na
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `name` | `STRING` | `name` | required, unique, ≤ 255 chars | Human-readable name. |
 | `description` | `STRING` | `description` |  | Free-text description of what this record is for. |
 | `isSystem` | `BOOLEAN` | `is_system` | system-maintained, default `false` | Whether the row ships with the platform and cannot be deleted. |
@@ -158,10 +158,10 @@ Collections · table `collection` · kernel · kind `config` · tenancy `tenant`
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `name` | `STRING` | `name` | required, unique, ≤ 100 chars | API name of the collection; it forms the path /api/<name>. |
 | `displayName` | `STRING` | `display_name` | ≤ 100 chars | Label shown in the UI instead of the raw name. |
 | `description` | `STRING` | `description` | ≤ 500 chars | Free-text description of what this record is for. |
@@ -191,10 +191,10 @@ Immutable: `collectionId`, `columnName`.
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `collectionId` | `MASTER_DETAIL` → `collections` | `collection_id` | required | Collection this row belongs to. |
 | `name` | `STRING` | `name` | required, ≤ 100 chars | API name of the field, as it appears in JSON:API attributes. |
 | `displayName` | `STRING` | `display_name` | ≤ 100 chars | Label shown in the UI instead of the raw name. |
@@ -238,10 +238,10 @@ Field Types · table `field_type` · kernel · kind `config` · tenancy `tenant`
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `key` | `STRING` | `key` | required, unique, ≤ 50 chars, pattern `^[A-Z][A-Z0-9_]*$` | The catalog key a field's type names. |
 | `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | Label. |
 | `description` | `STRING` | `description` | ≤ 500 chars | What the type is for. |
@@ -272,10 +272,10 @@ Immutable: `key`.
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `key` | `STRING` | `key` | required, unique, ≤ 100 chars, pattern `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$` | The natural key, as a route's `target.ref`, a record action key and (slice 29) a view node's `type` name it. The first segment names who owns the component: `kn.` kn-sdk-web's catalog, `shell.` the shell, `core.` core's pages (whose code is the setup bundle's or the shell's), `<module id>.` a module (Phase 4). Immutable. |
 | `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The catalog page's and the builder palette's label. |
 | `description` | `STRING` | `description` | ≤ 1000 chars | What the component is for, in one or two sentences. |
@@ -303,10 +303,10 @@ Audit events · table `audit_event` · core package · kind `log` · tenancy `te
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `eventType` | `STRING` | `event_type` | required, ≤ 100 chars | A catalog name. |
 | `category` | `STRING` | `category` | required, ≤ 50 chars | Copied from the entry when stored. |
 | `severity` | `STRING` | `severity` | required, ≤ 10 chars | Copied from the entry when stored. |
@@ -334,10 +334,10 @@ Config applies · table `config_apply` · core package · kind `log` · tenancy 
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `environment` | `STRING` | `environment` | required, ≤ 100 chars | The overlay the tree was planned for. |
 | `mode` | `STRING` | `mode` | required, ≤ 10 chars | full or merge. |
 | `treeDigest` | `STRING` | `tree_digest` | required, ≤ 100 chars | The tree's digest. |
@@ -366,10 +366,10 @@ Immutable: `name`.
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `name` | `STRING` | `name` | required, unique, ≤ 100 chars, pattern `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$` | The envelope's eventType. |
 | `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The label. |
 | `description` | `STRING` | `description` | required, ≤ 500 chars | What it means. |
@@ -399,10 +399,10 @@ Immutable: `name`.
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `name` | `STRING` | `name` | required, unique, ≤ 100 chars, pattern `^[a-z][a-z0-9_-]*$` |  |
 | `displayName` | `STRING` | `display_name` | ≤ 255 chars |  |
 | `description` | `TEXT` | `description` |  |  |
@@ -419,10 +419,10 @@ Immutable: `scope`, `profileId`, `orgNodeId`, `userId`, `key`.
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `scope` | `STRING` | `scope` | required, one of tenant, org-node, profile, user | Where the value applies. `user` values are written only through `/api/me/setting-values`. |
 | `profileId` | `LOOKUP` → `profiles` | `profile_id` |  | The profile of a `profile` value; empty otherwise. |
 | `orgNodeId` | `LOOKUP` → `org-nodes` | `org_node_id` |  | The org node of an `org-node` value, never the root; empty otherwise (kn-dev spec p9/08 R3). |
@@ -440,10 +440,10 @@ Immutable: `name`.
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `name` | `STRING` | `name` | required, unique, ≤ 100 chars, pattern `^[A-Z][A-Z0-9_]*$` | The permission's name, as profiles, routes and collections' permission lists name it. |
 | `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The editor's label. |
 | `description` | `STRING` | `description` | ≤ 500 chars | The editor's help text. |
@@ -467,10 +467,10 @@ Immutable: `profileId`, `permissionName`.
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `profileId` | `MASTER_DETAIL` → `profiles` | `profile_id` | required | The profile that holds the permission. |
 | `permissionName` | `STRING` | `permission_name` | required, ≤ 100 chars, pattern `^[A-Z][A-Z0-9_]*$` | A permissions entry that is not platformOnly, e.g. API_ACCESS. A reference by name (spec p2/08 x-kn-ref): an entry a grant names cannot be deleted. |
 
@@ -484,10 +484,10 @@ Immutable: `profileId`, `collectionId`.
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `profileId` | `MASTER_DETAIL` → `profiles` | `profile_id` | required | The profile. |
 | `collectionId` | `MASTER_DETAIL` → `collections` | `collection_id` | required | The collection. |
 | `canCreate` | `BOOLEAN` | `can_create` | required, default `false` | Create records. |
@@ -505,10 +505,10 @@ Immutable: `profileId`, `fieldId`.
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `profileId` | `MASTER_DETAIL` → `profiles` | `profile_id` | required | The profile. |
 | `fieldId` | `MASTER_DETAIL` → `fields` | `field_id` | required | The field. |
 | `visibility` | `STRING` | `visibility` | required, default `"VISIBLE"`, one of VISIBLE, READ_ONLY, HIDDEN | VISIBLE: read and write; READ_ONLY: read only; HIDDEN: neither. |
@@ -523,10 +523,10 @@ Immutable: `name`.
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `name` | `STRING` | `name` | required, unique, ≤ 100 chars, pattern `^[a-z][a-z0-9-]*$` | The natural key. |
 | `order` | `INTEGER` | `order` | required, default `0` | The tie-break for entries with equal times. |
 | `kind` | `STRING` | `kind` | required, one of versions, entries | `versions` renders record versions; `entries` renders generic results through the attribute names below. |
@@ -549,10 +549,10 @@ Immutable: `name`.
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `name` | `STRING` | `name` | required, unique, ≤ 100 chars, pattern `^[a-zA-Z][a-zA-Z0-9]*$` | The natural key that a route row names in setupCategory. |
 | `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | Label. |
 | `description` | `STRING` | `description` | ≤ 500 chars | What the category holds. |
@@ -568,10 +568,10 @@ UI routes · table `ui_route` · core package · kind `config` · tenancy `tenan
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `name` | `STRING` | `name` | required, unique, ≤ 100 chars, pattern `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$` | The natural key that pages and redirects refer to. The first segment names the package (core., <module id>.), or tenant. for a tenant's own row. |
 | `path` | `STRING` | `path` | required, ≤ 200 chars, pattern `^(/\|(/([a-z0-9][a-z0-9._-]*\|:[a-z][a-zA-Z0-9]*))+)$` | Relative to /{slug}: / or segments, each a literal or a :parameter. The first segment is not api, auth, hooks, login, notify, ui, ws, internal or actuator. |
 | `area` | `STRING` | `area` | required, one of setup, app, portal | Who the route is for: INTERNAL callers get setup and app, PORTAL callers get portal. |
@@ -596,10 +596,10 @@ Immutable: `name`.
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `name` | `STRING` | `name` | required, unique, ≤ 100 chars, pattern `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$` | The natural key a route's target and the generic route name. Immutable. |
 | `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The authors' label; never served before admission. |
 | `description` | `STRING` | `description` | ≤ 1000 chars | What the view is for. |
@@ -621,10 +621,10 @@ Immutable: `name`.
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `name` | `STRING` | `name` | required, ≤ 100 chars, pattern `^[a-z][a-z0-9-]*$` | The natural key among shared rows, and what ui.nav.menu names. Immutable. |
 | `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The app switcher's label. |
 | `description` | `STRING` | `description` | ≤ 500 chars | What the menu is for. |
@@ -645,10 +645,10 @@ Immutable: `collectionId`.
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `collectionId` | `MASTER_DETAIL` → `collections` | `collection_id` | required | The collection the view lists. Immutable; deleting the collection deletes its views. |
 | `name` | `STRING` | `name` | required, ≤ 100 chars, pattern `^[a-z][a-z0-9-]*$` | Unique in the collection, per owner; what a page's `view` prop names. |
 | `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The view selector's label. |
@@ -673,10 +673,10 @@ Immutable: `name`.
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `name` | `STRING` | `name` | required, ≤ 100 chars, pattern `^[a-z][a-z0-9-]*$` | The natural key, and what ui.theme.active names. Immutable. |
 | `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The editor's label. |
 | `description` | `STRING` | `description` | ≤ 500 chars | What the theme is for. |
@@ -695,10 +695,10 @@ Immutable: `name`.
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `name` | `STRING` | `name` | required, ≤ 100 chars, pattern `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)*$` | The natural key a `kn.tree` block's `hierarchy` names: lowercase words, dot-separated as a package's (`core.org-tree`, kn-dev spec p9/13 R6). Immutable. |
 | `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The tree's title. |
 | `description` | `STRING` | `description` | ≤ 500 chars | What the tree shows. |
@@ -714,10 +714,10 @@ Immutable: `name`.
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `name` | `STRING` | `name` | required, ≤ 63 chars, pattern `^[a-z][a-z0-9-]{0,62}$` | The natural key a node's `nodeType` and another type's `allowedParents` name. Immutable. |
 | `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The type's label. |
 | `description` | `STRING` | `description` | ≤ 500 chars | What a node of the type stands for. |
@@ -731,10 +731,10 @@ Org nodes · table `org_node` · core package · kind `data` · tenancy `tenant`
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `name` | `STRING` | `name` | required, ≤ 200 chars | The node's label. Names may repeat, even among siblings (spec p9/01 Q3). |
 | `description` | `STRING` | `description` | ≤ 500 chars | Free text. |
 | `nodeType` | `STRING` | `node_type` | required, ≤ 63 chars | The node's type, an org-node-types name. Its parent's type must be one the type allows, and every child's type must allow it. Only the root has `root`. |
@@ -754,10 +754,10 @@ Immutable: `user`, `orgNode`.
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `user` | `LOOKUP` → `users` | `user_id` | required | The user. Never changes: moving someone is a delete and a create. |
 | `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` | required | The node. Never changes. A node an assignment names cannot be deleted. |
 | `profile` | `LOOKUP` → `profiles` | `profile_id` | required | The profile the user holds at the node. Not a delegation profile; a service profile only at the root of its own SERVICE user. |
@@ -774,10 +774,10 @@ Immutable: `host`.
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `host` | `STRING` | `host` | required, ≤ 253 chars | The host, lower case A-labels (R1, C16). Never changes. |
 | `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` | required | The node the host routes to. A node a domain names cannot be deleted (R7). |
 | `status` | `STRING` | `status` | system-maintained, one of PENDING, ACTIVE, LAPSED | PENDING, ACTIVE or LAPSED; follows custom_host (R12). |
@@ -804,10 +804,10 @@ Immutable: `name`.
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `name` | `STRING` | `name` | required, ≤ 63 chars, pattern `^[a-z][a-z0-9-]{0,62}$` | The natural key a provision names. Immutable. |
 | `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The template's label. |
 | `description` | `STRING` | `description` | ≤ 500 chars | What a node made from it is for. |
@@ -824,10 +824,10 @@ Org node offboardings · table `org_node_offboarding` · core package · kind `l
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` | required, system-maintained | The offboarded node. Kept after the purge deletes the node: its tombstone has the same id (R53). |
 | `status` | `STRING` | `status` | required, system-maintained, one of EXPORTING, EXPORT_FAILED, EXPORTED, PURGE_SCHEDULED, PURGING, PURGE_BLOCKED, PURGED, CANCELLED, ≤ 15 chars | EXPORTING, EXPORT_FAILED, EXPORTED, PURGE_SCHEDULED, PURGING, PURGE_BLOCKED, PURGED or CANCELLED (R57). |
 | `nodeCount` | `INTEGER` | `node_count` | required, system-maintained | The nodes the subtree held when the offboarding started. |
@@ -853,10 +853,10 @@ Org node tombstones · table `org_node_tombstone` · core package · kind `log` 
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `parent` | `STRING` | `parent_id` | ≤ 36 chars, pattern `^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$` | The purged node's parent's id: a live node or another tombstone. |
 | `nodeType` | `STRING` | `node_type` | required, ≤ 63 chars | The node's type, by name (the type may be gone). |
 | `externalKey` | `STRING` | `external_key` | ≤ 200 chars | The node's externalKey, kept so an integration finds what became of it; free again for a live node. |
@@ -872,10 +872,10 @@ Org node domain checks · table `org_node_domain_check` · core package · kind 
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `domain` | `MASTER_DETAIL` → `org-node-domains` | `domain_id` | required | The domain checked. |
 | `result` | `STRING` | `result` | required, one of VERIFIED, RECORD_MISSING, IN_USE, TAKEOVER_PENDING, DNS_ERROR | The check's result (R10). |
 | `checkedAt` | `DATETIME` | `checked_at` | required | When the check ran. |
@@ -891,10 +891,10 @@ Immutable: `domain`.
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `domain` | `STRING` | `domain` | required, ≤ 253 chars | The mail domain, lower case A-labels (R2): it matches an email whose part after the last @, ASCII lower-cased, equals it. Never changes. |
 | `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` | required | The node the domain belongs to. A node an email domain names cannot be deleted (R7). |
 | `signInMethod` | `STRING` | `sign_in_method` | ≤ 63 chars | The auth-methods name of the oidc method the sign-in page starts for this domain (R21, R23): a tenant-wide method or one bound at or above the domain's node. A method an email domain names cannot be deleted. |
@@ -916,10 +916,10 @@ Org node email domain checks · table `org_node_email_domain_check` · core pack
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `domain` | `MASTER_DETAIL` → `org-node-email-domains` | `domain_id` | required | The email domain checked. |
 | `result` | `STRING` | `result` | required, one of VERIFIED, RECORD_MISSING, DNS_ERROR | The check's result (R9). |
 | `checkedAt` | `DATETIME` | `checked_at` | required | When the check ran. |
@@ -935,10 +935,10 @@ Immutable: `key`, `locale`, `messageSet`.
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `key` | `STRING` | `key` | required, ≤ 120 chars, pattern `^[a-z][a-zA-Z0-9]*(\.[a-zA-Z0-9-]+)+$` | The message key block code passes to t(). A key the package does not ship starts tenant. or label. (messageKeyReserved). Immutable. |
 | `locale` | `STRING` | `locale` | required, ≤ 20 chars, pattern `^[a-z]{2,3}([_-][A-Za-z0-9]{2,8})*$` | The locale. Authored spelling is kept; the variants of a key are unique ignoring case. Immutable. |
 | `messageSet` | `STRING` | `message_set` | ≤ 100 chars, pattern `^[a-z][a-z0-9-]*$` | The message set (kn-dev spec p9/08 R11): empty is the base catalog. Immutable. |
@@ -955,10 +955,10 @@ Immutable: `name`.
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `name` | `STRING` | `name` | required, unique, ≤ 100 chars, pattern `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$` | The natural key. A tenant's own rows start `tenant.`. Immutable. |
 | `slot` | `STRING` | `slot` | required, one of detail.page, form.page, detail.tab, detail.rail, detail.actions, list.toolbar, form.section, shell.header, shell.overlay | Where the target renders. |
 | `area` | `STRING` | `area` | required, default `"app"`, one of app, setup | The routes and chrome the row applies to. A row of area app may not name setup code. |
@@ -979,10 +979,10 @@ Immutable: `collectionId`.
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `collectionId` | `MASTER_DETAIL` → `collections` | `collection_id` | required | The user collection the rule belongs to. Immutable. |
 | `name` | `STRING` | `name` | required, ≤ 100 chars | Unique in the collection. |
 | `description` | `STRING` | `description` | ≤ 500 chars |  |
@@ -1004,10 +1004,10 @@ Immutable: `key`.
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `key` | `STRING` | `key` | required, unique, ≤ 100 chars, pattern `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$` | The type's key: a scheduled job's jobType. |
 | `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The label. |
 | `description` | `STRING` | `description` | required, ≤ 500 chars | What a run does. |
@@ -1029,10 +1029,10 @@ Scheduled jobs · table `scheduled_job` · core package · kind `config` · tena
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `name` | `STRING` | `name` | required, unique, ≤ 63 chars, pattern `^[a-z][a-z0-9-]{0,62}$` | The job's key. |
 | `description` | `STRING` | `description` | ≤ 500 chars | What the job is for. |
 | `jobType` | `STRING` | `job_type` | required, ≤ 100 chars | The job type it runs: a job-types key. |
@@ -1057,10 +1057,10 @@ Job runs · table `job_run` · core package · kind `log` · tenancy `tenant`
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `scheduledJob` | `LOOKUP` → `scheduled-jobs` | `scheduled_job_id` | required | The scheduled job it runs. |
 | `jobType` | `STRING` | `job_type` | system-maintained, ≤ 100 chars | The job type it ran. |
 | `trigger` | `STRING` | `trigger` | system-maintained, ≤ 10 chars, pattern `^(SCHEDULE\|MANUAL)$` | SCHEDULE (a slot) or MANUAL (run now). |
@@ -1088,10 +1088,10 @@ Immutable: `key`.
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `key` | `STRING` | `key` | required, unique, ≤ 50 chars, pattern `^[a-z][a-z0-9-]{0,49}$` | The natural key a flow's trigger.type names. |
 | `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The label the designer shows. |
 | `description` | `STRING` | `description` | required, ≤ 1000 chars | What starts a flow of this type. |
@@ -1111,10 +1111,10 @@ Immutable: `key`, `kind`.
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `key` | `STRING` | `key` | required, unique, ≤ 100 chars, pattern `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$` | The natural key a task's tool names. A tenant's key starts tenant. (toolKeyReserved). Immutable. |
 | `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The label the designer shows. |
 | `description` | `STRING` | `description` | ≤ 1000 chars | What the tool does. |
@@ -1145,10 +1145,10 @@ Immutable: `name`.
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `name` | `STRING` | `name` | required, unique, ≤ 63 chars, pattern `^[a-z][a-z0-9-]{0,62}$` | The natural key: unique per tenant, what a subflow tool and a scheduled job name. Immutable. |
 | `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The label the designer and the run history show. |
 | `description` | `STRING` | `description` | ≤ 1000 chars | What the flow is for. |
@@ -1175,10 +1175,10 @@ Immutable: `flow`, `input`, `test`, `mode`, `retryOf`, `collection`, `record`.
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` |  | The org node the record sits at (kn-dev spec p9/06 R9): the context it was created in. |
 | `flow` | `LOOKUP` → `flows` | `flow_id` |  | The flow it runs; null once the flow is deleted (its name and version stay). A launch names it. |
 | `flowName` | `STRING` | `flow_name` | system-maintained, ≤ 63 chars | The flow's name when the run started. |
@@ -1219,10 +1219,10 @@ Flow run steps · table `flow_run_step` · core package · kind `log` · tenancy
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` |  | The org node the record sits at (kn-dev spec p9/06 R9): the context it was created in. |
 | `run` | `LOOKUP` → `flow-runs` | `run_id` | required, system-maintained | The run. |
 | `sequence` | `INTEGER` | `sequence` | system-maintained | Its place in the run, from 1. |
@@ -1251,10 +1251,10 @@ Immutable: `run`, `name`, `key`, `payload`.
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` |  | The org node the record sits at (kn-dev spec p9/06 R9): the context it was created in. |
 | `run` | `LOOKUP` → `flow-runs` | `run_id` | required | The root run it is sent to; a run another run started is refused (FLOW_RUN_NOT_ROOT). |
 | `name` | `STRING` | `name` | required, ≤ 63 chars, pattern `^[a-z][a-z0-9-]{0,62}$` | A signal the run's flow version declares in its signals (FLOW_SIGNAL_UNDECLARED otherwise). |
@@ -1275,10 +1275,10 @@ Immutable: `key`.
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `key` | `STRING` | `key` | required, unique, ≤ 100 chars, pattern `^[a-z][a-z0-9-]*$` | The type's key, as `credentials.credentialType` names it. |
 | `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The label. |
 | `description` | `STRING` | `description` | ≤ 1000 chars | What it is for. |
@@ -1299,10 +1299,10 @@ Immutable: `name`, `credentialType`.
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `name` | `STRING` | `name` | required, unique, ≤ 100 chars, pattern `^[a-z0-9][a-z0-9._-]{0,99}$` | The natural key. |
 | `displayName` | `STRING` | `display_name` | ≤ 200 chars | The label; the name when empty. |
 | `credentialType` | `STRING` | `credential_type` | required, ≤ 100 chars | The `credential-types` key; fixed at create. |
@@ -1318,10 +1318,10 @@ Credential tests · table `credential_test` · core package · kind `log` · ten
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `credential` | `MASTER_DETAIL` → `credentials` | `credential_id` | required | The credential tested. |
 | `status` | `STRING` | `status` | required, one of PASSED, FAILED | PASSED or FAILED. |
 | `code` | `STRING` | `code` | required, ≤ 50 chars, pattern `^[A-Z][A-Z_]*$` | OK when PASSED; else the failure code (spec p3/05 C16). |
@@ -1338,10 +1338,10 @@ Saves to git · table `config_git_push` · core package · kind `log` · tenancy
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `title` | `STRING` | `title` | ≤ 200 chars, pattern `^[^\r\n]+$` | The commit subject and the pull request title; empty: the ui-messages entry core.configGit.commitTitle. |
 | `status` | `STRING` | `status` | required, one of QUEUED, RUNNING, SUCCEEDED, FAILED | QUEUED, RUNNING, SUCCEEDED or FAILED. |
 | `outcome` | `STRING` | `outcome` | one of COMMITTED, NO_CHANGES | On SUCCEEDED: COMMITTED or NO_CHANGES. |
@@ -1375,10 +1375,10 @@ Immutable: `name`, `copyConfig`.
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `name` | `STRING` | `name` | required, ≤ 61 chars, pattern `^[a-z][a-z0-9-]*[a-z0-9]$` | The slug suffix: lower-case letters, digits and single hyphens (C3). Unique in the tenant across every status (R7). Immutable. |
 | `description` | `STRING` | `description` | ≤ 500 chars | Free text; the only attribute PATCH changes. |
 | `slug` | `STRING` | `slug` | required, system-maintained, ≤ 63 chars | <parent slug>--<name>: the sandbox tenant's slug. |
@@ -1405,10 +1405,10 @@ Immutable: `name`, `collection`.
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `name` | `STRING` | `name` | required, unique, ≤ 100 chars, pattern `^[a-z0-9][a-z0-9._-]{0,99}$` | The natural key, unique per tenant; what a flow's approval.submit names. Immutable. |
 | `displayName` | `STRING` | `display_name` | required, ≤ 100 chars |  |
 | `description` | `STRING` | `description` | ≤ 1000 chars |  |
@@ -1433,10 +1433,10 @@ Immutable: `collection`, `record`, `process`, `comment`.
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` |  | The org node the record sits at (kn-dev spec p9/06 R9): the context it was created in. |
 | `collection` | `STRING` | `collection_name` | required, ≤ 63 chars | The record's collection, by name: the type of the record relationship. |
 | `record` | `LOOKUP` | `record_id` | required | The submitted record: polymorphic, its type is collection. |
@@ -1460,10 +1460,10 @@ Approval assignments · table `approval_assignment` · core package · kind `log
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` |  | The org node the record sits at (kn-dev spec p9/06 R9): the context it was created in. |
 | `request` | `LOOKUP` → `approval-requests` | `request_id` | required, system-maintained | The request. |
 | `approver` | `LOOKUP` → `users` | `approver_id` | required, system-maintained | The one user who may decide it. |
@@ -1484,10 +1484,10 @@ Module tasks · table `module_task` · core package · kind `log` · tenancy `te
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `action` | `STRING` | `action` | required, ≤ 100 chars | The manifest action's key. |
 | `status` | `STRING` | `status` | required, ≤ 10 chars | PENDING, SUCCEEDED, FAILED, EXPIRED or CANCELLED. |
 | `output` | `JSON` | `output` |  | A SUCCEEDED task's output. |
@@ -1507,10 +1507,10 @@ User entitlements · table `user_entitlement` · core package · kind `data` · 
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `user` | `LOOKUP` → `users` | `user_id` |  | The member; empty on the tenant's default row. |
 | `values` | `ENTITLEMENTS` | `values` | required | Entitlement key to value: true or false, an integer cap, null for no limit, or a list of strings. |
 | `planCode` | `STRING` | `plan_code` | ≤ 64 chars | The plan the base entitlements come from. |
@@ -1530,10 +1530,10 @@ Immutable: `name`.
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `name` | `STRING` | `name` | required, unique, ≤ 63 chars, pattern `^[a-z][a-z0-9-]{0,62}$` | The quota's key. |
 | `label` | `STRING` | `label` | required, ≤ 200 chars | What the quota counts, for the refusal's detail. |
 | `collection` | `STRING` | `collection` | required, ≤ 100 chars | The tenant data collection counted. |
@@ -1554,10 +1554,10 @@ Immutable: `name`, `meter`.
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `name` | `STRING` | `name` | required, unique, ≤ 63 chars, pattern `^[a-z][a-z0-9-]{0,62}$` | The quota's key. |
 | `label` | `STRING` | `label` | required, ≤ 200 chars | What the quota counts, for the refusal's detail and the usage read. |
 | `meter` | `STRING` | `meter` | required, one of records, seats, portal-seats, nodes | What is counted: rows of a collection, seats, portal seats or child nodes. Never changes. |
@@ -1577,10 +1577,10 @@ Node entitlements · table `node_entitlement` · core package · kind `data` · 
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `node` | `LOOKUP` → `org-nodes` | `node_id` | required, unique | The org node. |
 | `values` | `ENTITLEMENTS` | `values` | required | Entitlement key to value: true or false, an integer cap, null for no limit, or a list of strings. |
 | `planCode` | `STRING` | `plan_code` | ≤ 64 chars | The node plan the entitlements come from. |
@@ -1598,10 +1598,10 @@ Module applies · table `tenant_module_apply` · core package · kind `log` · t
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `operation` | `STRING` | `operation` | required, ≤ 10 chars | install, upgrade or uninstall. |
 | `moduleId` | `STRING` | `module_id` | required, ≤ 64 chars | The module id. |
 | `fromVersion` | `STRING` | `from_version` | ≤ 64 chars | The version before the apply; null for an install. |
@@ -1632,10 +1632,10 @@ Modules · table `tenant_module` · core package · kind `log` · tenancy `tenan
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `moduleId` | `STRING` | `module_id` | required, ≤ 64 chars | The module id. |
 | `name` | `STRING` | `name` | required, ≤ 120 chars | The installed version's name. |
 | `version` | `STRING` | `version` | required, ≤ 64 chars | The installed version. |
@@ -1669,10 +1669,10 @@ Module dead letters · table `tenant_module_dead_letter` · core package · kind
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `subscription` | `STRING` | `subscription` | required, ≤ 63 chars | The manifest subscription's key. |
 | `eventType` | `STRING` | `event_type` | required, ≤ 100 chars | The event's catalog name. |
 | `eventId` | `STRING` | `event_id` | ≤ 36 chars | The source event's id. |
@@ -1688,10 +1688,10 @@ Message templates · table `message_template` · core package · kind `config` �
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `key` | `STRING` | `key` | required, ≤ 100 chars, pattern `^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$` |  |
 | `locale` | `STRING` | `locale` | required, ≤ 35 chars, pattern `^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$` | Authored spelling is retained; variants of a key are unique ignoring locale case. |
 | `name` | `STRING` | `name` | required, ≤ 200 chars |  |
@@ -1712,10 +1712,10 @@ Immutable: `name`, `kind`, `orgNodeId`.
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `name` | `STRING` | `name` | required, ≤ 63 chars, pattern `^[a-z][a-z0-9-]*$` | The natural key: the page's anchor (method-<name>) and the audit entries' authMethod. Immutable. |
 | `kind` | `STRING` | `kind` | required, one of password, oidc, magic-link | What the method is. Only kinds kn-identity serves can be saved: password, oidc (INTERNAL only) and magic-link (PORTAL only, no provider, at most one row; kn-dev spec p5/10). Immutable. |
 | `label` | `STRING` | `label` | ≤ 100 chars | The method's visible name on the sign-in page, plain text. Null: the kind's packaged copy (module.kn-identity.sign-in.method.<kind>). A ui-messages row label.auth-methods.<name>.label translates it. |
@@ -1735,10 +1735,10 @@ Email suppressions · table `email_suppression` · core package · kind `data` �
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `address` | `EMAIL` | `address` | required, unique, immutable, ≤ 254 chars, pattern `^[^A-Z]*$` | The suppressed address, lower case. |
 | `reason` | `STRING` | `reason` | required, default `"MANUAL"`, one of UNSUBSCRIBE, BOUNCE, COMPLAINT, MANUAL | Why mail stops: BOUNCE stops every message, the others bulk mail only. |
 | `message` | `STRING` | `message` | system-maintained, ≤ 36 chars | The email message an unsubscribe came from. |
@@ -1755,10 +1755,10 @@ Immutable: `clientType`.
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `name` | `STRING` | `name` | required, unique, ≤ 100 chars, pattern `^[a-z0-9][a-z0-9._-]{0,99}$` | The natural key. |
 | `displayName` | `STRING` | `display_name` | ≤ 200 chars | The name people see; also the app principal's displayName. Null: the name. |
 | `description` | `STRING` | `description` | ≤ 1000 chars | What the app is for. |
@@ -1787,10 +1787,10 @@ Immutable: `name`, `orgNodeId`.
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `name` | `STRING` | `name` | required, unique, ≤ 63 chars, pattern `^[a-z][a-z0-9-]*$` | The natural key: an auth-methods row's provider names it, and the redirect URI ends with it. Immutable. |
 | `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The admin's name for the provider, plain text; the sign-in button's default label says Continue with it. |
 | `issuer` | `STRING` | `issuer` | required, ≤ 500 chars | The provider's issuer identifier: an https URL with a host and no userinfo, query or fragment. Stored as written and compared byte for byte with the discovery document's and the ID token's iss. Unique per tenant. A change clears the discovered endpoints until a new discovery succeeds. |
@@ -1819,10 +1819,10 @@ Approved hosts · table `egress_host` · core package · kind `config` · tenanc
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `host` | `STRING` | `host` | required, unique, ≤ 253 chars, pattern `^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$` | The natural key: a DNS name in lower case and A-label form, without a trailing dot or a wildcard. The WHATWG host parser must yield a domain, so an IPv4 address in any notation, and a name whose last label is a number, is refused. |
 | `port` | `INTEGER` | `port` | required, default `443` | The port calls may reach; one of the platform setting net.egress.allowed-ports (portNotAllowed). |
 | `description` | `STRING` | `description` | ≤ 1000 chars | Why the tenant calls this host. |
@@ -1837,10 +1837,10 @@ Immutable: `name`.
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `name` | `STRING` | `name` | required, unique, ≤ 40 chars, pattern `^[a-z][a-z0-9-]{0,39}$` | The natural key, the middle part of each operation's tool key api.<name>.<operation>. Immutable. |
 | `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The label the setup pages and the designer show. |
 | `description` | `STRING` | `description` | ≤ 1000 chars | What the API is for. |
@@ -1859,10 +1859,10 @@ Immutable: `operation`, `collection`, `matchField`, `delimiter`, `dryRun`.
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` |  | The org node the record sits at (kn-dev spec p9/06 R9): the context it was created in. |
 | `operation` | `STRING` | `operation` | required, one of insert, update, upsert, delete, ≤ 6 chars, pattern `^(insert\|update\|upsert\|delete)$` | insert, update, upsert or delete (C1). |
 | `collection` | `STRING` | `collection` | required, ≤ 63 chars | The API name of the user collection the job writes (C6). |
@@ -1894,10 +1894,10 @@ Bulk job results · table `bulk_job_result` · core package · kind `log` · ten
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` |  | The org node the record sits at (kn-dev spec p9/06 R9): the context it was created in. |
 | `job` | `LOOKUP` → `bulk-jobs` | `job_id` | required, system-maintained | The job. |
 | `collectionRef` | `LOOKUP` → `collections` | `collection_ref_id` | system-maintained | The job's collection: readThrough, as on the job. |
@@ -1916,10 +1916,10 @@ Immutable: `key`.
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `key` | `STRING` | `key` | required, ≤ 127 chars, pattern `^[a-z][a-z0-9-]{0,62}(\.[a-z][a-z0-9-]{0,62})?$` | The natural key; a module's keys carry its <moduleId>. prefix. Immutable. |
 | `label` | `STRING` | `label` | required, ≤ 100 chars | Shown in the template picker, and the default file name's first part. |
 | `description` | `STRING` | `description` | ≤ 500 chars |  |
@@ -1947,10 +1947,10 @@ Immutable: `key`.
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `key` | `STRING` | `key` | required, ≤ 127 chars, pattern `^[a-z][a-z0-9-]{0,62}(\.[a-z][a-z0-9-]{0,62})?$` | The natural key an image block names; a module's keys carry its <moduleId>. prefix. Immutable. |
 | `label` | `STRING` | `label` | required, ≤ 100 chars |  |
 | `mediaType` | `STRING` | `media_type` | required, one of image/png, image/jpeg | Must agree with the bytes' signature (documentAssetType). |
@@ -1966,10 +1966,10 @@ Immutable: `name`.
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
-| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
-| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
-| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
-| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `name` | `STRING` | `name` | required, ≤ 100 chars, pattern `^[a-z][a-z0-9_-]*$` | The natural key: the id of GET /api/metric-definitions/{name} and what a view's metric source names. Immutable. |
 | `displayName` | `STRING` | `display_name` | required, ≤ 255 chars | The number's label, for people and agents. |
 | `description` | `TEXT` | `description` | ≤ 2000 chars | What the number means, for people and agents. |

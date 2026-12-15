@@ -1042,9 +1042,11 @@ pub const AUDIT_FIELDS: [&str; 4] = ["createdAt", "createdBy", "updatedAt", "upd
 
 /// The four audit fields as definitions (R2): `createdAt`, `createdBy`, `updatedAt`,
 /// `updatedBy`. The `*By` lookups have no foreign key (spec Field-type catalog contract).
+/// The platform writes all four, so each is served `systemMaintained` and no form offers it.
 pub fn audit_fields() -> Vec<FieldSpec> {
     let lookup = |name: &str, relationship: &str, description: &str| FieldSpec {
         description: Some(description.to_owned()),
+        system_maintained: true,
         reference: Some(ReferenceSpec {
             relationship_name: Some(relationship.to_owned()),
             ..ReferenceSpec::to_collection(USERS)
@@ -1053,6 +1055,7 @@ pub fn audit_fields() -> Vec<FieldSpec> {
     };
     let instant = |name: &str, description: &str| FieldSpec {
         description: Some(description.to_owned()),
+        system_maintained: true,
         ..FieldSpec::new(name, "DATETIME")
     };
     vec![
@@ -1069,6 +1072,13 @@ pub const USERS: &str = "users";
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn audit_fields_are_system_maintained() {
+        let fields = audit_fields();
+        assert_eq!(fields.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), AUDIT_FIELDS);
+        assert!(fields.iter().all(|f| f.system_maintained));
+    }
 
     #[test]
     fn snake_case_of_field_names() {
