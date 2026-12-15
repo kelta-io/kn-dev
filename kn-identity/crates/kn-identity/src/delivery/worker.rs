@@ -25,6 +25,11 @@ struct Frame {
     _correlation_id: Option<String>,
     #[serde(rename = "userId")]
     _user_id: Option<Uuid>,
+    // The node the event is about (kn-dev spec p9/06 R36): every tenant envelope carries it. It is
+    // not authority here, like the rest of the source context, but the closed decoder must admit
+    // it or every creation and wake is quarantined.
+    #[serde(rename = "orgNodeId")]
+    _org_node_id: Option<Uuid>,
     #[serde(rename = "timestamp")]
     _timestamp: jiff::Timestamp,
     payload: Box<serde_json::value::RawValue>,
@@ -260,5 +265,18 @@ mod tests {
         );
         let frame: super::Frame = serde_json::from_str(&raw).unwrap_or_else(|_| panic!("closed envelope fixture"));
         assert!(serde_json::from_str::<super::queue::Wake>(frame.payload.get()).is_err());
+    }
+
+    #[test]
+    fn envelope_admits_the_event_node_and_still_refuses_an_unknown_member() {
+        let tenant = uuid::Uuid::from_u128(1);
+        let at = |extra: &str| {
+            format!(
+                r#"{{"eventId":"{}","eventType":"identity.delivery-requested","tenantId":"{tenant}","orgNodeId":"{tenant}","correlationId":null,"userId":null,"timestamp":"2026-11-03T00:00:00Z"{extra},"payload":{{}}}}"#,
+                uuid::Uuid::now_v7(),
+            )
+        };
+        assert!(serde_json::from_str::<super::Frame>(&at("")).is_ok());
+        assert!(serde_json::from_str::<super::Frame>(&at(r#","unknown":1"#)).is_err());
     }
 }
