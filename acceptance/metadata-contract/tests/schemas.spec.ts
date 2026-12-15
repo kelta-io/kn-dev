@@ -92,6 +92,11 @@ test.describe('config type schemas', forSlice('p2/08'), () => {
           expect(ref, `${t.name}.${name}: the personal field references users`).toMatchObject({ type: 'users', by: 'id', scope: 'tenant' });
           continue;
         }
+        // A node field is a LOOKUP to `org-nodes`, a record collection (kn-dev spec p9/08 C14).
+        if (name === schema['x-kn-node']) {
+          expect(ref, `${t.name}.${name}: the node field references org-nodes`).toMatchObject({ type: 'org-nodes', by: 'id', scope: 'tenant' });
+          continue;
+        }
         if (isRecord(ref) && ref.scope === 'tenant') {
           const target = await call(request, 'GET', `/api/admin/config/types/${String(ref.type)}`);
           expect(target.status, `${t.name}.${name} references config type ${String(ref.type)}: ${show(target)}`).toBe(200);

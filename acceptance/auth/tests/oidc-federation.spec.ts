@@ -522,7 +522,9 @@ test.describe('P5.06 OIDC federation', forSlice('p5/06'), () => {
       await signsIn(playwright, kc, p, account);
       const [link] = await identitiesOf(request, user.id);
       const listed = await api(request, 'GET', `${env.issuer}/federated-identities?filter[user]=${user.id}`, undefined, { ...member(), base: '' });
-      expect([403, 404]).toContain(listed.status);
+      // A refusal of core's FEDERATED_IDENTITY admission lists nothing (kn-dev spec p9/07 R25).
+      expect(listed.status, JSON.stringify(listed.body)).toBe(200);
+      expect((listed.body as { data?: unknown[] }).data ?? [], 'no link of another user is listed').toEqual([]);
       expect(await unlink(request, String(link.id), member())).toBe(404);
     });
 

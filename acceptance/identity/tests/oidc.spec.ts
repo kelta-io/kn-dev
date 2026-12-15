@@ -312,7 +312,17 @@ test.describe('authorization endpoint', () => {
       expect((await codeFlow(browser)).sawForm).toBe(true);
       // signed in: login and select_account show the form, consent changes nothing
       expect((await codeFlow(browser, { extra: [['prompt', 'login']] })).sawForm).toBe(true);
-      expect((await codeFlow(browser, { extra: [['prompt', 'select_account']] })).sawForm).toBe(true);
+      // select_account also shows the assignment picker (kn-dev spec p9/02 R11 (a)) to a user with
+      // more than one live assignment, so the flow may end on it instead of at the client.
+      const selecting = defaultParams(newVerifier(), { extra: [['prompt', 'select_account']] });
+      const { document } = await getDiscovery(browser.request, browser.issuer);
+      const selected = await runAuthorize(
+        browser,
+        authorizeUrl(document, selecting),
+        selecting.redirectUri,
+        { username: env.username, password: env.password },
+      );
+      expect(selected.sawForm).toBe(true);
       expect((await codeFlow(browser, { extra: [['prompt', 'consent']] })).sawForm).toBe(false);
     } finally {
       await browser.dispose();

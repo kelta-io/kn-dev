@@ -57,6 +57,9 @@
     "route.answer-media": "passed",
     "route.sse-stream": "skipped",
     "route.ws-handshake": "skipped",
+    "route.principal-token": "skipped",
+    "route.principal-token-binding": "skipped",
+    "route.principal-token-undeclared": "passed",
     "token.only-to-the-api": "skipped",
     "lifecycle.uninstalled-forgets": "skipped"
   },
@@ -79,6 +82,8 @@
     "route.sse-stream": "the version has no sse route",
     "route.ws-handshake": "the version has no ws route",
     "token.only-to-the-api": "a native module's calls carry no token",
-    "lifecycle.uninstalled-forgets": "a native module gets no lifecycle notice"
+    "lifecycle.uninstalled-forgets": "a native module gets no lifecycle notice",
+    "route.principal-token": "the version has no route that declares principal",
+    "route.principal-token-binding": "the version has no route that declares principal"
   }
 }

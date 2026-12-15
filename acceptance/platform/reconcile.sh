@@ -164,13 +164,13 @@ fi
 problems="$(step_lines second | jq -r '
   def counts($want): type == "object" and (keys == ($want | sort)) and ([.[]] | all(type == "number"));
   if .kind == "summary" then
-    (if (.actions | counts(["CREATE", "ORPHANED", "FAILED"])) | not then "summary actions: \(.actions)"
+    (if (.actions | counts(["CREATE", "UPDATE", "ORPHANED", "FAILED"])) | not then "summary actions: \(.actions)"
      elif (.tenants | counts(["reconciled", "current", "failed"])) | not then "summary tenants: \(.tenants)"
      else empty end)
   elif .kind == "item" then
     (if ([.tenant, .object, .action] | all(type == "string")) | not then "item missing tenant, object or action: \(.)"
      elif (.object | test("^(schema|table|column|constraint|index|rls|policy) .")) | not then "item object kind: \(.object)"
-     elif (.action | IN("CREATE", "ORPHANED", "FAILED")) | not then "item action: \(.action)"
+     elif (.action | IN("CREATE", "UPDATE", "ORPHANED", "FAILED")) | not then "item action: \(.action)"
      elif (.collection | type) != "string"
           and (((.action == "ORPHANED" and (.object | startswith("table "))) or (.object | startswith("schema "))) | not)
        then "item without collection: \(.)"

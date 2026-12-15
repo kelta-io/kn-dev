@@ -322,7 +322,14 @@ test.describe('P4.07 the broker', forSlice('p4/07'), () => {
       expect(calls).toHaveLength(1);
       const claims = await claimsOf(request, moduleFixture, provided.space, calls[0]);
       expect(claims.sub, "the provider's install").toBe(provided.installId);
-      expect(claims.caller).toEqual({ sub: caller.principalId, user_type: 'SERVICE', source: 'port' });
+      // `aid` and `nid`: the assignment and the node the call acts at (kn-dev spec p9/06 R47).
+      expect(claims.caller).toEqual({
+        sub: caller.principalId,
+        user_type: 'SERVICE',
+        source: 'port',
+        aid: expect.any(String),
+        nid: expect.any(String),
+      });
       const body = bodyOf(calls[0]);
       expect(body).toMatchObject({
         port,

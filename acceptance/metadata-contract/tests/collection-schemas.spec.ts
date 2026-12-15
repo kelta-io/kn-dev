@@ -153,7 +153,8 @@ test.describe('collection schemas', forSlice('p2/10'), () => {
     });
     expect(created.status, show(created)).toBe(201);
     const form = recordFormOf((await definition(request, fixture.subject.name)).schema);
-    expect([...form.relationships.keys()]).toEqual(['account']);
+    // `orgNode` is every record's node (kn-dev spec p9/03).
+    expect([...form.relationships.keys()].sort()).toEqual(['account', 'orgNode']);
     const list = await call(request, 'GET', `/api/${fixture.subject.name}?page[size]=50`);
     expect(list.status, show(list)).toBe(200);
     const problems = (list.body.data as unknown[]).flatMap((r) => disagreements(fixture.subject.name, form, r));

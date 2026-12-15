@@ -78,7 +78,8 @@ test.describe('P5.01 the install principal on an acting route', forSlice('p5/01'
     const acting = actingRoute('x', '/x');
     const invalid: readonly [string, Json][] = [
       ['a public route', { key: 'x', path: '/x', methods: ['POST'], auth: 'public', principal: true }],
-      ['a socket', { ...acting, permission: 'MANAGE_USERS', kind: 'ws', principal: true }],
+      // A socket cannot act for its caller (C1), so its `actsFor` is refused first: a socket here has none.
+      ['a socket', { ...plainRoute('x', '/x'), permission: 'MANAGE_USERS', kind: 'ws', principal: true }],
       ['an event stream', { ...acting, permission: 'MANAGE_USERS', kind: 'sse', principal: true }],
       ['a non-acting route', { ...plainRoute('x', '/x'), permission: 'MANAGE_USERS', principal: true }],
       ['an oauthResource route', { ...acting, permission: 'MANAGE_USERS', oauthResource: true, principal: true }],

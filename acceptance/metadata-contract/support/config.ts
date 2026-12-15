@@ -32,6 +32,7 @@ export const KN_VOCABULARY = [
   'x-kn-natural-key-separator',
   'x-kn-display-field',
   'x-kn-personal',
+  'x-kn-node',
   'x-kn-order',
   'x-kn-field-type',
   'x-kn-ref',
@@ -375,9 +376,12 @@ export function naturalKeyOf(schema: JsonObject, content: JsonObject): string {
   return parts
     .map((part) => {
       const value = content[part];
+      // An optional part a row leaves out is not in its key (ui-messages' `messageSet`).
+      if (value === undefined || value === null) return undefined;
       if (Array.isArray(value)) return value.map(String).sort(codePointCompare).join(',');
       return String(value);
     })
+    .filter((part): part is string => part !== undefined)
     .join(separator);
 }
 
