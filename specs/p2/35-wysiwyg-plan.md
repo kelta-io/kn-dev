@@ -47,7 +47,7 @@ classic canvas's second renderer.
 - Mutating actions and navigation stay inert (R15).
 - A block that errors draws its `BlockError` in place; the node stays selectable.
 
-### Phase C: direct manipulation on the stage
+### Phase C: direct manipulation on the stage (specified: p2/35 R29–R33, C11; resize handle stays not ported)
 Overlay layer positioned from `getBoundingClientRect` of `[data-testid=view-node-<id>]`, rendered
 outside the runtime tree so layout is untouched:
 - Hover outline with node name chip; selected outline with a floating toolbar (move up/down, in/out,

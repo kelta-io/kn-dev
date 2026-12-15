@@ -1,6 +1,6 @@
 # P2.35 — View builder
 
-> **Status:** ✅ Built (R25–R28 and C9–C10, the one design surface that is never blank, are specified and not yet built: see [35-wysiwyg-plan](35-wysiwyg-plan.md)) in kn-sdk-web (#51, #53), kn-shell (#52, #53, #59, #832) and kn-core (#122). The builder cases pass:
+> **Status:** ✅ Built (R25–R33 and C9–C11, the one design surface, never blank and edited in place, are specified and not yet built: see [35-wysiwyg-plan](35-wysiwyg-plan.md)) in kn-sdk-web (#51, #53), kn-shell (#52, #53, #59, #832) and kn-core (#122). The builder cases pass:
 > the Phase 2 gate passed on both topologies (2026-11-11, `reports/p2-parity.md`: `core.ui-meta.page-builder` green, 14
 > cases). On 2026-11-07, 11 of the 14 `builder.spec.ts` cases passed twice on a local all-in-one stack (`KN_PHASE=2
 > KN_SLICES=p2/29,p2/35`, gate fixtures) and R24 passed on the p2/41 stack. R19's "Add a route" and R16's "Record page" step
@@ -67,6 +67,11 @@ here), 33 (the link to Routes & Navigation; the feature works without it).
 | R26 | **The stage is never blank.** A `$route` value the author has not given, a record page whose collection has no readable record, a refused or failed read: none stops the stage from drawing. The stage draws the whole draft with sample data (R28) for what cannot be read, so the layout is always the real one. The route-sample inputs and the record choice stay in the stage's tools, and each value the author gives replaces its sample at once. A read that ran and answered empty stays empty: an empty list shows the empty state a member sees. | Craig, 2026-12-15 |
 | R27 | **Samples persist.** The author's route samples and the record chosen for a record page are kept per view in the author's own browser (`localStorage`, `kelta_builder_samples:<slug>:<view>`: names and values only, never a credential, cleared by sign-out), so reopening the view draws what it drew. A record page's first open picks the first readable record as today (R16). | Craig, 2026-12-15 |
 | R28 | **Design samples are data.** While the stage draws (the core's `designing` option, below), a bound prop whose binding has no value because its read cannot run (R26) takes its descriptor's sample: `x-kn-design-sample`, an object of prop name to a literal that validates against that prop's schema (a Stat's `value`, a Chart's `data`). A record page with no record gets a sample record built from the collection's definition, one value per field type, from kn-protocol `ui/design-samples.v1.json` (a catalog entry, not code, rule 1). A sampled node carries `data-design-sample` and the stage's note says that sample data is shown and how many nodes use it; a sample is never written to the draft, never saved and never shown outside the builder. Every `view` entry of category `data` with an `x-kn-bindable` prop declares a sample for it; `catalog.mjs --check` fails otherwise (S1). | Craig, 2026-12-15 |
+| R29 | **The overlay.** Editing marks sit in one layer over the stage, outside the runtime's tree (`builder-stage-overlay`), so the page's layout is the runtime's alone: switching the overlay off moves no node. In design mode the layer takes the pointer, so a control inside a drawn block (a button, a link, a field) is inert and selects its node, as the click capture does today. It measures only the hovered node, the selected node and, during a drag, the drop targets, and measures again on a `ResizeObserver` of the stage, not on every render (R23). | Craig, 2026-12-15 |
+| R30 | **Hover and selection on the stage.** Hover outlines a node and names it (its descriptor's `displayName`). A selected node is outlined and carries a toolbar (`builder-node-toolbar`): up, down, into, out, duplicate (a copy with new ids right after it) and delete, each the same edit as the inspector's button and key (R20), which stay. The toolbar sits inside the stage when the node touches its top edge. Selecting from the stage and from the Outline is one selection. | Craig, 2026-12-15 |
+| R31 | **Drag and drop on the stage.** A palette entry or a node dragged over the stage shows where it will land: an insertion line (`builder-drop-line`) at the index, and the slot outlined, found from the pointer and the nodes' and slots' rectangles. A slot that does not accept the key (R3, `accepts`) or a drop into the node's own subtree (the cycle guard, R4) shows as refused and toasts `core.builder.slotRefuses` on drop, changing nothing. The keyboard path and its announcements are R20's and do not change. The Outline keeps its drop gaps. | Craig, 2026-12-15 |
+| R32 | **Empty slots and an empty page.** With `designing`, the core draws a marker (`data-design-slot="<node>/<slot>"`, a minimum height) in each empty slot of a drawn node and in an empty root, so the overlay can draw "Add block" (`builder-add-block`) there. Choosing it opens the Palette for that slot, and picking an entry inserts into it, as a click with that slot selected does (R3). The marker is never in a saved render or a member's page. | Craig, 2026-12-15 |
+| R33 | **Inline text edit.** Double-clicking a node's text edits it in place when the prop is a literal string, or a `$message` binding, that its descriptor marks `x-kn-inline` (a heading's `title`, a button's `label`). Enter commits one undoable edit (R11), Escape cancels; a `$message` edit is the copy edit of p2/41 → Copy, saved as R12 says. A prop bound to state, a source or a formula is not edited in place: the double-click selects the node and focuses the prop in the inspector. | Craig, 2026-12-15 |
 
 ## 3. Deliberate changes
 
@@ -82,6 +87,7 @@ here), 33 (the link to Routes & Navigation; the feature works without it).
 | C8 | Deep links; palette search; history; upgrade. | yes | New in the generalized builder. |
 | C9 | One design surface for every view; the classic canvas is removed. | yes | Two renderers could never match the page (Craig, 2026-12-15). |
 | C10 | A stage that cannot read still draws, with sample data, instead of opening the Outline. | yes | A blank stage is not WYSIWYG (Craig, 2026-12-15). |
+| C11 | Editing happens on the stage itself (selection toolbar, drop line, add-block, inline text), not beside it. | yes | Dashed drop boxes and name labels were the canvas's own drawing, which the stage no longer has (Craig, 2026-12-15). |
 
 ## 4. Not ported
 
@@ -126,6 +132,10 @@ No other product question: the rest follow p2/29's approved decisions.
 | R24 | `tests/builder.spec.ts › the builder edits a setup view and its own view` | ui-runtime |
 | R4, R25 | `tests/builder.spec.ts › the design stage draws the same page as the app` (a seeded app view with a stat, a chart and a choice input: each node's `view-node-*` order and bounding width equal the page's at one viewport; no `builder-canvas`) | ui-runtime |
 | R26, R27, R28 | `tests/builder.spec.ts › the stage draws with samples when a read cannot run` (a view bound to `$route` with no value, and a record page of an empty collection: every node drawn, sampled nodes marked, nothing saved; a value given replaces its sample; reopening keeps the samples; an empty answer is not sampled) | ui-runtime |
+| R29, R30 | `tests/builder.spec.ts › the stage selects, outlines and edits through its toolbar` (hover names the node; the toolbar moves, duplicates and deletes with undo; the stage's node rectangles are equal with the overlay on and off; a button inside a block is inert) | ui-runtime |
+| R31, R32 | `tests/builder.spec.ts › a block is dropped on the stage, into an empty slot, and a refused slot says so` | ui-runtime |
+| R33 | `tests/builder.spec.ts › a heading and a message are edited in place` | ui-runtime |
+| R29, R31 (internal) | kn-shell: `overlay_measures_only_active_nodes`, `drop_target_from_pointer` (index and slot from rectangles, `accepts`, the cycle guard), `overlay_leaves_layout_unchanged` | kn-shell |
 | R28 (catalog) | `check-catalog.test.mjs`: a `data` descriptor with a bindable prop and no sample fails S1; a sample failing its prop's schema fails S2 | kn-shell |
 | R18, R23 | Internal (required before Built): setup `builder_keeps_unknown_nodes`, `builder_upgrade_uses_preview_and_patch`, `builder_500_nodes_stay_responsive`, `builder_stale_validation_is_ignored` | kn-shell |
 
@@ -138,4 +148,6 @@ each targeting a seeded view (p2/41); descriptors for the builder's blocks in
 `@kn/view-runtime` (29) exports the runtime with a `preview` mode: inert actions come from that mode,
 so the builder holds no second renderer. Test ids: `builder-palette`, `builder-canvas`, `builder-outline` (the live design surface's outline),
 `builder-inspector`, `builder-diagnostics`, `builder-node-<id>`, `builder-save`, `builder-publish`,
-`builder-preview`, `builder-history`.
+`builder-preview`, `builder-history`, and on the stage `builder-stage-overlay`, `builder-node-toolbar`, `builder-drop-line` and `builder-add-block`.
+
+**Contract changes of R26–R33** (made by the implementing PR, kn-protocol first, rule 9): `component.v1` gains the annotations `x-kn-design-sample` (a descriptor's prop-to-literal map, R28) and `x-kn-inline` (a string prop editable in place, R33), neither changing what validates; kn-protocol gains `ui/design-samples.v1.json` (R28); p2/46 R37's `designing` option (R28, R32). No endpoint changes.
