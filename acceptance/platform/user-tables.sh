@@ -117,7 +117,7 @@ require_stack
 TENANT="$(api GET /api/tenants)"
 [[ "$TENANT" == 200 ]] || { fail "fixtures" "GET /api/tenants answered $TENANT"; finish; }
 TENANT_ID="$(jq -r '.data[0].id' "$WORK/reply.json")"
-SCHEMA="t_${TENANT_ID//-/}"
+SCHEMA="$(admin_sql "SELECT data_schema FROM tenant WHERE id = '$TENANT_ID'")"
 
 SUFFIX="$(rand_hex 4)"
 TARGET="acc_p107_${SUFFIX}_t"

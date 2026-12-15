@@ -410,8 +410,8 @@ per-caller credentials are the Phase 4 follow-up of spec 04 Q6.
 ### What other slices get from this one
 
 - **Slice 07:**
-  - `tenant.data_schema` is written at provisioning, named from the tenant id (`t_` + 32 hex,
-    spec 02 Q10, which 07 confirms). Provisioning creates no schema: 07's DDL engine creates it
+  - `tenant.data_schema` is written at provisioning, named from the slug (`t_` + the slug with
+    hyphens as underscores, spec 02 Q10, which 07 confirms; migration `0210`). Provisioning creates no schema: 07's DDL engine creates it
     on first use (spec 07 Storage contract 1).
   - `TenantScope.data_schema` comes from the registry.
   - 07's reconcile step loops tenants from the registry loader, one `TenantTx` each (spec 07 Q9).
@@ -547,7 +547,7 @@ The existing keys `tenancy.default-tier`, `users.locale.default` and `users.time
 | C4 | Status transitions are checked (Tenant lifecycle contract); another one answers `409` `INVALID_STATUS_TRANSITION`. `PROVISIONING` is set only by the converter's import. Today any enum value is accepted. (review 2026-11-01, finding 16) Any PATCH of a `DECOMMISSIONED` tenant, `name` and `edition` included, answers the same `409`. | yes | `DECOMMISSIONED` is terminal today in practice (sandboxes); the code should say so |
 | C5 | `slug` is immutable after create (`immutableFields`). Today the API accepts a new slug, which strands the slug-named schema (`HOOKS/TenantLifecycleHook.java` has no update check; `:79-94` names the schema by slug). | yes: `400` `immutable` | Slugs are in bookmarked URLs and in OIDC redirect URIs (contract). A rename is a later platform job if it is ever needed |
 | C6 | (review 2026-11-01, finding 14) Create refuses a slug equal to a top-level path segment the edge serves, or listed in the setting `tenancy.reserved-slugs`: `400`, constraint `reserved`, pointer `/data/attributes/slug`. The edge's segments come from its router and the route registry (agent guide rule 7), never a hand-kept list; the setting only adds to them (seeded `[]`). `migrate` logs a warning naming any tenant whose slug equals an edge segment, since a new edge route can land after the tenant. Today nothing refuses `api` or `auth`, and such a tenant can never be reached. | yes | Reference bug. The edge's segments are mechanism, so an operator cannot shrink them; an operator's additions are data (rule 1) |
-| C7 | The data schema is named `t_` + the 32 hex digits of the tenant id; provisioning writes the name and creates no schema (slice 07 creates it on first use). Today it is the slug, created after commit with errors logged (`HOOKS/TenantLifecycleHook.java:79-94`). | no | Spec 02 Q10; spec 07 Storage contract 1 |
+| C7 | The data schema is named `t_` + the slug, hyphens as underscores (a name over 63 characters is shortened with an md5 suffix; migration `0210`); provisioning writes the name and creates no schema (slice 07 creates it on first use). Today it is the slug, created after commit with errors logged (`HOOKS/TenantLifecycleHook.java:79-94`). | no | Spec 02 Q10; spec 07 Storage contract 1 |
 | C8 | The first admin user is made from `adminEmail` (required), `adminFirstName` and `adminLastName`. There is no `<slug>-admin` username, no `@kelta.local` placeholder email and no fixed "System" / "Administrator" names. The profile is the one named by `tenancy.admin-profile`. | yes | Rule 1; with a required email the placeholder and the later "set the admin's email" step are not needed |
 | C9 | First access to a new tenant is a claim link from kn-identity (slice 09a) for a user with no credential. In Phase 1 the link is shown to the platform admin; from Phase 2 kn-notify mails it. `POST /api/tenants/{id}/admin-invite` and the transient invite at create are not ported. | yes | P2. Invites need kn-notify (Phase 2); 0 requests to admin-invite in 30 days |
 | C10 | The platform-admin grant is a `platform_admin` row managed by platform admins, never a profile permission. `/api/me/permissions` reports it as `MANAGE_TENANTS`; a profile row named `MANAGE_TENANTS` is never shipped or imported, and `/internal/principals` never lists it (finding 15). (review 2026-11-01, finding 7) `LAST_PLATFORM_ADMIN` (`409`) refuses any write that would leave no effective grant: a revoke, a status change of a tenant whose users hold grants, and a users write that moves a grant holder out of `ACTIVE`. The count runs under one advisory lock. | yes: new API; a tenant cannot grant itself `MANAGE_TENANTS` | Spec 04 Q2, Q23: a tenant must never confer the grant on itself. Counting rows instead of effective grants lets a suspension or a deactivation lock every platform admin out |
@@ -1005,8 +1005,7 @@ Where the build differs from the text above:
      idempotent.
    - The `kn-core` command that runs both for a split install, and as the recovery, is slice
      09a's: its values come from 09a's bootstrap config.
-4. **Derived columns.** Triggers write `tenant.data_schema` (`t_` and the id's 32 hex digits;
-   C7) and `status_changed_at` on `tenant` and `platform_user` (X17). No write path computes
+4. **Derived columns.** Triggers write `tenant.data_schema` (`t_` and the slug, C7) and `status_changed_at` on `tenant` and `platform_user` (X17). No write path computes
    them.
 5. **Core package records** reference other records by natural key (`profileId: "System
    Administrator"`) and load in dependency order. The `granted` values of

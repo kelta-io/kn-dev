@@ -767,6 +767,8 @@ pub async fn check_catalog(
     let tenant_tables: BTreeSet<String> = setup(tenant_tables(tx).await, "list the tenant tables");
     let tenant_tables: BTreeSet<&str> = tenant_tables.iter().map(String::as_str).collect();
 
+    let schema_tenants = setup(data_schema_tenants(tx).await, "read the tenants' data schemas");
+
     let mut found = Vec::new();
     for (name, table) in &tables {
         let mut violation = |convention: Convention, problem: String| {
@@ -804,9 +806,12 @@ pub async fn check_catalog(
         check_ids(table, &mut violation);
         check_types(table, &mut violation);
         if scoped_on == Some("tenant_id") {
-            // A tenant's data schema is `t_<tenant id hex>`; a module's own schema (`identity`)
-            // keeps the `public` rule.
-            let data_schema_tenant = name.split_once('.').and_then(|(schema, _)| schema_tenant(schema));
+            // A tenant's data schema is the `tenant` row's `data_schema` (`t_<slug>`; a fixture
+            // may still name it `t_<id hex>`); a module's own schema (`identity`) keeps the
+            // `public` rule.
+            let data_schema_tenant = name
+                .split_once('.')
+                .and_then(|(schema, _)| schema_tenants.get(schema).copied().or_else(|| schema_tenant(schema)));
             check_tenant_table(table, data_schema_tenant, &tenant_tables, &mut violation);
             if let Some(tree) = trees.get(name) {
                 check_tree(name, table, tree, &tree_forms, &mut violation);
@@ -1154,8 +1159,8 @@ fn check_types(table: &Table, violation: &mut impl FnMut(Convention, String)) {
     }
 }
 
-/// The tenant whose data schema is `schema`: its name is `t_` and the id's 32 hex digits (spec
-/// p1/07, Storage contract item 1).
+/// The tenant a fixture's data schema names by `t_` and the id's 32 hex digits, for a schema with
+/// no `tenant` row (the registry's `data_schema` is `t_<slug>`, spec p1/07 Storage contract 1).
 fn schema_tenant(schema: &str) -> Option<TenantId> {
     let hex = schema.strip_prefix("t_")?;
     if hex.len() != 32 || !hex.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
@@ -1274,6 +1279,26 @@ fn qualified(schema: &str, table: &str) -> String {
 
 /// Every table, in any schema but the system ones, with a `tenant_id` column, as [`qualified`]
 /// names it.
+/// Each tenant's data schema and its id, from the `tenant` table; empty where there is none.
+async fn data_schema_tenants(tx: &mut PlatformTx<'_>) -> std::result::Result<BTreeMap<String, TenantId>, sqlx::Error> {
+    let exists: bool = sqlx::query_scalar(
+        "SELECT to_regclass('public.tenant') IS NOT NULL AND EXISTS (SELECT 1 FROM pg_attribute \
+         WHERE attrelid = to_regclass('public.tenant') AND attname = 'data_schema' AND NOT attisdropped)",
+    )
+    .fetch_one(tx.raw())
+    .await?;
+    if !exists {
+        return Ok(BTreeMap::new());
+    }
+    let rows: Vec<(String, uuid::Uuid)> = sqlx::query_as("SELECT data_schema, id FROM public.tenant")
+        .fetch_all(tx.raw())
+        .await?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|(schema, id)| TenantId::from_uuid(id).ok().map(|t| (schema, t)))
+        .collect())
+}
+
 async fn tenant_tables(tx: &mut PlatformTx<'_>) -> std::result::Result<BTreeSet<String>, sqlx::Error> {
     let rows: Vec<(String, String)> = sqlx::query_as(
         "SELECT n.nspname::text, c.relname::text FROM pg_attribute a \

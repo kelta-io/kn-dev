@@ -262,6 +262,29 @@ impl Fixture {
 
 // --- Provisioning (C1, C6–C8, C17, C21, C26) ---
 
+/// C7: a slug too long for `t_<slug>` keeps 54 characters and ends with a hash, so the name fits
+/// Postgres' 63 and two long slugs sharing a prefix do not collide.
+#[sqlx::test(migrations = false)]
+async fn a_long_slug_gets_a_shortened_schema_name(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let a = format!("tenant-{}-a", "x".repeat(54));
+    let b = format!("tenant-{}-b", "x".repeat(54));
+    let mut schemas = Vec::new();
+    for slug in [&a, &b] {
+        let (id, _) = f.provision(new_tenant(slug)).await.unwrap();
+        let mut conn = f.tdb.admin().await;
+        let schema: String = sqlx::query_scalar("SELECT data_schema FROM tenant WHERE id = $1")
+            .bind(id.as_uuid())
+            .fetch_one(&mut conn)
+            .await
+            .unwrap();
+        assert_eq!(schema.len(), 63, "{schema}");
+        assert!(schema.starts_with("t_tenant_xxxx"), "{schema}");
+        schemas.push(schema);
+    }
+    assert_ne!(schemas[0], schemas[1]);
+}
+
 /// C7, C8, C17, C26: an `ACTIVE` tenant with its derived data schema, the core package (profile
 /// grants resolved to the tenant's own profiles) and one admin on the admin profile; nothing in
 /// the new tenant is stamped with an actor.
@@ -278,7 +301,7 @@ async fn provisions_an_active_tenant_with_its_package_and_admin(pool: PgPoolOpti
             .unwrap();
     assert_eq!(slug, "acme-one", "trimmed and lower-cased (R1)");
     assert_eq!(status, "ACTIVE");
-    assert_eq!(schema, format!("t_{}", id.as_uuid().simple()), "C7");
+    assert_eq!(schema, "t_acme_one", "C7: t_ and the slug, hyphens as underscores");
     assert!(changed, "X17");
 
     let users: Vec<(Uuid, String, String, String, Option<Uuid>)> = sqlx::query_as(

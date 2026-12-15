@@ -82,8 +82,9 @@ And in kn-sdk-rust `kn-db`: the DDL session (Q4).
 ### Storage contract (what slice 08 and the converter rely on)
 
 1. **Data schema.** Its name is `TenantScope::data_schema()`, which slice 06 writes to
-   `tenant.data_schema` when it creates a tenant. Value: `t_` followed by the 32 lower-case hex
-   digits of the tenant id, without hyphens (spec 02 Q10, confirmed here). The DDL engine
+   `tenant.data_schema` when it creates a tenant. Value: `t_` followed by the slug with hyphens as
+   underscores, shortened with an md5 suffix past 63 characters (spec 02 Q10, confirmed here; it
+   was the tenant id's hex until migration `0210`). The DDL engine
    creates it on first use: `CREATE SCHEMA IF NOT EXISTS <schema> AUTHORIZATION kn_platform`.
    Tenant provisioning creates nothing for it. This slice's migration runs
    `ALTER DEFAULT PRIVILEGES FOR ROLE kn_platform GRANT USAGE ON SCHEMAS TO <app role>` (the
@@ -323,7 +324,7 @@ collection the list now starts with the four audit fields (C16).
 |---|---|---|---|
 | C1 | **One transaction.** The definition write and its DDL commit or roll back together. Today the DDL runs after the commit, in a NATS listener (`W/listener/CollectionSchemaListener.java:90-117`), and the table drop runs after the delete commits and only logs a failure (`W/listener/CollectionDeletionGuardHook.java:198-211`, `ST/PhysicalTableStorageAdapter.java:153-175`), so a failure leaves a definition without a table or a table without a definition. | only on failure: an error instead of silent drift | Postgres DDL is transactional; drift is impossible by construction |
 | C2 | **DDL runs on the writing pod only.** Other pods update their registry from `ConfigChanged`. Today every pod runs the same DDL on every `collection.changed` and tolerates the races (`ST/CollectionTableDdl.java:205-219`). | no | One writer; rule 3 for the registry |
-| C3 | **Per-tenant schema `t_<hex>`.** Today the schema is the tenant slug (`ST/CollectionTableDdl.java:69-99`) and resolution falls back to `public` without one (`ST/PhysicalTableStorageAdapter.java:750-766`; spec 02 C7). | no | A slug rename never renames a schema (spec 02 Q10) |
+| C3 | **Per-tenant schema `t_<slug>`.** Today the schema is the tenant slug (`ST/CollectionTableDdl.java:69-99`) and resolution falls back to `public` without one (`ST/PhysicalTableStorageAdapter.java:750-766`; spec 02 C7). | no | A slug rename never renames a schema (spec 02 Q10) |
 | C4 | **Spec 02 table shape.** `uuid` ids and audit references, `tenant_id` with the `tenant_isolation` policy, `timestamptz`, no `record_type_id`. Today: `VARCHAR(36)` ids, `TIMESTAMP`, no `tenant_id`, no policy (`ST/CollectionTableDdl.java:101-108`). | no (ids stay strings in JSON) | Spec 02 conventions 1–6; isolation by the database |
 | C5 | **No `NOT NULL` and no defaults on field columns.** `required` and defaults are pipeline rules only. Today a column is `NOT NULL` if the field was required when the table was created (`ST/CollectionTableDdl.java:129-131`) but never when it is added later (`ST/SchemaMigrationEngine.java:990-1030`). | no | One rule, applied the same way to every field; changing `required` needs no DDL |
 | C6 | **The column name is stored.** `field.column_name` is set at create and never changes. Today it is derived on every use (`ST/SqlIdentifiers.java:200-213`). | no | A later rename can keep the column (Q2) |

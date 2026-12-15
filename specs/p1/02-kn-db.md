@@ -78,7 +78,7 @@ module tables (each module repo); the converter (Phase 7).
 2. **Tenant tables.** `tenant_id uuid NOT NULL REFERENCES tenant(id)` (`ON DELETE RESTRICT`:
    deleting a tenant is an explicit platform job, Q11). A tenant table that other tables
    reference also has `UNIQUE (tenant_id, id)`. A table in a tenant's data schema
-   (`t_<tenant id hex>`, a user table) has no foreign key to `tenant` and instead one `CHECK
+   (`t_<slug>`, a user table) has no foreign key to `tenant` and instead one `CHECK
    (tenant_id = '<that tenant>'::uuid)` (spec p2/12); `check_catalog` holds both forms.
 3. **Children carry the tenant.** A table that belongs to a parent row is a tenant table too: it
    has its own `tenant_id`, and its foreign key to the parent is composite,
@@ -397,7 +397,9 @@ PRs.
   is slice 06's question, and if it does it is an ordinary tenant.
 - **Q10. Per-tenant data schema name.** Today it is the tenant slug
   (`PhysicalTableStorageAdapter.java:674-678`), so renaming a slug means renaming a schema.
-  *Recommendation:* derive it from the tenant id (`t_` + the 32 hex digits); slice 07 confirms.
+  *Recommendation:* derive it from the slug, which never changes (`t_` + the slug with hyphens as
+  underscores; a name over 63 characters keeps 54 and ends `_` + 8 hex digits of the slug's md5);
+  slice 07 confirms. (changed by migration `0210`, 2026-12-15: it was `t_` and the id's 32 hex digits, which no one reading the database could tell apart)
 - **Q11. Deleting a tenant.** *Recommendation:* tenant foreign keys are `ON DELETE RESTRICT`;
   deleting a tenant is an explicit platform job (slice 06 or later) that deletes table by table
   and drops the data schema, so a stray `DELETE FROM tenant` cannot cascade through every table.
