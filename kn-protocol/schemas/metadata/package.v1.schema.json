@@ -41561,6 +41561,30 @@
         },
         {
           "area": "setup",
+          "key": "core.builder.down",
+          "locale": "en",
+          "text": "Down"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.drag",
+          "locale": "en",
+          "text": "Drag"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.duplicate",
+          "locale": "en",
+          "text": "Copy"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.duplicated",
+          "locale": "en",
+          "text": "Duplicated {name}"
+        },
+        {
+          "area": "setup",
           "key": "core.builder.earlier",
           "locale": "en",
           "text": "Earlier"
@@ -41642,6 +41666,18 @@
           "key": "core.builder.historyError",
           "locale": "en",
           "text": "History could not be loaded"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.in",
+          "locale": "en",
+          "text": "In"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.inlineEdit",
+          "locale": "en",
+          "text": "Edit {name} text"
         },
         {
           "area": "setup",
@@ -41744,6 +41780,12 @@
           "key": "core.builder.open",
           "locale": "en",
           "text": "Open"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.out",
+          "locale": "en",
+          "text": "Out"
         },
         {
           "area": "setup",
@@ -41927,6 +41969,54 @@
         },
         {
           "area": "setup",
+          "key": "core.builder.stageDelete",
+          "locale": "en",
+          "text": "Delete {name}"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.stageDown",
+          "locale": "en",
+          "text": "Move {name} down"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.stageDrag",
+          "locale": "en",
+          "text": "Drag {name} to move it"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.stageDuplicate",
+          "locale": "en",
+          "text": "Duplicate {name}"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.stageIn",
+          "locale": "en",
+          "text": "Move {name} into the block before it"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.stageOut",
+          "locale": "en",
+          "text": "Move {name} out of its block"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.stageToolbar",
+          "locale": "en",
+          "text": "Selected block tools"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.stageUp",
+          "locale": "en",
+          "text": "Move {name} up"
+        },
+        {
+          "area": "setup",
           "key": "core.builder.startFromDetail",
           "locale": "en",
           "text": "Start from the detail page"
@@ -42002,6 +42092,12 @@
           "key": "core.builder.unsavedTitle",
           "locale": "en",
           "text": "Leave without saving?"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.up",
+          "locale": "en",
+          "text": "Up"
         },
         {
           "area": "setup",
