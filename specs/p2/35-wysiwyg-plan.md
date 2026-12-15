@@ -62,7 +62,7 @@ outside the runtime tree so layout is untouched:
 - Layout blocks with `span`/columns: resize handle follows once drag works (was "not ported").
 - Inline edit: double-click a text/heading/`$message` prop edits in place (existing copy path).
 
-### Phase D: outline, breadcrumbs, and fidelity checks
+### Phase D: outline, breadcrumbs, and fidelity checks (specified: p2/35 R34–R36, C12; p2/46 R37 `definition` input)
 - Outline tool stays (tree view, same selection), plus a breadcrumb of ancestors above the stage
   for selecting a parent that has no visible padding.
 - **Fidelity test** in `acceptance/ui-runtime/tests/builder.spec.ts`: open a seeded view in the
