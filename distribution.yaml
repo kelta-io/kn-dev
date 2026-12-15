@@ -6,20 +6,20 @@
 schema: 2
 phase: 9
 name: phase-9
-platform: { commit: 651dc912acdd35251f6283c506d85353b3a935ec }
+platform: { commit: 9cc782b7345899ff5d23319ef186c61602aa6b12 }
 images:                      # ghcr.io/kelta-io/<name>:<platform.commit>, by digest
-  kn:                 { digest: sha256:1083a9cf54351647650781b6d6d4cb54553bb36a61fcbf79a34b0cbdfdc5a18f, builtFrom: 651dc912acdd35251f6283c506d85353b3a935ec }
+  kn:                 { digest: sha256:537539ca0fd4f63f4b31e5747e3e2165c116fb5dfc50ca6006ba49c75740de67, builtFrom: b36aaf131e4f8df8c49c498eeb1b2760d92ca14c }
   kn-cli:             { digest: sha256:875e7bacf5703cb14c2b9601b572fc9772e275efed53f77ca4b119beb7e28004, builtFrom: 651dc912acdd35251f6283c506d85353b3a935ec, files: { darwin-arm64: { sha256: ef08eeda2c5958f4cdfa4c7401a14264acc9b349808929f1c42d83e255deda5c, size: 89869922 }, linux-arm64: { sha256: 5c56a212428cec0feb2b673b71cdc8e7421f688bbb1f06d2f868a1f51098e31c, size: 109890552 }, linux-x64: { sha256: 2d844bc06c154cc33a632758f237210e2c265e5c0bd02c4884b66ec198ef0258, size: 109832368 } } }
   kn-conformance:     { digest: sha256:75aeab91045e455a5d06c859f2e2eb5ce9cec0dabb46f16892439829a2dda47a, builtFrom: 651dc912acdd35251f6283c506d85353b3a935ec }
-  kn-core:            { digest: sha256:57e9111125690582f653c5224e135e8c37b3bdae528614b7dd7dbc067cce402d, builtFrom: 651dc912acdd35251f6283c506d85353b3a935ec }
-  kn-edge:            { digest: sha256:cf8b13c51a54f583743eccddb5cd0058a5ceac3d9c980aebd1aaff8ff6df9226, builtFrom: 651dc912acdd35251f6283c506d85353b3a935ec }
-  kn-files:           { digest: sha256:5f91f7a905d5e1a190d2d1736d0261905fc0d61951acd0edf307527a1816739d, builtFrom: 651dc912acdd35251f6283c506d85353b3a935ec }
+  kn-core:            { digest: sha256:6c48cd9d6c07666a524d4d1bae5f04a143234143b49930730cb35bf94a5c7e48, builtFrom: 47b38871e637cf9f02c534387d0f983ae2ba35e1 }
+  kn-edge:            { digest: sha256:7f25dc82f6924c55a4e01deb61c1098c4aab8d101d30f6a8b0225e34e8f30550, builtFrom: 47b38871e637cf9f02c534387d0f983ae2ba35e1 }
+  kn-files:           { digest: sha256:b44fb09872f733fde982954b21c2865ecb0583d5fb7c135816205b3e68b6cbeb, builtFrom: 47b38871e637cf9f02c534387d0f983ae2ba35e1 }
   kn-github-stand-in: { digest: sha256:4326ac755d393ee819533e97a6e0b6609c751ecefbc9926bcdf16b7834a9461c, builtFrom: 651dc912acdd35251f6283c506d85353b3a935ec }
-  kn-identity:        { digest: sha256:3c583929ed9dd0f2ba62a9c7caa787cae611718f474f97006b1f564d2b65d60f, builtFrom: 651dc912acdd35251f6283c506d85353b3a935ec }
-  kn-mcp:             { digest: sha256:a0d16e8d46b7101f42b9c12960d0fabb62eb02e4642753c863292dd4e351dfbf, builtFrom: 651dc912acdd35251f6283c506d85353b3a935ec }
+  kn-identity:        { digest: sha256:9bbc65696ec36674b00670fd447bf3e383289925fdf6affef48923946a9b0e8a, builtFrom: b36aaf131e4f8df8c49c498eeb1b2760d92ca14c }
+  kn-mcp:             { digest: sha256:7782613c4f60e26ba4bd744a0b5de1fe7fe6a2ee565644417bfc614aa822db4c, builtFrom: 47b38871e637cf9f02c534387d0f983ae2ba35e1 }
   kn-module-stub:     { digest: sha256:f314abbc46851acd5e1cdbcb6e7b6fef5e0cb8c46bfbe65529130d0a1febefa4, builtFrom: 651dc912acdd35251f6283c506d85353b3a935ec }
-  kn-notify:          { digest: sha256:68f898c4ebf74204613373ae696de451a5cb0b321818a7c3a2a8a0f1ea695826, builtFrom: 651dc912acdd35251f6283c506d85353b3a935ec }
-  kn-observability:   { digest: sha256:f368f3453133be074f360ee4eebfc029f5fd564d0e4e5241589d6a69f41dc425, builtFrom: 651dc912acdd35251f6283c506d85353b3a935ec }
+  kn-notify:          { digest: sha256:ceed6e7a54d09dddb21607f3de051062fd2f69b7edf0ef322bcb14e6e184156d, builtFrom: 47b38871e637cf9f02c534387d0f983ae2ba35e1 }
+  kn-observability:   { digest: sha256:5ba15a4c1a7457ca1e9817bbd51878b72badf2ca56bd73574160694a92252982, builtFrom: 47b38871e637cf9f02c534387d0f983ae2ba35e1 }
   kn-postgres-clock:  { digest: sha256:6b913ee10350492855d312db343a5167a460bc07ccd56f2520d5099aa600c823, builtFrom: 651dc912acdd35251f6283c506d85353b3a935ec }
   kn-shell:           { digest: sha256:4c560cb35c02b66912fbd8f7e1b27faaa8f7f748f30a112117a7c54ab7e3eee0, builtFrom: 651dc912acdd35251f6283c506d85353b3a935ec }
 modules:                     # out-of-tree modules: tag, commit, image by digest
