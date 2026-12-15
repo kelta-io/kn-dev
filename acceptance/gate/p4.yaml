@@ -63,8 +63,8 @@ suites:                                # in run order
   - { id: kn-modules, dir: acceptance/modules, cases: 327, timeout: 3600 }
   # The conformance kit against each module target (spec p4/15 C7, D3): the stub's main and
   # wasm-only versions and kn-billing, each started to trust the kit. The count is the sum of the
-  # targets' expected passes (acceptance/modules/conformance/*.json): 56 + 5 + 50.
-  - { id: kn-conformance, dir: acceptance/modules, probes: { conformance.sh: 111 } }
+  # targets' expected passes (acceptance/modules/conformance/*.json): 56 + 5 + 50, plus 3 + 0 + 3 for the principal-token checks (sdk-rust v0.47.0).
+  - { id: kn-conformance, dir: acceptance/modules, probes: { conformance.sh: 117 } }
   # kn-notify, a native module, against its conformance replica (C6): split only, since the
   # all-in-one stack's core keeps its internal API on kn's loopback. Expected passes:
   # acceptance/modules/conformance/kn-notify.json.

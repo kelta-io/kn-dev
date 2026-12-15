@@ -57,7 +57,8 @@ test.describe('Routes from data', () => {
       await expect(page.getByTestId('not-found-page'), row.name).toHaveCount(0);
       // A page may hold several level-1 headings: a titled `kn.record-list` renders one, and the
       // approvals inbox has a page header and two lists (gate 42999834205, split).
-      await expect(page.getByRole('heading', { level: 1 }).first(), row.name).toBeVisible();
+      // The node tree (`core.org.nodes`, kn-dev spec p9/13 R6) is a `kn.tree`: a WAI-ARIA tree, no heading.
+      await expect(page.getByRole('heading', { level: 1 }).or(page.getByRole('tree')).first(), row.name).toBeVisible();
     }
   });
 

@@ -124,7 +124,7 @@
   },
   "types": {
     "collections": {
-      "schemaHash": "77de818c381f2593035b7572b5c5160512bbf7ab3e59bbf4218df729b0aa14d8",
+      "schemaHash": "8a84cd6fce8e0d370dce2bcb9371d1cc194933215acac3819f27548d7af018f7",
       "schemaId": "https://schemas.kelta.io/kn-protocol/schemas/config/types/collections.v1.schema.json"
     },
     "fields": {

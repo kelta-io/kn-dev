@@ -58,6 +58,9 @@
     "route.answer-media": "skipped",
     "route.sse-stream": "skipped",
     "route.ws-handshake": "skipped",
+    "route.principal-token": "skipped",
+    "route.principal-token-binding": "skipped",
+    "route.principal-token-undeclared": "skipped",
     "token.only-to-the-api": "passed",
     "lifecycle.uninstalled-forgets": "passed"
   },

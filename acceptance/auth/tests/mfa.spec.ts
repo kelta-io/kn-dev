@@ -469,7 +469,8 @@ test.describe('P5.05 status and reset', forSlice('p5/05'), () => {
       const own = await factorsOf(request, self, issuerOf(api), member.id);
       expect(own.status, show(own)).toBe(200);
       const other = await factorsOf(request, self, issuerOf(api), (await whoAmI(request, api)).userId);
-      expect(other.status, show(other)).toBe(403);
+      // Another user's status needs core's MFA_RESET admission; a refusal lists nothing (kn-dev spec p9/07 R25).
+      expect(oneFactor(other), show(other)).toBeNull();
       // C11: a PAT may read its user's status (the read route has no credential-issuance tag)
       const pat = await mintPat(request, self);
       try {

@@ -225,6 +225,46 @@ export const builders: Readonly<Record<string, Builder>> = {
       };
     },
   },
+  // Kn-dev spec p9/11 R1: a cap on child nodes of one type. The quota names a node type
+  // (`onDelete: restrict`), so the quota goes before the type.
+  'node-quotas': {
+    async prepare(request) {
+      const typePrefix = uniqueName('acc-p911-type').toLowerCase().replaceAll('_', '-');
+      const type = await call(request, 'POST', '/api/org-node-types', {
+        data: { type: 'org-node-types', attributes: { name: typePrefix, displayName: 'Acceptance node type', allowedParents: ['root'] } },
+      });
+      expect(type.status, show(type)).toBe(201);
+      const prefix = uniqueName('acc-p911-quota').toLowerCase().replaceAll('_', '-').slice(0, 50);
+      let n = 0;
+      return {
+        body: () => ({ name: `${prefix}-${n++}`, label: 'Acceptance node quota', meter: 'nodes',
+          nodeTypes: [typePrefix], entitlement: 'acc.nodes', default: 5, active: false }),
+        async cleanup() {
+          await dropNamed(request, 'node-quotas', 'name', prefix);
+          await dropNamed(request, 'org-node-types', 'name', typePrefix);
+        },
+      };
+    },
+  },
+  // Kn-dev spec p9/12: a template of a new node of one type. It names its node type.
+  'org-node-templates': {
+    async prepare(request) {
+      const typePrefix = uniqueName('acc-p912-type').toLowerCase().replaceAll('_', '-');
+      const type = await call(request, 'POST', '/api/org-node-types', {
+        data: { type: 'org-node-types', attributes: { name: typePrefix, displayName: 'Acceptance node type', allowedParents: ['root'] } },
+      });
+      expect(type.status, show(type)).toBe(201);
+      const prefix = uniqueName('acc-p912-template').toLowerCase().replaceAll('_', '-').slice(0, 50);
+      let n = 0;
+      return {
+        body: () => ({ name: `${prefix}-${n++}`, displayName: 'Acceptance node template', nodeType: typePrefix }),
+        async cleanup() {
+          await dropNamed(request, 'org-node-templates', 'name', prefix);
+          await dropNamed(request, 'org-node-types', 'name', typePrefix);
+        },
+      };
+    },
+  },
   'ui-menus': {
     async prepare(request) {
       const prefix = uniqueName('acc-p222').toLowerCase().replaceAll('_', '-');

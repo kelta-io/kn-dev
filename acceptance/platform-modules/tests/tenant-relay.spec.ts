@@ -97,7 +97,9 @@ test.describe.serial('P5.12 tenant mail relay', forSlice('p5/12'), () => {
       expect(definition, key).toMatchObject({
         owner: 'module:kn-notify',
         category: 'email',
-        allowedScopes: ['tenant'],
+        // The sender address a node may set for its own mail (kn-dev spec p9/08); the rest of the
+        // relay is the tenant's alone.
+        allowedScopes: key === 'notify.relay.from-address' ? ['tenant', 'org-node'] : ['tenant'],
         exposure: 'admin',
         writePermission: 'MANAGE_EMAIL_RELAY',
       });

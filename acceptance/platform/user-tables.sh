@@ -205,7 +205,7 @@ check "system columns and keys" \
      AND a.attname IN ('id', 'tenant_id', 'created_at', 'created_by', 'updated_at', 'updated_by')"
 
 check "field columns have their storage type" \
-  "b boolean|d double precision|dt date|foo_bar text|i integer|j jsonb|l bigint|lk uuid|md uuid|s text|t text|ts timestamp with time zone" "
+  "b boolean|d double precision|dt date|foo_bar text|i integer|j jsonb|l bigint|lk uuid|md uuid|org_node_id uuid|s text|t text|ts timestamp with time zone" "
   SELECT string_agg(a.attname || ' ' || format_type(a.atttypid, a.atttypmod), '|' ORDER BY a.attname)
     FROM pg_attribute a
    WHERE a.attrelid = $TABLE_SQL AND a.attnum > 0 AND NOT a.attisdropped
@@ -215,7 +215,7 @@ check "field columns are nullable with no default" "0" "
   SELECT count(*)
     FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
    WHERE a.attrelid = $TABLE_SQL AND a.attnum > 0 AND NOT a.attisdropped
-     AND a.attname NOT IN ('id', 'tenant_id', 'created_at', 'created_by', 'updated_at', 'updated_by')
+     AND a.attname NOT IN ('id', 'tenant_id', 'created_at', 'created_by', 'updated_at', 'updated_by', 'org_node_id')
      AND (a.attnotnull OR d.adbin IS NOT NULL)"
 
 check "column names are stored snake_case" "foo_bar" "
@@ -227,7 +227,7 @@ check "every field row has its column" "" "
   WITH cols AS (
     SELECT a.attname::text AS col FROM pg_attribute a
      WHERE a.attrelid = $TABLE_SQL AND a.attnum > 0 AND NOT a.attisdropped
-       AND a.attname NOT IN ('id', 'tenant_id', 'created_at', 'created_by', 'updated_at', 'updated_by')),
+       AND a.attname NOT IN ('id', 'tenant_id', 'created_at', 'created_by', 'updated_at', 'updated_by', 'org_node_id')),
   rows AS (
     SELECT column_name AS col FROM public.field
      WHERE collection_id = $(sql_lit "$MAIN_ID")
@@ -256,16 +256,16 @@ check "reference keys are composite with SET NULL or CASCADE" "$REFERENCE_KEYS" 
    WHERE k.conrelid = $TABLE_SQL AND k.contype = 'f'"
 
 check "unique and reference indexes" \
-  "co_${MAIN} f (tenant_id, created_at, id)|ix_${MAIN}_lk f (tenant_id, lk)|ix_${MAIN}_md f (tenant_id, md)|pk_${MAIN} t (id)|tk_${MAIN} t (tenant_id, id)|uq_${MAIN}_s t (tenant_id, s)" "
+  "co_${MAIN} f (tenant_id, created_at, id)|ix_${MAIN}_lk f (tenant_id, lk)|ix_${MAIN}_md f (tenant_id, md)|no_${MAIN} f (tenant_id, org_node_id, created_at, id)|pk_${MAIN} t (id)|tk_${MAIN} t (tenant_id, id)|uq_${MAIN}_s t (tenant_id, s)" "
   SELECT string_agg(c.relname || ' ' || CASE WHEN i.indisunique THEN 't' ELSE 'f' END || ' '
                     || regexp_replace(pg_get_indexdef(i.indexrelid), '^.* USING btree ', ''), '|' ORDER BY c.relname)
     FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
    WHERE i.indrelid = $TABLE_SQL"
 
-check "RLS is forced with one tenant_isolation policy" "t t tenant_isolation *" "
+check "RLS is forced with one tenant_isolation policy" "t t org_node_reach *,org_node_root_insert a,org_node_root_update w,tenant_isolation *" "
   SELECT CASE WHEN c.relrowsecurity THEN 't' ELSE 'f' END || ' '
          || CASE WHEN c.relforcerowsecurity THEN 't' ELSE 'f' END || ' '
-         || (SELECT string_agg(p.polname || ' ' || p.polcmd::text, ',') FROM pg_policy p WHERE p.polrelid = c.oid)
+         || (SELECT string_agg(p.polname || ' ' || p.polcmd::text, ',' ORDER BY p.polname) FROM pg_policy p WHERE p.polrelid = c.oid)
     FROM pg_class c WHERE c.oid = $TABLE_SQL"
 
 check "owned by kn_platform, DML only for the app role" "kn_platform t f f f t f kn_platform" "

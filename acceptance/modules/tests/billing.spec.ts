@@ -526,6 +526,9 @@ test.describe("P4.12 kn-billing", forSlice("p4/12"), () => {
     );
     expect(routes.map((r) => r.key).sort()).toEqual([
       "checkout-sessions",
+      // A node's own plan (kn-dev spec p9/11): the node-scoped pair beside the tenant's.
+      "node-checkout-sessions",
+      "node-portal-sessions",
       "portal-sessions",
     ]);
     expect(routes.find((r) => r.key === "checkout-sessions")).toMatchObject({

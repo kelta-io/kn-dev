@@ -683,8 +683,17 @@ export function changeTypeOf(message: Captured): string {
 // Envelope (spec §1 Envelope contract, Headers contract)
 // ---------------------------------------------------------------------------------------------
 
-/** Envelope keys, in order (spec R3). */
-export const ENVELOPE_KEYS = ['eventId', 'eventType', 'tenantId', 'correlationId', 'userId', 'timestamp', 'payload'];
+/** Envelope keys, in order (spec R3; `orgNodeId` from kn-dev spec p9/06 R36). */
+export const ENVELOPE_KEYS = [
+  'eventId',
+  'eventType',
+  'tenantId',
+  'correlationId',
+  'userId',
+  'orgNodeId',
+  'timestamp',
+  'payload',
+];
 
 /** Record-change payload keys, in order, without `payloadOmitted` (spec R4). */
 export const PAYLOAD_KEYS = [
@@ -720,6 +729,7 @@ export function expectTenantEnvelope(message: Captured, tenantId: string): void 
   expect(message.body.tenantId, 'a tenant event names its tenant').toBe(tenantId);
   const userId = message.body.userId;
   expect(userId === null || UUID.test(String(userId)), `userId ${String(userId)} is a uuid or null (spec C7)`).toBe(true);
+  expect(String(message.body.orgNodeId), 'orgNodeId is the node the event is about (p9/06 R36)').toMatch(UUID);
   expect(String(message.body.timestamp)).toMatch(TIMESTAMP);
   expect(header(message, 'Nats-Msg-Id')).toBe(message.body.eventId);
   expect(header(message, 'X-Tenant-Id')).toBe(tenantId);
