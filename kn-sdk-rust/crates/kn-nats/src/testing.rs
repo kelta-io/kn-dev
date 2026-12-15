@@ -446,6 +446,12 @@ const SHARED_READY_TIMEOUT: Duration = Duration::from_secs(120);
 const SHARED_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 /// Passes of an account's emptying before the lease fails.
 const SHARED_EMPTY_ATTEMPTS: u32 = 3;
+/// The shared server's `max_file_store`. Unset, NATS takes three quarters of the free disk, so
+/// the limit followed the node the job ran on. Each stream with `max_bytes` reserves that much of
+/// it, and an account keeps its streams until the next lease empties it: with `KN_AUDIT` at its
+/// seeded 256 MiB (`audit.queue.max-bytes`), every account can reserve 32 GiB together. Twice that
+/// leaves room for another bounded stream. A reservation is bookkeeping: tests write very little.
+const SHARED_MAX_FILE_STORE: u64 = 64 << 30;
 
 /// One pass of [`SharedNats::empty`]: list the account's streams, delete each.
 async fn empty_pass(jetstream: &async_nats::jetstream::Context) -> Result<(), String> {
@@ -463,9 +469,10 @@ async fn empty_pass(jetstream: &async_nats::jetstream::Context) -> Result<(), St
     Ok(())
 }
 
-/// The server config: one JetStream account per slot, each with the user of the same name.
+/// The server config: the store limit, and one JetStream account per slot, each with the user of
+/// the same name.
 fn shared_config() -> String {
-    let mut config = String::from("accounts {\n");
+    let mut config = format!("jetstream {{ max_file_store: {SHARED_MAX_FILE_STORE} }}\naccounts {{\n");
     for slot in 0..SHARED_ACCOUNTS {
         config.push_str(&format!(
             "  s{slot} {{ jetstream: enabled, users: [{{user: s{slot}, password: \"{SHARED_PASSWORD}\"}}] }}\n"
@@ -928,6 +935,9 @@ mod tests {
             assert!(config.contains(&format!("user: s{slot},")));
         }
         assert_eq!(config.matches("jetstream: enabled").count(), SHARED_ACCOUNTS);
+        // An explicit store limit that holds every account's seeded KN_AUDIT reservation.
+        assert!(config.starts_with(&format!("jetstream {{ max_file_store: {SHARED_MAX_FILE_STORE} }}\n")));
+        const { assert!(SHARED_MAX_FILE_STORE >= SHARED_ACCOUNTS as u64 * (256 << 20)) };
         assert!(shared_name().starts_with("kn-nats-shared-"));
         assert_eq!(shared_name(), shared_name());
     }
