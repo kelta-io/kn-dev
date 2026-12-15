@@ -32,8 +32,9 @@ RUN python3 -m venv /opt/kn-gate-python \
        --require-hashes -r scripts/requirements-distribution.txt
 COPY scripts/distribution.py scripts/oci_verify.py scripts/node_sdk_probe.py scripts/node_sdk_bundle.py scripts/
 COPY schemas/distribution.schema.json schemas/distribution.schema.json
-# The tree table acceptance/org-tree's tagging sweep reads in place (spec p9/04 R6).
+# The tree table and state acceptance/org-tree's tagging sweep reads in place (spec p9/04 R4, R6).
 COPY kn-protocol/generated/tree-operations.json kn-protocol/generated/
+COPY kn-protocol/schemas/tree/tree-state.json kn-protocol/schemas/tree/
 # The OpenID conformance probe (acceptance/identity/oidf.sh, spec p5/23 C8): kn-identity's plan
 # configuration, gate inputs and judge as they are; the suite's runner scripts at pins.env's
 # SUITE_COMMIT, fetched and checked as kn-identity/conformance/run.sh does, so a run reaches no git

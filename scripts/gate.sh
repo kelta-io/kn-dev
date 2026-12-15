@@ -222,7 +222,7 @@ acceptance_tree() {
   cp "$(git -C "$ROOT" rev-parse --git-path index)" "$index" 2>/dev/null || true
   local tool_inputs=(scripts/requirements-distribution.txt scripts/distribution.py scripts/oci_verify.py
     scripts/node_sdk_probe.py scripts/node_sdk_bundle.py schemas/distribution.schema.json
-    kn-protocol/generated/tree-operations.json
+    kn-protocol/generated/tree-operations.json kn-protocol/schemas/tree/tree-state.json
     kn-identity/conformance/pins.env kn-identity/conformance/plan-config.json
     kn-identity/conformance/expected-skips.json kn-identity/conformance/accepted-warnings.json
     kn-identity/conformance/summarize.py)

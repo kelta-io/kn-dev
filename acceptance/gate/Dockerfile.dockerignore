@@ -25,6 +25,7 @@ kn-protocol/*
 !kn-protocol/generated
 kn-protocol/generated/*
 !kn-protocol/generated/tree-operations.json
+!kn-protocol/schemas/tree/tree-state.json
 # The OpenID conformance probe's inputs from kn-identity (acceptance/identity/oidf.sh), read as they are.
 !kn-identity
 kn-identity/*

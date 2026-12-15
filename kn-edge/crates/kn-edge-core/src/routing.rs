@@ -349,12 +349,13 @@ pub fn locate(
 ///    is matched among the `tenant` routes; the target is forwarded as it is.
 /// 2. Otherwise a first segment that is a `shared` route's first literal matches the `shared`
 ///    routes only, forwarded as they are; one that is a `refresh` route's matches the `refresh`
-///    routes only, forwarded as the issuer base's path, then `/{slug}`, then the request's target.
+///    routes only, forwarded as `/{slug}` followed by the request's target: kn-identity gets no
+///    issuer base path, as on the issuer's own host.
 /// 3. Otherwise the path is matched among the `tenant` routes as if `/{slug}` preceded it, and the
 ///    target is forwarded as `/{slug}` followed by the request's target.
 ///
 /// No match is the caller's `404 NOT_FOUND`; a `none` route is never a candidate.
-pub fn locate_custom(table: &CompiledTable, issuer: &IssuerBase, slug: &str, path: &RequestPath) -> Location {
+pub fn locate_custom(table: &CompiledTable, slug: &str, path: &RequestPath) -> Location {
     let segments: Vec<&str> = path.segments().iter().map(String::as_str).collect();
     let tenant = |rest: &[&str], forwarded_target: Vec<u8>| Location {
         scope: Scope::Tenant {
@@ -366,8 +367,8 @@ pub fn locate_custom(table: &CompiledTable, issuer: &IssuerBase, slug: &str, pat
         forwarded_target,
         custom: Some(CustomHosts::Tenant),
     };
-    let with_slug = |prefix: &str| {
-        let mut target = format!("{prefix}/{slug}").into_bytes();
+    let with_slug = || {
+        let mut target = format!("/{slug}").into_bytes();
         target.extend_from_slice(path.target());
         target
     };
@@ -390,10 +391,10 @@ pub fn locate_custom(table: &CompiledTable, issuer: &IssuerBase, slug: &str, pat
             },
             rest: owned(&segments),
             meta_path: joined(&segments),
-            forwarded_target: with_slug(issuer.path()),
+            forwarded_target: with_slug(),
             custom: Some(CustomHosts::Refresh),
         },
-        _ => tenant(&segments, with_slug("")),
+        _ => tenant(&segments, with_slug()),
     }
 }
 
@@ -1270,7 +1271,7 @@ mod tests {
             ("GET", "/ui/shell/app.js", "shell.assets", "/ui/shell/app.js"),
             ("GET", "/ui/shell/host.json", "edge.custom-host", "200"),
             ("GET", "/robots.txt", "edge.robots", "200"),
-            // Step 2: refresh literals, under the issuer base and the slug.
+            // Step 2: refresh literals, under the slug.
             ("POST", "/oauth2/token", "identity.token", "/acme/oauth2/token"),
             ("POST", "/oauth2/revoke", "identity.revoke", "/acme/oauth2/revoke"),
             // Only refresh routes match after a refresh literal (the sign-in stays on the
@@ -1296,8 +1297,8 @@ mod tests {
         }
     }
 
-    /// Kn-dev spec p9/10 R21: the slug goes into the forwarded target after the issuer base's
-    /// path (a refresh route) or at its start (a tenant path); the query is kept byte for byte.
+    /// Kn-dev spec p9/10 R21: the slug goes at the start of the forwarded target, on a refresh
+    /// route too (the issuer base's path never reaches an upstream); the query is kept byte for byte.
     #[tokio::test]
     async fn the_slug_is_inserted_into_the_target() {
         let builder = testing::EdgeBuilder::new().issuer("https://app.example.test/auth");
@@ -1308,7 +1309,7 @@ mod tests {
                 "/api/users?page%5Bsize%5D=2&sort=-name",
                 "/acme/api/users?page%5Bsize%5D=2&sort=-name",
             ),
-            ("POST", "/oauth2/token?x=1", "/auth/acme/oauth2/token?x=1"),
+            ("POST", "/oauth2/token?x=1", "/acme/oauth2/token?x=1"),
             ("GET", "/acme/api/users?q=a%20b", "/acme/api/users?q=a%20b"),
             ("GET", "/ui/shell/app.js?v=3", "/ui/shell/app.js?v=3"),
         ];

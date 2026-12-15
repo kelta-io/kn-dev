@@ -604,7 +604,8 @@ test.describe('P9.09 customer-brought identity', forSlice('p9/09'), () => {
         expect(rowDisabled(stop.page, atCustomer), 'the password cannot bind the customer row').toBe(true);
         const link = otherLink(stop.page, atCustomer);
         expect(link, '#assignment-other-<id>').not.toBeNull();
-        const page = await browser.get(link as string);
+        // the link sets the session aside and redirects to the sign-in page
+        const { page } = await follow(browser, link as string, client(), null);
         expect(page.status, page.text.slice(0, 200)).toBe(200);
         expect(offers(page, world.provider.method), "the customer's node shows its method").toBe(true);
       } finally {
