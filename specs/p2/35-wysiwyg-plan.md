@@ -38,7 +38,7 @@ classic canvas's second renderer.
   viewport.
 - Setup-registry blocks (`builder`-category) draw through `ViewBlocks area` as the Preview does.
 
-### Phase B: data on the stage, never blank
+### Phase B: data on the stage, never blank (specified: p2/35 R26–R28, C10; p2/46 R37)
 - Stage reads with the author's identity (already R15). Remove the "stage blank → open Outline"
   fallback for the common cases; where a read genuinely cannot run (a `$route` sample or record
   missing), draw the block's **skeleton/sample** instead of nothing: each descriptor may declare
