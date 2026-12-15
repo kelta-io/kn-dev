@@ -127,7 +127,7 @@ id_sql="$(sql_lit "$created_id")::uuid"
 
 case_name="a created tenant is ACTIVE with its data schema name"
 row="$(admin_sql "SELECT status, data_schema FROM tenant WHERE id = $id_sql")"
-expected_schema="t_${created_id//-/}"
+expected_schema="t_$(admin_sql "SELECT replace(slug, '-', '_') FROM tenant WHERE id = $id_sql")"
 IFS='|' read -r t_status t_schema <<<"$row"
 if [[ "$t_status" == ACTIVE && "$t_schema" == "$expected_schema" ]]; then
   pass "$case_name" "$t_schema"
