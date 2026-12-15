@@ -12,7 +12,7 @@ const editor = (name: string) => shellPath(`/views/${encodeURIComponent(name)}/e
 // retry such a `503` (#433). Any other failure fails at once.
 const open = async (page: Page, name: string) => {
   await signIn(page);
-  const canvas = page.getByTestId('builder-canvas');
+  const canvas = page.getByTestId('builder-stage');
   for (let attempt = 1; ; attempt += 1) {
     let busy = false;
     const onResponse = (response: { status(): number; headers(): Record<string, string>; url(): string }) => {
@@ -29,7 +29,18 @@ const open = async (page: Page, name: string) => {
   }
   await expect(canvas).toBeVisible();
 };
+// Every view opens on the live design surface (spec p2/35 R4, R25): the stage is the runtime's page,
+// the outline and the palette are tools the author opens, and the inspector shows for a selection.
+// A tool is opened only when it is closed.
+const tool = async (page: Page, name: 'Outline' | 'Palette') => {
+  const button = page.getByRole('button', { name, exact: true });
+  await expect(async () => {
+    if ((await button.getAttribute('aria-expanded')) !== 'true') await button.click();
+    await expect(button).toHaveAttribute('aria-expanded', 'true', { timeout: 1_000 });
+  }).toPass();
+};
 const addFromPalette = async (page: Page, label: string) => {
+  await tool(page, 'Palette');
   await page.getByTestId('builder-palette').getByRole('searchbox').fill(label);
   await page.getByTestId('builder-palette').getByRole('button', { name: label, exact: true }).click();
 };
@@ -41,17 +52,6 @@ const save = async (page: Page) => {
   await page.getByTestId('builder-save').click();
   expect((await write).ok()).toBe(true);
   await expect(page.getByTestId('builder-save')).toBeDisabled();
-};
-// Setup views and record pages open on the live design surface (kn-shell #781, #782): the outline
-// and the palette are tools the author opens, and the inspector shows for a selection. Every other
-// view keeps the classic canvas. The outline opens by itself while the stage cannot draw (a route
-// sample or a record missing), so a tool is opened only when it is closed.
-const tool = async (page: Page, name: 'Outline' | 'Palette') => {
-  const button = page.getByRole('button', { name, exact: true });
-  await expect(async () => {
-    if ((await button.getAttribute('aria-expanded')) !== 'true') await button.click();
-    await expect(button).toHaveAttribute('aria-expanded', 'true', { timeout: 1_000 });
-  }).toPass();
 };
 const stored = async (request: Parameters<typeof api>[0], id: string): Promise<Json> => attributes((await api(request, 'GET', `/api/ui-views/${id}`)).body);
 
@@ -68,27 +68,42 @@ test.describe('P2.35 view builder', forSlice('p2/35'), () => {
     await page.getByLabel('Display name').fill('Built page');
     await page.getByLabel(/^Name\b/).fill(name);
     await page.getByRole('button', { name: 'Create' }).click();
-    await expect(page.getByTestId('builder-canvas')).toBeVisible();
+    await expect(page.getByTestId('builder-stage')).toBeVisible();
     await expect(page).toHaveURL(new RegExp(`${name.replace('.', '\\.')}/edit$`));
     const found = await api(request, 'GET', `/api/ui-views?filter[name][eq]=${encodeURIComponent(name)}`);
     const row = (found.body.data as { id: string }[])[0];
     owned.add('ui-views', row.id);
     expect(attributes({ data: row }).published).toBe(false);
     await page.reload();
-    await expect(page.getByTestId('builder-canvas')).toBeVisible();
+    await expect(page.getByTestId('builder-stage')).toBeVisible();
   });
 
   test('palette and inspector come from the catalog', async ({ page, request }) => {
     const view = await makeView(request, owned, definition([]));
     await open(page, view.name);
     await addFromPalette(page, 'Section');
-    await expect(page.getByTestId('builder-canvas').getByRole('group').first()).toBeVisible();
+    await tool(page, 'Outline');
+    await expect(page.getByTestId('builder-outline').getByRole('group').first()).toBeVisible();
     await expect(page.getByTestId('builder-inspector').getByLabel('Title')).toBeVisible();
+  });
+
+  test('every view opens on the design stage, drawn by the runtime', async ({ page, request }) => {
+    // R4, R25: the stage is the page's own drawing, so the runtime's nodes are on it, in the draft's
+    // order, and there is no classic canvas.
+    const view = await makeView(request, owned, definition([heading('One'), { ...heading('Two'), id: 'second' }]));
+    await open(page, view.name);
+    const stage = page.getByTestId('builder-stage');
+    await expect(stage).toContainText('One');
+    await expect(stage).toContainText('Two');
+    await expect(page.getByTestId('builder-canvas')).toHaveCount(0);
+    const ids = await stage.locator('[data-testid^="view-node-"]').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-testid')));
+    expect(ids).toEqual(['view-node-heading', 'view-node-second']);
   });
 
   test('a binding and an action round trip through save', async ({ page, request }) => {
     const view = await makeView(request, owned);
     await open(page, view.name);
+    await tool(page, 'Outline');
     await page.getByTestId('builder-node-heading').click();
     const inspector = page.getByTestId('builder-inspector');
     await inspector.getByRole('button', { name: 'Bind Title' }).click();
@@ -110,6 +125,7 @@ test.describe('P2.35 view builder', forSlice('p2/35'), () => {
     await expect(diagnostics.getByRole('button').first()).toBeVisible();
     await expect(page.getByTestId('builder-publish')).toBeDisabled();
     await diagnostics.getByRole('button').first().click();
+    await tool(page, 'Outline');
     await expect(page.getByTestId('builder-node-heading')).toHaveAttribute('aria-current', 'true');
     expect(checks).toContain('POST');
   });
@@ -120,12 +136,13 @@ test.describe('P2.35 view builder', forSlice('p2/35'), () => {
     await addFromPalette(page, 'Section');
     await expect(page).toHaveTitle(/\*/);
     await page.keyboard.press('ControlOrMeta+z');
-    await expect(page.getByTestId('builder-canvas').getByRole('group')).toHaveCount(1);
+    await tool(page, 'Outline');
+    await expect(page.getByTestId('builder-outline').getByRole('group')).toHaveCount(1);
     await page.keyboard.press('ControlOrMeta+Shift+z');
     await page.getByRole('link', { name: 'Views' }).click();
     await expect(page.getByRole('alertdialog')).toBeVisible();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Stay' }).click();
-    await expect(page.getByTestId('builder-canvas')).toBeVisible();
+    await expect(page.getByTestId('builder-stage')).toBeVisible();
   });
 
   test('a stale save never overwrites', async ({ page, request }) => {
@@ -200,7 +217,7 @@ test.describe('P2.35 view builder', forSlice('p2/35'), () => {
     await page.getByTestId('builder-history').click();
     await page.getByRole('button', { name: 'Revert' }).last().click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Revert' }).click();
-    await expect(page.getByTestId('builder-canvas')).toContainText('Original');
+    await expect(page.getByTestId('builder-stage')).toContainText('Original');
     expect(JSON.stringify((await stored(request, view.id)).definition)).toContain('Original');
   });
 
@@ -209,6 +226,7 @@ test.describe('P2.35 view builder', forSlice('p2/35'), () => {
     await open(page, view.name);
     const axe = await new AxeBuilder({ page }).analyze();
     expect(axe.violations.filter(item => ['serious', 'critical'].includes(item.impact ?? ''))).toEqual([]);
+    await tool(page, 'Outline');
     await page.getByTestId('builder-node-second').focus();
     await page.keyboard.press('Enter');
     await page.getByRole('button', { name: 'Move up' }).press('Enter');
@@ -249,7 +267,7 @@ test.describe('P2.35 view builder', forSlice('p2/35'), () => {
     await signIn(page, true);
     await page.goto(editor(view.name));
     await expect(page.getByTestId('not-found-page')).toBeVisible();
-    await expect(page.getByTestId('builder-canvas')).toHaveCount(0);
+    await expect(page.getByTestId('builder-stage')).toHaveCount(0);
     expect(urls.filter(url => url.includes('/ui/setup/'))).toEqual([]);
     expect(resource((await api(request, 'GET', `/api/ui-views/${view.id}`)).body).id).toBe(view.id);
   });

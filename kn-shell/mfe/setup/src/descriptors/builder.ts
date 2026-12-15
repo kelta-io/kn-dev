@@ -82,8 +82,8 @@ export const builderPaletteDescriptor = block(
 export const builderCanvasDescriptor = block(
   'kn.builder-canvas',
   'Builder canvas',
-  "Shows the view's tree in the runtime's layout, or its preview.",
-  'builder-canvas',
+  'Draws the view as its page, by the runtime, with its outline.',
+  'builder-stage',
 );
 
 /** `kn.builder-inspector`. */

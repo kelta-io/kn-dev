@@ -1,11 +1,11 @@
-// The canvas (spec p2/35 R4): the tree in the runtime's layout. Layout blocks render as the runtime
-// does, with their slots as drop zones; a data or setup block shows its name, so editing runs no
-// read. Each node subscribes to its own selection and diagnostics, and is memoized by identity, so
-// a selection repaints two nodes however large the view is (R23).
-import { createViewRegistry, type ViewRegistryEntry } from '@kn/blocks/view-runtime';
+// The stage and its Outline (spec p2/35 R4, R25, R36). The stage is the runtime's own page, drawn
+// by the shared core over the draft (`Preview`): the builder holds no renderer of its own. The
+// Outline is the node tree by name, with its slots as drop zones. Each node subscribes to its own
+// selection and diagnostics, and is memoized by identity, so a selection repaints two nodes
+// however large the view is (R23).
 import { Badge, cn, useT } from '@kn/ui';
-import { Component, type DragEvent, type KeyboardEvent, memo, type ReactNode, useCallback } from 'react';
-import { useBuilder, useBuilderStore, useLiveDesign } from './context.tsx';
+import { type DragEvent, type KeyboardEvent, memo, type ReactNode, useCallback } from 'react';
+import { useBuilder, useBuilderStore } from './context.tsx';
 import { COMPONENT_DRAG, descriptorOf, dropComponent, dropNode, NODE_DRAG } from './edits.ts';
 import {
   type BuilderNode,
@@ -23,8 +23,6 @@ import { Preview } from './Preview.tsx';
 import { fieldLabel, RECORD_CONTROL, RECORD_FIELD } from './recordPage.ts';
 import { type BuilderStore, copyText, type Descriptor } from './store.ts';
 import { UpgradeButton } from './Upgrade.tsx';
-
-const REGISTRY = createViewRegistry();
 
 const isBinding = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === 'object' && value !== null && Object.keys(value).some((key) => key.startsWith('$'));
@@ -52,18 +50,6 @@ function useCopyOf(): CopyOf {
   const messages = useBuilder((state) => state.messages);
   const copy = useBuilder((state) => state.copy);
   return useCallback((key: string) => copyText({ messages, copy }, key), [messages, copy]);
-}
-
-/** Whether a node renders as the runtime does: layout only, no table part, no read. */
-function live(entry: ViewRegistryEntry | undefined, descriptor: Descriptor | undefined): entry is ViewRegistryEntry {
-  return (
-    entry !== undefined &&
-    descriptor !== undefined &&
-    descriptor.category !== 'data' &&
-    entry.bundle === null &&
-    entry.role === undefined &&
-    entry.children === undefined
-  );
 }
 
 function Gap({ place }: { readonly place: Place }): ReactNode {
@@ -124,53 +110,37 @@ function Slots({ node, descriptor }: { readonly node: ComponentNode; readonly de
   );
 }
 
-/** A block whose preview throws still stands on the canvas, by name. */
-class Boundary extends Component<{ readonly fallback: ReactNode; readonly children: ReactNode }, { failed: boolean }> {
-  override state = { failed: false };
-  static getDerivedStateFromError(): { failed: boolean } {
-    return { failed: true };
-  }
-  override render(): ReactNode {
-    return this.state.failed ? this.props.fallback : this.props.children;
-  }
-}
-
-/** A record field on the canvas: its page label, else the collection's label for it (R16). */
+/** A record field in the Outline: its page label, else the collection's label for it (R16). */
 function FieldName({ field, label }: { readonly field: string; readonly label: unknown }): ReactNode {
   const schema = useBuilder((state) => state.schema);
   return <span>{typeof label === 'string' && label !== '' ? label : fieldLabel(schema, field)}</span>;
 }
 
-function NodeBody({ node, descriptor }: { readonly node: ComponentNode; readonly descriptor: Descriptor }): ReactNode {
-  const entry = REGISTRY.get(node.type);
-  const copyOf = useCopyOf();
+/** A node's own literal `label` or `title`, which names it in the Outline when it has one. */
+function literalTitle(node: ComponentNode): string | null {
+  const text = [node.props.label, node.props.title].find((value) => typeof value === 'string' && value !== '');
+  return typeof text === 'string' ? text : null;
+}
+
+/** A node in the Outline: its name, a record field's label, and its slots. */
+function OutlineBody({
+  node,
+  descriptor,
+}: {
+  readonly node: ComponentNode;
+  readonly descriptor: Descriptor;
+}): ReactNode {
   const slots = Slots({ node, descriptor });
-  const named = (
+  return (
     <div className="grid gap-1">
       <span className="text-xs text-muted-foreground">{descriptor.displayName}</span>
       {(node.type === RECORD_FIELD || node.type === RECORD_CONTROL) && typeof node.props.field === 'string' ? (
         <FieldName field={node.props.field} label={node.props.label} />
-      ) : null}
+      ) : (
+        <span>{literalTitle(node)}</span>
+      )}
       {Object.values(slots)}
     </div>
-  );
-  if (!live(entry, descriptor)) {
-    return named;
-  }
-  const props = Object.fromEntries(Object.entries(node.props).map(([name, value]) => [name, shown(value, copyOf)]));
-  return (
-    <Boundary fallback={named}>
-      <entry.Component
-        testId={`builder-preview-${node.id}`}
-        nodeId={node.id}
-        slotIds={{}}
-        dispatch={() => undefined}
-        props={props}
-        slots={slots}
-        on={{}}
-        pending
-      />
-    </Boundary>
   );
 }
 
@@ -283,7 +253,7 @@ const CanvasNode = memo(function CanvasNode({ node }: { readonly node: BuilderNo
       {node.kind === 'text' ? (
         <span>{String(shown(node.value, copyOf))}</span>
       ) : known ? (
-        <NodeBody node={node} descriptor={descriptor} />
+        <OutlineBody node={node} descriptor={descriptor} />
       ) : (
         <div data-testid={`builder-unknown-${node.id}`} className="grid gap-1">
           <span>{t('core.builder.unknown', { type: node.type, version: node.componentVersion })}</span>
@@ -294,37 +264,23 @@ const CanvasNode = memo(function CanvasNode({ node }: { readonly node: BuilderNo
   );
 });
 
-export function Canvas(): ReactNode {
+/** The node tree by name, the author's other way to select and drop (R4). */
+export function Outline(): ReactNode {
   const t = useT();
-  const store = useBuilderStore();
   const nodes = useBuilder((state) => state.history.present.nodes);
-  const previewing = useBuilder((state) => state.previewing);
-  const liveDesign = useLiveDesign();
-  if (liveDesign) {
-    return (
-      <>
-        <Preview designing={!previewing} />
-        {!previewing && (
-          <section data-testid="builder-outline" className="layout-outline" aria-label={t('core.flows.outlineToggle')}>
-            <NodeList nodes={nodes} parent={null} slot={null} />
-          </section>
-        )}
-      </>
-    );
-  }
-  if (previewing) {
-    return <Preview />;
-  }
   return (
-    // Clicking the page's background deselects; Escape on a node does the same from the keyboard.
-    // biome-ignore lint/a11y/useKeyWithClickEvents: see above.
-    <section
-      data-testid="builder-canvas"
-      aria-label={t('core.builder.canvas')}
-      className="min-h-64 rounded border border-border p-2"
-      onClick={() => store.select(null)}
-    >
+    <section data-testid="builder-outline" className="layout-outline" aria-label={t('core.flows.outlineToggle')}>
       <NodeList nodes={nodes} parent={null} slot={null} />
     </section>
+  );
+}
+
+export function Canvas(): ReactNode {
+  const previewing = useBuilder((state) => state.previewing);
+  return (
+    <>
+      <Preview designing={!previewing} />
+      {!previewing && <Outline />}
+    </>
   );
 }

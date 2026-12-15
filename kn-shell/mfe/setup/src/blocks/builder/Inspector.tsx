@@ -9,7 +9,7 @@ import { type ReactNode, useId } from 'react';
 import { ActionEditor } from './Actions.tsx';
 import { BindingEditor, emptyBinding, isBinding, isMessage } from './Binding.tsx';
 import { intoPlace } from './Canvas.tsx';
-import { useBuilder, useBuilderStore, useLiveDesign } from './context.tsx';
+import { useBuilder, useBuilderStore } from './context.tsx';
 import { descriptorOf } from './edits.ts';
 import {
   type BuilderNode,
@@ -292,7 +292,6 @@ function TextValue({ node }: { readonly node: Extract<BuilderNode, { kind: 'text
 
 export function Inspector(): ReactNode {
   const store = useBuilderStore();
-  const liveDesign = useLiveDesign();
   const schema = useBuilder((state) => state.schema);
   const t = useT();
   const node = useBuilder((state) =>
@@ -308,31 +307,28 @@ export function Inspector(): ReactNode {
         <p className="text-sm text-muted-foreground">{t('core.builder.nothingSelected')}</p>
       ) : (
         <>
-          {liveDesign && (
-            <header className="flex items-center justify-between gap-2">
-              <div>
-                <div className="text-xs text-muted-foreground">{t('core.builder.inspector')}</div>
-                <h2 className="font-semibold">
-                  {node.kind === 'component'
-                    ? String(
-                        node.props.label ??
-                          node.props.title ??
-                          schema?.fields.find((field) => field.name === node.props.field)?.displayName ??
-                          descriptorOf(store, node.type)?.displayName ??
-                          node.type,
-                      )
-                    : t('core.builder.text')}
-                </h2>
-              </div>
-              <Button variant="ghost" size="sm" onClick={() => store.select(null)}>
-                {t('core.credentialTest.close')}
-              </Button>
-            </header>
-          )}
-          {!liveDesign && <Moves id={node.id} />}
+          <header className="flex items-center justify-between gap-2">
+            <div>
+              <div className="text-xs text-muted-foreground">{t('core.builder.inspector')}</div>
+              <h2 className="font-semibold">
+                {node.kind === 'component'
+                  ? String(
+                      node.props.label ??
+                        node.props.title ??
+                        schema?.fields.find((field) => field.name === node.props.field)?.displayName ??
+                        descriptorOf(store, node.type)?.displayName ??
+                        node.type,
+                    )
+                  : t('core.builder.text')}
+              </h2>
+            </div>
+            <Button variant="ghost" size="sm" onClick={() => store.select(null)}>
+              {t('core.credentialTest.close')}
+            </Button>
+          </header>
           {node.kind === 'component' ? <ComponentProps node={node} /> : <TextValue node={node} />}
           <Visible node={node} />
-          {liveDesign && <Moves id={node.id} />}
+          <Moves id={node.id} />
         </>
       )}
     </section>

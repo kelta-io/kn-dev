@@ -177,7 +177,11 @@ export function Preview({ designing = false }: { readonly designing?: boolean } 
   }
   const area = row.area === 'setup' ? 'setup' : 'app';
   return (
-    <section aria-label={t('core.builder.previewRegion')} className="layout-stage grid gap-2">
+    <section
+      data-testid="builder-stage"
+      aria-label={t('core.builder.previewRegion')}
+      className="layout-stage grid gap-2"
+    >
       <div className="layout-stage-tools">
         <p className="text-sm text-muted-foreground">{t('core.builder.previewNote')}</p>
         <NativeSelect
@@ -206,7 +210,7 @@ export function Preview({ designing = false }: { readonly designing?: boolean } 
       <div
         ref={surface}
         data-designing={designing}
-        className={cn('layout-record w-full rounded border border-border p-2', WIDTHS[width])}
+        className={cn('layout-record w-full', WIDTHS[width])}
         onClickCapture={(event) => {
           if (!designing || !(event.target instanceof Element)) return;
           event.preventDefault();

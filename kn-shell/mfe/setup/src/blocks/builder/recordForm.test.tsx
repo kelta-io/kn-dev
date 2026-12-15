@@ -349,7 +349,7 @@ describe('the builder on a record form', () => {
     expect(within(fields).queryByRole('button', { name: /Total/ })).toBeNull();
     expect(within(fields).getByRole('button', { name: /Subject/ })).toBeDisabled();
     await user.click(within(fields).getByRole('button', { name: 'Amount' }));
-    await waitFor(() => expect(screen.getByTestId('builder-canvas')).toHaveTextContent('Amount'));
+    await waitFor(() => expect(screen.getByTestId('builder-outline')).toHaveTextContent('Amount'));
     expect(within(fields).getByRole('button', { name: /Amount/ })).toBeDisabled();
   });
 
@@ -358,11 +358,11 @@ describe('the builder on a record form', () => {
     await screen.findByTestId('builder-fields');
     await user.click(screen.getByRole('button', { name: 'Start from the detail page' }));
     // The generated page holds every field; the form keeps those it can hold.
-    await waitFor(() => expect(screen.getByTestId('builder-canvas')).toHaveTextContent('Code'));
-    expect(screen.getByTestId('builder-canvas')).toHaveTextContent('Amount');
-    expect(screen.getByTestId('builder-canvas')).not.toHaveTextContent('Fill in');
+    await waitFor(() => expect(screen.getByTestId('builder-outline')).toHaveTextContent('Code'));
+    expect(screen.getByTestId('builder-outline')).toHaveTextContent('Amount');
+    expect(screen.getByTestId('builder-outline')).not.toHaveTextContent('Fill in');
     await user.click(screen.getByRole('button', { name: 'Undo' }));
-    await waitFor(() => expect(screen.getByTestId('builder-canvas')).not.toHaveTextContent('Code'));
+    await waitFor(() => expect(screen.getByTestId('builder-outline')).not.toHaveTextContent('Code'));
   });
 
   it('offers the form for the collection after publish', async () => {

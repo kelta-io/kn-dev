@@ -2686,7 +2686,7 @@
       "bundle": "setup",
       "category": "builder",
       "codeExport": null,
-      "description": "Shows the view's tree in the runtime's layout, or its preview.",
+      "description": "Draws the view as its page, by the runtime, with its outline.",
       "displayName": "Builder canvas",
       "events": [],
       "icon": "layout-grid",
@@ -2706,7 +2706,7 @@
       "surface": "authoring",
       "testIds": {
         "parts": [],
-        "root": "builder-canvas"
+        "root": "builder-stage"
       },
       "version": "1.0.0"
     },
