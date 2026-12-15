@@ -1,14 +1,15 @@
 //! The ACME client's transport in a process: kn-egress with the platform's `net.egress.*`
 //! policy and the ACME roots (webpki plus `KN_DOMAINS_ACME_CA_FILE`), no redirect, no proxy, the
-//! connect and total timeouts of `domains.acme.http-timeout-ms` and a body cap (rule 8, R15). The
-//! client itself refuses any URL off the directory's origin before a request is made.
+//! connect and total timeouts of `domains.acme.http-timeout-ms` and a body cap (rule 8, R15). Every
+//! request names the client in `User-Agent` (RFC 8555 §6.1). The client itself refuses any URL off
+//! the directory's origin before a request is made.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use core_tenancy::domains::acme::{HttpRequest, HttpResponse, MAX_BODY, Method, Transport, TransportError};
 use futures::future::BoxFuture;
-use http::header::{ACCEPT, CONTENT_TYPE, HeaderValue, LOCATION, RETRY_AFTER};
+use http::header::{ACCEPT, CONTENT_TYPE, HeaderValue, LOCATION, RETRY_AFTER, USER_AGENT};
 use kn_egress::{Egress, EgressError, Limits, Policy, Request};
 use kn_settings::Settings;
 use url::Url;
@@ -16,6 +17,9 @@ use url::Url;
 const ALLOWED_PORTS: &str = "net.egress.allowed-ports";
 const ALLOWED_HOSTS: &str = "net.egress.allowed-hosts";
 const DENIED_CIDRS: &str = "net.egress.denied-cidrs";
+
+/// The `User-Agent` of every ACME request: a CA refuses one without (RFC 8555 §6.1).
+const AGENT: &str = "kelta-next-acme";
 
 /// kn-egress as the ACME transport.
 pub struct EgressTransport {
@@ -64,7 +68,7 @@ impl Transport for EgressTransport {
                 Method::Head => http::Method::HEAD,
                 Method::Post => http::Method::POST,
             };
-            let mut outbound = Request::new(method, url);
+            let mut outbound = Request::new(method, url).header(USER_AGENT, HeaderValue::from_static(AGENT));
             if let Some(accept) = request.accept {
                 outbound = outbound.header(ACCEPT, HeaderValue::from_static(accept));
             }
@@ -98,5 +102,66 @@ impl Transport for EgressTransport {
                 body: answer.body.to_vec(),
             })
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use kn_settings::testing::StaticLayers;
+    use kn_settings::{PlatformValue, Scope};
+    use serde_json::json;
+
+    use super::*;
+    use crate::testing::{TEST_CA, https_server};
+
+    /// RFC 8555 §6.1: every request the client sends, of each method it uses, names it.
+    #[tokio::test]
+    async fn every_request_carries_a_user_agent() {
+        let (port, heads) =
+            https_server("HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: close\r\n\r\n".to_owned()).await;
+        let mut layers = core_settings::definitions::fallback_registry().to_layers(&[]);
+        for (key, value) in [
+            (ALLOWED_PORTS, json!([port])),
+            (ALLOWED_HOSTS, json!([format!("localhost:{port}")])),
+        ] {
+            layers.values.retain(|v| v.key != key);
+            layers.values.push(PlatformValue {
+                scope: Scope::Platform,
+                tier_id: None,
+                key: key.to_owned(),
+                value,
+            });
+        }
+        let settings = Settings::new(
+            Arc::new(StaticLayers::new(layers)),
+            core_settings::definitions::fallback_registry(),
+        );
+        settings.load().await.unwrap();
+        let roots = kn_egress::Roots::with_extra_pem(TEST_CA).unwrap();
+        let transport = EgressTransport::new(&roots, settings).unwrap();
+
+        for (method, body) in [
+            (Method::Get, None),
+            (Method::Head, None),
+            (Method::Post, Some(b"{}".to_vec())),
+        ] {
+            let request = HttpRequest {
+                method,
+                url: format!("https://localhost:{port}/acme"),
+                body,
+                accept: None,
+            };
+            assert_eq!(transport.send(request).await.unwrap().status, 200, "{method:?}");
+        }
+
+        let heads = heads.lock().unwrap();
+        assert_eq!(heads.len(), 3);
+        for head in heads.iter() {
+            assert!(
+                head.to_ascii_lowercase()
+                    .contains(&format!("\r\nuser-agent: {AGENT}\r\n")),
+                "{head}"
+            );
+        }
     }
 }

@@ -5,6 +5,10 @@
 //! - The protocol is `core_tenancy::domains::acme` (pure: messages, JWS, CSR, the leaf's facts);
 //!   here are the keys, the orders and their transactions ([`store`]), the transport
 //!   ([`transport`]), the two jobs and the internal routes ([`routes`]).
+//! - **Activation.** The transaction that turns a domain `ACTIVE` queues
+//!   `core.custom-host-certificate` for it ([`enqueue_activated`]), so its order starts after
+//!   `domains.acme.activation-delay-seconds` and not at the next run of the job below, which stays
+//!   the fallback: retries, renewals and anything missed.
 //! - **The jobs.** `core.domain-certificates` (per tenant, as R13): for each `ACTIVE` domain that
 //!   holds its host, while ACME is configured, it orders, renews (ARI, RFC 9773, else
 //!   `domains.acme.renew-before-days`) and mirrors the state onto the tenant row.
@@ -38,7 +42,8 @@ use kn_audit::details::{
     DomainCertificateFailed, DomainCertificateIssued, DomainCertificateRenewed, DomainCertificateRevocationFailed,
 };
 use kn_config::Secret;
-use kn_db::{Db, NodeBinding, TenantScope};
+use kn_db::{Db, NodeBinding, TenantScope, TenantTx};
+use kn_jobs::{JobPolicy, JobQueue, NewJob, NodeContext};
 use kn_jose::SigningKey;
 use kn_service::assertion::AssertionKeys;
 use kn_settings::{Settings, View};
@@ -48,6 +53,10 @@ use store::Mirror;
 
 /// The job type of R15, R16 (seeded in `records/job-types.json`, scheduled every five minutes).
 pub const CERTIFICATES_TYPE: &str = "core.domain-certificates";
+/// The queue kind an activation enqueues: one domain's first order (R15).
+pub const ACTIVATED_KIND: &str = "core.custom-host-certificate";
+/// What an activation's job may run past its order's own bound.
+const ACTIVATED_MARGIN: Duration = Duration::from_secs(60);
 /// The job type of R6's revocations.
 pub const REVOCATION_TYPE: &str = "core.domain-certificate-revocation";
 /// Revocations one run settles.
@@ -65,6 +74,8 @@ pub mod keys {
     pub const HTTP_TIMEOUT_MS: &str = "domains.acme.http-timeout-ms";
     /// Each order.
     pub const ORDER_TIMEOUT_SECONDS: &str = "domains.acme.order-timeout-seconds";
+    /// How long after activation the first order starts: the edge learns the host first (R19).
+    pub const ACTIVATION_DELAY_SECONDS: &str = "domains.acme.activation-delay-seconds";
     /// R16 without ARI.
     pub const RENEW_BEFORE_DAYS: &str = "domains.acme.renew-before-days";
     /// The platform-wide cap.
@@ -124,7 +135,7 @@ impl Acme {
             directory,
             contact: view.get(keys::CONTACT).unwrap_or_default(),
             http_timeout: Duration::from_millis(http_timeout_ms(view)),
-            order_timeout: Duration::from_secs(view.u64_or(keys::ORDER_TIMEOUT_SECONDS, 300).clamp(30, 3600)),
+            order_timeout: order_timeout(view),
             renew_before: secs(keys::RENEW_BEFORE_DAYS, 30, 1, 60) * 86_400,
             max_per_hour: i64::try_from(view.u64_or(keys::MAX_ORDERS_PER_HOUR, 50).min(1000)).unwrap_or(50),
             backoff_initial: secs(keys::BACKOFF_INITIAL_MINUTES, 60, 1, 1440) * 60,
@@ -264,6 +275,37 @@ impl Certificates {
         self.inner.tenants.get(tenant).is_some_and(|t| t.is_routable())
     }
 
+    /// R15: the first order of `domain`, which has just turned `ACTIVE`. Nothing when ACME is
+    /// not configured, the tenant is suspended or the domain no longer holds its host: the
+    /// scheduled run mirrors and retries.
+    pub async fn order_activated(
+        &self,
+        scope: &TenantScope,
+        domain: Uuid,
+        deadline: tokio::time::Instant,
+    ) -> Result<(), String> {
+        let Some(acme) = (self.inner.config)() else {
+            return Ok(());
+        };
+        if !self.routable(scope.id()) {
+            return Ok(());
+        }
+        let mut tx = self
+            .inner
+            .db
+            .begin_platform(claim::REGISTRY)
+            .await
+            .map_err(|e| e.to_string())?;
+        let holding = claim::held_by(&mut tx, scope.id(), domain)
+            .await
+            .map_err(|e| e.to_string())?;
+        tx.commit().await.map_err(|e| e.to_string())?;
+        if let Some(holding) = holding {
+            self.host(scope, &holding, &acme, deadline).await?;
+        }
+        Ok(())
+    }
+
     /// R15, R16: one tenant's run, starting no order whose timeout would pass `deadline`.
     pub async fn sweep(&self, scope: &TenantScope, deadline: tokio::time::Instant) -> Result<Summary, String> {
         let mut summary = Summary::default();
@@ -352,6 +394,7 @@ impl Certificates {
             return Ok(Outcome::Skipped);
         }
         // Start: under the claim's lock, at the generation the holding names (R15).
+        let seen_chain = row.as_ref().and_then(|r| r.chain_pem.clone());
         let pkcs8 = cert::new_key().map_err(|e| e.to_string())?;
         let mut tx = db.begin_platform(claim::CERTIFICATE).await.map_err(|e| e.to_string())?;
         store::lock_host(&mut tx, &holding.host)
@@ -365,8 +408,12 @@ impl Certificates {
             tx.rollback().await.map_err(|e| e.to_string())?;
             return Ok(Outcome::Skipped);
         }
+        // The activation's job and the scheduled run may both reach here: what the other did since
+        // the read above (an open order, a stored chain, a backoff) ends this turn.
         if let Some(row) = store::cert(&mut tx, &holding.host).await.map_err(|e| e.to_string())?
-            && order_open(&row)
+            && (order_open(&row)
+                || row.chain_pem != seen_chain
+                || row.next_attempt_us.is_some_and(|next| now.as_microsecond() < next))
         {
             tx.rollback().await.map_err(|e| e.to_string())?;
             return Ok(Outcome::Skipped);
@@ -869,13 +916,77 @@ impl Mirror {
     }
 }
 
+/// Queues `domain`'s first order in `tx`, the transaction that turns it `ACTIVE` (R15, rule 8):
+/// the job exists exactly when the activation commits.
+pub(crate) async fn enqueue_activated(tx: &mut TenantTx<'_>, view: &View, domain: Uuid) -> kn_jobs::Result<()> {
+    // Kn-dev spec p9/06 R1: platform upkeep, a system context at the root.
+    let system = NodeContext::system(tx.tenant(), "core.domains.activated");
+    let delay = view.u64_or(keys::ACTIVATION_DELAY_SECONDS, 10).min(600);
+    let mut job = NewJob::new(ACTIVATED_KIND, serde_json::json!({ "domainId": domain }));
+    job.policy = JobPolicy {
+        timeout: order_timeout(view) + ACTIVATED_MARGIN,
+        ..JobPolicy::default()
+    };
+    JobQueue::core()
+        .enqueue(tx, &system, job.after(Duration::from_secs(delay)))
+        .await?;
+    Ok(())
+}
+
+/// `domains.acme.order-timeout-seconds`, clamped to its schema's range.
+fn order_timeout(view: &View) -> Duration {
+    Duration::from_secs(view.u64_or(keys::ORDER_TIMEOUT_SECONDS, 300).clamp(30, 3600))
+}
+
 /// The job type handlers.
 pub mod jobs {
     use core_jobs::run::{TypeFailure, TypeHandler, TypeOutput, TypeRun};
     use futures::future::BoxFuture;
+    use kn_db::TenantTx;
+    use kn_jobs::{GiveUp, Handler, Job, Outcome};
     use serde_json::json;
+    use uuid::Uuid;
 
     use super::Certificates;
+
+    /// `core.custom-host-certificate`: an activation's order.
+    pub struct Activated(pub Certificates);
+
+    impl Handler for Activated {
+        fn run<'a>(&'a self, job: &'a Job) -> BoxFuture<'a, Outcome> {
+            Box::pin(async move {
+                let domain = job
+                    .payload
+                    .get("domainId")
+                    .and_then(|v| v.as_str())
+                    .and_then(|s| Uuid::parse_str(s).ok());
+                let Some(domain) = domain else {
+                    return Outcome::Done;
+                };
+                let deadline = tokio::time::Instant::now() + job.policy.timeout;
+                match self.0.order_activated(&job.tenant, domain, deadline).await {
+                    Ok(()) => Outcome::Done,
+                    Err(error) => {
+                        tracing::warn!(job = %job.id, error = %error, "custom-host certificate: an attempt failed");
+                        Outcome::Retry("INTERNAL_ERROR".to_owned())
+                    }
+                }
+            })
+        }
+
+        fn give_up<'a, 'db: 'a>(
+            &'a self,
+            job: &'a Job,
+            _tx: &'a mut TenantTx<'db>,
+            why: GiveUp,
+        ) -> BoxFuture<'a, kn_jobs::Result<()>> {
+            // The scheduled run orders what this job did not.
+            Box::pin(async move {
+                tracing::warn!(job = %job.id, why = ?why, "custom-host certificate: the queue gave up");
+                Ok(())
+            })
+        }
+    }
 
     /// `core.domain-certificates`.
     pub struct Issue(pub Certificates);

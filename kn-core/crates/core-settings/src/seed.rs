@@ -493,6 +493,7 @@ mod tests {
         ("domains.acme.contact", r#"[]"#, "P", "platform", true),
         ("domains.acme.http-timeout-ms", r#"10000"#, "P", "platform", true),
         ("domains.acme.order-timeout-seconds", r#"300"#, "P", "platform", true),
+        ("domains.acme.activation-delay-seconds", r#"10"#, "P", "platform", true),
         ("domains.acme.renew-before-days", r#"30"#, "P", "platform", true),
         ("domains.acme.max-orders-per-hour", r#"50"#, "P", "platform", true),
         ("domains.acme.backoff-initial-minutes", r#"60"#, "P", "platform", true),

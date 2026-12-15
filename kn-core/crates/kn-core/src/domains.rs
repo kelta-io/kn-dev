@@ -30,7 +30,7 @@ use core_tenancy::domains::host::{Reserved, host_of_url};
 use core_tenancy::domains::proof::{Clocks, Lookup};
 use core_tenancy::registry::TenantRegistry;
 use jiff::SignedDuration;
-use kn_db::{Db, DbError, PlatformTx, TenantId};
+use kn_db::{Db, DbError, PlatformTx, TenantId, TenantTx};
 use kn_nats::EventContext;
 use kn_outbox::{EventScope, PendingReceipt};
 use kn_settings::{Settings, View};
@@ -210,6 +210,11 @@ impl Domains {
     pub(crate) fn confirm(&self) -> SignedDuration {
         let view = self.settings.platform();
         SignedDuration::from_secs(i64::try_from(view.u64_or(keys::CONFIRM, 300)).unwrap_or(300))
+    }
+
+    /// R15: queues the certificate order of the domain `tx` turns `ACTIVE`.
+    pub(crate) async fn order_certificate(&self, tx: &mut TenantTx<'_>, domain: Uuid) -> kn_jobs::Result<()> {
+        crate::certificates::enqueue_activated(tx, &self.settings.platform(), domain).await
     }
 
     /// R11's history size.

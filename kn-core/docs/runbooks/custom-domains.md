@@ -69,8 +69,12 @@ edge would keep serving the host until its next full reload, and the key would s
 Core orders each held host's certificate from the CA of `domains.acme.directory-url` (RFC 8555),
 for exactly the host, with `tls-alpn-01` only (RFC 8737): kn-edge answers the challenge from
 `GET /internal/custom-hosts/{host}/acme-challenge`, and core tells the CA the challenge is ready
-only after that route serves it. Two jobs, per tenant: `core.domain-certificates` (every five
-minutes: first orders, renewals, the tenant row's `certificate`) and
+only after that route serves it. A host that turns `ACTIVE` is ordered at once: the same transaction
+queues `core.custom-host-certificate`, due `domains.acme.activation-delay-seconds` (10) later, so the
+edge knows the host before the CA validates. Raise it where the edge is slow to take a change. Every
+request to the CA carries `User-Agent: kelta-next-acme`. Two scheduled jobs, per tenant: `core.domain-certificates` (every five
+minutes: retries, renewals, any first order the activation's job missed, the tenant row's
+`certificate`) and
 `core.domain-certificate-revocation` (every ten: revocations and abandoned authorizations).
 
 **The CA's terms.** Setting `domains.acme.terms-of-service-agreed` to `true` is the operator's
