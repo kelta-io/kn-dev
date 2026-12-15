@@ -31,7 +31,7 @@ const open = async (page: Page, name: string) => {
 };
 // Every view opens on the live design surface (spec p2/35 R4, R25): the stage is the runtime's page,
 // the outline and the palette are tools the author opens, and the inspector shows for a selection.
-// A tool is opened only when it is closed.
+// A tool is opened only when it is closed. Neither opens by itself: the stage is never blank (R26).
 const tool = async (page: Page, name: 'Outline' | 'Palette') => {
   const button = page.getByRole('button', { name, exact: true });
   await expect(async () => {

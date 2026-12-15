@@ -174,15 +174,17 @@ describe('the builder on a record page', () => {
     expect(within(fields).getByRole('button', { name: /Amount/ })).toBeDisabled();
   });
 
-  // Spec p2/35 R4 (Craig, 2026-11-24): a stage that cannot draw opens the outline by default.
-  it('opens the outline while the collection has no record to show, until the author closes it', async () => {
+  // Spec p2/35 R26: the stage is never blank, so a collection with no record does not open the
+  // outline; it draws the page and the outline opens when the author asks.
+  it('draws the page and keeps the outline closed while the collection has no record to show', async () => {
     const { user } = renderBuilder({ 'GET /api/orders': () => list([], '/api/orders') });
     const outline = await screen.findByRole('button', { name: 'Outline' });
-    await waitFor(() => expect(outline).toHaveAttribute('aria-expanded', 'true'));
-    expect(outline.closest('[data-tool]')).toHaveAttribute('data-tool', 'outline');
-    await user.click(outline);
+    await screen.findByTestId('builder-fields');
+    expect(screen.getByTestId('builder-stage')).toBeInTheDocument();
     expect(outline).toHaveAttribute('aria-expanded', 'false');
     expect(outline.closest('[data-layout-editor]')).not.toHaveAttribute('data-tool');
+    await user.click(outline);
+    expect(outline).toHaveAttribute('aria-expanded', 'true');
   });
 
   it('keeps the outline closed when the stage shows a record', async () => {
@@ -193,6 +195,20 @@ describe('the builder on a record page', () => {
     await waitFor(() => expect(requests.some((request) => request.path.endsWith('/api/orders'))).toBe(true));
     await screen.findByTestId('builder-fields');
     expect(outline).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  // Spec p2/35 R27: the record the author previews is kept for the tab, by workspace and view.
+  it('keeps the previewed record for the tab', async () => {
+    sessionStorage.clear();
+    renderBuilder({
+      'GET /api/orders': () => list([{ type: 'orders', id: 'o1', attributes: { subject: 'First' } }], '/api/orders'),
+    });
+    await screen.findByTestId('builder-fields');
+    await waitFor(() => {
+      const key = Object.keys(sessionStorage).find((name) => name.startsWith('kelta_builder_samples:'));
+      expect(key).toBeDefined();
+      expect(JSON.parse(sessionStorage.getItem(key ?? '') ?? '{}')).toMatchObject({ record: 'o1' });
+    });
   });
 
   it('offers Assign after publish and writes the assignment after the view', async () => {
