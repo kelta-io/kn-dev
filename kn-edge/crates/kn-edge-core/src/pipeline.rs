@@ -1310,7 +1310,7 @@ impl Edge {
                 let Some(holder) = self.inner.tenants.routable_by_id(custom.tenant_id) else {
                     return self.refuse(&answer, &EdgeError::TenantNotFound(custom.host.clone()));
                 };
-                routing::locate_custom(&table, &self.inner.issuer, &holder.slug, &path)
+                routing::locate_custom(&table, &holder.slug, &path)
             }
             None => {
                 let host = raw_host.and_then(|v| routing::normalize_host(v, scheme));

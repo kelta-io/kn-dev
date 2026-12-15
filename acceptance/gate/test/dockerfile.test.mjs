@@ -69,12 +69,19 @@ describe("the runner Dockerfile", () => {
     }
   });
 
-  test("the image holds the tree table the org-tree tagging sweep reads (spec p9/04 R6)", () => {
+  test("the image holds the tree files the org-tree tagging sweep reads (spec p9/04 R4, R6)", () => {
     const spec = readFileSync(path.join(GATE_DIR, "..", "org-tree", "tests", "tagging.spec.ts"), "utf-8");
-    assert.match(spec, /'kn-protocol', 'generated', 'tree-operations\.json'/);
-    assert.match(code, /^COPY kn-protocol\/generated\/tree-operations\.json kn-protocol\/generated\/$/m);
     const hashed = readFileSync(path.join(GATE_DIR, "..", "..", "scripts", "gate.sh"), "utf-8");
-    assert.match(hashed, /tool_inputs=\([^)]*kn-protocol\/generated\/tree-operations\.json/s);
+    const inputs = hashed.match(/tool_inputs=\(([^)]*)\)/s)[1].split(/\s+/);
+    const read = [...spec.matchAll(/'kn-protocol', ([^)]*)\)/g)].map((m) =>
+      ["kn-protocol", ...[...m[1].matchAll(/'([^']+)'/g)].map((part) => part[1])].join("/"),
+    );
+    assert.equal(read.length, 2, `the files the sweep reads: ${read}`);
+    for (const file of read) {
+      const dir = `${path.posix.dirname(file)}/`;
+      assert.ok(code.split("\n").includes(`COPY ${file} ${dir}`), `the Dockerfile copies ${file}`);
+      assert.ok(inputs.includes(file), `gate.sh hashes ${file}`);
+    }
   });
 
   test("the image installs every suite a list names", () => {

@@ -185,6 +185,11 @@ jobs = ["protocol"]
 # Cargo graph, kn-edge and kn-core). Core's routes file and the module route files feed
 # kn-protocol's `check:tree`, which the rules above and `kn-protocol/**` already run.
 [[path]]
+glob = ["kn-protocol/schemas/tree/tree-state.json"]
+# The gate runner image copies it (acceptance/gate/Dockerfile).
+jobs = ["protocol", "tooling", "acceptance"]
+
+[[path]]
 glob = ["kn-protocol/generated/tree-operations.json"]
 rust = ["kn-routes", "kn-edge-core", "core-authz"]
 # The gate runner image copies it too (acceptance/gate/Dockerfile).

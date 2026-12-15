@@ -269,8 +269,8 @@ test.describe('P9.06 flows and schedules at a node', forSlice('p9/06'), () => {
   });
 
   test('a waiting run at a suspended node ends and stays ended', async ({ request }) => {
-    // R3 (b), R4, §5 Q1: a record-triggered run waits at A3; A3 is suspended; the signal's hop ends
-    // the run for good, and resuming A3 does not revive it
+    // R3 (b), R4, §5 Q1: a record-triggered run waits at A3; A3 is suspended, which ends the run at
+    // once (p9/12 R17); it takes no signal, and resuming A3 does not revive it
     const a3 = await createNode(request, admin, `A3 fl ${RUN}`, w().tree.types[1], w().tree.a);
     const waiting = await flow(request, {
       signals: { go: {} },
@@ -287,10 +287,10 @@ test.describe('P9.06 flows and schedules at a node', forSlice('p9/06'), () => {
       expectError(blocked, 409, 'IN_USE');
       expect(JSON.stringify(blocked.body), 'the dependants name flow-runs').toContain('flow-runs');
       expectStatus(await patchNode(request, admin, a3, { status: 'SUSPENDED' }), 200);
-      expectStatus(await postSignal(request, admin, started.id), 201);
       const ended = await runIn(request, admin, started.id);
       expect(ended.attributes.status).toBe('FAILED');
       expect(errorOf(ended)).toEqual({ name: ORG_CONTEXT_ENDED, reason: 'node-suspended' });
+      expectError(await postSignal(request, admin, started.id), 409, 'FLOW_RUN_FINAL');
       expectStatus(await patchNode(request, admin, a3, { status: 'ACTIVE' }), 200);
       const later = resourceOf(await call(request, admin, 'GET', `/api/flow-runs/${started.id}`));
       expect(later.attributes.status, 'a resume restores nothing').toBe('FAILED');
