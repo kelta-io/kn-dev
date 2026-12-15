@@ -19,6 +19,12 @@ scripts/*
 !schemas
 schemas/*
 !schemas/distribution.schema.json
+# The tree table the org-tree tagging sweep reads (spec p9/04 R6).
+!kn-protocol
+kn-protocol/*
+!kn-protocol/generated
+kn-protocol/generated/*
+!kn-protocol/generated/tree-operations.json
 # The OpenID conformance probe's inputs from kn-identity (acceptance/identity/oidf.sh), read as they are.
 !kn-identity
 kn-identity/*

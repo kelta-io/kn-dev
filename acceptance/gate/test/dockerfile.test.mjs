@@ -69,6 +69,14 @@ describe("the runner Dockerfile", () => {
     }
   });
 
+  test("the image holds the tree table the org-tree tagging sweep reads (spec p9/04 R6)", () => {
+    const spec = readFileSync(path.join(GATE_DIR, "..", "org-tree", "tests", "tagging.spec.ts"), "utf-8");
+    assert.match(spec, /'kn-protocol', 'generated', 'tree-operations\.json'/);
+    assert.match(code, /^COPY kn-protocol\/generated\/tree-operations\.json kn-protocol\/generated\/$/m);
+    const hashed = readFileSync(path.join(GATE_DIR, "..", "..", "scripts", "gate.sh"), "utf-8");
+    assert.match(hashed, /tool_inputs=\([^)]*kn-protocol\/generated\/tree-operations\.json/s);
+  });
+
   test("the image installs every suite a list names", () => {
     const suites = committedSuites();
     const installed = code.match(/^RUN for suite in ([^;]+); do/m)[1].trim().split(/\s+/);
