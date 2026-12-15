@@ -80,6 +80,9 @@
     "route.acts-for": "the version has no required http route",
     "route.answer-media": "the version has no http route",
     "route.sse-stream": "the version has no sse route",
-    "route.ws-handshake": "the version has no ws route"
+    "route.ws-handshake": "the version has no ws route",
+    "route.principal-token": "the version has no route that declares principal",
+    "route.principal-token-binding": "the version has no route that declares principal",
+    "route.principal-token-undeclared": "the version has no required http route"
   }
 }

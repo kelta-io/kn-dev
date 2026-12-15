@@ -77,6 +77,8 @@
     "port.idempotent": "the version provides no port",
     "route.raw-body": "no public route with a signing fixture",
     "route.sse-stream": "the version has no sse route",
-    "route.ws-handshake": "the version has no ws route"
+    "route.ws-handshake": "the version has no ws route",
+    "route.principal-token": "the version has no route that declares principal",
+    "route.principal-token-binding": "the version has no route that declares principal"
   }
 }
