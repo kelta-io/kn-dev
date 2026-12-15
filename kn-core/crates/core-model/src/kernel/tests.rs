@@ -313,6 +313,10 @@ fn kernel_matches_reference() {
             }
             _ => {}
         }
+        // The platform writes the audit fields, so no form offers them.
+        for field in crate::spec::AUDIT_FIELDS {
+            field_mut(&mut expected, field).insert("systemMaintained".into(), json!(true));
+        }
         let actual = reference_shape(&kernel(&registry, name));
         assert!(
             actual == expected,
