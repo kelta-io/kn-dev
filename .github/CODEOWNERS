@@ -165,6 +165,12 @@
 /kn-core/crates/core-settings/src/definitions.rs @cklinker
 # spec p9/07: a node admin's setting writes, reads and choices: the marks, the reach and the placed choices (R29, R30)
 /kn-core/crates/core-settings/src/node_admin.rs @cklinker
+# spec p10/16: vendor connectors: the call function, the request record's allowlist and redaction, the inbound match and the limits; calls outside destinations a tenant chose (spec p10/16 R11, R17, R22).
+/kn-core/crates/core-connectors/ @cklinker
+# spec p10/16: the connector adapters: the receiver's unauthenticated route, the token store and the three call doors (spec p10/16 R6, R20-R24, R30).
+/kn-core/crates/kn-core/src/connectors.rs @cklinker
+# spec p10/16: the connector adapters: the receiver's unauthenticated route, the token store and the three call doors (spec p10/16 R6, R20-R24, R30).
+/kn-core/crates/kn-core/src/connectors/ @cklinker
 # spec rule 10: kn-core security path (rule 10)
 /kn-core/crates/core-vault/ @cklinker
 # spec rule 10: kn-core security path (rule 10)

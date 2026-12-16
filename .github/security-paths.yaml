@@ -249,6 +249,15 @@ paths:
   - path: /kn-core/crates/core-settings/src/node_admin.rs
     spec: p9/07
     reason: "a node admin's setting writes, reads and choices: the marks, the reach and the placed choices (R29, R30)"
+  - path: /kn-core/crates/core-connectors/
+    spec: p10/16
+    reason: "vendor connectors: the call function, the request record's allowlist and redaction, the inbound match and the limits; calls outside destinations a tenant chose (spec p10/16 R11, R17, R22)."
+  - path: /kn-core/crates/kn-core/src/connectors.rs
+    spec: p10/16
+    reason: "the connector adapters: the receiver's unauthenticated route, the token store and the three call doors (spec p10/16 R6, R20-R24, R30)."
+  - path: /kn-core/crates/kn-core/src/connectors/
+    spec: p10/16
+    reason: "the connector adapters: the receiver's unauthenticated route, the token store and the three call doors (spec p10/16 R6, R20-R24, R30)."
   - path: /kn-core/crates/core-vault/
     spec: rule 10
     reason: "kn-core security path (rule 10)"

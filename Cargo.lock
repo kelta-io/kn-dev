@@ -1226,6 +1226,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "core-connectors"
+version = "0.0.0"
+dependencies = [
+ "jiff",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "thiserror 2.0.21",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "core-decisions"
 version = "0.0.0"
 dependencies = [
