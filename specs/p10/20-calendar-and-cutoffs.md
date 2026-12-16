@@ -1,8 +1,19 @@
 # P10.20 — Calendars and cutoffs: working days, holidays, periods and cutoff times as effective-dated data
 
-> **Status:** ⚪ Draft (2026-12-15). Not a security slice by path: it touches none of
-> `.github/security-paths.yaml` (checked at `origin/main` `2112f4cbd`). It does let a time rule decide when a
-> record seals (§2 R27), so a calendar write is admin-grade (R4).
+> **Status:** 🟡 Part 1 built (2026-12-16; R1–R24, R28–R30), on the branch `feature/p10-all`. Part 2 (R25–R27, the
+> formula functions) is not built: it is its own change (§5, question 4). A security slice: it touches `core-jobs`
+> (already a security path) and adds `core-calendars`, `core-api/src/calendars.rs` and `kn-core/src/calendar_tools.rs`
+> to `.github/security-paths.yaml`, so Craig reviews it. A calendar write is admin-grade (R4).
+>
+> **Built differently from the draft:** `treeScope: tenant` is realized as `root-write` (a node reads, only the root
+> writes, R4/R30); a packaged system collection may declare `rangeKeys` (an amendment to p2/48 R2: `SystemRangeKey`,
+> and the `User`-origin guard in `core_query::constraint::range_key` is gone); the quota `quota.period-schedules-per-calendar`
+> is `quota.schedules-per-calendar` (the duration-key check refuses the word `period`); a bad `workDays` answers
+> `maxValue`/`uniqueItems`; a cutoff rule's unknown `schedule` is `400 reference`; the `calendar` setting has no `x-kn-ref`
+> (calendars are not a config type); the flow tools default `at` to the instant the attempt started (the ToolCall has no
+> step start time), and read through the step's transaction at the run's node, without a separate `flowAccess` gate;
+> the test map names the tests as built (`core_calendars::eval::tests`, `records_it::calendars`).
+>
 > **Repos:** kn-protocol, kn-core (`core-jobs`, `core-flow-runs`, `core-formula`, `core-metadata`, `core-settings`,
 > a new crate `core-calendars`), kn-sdk-web (`@kn/formula`, part 2), kn-shell (seeded views), kn-dev
 > (acceptance, inventory) · **Extractor session:** the session that adds this file ·

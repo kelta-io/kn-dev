@@ -67,10 +67,7 @@ impl Store for PgStore<'_, '_> {
         row.as_ref().map(calendar).transpose()
     }
 
-    async fn rows(
-        &mut self,
-        calendars: &[Uuid],
-    ) -> Result<(Vec<WorkRule>, Vec<Schedule>, Vec<CutoffRule>), StoreError> {
+    async fn rows(&mut self, calendars: &[Uuid]) -> Result<crate::Rows, StoreError> {
         let tenant = self.tx.tenant().as_uuid();
         let mut work = Vec::new();
         let rules = sqlx::query(

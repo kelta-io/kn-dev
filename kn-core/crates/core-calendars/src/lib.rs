@@ -24,5 +24,5 @@ pub mod slots;
 pub mod tz;
 
 pub use error::CalendarError;
-pub use eval::{Cutoff, Evaluator, Limits, Store, StoreError};
+pub use eval::{Cutoff, Evaluator, Limits, Rows, Store, StoreError};
 pub use model::{Anchor, Calendar, Chain, CutoffRule, DayKind, Exception, Period, Roll, Schedule, Unit, WorkRule};

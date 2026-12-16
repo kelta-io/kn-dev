@@ -17,6 +17,9 @@ use crate::{CalendarError, periods, tz};
 /// A data layer's failure.
 pub type StoreError = Box<dyn std::error::Error + Send + Sync>;
 
+/// The rows [`Store::rows`] answers: work rules, period schedules and cutoff rules.
+pub type Rows = (Vec<WorkRule>, Vec<Schedule>, Vec<CutoffRule>);
+
 /// Where an evaluation reads its rows (R16).
 pub trait Store: Send {
     /// The calendar with `key`, active or not.
@@ -26,10 +29,7 @@ pub trait Store: Send {
     fn calendar_by_id(&mut self, id: Uuid) -> impl Future<Output = Result<Option<Calendar>, StoreError>> + Send;
 
     /// Every work rule, period schedule and cutoff rule of `calendars`.
-    fn rows(
-        &mut self,
-        calendars: &[Uuid],
-    ) -> impl Future<Output = Result<(Vec<WorkRule>, Vec<Schedule>, Vec<CutoffRule>), StoreError>> + Send;
+    fn rows(&mut self, calendars: &[Uuid]) -> impl Future<Output = Result<Rows, StoreError>> + Send;
 
     /// The day exceptions of `calendars` from `from` to `to` inclusive: one query for all.
     fn days(

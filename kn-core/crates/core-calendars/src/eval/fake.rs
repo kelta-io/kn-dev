@@ -143,10 +143,7 @@ impl Store for Fake {
         Ok(self.calendars.iter().find(|c| c.id == id).cloned())
     }
 
-    async fn rows(
-        &mut self,
-        calendars: &[Uuid],
-    ) -> Result<(Vec<WorkRule>, Vec<Schedule>, Vec<CutoffRule>), StoreError> {
+    async fn rows(&mut self, calendars: &[Uuid]) -> Result<crate::Rows, StoreError> {
         self.row_queries += 1;
         Ok((
             self.rules

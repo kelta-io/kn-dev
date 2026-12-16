@@ -315,7 +315,8 @@ holds it `FOR SHARE`, so a purge and an indexer never interleave.
 |---|---|
 | `job_queue`, `job_queue_dead` | kn-sdk-rust `kn-jobs`'s queue (copied verbatim from its `sql/jobs.sql`; `kn_jobs::testing::check_queue_tables` pins them): due time, attempts, retry policy, the claim's lease, the last error |
 | `job_type` | the `job-types` catalog: key, scopes, `runs_as`, parameter and output schemas, timeout, retry |
-| `scheduled_job` | the `scheduled-jobs` config rows, plus the scheduler's own columns `next_run_at`, `last_run_at`, `last_status` (index `scheduled_job_due` on `(tenant_id, next_run_at) WHERE active`) |
+| `scheduled_job` | the `scheduled-jobs` config rows, plus the scheduler's own columns `next_run_at`, `last_run_at`, `last_status` (index `scheduled_job_due` on `(tenant_id, next_run_at) WHERE active`); `calendar` and `on_non_working_day` (kn-dev spec p10/20, check `scheduled_job_calendar_required`, index `ix_scheduled_job_calendar`) |
+| `calendar`, `calendar_rule`, `calendar_day`, `period_schedule`, `cutoff_rule` | the five calendar collections (kn-dev spec p10/20, migration `0260_calendars.sql`): tenant tables, `root-write` tree scope (a node reads, the root writes). `calendar_rule`, `period_schedule` and `cutoff_rule` carry spec p2/48's range keys (`rk_` exclusion constraints on `effective_from`/`effective_to`), `calendar_day` is unique on `(calendar_id, date)` |
 | `job_run` | the `job-runs` log: one row per slot run, skipped or run now; deleted with its scheduled job (`ON DELETE CASCADE`); `job_run_finished` serves retention |
 
 All have the forced `tenant_isolation` policy. A worker's claim is one `PlatformTx` labelled

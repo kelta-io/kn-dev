@@ -630,3 +630,19 @@ reserves the plan before the handler and records the outcome after it (D10).
 A provision's error from a template part carries `meta.template.member` (e.g. `/seed/1`) beside
 the pipeline's `source.pointer`. The flow tools answer `OrgNode.Forbidden`, `NotFound`,
 `Conflict`, `Invalid` and `Busy` (`docs/flows.md` → Org node tools).
+
+## Calendars (kn-dev spec p10/20, `crates/core-calendars/`, `crates/core-api/src/calendars.rs`)
+
+| Status | Code | When |
+|---|---|---|
+| `409` | `CALENDAR_CYCLE` | a calendar's `parent` would close a loop (`meta.calendar`); the parent writes are serialized by a tenant advisory lock taken before the row's own lock |
+| `422` | `CALENDAR_NOT_DEFINED` | no rule of the calendar's chain covers a date (`meta.calendar`, `meta.date`); a scheduled job on that calendar fails its slot with the same `errorCode` |
+| `422` | `CALENDAR_NO_WORKING_DAY` | a search found no working day within `calendar.max-shift-days` (`meta.calendar`, `meta.date`) |
+| `400` | `calendarNotSpecified` | no `calendar` and no `calendar.default` at the caller's node |
+| `400` | `calendarRangeTooLarge` | a walk past `calendar.max-range-days` (`meta.limit`) |
+| `400` | `calendarRequired` | a scheduled job with `onNonWorkingDay` other than `run` and no `calendar` |
+| `400` | `calendarDepth` | a parent chain longer than `calendar.max-depth` |
+| `400` | `anchorInvalid` | a period schedule or cutoff anchor its pattern cannot generate |
+| `400` | `reference`, `notApplicable`, `required`, `timeZoneUnknown` | an unknown calendar, schedule or rule; an attribute the operation does not use; a missing one; an unknown IANA zone |
+
+The flow tools raise `Calendar.NotDefined`, `Calendar.NoWorkingDay`, `Calendar.RangeTooLarge` and `Calendar.Unknown`.
