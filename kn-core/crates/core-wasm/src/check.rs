@@ -14,7 +14,17 @@ use crate::caps;
 use crate::limits::StaticCaps;
 
 /// The worlds this platform offers. A minor version joins the list.
-pub const WORLDS: [&str; 1] = ["kn:extension/write@1.0.0"];
+pub const WORLDS: [&str; 2] = ["kn:extension/write@1.0.0", CALCULATION_WORLD];
+
+/// The world of a calculation capability (kn-dev spec p10/06 R3): the calculator export, `log`
+/// and nothing that reads time, randomness, files or records.
+pub const CALCULATION_WORLD: &str = "kn:extension/calculation@1.0.0";
+
+/// The only interfaces a calculator may import (kn-dev spec p10/06 R3, C2): `log`, and the
+/// `types` it uses. No WASI at all, so no clock, no random source, no file system, no environment
+/// and no socket, and no `records`. A guest built for `wasm32-unknown-unknown` imports nothing
+/// else; a standard library's WASI imports are refused.
+const CALCULATION_IMPORTS: [&str; 2] = ["kn:extension/types", "kn:extension/log"];
 
 /// The WASI patch level the host links (`wasi:*@0.2.<n>`): wasmtime-wasi's.
 pub const WASI_PATCH: u64 = 12;
@@ -190,7 +200,13 @@ fn component(code: &[u8], declared: &Declared<'_>) -> Result<Checked, Refusal> {
     };
     let world = &resolve.worlds[world];
     let reference = reference();
-    for interface in ["hooks", "validators"] {
+    let calculation = declared.world == CALCULATION_WORLD;
+    let exports: &[&str] = if calculation {
+        &["calculator"]
+    } else {
+        &["hooks", "validators"]
+    };
+    for interface in exports.iter().copied() {
         let wanted = reference.interface(interface);
         let found = world.exports.iter().find_map(|(key, _)| match key {
             WorldKey::Interface(id) if export_matches(&resolve, *id, interface) => Some(*id),
@@ -228,7 +244,8 @@ fn component(code: &[u8], declared: &Declared<'_>) -> Result<Checked, Refusal> {
                 ),
             );
         };
-        if !import_allowed(&name) {
+        let refused = calculation && !CALCULATION_IMPORTS.contains(&name.split('@').next().unwrap_or_default());
+        if refused || !import_allowed(&name) {
             return refuse(Code::ImportNotAllowed, format!("imports '{}'", printable(&name)));
         }
     }
@@ -451,13 +468,15 @@ impl Reference {
 }
 
 /// The vendored WIT files, by name.
-pub const WIT: [(&str, &str); 8] = [
+pub const WIT: [(&str, &str); 10] = [
     ("types.wit", include_str!("../wit/kn-extension/types.wit")),
     ("log.wit", include_str!("../wit/kn-extension/log.wit")),
     ("records.wit", include_str!("../wit/kn-extension/records.wit")),
     ("hooks.wit", include_str!("../wit/kn-extension/hooks.wit")),
     ("validators.wit", include_str!("../wit/kn-extension/validators.wit")),
     ("write.wit", include_str!("../wit/kn-extension/write.wit")),
+    ("calculator.wit", include_str!("../wit/kn-extension/calculator.wit")),
+    ("calculation.wit", include_str!("../wit/kn-extension/calculation.wit")),
     ("javascript.wit", include_str!("../wit/kn-extension/javascript.wit")),
     ("js-engine.wit", include_str!("../wit/kn-extension/js-engine.wit")),
 ];
