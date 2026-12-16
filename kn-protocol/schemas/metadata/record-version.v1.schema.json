@@ -51,9 +51,10 @@
             "IMPORT",
             "APPLY",
             "APPROVAL",
-            "BULK"
+            "BULK",
+            "CALCULATION"
           ],
-          "description": "Who wrote the version: `API` a record route, `WORKFLOW` a record tool of a flow run as its actor (kn-dev spec p3/06 C11, with the `flowRun` relationship), `SYSTEM` a platform writer, `IMPORT` the migration import, `APPLY` a config apply, `APPROVAL` an approval outcome's field updates as the acting user (kn-dev spec p3/11 C10, with the `approvalRequest` relationship), `BULK` a bulk record job's row as the job's owner (kn-dev spec p6/09 C19, with the `bulkJob` relationship)."
+          "description": "Who wrote the version: `API` a record route, `WORKFLOW` a record tool of a flow run as its actor (kn-dev spec p3/06 C11, with the `flowRun` relationship), `SYSTEM` a platform writer, `IMPORT` the migration import, `APPLY` a config apply, `APPROVAL` an approval outcome's field updates as the acting user (kn-dev spec p3/11 C10, with the `approvalRequest` relationship), `BULK` a bulk record job's row as the job's owner (kn-dev spec p6/09 C19, with the `bulkJob` relationship), `CALCULATION` a calculation run's result row as the run's owner (kn-dev spec p10/06 R10)."
         },
         "applyId": {
           "type": [

@@ -114,6 +114,8 @@ pub struct Request<'a> {
     approval: Option<Approval>,
     /// A bulk record job's row (kn-dev spec p6/09 C19): set only by [`Request::bulk`].
     bulk: Option<Uuid>,
+    /// A calculation run's result row (kn-dev spec p10/06 R10, R22): set only by [`Request::calculation`].
+    calculation: Option<Uuid>,
     /// The transition this write fires (kn-dev spec p10/01 R11): the one writer of a bound field.
     /// Set only by [`Request::transitioning`].
     transition: Option<Transitioning<'a>>,
@@ -194,6 +196,7 @@ impl<'a> Request<'a> {
             workflow: None,
             approval: None,
             bulk: None,
+            calculation: None,
             transition: None,
         }
     }
@@ -229,6 +232,7 @@ impl<'a> Request<'a> {
             }),
             approval: None,
             bulk: None,
+            calculation: None,
             transition: None,
         }
     }
@@ -283,8 +287,29 @@ impl<'a> Request<'a> {
             workflow: None,
             approval: None,
             bulk: Some(job),
+            calculation: None,
             transition: None,
         }
+    }
+
+    /// A calculation run's result row as the run's owner `actor`, admitted by `admissions` (kn-dev
+    /// spec p10/06 R10, R22): every stage runs as for [`Request::caller`] (the owner's own field
+    /// access, validation rules and unique constraints); its history source is `CALCULATION`.
+    /// Scan-pinned to core-kn's calculation engine.
+    pub fn calculation(
+        actor: &'a Actor,
+        admissions: &'a Admissions,
+        correlation_id: Option<&'a str>,
+        run: Uuid,
+    ) -> Self {
+        let mut request = Self::caller(actor, admissions, correlation_id, None);
+        request.calculation = Some(run);
+        request
+    }
+
+    /// The calculation run whose result row writes (kn-dev spec p10/06 R10).
+    pub fn calculation_run(&self) -> Option<Uuid> {
+        self.calculation
     }
 
     /// The bulk record job whose row writes (kn-dev spec p6/09 C19).
@@ -326,6 +351,7 @@ impl<'a> Request<'a> {
                 via,
             }),
             bulk: None,
+            calculation: None,
             transition: None,
         }
     }
@@ -398,11 +424,12 @@ impl<'a> Request<'a> {
     /// A record version's `change_source`: `WORKFLOW` for a record tool's write, else the actor's
     /// (spec p2/30 C6).
     pub(crate) fn data_change_source(&self) -> history::ChangeSource {
-        match (self.workflow, self.approval, self.bulk) {
-            (Some(_), _, _) => history::ChangeSource::Workflow,
-            (None, Some(_), _) => history::ChangeSource::Approval,
-            (None, None, Some(_)) => history::ChangeSource::Bulk,
-            (None, None, None) => self.actor.data_change_source(),
+        match (self.workflow, self.approval, self.bulk, self.calculation) {
+            (Some(_), _, _, _) => history::ChangeSource::Workflow,
+            (None, Some(_), _, _) => history::ChangeSource::Approval,
+            (None, None, Some(_), _) => history::ChangeSource::Bulk,
+            (None, None, None, Some(_)) => history::ChangeSource::Calculation,
+            (None, None, None, None) => self.actor.data_change_source(),
         }
     }
 
@@ -434,6 +461,7 @@ impl<'a> Request<'a> {
             workflow: None,
             approval: None,
             bulk: None,
+            calculation: None,
             transition: None,
         }
     }
@@ -459,6 +487,7 @@ impl<'a> Request<'a> {
             workflow: None,
             approval: None,
             bulk: None,
+            calculation: None,
             transition: None,
         }
     }
@@ -570,6 +599,7 @@ impl<'a> Request<'a> {
             workflow: None,
             approval: None,
             bulk: None,
+            calculation: None,
             transition: None,
         }
     }

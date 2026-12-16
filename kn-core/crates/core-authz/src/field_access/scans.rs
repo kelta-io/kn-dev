@@ -252,6 +252,24 @@ fn bulk_source_is_set_only_by_its_constructor() {
     );
 }
 
+/// Kn-dev spec p10/06 R10: only the record entry's calculation row builds a calculation request,
+/// and only the pipeline, its history and the bindings classifier name the source it records.
+#[test]
+fn calculation_source_is_set_only_by_its_constructor() {
+    assert_eq!(
+        users_of(&[concat!("Request::", "calculation(")]),
+        set(&["core-api/src/records.rs"])
+    );
+    assert_eq!(
+        users_of(&[concat!("ChangeSource::", "Calculation")]),
+        set(&[
+            "core-metadata/src/extensions.rs",
+            "core-metadata/src/history.rs",
+            "core-metadata/src/pipeline.rs",
+        ])
+    );
+}
+
 /// A writer is never read from a request: no `Deserialize` on the type or its purpose.
 #[test]
 fn a_platform_writer_has_no_deserialize() {

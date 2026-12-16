@@ -426,7 +426,11 @@ pub trait Extensions: Send + Sync {
 /// `APPLY` run none: imported history and configuration must load.
 pub fn runs_bindings(actor: &Actor, source: ChangeSource) -> bool {
     let by_source = match source {
-        ChangeSource::Api | ChangeSource::Workflow | ChangeSource::Approval | ChangeSource::Bulk => true,
+        ChangeSource::Api
+        | ChangeSource::Workflow
+        | ChangeSource::Approval
+        | ChangeSource::Bulk
+        | ChangeSource::Calculation => true,
         ChangeSource::System | ChangeSource::Import | ChangeSource::Apply => false,
     };
     let by_actor = match actor {

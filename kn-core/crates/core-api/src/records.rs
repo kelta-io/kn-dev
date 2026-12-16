@@ -1035,7 +1035,9 @@ impl<G: Gate> Call<'_, G> {
     ) -> crate::formulas::Projection<'k> {
         match self.origin {
             Origin::Http | Origin::Export | Origin::Atomic => projection.opening(keys.map(AsRef::as_ref), tenant),
-            Origin::Tool(_) | Origin::Bulk(_) | Origin::Documents | Origin::Composed(_) => projection.withholding(),
+            Origin::Tool(_) | Origin::Bulk(_) | Origin::Calculation(_) | Origin::Documents | Origin::Composed(_) => {
+                projection.withholding()
+            }
         }
     }
 }
@@ -1049,6 +1051,9 @@ enum Origin<'a> {
     Tool(&'a ToolCall<'a>),
     /// A bulk record job's row, in a savepoint of its batch's transaction (kn-dev spec p6/09 C3).
     Bulk(&'a BulkCall<'a>),
+    /// A calculation run's result row, in a savepoint of its chunk's transaction (kn-dev spec
+    /// p10/06 R10, R18): as a bulk row, with the change source `CALCULATION`.
+    Calculation(&'a CalculationCall<'a>),
     /// A document's snapshot read, in its own read-only transaction (kn-dev spec p6/12 C10): a
     /// `GET` with the request's include and sparse fieldset branches and labels, no page limits,
     /// and no sealed value opened.
@@ -1135,14 +1140,19 @@ async fn admit<G: Gate>(
     let caller = gate.caller(identity, tx).await?;
     if matches!(
         origin,
-        Origin::Tool(_) | Origin::Bulk(_) | Origin::Documents | Origin::Composed(_) | Origin::Atomic
+        Origin::Tool(_)
+            | Origin::Bulk(_)
+            | Origin::Calculation(_)
+            | Origin::Documents
+            | Origin::Composed(_)
+            | Origin::Atomic
     ) && !gate.permission_result(&caller, API_ACCESS)?
     {
         return Err(ApiError::unauthorized().into());
     }
     let borrow = match origin {
         Origin::Tool(call) if !call.module_read => Borrow::Flow,
-        Origin::Bulk(_) => Borrow::Bulk,
+        Origin::Bulk(_) | Origin::Calculation(_) => Borrow::Bulk,
         Origin::Atomic => Borrow::Group,
         Origin::Http | Origin::Tool(_) | Origin::Documents | Origin::Composed(_) | Origin::Export => Borrow::None,
     };
@@ -2223,6 +2233,14 @@ async fn perform<G: Gate>(
                         .with_cascade_max(view.u64_or(CASCADE_MAX_RECORDS, 10_000)),
                 )
             }
+            (Some(actor), Some(admissions), Origin::Calculation(calc)) => {
+                Ok(
+                    Request::calculation(actor, admissions, Some(ctx.request_id.as_str()), calc.run)
+                        .within(call.session)
+                        .with_lookups(&lookups)
+                        .with_cascade_max(view.u64_or(CASCADE_MAX_RECORDS, 10_000)),
+                )
+            }
             (Some(actor), Some(admissions), Origin::Tool(tool)) => Ok(Request::workflow(
                 actor,
                 admissions,
@@ -2283,6 +2301,7 @@ async fn perform<G: Gate>(
                 Origin::Http => related_sorts(call, tx, collection, caller, scope, params).await?,
                 Origin::Tool(_)
                 | Origin::Bulk(_)
+                | Origin::Calculation(_)
                 | Origin::Documents
                 | Origin::Composed(_)
                 | Origin::Export
@@ -2311,6 +2330,7 @@ async fn perform<G: Gate>(
                 },
                 Origin::Tool(_)
                 | Origin::Bulk(_)
+                | Origin::Calculation(_)
                 | Origin::Documents
                 | Origin::Composed(_)
                 | Origin::Export
@@ -2397,8 +2417,12 @@ async fn perform<G: Gate>(
             if with_transitions {
                 transitions_page(page.size, transition_cap)?;
             }
-            if let Origin::Tool(_) | Origin::Bulk(_) | Origin::Documents | Origin::Composed(_) | Origin::Export =
-                call.origin
+            if let Origin::Tool(_)
+            | Origin::Bulk(_)
+            | Origin::Calculation(_)
+            | Origin::Documents
+            | Origin::Composed(_)
+            | Origin::Export = call.origin
             {
                 // Kn-dev spec p3/06 C9: one row ahead instead of a count; no include.
                 let ahead = state
@@ -4271,6 +4295,55 @@ pub async fn bulk_call<G: Gate>(
         &call.operation,
         request_id_of(call.job),
         origin,
+        EntryExtra {
+            checks: call.operation.is_write(),
+            ..EntryExtra::default()
+        },
+    )
+    .await
+}
+
+// ---- Calculation runs (kn-dev spec p10/06 R10, R18) ----------------------------------------
+
+/// One result row of a calculation run at the record entry: a create as the run's owner, in a
+/// savepoint of the chunk's transaction.
+#[derive(Debug)]
+pub struct CalculationCall<'a> {
+    /// The tenant's slug: the base of the answer's links.
+    pub slug: &'a str,
+    /// The output collection.
+    pub collection: &'a str,
+    /// What the row asks.
+    pub operation: ToolOperation,
+    /// The run: a write's `CALCULATION` source and `correlationId`.
+    pub run: Uuid,
+}
+
+/// **The record entry's part for one result row** (kn-dev spec p10/06 R10, R18, R22): `call` as
+/// `identity` (the run's owner, a run identity), in `tx` (the chunk's transaction), through the
+/// route's own steps ([`within`]) with `Origin::Calculation`: as [`bulk_call`], and the write's
+/// request is [`Request::calculation`]. Nothing is committed; each attempt runs in a nested
+/// savepoint.
+///
+/// # Errors
+/// The route's answer: the status and code it would serve.
+pub async fn calculation_call<G: Gate>(
+    state: &RecordsState<G>,
+    identity: &G::Identity,
+    ready: &ToolReady,
+    tx: &mut TenantTx<'_>,
+    call: &CalculationCall<'_>,
+) -> Result<ToolAnswer, ApiError> {
+    entry_call(
+        state,
+        identity,
+        ready,
+        tx,
+        call.slug,
+        call.collection,
+        &call.operation,
+        request_id_of(call.run),
+        Origin::Calculation(call),
         EntryExtra {
             checks: call.operation.is_write(),
             ..EntryExtra::default()

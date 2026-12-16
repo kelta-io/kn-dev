@@ -159,3 +159,9 @@ CREATE POLICY org_node_root_insert ON public.calculation_subject_input AS RESTRI
     WITH CHECK (EXISTS (SELECT 1 FROM public.org_node_closure c WHERE c.tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)) AND c.ancestor_id = (SELECT NULLIF(current_setting('app.current_org_node', true), '')::uuid) AND c.descendant_id = org_node_id));
 CREATE POLICY org_node_root_update ON public.calculation_subject_input AS RESTRICTIVE FOR UPDATE TO kn_org_root
     USING (true) WITH CHECK (EXISTS (SELECT 1 FROM public.org_node_closure c WHERE c.tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)) AND c.ancestor_id = (SELECT NULLIF(current_setting('app.current_org_node', true), '')::uuid) AND c.descendant_id = org_node_id));
+
+-- R10, R22: a calculation run's result row is `CALCULATION` in the record's history, attributed to
+-- the run's owner.
+ALTER TABLE data_record_version DROP CONSTRAINT data_record_version_change_source_check;
+ALTER TABLE data_record_version ADD CONSTRAINT data_record_version_change_source_check
+    CHECK (change_source IN ('API', 'WORKFLOW', 'SYSTEM', 'IMPORT', 'APPROVAL', 'BULK', 'CALCULATION'));

@@ -61,6 +61,8 @@ pub enum ChangeSource {
     Approval,
     /// A bulk record job's row (kn-dev spec p6/09 C19), attributed to the job's owner.
     Bulk,
+    /// A calculation run's result row (kn-dev spec p10/06 R10), attributed to the run's owner.
+    Calculation,
 }
 
 impl ChangeSource {
@@ -74,6 +76,7 @@ impl ChangeSource {
             ChangeSource::Apply => "APPLY",
             ChangeSource::Approval => "APPROVAL",
             ChangeSource::Bulk => "BULK",
+            ChangeSource::Calculation => "CALCULATION",
         }
     }
 }

@@ -66,7 +66,8 @@
         "IMPORT",
         "APPLY",
         "APPROVAL",
-        "BULK"
+        "BULK",
+        "CALCULATION"
       ]
     }
   }
