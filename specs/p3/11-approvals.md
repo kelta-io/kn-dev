@@ -20,6 +20,8 @@
 > **Reference:** `kelta-io/kelta` at `f0d4278`. Trust the code at that SHA over any doc. It shows
 > the jobs, not the shapes: Java compatibility is dropped (Craig, 2026-11-02).
 
+> **Amended by [p10/01](../p10/01-lifecycles.md) (R13, R22, R23, 2026-12-16):** a process may carry `outcomeTransitions` (`{submit?, approve?, reject?, recall?}`, each `{lifecycle, transition}`, pinned with the process): the outcome fires that transition as the approval (an `approvalOnly` transition is admitted, the decision's comment is the `reason`, `changeSource` `APPROVAL`, `approvalRequest` set) inside the outcome's transaction, so a failed check (`TRANSITION_NOT_ALLOWED`, a guard) fails the decision and the request stays `PENDING`. A `fieldUpdates` entry naming a lifecycle-bound field is refused on save (`400 transitionManaged`). Core: `core-approvals` `apply_transition`, `process.rs`.
+
 Reference paths are relative to the `kelta-io/kelta` checkout. `W/` =
 `kelta-worker/src/main/java/io/kelta/worker/`. kn-core paths are at `origin/main` `098d126`
 (v0.35.1). Terms of specs p3/01–06 (tool, run, actor, run identity, record entry, error name, flow

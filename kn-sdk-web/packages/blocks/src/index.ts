@@ -195,6 +195,12 @@ export { TreeSelect, type TreeSelectProps } from './TreeSelect.tsx';
 export { TagInputNode as TagInput } from './tags/TagInput.tsx';
 export { TimelineNode as Timeline } from './timeline/Timeline.tsx';
 export { ToggleInputNode as ToggleInput } from './toggle/ToggleInput.tsx';
+export {
+  type AvailableTransition,
+  firableTransitions,
+  type TransitionSet,
+  transitionSets,
+} from './transitions.ts';
 export type { TreeLevel } from './tree/levels.ts';
 export { UploadPickContext } from './upload-button/pick.ts';
 export { UploadButtonNode as UploadButton, type UploadButtonProps } from './upload-button/UploadButton.tsx';
