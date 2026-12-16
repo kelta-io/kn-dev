@@ -56,6 +56,12 @@ mod tests {
         );
         // Core's audit queue (spec p2/11) is an outbox of its own schema.
         exceptions.extend(kn_outbox::testing::catalog_exceptions_in(crate::audit::outbox_schema()));
+        // A number series' counter is keyed by (tenant, field, scope key), not by an id (spec p10/04 R24).
+        exceptions.push(Exception::new(
+            "auto_number_counter",
+            Convention::Ids,
+            "keyed by the series scope, a text key",
+        ));
         exceptions.extend(crate::testing::org_tree_exceptions());
         exceptions.extend(crate::testing::tree_scope_exceptions());
         exceptions.extend(crate::testing::certificate_exceptions());
