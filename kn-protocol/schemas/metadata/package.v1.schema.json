@@ -36567,6 +36567,51 @@
           "subject": "kelta.event.<tenantId>.audit.block-sealed"
         },
         {
+          "audit": false,
+          "category": "connector",
+          "description": "(kn-dev spec p10/16 R27) A connector request was recorded (QUEUED, or already terminal). Ids, names, status and error name only; never the exchange.",
+          "displayName": "Connector request created",
+          "name": "connector-request.created",
+          "payloadSchema": "connector-request.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "since": "p10/16",
+          "stream": "KELTA_EVENTS",
+          "subject": "kelta.event.<tenantId>.connector-request.created"
+        },
+        {
+          "audit": false,
+          "category": "connector",
+          "description": "(kn-dev spec p10/16 R27) A connector request changed status. Ids, names, status and error name only; never the exchange.",
+          "displayName": "Connector request updated",
+          "name": "connector-request.updated",
+          "payloadSchema": "connector-request.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "since": "p10/16",
+          "stream": "KELTA_EVENTS",
+          "subject": "kelta.event.<tenantId>.connector-request.updated"
+        },
+        {
+          "audit": false,
+          "category": "connector",
+          "description": "(kn-dev spec p10/16 R27) A connector request reached a terminal status. Ids, names, status and error name only; never the exchange.",
+          "displayName": "Connector request completed",
+          "name": "connector-request.completed",
+          "payloadSchema": "connector-request.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "since": "p10/16",
+          "stream": "KELTA_EVENTS",
+          "subject": "kelta.event.<tenantId>.connector-request.completed"
+        },
+        {
           "audit": true,
           "category": "config",
           "description": "A lifecycle was created, changed in who may move a record where (its field, states, transitions, guards, permissions or active flag) or deleted (kn-dev spec p10/01 R32). The target is the lifecycles row; details hold the collection name, the lifecycle name and how it changed.",
