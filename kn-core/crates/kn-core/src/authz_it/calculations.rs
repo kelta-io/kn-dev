@@ -310,6 +310,63 @@ async fn a_verify_run_matches_a_closed_run_and_flags_a_changed_result(pool: PgPo
     assert_eq!(bad["subjectsDiffer"], json!(3), "{bad}");
 }
 
+/// An action engine whose answer changes with every call: the sampled second call disagrees.
+struct Churn(std::sync::atomic::AtomicI64);
+
+struct ChurnEngine(Arc<Churn>);
+
+impl Engine for ChurnEngine {
+    fn digest(&self) -> String {
+        "sha256:fake-churn".to_owned()
+    }
+
+    fn calculate<'a>(&'a self, _: &'a str, _: Duration) -> Pin<Box<dyn Future<Output = Verdict> + Send + 'a>> {
+        Box::pin(async move {
+            let n = (self.0).0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Verdict::Ok(json!({"outputs": {"score": [{"points": n}]}}))
+        })
+    }
+}
+
+impl Engines for Churn {
+    fn engine<'a>(
+        &'a self,
+        _: kn_db::TenantId,
+        _: &'a Value,
+        _: Option<&'a str>,
+    ) -> Pin<Box<dyn Future<Output = Option<Arc<dyn Engine>>> + Send + 'a>> {
+        Box::pin(async {
+            Some(Arc::new(ChurnEngine(Arc::new(Churn(std::sync::atomic::AtomicI64::new(0))))) as Arc<dyn Engine>)
+        })
+    }
+}
+
+/// R31: an action engine's sampled subject is called twice, and a result that differs fails the
+/// subject `NON_DETERMINISTIC`. The default sample is 1 percent, which always takes ordinal 0.
+#[sqlx::test(migrations = false)]
+async fn sampled_self_check_fails_a_nondeterministic_action(pool: PgPoolOptions, connect: PgConnectOptions) {
+    *TEST_ENGINES.lock().unwrap() = Some(Arc::new(Churn(std::sync::atomic::AtomicI64::new(0))));
+    let h = Harness::new(pool, connect).await;
+    setup(&h, 3).await;
+    let mut admin = h.tdb.admin().await;
+    sqlx::query("UPDATE calculation_kind SET engine = '{\"type\":\"action\",\"tool\":\"mod.churn\"}'::jsonb WHERE key = 'doubling'")
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    let (status, body) = create_run(&h, "r31", json!({})).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let id = resource_id(&body);
+    let mut row = Value::Null;
+    for _ in 0..600 {
+        row = run_row(&h, &id).await;
+        if matches!(row["status"].as_str(), Some("CALCULATED" | "FAILED")) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(row["subjectsFailed"].as_i64().unwrap_or(0) >= 1, "{row}");
+}
+
 /// R29: a cancelled run is purged: its result rows, then the run.
 #[sqlx::test(migrations = false)]
 async fn a_cancelled_run_is_purged_with_its_rows(pool: PgPoolOptions, connect: PgConnectOptions) {

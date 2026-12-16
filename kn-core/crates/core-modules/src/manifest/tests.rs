@@ -66,7 +66,7 @@ fn annex_d_fixtures() {
     let invalid = expectations("invalid");
     assert_eq!(
         invalid.len(),
-        46,
+        47,
         "Annex D lists 16 fixtures; spec p4/02 C15a adds the three permissions ones, spec p4/11 `wasm-writes-on-star`, \
          spec p4/07 the ten port ones and `job-http-timeout-too-long`, spec p4/08 `catalog-owner-id`, spec p4/13 \
          C19 the three collection-name ones (a leading hyphen, a space, upper case), spec p5/01 C2 \

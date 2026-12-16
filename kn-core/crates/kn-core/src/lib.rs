@@ -611,6 +611,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
     let snapshots_state = data_snapshots::Snapshots::new(records.clone(), documents_emitter.clone());
     // Kn-dev spec p10/06: the calculation engine. A process links its module host's engines here;
     // until a module capability supplies them, every kind's engine is unavailable.
+    let action_host = calculations::action_engine::HostSlot::new();
     let calculations_state = calculations::Calculations::new(
         records.clone(),
         documents_emitter.clone(),
@@ -622,7 +623,8 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
                 tenants.clone(),
                 Arc::clone(module_bindings.code().sandbox()),
                 settings.clone(),
-            ),
+            ) as Arc<dyn calculations::Engines>,
+            calculations::action_engine::ActionEngines::new(action_host.clone(), tenants.clone()),
         ]))),
         QuotaMeter::new(quotas.clone()),
     );
@@ -866,6 +868,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
     let module_probes = core_modules::health::ProbeHandler(core_modules::health::Monitor::new(modules_state.clone()));
     // Kn-dev spec p4/04 C3: the flow engine's `module` tools run through the module host.
     module_actions.set(Arc::new(core_modules::actions::ActionCalls::new(modules_state.clone())));
+    action_host.set(modules_state.clone());
     let module_notices =
         core_modules::installs::notices::NoticeHandler::new(modules_state.clone(), module_calls.clone());
     // Kn-dev spec p8/06 R8–R14: the plan routes, the plan gate and the sweep.

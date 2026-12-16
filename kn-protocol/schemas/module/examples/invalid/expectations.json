@@ -269,5 +269,11 @@
     "code": "INVALID_MANIFEST",
     "constraint": "calculatorWorld",
     "pointer": "/calculators/0/wasm/component"
+  },
+  "pure-action": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "pureAction",
+    "pointer": "/actions/0/pure"
   }
 }

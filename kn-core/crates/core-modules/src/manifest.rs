@@ -51,6 +51,9 @@ pub const WRITES_ON_STAR: &str = "writesOnStar";
 /// A calculator whose component is not of the world `kn:extension/calculation@1.0.0` (kn-dev spec
 /// p10/06 R3).
 pub const CALCULATOR_WORLD: &str = "calculatorWorld";
+/// A pure action that is not a plain `http` action without a permission or async wait (kn-dev
+/// spec p10/06 R2).
+pub const PURE_ACTION: &str = "pureAction";
 /// The calculation world (kn-dev spec p10/06 R3).
 pub const CALCULATION_WORLD: &str = "kn:extension/calculation@1.0.0";
 /// The constraint code of `API_ACCESS` in `permissions.system` (spec p4/02 C15a): every service
@@ -646,6 +649,28 @@ pub fn direct_actions(document: &Value) -> impl Iterator<Item = (usize, &Value)>
 /// Kn-dev spec p5/16 C1, on the manifest alone: a direct action declares `permission`, in the
 /// module's own namespace, and is not `async`. That the package declares the permission is
 /// [`direct_package_problems`]'s, at fetch and seed.
+/// Kn-dev spec p10/06 R2: a `pure` action is called outside any flow, so it is an `http` action
+/// that holds no permission, is not direct and never waits for a task.
+fn pure_problems(document: &Value, problems: &mut Vec<Problem>) {
+    let actions = document.get("actions").and_then(Value::as_array).into_iter().flatten();
+    for (i, action) in actions.enumerate() {
+        if action.get("pure").and_then(Value::as_bool) != Some(true) {
+            continue;
+        }
+        let plain = action.get("runtime").and_then(Value::as_str).unwrap_or("http") == "http"
+            && action.get("permission").is_none()
+            && action.get("async").is_none()
+            && action.get("direct").and_then(Value::as_bool) != Some(true);
+        if !plain {
+            problems.push(Problem::invalid(
+                format!("/actions/{i}/pure"),
+                PURE_ACTION,
+                "A pure action is an http action with no permission, no async wait and no direct call",
+            ));
+        }
+    }
+}
+
 fn direct_problems(document: &Value, problems: &mut Vec<Problem>) {
     let prefix = crate::plan::permission_prefix(document.get("id").and_then(Value::as_str).unwrap_or_default());
     for (i, action) in direct_actions(document) {
@@ -713,6 +738,7 @@ pub fn reference_problems(document: &Value) -> Vec<Problem> {
     port_problems(document, &mut problems);
     job_timeout_problems(document, &mut problems);
     direct_problems(document, &mut problems);
+    pure_problems(document, &mut problems);
     for (p, port) in document
         .get("provides")
         .and_then(Value::as_array)
