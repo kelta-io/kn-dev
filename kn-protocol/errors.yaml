@@ -2830,6 +2830,27 @@ constraints:
   - code: reachRelationScope
     since: p10/10
     description: "A `reach-relations` item whose `collection` is not `treeScope: tenant` (kn-dev spec p10/10 R2): resolution reads the relation rows as every binding does, which only a tenant-scoped collection guarantees. Pointer `/data/attributes/collection`. Nothing is written."
+  - code: definedKeyUnknown
+    since: p10/11
+    description: "`400` A `DEFINED_VALUES` write names a key the resolved set does not define, or one whose `visibleWhen` is false (detail "not applicable") (kn-dev spec p10/11 R15, R18, R19). Pointer `/data/attributes/<f>/values/<key>`. Nothing is written."
+  - code: definedNoSet
+    since: p10/11
+    description: "`400` No published set resolves for the record's selector inputs and date, and `values` is non-empty or the field is required (kn-dev spec p10/11 R11). Pointer `/data/attributes/<f>`; the resolution route answers `404` with this in `meta.code` (R35)."
+  - code: definedSetMismatch
+    since: p10/11
+    description: "`400` The client sent a `set` other than the one the server resolved, or than the record's current pin on an update that changed no selector input (kn-dev spec p10/11 R13). Pointer `/data/attributes/<f>/set`."
+  - code: definedValuesTooLarge
+    since: p10/11
+    description: "`400` The serialized `values` exceed `defined-fields.max-value-bytes` (kn-dev spec p10/11 R4). Pointer `/data/attributes/<f>`."
+  - code: definedItemType
+    since: p10/11
+    description: "`400` A `field-definitions` item takes a type an item cannot have: a reference, `UUID`, `vector`, bytes, a computed or rollup type, a file or signature, `MONEY`, `GEOLOCATION`, an auto-number, or one that is encrypted or secret (kn-dev spec p10/11 R3). Pointer `/data/attributes/type`."
+  - code: definedSetEmpty
+    since: p10/11
+    description: "`409` A `field-definition-sets` publish of a set with no item (kn-dev spec p10/11 R6). Pointer `/data/attributes/status`. Nothing is written."
+  - code: definedKeyTypeConflict
+    since: p10/11
+    description: "`409` A publish of a set holding an item of one of the field's `filterKeys` whose type is not the one the field declares for that key (kn-dev spec p10/11 R6, R34). Pointer `/data/attributes/status`; `meta.key` the key."
   - code: referenceNotInReach
     since: p9/03
     description: "A reference (`LOOKUP` or `MASTER_DETAIL`) to a record the writer reads but some reader of the referencing record does not (kn-dev spec p9/03 R28): every node that can read the record, at its own node (and, with `treeReads: down-and-up`, below it), must read the target. A writer at A placing a record at A1 with a reference to A2's record, or a `down-and-up` record at A referencing A2's record, answers it; a move re-checks the record's outgoing references from its new node. A target outside the writer's reach answers `reference`, as a missing record. Pointer `/data/relationships/<field>`, `meta.field` the field."

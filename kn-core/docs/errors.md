@@ -701,4 +701,11 @@ table a formula or derivation names (`meta.dependants`).
 | 400 | `nodeAlreadyReached` | An `org-assignment-nodes` row whose node is the assignment's own or inside its subtree |
 | 400 | `reachSubjectMismatch` | A `{reach, subject}` approver entry whose subject field does not target the relation's subject target |
 | 400 | `reachRelationScope` | A `reach-relations` collection that is not `treeScope: tenant` |
+| 400 | `definedKeyUnknown` | A defined-values key the set does not define or does not apply (p10/11) |
+| 400 | `definedNoSet` | No published set resolves for a record's selector and date |
+| 400 | `definedSetMismatch` | A `set` pin other than the server's |
+| 400 | `definedValuesTooLarge` | `values` over `defined-fields.max-value-bytes` |
+| 400 | `definedItemType` | A field-definition item of a type an item cannot take |
+| 409 | `definedSetEmpty` | Publish of a set with no item |
+| 409 | `definedKeyTypeConflict` | Publish with an item whose type differs from the field's declared filter key |
 | 409 | `REACH_TOO_WIDE` | A relation resolved more than `reach.resolve.max-rows` rows; `meta.relation`, `meta.max` |
