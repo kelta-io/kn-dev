@@ -27,36 +27,34 @@ async fn events_naming(f: &Fixture, id: Uuid) -> i64 {
     .unwrap()
 }
 
-/// C8: a companion column is added and dropped with its field, counts for the delete's
+/// C8 (p10/03 R3: a MONEY field's second column is `<name>_currency`): a companion column is added and dropped with its field, counts for the delete's
 /// confirmation, and is reconciled (`CREATE` when missing, `FAILED` on another type).
 #[sqlx::test(migrations = false)]
 async fn companion_columns_follow_their_field(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = Fixture::new(pool, connect).await;
     let orders = f.collection("orders").await;
-    let price = id_of(&f.field(orders, "price", "CURRENCY").await.unwrap());
+    let price = id_of(&f.field(orders, "price", "MONEY").await.unwrap());
     let columns = f.columns_in(&f.scope, "orders").await;
-    assert!(columns.contains(&("price".into(), "numeric".into())), "{columns:?}");
+    assert!(columns.contains(&("price".into(), "bigint".into())), "{columns:?}");
     assert!(
-        columns.contains(&("price_currency_code".into(), "text".into())),
+        columns.contains(&("price_currency".into(), "character".into())),
         "{columns:?}"
     );
 
     // The companion alone holds a value: the delete still needs confirmation.
-    f.insert("orders", &[("price_currency_code", "text", "EUR")]).await;
+    f.insert("orders", &[("price_currency", "text", "EUR")]).await;
     match f.delete(FIELDS, price, false).await.unwrap_err() {
         WriteError::ConfirmationRequired { meta, .. } => assert_eq!(meta["records"], json!(1)),
         other => panic!("{other:?}"),
     }
 
     let schema = f.schema();
-    f.by_hand(&format!(
-        "ALTER TABLE \"{schema}\".orders DROP COLUMN price_currency_code"
-    ))
-    .await;
+    f.by_hand(&format!("ALTER TABLE \"{schema}\".orders DROP COLUMN price_currency"))
+        .await;
     let (lines, failed) = f.reconcile(std::slice::from_ref(&f.scope)).await;
     assert!(!failed, "{lines:#?}");
-    assert!(items(&lines).contains(&("CREATE".into(), "column price_currency_code".into())));
-    assert!(f.columns("orders").await.contains(&"price_currency_code".to_owned()));
+    assert!(items(&lines).contains(&("CREATE".into(), "column price_currency".into())));
+    assert!(f.columns("orders").await.contains(&"price_currency".to_owned()));
 
     f.by_hand(&format!(
         "ALTER TABLE \"{schema}\".orders ALTER COLUMN price TYPE numeric(10,2)"
@@ -71,7 +69,7 @@ async fn companion_columns_follow_their_field(pool: PgPoolOptions, connect: PgCo
 
     f.delete(FIELDS, price, true).await.unwrap();
     let left = f.columns("orders").await;
-    assert!(!left.contains(&"price".to_owned()) && !left.contains(&"price_currency_code".to_owned()));
+    assert!(!left.contains(&"price".to_owned()) && !left.contains(&"price_currency".to_owned()));
 }
 
 /// C13, D6, R12: a unique constraint is its `uc_` index; existing duplicates refuse it, a field

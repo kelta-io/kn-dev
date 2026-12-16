@@ -80,7 +80,7 @@ fn active(row: &Record) -> bool {
 
 /// The active collection `name`, its flow access and its field names, or `None` when there is
 /// none. The names are the record API's: `id` and the fields of the collection as it resolves
-/// (spec p2/05: a companion, such as a `CURRENCY` field's `<name>_currency_code`, is a field of
+/// (spec p2/05: a companion, such as a MONEY field's `<name>_currency`, is a field of
 /// the resolved collection, which reads, filters, sorts and groups by it).
 async fn target(context: &HookContext<'_>, tx: &mut Tx<'_, '_>, name: &str) -> Result<Option<Target>, WriteError> {
     let collections = registry(context, COLLECTIONS)?;
