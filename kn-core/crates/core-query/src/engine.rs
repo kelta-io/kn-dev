@@ -330,6 +330,10 @@ pub(crate) fn write_error(
     if let DbError::OrgNodeOffboarding { offboarding } = &db {
         return EngineError::Write(WriteError::frozen(offboarding, None));
     }
+    // Kn-dev spec p10/04 R3: a ledger trigger refused a row of the write.
+    if let DbError::Ledger(refusal) = &db {
+        return EngineError::Write(WriteError::ledger_refusal(*refusal));
+    }
     match constraint::kind(&db) {
         Kind::Timeout => EngineError::Timeout,
         Kind::Busy => EngineError::Busy(db.to_string()),

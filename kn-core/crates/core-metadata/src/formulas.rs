@@ -512,6 +512,7 @@ mod tests {
             display_field: None,
             unique_constraints: Vec::new(),
             range_keys: Vec::new(),
+            ledger: None,
             field_types: vec![computed],
             currencies: None,
             owner_field: None,

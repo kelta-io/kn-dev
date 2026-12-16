@@ -76,6 +76,17 @@ pub fn on_delete(relationship: Relationship) -> OnDelete {
     }
 }
 
+/// `plans` for a field of a ledger collection (kn-dev spec p10/04 R5, C4): a reference never
+/// nulls or cascades, because either would update or delete an entry.
+pub fn restricted(mut plans: Vec<ColumnPlan>) -> Vec<ColumnPlan> {
+    for plan in &mut plans {
+        if let Some((_, on_delete)) = &mut plan.reference {
+            *on_delete = OnDelete::Restrict;
+        }
+    }
+    plans
+}
+
 /// The columns of `field`, its own first, then one per companion of its entry (spec p2/05 →
 /// Companion contract); none for an audit field (its column is a system column). `catalog` is
 /// the registry's with the tenant's own field types ([`crate::UserCollection::catalog`]).

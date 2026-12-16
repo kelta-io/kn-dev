@@ -356,6 +356,73 @@ paths:
             spec p9/03 R30).
         '500': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
         '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/{collection}/_postings:
+    parameters:
+      - $ref: '#/components/parameters/collection'
+    post:
+      operationId: postLedgerEntries
+      x-kn-agent: {expose: never, reason: refused, detail: "Kn-dev spec p10/04: a posting moves money, so the caller's own profile holds the permission; the flow tools ledger.post and ledger.reverse are the automation path."}
+      x-kn-caller: member
+      x-kn-tree: {scope: reach}
+      x-kn-no-location: The answer is the posting; its `Location` is the list of the group's entries.
+      summary: Posts one balanced group of entries to a ledger collection (kn-dev spec p10/04 R10).
+      description: |
+        A wrapper of `POST /api/operations` (spec p10/02): every entry is a record create of the
+        ledger collection, in one transaction, each through every stage of the single create, then
+        the balance check (per currency, per `(org node, postingKey)`, spec p10/04 R9). `postingKey`
+        makes the post idempotent per ledger and node: the same key with the same entries answers
+        `200` with the stored group and writes nothing; the same key with other entries answers
+        `409 LEDGER_KEY_CONFLICT`. An unbalanced group answers `409 LEDGER_UNBALANCED`, a zero
+        amount `400 ledgerZeroAmount`, a group of more than `ledger.max-group-entries` entries
+        `400 maxItems`, each at `/data/attributes/entries/<i>/...`. A collection that is not a
+        ledger answers `404`. `201` carries `Location: /{slug}/api/{collection}?filter[entryGroup]=<id>`.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '#/components/schemas/ledgerPostingRequest' }
+      responses:
+        '200': { $ref: '#/components/responses/LedgerPosting' }
+        '201': { $ref: '#/components/responses/LedgerPosting' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/{collection}/_reversals:
+    parameters:
+      - $ref: '#/components/parameters/collection'
+    post:
+      operationId: reverseLedgerGroup
+      x-kn-agent: {expose: never, reason: refused, detail: "Kn-dev spec p10/04: a posting moves money, so the caller's own profile holds the permission; the flow tools ledger.post and ledger.reverse are the automation path."}
+      x-kn-caller: member
+      x-kn-tree: {scope: reach}
+      x-kn-no-location: The answer is the reversal; its `Location` is the list of the contra entries.
+      summary: Reverses a whole entry group of a ledger collection, once (kn-dev spec p10/04 R16, R17).
+      description: |
+        Reads the group as the caller (a group the caller cannot read is `404`), then posts the
+        contra entries (every amount negated, `reverses` the entry) as a group under the request's
+        `postingKey`, with the idempotency of `_postings`. A group already reversed answers
+        `409 LEDGER_ALREADY_REVERSED`, `meta.group` the reversing group.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '#/components/schemas/ledgerReversalRequest' }
+      responses:
+        '200': { $ref: '#/components/responses/LedgerPosting' }
+        '201': { $ref: '#/components/responses/LedgerPosting' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
   /api/{collection}/_aggregate:
     parameters:
       - $ref: '#/components/parameters/collection'
@@ -914,6 +981,31 @@ components:
         application/vnd.api+json:
           schema: { $ref: '#/components/schemas/update-document' }
   responses:
+    LedgerPosting:
+      description: The posting (`201`) or its replay (`200`); `data.id` is the entry group.
+      headers:
+        X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+        Location: { schema: { type: string } }
+      content:
+        application/vnd.api+json:
+          schema:
+            allOf:
+              - $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument'
+              - type: object
+                properties:
+                  data:
+                    type: object
+                    required: [type, id, attributes]
+                    properties:
+                      type: { enum: [ledger-postings, ledger-reversals] }
+                      id: { type: string, format: uuid }
+                      attributes:
+                        type: object
+                        required: [postingKey, entryIds]
+                        properties:
+                          postingKey: { type: string }
+                          entryIds: { type: array, items: { type: string, format: uuid } }
+                          group: { type: string, format: uuid, description: The group a reversal reverses. }
     List:
       description: A paged collection document.
       headers:
@@ -951,6 +1043,44 @@ components:
         application/vnd.api+json:
           schema: { $ref: '#/components/schemas/write-document' }
   schemas:
+    ledgerPostingRequest:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [type, attributes]
+          properties:
+            type: { const: ledger-postings }
+            attributes:
+              type: object
+              additionalProperties: false
+              required: [postingKey, entries]
+              properties:
+                postingKey: { type: string, minLength: 1, maxLength: 100 }
+                entries:
+                  type: array
+                  minItems: 1
+                  description: Each entry is the record's attributes, or `{attributes, relationships}`.
+                  items: { type: object }
+    ledgerReversalRequest:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [type, attributes]
+          properties:
+            type: { const: ledger-reversals }
+            attributes:
+              type: object
+              additionalProperties: false
+              required: [postingKey, group]
+              properties:
+                postingKey: { type: string, minLength: 1, maxLength: 100 }
+                group: { type: string, format: uuid }
+                effectiveDate: { type: string, format: date }
+                reason: { type: string, maxLength: 2000 }
     resource:
       description: |
         One record (spec p1/08 R7; spec p2/40 → Resources). `type` is the collection's name.

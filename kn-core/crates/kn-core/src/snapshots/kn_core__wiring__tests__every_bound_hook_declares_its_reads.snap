@@ -66,6 +66,16 @@ collections on write displayFieldId: fields.classification
 collections on write displayFieldId: fields.collectionId
 collections on write displayFieldId: fields.encrypted
 collections on write icon: collections.icon
+collections on write ledger: collections.ledger
+collections on write ledger: collections.name
+collections on write ledger: collections.systemCollection
+collections on write ledger: fields.classification
+collections on write ledger: fields.collectionId
+collections on write ledger: fields.fieldType
+collections on write ledger: fields.money
+collections on write ledger: fields.name
+collections on write ledger: fields.required
+collections on write ledger: seal-rules.collectionId
 collections on write name: approval-processes.collection
 collections on write name: approval-processes.name
 collections on write name: collections.name
@@ -125,6 +135,7 @@ collections on write uniqueConstraints: fields.encrypted
 collections on write uniqueConstraints: fields.fieldType
 collections on write uniqueConstraints: fields.name
 collections on write uniqueConstraints: fields.required
+collections on AnyUpdate: collections.ledger
 collections on AnyUpdate: collections.name
 collections on AnyUpdate: collections.rangeKeys
 collections on AnyUpdate: collections.systemCollection
@@ -137,6 +148,7 @@ collections on Delete: approval-processes.name
 collections on Delete: approval-processes.steps
 collections on Delete: approval-processes.submitterField
 collections on Delete: collections.displayFieldId
+collections on Delete: collections.ledger
 collections on Delete: collections.name
 collections on Delete: collections.rangeKeys
 collections on Delete: collections.systemCollection
@@ -181,6 +193,7 @@ fields on write collectionId: approval-processes.fieldUpdates
 fields on write collectionId: approval-processes.name
 fields on write collectionId: approval-processes.steps
 fields on write collectionId: approval-processes.submitterField
+fields on write collectionId: collections.ledger
 fields on write collectionId: collections.name
 fields on write collectionId: collections.rangeKeys
 fields on write collectionId: collections.systemCollection
@@ -232,6 +245,7 @@ fields on write name: approval-processes.fieldUpdates
 fields on write name: approval-processes.name
 fields on write name: approval-processes.steps
 fields on write name: approval-processes.submitterField
+fields on write name: collections.ledger
 fields on write name: collections.name
 fields on write name: collections.rangeKeys
 fields on write name: collections.uniqueConstraints
@@ -368,6 +382,7 @@ fields on Delete: approval-processes.name
 fields on Delete: approval-processes.steps
 fields on Delete: approval-processes.submitterField
 fields on Delete: collections.displayFieldId
+fields on Delete: collections.ledger
 fields on Delete: collections.name
 fields on Delete: collections.ownerField
 fields on Delete: collections.ownerScope

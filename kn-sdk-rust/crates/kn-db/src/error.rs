@@ -112,9 +112,36 @@ pub enum DbError {
         offboarding: String,
     },
 
+    /// SQLSTATE `P0001` with the ledger guard's message (kn-dev spec p10/04 R3): an update, a
+    /// delete or a truncate of a ledger table, or a group that does not balance at commit.
+    #[error("ledger refusal: {0:?}")]
+    Ledger(LedgerRefusal),
+
     /// Any other database or driver error.
     #[error(transparent)]
     Database(sqlx::Error),
+}
+
+/// What a ledger trigger refused (kn-dev spec p10/04 R2, R9).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LedgerRefusal {
+    /// An update, delete or truncate of an entry (`409 LEDGER_APPEND_ONLY`).
+    AppendOnly,
+    /// A group whose currency sums are not zero at commit (`409 LEDGER_UNBALANCED`).
+    Unbalanced,
+}
+
+/// The ledger trigger refusal `error` carries, when it is one (SQLSTATE `P0001`, a fixed message).
+pub fn ledger_refusal(error: &sqlx::Error) -> Option<LedgerRefusal> {
+    let db = error.as_database_error()?;
+    if db.code().as_deref() != Some("P0001") {
+        return None;
+    }
+    match db.message() {
+        crate::ddl::LEDGER_APPEND_ONLY_MESSAGE => Some(LedgerRefusal::AppendOnly),
+        crate::ddl::LEDGER_UNBALANCED_MESSAGE => Some(LedgerRefusal::Unbalanced),
+        _ => None,
+    }
 }
 
 /// The SQLSTATE of [`DbError::OrgNodeOffboarding`].
@@ -146,6 +173,11 @@ impl From<sqlx::Error> for DbError {
                     return DbError::OrgNodeOffboarding {
                         offboarding: frozen_by(&error).unwrap_or_default(),
                     };
+                }
+                Some("P0001") => {
+                    if let Some(refusal) = ledger_refusal(&error) {
+                        return DbError::Ledger(refusal);
+                    }
                 }
                 Some("57014") => return DbError::StatementTimeout,
                 Some("55P03") => return DbError::LockTimeout,
@@ -199,6 +231,7 @@ impl DbError {
             DbError::UndefinedTable(_) => Some("42P01".to_owned()),
             DbError::DataError { sqlstate, .. } => Some(sqlstate.clone()),
             DbError::OrgNodeOffboarding { .. } => Some(ORG_NODE_OFFBOARDING_SQLSTATE.to_owned()),
+            DbError::Ledger(_) => Some("P0001".to_owned()),
             DbError::Database(sqlx::Error::Database(db)) => db.code().map(|c| c.into_owned()),
             _ => None,
         }

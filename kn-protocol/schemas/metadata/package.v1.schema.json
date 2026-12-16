@@ -35128,6 +35128,7 @@
         "formulas",
         "history",
         "jobs",
+        "ledger",
         "lifecycles",
         "metadata",
         "modules",
@@ -72103,6 +72104,57 @@
               "FLOOR"
             ],
             "type": "string"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "ledger",
+          "default": 200,
+          "description": "The most entries one ledger posting group may hold; more is 400 maxItems (kn-dev spec p10/04 R8, R13).",
+          "exposure": "admin",
+          "key": "ledger.max-group-entries",
+          "label": "Ledger entries per group",
+          "schema": {
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "ledger",
+          "default": 50000,
+          "description": "The most entries one runningBalance read may window; more is 400 ledgerRunningTooLarge, narrow by date (kn-dev spec p10/04 R22).",
+          "exposure": "admin",
+          "key": "ledger.running-balance.max-rows",
+          "label": "Running balance rows",
+          "schema": {
+            "maximum": 1000000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "records",
+          "default": 10000,
+          "description": "The most scope values (counter rows) one scoped auto-number field may hold; past it an assignment is 409 SERIES_SCOPES_EXCEEDED (kn-dev spec p10/04 R30).",
+          "exposure": "admin",
+          "key": "records.auto-number.max-scopes-per-field",
+          "label": "Number series scopes per field",
+          "schema": {
+            "maximum": 1000000,
+            "minimum": 1,
+            "type": "integer"
           }
         },
         {

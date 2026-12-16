@@ -87,6 +87,17 @@
       "description": "The collection's range keys (kn-dev spec p2/48, `range-keys.v1`): no two records with equal `key` values may cover overlapping dates, `from` to `to`; a `DATE` range is closed at both ends, a `DATETIME` range half-open, an empty `to` open-ended. The shell shows it in the field editor's help. `[]` on a collection without one and on every system collection.",
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/range-keys.v1.schema.json"
     },
+    "ledger": {
+      "description": "The collection's ledger attribute (kn-dev spec p10/04, `ledger.v1`), or `null`: the shell shows it in the collection editor's help. `null` on a collection without one and on every system collection.",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/ledger.v1.schema.json"
+        }
+      ]
+    },
     "fields": {
       "type": "array",
       "items": {

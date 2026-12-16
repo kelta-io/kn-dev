@@ -216,9 +216,60 @@ impl WriteError {
     }
 }
 
+/// `409 LEDGER_APPEND_ONLY` (kn-dev spec p10/04 R3): an entry is never edited or deleted.
+pub const LEDGER_APPEND_ONLY: &str = "LEDGER_APPEND_ONLY";
+/// `409 LEDGER_UNBALANCED` (kn-dev spec p10/04 R9): a group whose currency sums are not zero.
+pub const LEDGER_UNBALANCED: &str = "LEDGER_UNBALANCED";
+
+impl WriteError {
+    /// `409 LEDGER_APPEND_ONLY` for `collection` (`meta.collection`, no record values); an empty
+    /// name when a trigger refused a statement the caller never named.
+    pub fn ledger_append_only(collection: &str) -> Self {
+        let mut meta = Map::new();
+        if !collection.is_empty() {
+            meta.insert("collection".to_owned(), Value::String(collection.to_owned()));
+        }
+        WriteError::Conflict {
+            code: LEDGER_APPEND_ONLY,
+            detail: "An entry of a ledger is never edited or deleted: post a contrary entry".to_owned(),
+            meta,
+        }
+    }
+
+    /// `409 LEDGER_UNBALANCED`: `group` (the posting key, when known) and the non-zero `imbalance`
+    /// (a list of `{currency, amount}` money objects).
+    pub fn ledger_unbalanced(group: Option<&str>, imbalance: Vec<Value>) -> Self {
+        let mut meta = Map::new();
+        if let Some(group) = group {
+            meta.insert("group".to_owned(), Value::String(group.to_owned()));
+        }
+        if !imbalance.is_empty() {
+            meta.insert("imbalance".to_owned(), Value::Array(imbalance));
+        }
+        WriteError::Conflict {
+            code: LEDGER_UNBALANCED,
+            detail: "The entries of a group do not sum to zero in every currency".to_owned(),
+            meta,
+        }
+    }
+
+    /// The write error of a ledger trigger's refusal.
+    pub fn ledger_refusal(refusal: kn_db::LedgerRefusal) -> Self {
+        match refusal {
+            kn_db::LedgerRefusal::AppendOnly => Self::ledger_append_only(""),
+            kn_db::LedgerRefusal::Unbalanced => Self::ledger_unbalanced(None, Vec::new()),
+        }
+    }
+}
+
 /// Kn-dev spec p9/12 R27: the freeze trigger's `KN409` is the write's `409`, however it arrives.
+/// Kn-dev spec p10/04 R3: a ledger trigger's `P0001` is `409 LEDGER_APPEND_ONLY` or
+/// `LEDGER_UNBALANCED`.
 impl From<sqlx::Error> for WriteError {
     fn from(error: sqlx::Error) -> Self {
+        if let Some(refusal) = kn_db::ledger_refusal(&error) {
+            return WriteError::ledger_refusal(refusal);
+        }
         match kn_db::frozen_by(&error) {
             Some(offboarding) => WriteError::frozen(&offboarding, None),
             None => WriteError::Database(error),
@@ -230,6 +281,7 @@ impl From<kn_db::DbError> for WriteError {
     fn from(error: kn_db::DbError) -> Self {
         match error {
             kn_db::DbError::OrgNodeOffboarding { offboarding } => WriteError::frozen(&offboarding, None),
+            kn_db::DbError::Ledger(refusal) => WriteError::ledger_refusal(refusal),
             kn_db::DbError::Database(inner) => WriteError::from(inner),
             other => WriteError::Db(other),
         }

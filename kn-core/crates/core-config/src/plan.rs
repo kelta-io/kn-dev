@@ -917,6 +917,8 @@ fn ddl_line(op: &DdlOp) -> DdlLine {
         | DdlOp::LockTableShare { table }
         | DdlOp::AddNodeMeter { table }
         | DdlOp::DropNodeMeter { table }
+        | DdlOp::CreateLedgerGuards { table, .. }
+        | DdlOp::DropLedgerGuards { table }
         | DdlOp::RebuildNodeMeter { table, .. } => (Some(table.clone()), None),
         DdlOp::RebuildSeatMeters => (None, None),
         DdlOp::AddColumn { table, column, .. }

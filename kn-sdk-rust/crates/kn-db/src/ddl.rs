@@ -462,6 +462,9 @@ pub enum OnDelete {
     SetNull,
     /// `ON DELETE CASCADE`: a `MASTER_DETAIL`.
     Cascade,
+    /// `ON DELETE RESTRICT`: any reference out of a ledger collection (kn-dev spec p10/04 R5), so
+    /// a delete never updates or deletes an entry.
+    Restrict,
 }
 
 /// Where a unique key or a unique field's index holds (kn-dev spec p9/03 R31, C15): per node
@@ -739,6 +742,36 @@ pub enum DdlOp {
         /// The table.
         table: String,
     },
+    /// A ledger table's guards (kn-dev spec p10/04 R2, R21): the row trigger `kn_ledger_row_guard`
+    /// (`BEFORE UPDATE OR DELETE`) and the statement trigger `kn_ledger_truncate_guard` (`BEFORE
+    /// TRUNCATE`), both executing `public.kn_ledger_append_only()` (SQLSTATE `P0001`, message
+    /// [`LEDGER_APPEND_ONLY_MESSAGE`]), the deferrable constraint trigger `kn_ledger_balance`
+    /// (`AFTER INSERT`, `INITIALLY DEFERRED`) executing `public.kn_ledger_balanced(...)` (message
+    /// [`LEDGER_UNBALANCED_MESSAGE`]), and the balance index `le_<table>` and the group index
+    /// `lg_<table>`. Dropped first, so it is rerunnable. No role is exempt: the table's owner and
+    /// the platform role fire them alike.
+    CreateLedgerGuards {
+        /// The table.
+        table: String,
+        /// The amount's column (signed minor units).
+        amount_column: String,
+        /// The amount's currency column.
+        currency_column: String,
+        /// The `postingKey` column.
+        posting_key_column: String,
+        /// The `entryGroup` column.
+        entry_group_column: String,
+        /// The `line` column.
+        line_column: String,
+        /// The balance index's columns after `tenant_id`: the account, the dimensions, the
+        /// amount's currency, the effective date.
+        balance_index: Vec<String>,
+    },
+    /// Drops [`DdlOp::CreateLedgerGuards`]'s triggers and indexes, those that exist.
+    DropLedgerGuards {
+        /// The table.
+        table: String,
+    },
     /// The three statement-level triggers that keep a table's meters (kn-dev spec p9/11 R9):
     /// `kn_node_meter_ins`, `_upd` and `_del`, `AFTER … FOR EACH STATEMENT` with their transition
     /// tables (`kn_new`, `kn_old`), each executing `public.kn_node_meter()`, the function core's
@@ -789,6 +822,14 @@ pub const NODE_METER_TRIGGERS: [(&str, &str, &str); 3] = [
     ("kn_node_meter_upd", "UPDATE", "OLD TABLE AS kn_old NEW TABLE AS kn_new"),
     ("kn_node_meter_del", "DELETE", "OLD TABLE AS kn_old"),
 ];
+
+/// The message of the ledger guard's `P0001` refusal of an update, a delete or a truncate.
+pub const LEDGER_APPEND_ONLY_MESSAGE: &str = "kn.ledger.append_only";
+/// The message of the deferred balance trigger's `P0001` refusal.
+pub const LEDGER_UNBALANCED_MESSAGE: &str = "kn.ledger.unbalanced";
+/// The row guard trigger, the truncate guard and the deferred balance trigger of
+/// [`DdlOp::CreateLedgerGuards`].
+pub const LEDGER_TRIGGERS: [&str; 3] = ["kn_ledger_row_guard", "kn_ledger_truncate_guard", "kn_ledger_balance"];
 
 /// The name of the freeze trigger of [`DdlOp::CreateFrozenTrigger`] (kn-dev spec p9/12 R27).
 pub const FROZEN_TRIGGER: &str = "kn_org_node_frozen";
@@ -1004,6 +1045,7 @@ pub fn render(scope: &TenantScope, op: &DdlOp) -> Result<Vec<String>> {
             let action = match on_delete {
                 OnDelete::SetNull => format!("SET NULL ({})", q(&column)),
                 OnDelete::Cascade => "CASCADE".to_owned(),
+                OnDelete::Restrict => "RESTRICT".to_owned(),
             };
             vec![format!(
                 "ALTER TABLE {} ADD CONSTRAINT {} FOREIGN KEY (\"tenant_id\", {}) REFERENCES {target} (\"tenant_id\", \"id\") ON DELETE {action}",
@@ -1173,6 +1215,69 @@ pub fn render(scope: &TenantScope, op: &DdlOp) -> Result<Vec<String>> {
                      FOR EACH ROW EXECUTE FUNCTION public.{FROZEN_TRIGGER}()"
                 ),
             ]
+        }
+        DdlOp::CreateLedgerGuards {
+            table,
+            amount_column,
+            currency_column,
+            posting_key_column,
+            entry_group_column,
+            line_column,
+            balance_index,
+        } => {
+            let table_name = table_name(table)?;
+            let table = qualified(&table_name);
+            let [row, truncate, balance] = LEDGER_TRIGGERS;
+            let mut index = Vec::new();
+            for column in balance_index {
+                index.push(q(&field_column(column)?));
+            }
+            let literal = |column: &String| -> Result<String> { Ok(format!("'{}'", field_column(column)?)) };
+            let arguments = [amount_column, currency_column, posting_key_column]
+                .into_iter()
+                .map(literal)
+                .collect::<Result<Vec<_>>>()?
+                .join(", ");
+            let entry_group = q(&field_column(entry_group_column)?);
+            let line = q(&field_column(line_column)?);
+            let balance_name = names::bounded(&format!("le_{table_name}"));
+            let group_name = names::bounded(&format!("lg_{table_name}"));
+            let schema_q = schema.quoted();
+            vec![
+                format!("DROP TRIGGER IF EXISTS {row} ON {table}"),
+                format!("DROP TRIGGER IF EXISTS {truncate} ON {table}"),
+                format!("DROP TRIGGER IF EXISTS {balance} ON {table}"),
+                format!(
+                    "CREATE TRIGGER {row} BEFORE UPDATE OR DELETE ON {table} \
+                     FOR EACH ROW EXECUTE FUNCTION public.kn_ledger_append_only()"
+                ),
+                format!(
+                    "CREATE TRIGGER {truncate} BEFORE TRUNCATE ON {table} \
+                     FOR EACH STATEMENT EXECUTE FUNCTION public.kn_ledger_append_only()"
+                ),
+                format!(
+                    "CREATE CONSTRAINT TRIGGER {balance} AFTER INSERT ON {table} DEFERRABLE INITIALLY DEFERRED \
+                     FOR EACH ROW EXECUTE FUNCTION public.kn_ledger_balanced({arguments})"
+                ),
+                format!("DROP INDEX IF EXISTS {schema_q}.{}", q(&balance_name)),
+                format!(
+                    "CREATE INDEX {} ON {table} (\"tenant_id\", {})",
+                    q(&balance_name),
+                    index.join(", ")
+                ),
+                format!("DROP INDEX IF EXISTS {schema_q}.{}", q(&group_name)),
+                format!(
+                    "CREATE INDEX {} ON {table} (\"tenant_id\", \"org_node_id\", {entry_group}, {line})",
+                    q(&group_name)
+                ),
+            ]
+        }
+        DdlOp::DropLedgerGuards { table } => {
+            let table = qualified(&table_name(table)?);
+            LEDGER_TRIGGERS
+                .iter()
+                .map(|name| format!("DROP TRIGGER IF EXISTS {name} ON {table}"))
+                .collect()
         }
         DdlOp::AddNodeMeter { table } => {
             let table = qualified(&table_name(table)?);

@@ -1092,6 +1092,18 @@ paths:
   - path: /kn-protocol/schemas/core/atomic-operations.v1.schema.json
     spec: p10/02
     reason: "the atomic operations document shapes"
+  - path: /kn-core/crates/kn-core/migrations/0290_ledger.sql
+    spec: p10/04
+    reason: "the ledger's append-only and balance trigger functions, which bind every database role"
+  - path: /kn-core/crates/core-metadata/src/ledger.rs
+    spec: p10/04
+    reason: "the ledger attribute's validator and apply: the system fields, the forced restrict references and the guard DDL"
+  - path: /kn-core/crates/core-metadata/src/ledger_group.rs
+    spec: p10/04
+    reason: "the ledger's group check and posting stamp: balance per currency and node, the content hash behind the posting key"
+  - path: /kn-protocol/schemas/metadata/ledger.v1.schema.json
+    spec: p10/04
+    reason: "the ledger attribute's contract"
   - path: /kn-core/crates/kn-core/migrations/0260_money.sql
     spec: p10/03
     reason: "the currencies and fx_rate tables: their row-level policies and the exclusion constraint that keeps one rate per pair and period"

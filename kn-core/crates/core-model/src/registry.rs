@@ -343,6 +343,8 @@ pub struct Collection {
     pub unique_keys: Vec<UniqueKey>,
     /// A user collection's `rangeKeys` (kn-dev spec p2/48): each an exclusion constraint.
     pub range_keys: Vec<RangeKey>,
+    /// A user collection's `ledger` attribute (kn-dev spec p10/04 R1): append-only entries in balanced groups.
+    pub ledger: Option<crate::Ledger>,
     /// Its tree settings (kn-dev spec p9/03 R13, R14): a system collection's are
     /// [`crate::Tree::ROOT`], a user collection's its `treeScope` and `treeReads`.
     pub tree: crate::Tree,
@@ -1653,6 +1655,7 @@ fn resolve(
         origin,
         unique_keys: Vec::new(),
         range_keys: package_range_keys(spec, &fields_by_name),
+        ledger: None,
         // A user collection's settings replace it when it is resolved from its row.
         tree: if origin == Origin::User {
             crate::Tree::default()

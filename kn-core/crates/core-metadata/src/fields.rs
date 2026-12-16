@@ -712,6 +712,10 @@ impl ValidatorHook for FieldRules {
             if let Some(error) = hierarchical_error(&parent, after) {
                 errors.push(error);
             }
+            // Kn-dev spec p10/04 R4, R33: a ledger's reserved names and personal data.
+            if before.is_none() {
+                errors.extend(crate::ledger::field_problems(&parent, after, !api));
+            }
             Ok(errors)
         }
         .boxed()
@@ -842,6 +846,12 @@ impl EffectHook for FieldRules {
             match previous {
                 None => {
                     let plans = plan::column_plans(context.registry, &catalog, &field).map_err(plan_error)?;
+                    // Kn-dev spec p10/04 R5: a reference out of a ledger never nulls or cascades.
+                    let plans = if crate::ledger::is_ledger(&parent) {
+                        plan::restricted(plans)
+                    } else {
+                        plans
+                    };
                     // Every column first, then the keys and indexes.
                     let (columns, objects): (Vec<DdlOp>, Vec<DdlOp>) = plans
                         .iter()

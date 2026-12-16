@@ -93,6 +93,8 @@ fn platform_writers_are_used_only_by_their_owners() {
                 "core-metadata/src/collections.rs",
                 "core-metadata/src/definitions.rs",
                 "core-metadata/src/guards/references.rs",
+                // Kn-dev spec p10/04 R4: a ledger's six system fields are written as definitions.
+                "core-metadata/src/ledger.rs",
             ][..],
         ),
         (
@@ -480,6 +482,16 @@ fn raw_sql_reads_are_the_checked_list() {
             "core-calendars/src/rescan.rs",
             "core-jobs/src/calendar_rescan.rs",
             "core-api/src/atomic/keys.rs",
+            // Kn-dev spec p10/04 R14: the replay lookup of a posting key reads the entry id and the
+            // group and hash stamps of the caller's own node, by the key the caller sent; the
+            // entries themselves are read through the record entry, as the caller.
+            "core-api/src/atomic/ledger.rs",
+            // Kn-dev spec p10/04: the ledger attribute's checks read the collection's own
+            // definition rows, whether it holds records and its seal rules (never a record
+            // field), and the group check sums the amounts of one posting key; neither serves
+            // a field through `/api`.
+            "core-metadata/src/ledger.rs",
+            "core-metadata/src/ledger_group.rs",
             "core-authz/src/access.rs",
             // Kn-dev spec p8/10 R8: the component versions of the default record page.
             "core-authz/src/agent_views.rs",

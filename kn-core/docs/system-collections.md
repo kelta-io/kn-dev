@@ -189,6 +189,7 @@ Collections · table `collection` · kernel · kind `config` · tenancy `tenant`
 | `captureGeo` | `BOOLEAN` | `capture_geo` | default `false` | Whether request-origin geo is stamped onto records. |
 | `uniqueConstraints` | `JSON` | `unique_constraints` | default `[]` | Composite unique keys: a list of {"fields": [names]} whose values together must be unique. |
 | `rangeKeys` | `JSON` | `range_keys` | default `[]` | Range keys: a list of {"key": [names], "from": name, "to": name} whose records may not cover overlapping dates. |
+| `ledger` | `JSON` | `ledger` |  | Ledger: {"account", "amount", "effectiveDate", "dimensions"} names the fields of an append-only ledger of entries posted in balanced groups; empty when the collection is not a ledger. |
 | `ownerField` | `STRING` | `owner_field` | ≤ 100 chars | Field holding the owning user's id (a lookup to users, or createdBy); empty when records are not owned. |
 | `ownerScope` | `STRING` | `owner_scope` | default `"NONE"`, one of NONE, PORTAL, ALL, ≤ 10 chars | Who sees and changes only their own records: NONE, PORTAL (portal members) or ALL (everyone without View/Modify All Data). |
 | `ownerScopeReads` | `BOOLEAN` | `owner_scope_reads` | default `true` | Whether owner scoping also hides other people's records from reads; false keeps reads open and limits only writes. |

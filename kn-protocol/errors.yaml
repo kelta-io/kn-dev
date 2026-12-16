@@ -485,6 +485,36 @@ codes:
     source: pointer
     since: p2/48
     description: "A write whose period overlaps another record's with equal key values, refused by the range key's exclusion constraint (`23P01`) in the same statement as the write, so two concurrent writers cannot both pass (kn-dev spec p2/48 R7, R9). One error at the `from` field's pointer `/data/attributes/<from>`, and a second at the `to` field's when the write sets it; `meta.fields` lists every field of the range key, key first, then `from`, then `to`. The detail names no other record's id or values: under `scope: node` a key cannot reveal another node's record; under `scope: tenant` the existence of an overlapping record elsewhere in the tenant is revealed, as for a tenant-wide unique key. A bulk create or an import fails the row alone, as for a unique violation (R13). An exclusion constraint no range key of the definition names is a defect (`500`). A caller that may not write one of the key's fields gets the detail without a field name, as `UNIQUE_VIOLATION` does."
+  - code: LEDGER_APPEND_ONLY
+    status: 409
+    title: Conflict
+    detail: "Entries of ledger '<collection>' are never changed or deleted"
+    since: p10/04
+    description: "An update or delete of an entry of a collection with a `ledger` attribute, by any caller and any path (kn-dev spec p10/04 R2, R3): the pipeline refuses it first, and the database's append-only trigger refuses what bypasses the pipeline with the same code. Nothing is written. A correction is a reversal and a new posting."
+  - code: LEDGER_UNBALANCED
+    status: 409
+    title: Conflict
+    detail: "The entries of posting '<key>' do not balance in every currency"
+    since: p10/04
+    description: "A group of entries sharing a `postingKey` at one org node whose amounts do not sum to zero in every currency (kn-dev spec p10/04 R9), or an entry with no key. Checked by the group check of `POST /api/operations` and by a deferred constraint trigger at commit. `meta.imbalance` lists the currencies that do not sum to zero, as money values. Nothing is written."
+  - code: LEDGER_KEY_CONFLICT
+    status: 409
+    title: Conflict
+    detail: "The posting key was used for a posting with other content"
+    since: p10/04
+    description: "A `_postings` or `_reversals` request whose `postingKey` is already stored at the caller's node with another content hash (kn-dev spec p10/04 R14). The same content replays with `200`. Pointer `/data/attributes/postingKey`."
+  - code: LEDGER_ALREADY_REVERSED
+    status: 409
+    title: Conflict
+    detail: "The group was reversed already"
+    since: p10/04
+    description: "A `_reversals` request for a group a contra entry already reverses (kn-dev spec p10/04 R17). `meta.group` is the reversing group."
+  - code: LEDGER_NOT_EMPTY
+    status: 409
+    title: Conflict
+    detail: "Collection '<collection>' holds records and cannot become a ledger"
+    since: p10/04
+    description: "A write that sets `ledger` on a collection that holds records (kn-dev spec p10/04 R1); a ledger is declared at creation. Nothing is written."
   - code: REFERENCED_RECORD
     status: 409
     title: Conflict
@@ -2311,6 +2341,30 @@ constraints:
   - code: moneyRange
     since: p10/03
     description: "A `MONEY` amount whose minor units do not fit `bigint` or the field's `min` and `max`, pointer `/data/attributes/<field>/amount` (kn-dev spec p10/03 R6)."
+  - code: ledgerZeroAmount
+    since: p10/04
+    description: "A ledger entry whose amount is zero, pointer `/data/attributes/<amount field>/amount` (kn-dev spec p10/04 R11)."
+  - code: ledgerGroupNode
+    since: p10/04
+    description: "A posting group whose entries sit at more than one org node (kn-dev spec p10/04 R9): a group balances inside one node."
+  - code: ledgerField
+    since: p10/04
+    description: "A `ledger` attribute naming a field that is missing or of the wrong type (`account` a STRING, PICKLIST or LOOKUP; `amount` a `MONEY` field without `min` or `max`; `effectiveDate` a `DATE`; `dimensions` distinct) (kn-dev spec p10/04 R1), pointer `/data/attributes/ledger/<member>`."
+  - code: ledgerSealRule
+    since: p10/04
+    description: "A seal rule on a ledger collection, or a `ledger` attribute on a collection with one (kn-dev spec p10/04 R23): a ledger is sealed by its append-only guarantee, never by a rule."
+  - code: ledgerPii
+    since: p10/04
+    description: "A ledger collection with a `pii` field, or a `pii` field added to one (kn-dev spec p10/04 R1): a ledger is never erased, so it holds no personal data."
+  - code: reservedField
+    since: p10/04
+    description: "A field whose name is one of a ledger's six system fields (`entryGroup`, `line`, `postingKey`, `entryGroupHash`, `postedAt`, `reverses`) on a ledger collection (kn-dev spec p10/04 R4)."
+  - code: ledgerRunningScope
+    since: p10/04
+    description: "`runningBalance` without a filter on one account, or with a `groupBy` other than the account and dimensions (kn-dev spec p10/04 R21)."
+  - code: ledgerRunningTooLarge
+    since: p10/04
+    description: "A `runningBalance` window over more than `ledger.running-balance.max-rows` rows (kn-dev spec p10/04 R21); `meta.limit` the setting."
   - code: calendarNotSpecified
     since: p10/20
     description: "An evaluation that names no `calendar` while `calendar.default` resolves to nothing at the caller's node, pointer `/data/attributes/calendar` (kn-dev spec p10/20 R2)."

@@ -267,6 +267,8 @@ GET /{slug}/api/record-transitions
 POST /{slug}/api/calendar-evaluations
 POST /{slug}/api/decision-table-evaluations
 POST /{slug}/api/operations
+POST /{slug}/api/{collection}/_postings
+POST /{slug}/api/{collection}/_reversals
 GET /{slug}/api/{collection}
 POST /{slug}/api/{collection}
 GET /{slug}/api/{collection}/_aggregate

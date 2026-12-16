@@ -1586,6 +1586,14 @@ impl Pipeline {
         if !refused.is_empty() {
             return Err(WriteError::Validation(refused));
         }
+        // 4a (kn-dev spec p10/04 R4, R10): a posting's values for the ledger's system fields, put
+        // on after the caller's own were refused above; no other path writes them.
+        if collection.ledger.is_some()
+            && stored.is_none()
+            && let Some(stamp) = request.session.and_then(WriteSession::ledger_stamp)
+        {
+            body.extend(stamp.values());
+        }
         // 4b (kn-dev spec p10/01 R11, R12): a lifecycle's bound field changes only by a transition.
         if request.meets_lifecycles() && !collection.lifecycles.is_empty() {
             crate::lifecycles::managed(request, collection, &mut body, stored, &normalized)?;
@@ -1721,6 +1729,11 @@ impl Pipeline {
         }
         // Kn-dev spec p2/48 R6: an inverted range never reaches the database.
         let errors = crate::range_keys::validate_record(collection, body, stored);
+        if !errors.is_empty() {
+            return Err(WriteError::Validation(errors));
+        }
+        // Kn-dev spec p10/04 R7: an entry's amount is never zero.
+        let errors = crate::ledger_group::validate_record(collection, body);
         if !errors.is_empty() {
             return Err(WriteError::Validation(errors));
         }
@@ -2044,6 +2057,11 @@ impl Pipeline {
         if request.actor.is_api_caller() && collection.spec.read_only {
             return Err(WriteError::ReadOnly(collection.name().to_owned()));
         }
+        // Kn-dev spec p10/04 R3: an entry is never edited or deleted, by anyone; first, before
+        // the lock, the field stages and any seal or approval.
+        if collection.ledger.is_some() {
+            return Err(WriteError::ledger_append_only(collection.name()));
+        }
         self.check_security_footprint(collection, Some(id))?;
         self.fence(tx, collection).await?;
         // Kn-dev spec p9/03 R27: before the lock, which finds no ancestor's record.
@@ -2272,6 +2290,11 @@ impl Pipeline {
     ) -> Result<Written, WriteError> {
         if request.actor.is_api_caller() && collection.spec.read_only {
             return Err(WriteError::ReadOnly(collection.name().to_owned()));
+        }
+        // Kn-dev spec p10/04 R3: an entry is never edited or deleted, by anyone; first, before
+        // the lock, the field stages and any seal or approval.
+        if collection.ledger.is_some() {
+            return Err(WriteError::ledger_append_only(collection.name()));
         }
         self.check_security_footprint(collection, Some(id))?;
         self.fence(tx, collection).await?;

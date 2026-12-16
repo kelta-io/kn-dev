@@ -3274,6 +3274,30 @@
       "owner": "core",
       "base": "root",
       "tenant": true,
+      "pattern": "/api/{collection}/_postings",
+      "method": "POST",
+      "operationId": "postLedgerEntries",
+      "file": "openapi/core/records.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/{collection}/_reversals",
+      "method": "POST",
+      "operationId": "reverseLedgerGroup",
+      "file": "openapi/core/records.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
       "pattern": "/api/{collection}/{id}",
       "method": "GET",
       "operationId": "getRecord",

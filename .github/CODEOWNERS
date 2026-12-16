@@ -727,6 +727,14 @@
 /kn-protocol/openapi/core/operations.yaml @cklinker
 # spec p10/02: the atomic operations document shapes
 /kn-protocol/schemas/core/atomic-operations.v1.schema.json @cklinker
+# spec p10/04: the ledger's append-only and balance trigger functions, which bind every database role
+/kn-core/crates/kn-core/migrations/0290_ledger.sql @cklinker
+# spec p10/04: the ledger attribute's validator and apply: the system fields, the forced restrict references and the guard DDL
+/kn-core/crates/core-metadata/src/ledger.rs @cklinker
+# spec p10/04: the ledger's group check and posting stamp: balance per currency and node, the content hash behind the posting key
+/kn-core/crates/core-metadata/src/ledger_group.rs @cklinker
+# spec p10/04: the ledger attribute's contract
+/kn-protocol/schemas/metadata/ledger.v1.schema.json @cklinker
 # spec p10/03: the currencies and fx_rate tables: their row-level policies and the exclusion constraint that keeps one rate per pair and period
 /kn-core/crates/kn-core/migrations/0260_money.sql @cklinker
 # spec p10/03: the MONEY write check: the exact scale, the fixed or allowed currency and the bounds, never rounding a value

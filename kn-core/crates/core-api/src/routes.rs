@@ -119,6 +119,17 @@ where
             &crate::atomic::POLICY,
             crate::atomic::operations::<G>,
         )
+        // Kn-dev spec p10/04 R10, R16: a ledger's postings and reversals.
+        .post_api(
+            crate::atomic::ledger::POSTINGS,
+            &NONE,
+            crate::atomic::ledger::postings::<G>,
+        )
+        .post_api(
+            crate::atomic::ledger::REVERSALS,
+            &NONE,
+            crate::atomic::ledger::reversals::<G>,
+        )
         .get_api("/{slug}/api/{collection}", &LIST, records::list::<G>)
         .post_api("/{slug}/api/{collection}", &NONE, records::create::<G>)
         .get_api(

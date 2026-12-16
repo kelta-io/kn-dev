@@ -956,6 +956,8 @@ export type CollectionSchema = {
   treeReads?: "down" | "down-and-up" | null;
   /** The collection's range keys (kn-dev spec p2/48, `range-keys.v1`): no two records with equal `key` values may cover overlapping dates, `from` to `to`; a `DATE` range is closed at both ends, a `DATETIME` range half-open, an empty `to` open-ended. The shell shows it in the field editor's help. `[]` on a collection without one and on every system collection. */
   rangeKeys?: unknown;
+  /** The collection's ledger attribute (kn-dev spec p10/04, `ledger.v1`), or `null`: the shell shows it in the collection editor's help. `null` on a collection without one and on every system collection. */
+  ledger?: (null | unknown);
   fields: CollectionSchemaField[];
   /** Spec p2/10: the collection's JSON Schema (collection-type-schema.v1), written by the generator of spec p2/08 for every collection; a config type's is its config type schema. `@kn/sdk` generates record types from it. */
   schema?: unknown;
@@ -1088,7 +1090,7 @@ export type RollupDefinition = {
 /**
  * Auto-number field definition v1
  *
- * The format of a per-tenant, per-field counter (kn-dev spec p2/27). prefix and padding apply to later numbers only.
+ * The format of a per-tenant, per-field counter (kn-dev spec p2/27), optionally one counter per scope value, assigned when a document is issued and without gaps (kn-dev spec p10/04 R24-R32). prefix and padding apply to later numbers only. `scope`, `assignWhen` and `gapless` absent is the field-wide counter assigned on create.
  *
  * Source: `schemas/metadata/auto-number.v1.schema.json`.
  */
@@ -1099,6 +1101,17 @@ export type AutoNumberDefinition = {
   padding?: number;
   /** The first number. Immutable after create. */
   startValue?: number;
+  /** One counter per scope value (kn-dev spec p10/04 R25): the value of a single-valued `STRING`, `PICKLIST` or `LOOKUP` field of the collection, or the record's org node. Numbering restarts at `startValue` for each value. An empty or null scope value at assignment is `400 seriesScopeRequired`; the scope field is immutable on a numbered record. Immutable with `gapless`. */
+  scope?: {
+    /** The scope field's name. */
+    field?: string;
+    /** The record's org node is the scope. */
+    node?: true;
+  };
+  /** A BOOLEAN formula over the record (kn-dev spec p10/04 R26; `PRIORVALUE`, `LOOKUP` and `DECIDE` are refused). Absent: the number is assigned on create. Present: the field is null on create and assigned by the first write after which the formula is true and the field is still null, after validation, rules and quota. An assigned number is never cleared or reassigned. */
+  assignWhen?: string;
+  /** A record that holds a number cannot be deleted (`409 NUMBER_RETAINED`); `startValue` and `scope` are immutable on the field; a platform write that supplies a number sets the counter to the highest and refuses one below it (`409 NUMBER_NOT_NEXT`) (kn-dev spec p10/04 R27). */
+  gapless?: boolean;
 };
 
 /**

@@ -2105,6 +2105,26 @@
     {
       "area": "core/records",
       "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/{collection}/_postings",
+      "operationId": "postLedgerEntries",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p10/04: a posting moves money, so the caller's own profile holds the permission; the flow tools ledger.post and ledger.reverse are the automation path."
+    },
+    {
+      "area": "core/records",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/{collection}/_reversals",
+      "operationId": "reverseLedgerGroup",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p10/04: a posting moves money, so the caller's own profile holds the permission; the flow tools ledger.post and ledger.reverse are the automation path."
+    },
+    {
+      "area": "core/records",
+      "server": "/{tenantSlug}",
       "method": "GET",
       "path": "/api/{collection}/{id}",
       "operationId": "getRecord",

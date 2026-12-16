@@ -729,6 +729,10 @@ mod tests {
             "admin",
             false,
         ),
+        // Kn-dev spec p10/04 R8, R22, R30.
+        ("ledger.max-group-entries", r#"200"#, "P N", "admin", false),
+        ("ledger.running-balance.max-rows", r#"50000"#, "P N", "admin", false),
+        ("records.auto-number.max-scopes-per-field", r#"10000"#, "P N", "admin", false),
         // Kn-dev spec p10/05 C4.
         ("formulas.lookup.max-key-fields", r#"4"#, "P N", "admin", false),
         ("formulas.lookup.max-per-expression", r#"10"#, "P N", "admin", false),

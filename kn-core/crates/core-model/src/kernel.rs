@@ -536,6 +536,13 @@ fn collections_collection() -> CollectionSpec {
                         "Range keys: a list of {\"key\": [names], \"from\": name, \"to\": name} whose records may not \
                          cover overlapping dates.",
                     ),
+                // Kn-dev spec p10/04 R1.
+                field("ledger", "JSON")
+                    .schema(crate::protocol::LEDGER_SCHEMA_ID)
+                    .describe(
+                        "Ledger: {\"account\", \"amount\", \"effectiveDate\", \"dimensions\"} names the fields of an \
+                         append-only ledger of entries posted in balanced groups; empty when the collection is not a ledger.",
+                    ),
                 field("ownerField", "STRING").max(100).access().describe(
                     "Field holding the owning user's id (a lookup to users, or createdBy); empty when records are \
                      not owned.",

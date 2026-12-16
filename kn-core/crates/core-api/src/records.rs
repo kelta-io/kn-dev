@@ -922,6 +922,7 @@ fn document_error(error: kn_jsonapi::DocumentError) -> ApiError {
 pub(crate) fn db_error(error: DbError) -> ApiError {
     match error {
         DbError::OrgNodeOffboarding { offboarding } => WriteError::frozen(&offboarding, None).into(),
+        DbError::Ledger(refusal) => WriteError::ledger_refusal(refusal).into(),
         DbError::StatementTimeout => ApiError::timeout(),
         DbError::PoolTimeout | DbError::Deadlock | DbError::SerializationFailure | DbError::LockTimeout => {
             ApiError::busy(&error.to_string())
@@ -4356,6 +4357,42 @@ pub async fn atomic_call<G: Gate>(
         Origin::Atomic,
         EntryExtra {
             if_match: call.if_match,
+            user_agent: call.user_agent,
+            session: Some(call.session),
+            checks: false,
+        },
+    )
+    .await
+}
+
+/// **A read of the ledger routes** (kn-dev spec p10/04 R16): `GET /{collection}` with `call`'s query
+/// as the caller, in `tx`, through every stage of the single route's read. A reversal reads the
+/// group it reverses this way, so profile, field security and reach decide what it sees.
+///
+/// # Errors
+/// The route's answer: the status and code it would serve.
+pub async fn read_call<G: Gate>(
+    state: &RecordsState<G>,
+    identity: &G::Identity,
+    ready: &ToolReady,
+    tx: &mut TenantTx<'_>,
+    call: &AtomicCall<'_>,
+) -> Result<ToolAnswer, ApiError> {
+    if !matches!(call.operation, ToolOperation::List(_)) {
+        return Err(ApiError::forbidden(Operation::Read.action(), call.collection));
+    }
+    entry_call(
+        state,
+        identity,
+        ready,
+        tx,
+        call.slug,
+        call.collection,
+        &call.operation,
+        call.request_id.clone(),
+        Origin::Atomic,
+        EntryExtra {
+            if_match: None,
             user_agent: call.user_agent,
             session: Some(call.session),
             checks: false,

@@ -37,11 +37,11 @@ pub mod testing;
 mod tests;
 
 pub use ddl::{
-    ColumnType, DataCatalog, DdlOp, DdlSession, FROZEN_TRIGGER, Meter, NODE_METER_TRIGGERS, OnDelete,
-    PUBLIC_DDL_LOCK_CLASS, PUBLIC_DDL_LOCK_KEY, RANGE_KEY_MAX_COLUMNS, RangeKind, ReferenceTarget, SystemColumn,
-    TableKey, UniqueScope,
+    ColumnType, DataCatalog, DdlOp, DdlSession, FROZEN_TRIGGER, LEDGER_APPEND_ONLY_MESSAGE, LEDGER_TRIGGERS,
+    LEDGER_UNBALANCED_MESSAGE, Meter, NODE_METER_TRIGGERS, OnDelete, PUBLIC_DDL_LOCK_CLASS, PUBLIC_DDL_LOCK_KEY,
+    RANGE_KEY_MAX_COLUMNS, RangeKind, ReferenceTarget, SystemColumn, TableKey, UniqueScope,
 };
-pub use error::{DbError, ORG_NODE_OFFBOARDING_SQLSTATE, Result, frozen_by};
+pub use error::{DbError, LedgerRefusal, ORG_NODE_OFFBOARDING_SQLSTATE, Result, frozen_by, ledger_refusal};
 pub use options::{ACQUIRE_TIMEOUT_CAP, DbOptions, Timeouts, TxTimeouts};
 pub use org_tree::{ORG_TREE_LOCK_CLASS, org_tree_lock_key};
 pub use policy::{ORG_NODE_COLUMN, ORG_NODE_SETTING, ROOT_ROLE, TreeScope, policy_expression};

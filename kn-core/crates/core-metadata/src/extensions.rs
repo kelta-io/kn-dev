@@ -48,6 +48,9 @@ pub struct WriteSession {
     started: Instant,
     calls: AtomicU64,
     state: Mutex<Option<Arc<dyn Any + Send + Sync>>>,
+    /// What the next ledger entry's create stamps (kn-dev spec p10/04 R4, R10): set by a posting
+    /// before each operation, the only way a ledger's system fields are written.
+    ledger: Mutex<Option<crate::ledger_group::EntryStamp>>,
 }
 
 impl std::fmt::Debug for WriteSession {
@@ -79,7 +82,21 @@ impl WriteSession {
             started: Instant::now(),
             calls: AtomicU64::new(0),
             state: Mutex::new(None),
+            ledger: Mutex::new(None),
         }
+    }
+
+    /// Sets (or clears) the stamp the next ledger entry create takes (kn-dev spec p10/04 R10).
+    pub fn stamp_ledger_entry(&self, stamp: Option<crate::ledger_group::EntryStamp>) {
+        *self.ledger.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = stamp;
+    }
+
+    /// The stamp of the entry being created, if a posting set one.
+    pub fn ledger_stamp(&self) -> Option<crate::ledger_group::EntryStamp> {
+        self.ledger
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 
     /// The request's instant: what every guest's clock reads and what stage 9 stamps.

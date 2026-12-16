@@ -75,6 +75,7 @@ mod unique;
 mod node_quotas;
 // Kn-dev spec p10/02.
 mod atomic;
+mod ledger;
 
 const PROVISIONING: Actor = Actor::Platform(core_metadata::PlatformWriter::TESTING);
 const SLUG: &str = "tenant-a";
@@ -481,18 +482,33 @@ impl Harness {
     }
 
     async fn on(tdb: TestDatabase) -> Self {
-        Self::on_checked(tdb, core_metadata::GroupChecks::default()).await
+        Self::on_checked(tdb, core_metadata::GroupChecks::default(), false).await
+    }
+
+    /// With the ledger's balance check registered, as `service()` wires it (kn-dev spec p10/04 R9).
+    async fn with_ledger(pool: PgPoolOptions, connect: PgConnectOptions) -> Self {
+        Self::on_checked(
+            provisioned(pool, connect).await,
+            core_metadata::GroupChecks::default(),
+            true,
+        )
+        .await
     }
 
     /// With the group checks `checks` registered (kn-dev spec p10/02 R22), on [`provisioned`]'s
     /// template.
     async fn with_checks(pool: PgPoolOptions, connect: PgConnectOptions, checks: core_metadata::GroupChecks) -> Self {
-        Self::on_checked(provisioned(pool, connect).await, checks).await
+        Self::on_checked(provisioned(pool, connect).await, checks, false).await
     }
 
-    async fn on_checked(tdb: TestDatabase, checks: core_metadata::GroupChecks) -> Self {
+    async fn on_checked(tdb: TestDatabase, checks: core_metadata::GroupChecks, ledger: bool) -> Self {
         let db = tdb.db();
         let (tenants, settings, emitter, pipeline, provisioner) = Parts::on(&db).await;
+        let checks = if ledger {
+            core_metadata::GroupChecks::new(vec![Arc::new(core_metadata::LedgerGroupCheck::new(settings.clone()))])
+        } else {
+            checks
+        };
         let pipeline = pipeline.with_group_checks(checks);
         let (tenant, admin) = provisioned_tenant(&tdb).await;
         let scope = tenants.scope(tenant).await.unwrap().unwrap();

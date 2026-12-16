@@ -16,6 +16,7 @@ pub mod activity_sources;
 pub mod canonical;
 pub mod components;
 pub mod kernel;
+pub mod ledger;
 pub mod module_bindings;
 pub mod package;
 pub mod platform;
@@ -32,6 +33,7 @@ mod testing;
 #[cfg(test)]
 mod tests;
 
+pub use ledger::Ledger;
 pub use module_bindings::{BindingKind, BindingSpec, ModuleBinding};
 pub use package::{Apply, Manifest, Package, PackageDocument, PlatformFile, RecordFile};
 pub use platform::{PlatformLookup, PlatformResource};

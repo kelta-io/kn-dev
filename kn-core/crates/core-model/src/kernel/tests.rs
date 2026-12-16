@@ -181,6 +181,17 @@ fn kernel_matches_reference() {
                 let fields = expected["fields"].as_array_mut().unwrap();
                 let at = fields.iter().position(|f| f["name"] == "uniqueConstraints").unwrap() + 1;
                 fields.insert(at, range);
+                // Kn-dev spec p10/04 R1: the ledger attribute follows the range keys.
+                let ledger = added["fields"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|x| x["name"] == "ledger")
+                    .unwrap()
+                    .clone();
+                let fields = expected["fields"].as_array_mut().unwrap();
+                let at = fields.iter().position(|f| f["name"] == "rangeKeys").unwrap() + 1;
+                fields.insert(at, ledger);
                 // Spec p2/30: `trackHistory` says what it now does.
                 let fields = added["fields"].as_array().unwrap();
                 let track = fields.iter().find(|x| x["name"] == "trackHistory").unwrap();

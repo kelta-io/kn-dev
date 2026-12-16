@@ -193,6 +193,21 @@ async fn collect(
                     continue;
                 }
                 plan.crossed_hidden |= !found.is_empty() && request.hides(user.name(), field.name());
+                // Kn-dev spec p10/04 R5: an entry is neither cleared nor deleted, so a record
+                // a ledger entry references stays: `409 IN_USE` naming the ledger.
+                if user.ledger.is_some() {
+                    return Err(EngineError::Write(WriteError::Conflict {
+                        code: "IN_USE",
+                        detail: format!(
+                            "Record '{id}' is referenced by entries of ledger '{}' and cannot be deleted",
+                            user.name()
+                        ),
+                        meta: serde_json::Map::from_iter([(
+                            "dependants".to_owned(),
+                            serde_json::json!([{"collection": user.name(), "field": field.name()}]),
+                        )]),
+                    }));
+                }
                 if field.relationship() == Some(Relationship::MasterDetail) {
                     let new: Vec<Uuid> = found
                         .into_iter()

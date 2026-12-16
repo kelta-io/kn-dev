@@ -1,6 +1,6 @@
 # P10.04 — Ledger: append-only entries, balanced groups, derived balances and gapless numbers
 
-> **Status:** ⚪ Draft (2026-12-15). Security slice by path: it changes `core-metadata/src/pipeline.rs`,
+> **Status:** 🟡 In progress (2026-12-16): the ledger attribute, guards, postings, reversals and balance checks are built (`records_it::ledger`); number series, `runningBalance`, the flow tools and the seal-rule write refusal are not yet. Security slice by path: it changes `core-metadata/src/pipeline.rs`,
 > `kn-sdk-rust/crates/kn-db/src/ddl.rs`, `core-query` and adds table guards that bind the platform's
 > own roles (`.github/security-paths.yaml`). Craig reviews the spec.
 > **Repos:** kn-protocol, kn-core (`core-model`, `core-metadata`, `core-storage`, `core-query`,

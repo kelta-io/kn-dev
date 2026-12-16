@@ -23,6 +23,8 @@ pub const ASSIGNABLE_PROFILES_SCHEMA_ID: &str =
 pub const UNIQUE_CONSTRAINTS_SCHEMA_ID: &str =
     "https://schemas.kelta.io/kn-protocol/schemas/metadata/unique-constraints.v1.schema.json";
 
+/// `ledger.v1`: the value of `collections.ledger` (kn-dev spec p10/04).
+pub const LEDGER_SCHEMA_ID: &str = "https://schemas.kelta.io/kn-protocol/schemas/metadata/ledger.v1.schema.json";
 /// `range-keys.v1`: the value of `collections.rangeKeys` (kn-dev spec p2/48).
 pub const RANGE_KEYS_SCHEMA_ID: &str =
     "https://schemas.kelta.io/kn-protocol/schemas/metadata/range-keys.v1.schema.json";
@@ -136,6 +138,11 @@ const FILES: [(&str, &str); 55] = [
     (
         "metadata/range-keys.v1.schema.json",
         include_str!("../../../schemas/metadata/range-keys.v1.schema.json"),
+    ),
+    // Kn-dev spec p10/04: `collections.ledger`.
+    (
+        "metadata/ledger.v1.schema.json",
+        include_str!("../../../schemas/metadata/ledger.v1.schema.json"),
     ),
     // Kn-dev spec p9/07 R5: `profiles.assignableProfiles`.
     (

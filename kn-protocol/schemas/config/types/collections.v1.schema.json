@@ -1,5 +1,77 @@
 {
   "$defs": {
+    "ledger.v1": {
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/ledger.v1.schema.json",
+      "additionalProperties": false,
+      "description": "A collection's `ledger` attribute (kn-dev spec p10/04 R1): its records are entries that are never edited or deleted (Postgres refuses it for every role, `409 LEDGER_APPEND_ONLY`), posted in balanced groups (each currency of a group sums to zero, `409 LEDGER_UNBALANCED`) and corrected by a contra entry. `account` names a single-valued `STRING`, `PICKLIST` or `LOOKUP` field; `amount` a required `MONEY` field; `effectiveDate` a required `DATE` field; `dimensions` 0 to 4 more single-valued `STRING`, `PICKLIST` or `LOOKUP` fields that, with the account and the currency, key a balance. The names are distinct fields of the collection (x-kn-ref `within: self`, `onDelete: restrict`: `409 IN_USE`). Setting `ledger` adds the system fields `entryGroup`, `line`, `postingKey`, `entryGroupHash`, `postedAt` and `reverses`; their names are reserved (`400 reservedField`). Setting it on a collection that holds records is `409 LEDGER_NOT_EMPTY`; once set it cannot change or be removed while the collection holds entries (`400 immutable`); a system collection takes none (`400 systemCollection`); a collection with a seal rule takes none (`400 ledgerSealRule`). A `pii` or `sensitive` field cannot join a ledger collection (`400 ledgerPii`).",
+      "properties": {
+        "account": {
+          "description": "The single-valued `STRING`, `PICKLIST` or `LOOKUP` field naming the entry's account.",
+          "maxLength": 100,
+          "minLength": 1,
+          "type": "string",
+          "x-kn-ref": {
+            "by": "key",
+            "onDelete": "restrict",
+            "scope": "tenant",
+            "type": "fields",
+            "within": "self"
+          }
+        },
+        "amount": {
+          "description": "The required `MONEY` field (p10/03; a variable currency is allowed, `min` and `max` unset). The amount is signed: the platform names no side. Zero is `400 ledgerZeroAmount`.",
+          "maxLength": 100,
+          "minLength": 1,
+          "type": "string",
+          "x-kn-ref": {
+            "by": "key",
+            "onDelete": "restrict",
+            "scope": "tenant",
+            "type": "fields",
+            "within": "self"
+          }
+        },
+        "dimensions": {
+          "default": [],
+          "description": "0 to 4 more single-valued `STRING`, `PICKLIST` or `LOOKUP` fields that, with the account and the currency, key a balance (a party, a leave type, a cost centre).",
+          "items": {
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string",
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "fields",
+              "within": "self"
+            }
+          },
+          "maxItems": 4,
+          "type": "array",
+          "uniqueItems": true
+        },
+        "effectiveDate": {
+          "description": "The required `DATE` field: the date the entry counts from, which may differ from the posting time.",
+          "maxLength": 100,
+          "minLength": 1,
+          "type": "string",
+          "x-kn-ref": {
+            "by": "key",
+            "onDelete": "restrict",
+            "scope": "tenant",
+            "type": "fields",
+            "within": "self"
+          }
+        }
+      },
+      "required": [
+        "account",
+        "amount",
+        "effectiveDate"
+      ],
+      "title": "Ledger v1",
+      "type": "object"
+    },
     "range-keys.v1": {
       "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/range-keys.v1.schema.json",
       "description": "A collection's `rangeKeys` (kn-dev spec p2/48): each item says that no two records with equal `key` values may cover overlapping dates, `from` to `to`. The database enforces it with an exclusion constraint, in the same statement as the write (`409 RANGE_OVERLAP`), so two concurrent writers cannot both pass. An empty `to` is open-ended. For `DATE` fields the range is closed at both ends (`[from, to]`: a record ending 2026-12-31 and one starting 2027-01-01 do not overlap, one starting 2026-12-31 does); for `DATETIME` fields it is half-open (`[from, to)`). `from` and `to` are both `DATE` or both `DATETIME`, and `from` is `required`. A null key value never conflicts. Every name is a reference to a field of the same collection (spec p2/08 → x-kn-ref `within: self`): a field an item names cannot be deleted (`409 IN_USE`). `scope` is as `unique-constraints.v1`'s (kn-dev spec p9/03 R31): `node` (the default) holds per org node, `tenant` tenant-wide. At most `metadata.range-keys.max-per-collection` items per collection; a system collection takes none.",
@@ -190,7 +262,7 @@
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
-      "x-kn-order": 20
+      "x-kn-order": 21
     },
     "icon": {
       "description": "The collection's icon, a name of the icon set: drawn beside its records' header, reference chips, related lists and menu links without an icon of their own.",
@@ -200,6 +272,13 @@
       "x-kn-field-type": "STRING",
       "x-kn-icon": true,
       "x-kn-order": 3
+    },
+    "ledger": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/ledger.v1.schema.json",
+      "description": "Ledger: {\"account\", \"amount\", \"effectiveDate\", \"dimensions\"} names the fields of an append-only ledger of entries posted in balanced groups; empty when the collection is not a ledger.",
+      "title": "ledger",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 16
     },
     "name": {
       "description": "API name of the collection; it forms the path /api/<name>.",
@@ -217,7 +296,7 @@
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
-      "x-kn-order": 16
+      "x-kn-order": 17
     },
     "ownerScope": {
       "default": "NONE",
@@ -232,7 +311,7 @@
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
-      "x-kn-order": 17
+      "x-kn-order": 18
     },
     "ownerScopeReads": {
       "default": true,
@@ -241,7 +320,7 @@
       "type": "boolean",
       "x-kn-access": true,
       "x-kn-field-type": "BOOLEAN",
-      "x-kn-order": 18
+      "x-kn-order": 19
     },
     "path": {
       "description": "API path the collection's records are served at.",
@@ -323,7 +402,7 @@
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
-      "x-kn-order": 19
+      "x-kn-order": 20
     }
   },
   "required": [

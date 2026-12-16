@@ -7,8 +7,19 @@ expression: to_canonical_pretty(schema)
     "auto-number.v1": {
       "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/auto-number.v1.schema.json",
       "additionalProperties": false,
-      "description": "The format of a per-tenant, per-field counter (kn-dev spec p2/27). prefix and padding apply to later numbers only.",
+      "description": "The format of a per-tenant, per-field counter (kn-dev spec p2/27), optionally one counter per scope value, assigned when a document is issued and without gaps (kn-dev spec p10/04 R24-R32). prefix and padding apply to later numbers only. `scope`, `assignWhen` and `gapless` absent is the field-wide counter assigned on create.",
       "properties": {
+        "assignWhen": {
+          "description": "A BOOLEAN formula over the record (kn-dev spec p10/04 R26; `PRIORVALUE`, `LOOKUP` and `DECIDE` are refused). Absent: the number is assigned on create. Present: the field is null on create and assigned by the first write after which the formula is true and the field is still null, after validation, rules and quota. An assigned number is never cleared or reassigned.",
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "gapless": {
+          "default": false,
+          "description": "A record that holds a number cannot be deleted (`409 NUMBER_RETAINED`); `startValue` and `scope` are immutable on the field; a platform write that supplies a number sets the counter to the highest and refuses one below it (`409 NUMBER_NOT_NEXT`) (kn-dev spec p10/04 R27).",
+          "type": "boolean"
+        },
         "padding": {
           "default": 6,
           "description": "The number's zero-padded width; a wider number keeps all its digits.",
@@ -20,6 +31,25 @@ expression: to_canonical_pretty(schema)
           "description": "Text before the number.",
           "maxLength": 60,
           "type": "string"
+        },
+        "scope": {
+          "additionalProperties": false,
+          "description": "One counter per scope value (kn-dev spec p10/04 R25): the value of a single-valued `STRING`, `PICKLIST` or `LOOKUP` field of the collection, or the record's org node. Numbering restarts at `startValue` for each value. An empty or null scope value at assignment is `400 seriesScopeRequired`; the scope field is immutable on a numbered record. Immutable with `gapless`.",
+          "maxProperties": 1,
+          "minProperties": 1,
+          "properties": {
+            "field": {
+              "description": "The scope field's name.",
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            },
+            "node": {
+              "const": true,
+              "description": "The record's org node is the scope."
+            }
+          },
+          "type": "object"
         },
         "startValue": {
           "default": 1,

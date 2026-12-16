@@ -39,6 +39,8 @@ pub mod history;
 pub mod hooks;
 pub mod icons;
 pub mod input;
+pub mod ledger;
+pub mod ledger_group;
 pub mod lifecycles;
 pub mod loader;
 pub mod lock;
@@ -88,6 +90,7 @@ pub use error::{ConflictAt, DerivedError, FieldError, WriteError};
 pub use group_check::{Change, GroupCheck, GroupChecks, Refusal, Touched};
 pub use hooks::{HookContext, Hooks, HooksBuilder, SealHook, SealedWrite};
 pub use input::InputOnly;
+pub use ledger_group::{EntryStamp, LedgerGroupCheck};
 pub use pipeline::{Pipeline, Precondition, Request, Written};
 pub use store::{Record, Tx};
 

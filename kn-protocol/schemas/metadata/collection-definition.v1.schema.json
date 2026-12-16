@@ -160,6 +160,17 @@
           ],
           "default": "down",
           "description": "What a node reads of a `treeScope: node` collection (kn-dev spec p9/03 R14): `down`, its own records and its descendants'; `down-and-up`, also its ancestors' records, read-only (`403 ORG_NODE_READ_ONLY` on a write). `null` on a `tenant` collection, where a value is `400 notApplicable` at `/data/attributes/treeReads`; absent, `down` on a `node` collection and `null` on a `tenant` one."
+        },
+        "ledger": {
+          "description": "The collection's ledger attribute (kn-dev spec p10/04, `ledger.v1`): append-only entries, balanced groups, derived balances; `null` is none. Immutable once the collection holds entries.",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/ledger.v1.schema.json"
+            }
+          ]
         }
       }
     },

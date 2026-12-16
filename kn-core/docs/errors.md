@@ -91,6 +91,12 @@ the edge).
 | 409 | `ID_CONFLICT` | `Resource id '<sent>' does not match '<expected>'` (pointer `/data/id`) | spec p2/40 R11 |
 | 409 | `STALE_WRITE` | `This record was modified since you opened it. …` | R30 |
 | 409 | `RANGE_OVERLAP` | `The period given by '<from>' and '<to>' overlaps another record of collection '<collection>' with the same key`, one `source.pointer` at the `from` field and one at `to` when it was sent, `meta.fields` the item's fields (key first); names no other record (restricted wording when a member is hidden) | p2/48 R9 (a Postgres exclusion constraint, SQLSTATE `23P01`) |
+| 409 | `LEDGER_APPEND_ONLY` | `Entries of ledger '<collection>' are never changed or deleted`; an update, a delete or a cascade of an entry, and the database trigger's answer to a statement that skipped the pipeline | p10/04 R2, R3 |
+| 409 | `LEDGER_UNBALANCED` | `The entries of posting '<key>' do not balance in every currency`; `meta.imbalance` the currencies that do not sum to zero; also an entry with no posting key | p10/04 R9 |
+| 409 | `LEDGER_KEY_CONFLICT` | `The posting key was used for a posting with other content`, `/data/attributes/postingKey`; the same content replays `200` | p10/04 R14 |
+| 409 | `LEDGER_ALREADY_REVERSED` | `The group was reversed already`, `meta.group` the reversing group | p10/04 R17 |
+| 409 | `LEDGER_NOT_EMPTY` | `Collection '<collection>' holds records and cannot become a ledger` | p10/04 R1 |
+| 400 | `ledgerZeroAmount`, `ledgerGroupNode`, `ledgerField`, `ledgerSealRule`, `ledgerPii`, `reservedField`, `ledgerRunningScope`, `ledgerRunningTooLarge` | a ledger's validation codes | p10/04 R1, R4, R9, R11, R21, R23 |
 | 409 | `UNIQUE_VIOLATION` | `Unique constraint violation: field '<field>' in collection '<name>' already has value '<value>'`, `source.pointer` at the field | R26 (a race past the validator) |
 | 409 | `REFERENCED_RECORD` | `Record '<id>' in collection '<name>' is still referenced by other records and cannot be deleted` | R27 |
 | 409 | `QUOTA_EXCEEDED` | `Quota '<label>' allows <limit>; <used> in use` (a member quota: its `message`), `meta.kind` (`tenant`, `member` or `node`), `meta.quota`, `meta.limit`, `meta.used`, `meta.parentId` (a `per` quota); a member quota also `meta.entitlement`, `meta.owner`; a node quota (kn-dev spec p9/11 R7, stage 8c) `meta.entitlement` and `meta.orgNode`, or, for a cap above the caller's binding, `meta.scope: "ancestor"` with no node, limit or used | spec p2/06 C6: the pipeline's quota stage (8b) on a write that adds a counted row |

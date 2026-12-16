@@ -332,6 +332,7 @@ impl<'a> EndState<'a> {
                 display_field: None,
                 unique_constraints: Vec::new(),
                 range_keys: Vec::new(),
+                ledger: None,
                 field_types: Vec::new(),
                 currencies: None,
                 owner_field: None,

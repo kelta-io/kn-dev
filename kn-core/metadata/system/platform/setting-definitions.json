@@ -2522,6 +2522,57 @@
       "exposure": "admin"
     },
     {
+      "key": "ledger.max-group-entries",
+      "label": "Ledger entries per group",
+      "description": "The most entries one ledger posting group may hold; more is 400 maxItems (kn-dev spec p10/04 R8, R13).",
+      "category": "ledger",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000
+      },
+      "default": 200,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "ledger.running-balance.max-rows",
+      "label": "Running balance rows",
+      "description": "The most entries one runningBalance read may window; more is 400 ledgerRunningTooLarge, narrow by date (kn-dev spec p10/04 R22).",
+      "category": "ledger",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000000
+      },
+      "default": 50000,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "records.auto-number.max-scopes-per-field",
+      "label": "Number series scopes per field",
+      "description": "The most scope values (counter rows) one scoped auto-number field may hold; past it an assignment is 409 SERIES_SCOPES_EXCEEDED (kn-dev spec p10/04 R30).",
+      "category": "records",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000000
+      },
+      "default": 10000,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
       "key": "metadata.range-keys.max-per-collection",
       "label": "Range keys per collection",
       "description": "How many range keys one collection can hold. Each is an exclusion constraint every write of the collection checks.",

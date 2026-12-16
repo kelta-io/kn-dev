@@ -14,6 +14,7 @@
 //! The record entry is [`crate::records::atomic_call`]: nothing here re-implements a stage.
 
 pub mod keys;
+pub mod ledger;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
@@ -133,6 +134,12 @@ pub struct Operation {
     pub relationships: Option<Map<String, Value>>,
     /// `meta.ifMatch` (R7).
     pub if_match: Option<String>,
+    /// `meta.postingKey` (kn-dev spec p10/04 R10): the `add`s of one collection that share a key
+    /// are one ledger posting group.
+    pub posting_key: Option<String>,
+    /// The entry a ledger reversal's contra entry reverses (kn-dev spec p10/04 R16): set by the
+    /// `_reversals` route only, never parsed from a request.
+    pub reverses: Option<uuid::Uuid>,
     /// Every `lid` the operation uses: its target's and its relationships'.
     pub uses: Vec<String>,
 }
@@ -417,6 +424,8 @@ fn parse_operation(index: usize, item: &Value, lids: &mut Lids, errors: &mut Vec
         attributes: None,
         relationships: None,
         if_match: None,
+        posting_key: None,
+        reverses: None,
         uses: Vec::new(),
     };
     match kind {
@@ -566,11 +575,24 @@ fn parse_operation(index: usize, item: &Value, lids: &mut Lids, errors: &mut Vec
     }
     match object.get("meta") {
         None | Some(Value::Null) => {}
-        Some(Value::Object(meta)) => match meta.get("ifMatch") {
-            None => {}
-            Some(Value::String(tag)) => operation.if_match = Some(tag.clone()),
-            Some(_) => errors.push(field("type", "ifMatch is a string", format!("{base}/meta/ifMatch"))),
-        },
+        Some(Value::Object(meta)) => {
+            match meta.get("ifMatch") {
+                None => {}
+                Some(Value::String(tag)) => operation.if_match = Some(tag.clone()),
+                Some(_) => errors.push(field("type", "ifMatch is a string", format!("{base}/meta/ifMatch"))),
+            }
+            match meta.get("postingKey") {
+                None => {}
+                Some(Value::String(key)) if (1..=100).contains(&key.chars().count()) && kind == Kind::Add => {
+                    operation.posting_key = Some(key.clone());
+                }
+                Some(_) => errors.push(field(
+                    "pattern",
+                    "postingKey is a string of 1 to 100 characters, on an add",
+                    format!("{base}/meta/postingKey"),
+                )),
+            }
+        }
         Some(_) => errors.push(payload("meta is an object", format!("{base}/meta"))),
     }
     if errors.len() > before {
@@ -1212,6 +1234,48 @@ fn compact(document: &Value) -> Value {
     compact
 }
 
+/// The ledger stamps of the `add`s that carry a `postingKey` (kn-dev spec p10/04 R10): per
+/// collection and key, one group id, the posting's content hash, and each entry's line, in order.
+pub fn posting_stamps(
+    operations: &[Operation],
+    session: &core_metadata::extensions::WriteSession,
+) -> BTreeMap<usize, core_metadata::EntryStamp> {
+    let mut groups: BTreeMap<(&str, &str), Vec<&Operation>> = BTreeMap::new();
+    for operation in operations {
+        if let Some(key) = &operation.posting_key {
+            groups
+                .entry((operation.collection.as_str(), key.as_str()))
+                .or_default()
+                .push(operation);
+        }
+    }
+    let posted_at = session.now().to_string();
+    let mut stamps = BTreeMap::new();
+    for ((_, key), members) in groups {
+        let group = uuid::Uuid::now_v7();
+        let entries: Vec<Value> = members
+            .iter()
+            .map(|o| json!({"a": o.attributes, "r": o.relationships, "v": o.reverses.map(|id| id.to_string())}))
+            .collect();
+        let hash = core_metadata::ledger_group::content_hash(&entries);
+        for (line, operation) in members.iter().enumerate() {
+            let reverses = operation.reverses;
+            stamps.insert(
+                operation.index,
+                core_metadata::EntryStamp {
+                    group,
+                    line: i64::try_from(line + 1).unwrap_or(i64::MAX),
+                    posting_key: key.to_owned(),
+                    hash: hash.clone(),
+                    posted_at: posted_at.clone(),
+                    reverses,
+                },
+            );
+        }
+    }
+    stamps
+}
+
 /// Runs a step against the record entry (R7).
 struct RouteRunner<'r, 't, 'db, G: Gate> {
     state: &'r RecordsState<G>,
@@ -1223,6 +1287,8 @@ struct RouteRunner<'r, 't, 'db, G: Gate> {
     user_agent: Option<&'r HeaderValue>,
     session: &'r core_metadata::extensions::WriteSession,
     pending: Vec<kn_outbox::PendingReceipt>,
+    /// The ledger stamp of each posting operation, by index (kn-dev spec p10/04 R10).
+    stamps: &'r BTreeMap<usize, core_metadata::EntryStamp>,
 }
 
 impl<G: Gate> Runner for RouteRunner<'_, '_, '_, G> {
@@ -1237,7 +1303,10 @@ impl<G: Gate> Runner for RouteRunner<'_, '_, '_, G> {
                 user_agent: self.user_agent,
                 session: self.session,
             };
-            let answer = records::atomic_call(self.state, self.identity, self.ready, self.tx, &call).await?;
+            self.session.stamp_ledger_entry(self.stamps.get(&step.index).cloned());
+            let answer = records::atomic_call(self.state, self.identity, self.ready, self.tx, &call).await;
+            self.session.stamp_ledger_entry(None);
+            let answer = answer?;
             let written = u64::try_from(answer.pending.len()).unwrap_or(u64::MAX);
             self.pending.extend(answer.pending);
             let resource = answer
@@ -1372,6 +1441,7 @@ async fn serve<G: Gate>(
             }
         }
     }
+    let stamps = posting_stamps(&operations, &session);
     let mut tx = state
         .db
         .begin_tenant(&scope, state.gate.binding(&identity))
@@ -1427,6 +1497,7 @@ async fn serve<G: Gate>(
         user_agent,
         session: &session,
         pending: Vec::new(),
+        stamps: &stamps,
     };
     let finished = match run(&operations, limits, &mut runner).await {
         Ok(finished) => finished,
