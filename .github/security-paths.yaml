@@ -777,6 +777,9 @@ paths:
   - path: /kn-core/crates/core-calculations/
     spec: p10/06
     reason: "canonical hashes of a run's inputs and results, its stages and failure policy: what replay and close rest on (R8, R24, R32)"
+  - path: /kn-core/crates/core-llm/
+    spec: p10/12
+    reason: "what leaves for a model provider and what is trusted of the answer: the prompt template, the canonical request hash recordings replay on, the wire shapes, output validation and the cost (R6, R12, R13, R18, R32)"
   - path: /kn-core/crates/core-analytics/
     spec: p10/17
     reason: "decides which columns leave the platform: the secret, encrypted and server-only refusals, the pii and sensitive gates, redactions and the keyed pseudonym (R6-R10, R31)"
