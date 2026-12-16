@@ -10,7 +10,7 @@ where kn-mcp generates the operation's tool (spec [p8/05](../specs/p8/05-mcp-ope
 C7); a `tool`, `records` or `config` operation with none is not generated, unless a hand-written
 tool serves it.
 
-374 operations, 110 system collections.
+374 operations, 115 system collections.
 
 | Agent path | Operations |
 |---|---|
@@ -809,6 +809,11 @@ User collections are not listed: an agent reads and writes them directly, as the
 | legal-holds | data | no | never | refused | A hold is a person's act and what it protects is not for an agent to see (kn-dev spec p10/08 R29, R35). |
 | lifecycles | config | yes | plan |  | A lifecycle decides who may move a record between states: an agent drafts plans a person approves (spec p10/01 R32). |
 | list-views | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
+| llm-calls (read-only) | log | yes | never | platform | The engine writes it (kn-dev spec p10/12 R34). |
+| llm-models | config | yes | plan |  | Config type: the config tools' rules apply (kn-dev spec p10/12 R34). |
+| llm-prompts | config | yes | plan |  | Config type: the config tools' rules apply (kn-dev spec p10/12 R34). |
+| llm-protocols (read-only) | config | yes | never | platform | A catalog the core package seeds; no tenant caller writes it. |
+| llm-recordings | config | yes | never | platform | The engine and an admin import write it (kn-dev spec p10/12 R34). |
 | member-quotas | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
 | message-templates | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
 | metrics | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |

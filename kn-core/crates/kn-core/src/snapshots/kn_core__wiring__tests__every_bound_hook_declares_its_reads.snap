@@ -1388,15 +1388,20 @@ node-quotas on AnyUpdate: org-node-types.name
 node-quotas on Delete: node-quotas.name
 node-entitlements on AnyUpdate: node-entitlements.provider
 node-entitlements on Delete: node-entitlements.provider
+message-templates on write category: notification-categories.key
 message-templates on write key: message-templates.key
 message-templates on write key: message-templates.locale
 message-templates on write locale: message-templates.key
 message-templates on write locale: message-templates.locale
+message-templates on AnyUpdate: message-templates.category
+message-templates on AnyUpdate: message-templates.channels
 message-templates on AnyUpdate: message-templates.html
 message-templates on AnyUpdate: message-templates.key
 message-templates on AnyUpdate: message-templates.subject
 message-templates on AnyUpdate: message-templates.text
+message-templates on AnyUpdate: message-templates.transactional
 message-templates on AnyUpdate: message-templates.variables
+message-templates on AnyUpdate: notification-categories.key
 message-templates on Delete: message-templates.key
 message-templates on Delete: message-templates.locale
 auth-methods on write mfa: profiles.name
@@ -1467,6 +1472,8 @@ apis on Delete: flow-tools.api
 apis on Delete: flows.definition
 apis on Delete: flows.name
 connectors on write api: apis.name
+connectors on write name: channel-providers.connector
+connectors on write name: channel-providers.name
 connectors on write name: connectors.name
 connectors on write name: flow-tools.connector
 connectors on write name: flow-tools.key
@@ -1485,11 +1492,35 @@ connectors on AnyUpdate: connectors.port
 connectors on AnyUpdate: connectors.record
 connectors on AnyUpdate: connectors.retry
 connectors on AnyUpdate: connectors.timeoutSeconds
+connectors on Delete: channel-providers.connector
+connectors on Delete: channel-providers.name
 connectors on Delete: connectors.enabled
 connectors on Delete: connectors.name
 connectors on Delete: flow-tools.connector
 connectors on Delete: flows.definition
 connectors on Delete: flows.name
+notification-channels on write key: channel-providers.channel
+notification-channels on write key: channel-providers.name
+notification-channels on write key: notification-channels.key
+notification-channels on Delete: channel-providers.channel
+notification-channels on Delete: channel-providers.name
+notification-channels on Delete: notification-channels.key
+channel-providers on write channel: notification-channels.key
+channel-providers on write connector: connectors.name
+channel-providers on write name: channel-providers.name
+channel-providers on AnyUpdate: channel-providers.channel
+channel-providers on AnyUpdate: channel-providers.connector
+channel-providers on AnyUpdate: connectors.name
+channel-providers on AnyUpdate: notification-channels.key
+channel-providers on Delete: channel-providers.name
+notification-categories on write key: message-templates.category
+notification-categories on write key: message-templates.key
+notification-categories on write key: message-templates.locale
+notification-categories on write key: notification-categories.key
+notification-categories on Delete: message-templates.category
+notification-categories on Delete: message-templates.key
+notification-categories on Delete: message-templates.locale
+notification-categories on Delete: notification-categories.key
 bulk-jobs on AnyUpdate: bulk-jobs.status
 bulk-jobs on Delete: bulk-jobs.status
 document-templates on write body: document-assets.key

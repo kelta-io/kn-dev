@@ -136,6 +136,12 @@
           ]
         },
         {
+          "collection": "channel-providers",
+          "actions": [
+            "read"
+          ]
+        },
+        {
           "collection": "collections",
           "actions": [
             "read"
@@ -419,6 +425,30 @@
         },
         {
           "collection": "node-quotas",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "notification-categories",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "notification-channels",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "notification-preferences",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "notifications",
           "actions": [
             "read"
           ]

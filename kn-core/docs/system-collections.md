@@ -113,6 +113,12 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`connectors`](#connectors) | `connector` | core package | `config` |
 | [`connector-requests`](#connector-requests) | `connector_request` | core package | `log` |
 | [`connector-events`](#connector-events) | `connector_event` | core package | `log` |
+| [`notification-channels`](#notification-channels) | `notification_channel` | core package | `config` |
+| [`channel-providers`](#channel-providers) | `channel_provider` | core package | `config` |
+| [`notification-categories`](#notification-categories) | `notification_category` | core package | `config` |
+| [`notification-destinations`](#notification-destinations) | `notification_destination` | core package | `data` |
+| [`notification-preferences`](#notification-preferences) | `notification_preference` | core package | `data` |
+| [`notifications`](#notifications) | `notification` | core package | `log` |
 | [`bulk-jobs`](#bulk-jobs) | `bulk_job` | core package | `log` |
 | [`bulk-job-results`](#bulk-job-results) | `bulk_job_result` | core package | `log` |
 | [`document-templates`](#document-templates) | `document_template` | core package | `config` |
@@ -2572,6 +2578,8 @@ Message templates · table `message_template` · core package · kind `config` �
 | `text` | `TEXT` | `text` | ≤ 524288 chars |  |
 | `variables` | `JSON` | `variables` | required | Object JSON Schema, at most 256KiB compact UTF-8 JSON; x-kn-secret variables cannot appear in subjects. tenant and recipient are reserved render context roots. |
 | `transactional` | `BOOLEAN` | `transactional` | required, default `true` | False: the message is bulk mail, which a suppressed recipient declines (kn-dev spec p5/13 C2). |
+| `channels` | `JSON` | `channels` |  | Per-channel template parts beyond email (kn-dev spec p10/13 R9): an object from a channel key other than email to its parts, sms {text}, push {title, body}, in-app {title, body, route}, chat {text}. Each part is a template source under the email rules (R10); no channel part may use a secret variable. |
+| `category` | `STRING` | `category` | ≤ 41 chars, pattern `^[a-z][a-z0-9-]{0,40}$` | The notification category a person opts in or out of (R13). Absent: account for a transactional template, activity for a bulk one. A transactional template needs a mandatory category (categoryNotMandatory). |
 
 ## `auth-methods`
 
@@ -2808,6 +2816,141 @@ Connector events · table `connector_event` · core package · kind `log` · ten
 | `source` | `STRING` | `source` | required, one of vendor, double, module | vendor, double or module. |
 | `redacted` | `JSON` | `redacted` |  | The body, redacted by the operation's response allowlist. |
 | `receivedAt` | `DATETIME` | `received_at` | required | When it arrived. |
+
+## `notification-channels`
+
+The ways a person can be reached (kn-dev spec p10/13 R1): email, sms, push, in-app and chat. The platform's catalog, written by kn-notify's package only: a new transport kind is code, a tenant adds no row.
+
+Notification channels · table `notification_channel` · core package · kind `config` · tenancy `tenant` · read-only · natural key `key`
+
+Immutable: `key`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `key` | `STRING` | `key` | required, unique, ≤ 31 chars, pattern `^[a-z][a-z0-9-]{0,30}$` | The channel's key, as channel-providers.channel and a template's channels member name it. |
+| `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The label setup pages show. |
+| `addressing` | `STRING` | `addressing` | required, one of user, target | user: a person's own address on the channel; target: a named room the provider row configures (R15). |
+| `parts` | `JSON` | `parts` |  | The template part names the channel renders (R9). |
+| `quietHours` | `BOOLEAN` | `quiet_hours` | required, default `false` | Whether a person's quiet hours may defer a delivery on the channel (R22). |
+| `defaultEnabled` | `BOOLEAN` | `default_enabled` | required, default `true` | The last step of the preference resolution (R20). |
+
+## `channel-providers`
+
+What carries one channel for this tenant (kn-dev spec p10/13 R2): a built-in transport or a connector operation (spec p10/16), in priority order, with a unit cost and an own pace. Holds no secret: credentials are the connector's or the platform's (R53).
+
+Channel providers · table `channel_provider` · core package · kind `config` · tenancy `tenant` · natural key `name`
+
+Immutable: `name`, `channel`, `kind`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `name` | `STRING` | `name` | required, unique, ≤ 63 chars, pattern `^[a-z0-9][a-z0-9-]{0,62}$` | The natural key. |
+| `channel` | `STRING` | `channel` | required, ≤ 31 chars, pattern `^[a-z][a-z0-9-]{0,30}$` | The catalog row this provider carries. Immutable. |
+| `kind` | `STRING` | `kind` | required, one of native, connector | native: a built-in transport; connector: a spec p10/16 connector operation. Immutable. |
+| `native` | `STRING` | `native` | one of smtp, apns, fcm, inbox | Kind native: smtp, apns, fcm or inbox. |
+| `connector` | `STRING` | `connector` | ≤ 40 chars, pattern `^[a-z][a-z0-9-]{0,39}$` | Kind connector: the connectors item by name. |
+| `operation` | `STRING` | `operation` | ≤ 100 chars | Kind connector: one of the connector's operation keys. |
+| `mapping` | `JSON` | `mapping` |  | Kind connector: the operation's input member names to template strings of the channel's parts and to, deliveryId, locale and tenant.* (R6). Checked against the operation's input schema on save. |
+| `priority` | `INTEGER` | `priority` | required, default `100` | Lower first, 0-1000 (R4). |
+| `enabled` | `BOOLEAN` | `enabled` | required, default `true` | Whether the provider carries attempts. |
+| `unitCost` | `STRING` | `unit_cost` | default `"0"`, ≤ 14 chars, pattern `^[0-9]{1,7}(\.[0-9]{1,6})?$` | The cost of one message in the tenant's own unit, a decimal of up to 6 places (R50). |
+| `maxPerMinute` | `INTEGER` | `max_per_minute` |  | The provider's own pace, a token bucket per tenant (R8). |
+| `targets` | `JSON` | `targets` |  | Chat only: an object from a target name to its address (R15). |
+
+## `notification-categories`
+
+What kind of message it is (kn-dev spec p10/13 R18): the unit a person opts in or out of, with the tenant's default per channel and whether it is mandatory or urgent.
+
+Notification categories · table `notification_category` · core package · kind `config` · tenancy `tenant` · natural key `key`
+
+Immutable: `key`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `key` | `STRING` | `key` | required, unique, ≤ 41 chars, pattern `^[a-z][a-z0-9-]{0,40}$` | The natural key, as a template's category names it. |
+| `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The label. |
+| `description` | `STRING` | `description` | ≤ 1000 chars | What the category is for. |
+| `mandatory` | `BOOLEAN` | `mandatory` | required, default `false` | A user cannot switch it off on any channel (R18, R20). |
+| `defaults` | `JSON` | `defaults` |  | An object from channel key to bool: the tenant's default per channel (R20 step 4). |
+| `urgent` | `BOOLEAN` | `urgent` | required, default `false` | Ignores quiet hours (R22). |
+
+## `notification-destinations`
+
+A user's address on a channel that is not their account mail (kn-dev spec p10/13 R14): a phone number, verified by a code before anything is sent to it. A user reads and writes only their own rows.
+
+Notification destinations · table `notification_destination` · core package · kind `data` · tenancy `tenant` · natural key `user`, `channel`, `address`
+
+Immutable: `user`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `user` | `LOOKUP` → `users` | `user_id` | required | The owner. |
+| `channel` | `STRING` | `channel` | required, one of sms, ≤ 31 chars | sms in this slice (R14). |
+| `address` | `STRING` | `address` | required, ≤ 16 chars, pattern `^\+[1-9][0-9]{6,14}$` | For sms an E.164 number. |
+| `verifiedAt` | `DATETIME` | `verified_at` | system-maintained | Set when the code was confirmed (R16). |
+| `primary` | `BOOLEAN` | `primary` | required, default `false` | At most one primary per user and channel. |
+
+## `notification-preferences`
+
+A user's opt-in or opt-out per category or template key and channel, and their quiet hours (kn-dev spec p10/13 R19, R22). A user reads and writes only their own rows.
+
+Notification preferences · table `notification_preference` · core package · kind `data` · tenancy `tenant` · natural key `user`, `event`, `channel`
+
+Immutable: `user`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `user` | `LOOKUP` → `users` | `user_id` | required | The owner. |
+| `event` | `STRING` | `event` | required, ≤ 100 chars | A category key or a template key, or quiet-hours. |
+| `channel` | `STRING` | `channel` | required, ≤ 31 chars, pattern `^([a-z][a-z0-9-]{0,30}\|\*)$` | A channel key, or * for quiet hours. |
+| `enabled` | `BOOLEAN` | `enabled` | required, default `true` | Whether the event is on for the channel. |
+| `window` | `JSON` | `window` |  | Quiet hours only: {start, end, timezone} (R22). |
+
+## `notifications`
+
+The in-app inbox (kn-dev spec p10/13 R31): one row per message a user is told in the app. Only kn-notify creates a row; a user lists their own, and sets readAt and archivedAt.
+
+Notifications · table `notification` · core package · kind `log` · tenancy `tenant`
+
+Immutable: `recipient`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `recipient` | `LOOKUP` → `users` | `recipient_id` | required | The user the row is for. |
+| `title` | `STRING` | `title` | required, ≤ 200 chars | The rendered title. |
+| `body` | `TEXT` | `body` | required, ≤ 4096 chars | The rendered body. |
+| `route` | `STRING` | `route` | ≤ 200 chars | A ui-routes key, the grammar of a push's route. |
+| `params` | `JSON` | `params` |  | At most 20 string members. |
+| `category` | `STRING` | `category` | ≤ 41 chars | The template's category. |
+| `templateKey` | `STRING` | `template_key` | ≤ 100 chars | The template's key. |
+| `collapseKey` | `STRING` | `collapse_key` | system-maintained, ≤ 100 chars | A send's collapse key (R36). |
+| `deliveryId` | `STRING` | `delivery_id` | system-maintained, ≤ 36 chars | The delivery the row was written for: a redelivered work item writes one row. |
+| `readAt` | `DATETIME` | `read_at` |  | When the user read it; null is unread (R32). |
+| `archivedAt` | `DATETIME` | `archived_at` |  | When the user archived it. |
 
 ## `bulk-jobs`
 

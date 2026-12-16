@@ -44114,6 +44114,57 @@
             "ref": "core.analytics.edit"
           },
           "title": "Declaration"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "description": "Vendors the tenant's processes call: connectors, their request log and inbound events",
+          "enabled": true,
+          "icon": "network",
+          "name": "core.connectors",
+          "path": "/connectors",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "setupCategory": "automation",
+          "sortOrder": 35,
+          "target": {
+            "kind": "view",
+            "ref": "core.connectors"
+          },
+          "title": "Connectors"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.connectors.new",
+          "path": "/connectors/new",
+          "permissions": [
+            "MANAGE_CONNECTORS"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.connectors.new"
+          },
+          "title": "New connector"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.connectors.edit",
+          "path": "/connectors/:id",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.connectors.edit"
+          },
+          "title": "Connector"
         }
       ]
     },
@@ -63652,6 +63703,336 @@
           "description": "One declaration: its views and policy, its status and its sunset. Deprecate it here by setting status and sunsetAt (kn-dev spec p10/17 R30, R43).",
           "displayName": "Declaration",
           "name": "core.analytics.edit",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "tabs",
+                "kind": "component",
+                "props": {
+                  "label": "Connectors",
+                  "tabs": [
+                    {
+                      "label": "Connectors",
+                      "value": "connectors"
+                    },
+                    {
+                      "label": "Request log",
+                      "value": "requests"
+                    },
+                    {
+                      "label": "Orphan events",
+                      "value": "orphans"
+                    }
+                  ]
+                },
+                "slots": {
+                  "tab1": [
+                    {
+                      "componentVersion": "1.7.0",
+                      "events": {},
+                      "id": "connectors",
+                      "kind": "component",
+                      "props": {
+                        "collection": "connectors",
+                        "columnLayout": [
+                          {
+                            "field": "name"
+                          },
+                          {
+                            "field": "displayName"
+                          },
+                          {
+                            "field": "kind"
+                          },
+                          {
+                            "field": "enabled"
+                          },
+                          {
+                            "field": "mode"
+                          },
+                          {
+                            "field": "updatedAt"
+                          }
+                        ],
+                        "defaultSort": "name",
+                        "routes": {
+                          "detail": "core.connectors.edit",
+                          "edit": "core.connectors.edit",
+                          "list": "core.connectors",
+                          "new": "core.connectors.new"
+                        },
+                        "rowActions": [
+                          "edit",
+                          "delete"
+                        ]
+                      },
+                      "slots": {},
+                      "type": "kn.record-list"
+                    }
+                  ],
+                  "tab2": [
+                    {
+                      "componentVersion": "1.7.0",
+                      "events": {},
+                      "id": "requests",
+                      "kind": "component",
+                      "props": {
+                        "collection": "connector-requests",
+                        "columnLayout": [
+                          {
+                            "field": "connector"
+                          },
+                          {
+                            "field": "operation"
+                          },
+                          {
+                            "field": "status"
+                          },
+                          {
+                            "field": "externalReference"
+                          },
+                          {
+                            "field": "correlation"
+                          },
+                          {
+                            "field": "mode"
+                          },
+                          {
+                            "field": "createdAt"
+                          },
+                          {
+                            "field": "completedAt"
+                          }
+                        ],
+                        "defaultSort": "-createdAt",
+                        "filters": [
+                          {
+                            "control": "text",
+                            "field": "connector",
+                            "label": "Connector",
+                            "op": "eq"
+                          },
+                          {
+                            "control": "select",
+                            "field": "status",
+                            "label": "Status",
+                            "op": "eq",
+                            "options": [
+                              {
+                                "label": "Any status",
+                                "value": "any"
+                              },
+                              {
+                                "filterValue": "QUEUED",
+                                "label": "Queued",
+                                "value": "QUEUED"
+                              },
+                              {
+                                "filterValue": "SENDING",
+                                "label": "Sending",
+                                "value": "SENDING"
+                              },
+                              {
+                                "filterValue": "PENDING",
+                                "label": "Pending",
+                                "value": "PENDING"
+                              },
+                              {
+                                "filterValue": "SUCCEEDED",
+                                "label": "Succeeded",
+                                "value": "SUCCEEDED"
+                              },
+                              {
+                                "filterValue": "FAILED",
+                                "label": "Failed",
+                                "value": "FAILED"
+                              },
+                              {
+                                "filterValue": "UNKNOWN",
+                                "label": "Unknown",
+                                "value": "UNKNOWN"
+                              },
+                              {
+                                "filterValue": "EXPIRED",
+                                "label": "Expired",
+                                "value": "EXPIRED"
+                              },
+                              {
+                                "filterValue": "CANCELLED",
+                                "label": "Cancelled",
+                                "value": "CANCELLED"
+                              }
+                            ]
+                          },
+                          {
+                            "control": "text",
+                            "field": "externalReference",
+                            "label": "External reference",
+                            "op": "eq"
+                          },
+                          {
+                            "control": "text",
+                            "field": "correlation",
+                            "label": "Correlation",
+                            "op": "eq"
+                          }
+                        ],
+                        "routes": {
+                          "detail": "core.connectors",
+                          "list": "core.connectors"
+                        }
+                      },
+                      "slots": {},
+                      "type": "kn.record-list"
+                    }
+                  ],
+                  "tab3": [
+                    {
+                      "componentVersion": "1.7.0",
+                      "events": {},
+                      "id": "orphans",
+                      "kind": "component",
+                      "props": {
+                        "collection": "connector-events",
+                        "columnLayout": [
+                          {
+                            "field": "connector"
+                          },
+                          {
+                            "field": "eventId"
+                          },
+                          {
+                            "field": "reference"
+                          },
+                          {
+                            "field": "statusRaw"
+                          },
+                          {
+                            "field": "receivedAt"
+                          }
+                        ],
+                        "defaultSort": "-receivedAt",
+                        "filters": [
+                          {
+                            "control": "text",
+                            "field": "connector",
+                            "label": "Connector",
+                            "op": "eq"
+                          },
+                          {
+                            "control": "select",
+                            "field": "matched",
+                            "label": "Matched",
+                            "op": "eq",
+                            "options": [
+                              {
+                                "filterValue": false,
+                                "label": "Orphans",
+                                "value": "orphans"
+                              },
+                              {
+                                "filterValue": true,
+                                "label": "Matched",
+                                "value": "matched"
+                              }
+                            ]
+                          }
+                        ],
+                        "routes": {
+                          "detail": "core.connectors",
+                          "list": "core.connectors"
+                        }
+                      },
+                      "slots": {},
+                      "type": "kn.record-list"
+                    }
+                  ]
+                },
+                "type": "kn.setup-tabs"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The vendor connectors this tenant calls: enablement and mode, the request log with its filters, and the inbound events that matched no request (kn-dev spec p10/16 R43).",
+          "displayName": "Connectors",
+          "name": "core.connectors",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "editor",
+                "kind": "component",
+                "props": {
+                  "configType": "connectors",
+                  "listRoute": "core.connectors",
+                  "mode": "new",
+                  "newRoute": "core.connectors.new",
+                  "recordRoute": "core.connectors.edit"
+                },
+                "slots": {},
+                "type": "kn.config-editor"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The connector form: its API or module, operations, limits, retry, record policy and inbound scheme.",
+          "displayName": "New connector",
+          "name": "core.connectors.new",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "editor",
+                "kind": "component",
+                "props": {
+                  "configType": "connectors",
+                  "id": {
+                    "$route": "id"
+                  },
+                  "listRoute": "core.connectors",
+                  "newRoute": "core.connectors.new",
+                  "recordRoute": "core.connectors.edit"
+                },
+                "slots": {},
+                "type": "kn.config-editor"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "One connector: its form, enabled and mode, its inbound secret and its history.",
+          "displayName": "Connector",
+          "name": "core.connectors.edit",
           "published": true,
           "systemView": true
         }
@@ -90732,8 +91113,10 @@
             "platform"
           ],
           "category": "connectors",
-          "default": [],
-          "description": "The system modules a connector's allowedCallers.system may list (R29). A guard: a tenant admin alone cannot make a system module call a vendor. (kn-dev spec p10/16)",
+          "default": [
+            "kn-notify"
+          ],
+          "description": "The system modules a connector's allowedCallers.system may list (R29). A guard: a tenant admin alone cannot make a system module call a vendor. Seeded with kn-notify, the one system module that calls connectors (p10/13). (kn-dev spec p10/16 R29, C14)",
           "exposure": "platform",
           "guard": true,
           "key": "connectors.system-callers",

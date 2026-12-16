@@ -50,6 +50,8 @@ calendars pre-lock chain-lock
 calendars validator zone-and-parent
 calendars effect rescan
 calendars delete-guard in-use
+channel-providers validator reference-guard
+channel-providers delete-guard reference-guard
 collections access ddl-lock-first
 collections normalize owner-rules
 collections normalize user-definitions
@@ -266,6 +268,10 @@ node-quotas validator reference-guard
 node-quotas effect node-quota-meter
 node-quotas delete-guard reference-guard
 node-quotas delete-effect node-quota-meter
+notification-categories validator reference-guard
+notification-categories delete-guard reference-guard
+notification-channels validator reference-guard
+notification-channels delete-guard reference-guard
 oidc-providers normalize oidc-provider-rules
 oidc-providers defaults node-bound-name
 oidc-providers validator oidc-provider-rules
