@@ -728,7 +728,7 @@
 # spec p10/02: the atomic operations document shapes
 /kn-protocol/schemas/core/atomic-operations.v1.schema.json @cklinker
 # spec p10/04: the ledger's append-only and balance trigger functions, which bind every database role
-/kn-core/crates/kn-core/migrations/0290_ledger.sql @cklinker
+/kn-core/crates/kn-core/migrations/0300_ledger.sql @cklinker
 # spec p10/04: the ledger attribute's validator and apply: the system fields, the forced restrict references and the guard DDL
 /kn-core/crates/core-metadata/src/ledger.rs @cklinker
 # spec p10/04: the ledger's group check and posting stamp: balance per currency and node, the content hash behind the posting key

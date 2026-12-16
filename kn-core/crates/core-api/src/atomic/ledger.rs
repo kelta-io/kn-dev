@@ -173,7 +173,9 @@ async fn existing(
         "SELECT id::text, \"{group}\", \"{hash}\" FROM {table} WHERE \"tenant_id\" = "
     ));
     qb.push_bind(tx.tenant().as_uuid());
-    qb.push(" AND org_node_id = NULLIF(current_setting('app.current_org_node', true), '')::uuid AND ");
+    qb.push(" AND org_node_id = ");
+    qb.push_bind(tx.node());
+    qb.push(" AND ");
     qb.push(format!("\"{posting}\" = "));
     qb.push_bind(key.to_owned());
     qb.push(format!(" ORDER BY \"{line}\""));

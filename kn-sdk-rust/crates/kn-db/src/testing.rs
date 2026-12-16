@@ -328,6 +328,14 @@ impl TestDatabase {
         setup(admin.close().await, "close");
     }
 
+    /// Runs `sql` as the `DATABASE_URL` superuser and reports the database's refusal instead of
+    /// failing the test (a guard test asserts on it; kn-dev spec p10/04 R2): a trigger binds the
+    /// superuser like every role.
+    pub async fn try_as_superuser(&self, sql: &str) -> Result<(), sqlx::Error> {
+        let mut admin = self.admin().await;
+        admin.execute(AssertSqlSafe(sql.to_owned())).await.map(|_| ())
+    }
+
     /// Runs `sql` as `migrate` does: the app role after `SET ROLE kn_platform`. Objects it
     /// creates belong to `kn_platform`, and `session_user` is the app role.
     ///

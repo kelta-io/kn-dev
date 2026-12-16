@@ -36,13 +36,15 @@ async fn post(h: &Harness, key: &str, entries: Value) -> (StatusCode, Value) {
     h.call(Method::POST, "books/_postings", Some(doc)).await
 }
 
-async fn count(h: &Harness) -> i64 {
-    let mut admin = h.tdb.admin().await;
-    let schema = h.scope.data_schema().quoted();
-    sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) FROM {schema}.books")))
-        .fetch_one(&mut admin)
-        .await
-        .unwrap()
+/// The entries of the ledger, through the list route.
+async fn entries(h: &Harness) -> Vec<Value> {
+    let (status, body) = h.call(Method::GET, "books?page[size]=100", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    body["data"].as_array().cloned().unwrap_or_default()
+}
+
+async fn count(h: &Harness) -> usize {
+    entries(h).await.len()
 }
 
 /// R1, R4: setting `ledger` adds the six system fields.
@@ -142,16 +144,12 @@ async fn a_ledger_posts_replays_reverses_and_never_edits(pool: PgPoolOptions, co
 }
 
 async fn body_id(h: &Harness, group: &str) -> String {
-    let mut admin = h.tdb.admin().await;
-    let schema = h.scope.data_schema().quoted();
-    sqlx::query_scalar::<_, uuid::Uuid>(sqlx::AssertSqlSafe(format!(
-        "SELECT id FROM {schema}.books WHERE entry_group = $1 LIMIT 1"
-    )))
-    .bind(group)
-    .fetch_one(&mut admin)
-    .await
-    .unwrap()
-    .to_string()
+    let all = entries(h).await;
+    let entry = all
+        .iter()
+        .find(|e| e["attributes"]["entryGroup"] == group)
+        .unwrap_or_else(|| panic!("no entry of {group} in {all:?}"));
+    entry["id"].as_str().unwrap().to_owned()
 }
 
 /// R2: the database refuses an update, a delete and a truncate for every role, and the deferred
@@ -167,16 +165,12 @@ async fn raw_sql_update_delete_truncate_are_refused_for_every_role(pool: PgPoolO
     .await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
     let schema = h.scope.data_schema().quoted();
-    let mut admin = h.tdb.admin().await;
     for statement in [
         format!("UPDATE {schema}.books SET account = 'x'"),
         format!("DELETE FROM {schema}.books"),
         format!("TRUNCATE {schema}.books"),
     ] {
-        let refused = sqlx::query(sqlx::AssertSqlSafe(statement.clone()))
-            .execute(&mut admin)
-            .await
-            .unwrap_err();
+        let refused = h.tdb.try_as_superuser(&statement).await.unwrap_err();
         assert!(
             refused.to_string().contains("kn.ledger.append_only"),
             "{statement}: {refused}"

@@ -1092,7 +1092,7 @@ paths:
   - path: /kn-protocol/schemas/core/atomic-operations.v1.schema.json
     spec: p10/02
     reason: "the atomic operations document shapes"
-  - path: /kn-core/crates/kn-core/migrations/0290_ledger.sql
+  - path: /kn-core/crates/kn-core/migrations/0300_ledger.sql
     spec: p10/04
     reason: "the ledger's append-only and balance trigger functions, which bind every database role"
   - path: /kn-core/crates/core-metadata/src/ledger.rs
