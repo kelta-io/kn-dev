@@ -1392,6 +1392,30 @@ codes:
     detail: "A lookup matched more than one record"
     since: p10/05
     description: "(kn-dev spec p10/05 R6) A lookup read two rows for one key and day: the range key's exclusion constraint makes that impossible, so it is a defect, logged with the table and never answered with a guess."
+  - code: SNAPSHOT_ITEM_HIDDEN
+    status: 422
+    title: Unprocessable Entity
+    detail: "A selected item is not readable by the capturer"
+    since: p10/07
+    description: "A capture whose spec names a record, config item or setting the capturer cannot read (kn-dev spec p10/07 R10, C5): a capture is never a platform read, so nothing is stored. `meta.kind` and `meta.key` name the item, never a value. A flow's error is `Snapshot.Hidden`."
+  - code: SNAPSHOT_TOO_LARGE
+    status: 422
+    title: Unprocessable Entity
+    detail: "The capture is over a snapshot limit"
+    since: p10/07
+    description: "A capture over `snapshots.max-items`, `snapshots.max-bytes`, `snapshots.max-records-per-selector` or `snapshots.capture-deadline-ms` (kn-dev spec p10/07 R11). `meta.limit` is the setting and `meta.value` its value. Nothing is stored. A flow's error is `Snapshot.TooLarge`."
+  - code: SNAPSHOT_STORAGE_FULL
+    status: 422
+    title: Unprocessable Entity
+    detail: "The tenant's snapshot storage is full"
+    since: p10/07
+    description: "A capture that would take the tenant's stored snapshot bytes past `snapshots.max-bytes-per-tenant`, checked under the tenant's snapshot lock (kn-dev spec p10/07 R29). `meta.limit`. Nothing is written."
+  - code: SNAPSHOT_CONTENT_WITHHELD
+    status: 403
+    title: Forbidden
+    detail: "The caller may not read everything the snapshot holds"
+    since: p10/07
+    description: "A read of a snapshot's items, a `_verify` or a `_diff` by a viewer who cannot read every record, config item, setting and field the snapshot holds, under the current policy (kn-dev spec p10/07 R17). The row itself is served with `meta.contentWithheld`. No item and no count beyond `itemCount` is revealed."
   - code: APPROVAL_PENDING
     status: 409
     title: Conflict
@@ -2374,6 +2398,9 @@ constraints:
   - code: seriesScopeRequired
     since: p10/04
     description: "A write whose number series' scope value (`autoNumber.scope`) is missing or empty, pointer `/data/attributes/<scope field>` (kn-dev spec p10/04 R25); `meta.field` names the numbered field. No number is taken."
+  - code: snapshotSpec
+    since: p10/07
+    description: "A `snapshot-specs` row whose parameters, selectors or markers are wrong, pointer at the member (kn-dev spec p10/07 R2, R5, R6): an undeclared parameter, a marker of a type its position does not take, a filter selector without a `limit`, an unknown collection, setting, config type or field, or more selectors than `snapshots.max-selectors`; and a capture's parameter value of the wrong type, pointer `/data/attributes/params/<name>`."
   - code: calendarNotSpecified
     since: p10/20
     description: "An evaluation that names no `calendar` while `calendar.default` resolves to nothing at the caller's node, pointer `/data/attributes/calendar` (kn-dev spec p10/20 R2)."

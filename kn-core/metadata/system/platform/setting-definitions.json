@@ -9402,6 +9402,15 @@
         "tenant"
       ],
       "exposure": "admin"
-    }
+    },
+    {"key": "snapshots.max-items", "label": "Snapshot items", "description": "The most items one capture holds. (kn-dev spec p10/07 R11).", "category": "snapshots", "schema": {"type": "integer", "minimum": 1, "maximum": 5000}, "default": 500, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "snapshots.max-bytes", "label": "Snapshot bytes", "description": "The most bytes of values one capture holds. (kn-dev spec p10/07 R11).", "category": "snapshots", "schema": {"type": "integer", "minimum": 1024, "maximum": 16777216}, "default": 1048576, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "snapshots.max-records-per-selector", "label": "Records per selector", "description": "The most records one filter selector may take. (kn-dev spec p10/07 R11).", "category": "snapshots", "schema": {"type": "integer", "minimum": 1, "maximum": 1000}, "default": 200, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "snapshots.max-selectors", "label": "Selectors per spec", "description": "The most selectors one snapshot spec names. (kn-dev spec p10/07 R11).", "category": "snapshots", "schema": {"type": "integer", "minimum": 1, "maximum": 500}, "default": 50, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "snapshots.capture-deadline-ms", "label": "Capture deadline", "description": "The time one capture may take, in milliseconds. (kn-dev spec p10/07 R11).", "category": "snapshots", "schema": {"type": "integer", "minimum": 1000, "maximum": 60000}, "default": 10000, "allowedScopes": ["platform"], "exposure": "admin"},
+    {"key": "snapshots.max-retain-days", "label": "Longest retention", "description": "The most days a spec may ask a snapshot to be kept; 0 is no limit. (kn-dev spec p10/07 R11).", "category": "snapshots", "schema": {"type": "integer", "minimum": 0, "maximum": 36500}, "default": 0, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "snapshots.default-retain-days", "label": "Default retention", "description": "Days a snapshot is kept when its spec says nothing; 0 keeps it forever. (kn-dev spec p10/07 R11).", "category": "snapshots", "schema": {"type": "integer", "minimum": 0, "maximum": 36500}, "default": 0, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "snapshots.min-age-before-delete-days", "label": "Minimum age before delete", "description": "Days before a manager may delete a snapshot. (kn-dev spec p10/07 R11).", "category": "snapshots", "schema": {"type": "integer", "minimum": 0, "maximum": 365}, "default": 1, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "snapshots.max-bytes-per-tenant", "label": "Snapshot storage", "description": "The most bytes of snapshot values a tenant keeps. (kn-dev spec p10/07 R11).", "category": "snapshots", "schema": {"type": "integer", "minimum": 1048576, "maximum": 1099511627776}, "default": 1073741824, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"}
   ]
 }

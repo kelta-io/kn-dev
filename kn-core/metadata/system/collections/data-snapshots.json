@@ -1,0 +1,116 @@
+{
+  "name": "data-snapshots",
+  "displayName": "Data snapshots",
+  "description": "An immutable capture of settings, config items and records, with a digest (kn-dev spec p10/07 R8). Written only by POST /api/data-snapshots and the flow tool snapshot.capture; items live in data_snapshot_item and are read through /items.",
+  "table": "data_snapshot",
+  "kind": "log",
+  "readOnly": true,
+  "agent": {
+    "read": true,
+    "write": "never",
+    "reason": "platform",
+    "detail": "The capture route and the flow tool snapshot.capture write a snapshot in the capture's own transaction; POST /api/data-snapshots captures one (kn-dev spec p10/07 R8)."
+  },
+  "treeScope": "node",
+  "treeReads": "down",
+  "fields": [
+    {
+      "name": "spec",
+      "type": "STRING",
+      "description": "The spec's name at capture.",
+      "required": true,
+      "systemMaintained": true,
+      "validation": {
+        "maxLength": 100
+      }
+    },
+    {
+      "name": "specVersion",
+      "type": "INTEGER",
+      "description": "The spec's config version at capture.",
+      "systemMaintained": true
+    },
+    {
+      "name": "label",
+      "type": "STRING",
+      "description": "The capturer's note.",
+      "systemMaintained": true,
+      "validation": {
+        "maxLength": 200
+      }
+    },
+    {
+      "name": "parameters",
+      "type": "JSON",
+      "description": "The parameter values the capture bound.",
+      "systemMaintained": true
+    },
+    {
+      "name": "algorithm",
+      "type": "STRING",
+      "description": "The digest algorithm.",
+      "required": true,
+      "systemMaintained": true,
+      "validation": {
+        "maxLength": 50
+      }
+    },
+    {
+      "name": "digest",
+      "type": "STRING",
+      "description": "sha256 over the items' digests and the spec name; who and when are not in it.",
+      "required": true,
+      "systemMaintained": true,
+      "validation": {
+        "maxLength": 80
+      }
+    },
+    {
+      "name": "itemCount",
+      "type": "INTEGER",
+      "description": "How many items.",
+      "required": true,
+      "systemMaintained": true
+    },
+    {
+      "name": "byteSize",
+      "type": "INTEGER",
+      "description": "Stored size of the items' values.",
+      "required": true,
+      "systemMaintained": true
+    },
+    {
+      "name": "capturedAt",
+      "type": "DATETIME",
+      "description": "When the capture read its data.",
+      "required": true,
+      "systemMaintained": true
+    },
+    {
+      "name": "capturedBy",
+      "type": "LOOKUP",
+      "description": "The capturer.",
+      "systemMaintained": true,
+      "column": "captured_by_id",
+      "reference": {
+        "collection": "users"
+      }
+    },
+    {
+      "name": "orgNode",
+      "type": "LOOKUP",
+      "description": "The org node the capture was made at.",
+      "column": "org_node_id",
+      "reference": {
+        "collection": "org-nodes",
+        "relationshipName": "Org Node"
+      }
+    },
+    {
+      "name": "retainUntil",
+      "type": "DATETIME",
+      "description": "The retention job deletes the snapshot after this; empty keeps it.",
+      "systemMaintained": true
+    }
+  ]
+}

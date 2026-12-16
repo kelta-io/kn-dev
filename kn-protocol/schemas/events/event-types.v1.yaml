@@ -1077,6 +1077,66 @@ eventTypes:
     detailsSchema: {"type": "object", "additionalProperties": false, "required": ["collection", "lifecycle", "change"], "properties": {"collection": {"type": "string", "minLength": 1, "maxLength": 63}, "lifecycle": {"type": "string", "minLength": 1, "maxLength": 100}, "change": {"enum": ["created", "updated", "deleted"]}}}
     since: p10/01
     examples: [examples/audit.lifecycle.changed.json]
+  - eventType: data-snapshot.captured
+    displayName: "Data snapshot captured"
+    description: "A capture pinned settings, config items and records (kn-dev spec p10/07 R24). The target is the data-snapshots row; details hold the spec, the digest and the item counts by kind, never a value. The digest is the independent anchor of `_verify`."
+    category: record
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.data-snapshot.captured
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: info
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["spec", "digest", "settings", "config", "records"], "properties": {"spec": {"type": "string", "minLength": 1, "maxLength": 100}, "digest": {"type": "string", "maxLength": 80}, "settings": {"type": "integer", "minimum": 0}, "config": {"type": "integer", "minimum": 0}, "records": {"type": "integer", "minimum": 0}, "subjectCollection": {"type": ["string", "null"], "maxLength": 63}, "subjectId": {"type": ["string", "null"], "format": "uuid"}}}
+    since: p10/07
+    examples: [examples/audit.data-snapshot.captured.json]
+  - eventType: data-snapshot.deleted
+    displayName: "Data snapshot deleted"
+    description: "A snapshot was deleted by the retention job or by a manager (kn-dev spec p10/07 R14, R20). The target is the data-snapshots row."
+    category: record
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.data-snapshot.deleted
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: info
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["spec", "reason"], "properties": {"spec": {"type": "string", "minLength": 1, "maxLength": 100}, "reason": {"enum": ["retention", "manual"]}}}
+    since: p10/07
+    examples: [examples/audit.data-snapshot.deleted.json]
+  - eventType: data-snapshot.verify-failed
+    displayName: "Data snapshot verify failed"
+    description: "A `_verify` found stored content that no longer gives its digest (kn-dev spec p10/07 R18). Details name how many items fail, never which values."
+    category: record
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.data-snapshot.verify-failed
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: warning
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["spec", "failing"], "properties": {"spec": {"type": "string", "minLength": 1, "maxLength": 100}, "failing": {"type": "integer", "minimum": 1}}}
+    since: p10/07
+    examples: [examples/audit.data-snapshot.verify-failed.json]
+  - eventType: snapshot-spec.changed
+    displayName: "Snapshot spec changed"
+    description: "A snapshot spec was created, changed or deleted (kn-dev spec p10/07 R7). The target is the snapshot-specs row."
+    category: config
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.snapshot-spec.changed
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: warning
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["spec", "change"], "properties": {"spec": {"type": "string", "minLength": 1, "maxLength": 100}, "change": {"enum": ["created", "updated", "deleted"]}}}
+    since: p10/07
+    examples: [examples/audit.snapshot-spec.changed.json]
   - eventType: org-node.created
     displayName: "Org node created"
     description: "A node was created in the tenant's org tree, by a node write or, for the root, at provisioning (kn-dev spec p9/01 R7, R22). The target is the org-nodes row; details hold its parent (null for the root) and its type, never its name or externalKey."

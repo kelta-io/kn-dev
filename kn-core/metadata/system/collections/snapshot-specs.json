@@ -1,0 +1,88 @@
+{
+  "name": "snapshot-specs",
+  "displayName": "Snapshot specs",
+  "description": "A named recipe for a data snapshot (kn-dev spec p10/07 R1): the settings, config items and records a capture pins, with parameters in place of values. Config: a capture reads the spec and the caller's own access; the spec grants no read.",
+  "table": "snapshot_spec",
+  "moduleWrite": "user",
+  "naturalKey": [
+    "name"
+  ],
+  "naturalKeySeparator": ":",
+  "displayField": "name",
+  "immutableFields": [
+    "name"
+  ],
+  "writePermission": [
+    "MANAGE_SNAPSHOTS"
+  ],
+  "agent": {
+    "read": true,
+    "write": "plan",
+    "detail": "A spec decides what a capture pins; an agent drafts plans a person approves (kn-dev spec p10/07 R7)."
+  },
+  "fields": [
+    {
+      "name": "name",
+      "type": "STRING",
+      "description": "Unique per tenant. Immutable. Lowercase letters, digits, dots, dashes and underscores.",
+      "required": true,
+      "unique": true,
+      "validation": {
+        "maxLength": 100,
+        "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$"
+      }
+    },
+    {
+      "name": "description",
+      "type": "STRING",
+      "description": "What the spec pins and for whom.",
+      "validation": {
+        "maxLength": 500
+      }
+    },
+    {
+      "name": "params",
+      "type": "JSON",
+      "description": "The declared parameters: [{name, type (string|integer|boolean|date|uuid), required, default}]. A selector's value may be {\"param\": name}.",
+      "default": []
+    },
+    {
+      "name": "settings",
+      "type": "JSON",
+      "description": "Setting selectors: [{key}] or [{prefix}].",
+      "default": []
+    },
+    {
+      "name": "config",
+      "type": "JSON",
+      "description": "Config selectors: [{type, name}].",
+      "default": []
+    },
+    {
+      "name": "records",
+      "type": "JSON",
+      "description": "Record selectors: [{collection, id | filter + limit, sort, fields}]. A filter selector needs a limit.",
+      "default": []
+    },
+    {
+      "name": "permission",
+      "type": "STRING",
+      "description": "A permission the capturer must hold besides API_ACCESS; empty is none.",
+      "validation": {
+        "maxLength": 100
+      }
+    },
+    {
+      "name": "retainDays",
+      "type": "INTEGER",
+      "description": "Days a snapshot of this spec is kept; empty uses snapshots.default-retain-days; 0 keeps it forever."
+    },
+    {
+      "name": "active",
+      "type": "BOOLEAN",
+      "description": "An inactive spec is refused at capture.",
+      "required": true,
+      "default": true
+    }
+  ]
+}

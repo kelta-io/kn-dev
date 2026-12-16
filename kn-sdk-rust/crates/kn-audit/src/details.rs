@@ -343,6 +343,14 @@ details! {
     "seal-rule.changed" => SealRuleChanged { collection_id: Uuid, rule: String, change: String }
     /// `lifecycle.changed` (kn-dev spec p10/01 R32): the lifecycle's collection and name, and how it changed.
     "lifecycle.changed" => LifecycleChanged { collection: String, lifecycle: String, change: String }
+    /// `data-snapshot.captured` (kn-dev spec p10/07 R24): the spec, the digest and the item counts by kind; never a value.
+    "data-snapshot.captured" => DataSnapshotCaptured { spec: String, digest: String, settings: i64, config: i64, records: i64, subject_collection: Option<String>, subject_id: Option<Uuid> }
+    /// `data-snapshot.deleted` (kn-dev spec p10/07 R14, R20): the spec and `retention` or `manual`.
+    "data-snapshot.deleted" => DataSnapshotDeleted { spec: String, reason: String }
+    /// `data-snapshot.verify-failed` (kn-dev spec p10/07 R18): the spec and how many items fail.
+    "data-snapshot.verify-failed" => DataSnapshotVerifyFailed { spec: String, failing: i64 }
+    /// `snapshot-spec.changed` (kn-dev spec p10/07 R7): the spec's name and how it changed.
+    "snapshot-spec.changed" => SnapshotSpecChanged { spec: String, change: String }
     /// `org-node.created` (kn-dev spec p9/01 R22): the new node's parent (`None` for the root) and
     /// type. Never its name or `externalKey`.
     "org-node.created" => OrgNodeCreated { parent_id: Option<Uuid>, node_type: String }

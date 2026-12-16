@@ -49,6 +49,7 @@
     "security",
     "service",
     "settings",
+    "snapshots",
     "telemetry",
     "tenancy",
     "ui",

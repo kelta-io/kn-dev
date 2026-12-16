@@ -1,0 +1,101 @@
+-- Kelta Next core schema 0290 (kn-dev spec p10/07 R1, R8, R12-R14): data snapshots.
+-- `snapshot_spec` is the `snapshot-specs` config type (a recipe). `data_snapshot` is the
+-- `data-snapshots` collection: an immutable capture, written only by the capture route and the
+-- flow tool. `data_snapshot_item` holds the pinned values (kind, key, version, value, digest);
+-- an item is never updated, but erasure may take a record item's value out (R27), so the value
+-- column is nullable and `redacted` says why. Items follow their snapshot's node.
+CREATE TABLE snapshot_spec (
+    id uuid PRIMARY KEY,
+    tenant_id uuid NOT NULL REFERENCES tenant (id) ON DELETE RESTRICT,
+    name text NOT NULL CHECK (name ~ '^[a-z0-9][a-z0-9._-]{0,99}$'),
+    description text,
+    params jsonb NOT NULL DEFAULT '[]'::jsonb,
+    settings jsonb NOT NULL DEFAULT '[]'::jsonb,
+    config jsonb NOT NULL DEFAULT '[]'::jsonb,
+    records jsonb NOT NULL DEFAULT '[]'::jsonb,
+    permission text,
+    retain_days integer CHECK (retain_days IS NULL OR retain_days >= 0),
+    active boolean NOT NULL DEFAULT true,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    created_by uuid,
+    updated_at timestamptz NOT NULL,
+    updated_by uuid,
+    UNIQUE (tenant_id, id),
+    UNIQUE (tenant_id, name)
+);
+ALTER TABLE snapshot_spec ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ONLY snapshot_spec FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON snapshot_spec FOR ALL
+    USING (tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)))
+    WITH CHECK (tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)));
+
+CREATE TABLE data_snapshot (
+    id uuid PRIMARY KEY,
+    tenant_id uuid NOT NULL REFERENCES tenant (id) ON DELETE RESTRICT,
+    org_node_id uuid NOT NULL,
+    spec text NOT NULL,
+    spec_version integer,
+    label text,
+    parameters jsonb NOT NULL DEFAULT '{}'::jsonb,
+    algorithm text NOT NULL,
+    digest text NOT NULL,
+    item_count integer NOT NULL,
+    byte_size integer NOT NULL,
+    captured_at timestamptz NOT NULL,
+    captured_by_id uuid,
+    retain_until timestamptz,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    created_by uuid,
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    updated_by uuid,
+    UNIQUE (tenant_id, id)
+);
+CREATE INDEX data_snapshot_spec ON data_snapshot (tenant_id, spec, captured_at DESC, id);
+CREATE INDEX data_snapshot_age ON data_snapshot (tenant_id, captured_at, id);
+CREATE INDEX data_snapshot_retention ON data_snapshot (tenant_id, retain_until, id) WHERE retain_until IS NOT NULL;
+CREATE INDEX no_data_snapshot ON data_snapshot (tenant_id, org_node_id, captured_at, id);
+ALTER TABLE data_snapshot ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ONLY data_snapshot FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON data_snapshot FOR ALL
+    USING (tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)))
+    WITH CHECK (tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)));
+CREATE POLICY org_node_reach ON public.data_snapshot AS RESTRICTIVE FOR ALL TO SESSION_USER
+    USING (org_node_id IN (SELECT c.descendant_id FROM public.org_node_closure c WHERE c.tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)) AND c.ancestor_id = (SELECT NULLIF(current_setting('app.current_org_node', true), '')::uuid)))
+    WITH CHECK (EXISTS (SELECT 1 FROM public.org_node_closure c WHERE c.tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)) AND c.ancestor_id = (SELECT NULLIF(current_setting('app.current_org_node', true), '')::uuid) AND c.descendant_id = org_node_id));
+CREATE POLICY org_node_root_insert ON public.data_snapshot AS RESTRICTIVE FOR INSERT TO kn_org_root
+    WITH CHECK (EXISTS (SELECT 1 FROM public.org_node_closure c WHERE c.tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)) AND c.ancestor_id = (SELECT NULLIF(current_setting('app.current_org_node', true), '')::uuid) AND c.descendant_id = org_node_id));
+CREATE POLICY org_node_root_update ON public.data_snapshot AS RESTRICTIVE FOR UPDATE TO kn_org_root
+    USING (true) WITH CHECK (EXISTS (SELECT 1 FROM public.org_node_closure c WHERE c.tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)) AND c.ancestor_id = (SELECT NULLIF(current_setting('app.current_org_node', true), '')::uuid) AND c.descendant_id = org_node_id));
+
+CREATE TABLE data_snapshot_item (
+    id uuid PRIMARY KEY,
+    tenant_id uuid NOT NULL REFERENCES tenant (id) ON DELETE RESTRICT,
+    org_node_id uuid NOT NULL,
+    snapshot_id uuid NOT NULL,
+    ordinal integer NOT NULL,
+    kind text NOT NULL CHECK (kind IN ('setting', 'config', 'record')),
+    item_key jsonb NOT NULL,
+    collection_name text,
+    record_id uuid,
+    version bigint,
+    value jsonb,
+    fields_omitted jsonb NOT NULL DEFAULT '[]'::jsonb,
+    redacted boolean NOT NULL DEFAULT false,
+    digest text NOT NULL,
+    UNIQUE (tenant_id, snapshot_id, ordinal),
+    FOREIGN KEY (tenant_id, snapshot_id) REFERENCES data_snapshot (tenant_id, id) ON DELETE CASCADE
+);
+-- R27: the records an erasure must reach, found without a scan of every value.
+CREATE INDEX data_snapshot_item_record ON data_snapshot_item (tenant_id, collection_name, record_id) WHERE kind = 'record';
+ALTER TABLE data_snapshot_item ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ONLY data_snapshot_item FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON data_snapshot_item FOR ALL
+    USING (tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)))
+    WITH CHECK (tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)));
+CREATE POLICY org_node_reach ON public.data_snapshot_item AS RESTRICTIVE FOR ALL TO SESSION_USER
+    USING (org_node_id IN (SELECT c.descendant_id FROM public.org_node_closure c WHERE c.tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)) AND c.ancestor_id = (SELECT NULLIF(current_setting('app.current_org_node', true), '')::uuid)))
+    WITH CHECK (EXISTS (SELECT 1 FROM public.org_node_closure c WHERE c.tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)) AND c.ancestor_id = (SELECT NULLIF(current_setting('app.current_org_node', true), '')::uuid) AND c.descendant_id = org_node_id));
+CREATE POLICY org_node_root_insert ON public.data_snapshot_item AS RESTRICTIVE FOR INSERT TO kn_org_root
+    WITH CHECK (EXISTS (SELECT 1 FROM public.org_node_closure c WHERE c.tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)) AND c.ancestor_id = (SELECT NULLIF(current_setting('app.current_org_node', true), '')::uuid) AND c.descendant_id = org_node_id));
+CREATE POLICY org_node_root_update ON public.data_snapshot_item AS RESTRICTIVE FOR UPDATE TO kn_org_root
+    USING (true) WITH CHECK (EXISTS (SELECT 1 FROM public.org_node_closure c WHERE c.tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)) AND c.ancestor_id = (SELECT NULLIF(current_setting('app.current_org_node', true), '')::uuid) AND c.descendant_id = org_node_id));
