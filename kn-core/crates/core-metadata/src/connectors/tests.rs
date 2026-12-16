@@ -50,3 +50,30 @@ fn tool_keys() {
     assert_eq!(tool_key("screening", "start"), "connector.screening.start");
     assert_eq!(settings_by_key(&Connector::default()).len(), 0);
 }
+
+/// Spec p10/16 R25: each operation is one derived `flow-tools` row of the engine's
+/// `connector-operation` kind, named `connector.<c>.<op>`, naming its connector and operation.
+#[test]
+fn an_operation_derives_one_connector_operation_tool() {
+    let operation = Operation {
+        key: "start".into(),
+        idempotent: true,
+        ..Operation::default()
+    };
+    let rows = derived_tools("vendor", &[operation, Operation::default()]);
+    assert_eq!(rows.len(), 1, "an operation without a key derives nothing");
+    let row = &rows["connector.vendor.start"];
+    assert_eq!(row["kind"], "connector-operation");
+    assert_eq!(row["connector"], "vendor");
+    assert_eq!(row["operation"], "start");
+    assert_eq!(row["idempotent"], true);
+    assert!(row["outputSchema"]["required"].as_array().unwrap().contains(&json!("requestId")));
+}
+
+/// Spec p10/16 R25: both derived kinds are platform-owned; a hand-written kind is not.
+#[test]
+fn both_derived_kinds_are_derived() {
+    assert!(crate::flows::is_derived(Some("api-operation")));
+    assert!(crate::flows::is_derived(Some("connector-operation")));
+    assert!(!crate::flows::is_derived(Some("module-action")));
+}
