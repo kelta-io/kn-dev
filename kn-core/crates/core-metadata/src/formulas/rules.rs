@@ -246,7 +246,9 @@ pub(crate) fn judge(judged: &Judged<'_>) -> Vec<FieldError> {
         Err(errors) => return errors,
     };
     let mut user = judged.user.clone();
+    let assign_when = crate::auto_number::attribute(after).and_then(|spec| spec.assign_when);
     if parsed.is_none()
+        && assign_when.is_none()
         && !user.fields.iter().any(|field| field.attributes.formula.is_some())
         && text(after, "fieldType") != Some("FORMULA")
         && judged.rules.is_empty()
@@ -283,7 +285,22 @@ pub(crate) fn judge(judged: &Judged<'_>) -> Vec<FieldError> {
         }
     });
     match checked {
-        Ok(Ok(_)) => Vec::new(),
+        Ok(Ok(plan)) => assign_when
+            .and_then(|expression| {
+                // Kn-dev spec p10/04 R26: a BOOLEAN over the record; PRIORVALUE, LOOKUP and DECIDE
+                // do not compile in the pure engine this runs on.
+                crate::rules::compile(&plan, &expression, limits)
+                    .err()
+                    .map(|diagnostic| {
+                        crate::rules::invalid(
+                            "autoNumber/assignWhen",
+                            "assignWhen is not a BOOLEAN formula over the collection",
+                            &[diagnostic],
+                        )
+                    })
+            })
+            .into_iter()
+            .collect(),
         Ok(Err(diagnostics)) => {
             let attribute = if flag_active(after) { "fieldType" } else { "active" };
             vec![crate::rules::invalid(

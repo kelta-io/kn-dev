@@ -6123,6 +6123,10 @@
       ],
       "parameters": [
         {
+          "name": "runningBalance",
+          "required": false
+        },
+        {
           "name": "withTransitions",
           "required": false
         }

@@ -182,6 +182,13 @@
       "additionalProperties": false,
       "description": "Closed auto-number configuration (spec p2/27). `prefix` and `padding` apply to later numbers\nonly; `start_value` is immutable.",
       "properties": {
+        "assignWhen": {
+          "description": "A BOOLEAN formula over the record: the number is assigned by the first write after which\nit is true and the field is still null (kn-dev spec p10/04 R26).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "gapless": {
           "description": "A numbered record cannot be deleted; `start_value` and `scope` are immutable (R27).",
           "type": "boolean"

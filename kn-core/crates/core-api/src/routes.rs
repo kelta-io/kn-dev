@@ -67,7 +67,7 @@ pub const LIST: Policy = Policy::new()
     .page()
     .cursor()
     .filter()
-    .params(&["withTransitions"]);
+    .params(&["withTransitions", "runningBalance"]);
 /// `GET /api/{collection}/{id}`: sparse fieldsets and `include` (spec p2/03).
 pub const GET: Policy = Policy::new().include().fields().params(&["withTransitions"]);
 /// `GET /api/{collection}/_aggregate` (spec p2/03): the list's filters and the aggregate's own

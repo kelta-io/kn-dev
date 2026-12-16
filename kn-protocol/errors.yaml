@@ -521,6 +521,18 @@ codes:
     detail: "A record that holds a gapless number is never deleted: void it by status"
     since: p10/04
     description: "A delete, by the API or a cascade, of a record that holds a number of a field whose `autoNumber.gapless` is true (kn-dev spec p10/04 R27). `meta.field` names the field. Nothing is deleted."
+  - code: NUMBER_NOT_NEXT
+    status: 409
+    title: Conflict
+    detail: "A supplied number of a gapless series must be past its counter"
+    since: p10/04
+    description: "A platform write (an import) supplied a number of a field whose `autoNumber.gapless` is true that is not past the series' counter, or is not a number of the series (kn-dev spec p10/04 R27d). `meta.field` names the field. Nothing is written."
+  - code: SERIES_SCOPES_EXCEEDED
+    status: 409
+    title: Conflict
+    detail: "The series has as many scope values as it may: a scope field holds a bounded set of values"
+    since: p10/04
+    description: "A write that would start a number series for a new scope value past the setting `records.auto-number.max-scopes-per-field` (kn-dev spec p10/04 R30). `meta.field` names the numbered field. Nothing is written."
   - code: REFERENCED_RECORD
     status: 409
     title: Conflict

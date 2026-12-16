@@ -10,6 +10,7 @@ use std::sync::Arc;
 use core_model::{AutoNumberSpec, Collection};
 use futures::{FutureExt as _, future::BoxFuture};
 use kn_outbox::PendingReceipt;
+use kn_settings::Settings;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -72,15 +73,51 @@ pub(crate) fn attribute(record: &Record) -> Option<AutoNumberSpec> {
     spec_of(record).ok().flatten()
 }
 
-/// Stage 9: a number for each auto-number field the write has no value for, in field-id order. A
-/// platform write may supply its own (the Phase 7 converter); an API caller's stopped at stage 4.
+/// `409`: a scoped series is at its cap of counter rows (kn-dev spec p10/04 R30).
+pub const SERIES_SCOPES_EXCEEDED: &str = "SERIES_SCOPES_EXCEEDED";
+/// `409`: a platform write supplied a number of a gapless series that is not past its counter
+/// (kn-dev spec p10/04 R27d).
+pub const NUMBER_NOT_NEXT: &str = "NUMBER_NOT_NEXT";
+/// `records.auto-number.max-scopes-per-field` (R30).
+pub const MAX_SCOPES: &str = "records.auto-number.max-scopes-per-field";
+/// The seeded cap when no settings are wired (a test pipeline).
+const DEFAULT_MAX_SCOPES: u64 = 10_000;
+
+fn conflict(code: &'static str, detail: &str, field: &str) -> WriteError {
+    WriteError::Conflict {
+        code,
+        detail: detail.to_owned(),
+        meta: serde_json::Map::from_iter([("field".to_owned(), json!(field))]),
+    }
+}
+
+/// Stage 9: a number for each auto-number field that is due one, in field-id order. On create a
+/// field with no `assignWhen` is due one unless the platform supplied its own (the Phase 7
+/// converter; an API caller's stopped at stage 4). A field with `assignWhen` is due one on the
+/// first write, create or update, after which the formula is true and the field is still null
+/// (kn-dev spec p10/04 R26); an assigned number is never cleared or reassigned. `before` is the
+/// stored row of an update, `body` the attributes written.
 pub async fn assign(
     tx: &mut Tx<'_, '_>,
     request: &Request<'_>,
+    settings: Option<&Settings>,
     collection: &Collection,
+    before: Option<&Record>,
     body: &mut Record,
 ) -> Result<(), WriteError> {
     if collection.fields.iter().all(|field| field.spec.auto_number.is_none()) {
+        return Ok(());
+    }
+    // An update assigns only the series that wait for a condition.
+    if before.is_some()
+        && collection.fields.iter().all(|field| {
+            field
+                .spec
+                .auto_number
+                .as_ref()
+                .is_none_or(|spec| spec.assign_when.is_none())
+        })
+    {
         return Ok(());
     }
     let tenant = tx
@@ -101,15 +138,94 @@ pub async fn assign(
         else {
             continue;
         };
-        if !request.actor.is_api_caller() && body.get(&name).is_some_and(|value| !value.is_null()) {
+        if before.is_some() && spec.assign_when.is_none() {
             continue;
         }
-        let scope_key = scope_key(spec, body, &name)?;
+        let mut merged = before.cloned().unwrap_or_default();
+        merged.extend(body.iter().map(|(k, v)| (k.clone(), v.clone())));
+        let held = |value: Option<&Value>| value.is_some_and(|value| !value.is_null());
+        if !request.actor.is_api_caller() && held(body.get(&name)) {
+            // A platform write supplies its own number; a gapless series takes it only past its
+            // counter, and moves the counter to it (R27d).
+            if spec.gapless {
+                let scope_key = scope_key(spec, &merged, &name)?;
+                let supplied = body
+                    .get(&name)
+                    .and_then(Value::as_str)
+                    .and_then(|text| text.strip_prefix(spec.prefix.as_deref().unwrap_or_default()))
+                    .and_then(|digits| digits.parse::<i64>().ok());
+                let moved = match supplied {
+                    Some(number) => {
+                        let query = sqlx::query_scalar::<_, i64>(
+                            "INSERT INTO auto_number_counter (tenant_id, field_id, scope_key, last_value) \
+                             VALUES ($1, $2, $3, $4) ON CONFLICT (tenant_id, field_id, scope_key) \
+                             DO UPDATE SET last_value = EXCLUDED.last_value \
+                             WHERE auto_number_counter.last_value < EXCLUDED.last_value RETURNING last_value",
+                        )
+                        .bind(tenant)
+                        .bind(id)
+                        .bind(scope_key)
+                        .bind(number);
+                        on_conn!(tx, |conn| query.fetch_optional(conn).await)?
+                    }
+                    None => None,
+                };
+                if moved.is_none() {
+                    return Err(conflict(
+                        NUMBER_NOT_NEXT,
+                        "A supplied number of a gapless series must be past its counter",
+                        &name,
+                    ));
+                }
+            }
+            continue;
+        }
+        if let Some(expression) = &spec.assign_when {
+            // R26: never reassigned, and due only when the condition holds on the written record.
+            if held(merged.get(&name)) {
+                continue;
+            }
+            let settings = settings
+                .ok_or_else(|| WriteError::Internal("an assignWhen series needs the pipeline's settings".into()))?;
+            let due =
+                crate::rules::evaluate_conditions(settings, tx.tenant(), collection, &merged, &[expression.as_str()])
+                    .await?;
+            if due.first().copied().flatten() != Some(true) {
+                continue;
+            }
+        }
+        let scope_key = scope_key(spec, &merged, &name)?;
         // R28: one statement. A scope's first number inserts `startValue`; the next takes the row
         // lock and adds one, so a rolled-back write returns its number and none is skipped. A
         // field-wide series has its counter from its creation: a missing one is a defect, never
         // restarted (p2/27).
         let number: i64 = if spec.scope.is_some() {
+            // R30: a new scope value past the cap is refused (a free-text scope is a design error).
+            let max = match settings {
+                Some(settings) => match tx.tenant() {
+                    Some(tenant) => match settings.tenant(tenant).await {
+                        Ok(view) => view.u64_or(MAX_SCOPES, DEFAULT_MAX_SCOPES),
+                        Err(_) => DEFAULT_MAX_SCOPES,
+                    },
+                    None => DEFAULT_MAX_SCOPES,
+                },
+                None => DEFAULT_MAX_SCOPES,
+            };
+            let query = sqlx::query_as::<_, (i64, bool)>(
+                "SELECT count(*), COALESCE(bool_or(scope_key = $3), false) FROM auto_number_counter \
+                 WHERE tenant_id = $1 AND field_id = $2",
+            )
+            .bind(tenant)
+            .bind(id)
+            .bind(&scope_key);
+            let (rows, present) = on_conn!(tx, |conn| query.fetch_one(conn).await)?;
+            if !present && u64::try_from(rows).unwrap_or(0) >= max {
+                return Err(conflict(
+                    SERIES_SCOPES_EXCEEDED,
+                    "The series has as many scope values as it may: a scope field holds a bounded set of values",
+                    &name,
+                ));
+            }
             let query = sqlx::query_scalar::<_, i64>(
                 "INSERT INTO auto_number_counter (tenant_id, field_id, scope_key, last_value) \
                  VALUES ($1, $2, $3, $4) ON CONFLICT (tenant_id, field_id, scope_key) \
@@ -294,6 +410,7 @@ mod tests {
             padding,
             start_value: 1,
             scope: None,
+            assign_when: None,
             gapless: false,
         }
     }

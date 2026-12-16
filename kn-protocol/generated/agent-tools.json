@@ -7054,6 +7054,19 @@
               "false"
             ]
           }
+        },
+        {
+          "name": "runningBalance",
+          "in": "query",
+          "required": false,
+          "description": "Kn-dev spec p10/04 R22: `true` adds `meta.runningBalance` (a money object) to each listed\nentry of a ledger collection: the sum of the amounts of the entries the filter matches, in\nthe ledger's fixed order (effective date, posted time, group, line), up to and including that\nentry. The request carries no `sort`, pins the account and every dimension with `eq`\n(`400` `ledgerRunningScope`), is currency-closed (`moneyCurrencyOpen`) and spans at most\n`ledger.running-balance.max-rows` entries (`400` `ledgerRunningTooLarge`). Ignored on other\ncollections.\n",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "true",
+              "false"
+            ]
+          }
         }
       ],
       "body": null,
@@ -15023,6 +15036,12 @@
               "description": "The record's org node is the scope."
             }
           }
+        },
+        "assignWhen": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000,
+          "description": "A BOOLEAN formula over the record (kn-dev spec p10/04 R26). Absent: the number is assigned at create. Present: the field is null on create and assigned by the first write after which the formula is true and the field is still null, in that write's transaction, so a draft takes no number. An assigned number is never cleared or reassigned. `PRIORVALUE`, `LOOKUP` and `DECIDE` are refused."
         },
         "gapless": {
           "type": "boolean",

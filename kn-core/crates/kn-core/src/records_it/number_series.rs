@@ -114,3 +114,152 @@ async fn no_gap_no_duplicate_under_rollback_and_concurrency(pool: PgPoolOptions,
     }
     h.stop().await;
 }
+
+/// `docs` numbered at issue: `status = "issued"` is the condition, per `entity` when `scoped`.
+async fn issued(h: &Harness, scoped: bool, gapless: bool) {
+    let id = h
+        .define(
+            "docs",
+            None,
+            json!([{"name": "entity", "type": "STRING"}, {"name": "status", "type": "STRING"}, {"name": "memo", "type": "STRING"}]),
+            true,
+        )
+        .await;
+    let mut number = json!({"prefix": "I-", "padding": 3, "startValue": 1, "gapless": gapless,
+                            "assignWhen": "status = \"issued\""});
+    if scoped {
+        number["scope"] = json!({"field": "entity"});
+    }
+    let body =
+        json!({"collectionId": id.to_string(), "name": "number", "fieldType": "AUTO_NUMBER", "autoNumber": number});
+    super::rollups::add_field(h, body, true).await;
+}
+
+async fn patch(h: &Harness, id: impl std::fmt::Display, attributes: Value) -> Value {
+    let (status, body) = h
+        .call(Method::PATCH, &format!("docs/{id}"), Some(document(attributes)))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    body["data"].clone()
+}
+
+/// R26: a draft takes no number, the issuing write takes the next, a later change never reassigns,
+/// a refused write takes none, and a record issued at create is numbered at create.
+#[sqlx::test(migrations = false)]
+async fn a_number_is_assigned_when_the_record_is_issued(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    issued(&h, false, false).await;
+    let first = h.create("docs", json!({"status": "draft"})).await;
+    let second = h.create("docs", json!({"status": "draft"})).await;
+    assert!(first["attributes"]["number"].is_null(), "{first}");
+    let (one, two) = (super::id(&first), super::id(&second));
+    // A write that leaves the condition false takes none.
+    let kept = patch(&h, &one, json!({"memo": "x"})).await;
+    assert!(kept["attributes"]["number"].is_null());
+    // Issued out of order: the numbers follow the issuing writes.
+    assert_eq!(
+        patch(&h, &two, json!({"status": "issued"})).await["attributes"]["number"],
+        "I-001"
+    );
+    assert_eq!(
+        patch(&h, &one, json!({"status": "issued"})).await["attributes"]["number"],
+        "I-002"
+    );
+    // Never cleared, never reassigned.
+    assert_eq!(
+        patch(&h, &one, json!({"status": "void"})).await["attributes"]["number"],
+        "I-002"
+    );
+    assert_eq!(
+        patch(&h, &one, json!({"status": "issued"})).await["attributes"]["number"],
+        "I-002"
+    );
+    // A create that is already issued is numbered at create; deleting a draft left no gap.
+    let (three, four) = (
+        h.create("docs", json!({"status": "issued"})).await,
+        h.create("docs", json!({"status": "draft"})).await,
+    );
+    assert_eq!(three["attributes"]["number"], "I-003");
+    let (status, body) = h
+        .call(Method::DELETE, &format!("docs/{}", super::id(&four)), None)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    h.stop().await;
+}
+
+/// R26: a condition that is not a BOOLEAN over the collection is refused at save.
+#[sqlx::test(migrations = false)]
+async fn an_assign_when_that_is_not_a_condition_is_refused(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let id = h
+        .define("docs", None, json!([{"name": "status", "type": "STRING"}]), true)
+        .await;
+    for expression in ["status", "ISCHANGED(status)", "nothere = 1"] {
+        let body = json!({"collectionId": id.to_string(), "name": "number", "fieldType": "AUTO_NUMBER",
+            "autoNumber": {"assignWhen": expression}});
+        let (status, answer) = h.call(Method::POST, "fields", Some(document(body))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{expression}: {answer}");
+    }
+    h.stop().await;
+}
+
+/// R30: a scope value past `records.auto-number.max-scopes-per-field` is `409`; a known scope still
+/// counts.
+#[sqlx::test(migrations = false)]
+async fn scope_values_are_bounded(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::with(pool, connect, &[("records.auto-number.max-scopes-per-field", "2")]).await;
+    docs(&h, false).await;
+    h.create("docs", json!({"entity": "a"})).await;
+    h.create("docs", json!({"entity": "b"})).await;
+    let (status, body) = h
+        .call(Method::POST, "docs", Some(document(json!({"entity": "c"}))))
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(code(&body), "SERIES_SCOPES_EXCEEDED");
+    let again = h.create("docs", json!({"entity": "a"})).await;
+    assert_eq!(again["attributes"]["number"], "D-002");
+    h.stop().await;
+}
+
+/// R27d: a platform write may supply a number of a gapless series only past its counter, and the
+/// counter moves to it; the next ordinary number follows.
+#[sqlx::test(migrations = false)]
+async fn a_supplied_number_must_be_past_the_counter(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    docs(&h, true).await;
+    h.create("docs", json!({"entity": "a"})).await;
+    let actor = Actor::Platform(core_metadata::actor::PlatformWriter::TESTING);
+    let mut supplied = Vec::new();
+    for number in ["D-005", "D-003", "D-005"] {
+        let request = Request::testing(&actor, None, None);
+        let mut tx =
+            h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+                .await
+                .unwrap();
+        let docs = h
+            .engine
+            .resolve(&mut tx, "docs", Fresh::Registry)
+            .await
+            .unwrap()
+            .collection;
+        let body = record(json!({"entity": "a", "number": number}));
+        let written = h.engine.create(&mut tx, &request, &docs, body).await;
+        match written {
+            Ok(done) => {
+                supplied.push("ok".to_owned());
+                let _ = done;
+                tx.commit().await.unwrap();
+            }
+            Err(error) => {
+                supplied.push(format!("{error:?}").chars().take(200).collect());
+                tx.rollback().await.unwrap();
+            }
+        }
+    }
+    assert_eq!(supplied[0], "ok");
+    assert!(supplied[1].contains("NUMBER_NOT_NEXT"), "{}", supplied[1]);
+    assert!(supplied[2].contains("NUMBER_NOT_NEXT"), "{}", supplied[2]);
+    let next = h.create("docs", json!({"entity": "a"})).await;
+    assert_eq!(next["attributes"]["number"], "D-006");
+    h.stop().await;
+}

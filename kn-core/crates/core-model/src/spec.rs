@@ -587,6 +587,10 @@ pub struct AutoNumberSpec {
     /// One counter per scope value (kn-dev spec p10/04 R25).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scope: Option<AutoNumberScope>,
+    /// A BOOLEAN formula over the record: the number is assigned by the first write after which
+    /// it is true and the field is still null (kn-dev spec p10/04 R26).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assign_when: Option<String>,
     /// A numbered record cannot be deleted; `start_value` and `scope` are immutable (R27).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub gapless: bool,

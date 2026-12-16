@@ -313,6 +313,8 @@ async fn surfaces_isolate_under_predicate_only(pool: PgPoolOptions, connect: PgC
         measures: Vec::new(),
         canonical: Vec::new(),
         bucket: None,
+        money_codes: Default::default(),
+        money_rounding: core_catalogs::money::RoundingMode::HalfEven,
     };
     let groups = h
         .engine

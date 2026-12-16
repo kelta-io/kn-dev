@@ -1108,6 +1108,8 @@ export type AutoNumberDefinition = {
     /** The record's org node is the scope. */
     node?: true;
   };
+  /** A BOOLEAN formula over the record (kn-dev spec p10/04 R26). Absent: the number is assigned at create. Present: the field is null on create and assigned by the first write after which the formula is true and the field is still null, in that write's transaction, so a draft takes no number. An assigned number is never cleared or reassigned. `PRIORVALUE`, `LOOKUP` and `DECIDE` are refused. */
+  assignWhen?: string;
   /** A record that holds a number cannot be deleted (`409 NUMBER_RETAINED`); `startValue` and `scope` are immutable on the field; a platform write that supplies a number sets the counter to the highest and refuses one below it (`409 NUMBER_NOT_NEXT`) (kn-dev spec p10/04 R27). */
   gapless?: boolean;
 };

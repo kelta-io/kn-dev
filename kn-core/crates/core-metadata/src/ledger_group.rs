@@ -47,6 +47,8 @@ pub struct EntryStamp {
     pub posted_at: String,
     /// The entry this one reverses (R16).
     pub reverses: Option<Uuid>,
+    /// The group's last entry: the rollups of the whole group recompute once, after it (R12).
+    pub last: bool,
 }
 
 impl EntryStamp {

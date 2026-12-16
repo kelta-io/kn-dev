@@ -43,6 +43,12 @@
         }
       }
     },
+    "assignWhen": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4000,
+      "description": "A BOOLEAN formula over the record (kn-dev spec p10/04 R26). Absent: the number is assigned at create. Present: the field is null on create and assigned by the first write after which the formula is true and the field is still null, in that write's transaction, so a draft takes no number. An assigned number is never cleared or reassigned. `PRIORVALUE`, `LOOKUP` and `DECIDE` are refused."
+    },
     "gapless": {
       "type": "boolean",
       "default": false,

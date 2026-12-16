@@ -393,7 +393,8 @@ impl Parts {
         let emitter = crate::testing::emitter_on(db).await;
         let hooks = crate::wiring::hooks(&registry, &settings, &crate::testing::grants_on(db)).unwrap();
         let pipeline = Pipeline::new(registry.clone(), Arc::new(hooks), emitter.clone())
-            .with_field_keys(crate::testing::test_field_keys());
+            .with_field_keys(crate::testing::test_field_keys())
+            .with_settings(settings.clone());
         let loader = Loader::new(registry, emitter.clone());
         let provisioner = Provisioner::new(
             pipeline.clone(),
@@ -494,6 +495,15 @@ impl Harness {
             true,
         )
         .await
+    }
+
+    /// [`Harness::with_ledger`] with platform settings `(key, value)` written first.
+    async fn with_ledger_settings(pool: PgPoolOptions, connect: PgConnectOptions, settings: &[(&str, &str)]) -> Self {
+        let tdb = provisioned(pool, connect).await;
+        for (key, value) in settings {
+            tdb.run_as_platform(&platform_setting(key, value)).await;
+        }
+        Self::on_checked(tdb, core_metadata::GroupChecks::default(), true).await
     }
 
     /// With the group checks `checks` registered (kn-dev spec p10/02 R22), on [`provisioned`]'s

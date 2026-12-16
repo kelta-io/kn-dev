@@ -1269,6 +1269,7 @@ pub fn posting_stamps(
                     hash: hash.clone(),
                     posted_at: posted_at.clone(),
                     reverses,
+                    last: line + 1 == members.len(),
                 },
             );
         }

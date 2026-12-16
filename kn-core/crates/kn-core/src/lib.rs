@@ -380,6 +380,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         .with_host_source(Arc::new(host_data.clone()))
         .with_quota(Arc::new(quotas.clone()))
         .with_field_keys(field_keys.clone())
+        .with_settings(settings.clone())
         .with_record_lock(core_approvals::record_lock())
         // Kn-dev spec p10/04 R9: the ledger's balance check, registered once here (p10/02 R22).
         .with_group_checks(core_metadata::GroupChecks::new(vec![Arc::new(

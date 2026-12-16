@@ -51,6 +51,9 @@ pub struct WriteSession {
     /// What the next ledger entry's create stamps (kn-dev spec p10/04 R4, R10): set by a posting
     /// before each operation, the only way a ledger's system fields are written.
     ledger: Mutex<Option<crate::ledger_group::EntryStamp>>,
+    /// The rollup parents of the entries of a posting group written so far (kn-dev spec p10/04
+    /// R12): recomputed once, after the group's last entry.
+    deferred: Mutex<crate::rollups::Parents>,
 }
 
 impl std::fmt::Debug for WriteSession {
@@ -83,6 +86,7 @@ impl WriteSession {
             calls: AtomicU64::new(0),
             state: Mutex::new(None),
             ledger: Mutex::new(None),
+            deferred: Mutex::new(crate::rollups::Parents::new()),
         }
     }
 
@@ -97,6 +101,19 @@ impl WriteSession {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
+    }
+
+    /// Holds `parents` for the end of the posting group (R12).
+    pub fn defer_rollups(&self, parents: crate::rollups::Parents) {
+        self.deferred
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .extend(parents);
+    }
+
+    /// Takes the parents held for the posting group's one recompute.
+    pub fn take_deferred_rollups(&self) -> crate::rollups::Parents {
+        std::mem::take(&mut *self.deferred.lock().unwrap_or_else(std::sync::PoisonError::into_inner))
     }
 
     /// The request's instant: what every guest's clock reads and what stage 9 stamps.

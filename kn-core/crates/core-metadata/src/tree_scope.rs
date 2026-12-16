@@ -228,7 +228,17 @@ mod tests {
             .collect();
         assert_eq!(
             written,
-            ["list-views", "ui-hierarchies", "currencies", "fx-rates"],
+            [
+                "list-views",
+                "ui-hierarchies",
+                "currencies",
+                "fx-rates",
+                "calendars",
+                "calendar-rules",
+                "calendar-days",
+                "period-schedules",
+                "cutoff-rules"
+            ],
             "only the packaged rows that declare it are root-write"
         );
         // Kn-dev spec p9/07 R14: `org-assignments` is placed in the tree; kn-dev spec p9/06: so is
@@ -242,6 +252,8 @@ mod tests {
             "flow-runs",
             "flow-signals",
             "org-assignments",
+            // Spec p10/01: a transition is written at the node of the record it moves.
+            "record-transitions",
         ];
         for name in placed {
             assert_eq!(

@@ -1985,6 +1985,72 @@ mod tests {
         assert!(render(&s, &DdlOp::AddNodeMeter { table: "a\"b".into() }).is_err());
     }
 
+    /// Kn-dev spec p10/04 R2, R21: the ledger's guards, golden: the row guard, the truncate guard,
+    /// the deferred balance trigger naming its three columns, the balance and group indexes (each
+    /// dropped first, so it reruns), and the matching drop.
+    #[test]
+    fn ledger_guard_golden_sql() {
+        let s = schema();
+        let op = DdlOp::CreateLedgerGuards {
+            table: "books".into(),
+            amount_column: "f_amount".into(),
+            currency_column: "f_amount_currency".into(),
+            posting_key_column: "f_posting_key".into(),
+            entry_group_column: "f_entry_group".into(),
+            line_column: "f_line".into(),
+            balance_index: vec!["f_account".into(), "f_amount_currency".into(), "f_effective".into()],
+        };
+        let table = "\"t_0192f1a2b3c4d5e6f708192a3b4c5d6e\".\"books\"";
+        let sql = render(&s, &op).unwrap();
+        assert_eq!(
+            sql,
+            vec![
+                format!("DROP TRIGGER IF EXISTS kn_ledger_row_guard ON {table}"),
+                format!("DROP TRIGGER IF EXISTS kn_ledger_truncate_guard ON {table}"),
+                format!("DROP TRIGGER IF EXISTS kn_ledger_balance ON {table}"),
+                format!(
+                    "CREATE TRIGGER kn_ledger_row_guard BEFORE UPDATE OR DELETE ON {table} \
+                     FOR EACH ROW EXECUTE FUNCTION public.kn_ledger_append_only()"
+                ),
+                format!(
+                    "CREATE TRIGGER kn_ledger_truncate_guard BEFORE TRUNCATE ON {table} \
+                     FOR EACH STATEMENT EXECUTE FUNCTION public.kn_ledger_append_only()"
+                ),
+                format!(
+                    "CREATE CONSTRAINT TRIGGER kn_ledger_balance AFTER INSERT ON {table} DEFERRABLE INITIALLY DEFERRED \
+                     FOR EACH ROW EXECUTE FUNCTION public.kn_ledger_balanced('f_amount', 'f_amount_currency', 'f_posting_key')"
+                ),
+                "DROP INDEX IF EXISTS \"t_0192f1a2b3c4d5e6f708192a3b4c5d6e\".\"le_books\"".to_owned(),
+                format!(
+                    "CREATE INDEX \"le_books\" ON {table} (\"tenant_id\", \"f_account\", \"f_amount_currency\", \"f_effective\")"
+                ),
+                "DROP INDEX IF EXISTS \"t_0192f1a2b3c4d5e6f708192a3b4c5d6e\".\"lg_books\"".to_owned(),
+                format!(
+                    "CREATE INDEX \"lg_books\" ON {table} (\"tenant_id\", \"org_node_id\", \"f_entry_group\", \"f_line\")"
+                ),
+            ]
+        );
+        let drop = render(&s, &DdlOp::DropLedgerGuards { table: "books".into() }).unwrap();
+        assert_eq!(
+            drop,
+            LEDGER_TRIGGERS
+                .iter()
+                .map(|name| format!("DROP TRIGGER IF EXISTS {name} ON {table}"))
+                .collect::<Vec<_>>()
+        );
+        // A hostile column name never reaches the statement.
+        let hostile = DdlOp::CreateLedgerGuards {
+            table: "books".into(),
+            amount_column: "f_amount'); DROP".into(),
+            currency_column: "c".into(),
+            posting_key_column: "k".into(),
+            entry_group_column: "g".into(),
+            line_column: "l".into(),
+            balance_index: vec!["a".into()],
+        };
+        assert!(render(&s, &hostile).is_err());
+    }
+
     /// Kn-dev spec p9/11 R10: a rebuild names only the session's tenant and the quota's id, and
     /// without `fill` only empties the meter.
     #[test]

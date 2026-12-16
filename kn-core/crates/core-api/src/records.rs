@@ -37,7 +37,7 @@ use core_model::Collection;
 use core_query::{
     DeleteOptions, DiffTarget, Engine, EngineError, Fresh, Page, PageLimits, QueryError, ReadScope, Resolved,
 };
-use core_query::{aggregate, grammar, include};
+use core_query::{aggregate, grammar, include, running};
 use core_settings::api::RequestHead;
 use futures::future::BoxFuture;
 use kn_db::{Db, DbError, TenantScope, TenantTx};
@@ -970,6 +970,11 @@ pub fn aggregate_read<G: Gate>(
         // Kn-dev spec p2/43 R8.
         auto_max_buckets: view.u64_or(aggregate::AUTO_MAX_BUCKETS, 100),
         week_start: i8::try_from(view.u64_or(aggregate::WEEK_START, 1)).unwrap_or(1),
+        // Kn-dev spec p10/03 R28.
+        money_rounding: core_catalogs::money::RoundingMode::parse(
+            &view.get_or(aggregate::MONEY_ROUNDING, String::new()),
+        )
+        .unwrap_or(core_catalogs::money::RoundingMode::HalfEven),
     };
     gate.aggregate_refused(collection.name(), params)?;
     let naming = aggregate::naming_parameters();
@@ -2087,6 +2092,15 @@ fn wants_transitions(params: &[(String, String)]) -> bool {
         .is_some_and(|(_, value)| value == "true")
 }
 
+/// Kn-dev spec p10/04 R22: whether a list asks for `meta.runningBalance` (`runningBalance=true`).
+fn wants_running(params: &[(String, String)]) -> bool {
+    params
+        .iter()
+        .rev()
+        .find(|(key, _)| key == running::PARAMETER)
+        .is_some_and(|(_, value)| value == "true")
+}
+
 /// R19: `400 pageTooLarge` when a page that asks for transitions is past
 /// `lifecycles.max-list-transitions` rows.
 fn transitions_page(size: u64, cap: u64) -> Result<(), Failure> {
@@ -2276,6 +2290,15 @@ async fn perform<G: Gate>(
             };
             let mut query =
                 grammar::parse_with_related_sorts(params, collection, in_max, &related).map_err(ApiError::from)?;
+            // Kn-dev spec p10/04 R22: a running balance reads the ledger's fixed order.
+            let running = match (&collection.ledger, wants_running(params)) {
+                (Some(spec), true) => {
+                    let code = running::check(collection, spec, params, &query).map_err(ApiError::from)?;
+                    query.sort = running::order(collection, spec).map_err(ApiError::from)?;
+                    Some((spec, code))
+                }
+                _ => None,
+            };
             // Kn-dev spec p2/42 R11, R14: every step of a walk meets the read scope.
             let depth = view.u64_or(HIERARCHY_MAX_DEPTH, core_query::hierarchy::DEFAULT_MAX_DEPTH);
             core_query::hierarchy::bind(&mut query.filters, scope.conditions(), depth);
@@ -2434,6 +2457,34 @@ async fn perform<G: Gate>(
             }
             if with_transitions {
                 transition_metas(call, tx, collection, caller, &listed.records, &mut resources).await?;
+            }
+            if let Some((spec, code)) = &running {
+                let ids: Vec<String> = listed
+                    .records
+                    .iter()
+                    .filter_map(|r| r.get("id").and_then(Value::as_str).map(str::to_owned))
+                    .collect();
+                let max = view.u64_or(running::MAX_ROWS, running::DEFAULT_MAX_ROWS);
+                let sums = running::balances(tx, collection, spec, &query.filters, scope, &ids, max).await?;
+                let exponent = collection
+                    .field(&spec.amount)
+                    .and_then(|f| f.currency_table().exponent(code))
+                    .unwrap_or(2);
+                for (record, resource) in listed.records.iter().zip(resources.iter_mut()) {
+                    let sum = record
+                        .get("id")
+                        .and_then(Value::as_str)
+                        .and_then(|id| sums.get(id))
+                        .and_then(|sum| sum.parse::<i128>().ok());
+                    if let (Some(sum), Some(object)) = (sum, resource.as_object_mut()) {
+                        let slot = object
+                            .entry("meta")
+                            .or_insert_with(|| Value::Object(serde_json::Map::new()));
+                        if let Some(meta) = slot.as_object_mut() {
+                            meta.insert("runningBalance".into(), running::money_object(sum, exponent, code));
+                        }
+                    }
+                }
             }
             state.gate.label_relationships(tx, collection, &mut resources).await?;
             omit_listed(collection, &mut resources);
