@@ -91,6 +91,14 @@ export {
   search,
   startSearchReindex,
 } from './search.ts';
+export {
+  readSnapshot,
+  type SnapshotCapture,
+  type SnapshotItem,
+  type SnapshotItemKind,
+  snapshotItems,
+  snapshotRequest,
+} from './snapshots.ts';
 export type {
   AnyResource,
   CollectionDocument,
