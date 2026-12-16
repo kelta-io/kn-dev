@@ -42,6 +42,7 @@ use crate::collections::Scopes;
 use crate::tenancy::CoreSegments;
 use crate::testing::migrated;
 
+mod erasure;
 mod flow_runs;
 mod golden;
 mod hierarchy;

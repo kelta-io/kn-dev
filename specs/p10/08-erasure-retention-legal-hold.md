@@ -1,6 +1,18 @@
 # P10.08 — Erasure, retention and legal hold: anonymize or delete personal data, on schedule or on request
 
-> **Status:** ⚪ Draft (2026-12-15). Security slice: it permanently destroys tenant data, changes
+> **Status:** 🟡 Partly built (2026-12-16, first piece). Built: the data model and migration `0360`
+> (field erasure attributes, retention policies, erasure rules and reasons, legal holds, erasure
+> requests and items, the tombstone proof columns on `record_tombstone`, `erasedAt`, `allowErasure`,
+> `erasureDeleteAllowed`), the permissions and the settings, the `ERASURE` history source and
+> `ERASED` change type, the hold check in the write pipeline (R30-R32), the erase operation
+> (`Pipeline::erase`, R11-R14, R16, R43, R44), the request, hold, policy and rule hooks (status
+> machine, session-only, quotas, audit), the three jobs (`core.retention.apply`, `core.erasure.plan`,
+> `core.erasure.execute`) and the 14 audit event types. Not built: the field checks of R1-R3 on
+> `fields` writes, the override permission of a delete erasure of a sealed record (a job answers
+> `sealed`), history and audit retention skipping held records (R33), the purge hold blocker
+> (R45), `kn erasure reapply` (R40), the user anonymization path of R18 and the audit redaction of
+> R46, the kn-files `attachments` consumer (R15), the generated report (R39), formula recompute on an
+> anonymizing write, and the shell pages. Draft of 2026-12-15. Security slice: it permanently destroys tenant data, changes
 > who may delete and what a delete means, and touches the record pipeline, history, search, files
 > and the audit trail. Craig reviews the spec; the reviewer bot reviews it too.
 > **Repos:** kn-core (`core-metadata`, `core-model`, `core-jobs`, `core-search`, `core-authz`,
@@ -91,7 +103,7 @@ builds them with flows and views; this slice supplies the erasure those call).
 | R5 | `retention-policies` is a config type with natural key `collectionId:name`, a master-detail child of `collections` (as `validation-rules`, p2/26 and `seal-rules`, p2/47), `moduleWrite: user`, writable with `CUSTOMIZE_APPLICATION`. Attributes: `collectionId`, `name`, `description`, `active` (default `false`: a new policy is inert until activated), `basisField` (a field name of the collection with type `date` or `datetime`, or the system fields `createdAt` or `updatedAt`; required), `retainDays` (1–36 500; the record expires when `basisField` plus `retainDays` is in the past), `condition` (an optional boolean formula over the collection's own fields, compiled on save as a validation-rule condition, p2/26; null result is "does not apply"), `action` (`anonymize` or `delete`), `attachments` (`delete` or `keep`, default `delete`; R15). |
 | R6 | A collection may hold at most `retention.max-policies-per-collection` policies (a setting, seeded 10, p2/40). A system collection takes none (`400 systemCollection`). A formula may not read a protected field (`PROTECTED_FIELD`, as rules do). A field a policy's `basisField` or `condition` names cannot be deleted (`409 IN_USE`, `x-kn-ref` `onDelete: restrict`). Saving a policy whose `basisField` is not indexed answers `201` with `meta.warnings` (`basis-not-indexed`): the job scans in bounded batches instead of an index range. |
 | R7 | **Which records a policy takes.** A record is *due* under a policy when: the policy is `active`; its `basisField` is not null; `basis + retainDays` is before the job's start; `condition` is not false; and, for `anonymize`, `erasedAt` is null. A record due under more than one policy takes the strongest action: `delete` beats `anonymize`. A due record that is **held** (R30) is skipped and counted. |
-| R8 | **The job** `core.retention.apply` (core, tenant scope, `runsAs: system`, no parameters, a seeded `scheduled-jobs` row `retention-apply`, 03:35 UTC, `overlap: skip`, `missedRuns: once`) follows p3/04's retention shape: settings read at the run's start, at most `retention.batch-size` × `retention.max-batches` records per policy per run, output `{dryRun, cutoff, policies: [{collection, policy, matched, erased, deleted, anonymized, held, sealed, locked, failed}], remaining}`. Each record is erased by R11's operation in its own `TenantTx` batch. A run that erased anything audits `retention.applied` once per policy (R38). |
+| R8 | **The job** `core.retention.apply` (core, tenant scope, `runsAs: system`, no parameters, a seeded `scheduled-jobs` row `retention-apply`, 03:35 UTC, `overlap: skip`, `missedRuns: once`) follows p3/04's retention shape: settings read at the run's start, at most `retention.batch-size` × `retention.max-batches` (the shared p3/04 settings) records per policy per run, output `{dryRun, cutoff, policies: [{collection, policy, matched, erased, deleted, anonymized, held, sealed, locked, failed}], remaining}`. Each record is erased by R11's operation in its own `TenantTx` batch. A run that erased anything audits `retention.applied` once per policy (R38). |
 | R9 | **Dry-run first.** The setting `retention.policies.dry-run` (platform and tenant scope, a guard setting a PAT cannot change, seeded `true`, as `audit.retention.dry-run`, p3/04 C10) makes a run count and erase nothing. A tenant turns it off after reading a dry run's output. |
 | R10 | **A policy is a security-grade change.** Creating an `active` policy, activating one, shortening `retainDays`, changing `action` to `delete`, or changing `condition` or `basisField` is classed as an access change for config plans (spec p2/31 R21, R49: a destructive step, and a git apply needs the signed approval, spec p2/37 R10; the implementer confirms the class for this type, as p2/47 R15 does), needs `CUSTOMIZE_APPLICATION`, and audits `retention-policy.changed`. Deactivating or lengthening one is not destructive. |
 
@@ -290,3 +302,29 @@ index in `specs/p10/README.md`, p2/47's status line (amended by R43), p9/12's st
 p2/21's C8 (pii is now enforced), `inventory/features.yaml` (four rows), this status line. A
 **security PR**: it changes the write pipeline, adds a permission and a refusal path to deletes, and
 erases data for good, so it waits for Craig's review (CLAUDE.md rule 10).
+
+## 9. Implementation outcomes (first piece, 2026-12-16)
+
+- **Admin surface.** `legal-holds` and `erasure-requests` are ordinary writable system collections
+  with pipeline hooks (`core-metadata/src/erasure/hooks.rs`), not custom routes: the status
+  machine, the quotas (R42), the `ERASURE_NEEDS_SESSION` refusal (a credential other than an OIDC
+  session) and the audit run as hooks, and the API, the OpenAPI document and the permission model
+  come from the collection definition. `erasure-request-items` and `erasure-tombstones` are
+  read-only logs; the tombstone collection maps the `record_tombstone` table (one tombstone table).
+- **Jobs sweep.** The plan and execute jobs take no `requestId`: each runs every minute from a
+  seeded `scheduled-jobs` row and sweeps the tenant's `PLANNING` and due `CONFIRMED`/`RUNNING`
+  requests. The request row and its `erasure_request_item` rows are the cursor, so a crash resumes
+  at the last committed page.
+- **Hold check** reads `legal_hold` rows through the transaction on every user-collection delete
+  and update (no cache, rule 3). A collection hold's condition that fails to evaluate does not
+  hold. A subject hold walks up the `LOOKUP`/`MASTER_DETAIL` references to `legal-hold.max-depth`.
+- **Seal.** `SealedWrite` gained `erasure`; an anonymizing write passes a rule with `allowErasure`
+  and an erasure by a platform writer is bound by the seal like any caller, so a delete of a sealed
+  record answers `sealed` (the requester-override path of R43 is not built).
+- **Ledger.** An anonymize of a ledger entry sets `kn.erasure_write` (kn-db `TenantTx::erasure_write`)
+  and the append-only trigger lets that one `UPDATE` through; a `delete` erasure of a ledger is
+  `anonymized-instead` (`erasureDeleteAllowed` is forced false on a ledger).
+- **Tombstone.** An anonymize inserts a `record_tombstone` row with `erasure_mode` `anonymize`; a
+  delete's p10/17 tombstone gets the proof columns. Analytics' "deleted" source skips the
+  `anonymize` rows.
+- **Writer.** `PlatformWriter::ERASURE` is held by `kn-core/src/erasure_jobs.rs` only (scan-pinned).

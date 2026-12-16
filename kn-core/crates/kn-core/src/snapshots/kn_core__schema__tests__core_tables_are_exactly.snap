@@ -90,6 +90,10 @@ edge_route_policy
 edge_route_version
 egress_host
 email_suppression
+erasure_reason
+erasure_request
+erasure_request_item
+erasure_rule
 event_dead_letter
 event_type
 federated_user_receipt
@@ -114,6 +118,7 @@ job_queue_dead
 job_run
 job_type
 kn_export_catalog_guard
+legal_hold
 lifecycle
 list_view
 member_quota
@@ -198,6 +203,7 @@ reach_relation
 record_tombstone
 record_transition
 record_version
+retention_policy
 sandbox
 scheduled_job
 seal_rule

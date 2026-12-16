@@ -68,6 +68,10 @@ pub struct FieldAttributes {
     pub derive: Option<core_model::DeriveSpec>,
     /// `money` (kn-dev spec p10/03 R2): a MONEY field's currency rule and bounds.
     pub money: Option<core_model::MoneySpec>,
+    /// `erasureAction` (kn-dev spec p10/08 R1): `clear`, `replace` or `keep`; none is the default.
+    pub erasure_action: Option<core_model::ErasureAction>,
+    /// `erasureReplacement` (R2): the text `replace` writes.
+    pub erasure_replacement: Option<String>,
 }
 
 /// One field of a user collection.
@@ -150,6 +154,8 @@ impl UserField {
             server_only: a.classification == Some(Classification::Secret),
             encrypted: a.encrypted,
             classification: a.classification,
+            erasure_action: a.erasure_action,
+            erasure_replacement: a.erasure_replacement.clone(),
             // Spec p2/27: only the platform writes a rollup or a number.
             system_maintained: a.system_maintained || a.rollup.is_some() || a.auto_number.is_some(),
             type_config: a.type_config.clone(),
@@ -476,7 +482,8 @@ macro_rules! field_select {
                    FROM global_picklist g WHERE g.tenant_id=f.tenant_id AND g.name=f.picklist->>'global') \
                 ELSE f.picklist END::text, f.formula::text, coalesce(f.encrypted, false), f.classification, \
                 f.rollup::text, f.auto_number::text, coalesce(f.searchable, false), \
-                coalesce(f.hierarchical, false), f.applicable_when, f.derive::text, f.money::text ",
+                coalesce(f.hierarchical, false), f.applicable_when, f.derive::text, f.money::text, \
+                f.erasure_action, f.erasure_replacement ",
             $from
         )
     };
@@ -876,6 +883,15 @@ fn field(row: &PgRow) -> Result<(Uuid, UserField), DbError> {
                 .map(serde_json::from_value)
                 .transpose()
                 .map_err(|error| DbError::Database(sqlx::Error::Decode(format!("field money: {error}").into())))?,
+            erasure_action: row
+                .try_get::<Option<String>, _>(30)?
+                .map(|text| {
+                    core_model::ErasureAction::parse(&text).ok_or_else(|| {
+                        DbError::Database(sqlx::Error::Decode(format!("field.erasure_action: {text}").into()))
+                    })
+                })
+                .transpose()?,
+            erasure_replacement: row.try_get(31)?,
         },
     };
     Ok((row.try_get(1)?, field))

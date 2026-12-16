@@ -448,8 +448,8 @@ impl Erasure {
     pub async fn retention(&self, tenant: &TenantScope) -> Result<TypeOutput, BoxError> {
         let view = self.records.settings().tenant(tenant.id()).await.ok();
         let get = |key: &str, default: u64| view.as_ref().map_or(default, |v| v.u64_or(key, default));
-        let batch = i64::try_from(get("retention.batch-size", 200)).unwrap_or(200);
-        let batches = get("retention.max-batches", 50);
+        let batch = i64::try_from(get("retention.batch-size", 1000)).unwrap_or(200);
+        let batches = get("retention.max-batches", 20);
         let dry = view
             .as_ref()
             .is_none_or(|v| v.get_or::<bool>("retention.policies.dry-run", true));

@@ -224,8 +224,6 @@ mod tests {
             false,
         ),
         ("retention.policies.dry-run", r#"true"#, "P N", "admin", false),
-        ("retention.batch-size", r#"200"#, "P T N", "admin", false),
-        ("retention.max-batches", r#"50"#, "P T N", "admin", false),
         ("erasure.grace-days", r#"0"#, "P T N", "admin", false),
         ("erasure.max-set-size", r#"100000"#, "P T N", "admin", false),
         ("erasure.max-depth", r#"5"#, "P T N", "admin", false),

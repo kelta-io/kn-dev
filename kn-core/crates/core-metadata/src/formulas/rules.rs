@@ -101,6 +101,10 @@ pub(crate) fn prospective(record: &Record, formula: Option<FormulaSpec>) -> Resu
             applicable_when: string("applicableWhen").filter(|expression| !expression.trim().is_empty()),
             derive: crate::derive::attribute(record),
             money: crate::money::attribute(record).ok().flatten(),
+            erasure_action: string("erasureAction")
+                .as_deref()
+                .and_then(core_model::ErasureAction::parse),
+            erasure_replacement: string("erasureReplacement"),
             relationship_name: string("relationshipName"),
             inverse_name: string("inverseName"),
         },

@@ -9170,12 +9170,14 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/08"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: partial
   owns: []
   docs:
     - "kn-dev:specs/p10/08-erasure-retention-legal-hold.md"
-  tests: []
-  notes: ""
+  tests:
+    - "kn-dev:acceptance/api/tests/erasure.spec.ts"
+    - "kn-dev:kn-core/crates/kn-core/src/records_it/erasure.rs"
+  notes: "First piece built (2026-12-16): spec p10/08 Status lists what is not built."
 
 - id: core.erasure.subject-request
   name: "Erasure, retention and legal hold (subject-request)"
@@ -9184,12 +9186,14 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/08"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: partial
   owns: []
   docs:
     - "kn-dev:specs/p10/08-erasure-retention-legal-hold.md"
-  tests: []
-  notes: ""
+  tests:
+    - "kn-dev:acceptance/api/tests/erasure.spec.ts"
+    - "kn-dev:kn-core/crates/kn-core/src/records_it/erasure.rs"
+  notes: "First piece built (2026-12-16): spec p10/08 Status lists what is not built."
 
 - id: core.retention.policies
   name: "Erasure, retention and legal hold (policies)"
@@ -9198,12 +9202,14 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/08"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: partial
   owns: []
   docs:
     - "kn-dev:specs/p10/08-erasure-retention-legal-hold.md"
-  tests: []
-  notes: ""
+  tests:
+    - "kn-dev:acceptance/api/tests/retention-policies.spec.ts"
+    - "kn-dev:kn-core/crates/kn-core/src/records_it/erasure.rs"
+  notes: "First piece built (2026-12-16): spec p10/08 Status lists what is not built."
 
 - id: core.legal-hold
   name: "Erasure, retention and legal hold (legal-hold)"
@@ -9212,12 +9218,14 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/08"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: partial
   owns: []
   docs:
     - "kn-dev:specs/p10/08-erasure-retention-legal-hold.md"
-  tests: []
-  notes: ""
+  tests:
+    - "kn-dev:acceptance/api/tests/legal-holds.spec.ts"
+    - "kn-dev:kn-core/crates/kn-core/src/records_it/erasure.rs"
+  notes: "First piece built (2026-12-16): spec p10/08 Status lists what is not built."
 
 - id: core.api.wire-ids
   name: "Wire ids (wire-ids)"
