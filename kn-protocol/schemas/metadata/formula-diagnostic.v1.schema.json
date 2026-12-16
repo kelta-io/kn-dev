@@ -46,7 +46,15 @@
         "DECISION_NO_MATCH",
         "DECISION_AMBIGUOUS",
         "DECISION_LIMIT",
-        "DECISION_INPUT_INVALID"
+        "DECISION_INPUT_INVALID",
+        "FX_RATE_NOT_FOUND",
+        "FX_SOURCE_REQUIRED",
+        "MONEY_CURRENCIES_UNAVAILABLE",
+        "MONEY_CURRENCY",
+        "MONEY_CURRENCY_MISMATCH",
+        "MONEY_ROUNDING_MODE",
+        "MONEY_ROUNDING_REQUIRED",
+        "MONEY_SCALE"
       ]
     },
     "message": {

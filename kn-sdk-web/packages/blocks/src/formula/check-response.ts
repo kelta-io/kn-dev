@@ -41,6 +41,14 @@ const CODES: Record<FormulaDiagnostic['code'], true> = {
   DECISION_AMBIGUOUS: true,
   DECISION_LIMIT: true,
   DECISION_INPUT_INVALID: true,
+  FX_RATE_NOT_FOUND: true,
+  FX_SOURCE_REQUIRED: true,
+  MONEY_CURRENCIES_UNAVAILABLE: true,
+  MONEY_CURRENCY: true,
+  MONEY_CURRENCY_MISMATCH: true,
+  MONEY_ROUNDING_MODE: true,
+  MONEY_ROUNDING_REQUIRED: true,
+  MONEY_SCALE: true,
 };
 const INFERRED: Record<FormulaEnvironmentInferredType, true> = {
   TEXT: true,
