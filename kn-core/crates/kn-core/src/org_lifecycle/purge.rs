@@ -284,7 +284,12 @@ impl Purge {
             tx.commit().await?;
             return Ok(Step::Done);
         }
-        let found = super::blockers::find(&mut tx, self.records.engine().pipeline().registry(), row.node).await?;
+        let found = super::blockers::find(
+            &mut tx,
+            self.records.engine().pipeline().registry(),
+            self.records.settings(),
+            row.node,
+        ).await?;
         if !found.is_empty() {
             let pending = self.block(&mut tx, id, row.node, phase::WORK, found).await?;
             self.outbox_commit(tx, pending).await?;
@@ -350,7 +355,12 @@ impl Purge {
         };
         // R45: a resumed purge checks R40's blockers again before it erases more records.
         if cursor["checked"] != json!(true) && matches!(at.as_str(), phase::WORK | phase::OTHER | phase::RECORDS) {
-            let found = super::blockers::find(&mut tx, self.records.engine().pipeline().registry(), row.node).await?;
+            let found = super::blockers::find(
+            &mut tx,
+            self.records.engine().pipeline().registry(),
+            self.records.settings(),
+            row.node,
+        ).await?;
             if !found.is_empty() {
                 let pending = self.block(&mut tx, id, row.node, &at, found).await?;
                 self.outbox_commit(tx, pending).await?;

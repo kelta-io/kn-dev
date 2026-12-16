@@ -52,6 +52,77 @@ pub fn effective_action(field: &Field) -> ErasureAction {
     }
 }
 
+/// The `fields` write checks of R1-R3 over the stored row `after`: `erasureReplacement` only with
+/// `replace` and only on a string-storage type (`400 VALIDATION_FAILED` at it), `keep` never on a
+/// `secret` (`400` at `erasureAction`), and a `required` field whose effective action is `clear`
+/// without a replacement is `400 ERASURE_REQUIRED_FIELD` at `erasureAction` (`meta.field`).
+pub fn field_problems(
+    entry: Option<&core_catalogs::FieldTypeEntry>,
+    after: &Record,
+) -> Vec<crate::error::FieldError> {
+    use crate::definitions::{flag, invalid, text};
+    use crate::error::FieldError;
+    let class = text(after, "classification").and_then(core_model::Classification::parse);
+    let action = text(after, "erasureAction");
+    let replacement = text(after, "erasureReplacement");
+    let mut errors = Vec::new();
+    if let Some(action) = action
+        && !matches!(action, "clear" | "replace" | "keep")
+    {
+        errors.push(invalid("erasureAction", "erasureAction is clear, replace or keep"));
+        return errors;
+    }
+    if replacement.is_some() && action != Some("replace") {
+        errors.push(invalid("erasureReplacement", "erasureReplacement needs erasureAction replace"));
+    }
+    if action == Some("replace") {
+        let stringy = entry.is_none_or(|e| {
+            matches!(
+                e.storage_type,
+                Some(core_catalogs::StorageType::String | core_catalogs::StorageType::Text)
+            ) && !e.config().many
+        });
+        match replacement {
+            _ if !stringy => errors.push(invalid(
+                "erasureAction",
+                "replace is allowed on a string or text field only",
+            )),
+            None | Some("") => errors.push(invalid("erasureReplacement", "replace needs an erasureReplacement")),
+            Some(r) if r.chars().count() > 200 => {
+                errors.push(invalid("erasureReplacement", "erasureReplacement is at most 200 characters"));
+            }
+            Some(r) => {
+                let sample = r.replace("{id}", &Uuid::nil().to_string());
+                if let Some(max) = after.get("maxLength").and_then(Value::as_u64)
+                    && sample.chars().count() as u64 > max
+                {
+                    errors.push(invalid(
+                        "erasureReplacement",
+                        "erasureReplacement is longer than the field's maxLength",
+                    ));
+                }
+            }
+        }
+    }
+    let secret = class == Some(core_model::Classification::Secret);
+    if secret && action == Some("keep") {
+        errors.push(invalid("erasureAction", "A secret field is always cleared; it cannot be kept"));
+    }
+    let clears = secret || action == Some("clear") || (action.is_none() && class.is_some());
+    if clears && flag(after, "required") {
+        let mut error = FieldError::new(
+            "erasureAction",
+            "ERASURE_REQUIRED_FIELD",
+            "A required field cannot be cleared by an erasure: choose erasureAction replace, or drop required",
+        );
+        if let Some(name) = text(after, "name") {
+            error.meta.insert("field".into(), Value::String(name.to_owned()));
+        }
+        errors.push(error);
+    }
+    errors
+}
+
 /// Whether an erasure may touch `field` at all: a stored value of the collection's own, never an
 /// audit stamp, the id, the node, `erasedAt`, a companion (cleared with its parent) or a value the
 /// platform computes (R3).
@@ -382,6 +453,77 @@ pub async fn matching(
         .and_then(|key| subjects.get(&key).map(|h| (*h).clone())))
 }
 
+/// What the active holds hold, as the history retention job needs it (R33).
+#[derive(Clone, Debug, Default)]
+pub struct HeldSet {
+    /// The collections a collection hold names (with or without a condition: history keeps the
+    /// whole collection, which preserves more than the hold requires and never less).
+    pub collections: Vec<String>,
+    /// The subjects of the subject holds and every record below them, to `legal-hold.max-depth`
+    /// over every reference field.
+    pub records: Vec<Uuid>,
+}
+
+/// The most records one subject walk collects for the history job; past it the job fails and
+/// retries rather than delete a version of a record that may be held.
+pub const HELD_SET_MAX: usize = 1_000_000;
+
+/// The records and collections the tenant's active holds hold (R33), for a job that works on rows
+/// without loading their records. `Err(WriteError::Internal)` when a walk passes [`HELD_SET_MAX`].
+pub async fn held_set(tx: &mut Tx<'_, '_>, settings: &kn_settings::Settings) -> Result<HeldSet, WriteError> {
+    let holds = active_holds(tx).await?;
+    let mut held = HeldSet::default();
+    let mut roots: Vec<(String, Uuid)> = Vec::new();
+    for hold in &holds {
+        match &hold.scope {
+            HoldScope::Collection { collection, .. } => {
+                if !held.collections.contains(collection) {
+                    held.collections.push(collection.clone());
+                }
+            }
+            HoldScope::Subject { collection, id } => roots.push((collection.clone(), *id)),
+        }
+    }
+    if roots.is_empty() {
+        return Ok(held);
+    }
+    let depth = match tx.tenant() {
+        Some(tenant) => settings.tenant(tenant).await.map_or(DEFAULT_HOLD_DEPTH, |view| {
+            view.u64_or(HOLD_MAX_DEPTH, DEFAULT_HOLD_DEPTH)
+        }),
+        None => DEFAULT_HOLD_DEPTH,
+    };
+    let graph = edges(tx).await?;
+    let mut seen: BTreeSet<Uuid> = roots.iter().map(|(_, id)| *id).collect();
+    let mut frontier: BTreeMap<String, Vec<Uuid>> = BTreeMap::new();
+    for (collection, id) in roots {
+        frontier.entry(collection).or_default().push(id);
+    }
+    for _ in 0..depth {
+        let mut next: BTreeMap<String, Vec<Uuid>> = BTreeMap::new();
+        for (parent, ids) in &frontier {
+            for edge in graph.iter().filter(|e| &e.parent == parent) {
+                for id in referencers(tx, edge, ids, i64::try_from(HELD_SET_MAX).unwrap_or(i64::MAX)).await? {
+                    if seen.insert(id) {
+                        next.entry(edge.child.clone()).or_default().push(id);
+                    }
+                }
+                if seen.len() > HELD_SET_MAX {
+                    return Err(WriteError::Internal(
+                        "the legal holds reach more records than history retention can list".to_owned(),
+                    ));
+                }
+            }
+        }
+        if next.is_empty() {
+            break;
+        }
+        frontier = next;
+    }
+    held.records = seen.into_iter().collect();
+    Ok(held)
+}
+
 /// A hold's condition over the stored record: true, or not (false, null and an evaluation error are
 /// "does not hold": a hold with a broken condition must not freeze a whole collection by accident,
 /// and its creation compiled it).
@@ -671,6 +813,9 @@ pub struct Cause<'a> {
     pub request: Option<Uuid>,
     /// The retention policy's name.
     pub policy: Option<&'a str>,
+    /// The seal-rule override permissions the request's confirmer held on this collection (R43): a
+    /// delete erasure of a sealed record passes a rule whose `overrideBy` is among them.
+    pub overrides: Option<&'a BTreeSet<String>>,
 }
 
 /// The tombstone of an erasure (R16): the p10/17 row with the mode, the erased field names and

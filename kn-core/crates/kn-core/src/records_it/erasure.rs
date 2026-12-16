@@ -52,6 +52,7 @@ async fn erase(h: &Harness, collection: &str, id: &str, mode: Mode) -> Outcome {
             id,
             mode,
             Cause::default(),
+            &mut Vec::new(),
         )
         .await
         .unwrap();

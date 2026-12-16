@@ -307,6 +307,7 @@ impl SealHook for Stage {
                     .admissions
                     .and_then(|admissions| admissions.entry(collection.name()))
                     .is_some_and(|entry| entry.holds(permission))
+                    || write.overrides.is_some_and(|held| held.contains(permission))
             };
             let overridden = blocking
                 .iter()

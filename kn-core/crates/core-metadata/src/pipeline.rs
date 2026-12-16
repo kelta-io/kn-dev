@@ -681,19 +681,23 @@ impl Written {
 
 /// What a seal check guards: a delete, and whether the write is an erasure (kn-dev spec p10/08).
 #[derive(Clone, Copy)]
-struct SealMode {
+struct SealMode<'a> {
     delete: bool,
     erasure: bool,
+    /// The override permissions an erasure's confirmer held (kn-dev spec p10/08 R43).
+    overrides: Option<&'a BTreeSet<String>>,
 }
 
-impl SealMode {
+impl SealMode<'_> {
     const WRITE: Self = Self {
         delete: false,
         erasure: false,
+        overrides: None,
     };
     const DELETE: Self = Self {
         delete: true,
         erasure: false,
+        overrides: None,
     };
 }
 
@@ -1130,9 +1134,13 @@ impl Pipeline {
         collection: &Collection,
         before: &Record,
         body: Option<&Record>,
-        mode: SealMode,
+        mode: SealMode<'_>,
     ) -> Result<Vec<PendingReceipt>, WriteError> {
-        let SealMode { delete, erasure } = mode;
+        let SealMode {
+            delete,
+            erasure,
+            overrides,
+        } = mode;
         let platform =
             !erasure && matches!(request.actor, Actor::Platform(writer) if *writer != PlatformWriter::APPROVALS);
         if collection.seals.is_empty() || platform {
@@ -1150,6 +1158,7 @@ impl Pipeline {
                         body,
                         delete,
                         erasure,
+                        overrides,
                     },
                 )
                 .await?,
@@ -2677,6 +2686,7 @@ impl Pipeline {
         id: Uuid,
         mode: crate::erasure::Mode,
         cause: crate::erasure::Cause<'_>,
+        pending: &mut Vec<PendingReceipt>,
     ) -> Result<crate::erasure::Outcome, WriteError> {
         use crate::erasure::{self, Mode, Outcome};
         if collection.origin != Origin::User {
@@ -2715,7 +2725,11 @@ impl Pipeline {
                 collection,
                 &before,
                 (!delete).then_some(&body),
-                SealMode { delete, erasure: true },
+                SealMode {
+                    delete,
+                    erasure: true,
+                    overrides: cause.overrides,
+                },
             )
             .await
         {
@@ -2747,6 +2761,8 @@ impl Pipeline {
             let release = sqlx::query("RELEASE SAVEPOINT kn_erase");
             on_conn!(tx, |conn| release.execute(conn).await)?;
             crate::tombstone::write(tx, collection, id, &before, request).await?;
+            // The parents' rollups no longer count the record (spec p10/08 R12).
+            pending.extend(self.rollups(tx, request, collection, Some(&before), None).await?);
             erasure::remove_history_and_search(tx, collection, &[id], None).await?;
             erasure::tombstone(tx, collection, id, node, "delete", &names, cause).await?;
             return Ok(Outcome::Erased);
@@ -2761,6 +2777,8 @@ impl Pipeline {
         let after = store::update(tx, collection, id, &body)
             .await?
             .ok_or(WriteError::NotFound)?;
+        // Spec p10/08 R12: a formula reads the cleared row, and the parents' rollups recompute.
+        pending.extend(self.rollups(tx, request, collection, Some(&before), Some(&after)).await?);
         if history::data::tracked(collection) {
             let tenant = tx
                 .tenant()

@@ -109,6 +109,23 @@ pub enum Extra {
     Texts(Vec<String>),
 }
 
+/// The rows legal holds keep from a sweep (kn-dev spec p10/08 R33): `$7` the record ids, `$8` the
+/// collection ids of the tables that take them.
+#[derive(Clone, Debug, Default)]
+pub struct Held {
+    /// Record ids.
+    pub records: Vec<Uuid>,
+    /// Collection ids.
+    pub collections: Vec<Uuid>,
+}
+
+impl Table {
+    /// Whether the selects take the holds' `$7` and `$8`.
+    fn takes_held(&self) -> bool {
+        self.select.contains("$7")
+    }
+}
+
 /// A type's window and dry-run settings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Keys {
@@ -206,6 +223,16 @@ pub trait Log: Send + Sync + 'static {
     fn extra(&self, _view: &View) -> Extra {
         Extra::None
     }
+    /// The rows a legal hold keeps (kn-dev spec p10/08 R33), read at the sweep's start: the
+    /// statements that take `$7` and `$8` skip them. `None` for a type no hold reaches.
+    fn held<'a>(
+        &'a self,
+        _db: &'a Db,
+        _settings: &'a Settings,
+        _tenant: &'a TenantScope,
+    ) -> BoxFuture<'a, Result<Option<Held>, SweepError>> {
+        async { Ok(None) }.boxed()
+    }
     /// Its own step after the sweep (the audit sweep's entry).
     fn finish<'a>(
         &'a self,
@@ -294,6 +321,7 @@ impl<L: Log> Retention<L> {
             deleted: 0,
             remaining: false,
         };
+        let held = self.log.held(&self.db, &self.settings, tenant).await?.unwrap_or_default();
         // Passes over one table share its budget of batches (the history type's age and cap).
         let mut used: Vec<(&'static str, u64)> = Vec::new();
         for table in self.log.tables() {
@@ -305,7 +333,7 @@ impl<L: Log> Retention<L> {
                 }
             };
             used[index].1 = self
-                .table(tenant, table, cutoff_us, extra, used[index].1, &mut summary)
+                .table(tenant, table, cutoff_us, extra, &held, used[index].1, &mut summary)
                 .await?;
         }
         let labels = |outcome: &'static str| [KeyValue::new("type", self.log.key()), KeyValue::new("outcome", outcome)];
@@ -332,6 +360,7 @@ impl<L: Log> Retention<L> {
         table: &Table,
         cutoff_us: i64,
         extra: &Extra,
+        held: &Held,
         used: u64,
         summary: &mut Summary,
     ) -> Result<u64, SweepError> {
@@ -363,6 +392,11 @@ impl<L: Log> Retention<L> {
                 Extra::None => query,
                 Extra::Int(value) => query.bind(*value),
                 Extra::Texts(values) => query.bind(values.clone()),
+            };
+            let query = if table.takes_held() {
+                query.bind(held.records.clone()).bind(held.collections.clone())
+            } else {
+                query
             };
             let rows: Vec<(i64, Uuid)> = query.fetch_all(tx.conn()).await?;
             let count = u64::try_from(rows.len()).unwrap_or(0);

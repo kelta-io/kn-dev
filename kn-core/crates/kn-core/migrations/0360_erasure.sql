@@ -115,6 +115,9 @@ CREATE TABLE erasure_request (
     started_at timestamptz,
     finished_at timestamptz,
     cursor jsonb,
+    -- R43: per collection, the seal-rule `overrideBy` permissions the confirmer held when confirming
+    -- (permission names only): a delete erasure of a sealed record passes only where they cover it.
+    override_permissions jsonb NOT NULL DEFAULT '{}'::jsonb,
     created_at timestamptz NOT NULL DEFAULT now(),
     created_by uuid,
     updated_at timestamptz NOT NULL,

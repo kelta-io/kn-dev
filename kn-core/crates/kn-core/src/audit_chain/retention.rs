@@ -36,6 +36,8 @@ const BLOCKS: &str = "SELECT block_no, count(*)::bigint, max(occurred_at) < $3::
      FROM audit_event WHERE tenant_id = $1 AND retention_class = $2 AND block_no IS NOT NULL \
      GROUP BY block_no ORDER BY block_no LIMIT $4";
 const CLASSES: &str = "SELECT DISTINCT class FROM audit_block WHERE tenant_id = $1";
+const HELD: &str = "SELECT EXISTS (SELECT 1 FROM legal_hold WHERE tenant_id = $1 AND status = 'ACTIVE' \
+     AND suspend_audit_retention AND (expires_at IS NULL OR expires_at > now()))";
 const DELETE: &str = "SELECT audit_retention_delete($1, $2, $3)";
 const USAGE: &str = "UPDATE audit_storage_usage SET stored_bytes = GREATEST(0, stored_bytes - $2), \
      stored_rows = GREATEST(0, stored_rows - $3), updated_at = now() WHERE tenant_id = $1";
@@ -85,6 +87,34 @@ impl AuditRetention {
         let (default_days, class_days, dry_run) = (bounds.default_days, &bounds.class_days, bounds.dry_run);
         let now = Timestamp::now();
         let tenant_id = tenant.id().as_uuid();
+        // Kn-dev spec p10/08 R33: while an active hold suspends audit retention, nothing is deleted.
+        let held = {
+            let mut tx = self
+                .db
+                .begin_tenant(tenant, kn_db::NodeBinding::root("kn-core:audit_chain/retention"))
+                .await
+                .map_err(|e| e.to_string())?;
+            let held: bool = sqlx::query_scalar(HELD)
+                .bind(tenant_id)
+                .fetch_one(tx.conn())
+                .await
+                .map_err(|e| e.to_string())?;
+            tx.rollback().await.map_err(|e| e.to_string())?;
+            held
+        };
+        if held {
+            return Ok(TypeOutput {
+                output: json!({
+                    "dryRun": dry_run,
+                    "cutoff": now.to_string(),
+                    "matched": 0,
+                    "deleted": 0,
+                    "remaining": false,
+                    "held": true,
+                }),
+                dry_run: Some(dry_run),
+            });
+        }
         let mut classes: Vec<String> = {
             let mut tx = self
                 .db

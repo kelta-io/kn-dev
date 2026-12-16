@@ -832,7 +832,12 @@ impl Export {
                 .db()
                 .begin_tenant_read(&job.tenant, NodeBinding::root("offboarding-blockers"))
                 .await?;
-            let found = blockers::find(&mut tx, self.records.engine().pipeline().registry(), row.node).await?;
+            let found = blockers::find(
+                &mut tx,
+                self.records.engine().pipeline().registry(),
+                self.records.settings(),
+                row.node,
+            ).await?;
             tx.commit().await?;
             found
         };

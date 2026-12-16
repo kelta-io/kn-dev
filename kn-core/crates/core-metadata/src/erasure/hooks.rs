@@ -353,6 +353,37 @@ impl ValidatorHook for Hooks {
     }
 }
 
+/// R43: for each collection of the request's items, the `overrideBy` permissions of its active seal
+/// rules that the confirmer holds on it (permission names only). A request with no plan items
+/// confirms nothing.
+async fn override_permissions(
+    tx: &mut Tx<'_, '_>,
+    context: &HookContext<'_>,
+    request: Option<Uuid>,
+) -> Result<Value, WriteError> {
+    let Some(tenant) = tx.tenant() else { return Ok(json!({})) };
+    let query = sqlx::query_as::<_, (String, String)>(
+        "SELECT DISTINCT c.name, r.override_by FROM seal_rule r \
+         JOIN collection c ON c.tenant_id = r.tenant_id AND c.id = r.collection_id \
+         WHERE r.tenant_id = $1 AND r.active AND r.override_by IS NOT NULL AND r.override_by <> '' \
+         AND c.name IN (SELECT collection FROM erasure_request_item WHERE tenant_id = $1 AND request_id = $2)",
+    )
+    .bind(tenant.as_uuid())
+    .bind(request);
+    let rows = on_conn!(tx, |conn| query.fetch_all(conn).await)?;
+    let mut held: std::collections::BTreeMap<String, Vec<String>> = std::collections::BTreeMap::new();
+    for (collection, permission) in rows {
+        let holds = context
+            .admissions
+            .and_then(|admissions| admissions.entry(&collection))
+            .is_some_and(|entry| entry.holds(&permission));
+        if holds {
+            held.entry(collection).or_default().push(permission);
+        }
+    }
+    Ok(json!(held))
+}
+
 async fn reason_exists(tx: &mut Tx<'_, '_>, key: &str) -> Result<bool, WriteError> {
     let Some(tenant) = tx.tenant() else { return Ok(false) };
     let query = sqlx::query_scalar::<_, i64>(
@@ -449,6 +480,15 @@ impl PreStoreHook for Hooks {
                                     i64::try_from(days).unwrap_or(0).saturating_mul(24),
                                 ))
                                 .map_err(|e| WriteError::Internal(e.to_string()))?;
+                            // R43: the seal-rule override permissions the confirmer holds, per collection.
+                            let held = override_permissions(tx, &context, uuid(before, "id")).await?;
+                            let store = sqlx::query(
+                                "UPDATE erasure_request SET override_permissions = $3 WHERE tenant_id = $1 AND id = $2",
+                            )
+                            .bind(tx.tenant().map(|t| t.as_uuid()))
+                            .bind(uuid(before, "id"))
+                            .bind(&held);
+                            on_conn!(tx, |conn| store.execute(conn).await)?;
                             body.insert("notBefore".into(), Value::String(not_before.to_string()));
                             body.insert("confirmedBy".into(), person);
                             body.insert("confirmedAt".into(), now());

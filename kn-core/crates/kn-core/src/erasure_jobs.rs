@@ -141,16 +141,16 @@ impl Erasure {
         let mut tx = self.begin(tenant).await?;
         let mut outcomes = Vec::with_capacity(ids.len());
         let mut done = Vec::new();
+        let mut pending = Vec::new();
         for id in ids {
             let outcome = pipeline
-                .erase(&mut Tx::Tenant(&mut tx), &request, collection, *id, mode, cause)
+                .erase(&mut Tx::Tenant(&mut tx), &request, collection, *id, mode, cause, &mut pending)
                 .await?;
             if matches!(outcome, Outcome::Erased | Outcome::AnonymizedInstead) {
                 done.push(*id);
             }
             outcomes.push((*id, outcome));
         }
-        let mut pending = Vec::new();
         pending.extend(
             self.event(&mut tx, collection.name(), &done, mode.as_str(), attachments, cause)
                 .await?,
@@ -336,6 +336,26 @@ impl Erasure {
                 .bind(id)
                 .execute(tx.conn())
                 .await?;
+                // R43: the permissions the confirmer's override stands on, per collection.
+                let held: Value = sqlx::query_scalar(
+                    "SELECT override_permissions FROM erasure_request WHERE tenant_id = $1 AND id = $2",
+                )
+                .bind(tx.tenant().as_uuid())
+                .bind(id)
+                .fetch_one(tx.conn())
+                .await?;
+                let permissions: BTreeMap<String, BTreeSet<String>> = held
+                    .as_object()
+                    .map(|object| {
+                        object
+                            .iter()
+                            .map(|(collection, names)| {
+                                let names = names.as_array().into_iter().flatten().filter_map(Value::as_str);
+                                (collection.clone(), names.map(str::to_owned).collect())
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
                 // One collection's next page, deepest first.
                 let page: Vec<(String, Uuid)> = sqlx::query_as(
                     "SELECT collection, record_id FROM erasure_request_item WHERE tenant_id = $1 AND request_id = $2 \
@@ -368,6 +388,7 @@ impl Erasure {
                         let cause = Cause {
                             request: Some(id),
                             policy: None,
+                            overrides: permissions.get(first.as_str()),
                         };
                         self.erase_page(tenant, &collection, &ids, wanted, &attachments, cause)
                             .await?
@@ -544,6 +565,7 @@ impl Erasure {
                     let cause = Cause {
                         request: None,
                         policy: Some(&name),
+                        overrides: None,
                     };
                     for (_, outcome) in self
                         .erase_page(tenant, &collection, &ids, mode, &attachments, cause)

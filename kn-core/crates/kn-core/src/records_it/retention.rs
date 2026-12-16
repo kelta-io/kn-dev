@@ -299,6 +299,11 @@ async fn each_predicate_uses_its_index(pool: PgPoolOptions, connect: PgConnectOp
                     (Extra::Texts(values), true) => query.bind(values.clone()),
                     _ => query,
                 };
+                let query = if select.contains("$7") {
+                    query.bind(Vec::<Uuid>::new()).bind(Vec::<Uuid>::new())
+                } else {
+                    query
+                };
                 let plan = query.fetch_all(tx.conn()).await.unwrap().join("\n");
                 tx.rollback().await.unwrap();
                 assert!(plan.contains(index_of(table.name)), "{}: {select}\n{plan}", table.name);

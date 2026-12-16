@@ -38,6 +38,7 @@ fn run(rules: Vec<SealRule>, before: &Value, body: Option<&Value>, delete: bool)
         body,
         delete,
         erasure: false,
+        overrides: None,
     });
     let environment = Environment::new("2026-11-06T00:00:00Z", "UTC").unwrap();
     let running: Vec<&(String, SealRule)> = plan
