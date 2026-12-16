@@ -10,12 +10,12 @@ where kn-mcp generates the operation's tool (spec [p8/05](../specs/p8/05-mcp-ope
 C7); a `tool`, `records` or `config` operation with none is not generated, unless a hand-written
 tool serves it.
 
-338 operations, 89 system collections.
+344 operations, 89 system collections.
 
 | Agent path | Operations |
 |---|---|
 | tool read | 96 |
-| never (refused) | 58 |
+| never (refused) | 64 |
 | never (platform) | 41 |
 | tool plan | 34 |
 | never (caller-credential) | 24 |
@@ -66,6 +66,17 @@ tool serves it.
 | GET | `/api/bulk-jobs` | listBulkJobs | never (refused) |  | Kn-dev spec p6/09: a bulk job's caller is a user, never a delegation; BULK_RECORD_JOBS is not delegation-grantable. |
 | POST | `/api/bulk-jobs` | createBulkJob | never (refused) |  | Kn-dev spec p6/09: a bulk job's caller is a user, never a delegation; BULK_RECORD_JOBS is not delegation-grantable. |
 | GET | `/api/bulk-jobs/{id}/results` | listBulkJobResults | never (refused) |  | Kn-dev spec p6/09: a bulk job's caller is a user, never a delegation; BULK_RECORD_JOBS is not delegation-grantable. |
+
+### core/calculation-runs
+
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/api/calculation-runs` | listCalculationRuns | never (refused) |  | Kn-dev spec p10/06: a calculation run writes result rows in bulk as its owner, so a run is never created, closed or retried by a delegated agent. |
+| POST | `/api/calculation-runs` | createCalculationRun | never (refused) |  | Kn-dev spec p10/06: a calculation run writes result rows in bulk as its owner, so a run is never created, closed or retried by a delegated agent. |
+| GET | `/api/calculation-runs/{id}` | getCalculationRun | never (refused) |  | Kn-dev spec p10/06: a calculation run writes result rows in bulk as its owner, so a run is never created, closed or retried by a delegated agent. |
+| PATCH | `/api/calculation-runs/{id}` | patchCalculationRun | never (refused) |  | Kn-dev spec p10/06: a calculation run writes result rows in bulk as its owner, so a run is never created, closed or retried by a delegated agent. |
+| POST | `/api/calculation-runs/{id}/subject-retries` | retryCalculationSubjects | never (refused) |  | Kn-dev spec p10/06: a calculation run writes result rows in bulk as its owner, so a run is never created, closed or retried by a delegated agent. |
+| GET | `/api/calculation-runs/{id}/subjects` | listCalculationSubjects | never (refused) |  | Kn-dev spec p10/06: a calculation run writes result rows in bulk as its owner, so a run is never created, closed or retried by a delegated agent. |
 
 ### core/calendars
 

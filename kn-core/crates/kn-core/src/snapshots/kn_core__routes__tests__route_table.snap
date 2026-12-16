@@ -185,6 +185,12 @@ DELETE /{slug}/api/data-snapshots/{id}
 GET /{slug}/api/data-snapshots/{id}/items
 GET /{slug}/api/data-snapshots/{id}/_verify
 GET /{slug}/api/data-snapshots/{id}/_diff
+POST /{slug}/api/calculation-runs
+GET /{slug}/api/calculation-runs
+GET /{slug}/api/calculation-runs/{id}
+PATCH /{slug}/api/calculation-runs/{id}
+GET /{slug}/api/calculation-runs/{id}/subjects
+POST /{slug}/api/calculation-runs/{id}/subject-retries
 POST /{slug}/api/operation-plans
 GET /{slug}/api/operation-plans
 GET /{slug}/api/operation-plans/{id}

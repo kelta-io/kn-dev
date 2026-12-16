@@ -72,6 +72,8 @@ pub fn reserved_segments() -> Vec<String> {
     // `/api/data-snapshots` and its sub-routes (kn-dev spec p10/07 R8, R15-R19): the snapshots' own
     // routes; the collection exists so a `LOOKUP` can name it (R26).
     kernel.insert(crate::data_snapshots::DATA_SNAPSHOTS.to_owned());
+    // `/api/calculation-runs` and its sub-routes (kn-dev spec p10/06 R6, R15-R21): the runs' own routes.
+    kernel.insert(crate::calculations::CALCULATION_RUNS.to_owned());
     let table = crate::routes::route_table();
     core_api::routes::reserved_names(
         table.iter().map(|route| route.path),

@@ -1173,3 +1173,12 @@ paths:
   - path: /kn-protocol/schemas/events/examples/audit-leaf.golden.json
     spec: p10/19
     reason: "the golden vectors that pin the leaf, commitment and block bytes (R22)"
+  - path: /kn-core/crates/kn-core/src/calculations.rs
+    spec: p10/06
+    reason: "the calculation run engine's root: the owner's run identity, engines and settings"
+  - path: /kn-core/crates/kn-core/src/calculations/
+    spec: p10/06
+    reason: "calculation runs: create, plan, chunk and routes act as the run's owner and write result rows in bulk"
+  - path: /kn-protocol/openapi/core/calculation-runs.yaml
+    spec: p10/06
+    reason: "the calculation run contract: agent exposure refused, tree scope reach"

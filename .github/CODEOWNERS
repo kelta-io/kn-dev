@@ -781,3 +781,9 @@
 /kn-sdk-rust/crates/kn-audit/src/merkle.rs @cklinker
 # spec p10/19: the golden vectors that pin the leaf, commitment and block bytes (R22)
 /kn-protocol/schemas/events/examples/audit-leaf.golden.json @cklinker
+# spec p10/06: the calculation run engine's root: the owner's run identity, engines and settings
+/kn-core/crates/kn-core/src/calculations.rs @cklinker
+# spec p10/06: calculation runs: create, plan, chunk and routes act as the run's owner and write result rows in bulk
+/kn-core/crates/kn-core/src/calculations/ @cklinker
+# spec p10/06: the calculation run contract: agent exposure refused, tree scope reach
+/kn-protocol/openapi/core/calculation-runs.yaml @cklinker

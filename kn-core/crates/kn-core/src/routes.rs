@@ -50,6 +50,7 @@ pub struct CoreState {
     bulk_jobs: crate::bulk_jobs::BulkJobs,
     documents: crate::documents::Documents,
     snapshots: crate::data_snapshots::Snapshots,
+    calculations: crate::calculations::Calculations,
     operation_plans: crate::operation_plans::OperationPlans,
     domains: crate::domains::api::DomainsState,
     certificates: crate::certificates::Certificates,
@@ -88,6 +89,7 @@ impl CoreState {
         bulk_jobs: crate::bulk_jobs::BulkJobs,
         documents: crate::documents::Documents,
         snapshots: crate::data_snapshots::Snapshots,
+        calculations: crate::calculations::Calculations,
         operation_plans: crate::operation_plans::OperationPlans,
         domains: crate::domains::api::DomainsState,
         certificates: crate::certificates::Certificates,
@@ -116,6 +118,7 @@ impl CoreState {
             bulk_jobs,
             documents,
             snapshots,
+            calculations,
             operation_plans,
             domains,
             certificates,
@@ -138,6 +141,12 @@ impl FromRef<CoreState> for crate::domains::api::DomainsState {
 impl FromRef<CoreState> for crate::operation_plans::OperationPlans {
     fn from_ref(state: &CoreState) -> Self {
         state.operation_plans.clone()
+    }
+}
+
+impl FromRef<CoreState> for crate::calculations::Calculations {
+    fn from_ref(state: &CoreState) -> Self {
+        state.calculations.clone()
     }
 }
 
@@ -308,6 +317,7 @@ fn table(routes: Routes<CoreState>) -> Routes<CoreState> {
     let routes = crate::documents::add(routes);
     // Kn-dev spec p10/07 → Routes: capture, the list, one snapshot, its items, `_verify`, `_diff`.
     let routes = crate::data_snapshots::add(routes);
+    let routes = crate::calculations::add(routes);
     // Kn-dev spec p8/06 R9, R10, R12: the plans and kn-identity's and kn-notify's reservations.
     let routes = crate::operation_plans::add(routes);
     let routes = crate::flow_runs::add(routes);

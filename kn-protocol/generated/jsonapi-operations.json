@@ -2005,6 +2005,132 @@
     },
     {
       "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/calculation-runs",
+      "operationId": "listCalculationRuns",
+      "caller": "member",
+      "body": false,
+      "families": [
+        "filter",
+        "page"
+      ],
+      "familyParameters": [
+        "filter[key]",
+        "filter[kind]",
+        "filter[mode]",
+        "filter[status]",
+        "page[after]",
+        "page[size]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/calculation-runs.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p10/06: a calculation run writes result rows in bulk as its owner, so a run is never created, closed or retried by a delegated agent."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/calculation-runs",
+      "operationId": "createCalculationRun",
+      "caller": "member",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/calculation-runs.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p10/06: a calculation run writes result rows in bulk as its owner, so a run is never created, closed or retried by a delegated agent."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/calculation-runs/{id}",
+      "operationId": "getCalculationRun",
+      "caller": "member",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/calculation-runs.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p10/06: a calculation run writes result rows in bulk as its owner, so a run is never created, closed or retried by a delegated agent."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/calculation-runs/{id}",
+      "operationId": "patchCalculationRun",
+      "caller": "member",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/calculation-runs.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p10/06: a calculation run writes result rows in bulk as its owner, so a run is never created, closed or retried by a delegated agent."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/calculation-runs/{id}/subject-retries",
+      "operationId": "retryCalculationSubjects",
+      "caller": "member",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/calculation-runs.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p10/06: a calculation run writes result rows in bulk as its owner, so a run is never created, closed or retried by a delegated agent."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/calculation-runs/{id}/subjects",
+      "operationId": "listCalculationSubjects",
+      "caller": "member",
+      "body": false,
+      "families": [
+        "filter",
+        "page"
+      ],
+      "familyParameters": [
+        "filter[errorCode]",
+        "filter[status]",
+        "page[after]",
+        "page[size]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/calculation-runs.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p10/06: a calculation run writes result rows in bulk as its owner, so a run is never created, closed or retried by a delegated agent."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
       "method": "POST",
       "path": "/api/calendar-evaluations",
       "operationId": "createCalendarEvaluation",

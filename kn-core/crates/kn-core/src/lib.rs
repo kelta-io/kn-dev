@@ -15,6 +15,7 @@ pub mod audit;
 pub mod audit_chain;
 pub mod audit_writer;
 pub mod bulk_jobs;
+pub mod calculations;
 pub mod calendar_tools;
 pub mod certificates;
 pub mod cli;
@@ -587,6 +588,14 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
     let api_slot = core_flow_runs::ApiSlot::new();
     // Kn-dev spec p6/12: the documents routes' state, and the flow tool `document.generate` over it.
     let snapshots_state = data_snapshots::Snapshots::new(records.clone(), documents_emitter.clone());
+    // Kn-dev spec p10/06: the calculation engine. A process links its module host's engines here;
+    // until a module capability supplies them, every kind's engine is unavailable.
+    let calculations_state = calculations::Calculations::new(
+        records.clone(),
+        documents_emitter.clone(),
+        core_jobs::engine::queue(),
+        Arc::new(calculations::NoEngines),
+    );
     let documents_state = documents::Documents::new(records.clone(), documents_emitter.clone(), Arc::clone(&renderers));
     let flow_engine = core_flow_runs::Engine::new(
         db.clone(),
@@ -932,6 +941,15 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
                     bulk_jobs::BATCH_KIND,
                     bulk_jobs::batch::BatchHandler::new(records.clone(), core_jobs::engine::queue()),
                 ),
+                // Kn-dev spec p10/06 R15-R18: a calculation run's plan and its chunks.
+                (
+                    calculations::PLAN_KIND,
+                    calculations::plan::PlanHandler::new(calculations_state.clone()),
+                ),
+                (
+                    calculations::CHUNK_KIND,
+                    calculations::chunk::ChunkHandler::new(calculations_state.clone()),
+                ),
                 // Kn-dev spec p6/03: the sandbox runs.
                 (
                     core_authz::sandboxes::PROVISION_KIND,
@@ -1057,6 +1075,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         bulk_jobs_state,
         documents_state,
         snapshots_state,
+        calculations_state.clone(),
         operation_plans,
         domains::api::DomainsState {
             domains: domains.clone(),

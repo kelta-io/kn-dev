@@ -3725,6 +3725,7 @@ dependencies = [
  "core-api",
  "core-approvals",
  "core-authz",
+ "core-calculations",
  "core-calendars",
  "core-catalogs",
  "core-config",

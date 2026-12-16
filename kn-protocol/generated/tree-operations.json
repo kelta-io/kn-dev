@@ -1145,6 +1145,78 @@
       "owner": "core",
       "base": "root",
       "tenant": true,
+      "pattern": "/api/calculation-runs",
+      "method": "GET",
+      "operationId": "listCalculationRuns",
+      "file": "openapi/core/calculation-runs.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/calculation-runs",
+      "method": "POST",
+      "operationId": "createCalculationRun",
+      "file": "openapi/core/calculation-runs.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/calculation-runs/{id}",
+      "method": "GET",
+      "operationId": "getCalculationRun",
+      "file": "openapi/core/calculation-runs.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/calculation-runs/{id}",
+      "method": "PATCH",
+      "operationId": "patchCalculationRun",
+      "file": "openapi/core/calculation-runs.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/calculation-runs/{id}/subject-retries",
+      "method": "POST",
+      "operationId": "retryCalculationSubjects",
+      "file": "openapi/core/calculation-runs.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/calculation-runs/{id}/subjects",
+      "method": "GET",
+      "operationId": "listCalculationSubjects",
+      "file": "openapi/core/calculation-runs.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
       "pattern": "/api/calendar-evaluations",
       "method": "POST",
       "operationId": "createCalendarEvaluation",

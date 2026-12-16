@@ -1,0 +1,309 @@
+openapi: 3.1.0
+info:
+  title: Kelta Next calculation runs
+  version: 1.0.0
+  description: |
+    A calculation run applies a calculation kind's engine to a set of subjects and writes one result
+    row per subject as the run's owner (kn-dev spec p10/06). Runs are versioned per (kind, key),
+    computed in chunks, and closed to become final. The kinds are read by `GET /api/calculation-kinds`
+    (a config type). Every answer is `Cache-Control: no-store`. A run is visible to a caller who holds
+    its kind's permission and API_ACCESS.
+servers:
+  - url: /{tenantSlug}
+    variables:
+      tenantSlug:
+        default: acme
+security:
+  - bearer: []
+paths:
+  /api/calculation-runs:
+    post:
+      operationId: createCalculationRun
+      x-kn-agent: {expose: never, reason: refused, detail: "Kn-dev spec p10/06: a calculation run writes result rows in bulk as its owner, so a run is never created, closed or retried by a delegated agent."}
+      x-kn-caller: member
+      x-kn-tree: {scope: reach}
+      summary: 'Create a run (R15).'
+      description: |
+        One transaction: the checks, the run row `QUEUED` and the plan job. `409 CALCULATION_RUN_ACTIVE` while a run
+        of the same (kind, key) is not final (`meta.runId`).
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '#/components/schemas/create' }
+      responses:
+        '201':
+          description: The run, queued.
+          headers:
+            Location: { $ref: '../common/jsonapi.yaml#/components/headers/Location' }
+            Cache-Control:
+              schema: { const: no-store }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '#/components/schemas/resource' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+        '422': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+    get:
+      operationId: listCalculationRuns
+      x-kn-agent: {expose: never, reason: refused, detail: "Kn-dev spec p10/06: a calculation run writes result rows in bulk as its owner, so a run is never created, closed or retried by a delegated agent."}
+      x-kn-caller: member
+      x-kn-tree: {scope: reach}
+      summary: 'One page of runs, newest first (R6).'
+      description: |
+        Filters: `filter[kind]`, `filter[key]`, `filter[status]`, `filter[mode]`.
+      parameters:
+      - name: page[size]
+        in: query
+        schema: { type: integer, minimum: 1, maximum: 200 }
+      - name: page[after]
+        in: query
+        schema: { type: string }
+      - name: filter[kind]
+        in: query
+        schema: { type: string }
+      - name: filter[key]
+        in: query
+        schema: { type: string }
+      - name: filter[status]
+        in: query
+        schema: { type: string }
+      - name: filter[mode]
+        in: query
+        schema: { type: string }
+      responses:
+        '200':
+          description: The answer.
+          headers:
+            Cache-Control:
+              schema: { const: no-store }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '#/components/schemas/collection' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/calculation-runs/{id}:
+    get:
+      operationId: getCalculationRun
+      x-kn-agent: {expose: never, reason: refused, detail: "Kn-dev spec p10/06: a calculation run writes result rows in bulk as its owner, so a run is never created, closed or retried by a delegated agent."}
+      x-kn-caller: member
+      x-kn-tree: {scope: reach}
+      summary: 'One run (R6).'
+      description: |
+        `attributes.current` is true for the highest `CLOSED` version of its (kind, key).
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: The answer.
+          headers:
+            Cache-Control:
+              schema: { const: no-store }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '#/components/schemas/resource' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+    patch:
+      operationId: patchCalculationRun
+      x-kn-agent: {expose: never, reason: refused, detail: "Kn-dev spec p10/06: a calculation run writes result rows in bulk as its owner, so a run is never created, closed or retried by a delegated agent."}
+      x-kn-caller: member
+      x-kn-tree: {scope: reach}
+      summary: 'Cancel or close a run (R21, R25).'
+      description: |
+        Only `status` (`CANCELLED` or `CLOSED`) and `reason`. `409 CALCULATION_RUN_NOT_COMPLETE` when a close
+        is asked before every subject is settled within the failure policy; `409 CALCULATION_RUN_CLOSED` for a closed run.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '#/components/schemas/patch' }
+      responses:
+        '200':
+          description: The run.
+          headers:
+            Cache-Control:
+              schema: { const: no-store }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '#/components/schemas/resource' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+        '422': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/calculation-runs/{id}/subjects:
+    get:
+      operationId: listCalculationSubjects
+      x-kn-agent: {expose: never, reason: refused, detail: "Kn-dev spec p10/06: a calculation run writes result rows in bulk as its owner, so a run is never created, closed or retried by a delegated agent."}
+      x-kn-caller: member
+      x-kn-tree: {scope: reach}
+      summary: 'The subjects of a run in ordinal order (R16).'
+      description: |
+        Filters: `filter[status]`, `filter[errorCode]`. `page[after]` is the last ordinal.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - name: page[size]
+        in: query
+        schema: { type: integer, minimum: 1, maximum: 1000 }
+      - name: page[after]
+        in: query
+        schema: { type: string }
+      - name: filter[status]
+        in: query
+        schema: { type: string }
+      - name: filter[errorCode]
+        in: query
+        schema: { type: string }
+      responses:
+        '200':
+          description: The answer.
+          headers:
+            Cache-Control:
+              schema: { const: no-store }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '#/components/schemas/collection' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/calculation-runs/{id}/subject-retries:
+    post:
+      operationId: retryCalculationSubjects
+      x-kn-agent: {expose: never, reason: refused, detail: "Kn-dev spec p10/06: a calculation run writes result rows in bulk as its owner, so a run is never created, closed or retried by a delegated agent."}
+      x-kn-caller: member
+      x-kn-tree: {scope: reach}
+      summary: 'Set failed subjects back to pending (R20).'
+      description: |
+        Name `status: FAILED` for every failed subject, or a list of `subjects`. Enqueues the first chunks again.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '#/components/schemas/retry' }
+      responses:
+        '201':
+          description: The reset count.
+          headers:
+            Location: { $ref: '../common/jsonapi.yaml#/components/headers/Location' }
+            Cache-Control:
+              schema: { const: no-store }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '#/components/schemas/resource' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+        '422': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+  schemas:
+    resource:
+      allOf:
+        - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+    collection:
+      allOf:
+        - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument' }
+    create:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [type, attributes]
+          properties:
+            type: { const: calculation-runs }
+            attributes:
+              type: object
+              required: [kind, key]
+              additionalProperties: false
+              properties:
+                kind: { type: string }
+                key: { type: string }
+                mode: { enum: [CALCULATE, VERIFY] }
+                asOf: { type: string }
+                params: { type: object }
+                subjects: { type: object }
+                failurePolicy: { type: object }
+                reason: { type: string }
+            relationships:
+              type: object
+    patch:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [type, attributes]
+          properties:
+            type: { const: calculation-runs }
+            attributes:
+              type: object
+              additionalProperties: false
+              properties:
+                status: { enum: [CANCELLED, CLOSED] }
+                reason: { type: string }
+    retry:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [type, attributes]
+          properties:
+            type: { const: calculation-subject-retries }
+            attributes:
+              type: object
+              additionalProperties: false
+              properties:
+                status: { const: FAILED }
+                subjects: { type: array, items: { type: string, format: uuid } }
