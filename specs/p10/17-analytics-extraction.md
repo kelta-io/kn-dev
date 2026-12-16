@@ -2,7 +2,7 @@
 
 > **Status:** 🟡 Partial (2026-12-16). **Security slice.** Built: the published-schema renderer, the
 > read-only role contract with its check (`kn-db` `analytics`, R12-R16, R21-R23, R38 at the database
-> level), migration 0320 (tables, key and hash function, grants table), the `analytics-schemas` config
+> level), migration 0340 (tables, key and hash function, grants table), the `analytics-schemas` config
 > type, permissions, settings, errors, the `core-analytics` planner (types, policy, redactions, contract
 > diff, keyed pseudonym, metrics), the tombstone of every hard delete of a user collection and the
 > write-time `updatedAt` stamp (R16, R17), the grants and contract schemas and the grants OpenAPI.
