@@ -448,6 +448,13 @@ async fn create_app_role(admin: &mut PgConnection, database: &str, role: &str, p
          DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '{root}' AND rolinherit) \
          THEN ALTER ROLE {root} NOINHERIT; END IF; \
          EXCEPTION WHEN internal_error THEN NULL; END $$; \
+         DO $$ BEGIN CREATE ROLE {reader} NOLOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT NOCREATEROLE NOCREATEDB NOREPLICATION; \
+         EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END $$; \
+         DO $$ BEGIN ALTER ROLE {reader} SET default_transaction_read_only = on; \
+         ALTER ROLE {reader} SET statement_timeout = '300s'; \
+         ALTER ROLE {reader} SET idle_in_transaction_session_timeout = '60s'; \
+         ALTER ROLE {reader} SET lock_timeout = '10s'; \
+         EXCEPTION WHEN internal_error OR unique_violation THEN NULL; END $$; \
          DROP ROLE IF EXISTS {role}; \
          CREATE ROLE {role} LOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB PASSWORD '{password}'; \
          GRANT {PLATFORM_ROLE} TO {role}; \
@@ -455,6 +462,7 @@ async fn create_app_role(admin: &mut PgConnection, database: &str, role: &str, p
          ALTER DATABASE {db} OWNER TO {PLATFORM_ROLE}",
         role = quote_identifier(role),
         db = quote_identifier(database),
+        reader = crate::analytics::ANALYTICS_READER_ROLE,
     );
     setup(admin.execute(AssertSqlSafe(sql)).await, "create the app role");
 }
@@ -471,7 +479,7 @@ async fn create_extensions(connect: &PgConnectOptions) {
 }
 
 /// What a template holds changes with this crate's provisioning: bump it with `create_app_role`.
-const TEMPLATE_REVISION: u32 = 3;
+const TEMPLATE_REVISION: u32 = 4;
 
 fn template_digest(fingerprint: &str) -> [u8; 32] {
     Sha256::digest(format!("kn-db template {TEMPLATE_REVISION}\n{fingerprint}")).into()

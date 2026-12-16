@@ -4679,6 +4679,7 @@ async fn rewrite_tenant_isolation_is_idempotent(pool: PgPoolOptions, connect: Pg
     platform.rollback().await.unwrap();
 }
 
+mod analytics;
 mod binding;
 mod migrate;
 mod reach;

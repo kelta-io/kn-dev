@@ -13,6 +13,14 @@ CREATE ROLE kn_platform NOLOGIN NOSUPERUSER BYPASSRLS NOCREATEROLE NOCREATEDB;
 -- ROLE. NOBYPASSRLS and not a member of the app role, so only tenant_isolation and its own write
 -- checks apply; `kn migrate` mirrors the app role's grants to it.
 CREATE ROLE kn_org_root NOLOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT NOCREATEROLE NOCREATEDB;
+-- The read-only analytics role (kn-dev spec p10/17 R21, R22): NOLOGIN, a member of no role, owns
+-- nothing, read-only by default. An operator creates a login and grants it this role; `kn migrate`
+-- checks the shape. Its settings are the cluster's, so a replica carries them.
+CREATE ROLE kn_analytics_reader NOLOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT NOCREATEROLE NOCREATEDB NOREPLICATION;
+ALTER ROLE kn_analytics_reader SET default_transaction_read_only = on;
+ALTER ROLE kn_analytics_reader SET statement_timeout = '300s';
+ALTER ROLE kn_analytics_reader SET idle_in_transaction_session_timeout = '60s';
+ALTER ROLE kn_analytics_reader SET lock_timeout = '10s';
 CREATE ROLE :"app_role" LOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB
        PASSWORD :'app_password';
 GRANT kn_platform TO :"app_role";

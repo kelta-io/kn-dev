@@ -185,6 +185,7 @@ fn object_of(op: &DdlOp, schema: &SchemaName) -> String {
     match op {
         DdlOp::CreateSchema => format!("schema {}", schema.as_str()),
         DdlOp::RebuildSeatMeters => "seat meters".to_owned(),
+        DdlOp::Analytics(_) => "analytics object".to_owned(),
         DdlOp::CreateTable { table }
         | DdlOp::DropTable { table }
         | DdlOp::LockTableShare { table }

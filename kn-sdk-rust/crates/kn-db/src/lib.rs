@@ -20,6 +20,7 @@
 //! Contract: `kn-dev/specs/p1/02-kn-db.md` → Schema conventions, `kn-db` API contract, Database
 //! and role contract, Policy contract and Migrate contract.
 
+pub mod analytics;
 pub mod ddl;
 mod error;
 pub mod migrate;

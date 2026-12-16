@@ -486,6 +486,17 @@ async fn role_contract_problems(conn: &mut PgConnection) -> Result<Vec<String>, 
         problems.push(problem);
     }
     problems.extend(root_role_problems(conn, app).await?);
+    // Kn-dev spec p10/17 R22: an unsafe analytics role never fails the platform, only analytics
+    // (core refuses to publish and answers ANALYTICS_ROLE_UNSAFE); the finding is logged here.
+    if let Some(unsafe_role) =
+        crate::analytics::analytics_role_problems(conn, crate::analytics::ANALYTICS_READER_ROLE, app)
+            .await?
+            .filter(|p| !p.is_empty())
+    {
+        for problem in unsafe_role {
+            tracing::warn!(role = crate::analytics::ANALYTICS_READER_ROLE, %problem, "ANALYTICS_ROLE_UNSAFE");
+        }
+    }
     problems.extend(extension_problems(conn, false).await?);
     if shape.public_owner != PLATFORM_ROLE && shape.public_owner != "pg_database_owner" {
         problems.push(format!(

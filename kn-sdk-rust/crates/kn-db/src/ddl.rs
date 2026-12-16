@@ -803,6 +803,9 @@ pub enum DdlOp {
     /// `SHARE` mode, so no assignment or user write is in flight. The only value rendered is the
     /// session's tenant.
     RebuildSeatMeters,
+    /// A published analytics schema's statements (kn-dev spec p10/17 C12): the schema, its views
+    /// and grants, the cursor index. See [`crate::analytics`].
+    Analytics(crate::analytics::AnalyticsOp),
 }
 
 /// A meter a [`DdlOp::RebuildNodeMeter`] rebuilds (kn-dev spec p9/11 R9, and the member counts of
@@ -1298,6 +1301,7 @@ pub fn render(scope: &TenantScope, op: &DdlOp) -> Result<Vec<String>> {
                 .map(|(name, _, _)| format!("DROP TRIGGER IF EXISTS {name} ON {table}"))
                 .collect()
         }
+        DdlOp::Analytics(op) => return crate::analytics::render_op(scope, op),
         DdlOp::RebuildSeatMeters => {
             let tenant = tenant.as_uuid();
             vec![
