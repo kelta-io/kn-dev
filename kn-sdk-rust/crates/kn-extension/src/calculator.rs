@@ -228,7 +228,7 @@ mod tests {
     #[test]
     fn hash_vectors() {
         let file: Value = serde_json::from_str(include_str!(
-            "../../../../kn-protocol/schemas/calculations/hash-vectors.json"
+            "../hash-vectors.json"
         ))
         .unwrap_or(Value::Null);
         let vectors = file["vectors"].as_array().cloned().unwrap_or_default();

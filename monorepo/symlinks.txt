@@ -37,6 +37,7 @@ kn-protocol/packages/core/records/components.json
 kn-sdk-rust/crates/kn-audit/catalog/event-types.v1.yaml
 kn-sdk-rust/crates/kn-audit/catalog/kn-assertion.v1.schema.json
 kn-sdk-rust/crates/kn-conformance/protocol/wit
+kn-sdk-rust/crates/kn-extension/hash-vectors.json
 kn-sdk-rust/crates/kn-extension/wit
 kn-sdk-rust/crates/kn-module/protocol/module
 kn-sdk-rust/crates/kn-module/protocol/modules
