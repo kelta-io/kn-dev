@@ -414,24 +414,6 @@ pub fn hooks_with_authorization(
 
 #[cfg(test)]
 mod tests {
-
-    /// Kn-dev spec p10/07 R30: a capture reads its spec from the database in its own transaction
-    /// and keeps no registry of specs, so no spec cache can be refreshed on one pod only.
-    #[test]
-    fn snapshot_spec_registry_mutates_only_in_config_changed() {
-        for (name, text) in [
-            ("data_snapshots.rs", include_str!("data_snapshots.rs")),
-            ("data_snapshots/capture.rs", include_str!("data_snapshots/capture.rs")),
-            ("data_snapshots/read.rs", include_str!("data_snapshots/read.rs")),
-            ("data_snapshots/store.rs", include_str!("data_snapshots/store.rs")),
-            ("data_snapshots/retention.rs", include_str!("data_snapshots/retention.rs")),
-            ("core-metadata snapshots/hooks.rs", include_str!("../../core-metadata/src/snapshots/hooks.rs")),
-        ] {
-            for banned in ["OnceLock", "RwLock", "Mutex", "ArcSwap", "lazy_static", "thread_local"] {
-                assert!(!text.contains(banned), "{name} holds shared state ({banned})");
-            }
-        }
-    }
     #![allow(clippy::unwrap_used)]
 
     use std::sync::Arc;
@@ -872,5 +854,28 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(error.contains("kn-extra@1.0.0") && error.contains("restart"), "{error}");
+    }
+    /// Kn-dev spec p10/07 R30: a capture reads its spec from the database in its own transaction
+    /// and keeps no registry of specs, so no spec cache can be refreshed on one pod only.
+    #[test]
+    fn snapshot_spec_registry_mutates_only_in_config_changed() {
+        for (name, text) in [
+            ("data_snapshots.rs", include_str!("data_snapshots.rs")),
+            ("data_snapshots/capture.rs", include_str!("data_snapshots/capture.rs")),
+            ("data_snapshots/read.rs", include_str!("data_snapshots/read.rs")),
+            ("data_snapshots/store.rs", include_str!("data_snapshots/store.rs")),
+            (
+                "data_snapshots/retention.rs",
+                include_str!("data_snapshots/retention.rs"),
+            ),
+            (
+                "core-metadata snapshots/hooks.rs",
+                include_str!("../../core-metadata/src/snapshots/hooks.rs"),
+            ),
+        ] {
+            for banned in ["OnceLock", "RwLock", "Mutex", "ArcSwap", "lazy_static", "thread_local"] {
+                assert!(!text.contains(banned), "{name} holds shared state ({banned})");
+            }
+        }
     }
 }
