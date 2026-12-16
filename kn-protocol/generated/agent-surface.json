@@ -4108,6 +4108,32 @@
       "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A)."
     },
     {
+      "name": "connector-events",
+      "kind": "log",
+      "readOnly": true,
+      "read": true,
+      "write": "never",
+      "reason": "platform",
+      "detail": "The receiver records it (kn-dev spec p10/16 R22)."
+    },
+    {
+      "name": "connector-requests",
+      "kind": "log",
+      "readOnly": true,
+      "read": true,
+      "write": "never",
+      "reason": "platform",
+      "detail": "The call function records it (kn-dev spec p10/16 R10); a call goes through a flow tool or the connector-calls route."
+    },
+    {
+      "name": "connectors",
+      "kind": "config",
+      "readOnly": false,
+      "read": true,
+      "write": "plan",
+      "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A)."
+    },
+    {
       "name": "credential-tests",
       "kind": "log",
       "readOnly": true,
@@ -4207,6 +4233,22 @@
       "write": "never",
       "reason": "platform",
       "detail": "A catalog the core package and the module host seed; no tenant caller writes it."
+    },
+    {
+      "name": "field-definition-sets",
+      "kind": "data",
+      "readOnly": false,
+      "read": true,
+      "write": "plan",
+      "detail": "A published set changes what records accept: an agent drafts plans a person approves."
+    },
+    {
+      "name": "field-definitions",
+      "kind": "data",
+      "readOnly": false,
+      "read": true,
+      "write": "plan",
+      "detail": "Items are sealed with their set: an agent drafts plans a person approves."
     },
     {
       "name": "field-types",

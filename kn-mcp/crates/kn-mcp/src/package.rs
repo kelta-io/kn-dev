@@ -169,6 +169,7 @@ mod tests {
                 "MANAGE_WORKFLOWS",
                 "GENERATE_DOCUMENTS",
                 "RUN_CALCULATIONS",
+                "VIEW_CONNECTOR_LOG",
                 "VIEW_CREDENTIALS",
                 "VIEW_ALL_DATA",
                 "VIEW_NODE_USAGE",

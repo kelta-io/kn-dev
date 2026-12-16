@@ -18,6 +18,7 @@
         "MANAGE_WORKFLOWS",
         "GENERATE_DOCUMENTS",
         "RUN_CALCULATIONS",
+        "VIEW_CONNECTOR_LOG",
         "VIEW_CREDENTIALS",
         "VIEW_ALL_DATA",
         "VIEW_NODE_USAGE",
@@ -158,6 +159,24 @@
           ]
         },
         {
+          "collection": "connector-events",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "connector-requests",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "connectors",
+          "actions": [
+            "read"
+          ]
+        },
+        {
           "collection": "credential-tests",
           "actions": [
             "read"
@@ -225,6 +244,18 @@
         },
         {
           "collection": "event-types",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "field-definition-sets",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "field-definitions",
           "actions": [
             "read"
           ]

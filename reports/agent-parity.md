@@ -10,7 +10,7 @@ where kn-mcp generates the operation's tool (spec [p8/05](../specs/p8/05-mcp-ope
 C7); a `tool`, `records` or `config` operation with none is not generated, unless a hand-written
 tool serves it.
 
-358 operations, 91 system collections.
+358 operations, 96 system collections.
 
 | Agent path | Operations |
 |---|---|
@@ -735,6 +735,9 @@ User collections are not listed: an agent reads and writes them directly, as the
 | config-applies (read-only) | log | yes | never | platform | The config apply records it; applies are plans a person approves. |
 | config-git-pushes (read-only) | log | yes | never | platform | The push route records it; a push is a plan a person approves. |
 | connected-apps | config | yes | plan |  | A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A). |
+| connector-events (read-only) | log | yes | never | platform | The receiver records it (kn-dev spec p10/16 R22). |
+| connector-requests (read-only) | log | yes | never | platform | The call function records it (kn-dev spec p10/16 R10); a call goes through a flow tool or the connector-calls route. |
+| connectors | config | yes | plan |  | A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A). |
 | credential-tests (read-only) | log | yes | never | platform | The credential test route records it; the test itself is a tool write. |
 | credential-types (read-only) | config | yes | never | platform | A catalog the core package and the module host seed; no tenant caller writes it. |
 | credentials | config | yes | never | secret | Readable, since the secret is never served (rule 5); a write carries the secret. |
@@ -747,6 +750,8 @@ User collections are not listed: an agent reads and writes them directly, as the
 | egress-hosts | config | yes | plan |  | A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A). |
 | email-suppressions | data | yes | direct |  | Admins write it as the caller; kn-notify writes it through the native module-record routes. |
 | event-types (read-only) | config | yes | never | platform | A catalog the core package and the module host seed; no tenant caller writes it. |
+| field-definition-sets | data | yes | plan |  | A published set changes what records accept: an agent drafts plans a person approves. |
+| field-definitions | data | yes | plan |  | Items are sealed with their set: an agent drafts plans a person approves. |
 | field-types | config | yes | direct |  | Tenant CUSTOM_ field types, through the config tools (spec p5/15). |
 | fields | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
 | flow-run-steps | log | yes | never | platform | The flow engine records each step; no caller writes it. |
