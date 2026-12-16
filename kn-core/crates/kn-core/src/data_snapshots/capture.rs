@@ -457,7 +457,7 @@ pub(crate) async fn run(
         Some(d) => d,
         None => spec_days,
     };
-    if days > limits.max_retain_days {
+    if limits.max_retain_days > 0 && days > limits.max_retain_days {
         return Err(invalid(
             "retainDays",
             "maxValue",

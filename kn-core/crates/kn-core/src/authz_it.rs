@@ -3329,6 +3329,7 @@ pub(crate) mod config_export;
 mod config_git;
 mod config_items;
 mod config_plan;
+mod data_snapshots;
 mod definition_reads;
 mod delegated;
 mod document_config;

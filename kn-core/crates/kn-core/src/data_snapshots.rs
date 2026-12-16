@@ -87,7 +87,7 @@ impl SnapshotSettings {
             deadline: Duration::from_millis(
                 get("snapshots.capture-deadline-ms", 10_000, 1000, 28_000).min(shutdown.saturating_sub(2000).max(1000)),
             ),
-            max_retain_days: get("snapshots.max-retain-days", 3650, 1, 36_500),
+            max_retain_days: get("snapshots.max-retain-days", 0, 0, 36_500),
             default_retain_days: get("snapshots.default-retain-days", 0, 0, 36_500),
             min_age_days: get("snapshots.min-age-before-delete-days", 1, 0, 365),
             max_tenant_bytes: get("snapshots.max-bytes-per-tenant", 1_073_741_824, 1, 1_099_511_627_776),
@@ -112,8 +112,10 @@ impl Snapshots {
 
 /// `GET /data-snapshots`: the filters and cursor pages (newest first is a stable key).
 pub(crate) const LIST: Policy = Policy::new().filter().cursor();
-/// `GET …/items` and `_diff`: filters and cursor pages.
+/// `GET …/items`: filters and cursor pages.
 pub(crate) const ITEMS: Policy = Policy::new().filter().cursor();
+/// `_diff`: the other snapshot (R19).
+pub(crate) const DIFF: Policy = Policy::new().params(&["withSnapshot"]);
 
 /// Adds the routes (→ Routes).
 pub fn add<S>(routes: Routes<S>) -> Routes<S>
@@ -129,7 +131,7 @@ where
         .delete_api(ONE_PATH, &core_api::routes::NONE, read::delete)
         .get_api(ITEMS_PATH, &ITEMS, read::items)
         .get_api(VERIFY_PATH, &core_api::routes::NONE, read::verify_route)
-        .get_api(DIFF_PATH, &ITEMS, read::diff_route)
+        .get_api(DIFF_PATH, &DIFF, read::diff_route)
 }
 
 /// `404 NOT_FOUND`: a snapshot that does not exist or that the caller may not see (R16).
