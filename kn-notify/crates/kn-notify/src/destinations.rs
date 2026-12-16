@@ -258,7 +258,7 @@ pub async fn apply(
 
 /// R17: the address `sms` goes to, as a user's destinations in the order the caller loaded them
 /// (verified only): the `primary` one, else the newest verified.
-pub fn pick<'a>(verified: &'a [(String, bool, jiff::Timestamp)]) -> Option<&'a str> {
+pub fn pick(verified: &[(String, bool, jiff::Timestamp)]) -> Option<&str> {
     verified
         .iter()
         .find(|(_, primary, _)| *primary)
@@ -301,6 +301,7 @@ pub fn mask(address: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used)]
     use super::*;
 
     fn pending(code: &str, attempts: i32, ttl: i64) -> Pending {

@@ -69,6 +69,7 @@ impl Pace {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used)]
     use super::*;
 
     /// R8: over the bucket the delivery waits and nothing is spent; the bucket refills.

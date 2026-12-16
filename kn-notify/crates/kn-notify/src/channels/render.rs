@@ -113,6 +113,7 @@ pub fn has_route(channel: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used)]
     use super::super::{Addressing, Channel};
     use super::*;
     use crate::template::Brand;
