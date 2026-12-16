@@ -461,6 +461,14 @@ fn raw_sql_reads_are_the_checked_list() {
             // Kn-dev spec p10/02 R16: the idempotency key row (claim, replay, complete). It holds
             // the principal's stored answer, which is the answer that principal already got; it is
             // read only under the caller's own key and serves no collection.
+            // Kn-dev spec p10/20: the calendar store reads the five calendar tables (config rows
+            // the caller reads through `read` on `calendars`, checked before any evaluation), the
+            // hooks lock and count them, and the rescan reads scheduled jobs' slots; none serves
+            // a record field.
+            "core-calendars/src/hooks.rs",
+            "core-calendars/src/pg.rs",
+            "core-calendars/src/rescan.rs",
+            "core-jobs/src/calendar_rescan.rs",
             "core-api/src/atomic/keys.rs",
             "core-authz/src/access.rs",
             // Kn-dev spec p8/10 R8: the component versions of the default record page.
