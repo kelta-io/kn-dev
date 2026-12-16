@@ -55,6 +55,7 @@ mod retention;
 mod rich_text_migration;
 
 // Kn-dev spec p9/03.
+mod calendars;
 mod cascade;
 mod hooks;
 mod org_node;

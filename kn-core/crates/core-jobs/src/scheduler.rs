@@ -396,7 +396,7 @@ async fn in_progress(tx: &mut TenantTx<'_>, job: Uuid) -> Result<bool, sqlx::Err
 /// sorted by the time each takes effect, one run per local date (R22, R23). `None` when the
 /// calendar cannot be read.
 #[allow(clippy::too_many_arguments)]
-pub(crate) async fn calendar_events(
+pub async fn calendar_events(
     tx: &mut TenantTx<'_>,
     limits: Limits,
     key: &str,

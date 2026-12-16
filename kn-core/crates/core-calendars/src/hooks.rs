@@ -11,7 +11,9 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use core_metadata::hooks::{DeleteGuard, EffectHook, HookContext, HooksBuilder, StoredRead, Trigger, ValidatorHook};
+use core_metadata::hooks::{
+    DeleteGuard, EffectHook, HookContext, HooksBuilder, PreLockHook, PreLocked, StoredRead, Trigger, ValidatorHook,
+};
 use core_metadata::store::{Record, Tx};
 use core_metadata::{FieldError, WriteError};
 use core_model::Collection;
@@ -51,6 +53,7 @@ pub fn bind(builder: HooksBuilder, settings: &Settings, queue: JobQueue) -> Hook
     let settings = Arc::new(settings.clone());
     let rescan = Arc::new(Rescan { queue });
     builder
+        .pre_lock(CALENDARS, "chain-lock", Arc::new(ChainLock))
         .validator(SCHEDULED_JOBS, "calendar", Arc::new(JobCalendar))
         .effect(
             CALENDARS,
@@ -119,12 +122,10 @@ impl ValidatorHook for CalendarRules {
             };
             let Some(tx) = tenant_tx(tx) else { return Ok(errors) };
             let tenant = tx.tenant();
-            // One lock per tenant: a parent write reads the chain after every earlier one stored.
-            sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('calendar-chain:' || $1::text, 0))")
-                .bind(tenant.as_uuid())
-                .execute(tx.conn())
-                .await
-                .map_err(internal("calendar lock"))?;
+            // The lock is taken again here (the pre-lock hook took it before the row's own lock
+            // on an update): it is the same advisory lock, so this is free, and a create takes it
+            // here.
+            chain_lock(tx).await?;
             let limits = Limits::of(&self.settings, tenant).await;
             let own = id_of(after, "id");
             // The ancestors, nearest first, then how long the chain below this row is.
@@ -482,5 +483,37 @@ impl ValidatorHook for JobCalendar {
 
     fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
         Vec::new()
+    }
+}
+
+/// One advisory lock per tenant orders every parent write: a write reads the chain after every
+/// earlier one stored (R3).
+async fn chain_lock(tx: &mut TenantTx<'_>) -> Result<(), WriteError> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('calendar-chain:' || $1::text, 0))")
+        .bind(tx.tenant().as_uuid())
+        .execute(tx.conn())
+        .await
+        .map_err(internal("calendar lock"))?;
+    Ok(())
+}
+
+/// Takes the chain lock before an update or a delete locks its own row: two writes that each
+/// would close the loop must not hold one row each while they wait for the other's.
+struct ChainLock;
+
+impl PreLockHook for ChainLock {
+    fn lock<'a>(
+        &'a self,
+        _context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        _id: Uuid,
+    ) -> BoxFuture<'a, Result<Option<PreLocked>, WriteError>> {
+        async move {
+            if let Some(tx) = tenant_tx(tx) {
+                chain_lock(tx).await?;
+            }
+            Ok(None)
+        }
+        .boxed()
     }
 }
