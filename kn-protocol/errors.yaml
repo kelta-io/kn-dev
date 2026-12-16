@@ -478,6 +478,13 @@ codes:
     source: pointer
     since: p1/08
     description: "The database found a duplicate the validator's `400 unique` did not see (a race): one error per field of the constraint, pointer `/data/attributes/<field>`. For a composite key the detail adds ` in combination with '<other>'` and `meta.fields` lists the key's fields; a one-field key (a field's `uniqueConstraint`, its entry's `unique`, or a one-field `uniqueConstraints` item) has no `meta.fields` (spec p2/05 R10, D5). The constraint is mapped to its field by computing every field's constraint name from the definition, never by parsing it; an unmapped one answers `500` (spec p1/08 R26, C23). (kn-dev spec p2/08 K1) A config item whose composed natural key another item already has: `<type> '<key>' already exists`, `meta.fields` the natural key's fields. (kn-dev spec p9/03 R31) A unique key has a scope (`uniqueConstraints[].scope`): on a `treeScope: node` collection a key of scope `node` (the default, and every field's `unique`) holds per org node, its index on `(tenant_id, org_node_id, <columns>)`, so two nodes may hold the same value; scope `tenant` holds tenant-wide. A duplicate the validator sees answers `400 unique`, a move into a node that holds the value included; only a race reaches this code. A key of scope `tenant` tells every writer that the value exists somewhere in the tenant, out of the writer's reach included."
+  - code: RANGE_OVERLAP
+    status: 409
+    title: Conflict
+    detail: "The period given by '<from>' and '<to>' overlaps another record of collection '<collection>' with the same key"
+    source: pointer
+    since: p2/48
+    description: "A write whose period overlaps another record's with equal key values, refused by the range key's exclusion constraint (`23P01`) in the same statement as the write, so two concurrent writers cannot both pass (kn-dev spec p2/48 R7, R9). One error at the `from` field's pointer `/data/attributes/<from>`, and a second at the `to` field's when the write sets it; `meta.fields` lists every field of the range key, key first, then `from`, then `to`. The detail names no other record's id or values: under `scope: node` a key cannot reveal another node's record; under `scope: tenant` the existence of an overlapping record elsewhere in the tenant is revealed, as for a tenant-wide unique key. A bulk create or an import fails the row alone, as for a unique violation (R13). An exclusion constraint no range key of the definition names is a defect (`500`). A caller that may not write one of the key's fields gets the detail without a field name, as `UNIQUE_VIOLATION` does."
   - code: REFERENCED_RECORD
     status: 409
     title: Conflict
@@ -2175,6 +2182,18 @@ constraints:
   - code: unique
     since: p1/03
     description: "A value another record of the collection holds, found by the validator: `Value must be unique` (spec p1/03 R9, R15). A duplicate only the database finds is `409` `UNIQUE_VIOLATION`. Also a collection write whose `uniqueConstraints` item the existing records already repeat, pointer `/data/attributes/uniqueConstraints/<i>`, detail `Fields '<a>', '<b>' have duplicate values; remove them before making them unique` (spec p2/05 → Unique constraints contract). (spec p2/04) A grant whose composite natural key (profile and permission, collection or field) another grant holds: pointer on the key's last field. (kn-dev spec p4/01 C7) In a module manifest (`INVALID_MANIFEST`, `meta.pointer`): a key repeated within one list (`wasmComponents`, `actions`, `jobs`, `subscriptions`, `hooks`, `validators`, `credentials`), a port repeated in `provides` or `requires`, or an op repeated in one port. (kn-dev spec p9/03 R31) On a `treeScope: node` collection the validator looks for the value within the key's scope: at the record's org node (the move's target node on a move) for scope `node`, the default and every field's `unique`; tenant-wide for scope `tenant`. A non-root writer gets this answer for a duplicate out of its reach under a `tenant` key, so such a key tells it that the value exists."
+  - code: rangeOverlap
+    since: p2/48
+    description: "A collection write whose `rangeKeys` item the existing records already overlap, pointer `/data/attributes/rangeKeys/<i>`, detail `Fields '<a>', '<b>' have overlapping periods; fix them before adding the key` (kn-dev spec p2/48 R10). Nothing is written and the collection is as it was. A config plan cannot know (its checks are apply-only), so a git apply that adds a key over such data fails its apply step after merge; docs/config-repo.md has the query that finds the rows first (R16)."
+  - code: rangeInverted
+    since: p2/48
+    description: "A record write whose `to` is not after `from` (`to < from` for `DATE`, `to <= from` for `DATETIME`), pointer `/data/attributes/<to field>`, refused before the database (kn-dev spec p2/48 R6): Postgres would raise `22000`, which is not a client error. Only a collection with a range key judges it."
+  - code: rangeKeyType
+    since: p2/48
+    description: "A `rangeKeys` item whose `from` and `to` are not both `DATE` or both `DATETIME`, or that names a protected, encrypted, `vector`, `bytes`, `json`, float or many-valued field, pointer `/data/attributes/rangeKeys/<i>/<member>` (kn-dev spec p2/48 R3)."
+  - code: rangeKeyFromRequired
+    since: p2/48
+    description: "A `rangeKeys` item whose `from` field is not `required: true`, pointer `/data/attributes/rangeKeys/<i>/from` (kn-dev spec p2/48 R4): a record with no start would have an unbounded period."
   - code: unknownKey
     since: p4/04
     description: "A `PATCH /api/tenant-modules/{id}` whose `settings` holds a key the installed version's `module-settings.json` does not define, pointer `/data/attributes/settings/<key>` (kn-dev spec p4/04 C20)."
@@ -2607,7 +2626,7 @@ meta:
     description: "The reference fields a `treeScope` or `treeReads` change would break, as `<collection>.<field>` strings sorted, at most 50 (`TREE_SCOPE_IN_USE`, kn-dev spec p9/03 R17, R28, R29)."
   - key: fields
     since: p1/07
-    description: The names of a composite unique key's fields (`UNIQUE_VIOLATION`, spec p1/08 R26), or of a config item's natural key (`UNIQUE_VIOLATION`, kn-dev spec p2/08 K1). (kn-dev spec p2/47 R6) On an update refused `RECORD_SEALED`, the changed fields the blocking rule does not allow.
+    description: The names of a composite unique key's fields (`UNIQUE_VIOLATION`, spec p1/08 R26), or of a config item's natural key (`UNIQUE_VIOLATION`, kn-dev spec p2/08 K1). (kn-dev spec p2/47 R6) On an update refused `RECORD_SEALED`, the changed fields the blocking rule does not allow. (kn-dev spec p2/48 R9) The names of a range key's fields, key first, then `from`, then `to` (`RANGE_OVERLAP`).
   - key: dependants
     since: p2/08
     description: "The first 50 config items that keep a delete or a rename from happening, as `{type, key, path}` (`IN_USE`, kn-dev spec p2/08 G2, G4). (kn-dev spec p4/07 C5) The enabled installs that require a port of a provider an uninstall or an upgrade would remove, as `{tenantModule, moduleId, port, version}` (`MODULE_PORT_IN_USE`)."

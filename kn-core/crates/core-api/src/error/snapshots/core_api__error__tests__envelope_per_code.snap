@@ -1,6 +1,6 @@
 ---
-source: crates/core-api/src/error/tests.rs
-expression: "Value::Object(rendered)"
+source: kn-core/crates/core-api/src/error/tests.rs
+expression: "core_model::canonical::to_canonical_pretty(&wire_value)"
 ---
 {
   "busy": {
@@ -241,6 +241,100 @@ expression: "Value::Object(rendered)"
     },
     "retryAfter": null,
     "status": 413
+  },
+  "range overlap": {
+    "body": {
+      "errors": [
+        {
+          "code": "RANGE_OVERLAP",
+          "detail": "The period given by 'startsOn' and 'endsOn' overlaps another record of collection 'rates' with the same key",
+          "meta": {
+            "fields": [
+              "plan",
+              "startsOn",
+              "endsOn"
+            ],
+            "requestId": "req-1"
+          },
+          "source": {
+            "pointer": "/data/attributes/startsOn"
+          },
+          "status": "409",
+          "title": "Conflict"
+        },
+        {
+          "code": "RANGE_OVERLAP",
+          "detail": "The period given by 'startsOn' and 'endsOn' overlaps another record of collection 'rates' with the same key",
+          "meta": {
+            "fields": [
+              "plan",
+              "startsOn",
+              "endsOn"
+            ],
+            "requestId": "req-1"
+          },
+          "source": {
+            "pointer": "/data/attributes/endsOn"
+          },
+          "status": "409",
+          "title": "Conflict"
+        }
+      ],
+      "jsonapi": {
+        "version": "1.1"
+      }
+    },
+    "retryAfter": null,
+    "status": 409
+  },
+  "range overlap open": {
+    "body": {
+      "errors": [
+        {
+          "code": "RANGE_OVERLAP",
+          "detail": "The period given by 'startsOn' and 'endsOn' overlaps another record of collection 'rates' with the same key",
+          "meta": {
+            "fields": [
+              "plan",
+              "startsOn",
+              "endsOn"
+            ],
+            "requestId": "req-1"
+          },
+          "source": {
+            "pointer": "/data/attributes/startsOn"
+          },
+          "status": "409",
+          "title": "Conflict"
+        }
+      ],
+      "jsonapi": {
+        "version": "1.1"
+      }
+    },
+    "retryAfter": null,
+    "status": 409
+  },
+  "range overlap restricted": {
+    "body": {
+      "errors": [
+        {
+          "code": "RANGE_OVERLAP",
+          "detail": "The period overlaps another record of collection 'rates' with the same key",
+          "meta": {
+            "path": "/api/gadgets",
+            "requestId": "req-1"
+          },
+          "status": "409",
+          "title": "Conflict"
+        }
+      ],
+      "jsonapi": {
+        "version": "1.1"
+      }
+    },
+    "retryAfter": null,
+    "status": 409
   },
   "read only": {
     "body": {

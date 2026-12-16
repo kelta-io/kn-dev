@@ -72,6 +72,15 @@ pub const WORDING: &[(&str, &str)] = &[
         "UNIQUE_VIOLATION.restricted",
         "Unique constraint violation in collection '{collection}'",
     ),
+    // Kn-dev spec p2/48 R9: names no other record's id or values.
+    (
+        "RANGE_OVERLAP",
+        "The period given by '{from}' and '{to}' overlaps another record of collection '{collection}' with the same key",
+    ),
+    (
+        "RANGE_OVERLAP.restricted",
+        "The period overlaps another record of collection '{collection}' with the same key",
+    ),
     (
         "REFERENCED_RECORD",
         "Record '{id}' in collection '{collection}' is still referenced by other records and cannot be deleted",
@@ -119,6 +128,7 @@ pub const CODES: &[&str] = &[
     "METHOD_NOT_ALLOWED",
     "STALE_WRITE",
     "UNIQUE_VIOLATION",
+    "RANGE_OVERLAP",
     "REFERENCED_RECORD",
     "CASCADE_TOO_LARGE",
     "PAYLOAD_TOO_LARGE",
@@ -610,6 +620,45 @@ impl From<EngineError> for ApiError {
                             .with_source(Source::Pointer(format!("/data/attributes/{field}")))
                             .with_meta(meta)
                             .errors
+                    })
+                    .collect();
+                Self {
+                    status: StatusCode::CONFLICT,
+                    errors,
+                    retry_after: false,
+                    retry_after_exact: None,
+                }
+            }
+            // Kn-dev spec p2/48 R9: one error at `from`'s pointer, a second at `to`'s when the
+            // write sets it; `meta.fields` every field of the key, key first. A key with a member
+            // the caller may not write names no field (spec p2/24 §7).
+            EngineError::RangeOverlap {
+                collection,
+                fields,
+                from,
+                to,
+                to_sent,
+            } => {
+                if fields.is_empty() {
+                    return Self::worded(
+                        StatusCode::CONFLICT,
+                        "RANGE_OVERLAP.restricted",
+                        &[("collection", &collection)],
+                    );
+                }
+                let mut meta = Map::new();
+                meta.insert("fields".into(), json!(fields));
+                let pointers = std::iter::once(&from).chain(to_sent.then_some(&to));
+                let errors = pointers
+                    .flat_map(|field| {
+                        Self::worded(
+                            StatusCode::CONFLICT,
+                            "RANGE_OVERLAP",
+                            &[("from", &from), ("to", &to), ("collection", &collection)],
+                        )
+                        .with_source(Source::Pointer(format!("/data/attributes/{field}")))
+                        .with_meta(meta.clone())
+                        .errors
                     })
                     .collect();
                 Self {

@@ -954,6 +954,8 @@ export type CollectionSchema = {
   treeScope?: "node" | "tenant" | "root" | "root-write";
   /** What a node reads of a `treeScope: node` collection (kn-dev spec p9/03 R14): `down` (its reach) or `down-and-up` (also its ancestors' records, read-only); `null` on a `tenant`, `root` or `root-write` collection. */
   treeReads?: "down" | "down-and-up" | null;
+  /** The collection's range keys (kn-dev spec p2/48, `range-keys.v1`): no two records with equal `key` values may cover overlapping dates, `from` to `to`; a `DATE` range is closed at both ends, a `DATETIME` range half-open, an empty `to` open-ended. The shell shows it in the field editor's help. `[]` on a collection without one and on every system collection. */
+  rangeKeys?: unknown;
   fields: CollectionSchemaField[];
   /** Spec p2/10: the collection's JSON Schema (collection-type-schema.v1), written by the generator of spec p2/08 for every collection; a config type's is its config type schema. `@kn/sdk` generates record types from it. */
   schema?: unknown;

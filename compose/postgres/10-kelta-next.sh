@@ -20,3 +20,10 @@ GRANT kn_org_root TO :"app_role";
 CREATE DATABASE :"database" OWNER kn_platform
        TEMPLATE template0 ENCODING 'UTF8' LC_COLLATE 'C' LC_CTYPE 'C';
 SQL
+
+# Extensions the platform needs (kn-dev spec p2/48 R8): btree_gist, for a range key's exclusion
+# constraint. `kn migrate` creates it too when it is missing (a trusted extension); a database
+# whose server lacks the contrib package fails `kn migrate`'s check and never serves.
+psql --no-psqlrc -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$APP_DATABASE" <<'SQL'
+CREATE EXTENSION IF NOT EXISTS btree_gist;
+SQL

@@ -391,6 +391,25 @@
     Spec p2/05 → Unique constraints contract: `collections.uniqueConstraints` (`[{"fields": [...]}]`, one-field items kept: 22 of today's 35), `uc_<t>_<hash>` indexes built by DDL in the definition's transaction, `409 UNIQUE_VIOLATION` per field with `meta.fields` as today.
     Slice p2/05 built 2026-11-02 (kn-core v0.20.0 #40, kn-sdk-rust v0.12.0's `CreateUniqueKey` / `DropUniqueKey`): `collections.uniqueConstraints` checked, applied in the write's DDL session and versioned (`core_metadata::unique_constraints`), refused field deletes while an item names the field, `uc_` indexes reconciled (missing created, orphans reported), `409 UNIQUE_VIOLATION` naming each field of the key. kn-core `collections::it::p2_05::unique_constraints_*` and `records_it::unique_key_violation_maps_to_its_item`.
 
+
+- id: core.metadata.range-keys
+  name: "Range keys"
+  area: core.metadata
+  decision: change
+  decisionSource: reviewed
+  why: "no endpoints of their own: a range key is an attribute of the collection, enforced by a Postgres exclusion constraint and carried in its config file (slice p2/48)"
+  target: { repo: kn-core, phase: 2 }
+  status: complete
+  owns: []
+  docs: []
+  tests:
+    - "kn-dev:acceptance/api/tests/range-keys.spec.ts"
+    - "kn-dev:acceptance/automation/tests/bulk-jobs.spec.ts"
+    - "kn-dev:acceptance/config/tests/range-keys.spec.ts"
+  notes: |
+    complete: slice p2/48 (security: tenant DDL; §5 decided as recommended: closed DATE and half-open DATETIME ranges, a required `from`, no plan-time data check, at most 8 key fields, an empty `key` allowed)
+    Spec specs/p2/48-range-keys.md. `collections.rangeKeys` (`range-keys.v1`), `rk_<t>_<hash>` exclusion constraints built in the write's DDL session (kn-db `DdlOp::CreateRangeKey` / `DropRangeKey`, `btree_gist` in the init script and migration 0240), reconcile, `DbError::ExclusionViolation` to `409 RANGE_OVERLAP`, `400 rangeInverted`, setting `metadata.range-keys.max-per-collection`. Black-box cases: `forSlice('p2/48')`.
+
 - id: core.metadata.history
   name: "Metadata history, diff and revert (metadata contract item 5)"
   area: core.metadata
@@ -8826,7 +8845,10 @@
   owns: []
   docs:
     - "kn-dev:specs/p2/48-range-keys.md"
-  tests: []
+  tests:
+    - "kn-dev:acceptance/api/tests/range-keys.spec.ts"
+    - "kn-dev:acceptance/automation/tests/bulk-jobs.spec.ts"
+    - "kn-dev:acceptance/config/tests/range-keys.spec.ts"
   notes: ""
 
 - id: core.metadata.lifecycles

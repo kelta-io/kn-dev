@@ -90,6 +90,42 @@ fn a_changed_type_is_a_replace_with_both_ddls() {
     assert!(matches!(plan.ops[1], Op::Create { .. }));
 }
 
+/// Kn-dev spec p2/48 R11, R15: a collection step lists the DDL of the range keys it adds and
+/// drops; a removal loses no data, so it is not a destructive step.
+#[test]
+fn range_key_ddl_lines() {
+    let mut world = accounts();
+    // The plan's lines name the operation and the table; the test world's catalog has no dates.
+    world.field("accounts", "startsOn", "INTEGER");
+    world.field("accounts", "endsOn", "INTEGER");
+    let key = json!([{"key": ["name"], "from": "startsOn", "to": "endsOn"}]);
+    let mut tree = world.exported();
+    tree.get_mut(&node("collections", "accounts"))
+        .unwrap()
+        .insert("rangeKeys".into(), key.clone());
+    let plan = world.plan(tree, Mode::Merge).unwrap();
+    assert_eq!(actions(&plan), [(Action::Update, "collections 'accounts'".to_owned())]);
+    let lines: Vec<(&str, Option<&str>)> = plan.steps[0]
+        .ddl
+        .iter()
+        .map(|d| (d.op.as_str(), d.table.as_deref()))
+        .collect();
+    assert_eq!(lines, [("CreateRangeKey", Some("accounts"))]);
+    assert!(!plan.steps[0].destructive);
+
+    // Stored with the key, the same tree plans nothing; without it, the key is dropped.
+    world.set("collections", "accounts", "rangeKeys", key);
+    assert!(world.plan(world.exported(), Mode::Merge).unwrap().is_empty());
+    let mut tree = world.exported();
+    tree.get_mut(&node("collections", "accounts"))
+        .unwrap()
+        .insert("rangeKeys".into(), json!([]));
+    let plan = world.plan(tree, Mode::Merge).unwrap();
+    let ops: Vec<&str> = plan.steps[0].ddl.iter().map(|d| d.op.as_str()).collect();
+    assert_eq!(ops, ["DropRangeKey"]);
+    assert!(!plan.steps[0].destructive);
+}
+
 fn with_grant() -> World {
     let mut world = accounts();
     let profile = world.row("profiles", "sales", json!({"name": "sales"}));

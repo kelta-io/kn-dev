@@ -44,7 +44,7 @@ by-id reference (`LOOKUP`, `MASTER_DETAIL`) as its target's natural key.
   `destructive` (spec p3/05 C7), since the write clears the secret.
 - A `JSON` field with `schema` (the `$id` of a kn-protocol schema read under `schemas/` and
   embedded by `core_model::protocol`) carries that schema's `x-kn-ref`s: `ui-routes.target`
-  (`ui-route-target.v1`: a redirect's `ref`), `collections.uniqueConstraints`
+  (`ui-route-target.v1`: a redirect's `ref`), `collections.uniqueConstraints`, `collections.rangeKeys`
   (`unique-constraints.v1`: each `fields[]` name, `within: "self"`).
   The walker also follows `x-kn-ref` under `propertyNames`: each object key is a reference value
   (kn-dev spec p8/09 R6: the field names of a metric's `filter`, `metric-definition.v1`).

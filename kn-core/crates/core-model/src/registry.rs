@@ -292,6 +292,8 @@ pub struct Collection {
     pub origin: Origin,
     /// A user collection's `uniqueConstraints` (spec p2/05): each a composite unique index.
     pub unique_keys: Vec<UniqueKey>,
+    /// A user collection's `rangeKeys` (kn-dev spec p2/48): each an exclusion constraint.
+    pub range_keys: Vec<RangeKey>,
     /// Its tree settings (kn-dev spec p9/03 R13, R14): a system collection's are
     /// [`crate::Tree::ROOT`], a user collection's its `treeScope` and `treeReads`.
     pub tree: crate::Tree,
@@ -514,6 +516,47 @@ pub struct UniqueKey {
     pub columns: Vec<String>,
     /// Where it holds (kn-dev spec p9/03 R31).
     pub scope: crate::UniqueScope,
+}
+
+/// The type of a range key's `from` and `to`, and so its bounds (kn-dev spec p2/48 R5).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum RangeKind {
+    /// `DATE`: closed at both ends.
+    Date,
+    /// `DATETIME`: half-open.
+    DateTime,
+}
+
+/// One item of a user collection's `rangeKeys` (kn-dev spec p2/48), resolved against its fields.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RangeKey {
+    /// The key's field names, in index column order.
+    pub key: Vec<String>,
+    /// Their columns, in the same order.
+    pub key_columns: Vec<String>,
+    /// The field that starts the period, and its column.
+    pub from: String,
+    /// `from`'s column.
+    pub from_column: String,
+    /// The field that ends the period.
+    pub to: String,
+    /// `to`'s column.
+    pub to_column: String,
+    /// The fields' type.
+    pub kind: RangeKind,
+    /// Where it holds.
+    pub scope: crate::UniqueScope,
+}
+
+impl RangeKey {
+    /// Every field of the item: the key first, then `from`, then `to`.
+    pub fn fields(&self) -> Vec<&str> {
+        self.key
+            .iter()
+            .map(String::as_str)
+            .chain([self.from.as_str(), self.to.as_str()])
+            .collect()
+    }
 }
 
 impl Collection {
@@ -1455,6 +1498,7 @@ fn resolve(
         fields,
         origin,
         unique_keys: Vec::new(),
+        range_keys: Vec::new(),
         // A user collection's settings replace it when it is resolved from its row.
         tree: if origin == Origin::User {
             crate::Tree::default()

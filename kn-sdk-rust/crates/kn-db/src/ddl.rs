@@ -137,6 +137,32 @@ pub mod names {
         }
     }
 
+    /// The exclusion constraint of a range key ([`DdlOp::CreateRangeKey`], kn-dev spec p2/48
+    /// R11): `rk_<t>_<h>`, where `<h>` is the first 12 hex digits of the SHA-256 of the item: its
+    /// scope, its range kind, its `from` and `to` columns and its key columns, in order, each
+    /// field followed by a NUL byte (so joined names cannot collide). Computed from the
+    /// definition to find a constraint (reconcile, a `23P01`'s constraint), never parsed.
+    pub fn range_key<S: AsRef<str>>(
+        table: &str,
+        key: &[S],
+        from: &str,
+        to: &str,
+        kind: RangeKind,
+        scope: UniqueScope,
+    ) -> String {
+        let mut hasher = Sha256::new();
+        for part in [scope.tag(), kind.tag(), from, to] {
+            hasher.update(part.as_bytes());
+            hasher.update([0]);
+        }
+        for column in key {
+            hasher.update(column.as_ref().as_bytes());
+            hasher.update([0]);
+        }
+        let hex: String = hasher.finalize().iter().take(6).map(|b| format!("{b:02x}")).collect();
+        bounded(&format!("rk_{table}_{hex}"))
+    }
+
     /// The foreign key of a reference column.
     pub fn reference(table: &str, column: &str) -> String {
         bounded(&format!("fk_{table}_{column}"))
@@ -169,6 +195,9 @@ pub mod names {
 /// The most columns a unique key takes: PostgreSQL's 32 index columns, one taken by
 /// `tenant_id` (spec p2/05, Unique constraints contract).
 pub const UNIQUE_KEY_MAX_COLUMNS: usize = 31;
+
+/// The most key columns a range key takes besides its range (kn-dev spec p2/48 R1, §5 Q4).
+pub const RANGE_KEY_MAX_COLUMNS: usize = 8;
 
 /// The largest precision of a [`ColumnType::Numeric`] (spec p2/05, Storage contract additions).
 pub const NUMERIC_MAX_PRECISION: u8 = 38;
@@ -443,6 +472,14 @@ pub enum UniqueScope {
 }
 
 impl UniqueScope {
+    /// The scope's name in a hashed item ([`names::range_key`]).
+    fn tag(self) -> &'static str {
+        match self {
+            UniqueScope::Node => "node",
+            UniqueScope::Tenant => "tenant",
+        }
+    }
+
     /// The index's leading columns after `tenant_id`.
     fn leading(self) -> &'static str {
         match self {
@@ -456,6 +493,35 @@ impl UniqueScope {
         match self {
             UniqueScope::Node => &["tenant_id", "org_node_id"],
             UniqueScope::Tenant => &["tenant_id"],
+        }
+    }
+}
+
+/// The type of a range key's `from` and `to` columns, and so its bounds (kn-dev spec p2/48 R5):
+/// the stored value's meaning, not a setting.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum RangeKind {
+    /// `date` columns: `daterange(from, to, '[]')`, closed at both ends. An empty `to` is
+    /// unbounded.
+    Date,
+    /// `timestamptz` columns: `tstzrange(from, to, '[)')`, half-open. An empty `to` is unbounded.
+    DateTime,
+}
+
+impl RangeKind {
+    /// The kind's name in a hashed item ([`names::range_key`]).
+    fn tag(self) -> &'static str {
+        match self {
+            RangeKind::Date => "date",
+            RangeKind::DateTime => "datetime",
+        }
+    }
+
+    /// The range expression of `from` and `to` (quoted columns).
+    fn expression(self, from: &str, to: &str) -> String {
+        match self {
+            RangeKind::Date => format!("daterange({from}, {to}, '[]')"),
+            RangeKind::DateTime => format!("tstzrange({from}, {to}, '[)')"),
         }
     }
 }
@@ -581,6 +647,40 @@ pub enum DdlOp {
         /// The key's columns, as created.
         columns: Vec<String>,
         /// The key's scope, as created.
+        scope: UniqueScope,
+    },
+    /// `rk_<t>_<h>` ([`names::range_key`], kn-dev spec p2/48 R7): `ALTER TABLE … ADD CONSTRAINT …
+    /// EXCLUDE USING gist (tenant_id WITH =, [org_node_id WITH =,] <key columns> WITH =,
+    /// <range of from and to> WITH &&)`. Needs the `btree_gist` extension. Rows that already
+    /// overlap fail it with `23P01` ([`DbError::ExclusionViolation`] naming the constraint).
+    CreateRangeKey {
+        /// The table.
+        table: String,
+        /// 0 to 8 distinct key columns, in order: field columns or audit columns, never `id` or
+        /// `tenant_id`.
+        key: Vec<String>,
+        /// The column that starts the range.
+        from: String,
+        /// The column that ends the range (empty is unbounded).
+        to: String,
+        /// The columns' type: `date` (closed) or `timestamptz` (half-open).
+        kind: RangeKind,
+        /// Per node (`org_node_id` after `tenant_id`) or tenant-wide, as a unique key.
+        scope: UniqueScope,
+    },
+    /// Drops the constraint [`DdlOp::CreateRangeKey`] made for the same item.
+    DropRangeKey {
+        /// The table.
+        table: String,
+        /// The key columns, as created.
+        key: Vec<String>,
+        /// The column that starts the range, as created.
+        from: String,
+        /// The column that ends the range, as created.
+        to: String,
+        /// The columns' type, as created.
+        kind: RangeKind,
+        /// The scope, as created.
         scope: UniqueScope,
     },
     /// The column `org_node_id uuid NOT NULL`, every existing row at the tenant's root, then no
@@ -744,6 +844,39 @@ fn unique_key_columns(columns: &[String]) -> Result<Vec<String>> {
         }
     }
     Ok(columns.to_vec())
+}
+
+/// Checks a range key's columns: 0 to 8 distinct key columns, then `from` and `to`, all distinct,
+/// each a field column or an audit column.
+fn range_key_columns(key: &[String], from: &str, to: &str) -> Result<()> {
+    if key.len() > RANGE_KEY_MAX_COLUMNS {
+        return Err(DbError::InvalidName {
+            kind: "range key",
+            reason: "must have 0 to 8 key columns",
+        });
+    }
+    let mut seen = BTreeSet::new();
+    for column in key.iter().map(String::as_str).chain([from, to]) {
+        match SystemColumn::named(column) {
+            Some(SystemColumn::Id | SystemColumn::TenantId) => {
+                return Err(DbError::InvalidName {
+                    kind: "column",
+                    reason: "id and tenant_id cannot be part of a range key",
+                });
+            }
+            Some(_) => {}
+            None => {
+                field_column(column)?;
+            }
+        }
+        if !seen.insert(column) {
+            return Err(DbError::InvalidName {
+                kind: "range key",
+                reason: "lists a column twice",
+            });
+        }
+    }
+    Ok(())
 }
 
 /// Checks a `public` reference target: a lower-case snake_case table other than `tenant`.
@@ -924,6 +1057,42 @@ pub fn render(scope: &TenantScope, op: &DdlOp) -> Result<Vec<String>> {
                 "DROP INDEX {}.{}",
                 schema.quoted(),
                 q(&names::unique_key_scoped(&table, &columns, *scope))
+            )]
+        }
+        DdlOp::CreateRangeKey {
+            table,
+            key,
+            from,
+            to,
+            kind,
+            scope,
+        } => {
+            let table = table_name(table)?;
+            range_key_columns(key, from, to)?;
+            let mut parts = vec![format!("{} WITH =", scope.leading().replace(", ", " WITH =, "))];
+            parts.extend(key.iter().map(|c| format!("{} WITH =", q(c))));
+            parts.push(format!("{} WITH &&", kind.expression(&q(from), &q(to))));
+            vec![format!(
+                "ALTER TABLE {} ADD CONSTRAINT {} EXCLUDE USING gist ({})",
+                qualified(&table),
+                q(&names::range_key(&table, key, from, to, *kind, *scope)),
+                parts.join(", ")
+            )]
+        }
+        DdlOp::DropRangeKey {
+            table,
+            key,
+            from,
+            to,
+            kind,
+            scope,
+        } => {
+            let table = table_name(table)?;
+            range_key_columns(key, from, to)?;
+            vec![format!(
+                "ALTER TABLE {} DROP CONSTRAINT {}",
+                qualified(&table),
+                q(&names::range_key(&table, key, from, to, *kind, *scope))
             )]
         }
         DdlOp::AddOrgNodeColumn { table } => {
@@ -1188,7 +1357,9 @@ pub enum ConstraintKind {
     ForeignKey,
     /// `CHECK`.
     Check,
-    /// Anything else (exclusion, trigger).
+    /// `EXCLUDE` (a range key's `rk_<t>_<h>`, kn-dev spec p2/48).
+    Exclusion,
+    /// Anything else (trigger).
     Other,
 }
 
@@ -1531,6 +1702,7 @@ async fn read_catalog(tx: &mut TenantTx<'_>, schema: &str) -> Result<DataCatalog
             "u" => ConstraintKind::Unique,
             "f" => ConstraintKind::ForeignKey,
             "c" => ConstraintKind::Check,
+            "x" => ConstraintKind::Exclusion,
             _ => ConstraintKind::Other,
         };
         if let Some(t) = catalog.tables.get_mut(&table) {
@@ -2132,6 +2304,114 @@ mod tests {
         assert!(long.starts_with("uc_aaa"), "{long}");
         assert_eq!(long, names::unique_key(&table, &["x"]));
         assert_ne!(long, names::unique_key(&table, &["y"]));
+    }
+
+    #[test]
+    fn range_key_names_and_golden_sql() {
+        let s = schema();
+        let key = vec!["plan".to_owned(), "region".to_owned()];
+        let name = |k: &[String], kind, scope| names::range_key("prices", k, "valid_from", "valid_to", kind, scope);
+        let node = name(&key, RangeKind::Date, UniqueScope::Node);
+        assert!(node.starts_with("rk_prices_"), "{node}");
+        assert_eq!(node.len(), "rk_prices_".len() + 12);
+        assert_eq!(node, name(&key, RangeKind::Date, UniqueScope::Node), "deterministic");
+        // Every part of the item is in the hash.
+        let reordered = vec!["region".to_owned(), "plan".to_owned()];
+        for other in [
+            name(&key, RangeKind::Date, UniqueScope::Tenant),
+            name(&key, RangeKind::DateTime, UniqueScope::Node),
+            name(&reordered, RangeKind::Date, UniqueScope::Node),
+            name(&key[..1], RangeKind::Date, UniqueScope::Node),
+            names::range_key(
+                "prices",
+                &key,
+                "valid_to",
+                "valid_from",
+                RangeKind::Date,
+                UniqueScope::Node,
+            ),
+            names::range_key(
+                "other",
+                &key,
+                "valid_from",
+                "valid_to",
+                RangeKind::Date,
+                UniqueScope::Node,
+            ),
+        ] {
+            assert_ne!(node, other);
+        }
+        // Joined names cannot collide.
+        assert_ne!(
+            name(&["a_b".to_owned(), "c".to_owned()], RangeKind::Date, UniqueScope::Node),
+            name(&["a".to_owned(), "b_c".to_owned()], RangeKind::Date, UniqueScope::Node)
+        );
+
+        let create = |key: Vec<String>, kind, scope| DdlOp::CreateRangeKey {
+            table: "prices".into(),
+            key,
+            from: "valid_from".into(),
+            to: "valid_to".into(),
+            kind,
+            scope,
+        };
+        assert_eq!(
+            render(&s, &create(key.clone(), RangeKind::Date, UniqueScope::Node)).unwrap(),
+            [format!(
+                r#"ALTER TABLE "t_0192f1a2b3c4d5e6f708192a3b4c5d6e"."prices" ADD CONSTRAINT "{node}" EXCLUDE USING gist ("tenant_id" WITH =, "org_node_id" WITH =, "plan" WITH =, "region" WITH =, daterange("valid_from", "valid_to", '[]') WITH &&)"#
+            )]
+        );
+        let tenant = name(&[], RangeKind::DateTime, UniqueScope::Tenant);
+        assert_eq!(
+            render(&s, &create(vec![], RangeKind::DateTime, UniqueScope::Tenant)).unwrap(),
+            [format!(
+                r#"ALTER TABLE "t_0192f1a2b3c4d5e6f708192a3b4c5d6e"."prices" ADD CONSTRAINT "{tenant}" EXCLUDE USING gist ("tenant_id" WITH =, tstzrange("valid_from", "valid_to", '[)') WITH &&)"#
+            )]
+        );
+        assert_eq!(
+            render(
+                &s,
+                &DdlOp::DropRangeKey {
+                    table: "prices".into(),
+                    key: vec![],
+                    from: "valid_from".into(),
+                    to: "valid_to".into(),
+                    kind: RangeKind::DateTime,
+                    scope: UniqueScope::Tenant,
+                }
+            )
+            .unwrap(),
+            [format!(
+                r#"ALTER TABLE "t_0192f1a2b3c4d5e6f708192a3b4c5d6e"."prices" DROP CONSTRAINT "{tenant}""#
+            )]
+        );
+
+        let too_many: Vec<String> = (0..=RANGE_KEY_MAX_COLUMNS).map(|i| format!("c{i}")).collect();
+        let max: Vec<String> = (0..RANGE_KEY_MAX_COLUMNS).map(|i| format!("c{i}")).collect();
+        assert!(render(&s, &create(max, RangeKind::Date, UniqueScope::Node)).is_ok());
+        for key in [
+            too_many,
+            vec!["plan".to_owned(), "plan".to_owned()],
+            vec!["valid_from".to_owned()],
+            vec!["id".to_owned()],
+            vec!["tenant_id".to_owned()],
+            vec!["Plan".to_owned()],
+            vec!["x\" ON pg_class (\"oid".to_owned()],
+        ] {
+            assert!(
+                render(&s, &create(key.clone(), RangeKind::Date, UniqueScope::Node)).is_err(),
+                "{key:?}"
+            );
+        }
+        let same = DdlOp::CreateRangeKey {
+            table: "prices".into(),
+            key: vec![],
+            from: "valid_from".into(),
+            to: "valid_from".into(),
+            kind: RangeKind::Date,
+            scope: UniqueScope::Node,
+        };
+        assert!(render(&s, &same).is_err(), "from and to are distinct");
     }
 
     #[test]

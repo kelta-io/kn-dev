@@ -40,7 +40,7 @@ commands below keep `GH_TOKEN=$(gh auth token)` where they build a module.
   `compose.yaml` and the split stack (below) both `include`, so the two topologies run one
   definition. Its images are `distribution.yaml`'s `infrastructure` (`distribution.py check`).
 - **Role init script** (`compose/postgres/10-kelta-next.sh`, the config `kn-postgres-init` of
-  `compose/infra.yaml`): on an empty data volume the postgres image runs it once as the superuser. It creates the database and role contract of
+  `compose/infra.yaml`): on an empty data volume the postgres image runs it once as the superuser. It also creates the `btree_gist` extension in the app database (range keys, spec p2/48 R8). It creates the database and role contract of
   spec p1/02 (kn-core `docs/schema.md`): `kn_platform` (NOLOGIN, BYPASSRLS), the app role
   `kn_app` (LOGIN, NOINHERIT, member of `kn_platform`) and the database `kelta_next` owned by
   `kn_platform`, with collation and ctype `C` (spec p1/08 X10: text sorts byte-wise, as in

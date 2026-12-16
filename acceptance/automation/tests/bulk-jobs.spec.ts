@@ -56,7 +56,7 @@ import {
   xlsxFixture,
 } from '../support/bulk';
 import { relatedId } from '../support/flows';
-import { forSlice } from '../support/slices';
+import { forSlice, sliceBuilt } from '../support/slices';
 
 const FIELDS: readonly ScratchField[] = [
   { name: 'title', type: 'STRING' },
@@ -199,6 +199,28 @@ test.describe('P6.09 bulk record jobs', forSlice('p6/09'), () => {
     const [error] = (failed[0]?.attributes.errors ?? []) as Record<string, unknown>[];
     expect(error).toMatchObject({ pointer: '/amount' });
     expect(JSON.stringify(failed), 'no result echoes a cell').not.toContain(secretish);
+  });
+
+  test('an overlapping row fails alone', { tag: '@p2-48' }, async ({ request }) => {
+    test.skip(!sliceBuilt('p2/48'), 'runs when p2/48 lands');
+    scratch = await scratchCollection(request, admin, [
+      { name: 'title', type: 'STRING' },
+      { name: 'startsOn', type: 'DATE', required: true },
+      { name: 'endsOn', type: 'DATE' },
+    ]);
+    const patched = await call(request, admin, 'PATCH', `/api/collections/${scratch.id}`, {
+      data: { type: 'collections', id: scratch.id, attributes: { rangeKeys: [{ key: ['title'], from: 'startsOn', to: 'endsOn' }] } },
+    });
+    expect(patched.status, show(patched)).toBe(200);
+    const job = await runJob(request, admin, {
+      operation: 'insert',
+      collection: scratch.name,
+      file: csvFile('title,startsOn,endsOn\nplan,2026-01-01,2026-06-30\nplan,2026-06-30,2026-12-31\nplan,2026-07-01,2026-12-31\n'),
+    });
+    expect(job.attributes).toMatchObject({ status: 'COMPLETED', rowsSucceeded: 2, rowsFailed: 1 });
+    const [failed] = await resultsOf(request, admin, job.id, 'FAILED');
+    expect(failed?.attributes.row).toBe(2);
+    expect(codesOf(failed as Resource)).toEqual(['RANGE_OVERLAP', 'RANGE_OVERLAP']);
   });
 
   // ------------------------------------------------------------------------------------------

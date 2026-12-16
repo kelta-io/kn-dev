@@ -1,5 +1,75 @@
 {
   "$defs": {
+    "range-keys.v1": {
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/range-keys.v1.schema.json",
+      "description": "A collection's `rangeKeys` (kn-dev spec p2/48): each item says that no two records with equal `key` values may cover overlapping dates, `from` to `to`. The database enforces it with an exclusion constraint, in the same statement as the write (`409 RANGE_OVERLAP`), so two concurrent writers cannot both pass. An empty `to` is open-ended. For `DATE` fields the range is closed at both ends (`[from, to]`: a record ending 2026-12-31 and one starting 2027-01-01 do not overlap, one starting 2026-12-31 does); for `DATETIME` fields it is half-open (`[from, to)`). `from` and `to` are both `DATE` or both `DATETIME`, and `from` is `required`. A null key value never conflicts. Every name is a reference to a field of the same collection (spec p2/08 → x-kn-ref `within: self`): a field an item names cannot be deleted (`409 IN_USE`). `scope` is as `unique-constraints.v1`'s (kn-dev spec p9/03 R31): `node` (the default) holds per org node, `tenant` tenant-wide. At most `metadata.range-keys.max-per-collection` items per collection; a system collection takes none.",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "description": "The `DATE` or `DATETIME` field that starts the period. Required (`400 rangeKeyFromRequired` otherwise).",
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string",
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "fields",
+              "within": "self"
+            }
+          },
+          "key": {
+            "description": "The fields whose values must be equal for two records to compete for the same period, 0 to 8 distinct names. An empty key means one active range per collection (per node under `scope: node`).",
+            "items": {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string",
+              "x-kn-ref": {
+                "by": "key",
+                "onDelete": "restrict",
+                "scope": "tenant",
+                "type": "fields",
+                "within": "self"
+              }
+            },
+            "maxItems": 8,
+            "minItems": 0,
+            "type": "array",
+            "uniqueItems": true
+          },
+          "scope": {
+            "default": "node",
+            "description": "Where the key holds (kn-dev spec p9/03 R31, as `unique-constraints.v1`): `node`, per org node (the default), or `tenant`, tenant-wide. A key of scope `tenant` tells every writer that an overlapping period exists somewhere in the tenant, out of the writer's reach included.",
+            "enum": [
+              "node",
+              "tenant"
+            ]
+          },
+          "to": {
+            "description": "The field that ends the period, of the same type as `from`. A record without a value is open-ended.",
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string",
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "fields",
+              "within": "self"
+            }
+          }
+        },
+        "required": [
+          "key",
+          "from",
+          "to"
+        ],
+        "type": "object"
+      },
+      "title": "Range keys v1",
+      "type": "array"
+    },
     "unique-constraints.v1": {
       "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/unique-constraints.v1.schema.json",
       "description": "A collection's `uniqueConstraints` (spec p2/05 → Unique constraints contract): composite unique keys, each a list of the collection's own field names whose values together must be unique. Each name is a reference to a field of the same collection (spec p2/08 → x-kn-ref `within: self`): a field a constraint names cannot be deleted (`409 IN_USE`). Each key has a `scope` (kn-dev spec p9/03 R31, §5 Q1): on a `treeScope: node` collection a `node` key (the default) holds per org node, its index on `(tenant_id, org_node_id, <columns>)`, so two nodes may hold the same value, and a `tenant` key holds tenant-wide, as before slice p9/03. A field's `unique: true` is a `node` key; a field that must be unique tenant-wide is a one-field item with `scope: tenant`. On a `tenant` collection every record sits at the root, so the scope changes nothing.",
@@ -120,7 +190,7 @@
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
-      "x-kn-order": 19
+      "x-kn-order": 20
     },
     "icon": {
       "description": "The collection's icon, a name of the icon set: drawn beside its records' header, reference chips, related lists and menu links without an icon of their own.",
@@ -147,7 +217,7 @@
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
-      "x-kn-order": 15
+      "x-kn-order": 16
     },
     "ownerScope": {
       "default": "NONE",
@@ -162,7 +232,7 @@
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
-      "x-kn-order": 16
+      "x-kn-order": 17
     },
     "ownerScopeReads": {
       "default": true,
@@ -171,7 +241,7 @@
       "type": "boolean",
       "x-kn-access": true,
       "x-kn-field-type": "BOOLEAN",
-      "x-kn-order": 17
+      "x-kn-order": 18
     },
     "path": {
       "description": "API path the collection's records are served at.",
@@ -181,6 +251,14 @@
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 6
+    },
+    "rangeKeys": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/range-keys.v1.schema.json",
+      "default": [],
+      "description": "Range keys: a list of {\"key\": [names], \"from\": name, \"to\": name} whose records may not cover overlapping dates.",
+      "title": "rangeKeys",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 15
     },
     "systemCollection": {
       "default": false,
@@ -245,7 +323,7 @@
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
-      "x-kn-order": 18
+      "x-kn-order": 19
     }
   },
   "required": [

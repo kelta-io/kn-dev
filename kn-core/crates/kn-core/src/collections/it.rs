@@ -357,6 +357,21 @@ impl Fixture {
             .unwrap()
     }
 
+    /// The names of the table's exclusion constraints (`contype = 'x'`).
+    async fn exclusions(&self, table: &str) -> Vec<String> {
+        let mut admin = self.tdb.admin().await;
+        sqlx::query_scalar(
+            "SELECT c.conname::text FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid \
+             JOIN pg_namespace n ON n.oid = t.relnamespace \
+             WHERE n.nspname = $1 AND t.relname = $2 AND c.contype = 'x' ORDER BY 1",
+        )
+        .bind(self.schema())
+        .bind(table)
+        .fetch_all(&mut admin)
+        .await
+        .unwrap()
+    }
+
     async fn version(&self, collection: Uuid) -> i32 {
         let mut admin = self.tdb.admin().await;
         sqlx::query_scalar("SELECT current_version FROM collection WHERE id = $1")
@@ -2112,6 +2127,7 @@ async fn enqueue_search_reindex_prints_report_items(pool: PgPoolOptions, connect
 }
 
 mod p2_05;
+mod p2_48;
 
 // --- kn-dev spec ops/db-query-load B1, B2: the creation-order index ---
 

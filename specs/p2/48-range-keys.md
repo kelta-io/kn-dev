@@ -1,6 +1,6 @@
 # P2.48 — Range keys: no two records of one key may cover overlapping dates
 
-> **Status:** ⚪ Draft (2026-12-15). Security slice by path: it changes `kn-sdk-rust/crates/kn-db/src/ddl.rs`
+> **Status:** 🟢 Built (2026-12-15; implementation notes in §9). Security slice by path: it changes `kn-sdk-rust/crates/kn-db/src/ddl.rs`
 > and the tenant DDL session (`.github/security-paths.yaml`). Craig reviews the spec.
 > **Repos:** kn-protocol, kn-core (`core-model`, `core-metadata`, `core-storage`, `core-query`,
 > `core-config`), kn-sdk-rust (`kn-db`), kn-sdk-web (generated types), kn-dev (acceptance, inventory,
@@ -124,3 +124,14 @@ kn-sdk-rust: `kn-db` (`ddl.rs`, `error.rs`). The setup editor for collections is
 `kn-core/CLAUDE.md` package map; `kn-protocol/README.md`; `docs/config-repo.md` (R16);
 `inventory/features.yaml` (`core.metadata.range-keys`); `specs/p2/README.md` index; this status
 line. A **security PR** (`kn-db/src/ddl.rs`), so it waits for Craig's review.
+
+## 9. Implementation notes (2026-12-15)
+
+- Migration number `0240_range_keys.sql` (collection column `range_keys`, `CREATE EXTENSION IF NOT EXISTS btree_gist`).
+- The extension check (R8) is two-stage: `kn migrate`'s contract check accepts an extension that is
+  installed or installable, and the migration creates it; `check_schema` at `kn serve` requires it created.
+- The limit error (R2) is `400 VALIDATION_FAILED` with `meta.limit`.
+- `rangeInverted` is also the answer when the rows already held inverted periods as a key is added
+  (Postgres `22000` from the build), at `/data/attributes/rangeKeys/<i>`.
+- A change of `required` or of the type of a field a range key names is not guarded here (a follow-up
+  with the plan-time data check of §5).

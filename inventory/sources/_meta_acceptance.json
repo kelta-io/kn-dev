@@ -1,11 +1,11 @@
 {
   "generator": "gen/extract_acceptance.py",
   "counts": {
-    "acceptance/api": 44,
+    "acceptance/api": 45,
     "acceptance/auth": 14,
     "acceptance/authz": 15,
     "acceptance/automation": 19,
-    "acceptance/config": 8,
+    "acceptance/config": 9,
     "acceptance/edge": 13,
     "acceptance/identity": 18,
     "acceptance/metadata-contract": 10,

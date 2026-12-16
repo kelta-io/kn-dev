@@ -36,10 +36,11 @@ pub use module_bindings::{BindingKind, BindingSpec, ModuleBinding};
 pub use package::{Apply, Manifest, Package, PackageDocument, PlatformFile, RecordFile};
 pub use platform::{PlatformLookup, PlatformResource};
 pub use registry::{
-    AuthorizationVersion, ChildRollup, Collection, CollectionIdentity, Field, Origin, Pattern, RuleEvent, RuleSeverity,
-    SealOperations, SealRule, SystemCollectionRegistry, ToMany, UniqueKey, ValidationRule, to_many_of,
+    AuthorizationVersion, ChildRollup, Collection, CollectionIdentity, Field, Origin, Pattern, RangeKey, RangeKind,
+    RuleEvent, RuleSeverity, SealOperations, SealRule, SystemCollectionRegistry, ToMany, UniqueKey, ValidationRule,
+    to_many_of,
 };
-pub use tree::{Tree, TreeReads, TreeScope, UniqueItem, UniqueScope};
+pub use tree::{RangeItem, Tree, TreeReads, TreeScope, UniqueItem, UniqueScope};
 
 /// The name of the `validation-rules` collection (spec p2/26).
 pub const VALIDATION_RULES: &str = "validation-rules";

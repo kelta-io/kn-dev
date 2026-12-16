@@ -90,6 +90,7 @@ the edge).
 | 403 | `CONFIG_MANAGED_BY_GIT` | `config.managed-by-git` is `block`: a user's config write outside an apply, or any bundle | spec p2/37 |
 | 409 | `ID_CONFLICT` | `Resource id '<sent>' does not match '<expected>'` (pointer `/data/id`) | spec p2/40 R11 |
 | 409 | `STALE_WRITE` | `This record was modified since you opened it. …` | R30 |
+| 409 | `RANGE_OVERLAP` | `The period given by '<from>' and '<to>' overlaps another record of collection '<collection>' with the same key`, one `source.pointer` at the `from` field and one at `to` when it was sent, `meta.fields` the item's fields (key first); names no other record (restricted wording when a member is hidden) | p2/48 R9 (a Postgres exclusion constraint, SQLSTATE `23P01`) |
 | 409 | `UNIQUE_VIOLATION` | `Unique constraint violation: field '<field>' in collection '<name>' already has value '<value>'`, `source.pointer` at the field | R26 (a race past the validator) |
 | 409 | `REFERENCED_RECORD` | `Record '<id>' in collection '<name>' is still referenced by other records and cannot be deleted` | R27 |
 | 409 | `QUOTA_EXCEEDED` | `Quota '<label>' allows <limit>; <used> in use` (a member quota: its `message`), `meta.kind` (`tenant`, `member` or `node`), `meta.quota`, `meta.limit`, `meta.used`, `meta.parentId` (a `per` quota); a member quota also `meta.entitlement`, `meta.owner`; a node quota (kn-dev spec p9/11 R7, stage 8c) `meta.entitlement` and `meta.orgNode`, or, for a cap above the caller's binding, `meta.scope: "ancestor"` with no node, limit or used | spec p2/06 C6: the pipeline's quota stage (8b) on a write that adds a counted row |
@@ -108,7 +109,7 @@ the edge).
 
 `core_query::constraint::kind` maps a `kn_db::DbError`: statement timeout → `QUERY_TIMEOUT`;
 pool timeout, deadlock, serialization failure, lock timeout → `DATABASE_BUSY`; `42703` /
-`42P01` → the stale-definition retry; `23505` → `UNIQUE_VIOLATION`; `23503` on delete →
+`42P01` → the stale-definition retry; `23505` → `UNIQUE_VIOLATION`; `23P01` → `RANGE_OVERLAP`; `23503` on delete →
 `REFERENCED_RECORD`, on insert or update → `400 reference` at the field. A constraint name maps
 to its field by computing every field's constraint name from the definition (user tables:
 `kn_db::ddl::names`; system tables: the Postgres default names), never by parsing it; an

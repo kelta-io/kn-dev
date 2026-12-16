@@ -111,6 +111,7 @@ The ported former `@contract` cases map to the rows of the files they joined.
 | `tests/field-types.spec.ts` | `core.metadata.extended-field-types`, `shell.ui-portability` (the `rich_text` cases) |
 | `tests/unique-constraints.spec.ts` | `core.metadata.unique-constraints` |
 | `tests/field-type-records.spec.ts` | `core.metadata.extended-field-types`, `core.metadata.unique-constraints` |
+| `tests/range-keys.spec.ts` | `core.metadata.range-keys` |
 | `tests/pats.spec.ts` | `core.identity-data.pats` |
 | `tests/jsonapi-conformance.spec.ts` | `core.query.record-crud`, `core.query.list-query`, `core.query.error-envelope` |
 | `tests/quota-enforcement.spec.ts` | `core.tenancy.governor-limits` |
@@ -563,6 +564,7 @@ instead of 05's own (spec 05 D8, spec 08 → Guards), as does p1/07's
 | `tests/field-types.spec.ts` | Playwright `request` spec | R9, C1–C9, D1 (Catalog entry, Value, Companion and Tenant field types contracts) |
 | `tests/unique-constraints.spec.ts` | Playwright `request` spec | R12–R16, C10–C12, D5 (Unique constraints contract) |
 | `tests/field-type-records.spec.ts` | Playwright `request` spec | R1–R8, R10, R11 (records with the new types and a composite key) |
+| `tests/range-keys.spec.ts` | Playwright `request` spec | p2/48 R1–R7, R9, R10 (range keys: the attribute, overlap, inverted and null-key rules) |
 
 Environment: `API_BASE_URL`, `API_TOKEN`, `KN_PHASE`, `KN_SLICES` and `READY_TIMEOUT_MS` as above;
 `MEMBER_TOKEN` (optional) for `unique-constraints.spec.ts › a member without

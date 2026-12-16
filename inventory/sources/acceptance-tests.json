@@ -22,7 +22,7 @@
   {
     "id": "kn-dev:acceptance/api/tests/audit-events.spec.ts",
     "file": "acceptance/api/README.md",
-    "line": 117,
+    "line": 118,
     "suite": "acceptance/api",
     "rows": [
       "core.audit.login-history",
@@ -195,7 +195,7 @@
   {
     "id": "kn-dev:acceptance/api/tests/jsonapi-conformance.spec.ts",
     "file": "acceptance/api/README.md",
-    "line": 115,
+    "line": 116,
     "suite": "acceptance/api",
     "rows": [
       "core.query.error-envelope",
@@ -238,7 +238,7 @@
   {
     "id": "kn-dev:acceptance/api/tests/pats.spec.ts",
     "file": "acceptance/api/README.md",
-    "line": 114,
+    "line": 115,
     "suite": "acceptance/api",
     "rows": [
       "core.identity-data.pats"
@@ -259,7 +259,7 @@
   {
     "id": "kn-dev:acceptance/api/tests/push-devices.spec.ts",
     "file": "acceptance/api/README.md",
-    "line": 119,
+    "line": 120,
     "suite": "acceptance/api",
     "rows": [
       "notify.push"
@@ -269,10 +269,20 @@
   {
     "id": "kn-dev:acceptance/api/tests/quota-enforcement.spec.ts",
     "file": "acceptance/api/README.md",
-    "line": 116,
+    "line": 117,
     "suite": "acceptance/api",
     "rows": [
       "core.tenancy.governor-limits"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-dev:acceptance/api/tests/range-keys.spec.ts",
+    "file": "acceptance/api/README.md",
+    "line": 114,
+    "suite": "acceptance/api",
+    "rows": [
+      "core.metadata.range-keys"
     ],
     "tags": []
   },
@@ -361,7 +371,7 @@
   {
     "id": "kn-dev:acceptance/api/tests/search.spec.ts",
     "file": "acceptance/api/README.md",
-    "line": 118,
+    "line": 119,
     "suite": "acceptance/api",
     "rows": [
       "core.search.full-text",
@@ -807,6 +817,7 @@
     "line": 157,
     "suite": "acceptance/automation",
     "rows": [
+      "core.metadata.range-keys",
       "dataops.bulk-jobs",
       "dataops.csv-import"
     ],
@@ -972,7 +983,7 @@
   {
     "id": "kn-dev:acceptance/config/tests/apply.spec.ts",
     "file": "acceptance/config/README.md",
-    "line": 77,
+    "line": 79,
     "suite": "acceptance/config",
     "rows": [
       "core.storage.schema-migrations",
@@ -983,7 +994,7 @@
   {
     "id": "kn-dev:acceptance/config/tests/bundles.spec.ts",
     "file": "acceptance/config/README.md",
-    "line": 80,
+    "line": 82,
     "suite": "acceptance/config",
     "rows": [
       "core.tenancy.packages",
@@ -994,7 +1005,7 @@
   {
     "id": "kn-dev:acceptance/config/tests/cli.spec.ts",
     "file": "acceptance/config/README.md",
-    "line": 79,
+    "line": 81,
     "suite": "acceptance/config",
     "rows": [
       "cli.metadata-commands",
@@ -1005,7 +1016,7 @@
   {
     "id": "kn-dev:acceptance/config/tests/packages-page.spec.ts",
     "file": "acceptance/config/README.md",
-    "line": 81,
+    "line": 83,
     "suite": "acceptance/config",
     "rows": [
       "core.tenancy.packages"
@@ -1015,7 +1026,7 @@
   {
     "id": "kn-dev:acceptance/config/tests/plan.spec.ts",
     "file": "acceptance/config/README.md",
-    "line": 76,
+    "line": 77,
     "suite": "acceptance/config",
     "rows": [
       "core.storage.schema-migrations",
@@ -1024,9 +1035,19 @@
     "tags": []
   },
   {
-    "id": "kn-dev:acceptance/config/tests/round-trip.spec.ts",
+    "id": "kn-dev:acceptance/config/tests/range-keys.spec.ts",
     "file": "acceptance/config/README.md",
     "line": 78,
+    "suite": "acceptance/config",
+    "rows": [
+      "core.metadata.range-keys"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-dev:acceptance/config/tests/round-trip.spec.ts",
+    "file": "acceptance/config/README.md",
+    "line": 80,
     "suite": "acceptance/config",
     "rows": [
       "core.tenancy.packages"
@@ -1036,7 +1057,7 @@
   {
     "id": "kn-dev:acceptance/config/tests/sandboxes.spec.ts",
     "file": "acceptance/config/README.md",
-    "line": 82,
+    "line": 84,
     "suite": "acceptance/config",
     "rows": [
       "environments.sandboxes"
@@ -1046,7 +1067,7 @@
   {
     "id": "kn-dev:acceptance/config/tests/ui-hierarchies.spec.ts",
     "file": "acceptance/config/README.md",
-    "line": 83,
+    "line": 85,
     "suite": "acceptance/config",
     "rows": [
       "shell.tree"

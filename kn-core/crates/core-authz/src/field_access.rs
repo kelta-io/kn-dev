@@ -267,9 +267,9 @@ pub fn condition_refused(
     }
 }
 
-/// Whether a `collections` write names, or removes, a hidden field in `uniqueConstraints` or
-/// `displayFieldId` (spec p2/24 §6). Making a hidden field unique would report whether its stored
-/// values repeat. `sent` is `None` on a revert, whose body is not read here: refused whenever
+/// Whether a `collections` write names, or removes, a hidden field in `uniqueConstraints`,
+/// `rangeKeys` (kn-dev spec p2/48) or `displayFieldId` (spec p2/24 §6). Making a hidden field
+/// unique would report whether its stored values repeat. `sent` is `None` on a revert, whose body is not read here: refused whenever
 /// either definition holds a hidden field.
 pub fn keys_refused(fields: &ProfileFields, target: &Collection, sent: Option<&core_metadata::store::Record>) -> bool {
     let access = fields.access(target.name());
@@ -278,12 +278,17 @@ pub fn keys_refused(fields: &ProfileFields, target: &Collection, sent: Option<&c
         .unique_keys
         .iter()
         .any(|key| key.fields.iter().any(|f| hidden(f)));
+    let ranged = target.range_keys.iter().any(|key| key.fields().into_iter().any(hidden));
+    let keyed = keyed || ranged;
     let displayed = target.spec.display_field.as_deref().is_some_and(hidden);
     let Some(sent) = sent else {
         return keyed || displayed;
     };
-    let constraints = sent.get("uniqueConstraints");
-    let names_hidden = constraints.is_some_and(|value| value.to_string().split('"').any(hidden));
+    let constraints = sent.get("uniqueConstraints").or_else(|| sent.get("rangeKeys"));
+    let names_hidden = ["uniqueConstraints", "rangeKeys"]
+        .into_iter()
+        .filter_map(|attribute| sent.get(attribute))
+        .any(|value| value.to_string().split('"').any(hidden));
     let display = sent.get("displayFieldId");
     let hides_display = display
         .and_then(Value::as_str)
@@ -548,6 +553,18 @@ fn profile_fields(
                 let access = collections.entry((*name).to_owned()).or_default();
                 for read in reads.into_iter().flatten() {
                     access.tighten(read, Visibility::ReadOnly);
+                }
+            }
+        }
+        // Kn-dev spec p2/48 R9: a range key's members restrict as a unique key's do.
+        for key in &collection.range_keys {
+            let members = key.fields();
+            if members.iter().any(|member| hidden(&collections, name, member)) {
+                for member in members {
+                    collections
+                        .entry((*name).to_owned())
+                        .or_default()
+                        .tighten(member, Visibility::ReadOnly);
                 }
             }
         }

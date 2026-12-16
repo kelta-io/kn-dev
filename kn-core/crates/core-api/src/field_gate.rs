@@ -184,6 +184,21 @@ pub(crate) fn redact(error: EngineError, entry: &WriteAdmission) -> EngineError 
                 key: Vec::new(),
             }
         }
+        // Kn-dev spec p2/48 R9: as a unique key, a range key with a member the caller may not
+        // write names no field.
+        EngineError::RangeOverlap {
+            collection,
+            fields,
+            from,
+            to,
+            to_sent,
+        } if fields.iter().any(|field| entry.restricts(field)) => EngineError::RangeOverlap {
+            collection,
+            fields: Vec::new(),
+            from,
+            to,
+            to_sent,
+        },
         other => other,
     }
 }

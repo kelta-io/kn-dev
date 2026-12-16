@@ -53,6 +53,7 @@ pub mod plan_checks;
 pub mod protection;
 pub mod provenance;
 pub mod quota;
+pub mod range_keys;
 pub mod record_triggers;
 pub mod reset;
 pub mod resource;

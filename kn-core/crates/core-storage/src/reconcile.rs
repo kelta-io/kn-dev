@@ -10,6 +10,7 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
+use core_catalogs::{FieldTypeCatalog, StorageType};
 use core_model::SystemCollectionRegistry;
 use kn_db::ddl::{CatalogOnDelete, CatalogTable, ConstraintKind, names, tenant_check_expression};
 use kn_db::migrate::Failures;
@@ -212,6 +213,22 @@ fn object_of(op: &DdlOp, schema: &SchemaName) -> String {
         DdlOp::CreateUniqueKey { table, columns, scope } | DdlOp::DropUniqueKey { table, columns, scope } => {
             format!("index {}", names::unique_key_scoped(table, columns, *scope))
         }
+        DdlOp::CreateRangeKey {
+            table,
+            key,
+            from,
+            to,
+            kind,
+            scope,
+        }
+        | DdlOp::DropRangeKey {
+            table,
+            key,
+            from,
+            to,
+            kind,
+            scope,
+        } => format!("constraint {}", names::range_key(table, key, from, to, *kind, *scope)),
         DdlOp::AddOrgNodeColumn { .. } => format!("column {}", kn_db::ORG_NODE_COLUMN),
         DdlOp::CreateNodeOrderIndex { table } => format!("index {}", names::node_order(table)),
         DdlOp::ReplaceTreePolicies { table, .. } => format!("tree policies {table}"),
@@ -443,6 +460,7 @@ pub fn diff(
             }
         }
         unique_keys_diff(&mut b, collection, table);
+        range_keys_diff(&mut b, collection, &catalog, table);
     }
     let desired_names: BTreeSet<&str> = desired.iter().map(|c| c.name.as_str()).collect();
     for table in actual.tables.keys() {
@@ -517,6 +535,102 @@ fn unique_keys_diff(b: &mut Builder<'_>, collection: &UserCollection, table: Opt
     for index in table.map(|t| t.indexes.as_slice()).unwrap_or_default() {
         if index.name.starts_with("uc_") && !wanted.contains(&index.name) {
             b.other(Some(name), format!("index {}", index.name), Action::Orphaned, None);
+        }
+    }
+}
+
+/// Kn-dev spec p2/48 R12: one `rk_` exclusion constraint per `rangeKeys` item, created when
+/// missing and rebuilt when the constraint of that name is not the item's; an `rk_` constraint of
+/// the table that no item names is reported, never dropped.
+fn range_keys_diff(
+    b: &mut Builder<'_>,
+    collection: &UserCollection,
+    catalog: &FieldTypeCatalog,
+    table: Option<&CatalogTable>,
+) {
+    let name = collection.name.as_str();
+    let mut wanted = BTreeSet::new();
+    for item in &collection.range_keys {
+        let column = |field: &str| {
+            collection
+                .fields
+                .iter()
+                .find(|u| u.name == field)
+                .map(|u| u.column.clone())
+        };
+        let kind = collection
+            .fields
+            .iter()
+            .find(|u| u.name == item.from)
+            .and_then(|u| catalog.get(&u.type_key))
+            .and_then(|e| e.storage_type)
+            .map(|storage| match storage {
+                StorageType::Datetime => kn_db::RangeKind::DateTime,
+                _ => kn_db::RangeKind::Date,
+            });
+        let key: Option<Vec<String>> = item.key.iter().map(|f| column(f)).collect();
+        let (Some(key), Some(from), Some(to), Some(kind)) = (key, column(&item.from), column(&item.to), kind) else {
+            b.failed(
+                name,
+                format!("range key ({})", item.key.join(", ")),
+                "names a field the collection does not have".into(),
+            );
+            continue;
+        };
+        let scope = plan::unique_scope(item.scope);
+        let constraint = names::range_key(name, &key, &from, &to, kind, scope);
+        let create = DdlOp::CreateRangeKey {
+            table: name.to_owned(),
+            key: key.clone(),
+            from,
+            to,
+            kind,
+            scope,
+        };
+        match table.and_then(|t| t.constraint(&constraint)) {
+            None => b.create(3, Some(name), create),
+            Some(found) => {
+                let mut columns: Vec<String> = scope.leading_columns().iter().map(|c| (*c).to_owned()).collect();
+                columns.extend(key.iter().cloned());
+                if found.kind != ConstraintKind::Exclusion || found.columns != columns {
+                    // The name hashes the whole item, so this constraint is not what the item
+                    // makes: rebuild it.
+                    b.update(
+                        3,
+                        Some(name),
+                        match &create {
+                            DdlOp::CreateRangeKey {
+                                table,
+                                key,
+                                from,
+                                to,
+                                kind,
+                                scope,
+                            } => DdlOp::DropRangeKey {
+                                table: table.clone(),
+                                key: key.clone(),
+                                from: from.clone(),
+                                to: to.clone(),
+                                kind: *kind,
+                                scope: *scope,
+                            },
+                            _ => unreachable!("a create"),
+                        },
+                    );
+                    b.update(3, Some(name), create);
+                }
+            }
+        }
+        wanted.insert(constraint);
+    }
+    for constraint in table.map(|t| t.constraints.as_slice()).unwrap_or_default() {
+        if constraint.name.starts_with("rk_") && !wanted.contains(&constraint.name) {
+            b.other(
+                Some(name),
+                format!("constraint {}", constraint.name),
+                Action::Orphaned,
+                None,
+            );
         }
     }
 }

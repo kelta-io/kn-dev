@@ -14620,6 +14620,46 @@
                 }
               }
             },
+            "rangeKeys": {
+              "type": [
+                "array",
+                "null"
+              ],
+              "description": "Range keys (kn-dev spec p2/48, `range-keys.v1`): each item says no two records with equal `key` values may cover overlapping dates, `from` to `to`; `null` means `[]`. Checked after the fields are written. `from` and `to` are both `DATE` or both `DATETIME`, `from` is `required`; an empty `to` is open-ended. `DATE` ranges are closed (`[from, to]`), `DATETIME` ranges half-open (`[from, to)`). An overlap is `409 RANGE_OVERLAP`.",
+              "items": {
+                "type": "object",
+                "required": [
+                  "key",
+                  "from",
+                  "to"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "key": {
+                    "type": "array",
+                    "maxItems": 8,
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "from": {
+                    "type": "string"
+                  },
+                  "to": {
+                    "type": "string"
+                  },
+                  "scope": {
+                    "enum": [
+                      "node",
+                      "tenant"
+                    ],
+                    "default": "node",
+                    "description": "Where the key holds (kn-dev spec p9/03 R31): `node`, per org node, or `tenant`, tenant-wide."
+                  }
+                }
+              }
+            },
             "treeScope": {
               "enum": [
                 "node",
@@ -14863,6 +14903,15 @@
                   "scope": "tenant"
                 }
               ],
+              "rangeKeys": [
+                {
+                  "key": [
+                    "account"
+                  ],
+                  "from": "validFrom",
+                  "to": "validTo"
+                }
+              ],
               "treeScope": "node",
               "treeReads": "down"
             }
@@ -14941,6 +14990,46 @@
                 ],
                 "default": "node",
                 "description": "Where the key holds (kn-dev spec p9/03 R31): `node`, per org node, or `tenant`, tenant-wide. On a `treeScope: tenant` collection every record sits at the root, so the scope changes nothing."
+              }
+            }
+          }
+        },
+        "rangeKeys": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "description": "Range keys (kn-dev spec p2/48, `range-keys.v1`): each item says no two records with equal `key` values may cover overlapping dates, `from` to `to`; `null` means `[]`. Checked after the fields are written. `from` and `to` are both `DATE` or both `DATETIME`, `from` is `required`; an empty `to` is open-ended. `DATE` ranges are closed (`[from, to]`), `DATETIME` ranges half-open (`[from, to)`). An overlap is `409 RANGE_OVERLAP`.",
+          "items": {
+            "type": "object",
+            "required": [
+              "key",
+              "from",
+              "to"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "type": "array",
+                "maxItems": 8,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string"
+                }
+              },
+              "from": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              },
+              "scope": {
+                "enum": [
+                  "node",
+                  "tenant"
+                ],
+                "default": "node",
+                "description": "Where the key holds (kn-dev spec p9/03 R31): `node`, per org node, or `tenant`, tenant-wide."
               }
             }
           }

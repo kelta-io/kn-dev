@@ -343,6 +343,16 @@ pub(crate) fn write_error(
             },
             None => defect(collection, &format!("unmapped unique constraint {name}")),
         },
+        Kind::Exclusion(name) => match constraint::range_key(collection, &name) {
+            Some(key) => EngineError::RangeOverlap {
+                collection: collection.name().to_owned(),
+                fields: key.fields().into_iter().map(str::to_owned).collect(),
+                from: key.from.clone(),
+                to: key.to.clone(),
+                to_sent: body.get(&key.to).is_some_and(|v| !v.is_null()),
+            },
+            None => defect(collection, &format!("unmapped exclusion constraint {name}")),
+        },
         Kind::ForeignKey(_) if write == Write::Delete => EngineError::ReferencedRecord {
             collection: collection.name().to_owned(),
             id: id.unwrap_or_default().to_owned(),

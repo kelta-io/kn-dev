@@ -10,8 +10,8 @@
 use core_catalogs::{FieldTypeCatalog, FieldTypeEntry, ValidationRules};
 use core_model::{
     Classification, Collection, CollectionSpec, FieldSpec, FlowAccess, Kind, ModuleBinding, OwnerScope, OwnerSpec,
-    ReferenceSpec, RuleEvent, RuleSeverity, SealOperations, SealRule, SystemCollectionRegistry, Tenancy, Tree,
-    UniqueItem, UniqueScope, ValidationRule,
+    RangeItem, ReferenceSpec, RuleEvent, RuleSeverity, SealOperations, SealRule, SystemCollectionRegistry, Tenancy,
+    Tree, UniqueItem, UniqueScope, ValidationRule,
 };
 use kn_db::{DbError, TenantTx};
 use serde_json::{Map, Value};
@@ -176,6 +176,8 @@ pub struct UserCollection {
     /// `uniqueConstraints`: each item's field names, in index column order, and its scope (spec
     /// p2/05 → Unique constraints contract; kn-dev spec p9/03 R31).
     pub unique_constraints: Vec<UniqueItem>,
+    /// `rangeKeys`: each item's key fields, `from` and `to` fields and scope (kn-dev spec p2/48).
+    pub range_keys: Vec<RangeItem>,
     /// The tenant's own field types its fields use (spec p2/05 → Tenant field types contract),
     /// read with the definition.
     pub field_types: Vec<FieldTypeEntry>,
@@ -260,6 +262,27 @@ impl UserCollection {
                     .collect(),
                 fields: item.fields.clone(),
                 scope: item.scope,
+            })
+            .collect();
+        collection.range_keys = self
+            .range_keys
+            .iter()
+            .filter_map(|item| {
+                let column = |name: &str| collection.own_field(name).map(|f| f.column.clone());
+                let kind = match collection.own_field(&item.from)?.entry.storage_type? {
+                    core_catalogs::StorageType::Datetime => core_model::RangeKind::DateTime,
+                    _ => core_model::RangeKind::Date,
+                };
+                Some(core_model::RangeKey {
+                    key: item.key.clone(),
+                    key_columns: item.key.iter().map(|n| column(n)).collect::<Option<_>>()?,
+                    from: item.from.clone(),
+                    from_column: column(&item.from)?,
+                    to: item.to.clone(),
+                    to_column: column(&item.to)?,
+                    kind,
+                    scope: item.scope,
+                })
             })
             .collect();
         collection.tree = self.tree;
@@ -357,6 +380,7 @@ type CollectionRow = (
     Option<String>,
     Option<String>,
     Option<String>,
+    Option<String>,
     Option<bool>,
     bool,
     String,
@@ -369,7 +393,7 @@ macro_rules! collection_select {
     ($where:literal) => {
         concat!(
             "SELECT id, name, coalesce(active, true), current_version, display_name, display_field_id, \
-             unique_constraints::text, owner_field, owner_scope, owner_scope_reads, coalesce(track_history, false), \
+             unique_constraints::text, range_keys::text, owner_field, owner_scope, owner_scope_reads, coalesce(track_history, false), \
              coalesce(flow_access, 'write'), icon, tree_scope, tree_reads FROM collection WHERE tenant_id = $1 AND system_collection IS NOT TRUE ",
             $where
         )
@@ -380,16 +404,16 @@ const COLLECTIONS: &str = collection_select!("ORDER BY name");
 const SELECTED_COLLECTIONS: &str = collection_select!("AND id = ANY($2) ORDER BY name");
 
 const COLLECTION: &str = "SELECT id, name, coalesce(active, true), current_version, display_name, display_field_id, \
-     unique_constraints::text, owner_field, owner_scope, owner_scope_reads, coalesce(track_history, false), coalesce(flow_access, 'write'), icon, tree_scope, tree_reads FROM collection WHERE tenant_id = $1 AND id = $2 AND system_collection IS NOT TRUE";
+     unique_constraints::text, range_keys::text, owner_field, owner_scope, owner_scope_reads, coalesce(track_history, false), coalesce(flow_access, 'write'), icon, tree_scope, tree_reads FROM collection WHERE tenant_id = $1 AND id = $2 AND system_collection IS NOT TRUE";
 
 /// [`COLLECTION`] by name, `FOR SHARE`: a write that rebuilds a stale definition holds it, so no
 /// definition change can commit under the write (spec p1/08 C21).
 const COLLECTION_BY_NAME_FOR_SHARE: &str = "SELECT id, name, coalesce(active, true), current_version, display_name, \
-     display_field_id, unique_constraints::text, owner_field, owner_scope, owner_scope_reads, coalesce(track_history, false), coalesce(flow_access, 'write'), icon, tree_scope, tree_reads FROM collection WHERE tenant_id = $1 AND name = $2 AND system_collection IS NOT TRUE FOR SHARE";
+     display_field_id, unique_constraints::text, range_keys::text, owner_field, owner_scope, owner_scope_reads, coalesce(track_history, false), coalesce(flow_access, 'write'), icon, tree_scope, tree_reads FROM collection WHERE tenant_id = $1 AND name = $2 AND system_collection IS NOT TRUE FOR SHARE";
 
 /// [`COLLECTION`] by name, read in the caller's transaction (its snapshot, for a read).
 const COLLECTION_BY_NAME: &str = "SELECT id, name, coalesce(active, true), current_version, display_name, \
-     display_field_id, unique_constraints::text, owner_field, owner_scope, owner_scope_reads, coalesce(track_history, false), coalesce(flow_access, 'write'), icon, tree_scope, tree_reads FROM collection WHERE tenant_id = $1 AND name = $2 AND system_collection IS NOT TRUE";
+     display_field_id, unique_constraints::text, range_keys::text, owner_field, owner_scope, owner_scope_reads, coalesce(track_history, false), coalesce(flow_access, 'write'), icon, tree_scope, tree_reads FROM collection WHERE tenant_id = $1 AND name = $2 AND system_collection IS NOT TRUE";
 
 /// The active rollups of the tenant reading collection `$2`, in parent and field order (p2/27).
 const ROLLUPS_READING: &str = "SELECT c.name, f.name, f.rollup::text FROM field f \
@@ -762,6 +786,36 @@ fn unique_constraints(text: Option<String>) -> Result<Vec<UniqueItem>, DbError> 
     }
 }
 
+/// `rangeKeys` as stored: `[{"key": [...], "from": f, "to": t, "scope": "node" | "tenant"}, …]`,
+/// `NULL` as none; an absent scope is `node` (kn-dev spec p2/48 R1).
+fn stored_range_keys(text: Option<String>) -> Result<Vec<RangeItem>, DbError> {
+    #[derive(serde::Deserialize)]
+    struct Item {
+        #[serde(default)]
+        key: Vec<String>,
+        from: String,
+        to: String,
+        #[serde(default)]
+        scope: Option<String>,
+    }
+    match json(text, "range_keys")? {
+        None | Some(Value::Null) => Ok(Vec::new()),
+        Some(value) => serde_json::from_value::<Vec<Item>>(value)
+            .map(|items| {
+                items
+                    .into_iter()
+                    .map(|i| RangeItem {
+                        key: i.key,
+                        from: i.from,
+                        to: i.to,
+                        scope: i.scope.as_deref().and_then(UniqueScope::parse).unwrap_or_default(),
+                    })
+                    .collect()
+            })
+            .map_err(|e| DbError::Database(sqlx::Error::Decode(format!("collection.range_keys: {e}").into()))),
+    }
+}
+
 fn collection(
     row: CollectionRow,
     fields: Vec<UserField>,
@@ -778,6 +832,7 @@ fn collection(
         display_name,
         display_field_id,
         constraints,
+        range_keys,
         owner_field,
         owner_scope,
         reads,
@@ -803,6 +858,7 @@ fn collection(
         display_name,
         display_field,
         unique_constraints: unique_constraints(constraints)?,
+        range_keys: stored_range_keys(range_keys)?,
         field_types,
         owner_field,
         owner_scope,

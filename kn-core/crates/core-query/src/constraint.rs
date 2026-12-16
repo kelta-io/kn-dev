@@ -99,6 +99,32 @@ pub fn unique_key<'c>(collection: &'c Collection, constraint: &str) -> Option<Ve
         .map(|k| k.fields.iter().map(String::as_str).collect())
 }
 
+/// The range key whose exclusion constraint is named `constraint` (kn-dev spec p2/48 R9, R11):
+/// every key's name is computed from the definition, never parsed.
+pub fn range_key<'c>(collection: &'c Collection, constraint: &str) -> Option<&'c core_model::RangeKey> {
+    if collection.origin != Origin::User {
+        return None;
+    }
+    collection.range_keys.iter().find(|k| {
+        names::range_key(
+            collection.table(),
+            &k.key_columns,
+            &k.from_column,
+            &k.to_column,
+            range_kind(k.kind),
+            core_storage::plan::unique_scope(k.scope),
+        ) == constraint
+    })
+}
+
+/// The data layer's kind of a collection's range kind.
+pub fn range_kind(kind: core_model::RangeKind) -> kn_db::RangeKind {
+    match kind {
+        core_model::RangeKind::Date => kn_db::RangeKind::Date,
+        core_model::RangeKind::DateTime => kn_db::RangeKind::DateTime,
+    }
+}
+
 /// The reference field a foreign key named `constraint` is on.
 pub fn reference_field<'c>(collection: &'c Collection, constraint: &str) -> Option<&'c str> {
     collection
@@ -120,6 +146,8 @@ pub enum Kind {
     StaleDefinition,
     /// `23505` on this constraint.
     Unique(String),
+    /// `23P01` on this constraint: a range key's exclusion (kn-dev spec p2/48 R9).
+    Exclusion(String),
     /// `23503` on this constraint.
     ForeignKey(String),
     /// Anything else: `500`, logged as a defect (`42501`, the grammar's `22P02`, `22007`,
@@ -134,6 +162,7 @@ pub fn kind(error: &DbError) -> Kind {
         DbError::PoolTimeout | DbError::Deadlock | DbError::SerializationFailure | DbError::LockTimeout => Kind::Busy,
         DbError::UndefinedColumn(_) | DbError::UndefinedTable(_) => Kind::StaleDefinition,
         DbError::UniqueViolation { constraint } => Kind::Unique(constraint.clone()),
+        DbError::ExclusionViolation { constraint } => Kind::Exclusion(constraint.clone()),
         DbError::ForeignKey { constraint } => Kind::ForeignKey(constraint.clone()),
         _ => Kind::Defect,
     }
@@ -233,5 +262,45 @@ mod tests {
         assert_eq!(kind(&DbError::PoolTimeout), Kind::Busy);
         assert_eq!(kind(&DbError::UndefinedColumn("x".into())), Kind::StaleDefinition);
         assert_eq!(kind(&DbError::PermissionDenied("x".into())), Kind::Defect);
+    }
+
+    /// Kn-dev spec p2/48 R9: `23P01` is an exclusion on its constraint, and the constraint maps
+    /// to its range key by its computed name, never by parsing it.
+    #[test]
+    fn exclusion_kind() {
+        let name = "rk_gadget_0123456789ab";
+        assert_eq!(
+            kind(&DbError::ExclusionViolation {
+                constraint: name.into()
+            }),
+            Kind::Exclusion(name.into())
+        );
+        let registry = registry();
+        let mut user = registry.get("gadgets").unwrap().clone();
+        user.origin = Origin::User;
+        let key = core_model::RangeKey {
+            key: vec!["name".into()],
+            key_columns: vec!["name".into()],
+            from: "createdAt".into(),
+            from_column: "created_at".into(),
+            to: "updatedAt".into(),
+            to_column: "updated_at".into(),
+            kind: core_model::RangeKind::DateTime,
+            scope: core_model::UniqueScope::Node,
+        };
+        user.range_keys = vec![key.clone()];
+        let computed = names::range_key(
+            user.table(),
+            &["name"],
+            "created_at",
+            "updated_at",
+            kn_db::RangeKind::DateTime,
+            kn_db::UniqueScope::Node,
+        );
+        assert_eq!(range_key(&user, &computed), Some(&key));
+        assert_eq!(key.fields(), ["name", "createdAt", "updatedAt"]);
+        // Another scope or kind is another constraint; an unknown name maps to nothing.
+        assert_eq!(range_key(&user, name), None);
+        assert_eq!(range_key(&user, &names::unique_key(user.table(), &["name"])), None);
     }
 }

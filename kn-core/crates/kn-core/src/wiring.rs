@@ -244,6 +244,7 @@ fn bind_authorization(
         builder,
         core_metadata::definitions::Config {
             lock_timeout: crate::settings::ddl_lock_timeout(settings),
+            settings: settings.clone(),
             reserved_segments: reserved_segments().into_iter().collect(),
         },
     );

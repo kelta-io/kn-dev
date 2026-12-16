@@ -48,6 +48,7 @@ compares every config item, so no other case may write config while one runs.
 | File | Checks | Spec |
 |---|---|---|
 | `tests/plan.spec.ts` | a plan's input, steps, destructive flags, access section, digest and admission | p2/31 |
+| `tests/range-keys.spec.ts` | a collection's `rangeKeys` in the tree and its DDL line in a plan | p2/48 |
 | `tests/apply.spec.ts` | the digest binding, destructive consent, atomicity, the pipeline, the apply log and history | p2/31 |
 | `tests/round-trip.spec.ts` | export, apply to an empty tenant, export again is byte-identical | p2/31, README → Definition of done |
 | `tests/cli.spec.ts` | `kn config plan` and `apply`: exit codes, the private plan file, symlinks, the token | p2/31 |
@@ -74,6 +75,7 @@ to `config/`; `extract_acceptance.py` reads this table as `kn-dev:acceptance/con
 | Test | Inventory rows |
 |---|---|
 | `tests/plan.spec.ts` | `core.storage.schema-migrations`, `core.tenancy.packages` |
+| `tests/range-keys.spec.ts` | `core.metadata.range-keys` |
 | `tests/apply.spec.ts` | `core.storage.schema-migrations`, `core.tenancy.packages` |
 | `tests/round-trip.spec.ts` | `core.tenancy.packages` |
 | `tests/cli.spec.ts` | `core.tenancy.packages`, `cli.metadata-commands` |

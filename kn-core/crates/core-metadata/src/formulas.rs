@@ -471,6 +471,7 @@ mod tests {
             display_name: None,
             display_field: None,
             unique_constraints: Vec::new(),
+            range_keys: Vec::new(),
             field_types: vec![computed],
             owner_field: None,
             owner_scope: None,

@@ -562,6 +562,23 @@ fn both_topologies_include_one_infrastructure() {
     );
 }
 
+/// Kn-dev spec p2/48 R8: the database init script creates `btree_gist` in the application
+/// database, which a range key's exclusion constraint needs.
+#[test]
+fn the_init_script_creates_btree_gist_in_the_app_database() {
+    let script = std::fs::read_to_string(root().join("compose/postgres/10-kelta-next.sh")).unwrap();
+    let create = script
+        .find("CREATE EXTENSION IF NOT EXISTS btree_gist")
+        .expect("the init script creates btree_gist");
+    let connect = script[..create]
+        .rfind("--dbname \"$APP_DATABASE\"")
+        .expect("in the application database");
+    assert!(
+        script.find("CREATE DATABASE").unwrap() < connect,
+        "after the database exists"
+    );
+}
+
 /// Spec p1/12 → Keys: in the split stack the edge signs with the dev stack's key file, and core
 /// and identity trust its public half, written out (no `kn serve` derives it there), and nothing
 /// else. The overrides change no key.

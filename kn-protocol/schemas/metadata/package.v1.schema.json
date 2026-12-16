@@ -68798,6 +68798,22 @@
         },
         {
           "allowedScopes": [
+            "tenant"
+          ],
+          "category": "metadata",
+          "default": 4,
+          "description": "How many range keys one collection can hold. Each is an exclusion constraint every write of the collection checks.",
+          "exposure": "admin",
+          "key": "metadata.range-keys.max-per-collection",
+          "label": "Range keys per collection",
+          "schema": {
+            "maximum": 32,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
             "platform"
           ],
           "category": "metadata",

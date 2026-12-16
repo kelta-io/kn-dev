@@ -154,6 +154,6 @@ reads this table as `kn-dev:acceptance/automation/<test>`.
 | `tests/webhooks.spec.ts` | `core.flows.webhook-triggers` |
 | `tests/git-connector.spec.ts` | — |
 | `tests/api-operations.spec.ts` | `external-data.call-api` |
-| `tests/bulk-jobs.spec.ts` | `dataops.bulk-jobs`, `dataops.csv-import` |
+| `tests/bulk-jobs.spec.ts` | `dataops.bulk-jobs`, `dataops.csv-import`, `core.metadata.range-keys` |
 | `tests/member-flow-launch.spec.ts` | `core.flows.member-launchable`, `mcp.user-automation-tools` |
 | `tests/documents.spec.ts` | `documents.pdf-rendering`, `documents.templates`, `documents.template-editor`, `documents.generation` |

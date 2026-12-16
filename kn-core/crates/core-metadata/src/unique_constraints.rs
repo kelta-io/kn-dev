@@ -83,41 +83,49 @@ pub fn normalize(user: bool, api: bool, creating: bool, body: &mut Record) -> Re
     Ok(())
 }
 
-/// `name`, `type`, `column_name`, `encrypted`, `classification` of a `field` row.
-type FieldRow = (String, String, Option<String>, bool, Option<String>);
+/// `name`, `type`, `column_name`, `encrypted`, `classification`, `required` of a `field` row.
+type FieldRow = (String, String, Option<String>, bool, Option<String>, Option<bool>);
 
 /// One field of the collection as an item may name it.
-struct Named {
-    column: Option<String>,
-    storage: Option<StorageType>,
+pub(crate) struct Named {
+    pub(crate) column: Option<String>,
+    pub(crate) storage: Option<StorageType>,
+    /// The column's type (kn-dev spec p2/48 R3: a range key takes a few).
+    pub(crate) column_type: Option<kn_db::ColumnType>,
     /// Spec p2/21 R13: a sealed value has no index.
-    protected: bool,
+    pub(crate) protected: bool,
+    /// The field's `required` (an audit field always has a value).
+    pub(crate) required: bool,
 }
 
 /// The collection's fields by name: its stored rows, and on create the audit fields its effect
 /// adds.
-async fn fields_of(
+pub(crate) async fn fields_of(
     tx: &mut Tx<'_, '_>,
     catalog: &FieldTypeCatalog,
     collection: Option<Uuid>,
 ) -> Result<HashMap<String, Named>, WriteError> {
     let mut named = HashMap::new();
     let storage = |type_key: &str| catalog.get(type_key).and_then(|e| e.storage_type);
+    let column_type = |type_key: &str| catalog.get(type_key).and_then(core_storage::plan::column_type);
     if let Some((id, tenant)) = collection.zip(tx.tenant()) {
-        let query = sqlx::query_as::<_, (String, String, Option<String>, bool, Option<String>)>(
-            "SELECT name, type, column_name, encrypted, classification FROM field \
+        let query = sqlx::query_as::<_, FieldRow>(
+            "SELECT name, type, column_name, encrypted, classification, required FROM field \
              WHERE tenant_id = $1 AND collection_id = $2",
         )
         .bind(tenant.as_uuid())
         .bind(id);
         let rows: Vec<FieldRow> = on_conn!(tx, |conn| query.fetch_all(conn).await)?;
-        for (name, type_key, column, encrypted, classification) in rows {
+        let audit: BTreeSet<String> = audit_fields().iter().map(|a| a.name.clone()).collect();
+        for (name, type_key, column, encrypted, classification, required) in rows {
             named.insert(
-                name,
+                name.clone(),
                 Named {
                     column,
                     storage: storage(&type_key),
+                    column_type: column_type(&type_key),
                     protected: encrypted || classification.as_deref() == Some("secret"),
+                    required: required == Some(true) || audit.contains(&name),
                 },
             );
         }
@@ -129,7 +137,9 @@ async fn fields_of(
                 Named {
                     column: Some(spec.column_name()),
                     storage: storage(&spec.type_key),
+                    column_type: column_type(&spec.type_key),
                     protected: false,
+                    required: true,
                 },
             );
         }

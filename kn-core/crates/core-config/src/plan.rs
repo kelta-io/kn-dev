@@ -768,6 +768,67 @@ fn unique_ops(table: &str, before: Option<&Map<String, Value>>, after: &Map<Stri
     removed.chain(added).collect()
 }
 
+/// Kn-dev spec p2/48 R15: the range keys a collection change adds and drops, as the DDL of its
+/// line (`unique_ops`' sibling). The date type is read from the stored `from` field's item; a
+/// field the same plan creates reads as `DATE`, which only the line's name and table show.
+fn range_ops(
+    inputs: &Inputs<'_>,
+    table: &str,
+    before: Option<&Map<String, Value>>,
+    after: &Map<String, Value>,
+) -> Vec<DdlOp> {
+    let items =
+        |content: Option<&Map<String, Value>>| content.and_then(core_metadata::range_keys::items).unwrap_or_default();
+    let (old, new) = (items(before), items(Some(after)));
+    let kind = |from: &str| {
+        let stored = inputs
+            .snapshot
+            .items
+            .get(&NodeId::new(FIELDS, &format!("{table}.{from}")));
+        let storage = stored
+            .and_then(|item| text(&item.content, "fieldType"))
+            .or_else(|| stored.and_then(|item| text(&item.record, "fieldType")))
+            .and_then(|key| inputs.catalog.get(key))
+            .and_then(|entry| entry.storage_type);
+        match storage {
+            Some(core_catalogs::StorageType::Datetime) => kn_db::RangeKind::DateTime,
+            _ => kn_db::RangeKind::Date,
+        }
+    };
+    let parts = |item: &core_model::RangeItem| {
+        (
+            item.key.iter().map(|f| column_name(f)).collect::<Vec<_>>(),
+            column_name(&item.from),
+            column_name(&item.to),
+            kind(&item.from),
+            storage::unique_scope(item.scope),
+        )
+    };
+    let removed = old.iter().filter(|o| !new.contains(o)).map(|i| {
+        let (key, from, to, kind, scope) = parts(i);
+        DdlOp::DropRangeKey {
+            table: table.to_owned(),
+            key,
+            from,
+            to,
+            kind,
+            scope,
+        }
+    });
+    let added = new.iter().filter(|n| !old.contains(n)).map(|i| {
+        let (key, from, to, kind, scope) = parts(i);
+        DdlOp::CreateRangeKey {
+            table: table.to_owned(),
+            key,
+            from,
+            to,
+            kind,
+            scope,
+        }
+    });
+    removed.chain(added).collect()
+}
+
 /// The DDL a step will run, from `core_storage::plan` (R18).
 fn ddl_of(
     inputs: &Inputs<'_>,
@@ -801,6 +862,7 @@ fn ddl_of(
         }
         if let Some(form) = form.filter(|_| action != Action::Delete) {
             ops.extend(unique_ops(name, stored.map(|s| &s.content), form));
+            ops.extend(range_ops(inputs, name, stored.map(|s| &s.content), form));
         }
     } else if node.kind == FIELDS {
         let old = stored.map(|s| field_of_row(s, inputs));
@@ -846,6 +908,8 @@ fn ddl_line(op: &DdlOp) -> DdlLine {
         | DdlOp::AddSystemColumn { table, .. }
         | DdlOp::CreateUniqueKey { table, .. }
         | DdlOp::DropUniqueKey { table, .. }
+        | DdlOp::CreateRangeKey { table, .. }
+        | DdlOp::DropRangeKey { table, .. }
         | DdlOp::AddOrgNodeColumn { table }
         | DdlOp::CreateNodeOrderIndex { table }
         | DdlOp::ReplaceTreePolicies { table, .. }

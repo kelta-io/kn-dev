@@ -809,7 +809,7 @@ fn readable_related(
 }
 
 /// The attribute names of a `collection-definitions` resource (collection-schema.v1).
-const ATTRIBUTES: [&str; 14] = [
+const ATTRIBUTES: [&str; 15] = [
     "name",
     "displayName",
     "systemCollection",
@@ -820,6 +820,7 @@ const ATTRIBUTES: [&str; 14] = [
     "tenancy",
     "treeScope",
     "treeReads",
+    "rangeKeys",
     "fields",
     "schema",
     "schemaHash",

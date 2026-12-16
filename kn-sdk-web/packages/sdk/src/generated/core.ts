@@ -4,7 +4,7 @@
  * apis: 6b8971356bec7b08894595bccfcfa7b7cad0fe12f57435f8d88ea9c5a06b8398
  * approval-processes: e35a9787b7a87b7b2f11ccffc05af5632a6177b320ba865f621527f0bc7c55db
  * auth-methods: 1e2673a4af2a562d50d9aa14b073b434a4f10dd7948501129c69faf2d432fee4
- * collections: 8a84cd6fce8e0d370dce2bcb9371d1cc194933215acac3819f27548d7af018f7
+ * collections: 8bc0341c643acd114c3658c64628ee3554cbf997f8cea42c539a4027e8f2a2fb
  * components: b060debce9635f16f370bdceef72d9bd77e4ca8547b6285cf9f1bc3751623c21
  * connected-apps: 4f0ac376a989aef8d8fb74e698fac5875efa7c165d19ef8185e3cf0afc4c097e
  * credential-types: 5b95d0444e3191e8f57383de5b5d92def514ab17e7e17fbad3005df840236ad3
@@ -820,6 +820,12 @@ export interface CollectionsAttributes {
    */
   readonly uniqueConstraints: NonNullable<JsonValue> | null;
   /**
+   * rangeKeys
+   * Range keys: a list of {"key": [names], "from": name, "to": name} whose records may not cover overlapping dates.
+   * @default []
+   */
+  readonly rangeKeys: NonNullable<JsonValue> | null;
+  /**
    * ownerField
    * Field holding the owning user's id (a lookup to users, or createdBy); empty when records are not owned.
    * @maxLength 100
@@ -936,6 +942,12 @@ export interface CollectionsCreate {
    */
     readonly uniqueConstraints?: NonNullable<JsonValue> | null;
   /**
+   * rangeKeys
+   * Range keys: a list of {"key": [names], "from": name, "to": name} whose records may not cover overlapping dates.
+   * @default []
+   */
+    readonly rangeKeys?: NonNullable<JsonValue> | null;
+  /**
    * ownerField
    * Field holding the owning user's id (a lookup to users, or createdBy); empty when records are not owned.
    * @maxLength 100
@@ -1045,6 +1057,12 @@ export interface CollectionsUpdate {
    * @default []
    */
     readonly uniqueConstraints?: NonNullable<JsonValue> | null;
+  /**
+   * rangeKeys
+   * Range keys: a list of {"key": [names], "from": name, "to": name} whose records may not cover overlapping dates.
+   * @default []
+   */
+    readonly rangeKeys?: NonNullable<JsonValue> | null;
   /**
    * ownerField
    * Field holding the owning user's id (a lookup to users, or createdBy); empty when records are not owned.

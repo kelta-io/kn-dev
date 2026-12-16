@@ -50,6 +50,15 @@ pub enum DbError {
         constraint: String,
     },
 
+    /// SQLSTATE `23P01`: an exclusion constraint refused the row (kn-dev spec p2/48 R9: a range
+    /// key's overlap, `409 RANGE_OVERLAP`). The engine maps the constraint to its item by
+    /// computing every item's constraint name, never by parsing this one.
+    #[error("exclusion violation on {constraint}")]
+    ExclusionViolation {
+        /// The constraint that refused the row.
+        constraint: String,
+    },
+
     /// SQLSTATE `40P01`: the transaction was chosen as a deadlock victim (spec p1/08 C23:
     /// `503 DATABASE_BUSY`).
     #[error("deadlock detected")]
@@ -151,6 +160,11 @@ impl From<sqlx::Error> for DbError {
                         constraint: db.constraint().unwrap_or("unknown").to_owned(),
                     };
                 }
+                Some("23P01") => {
+                    return DbError::ExclusionViolation {
+                        constraint: db.constraint().unwrap_or("unknown").to_owned(),
+                    };
+                }
                 Some("40P01") => return DbError::Deadlock,
                 Some("40001") => return DbError::SerializationFailure,
                 Some("42703") => return DbError::UndefinedColumn(db.message().to_owned()),
@@ -178,6 +192,7 @@ impl DbError {
             DbError::PermissionDenied(_) => Some("42501".to_owned()),
             DbError::ForeignKey { .. } => Some("23503".to_owned()),
             DbError::UniqueViolation { .. } => Some("23505".to_owned()),
+            DbError::ExclusionViolation { .. } => Some("23P01".to_owned()),
             DbError::Deadlock => Some("40P01".to_owned()),
             DbError::SerializationFailure => Some("40001".to_owned()),
             DbError::UndefinedColumn(_) => Some("42703".to_owned()),

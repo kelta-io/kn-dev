@@ -205,6 +205,20 @@ pub struct UniqueItem {
     pub scope: UniqueScope,
 }
 
+/// One item of a collection's `rangeKeys` (kn-dev spec p2/48 R1).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct RangeItem {
+    /// The fields whose values must be equal for two records to compete for a period, in index
+    /// column order.
+    pub key: Vec<String>,
+    /// The field that starts the period.
+    pub from: String,
+    /// The field that ends the period; empty is open-ended.
+    pub to: String,
+    /// Where it holds; absent is `node`.
+    pub scope: UniqueScope,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

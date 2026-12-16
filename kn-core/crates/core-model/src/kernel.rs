@@ -527,6 +527,14 @@ fn collections_collection() -> CollectionSpec {
                     .describe(
                         "Composite unique keys: a list of {\"fields\": [names]} whose values together must be unique.",
                     ),
+                // Kn-dev spec p2/48.
+                field("rangeKeys", "JSON")
+                    .default_value(json!([]))
+                    .schema(crate::protocol::RANGE_KEYS_SCHEMA_ID)
+                    .describe(
+                        "Range keys: a list of {\"key\": [names], \"from\": name, \"to\": name} whose records may not \
+                         cover overlapping dates.",
+                    ),
                 field("ownerField", "STRING").max(100).access().describe(
                     "Field holding the owning user's id (a lookup to users, or createdBy); empty when records are \
                      not owned.",

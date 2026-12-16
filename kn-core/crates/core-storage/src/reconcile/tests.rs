@@ -47,6 +47,7 @@ fn projects() -> UserCollection {
         display_name: None,
         display_field: None,
         unique_constraints: Vec::new(),
+        range_keys: Vec::new(),
         field_types: Vec::new(),
         owner_field: None,
         owner_scope: None,
@@ -221,6 +222,131 @@ fn unique_keys_are_created_and_orphans_reported() {
             .others
             .iter()
             .any(|i| i.object == format!("index {stale}") && i.action == Action::Orphaned)
+    );
+}
+
+/// Kn-dev spec p2/48 R11, R12: a missing `rk_` constraint is created, one that is not the item's
+/// is rebuilt, a matching one is left alone, and one no item names is reported and kept.
+#[test]
+fn range_keys_are_created_rebuilt_and_orphans_reported() {
+    let mut ranged = projects();
+    ranged.fields.push(field("validFrom", "valid_from", "DATE"));
+    ranged.fields.push(field("validTo", "valid_to", "DATE"));
+    ranged.range_keys = vec![core_model::RangeItem {
+        key: vec!["title".into()],
+        from: "validFrom".into(),
+        to: "validTo".into(),
+        scope: core_model::UniqueScope::Node,
+    }];
+    let name = names::range_key(
+        "projects",
+        &["title".to_owned()],
+        "valid_from",
+        "valid_to",
+        kn_db::RangeKind::Date,
+        kn_db::UniqueScope::Node,
+    );
+    let created = diff(
+        Uuid::nil(),
+        &schema(),
+        &registry(),
+        &[ranged.clone()],
+        &DataCatalog::default(),
+    );
+    let last = created.ops.last().unwrap();
+    assert_eq!(last.0.object, format!("constraint {name}"));
+    assert_eq!(last.0.action, Action::Create);
+    assert!(matches!(
+        &last.1,
+        DdlOp::CreateRangeKey { key, from, to, kind: kn_db::RangeKind::Date, .. }
+            if key == &["title"] && from == "valid_from" && to == "valid_to"
+    ));
+
+    let catalog = |constraints: Vec<CatalogConstraint>| {
+        let mut tables = BTreeMap::new();
+        tables.insert(
+            "projects".to_owned(),
+            CatalogTable {
+                constraints,
+                ..CatalogTable::default()
+            },
+        );
+        DataCatalog {
+            schema_exists: true,
+            tables,
+        }
+    };
+    let exclusion = |name: &str, columns: &[&str]| CatalogConstraint {
+        name: name.to_owned(),
+        kind: ConstraintKind::Exclusion,
+        columns: columns.iter().map(|c| (*c).to_owned()).collect(),
+        references: None,
+        referenced_columns: Vec::new(),
+        on_delete: None,
+        set_null_columns: Vec::new(),
+        expression: None,
+    };
+    let creates = |diff: &Diff| {
+        diff.ops
+            .iter()
+            .filter(|(_, op)| matches!(op, DdlOp::CreateRangeKey { .. } | DdlOp::DropRangeKey { .. }))
+            .count()
+    };
+    // A matching constraint is left alone.
+    let kept = diff(
+        Uuid::nil(),
+        &schema(),
+        &registry(),
+        &[ranged.clone()],
+        &catalog(vec![exclusion(&name, &["tenant_id", "org_node_id", "title"])]),
+    );
+    assert_eq!(creates(&kept), 0);
+    // One of that name on other columns is dropped and made again.
+    let rebuilt = diff(
+        Uuid::nil(),
+        &schema(),
+        &registry(),
+        &[ranged.clone()],
+        &catalog(vec![exclusion(&name, &["tenant_id", "title"])]),
+    );
+    let ops: Vec<&DdlOp> = rebuilt
+        .ops
+        .iter()
+        .map(|(_, op)| op)
+        .filter(|op| matches!(op, DdlOp::CreateRangeKey { .. } | DdlOp::DropRangeKey { .. }))
+        .collect();
+    assert!(matches!(
+        ops[..],
+        [DdlOp::DropRangeKey { .. }, DdlOp::CreateRangeKey { .. }]
+    ));
+    assert!(
+        rebuilt
+            .ops
+            .iter()
+            .all(|(item, _)| item.object != format!("constraint {name}") || item.action == Action::Update)
+    );
+    // A constraint no item names is reported and kept; the item's own is created beside it.
+    let orphan = names::range_key(
+        "projects",
+        &["title".to_owned()],
+        "valid_from",
+        "valid_to",
+        kn_db::RangeKind::DateTime,
+        kn_db::UniqueScope::Node,
+    );
+    let reported = diff(
+        Uuid::nil(),
+        &schema(),
+        &registry(),
+        &[ranged],
+        &catalog(vec![exclusion(&orphan, &["tenant_id", "org_node_id", "title"])]),
+    );
+    assert_eq!(creates(&reported), 1);
+    assert!(
+        reported
+            .others
+            .iter()
+            .any(|i| i.object == format!("constraint {orphan}") && i.action == Action::Orphaned)
     );
 }
 

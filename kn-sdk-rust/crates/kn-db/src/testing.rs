@@ -60,6 +60,7 @@ impl TestDatabase {
         let app_password = uuid::Uuid::new_v4().simple().to_string();
         create_app_role(&mut admin, &name, &app_role, &app_password).await;
         setup(admin.close().await, "close");
+        create_extensions(&connect).await;
         Self {
             name,
             admin: connect,
@@ -151,6 +152,7 @@ impl TestDatabase {
             setup(admin.execute(AssertSqlSafe(create)).await, "create the template");
             require_c_collation(&mut admin, &building).await;
             create_app_role(&mut admin, &building, &app_role, &app_password).await;
+            create_extensions(&connect.clone().database(&building)).await;
             let tdb = Self {
                 admin: connect.clone().database(&building),
                 name: building.clone(),
@@ -449,8 +451,19 @@ async fn create_app_role(admin: &mut PgConnection, database: &str, role: &str, p
     setup(admin.execute(AssertSqlSafe(sql)).await, "create the app role");
 }
 
+/// Creates the extensions the database init script creates (kn-dev spec p2/48 R8, `btree_gist`
+/// for range keys) in the database `connect` names, as the superuser.
+async fn create_extensions(connect: &PgConnectOptions) {
+    let mut conn = setup(PgConnection::connect_with(connect).await, "connect as DATABASE_URL");
+    setup(
+        conn.execute("CREATE EXTENSION IF NOT EXISTS btree_gist").await,
+        "create btree_gist",
+    );
+    setup(conn.close().await, "close");
+}
+
 /// What a template holds changes with this crate's provisioning: bump it with `create_app_role`.
-const TEMPLATE_REVISION: u32 = 2;
+const TEMPLATE_REVISION: u32 = 3;
 
 fn template_digest(fingerprint: &str) -> [u8; 32] {
     Sha256::digest(format!("kn-db template {TEMPLATE_REVISION}\n{fingerprint}")).into()

@@ -937,6 +937,7 @@ fn build(
         "tenancy": tenancy,
         "treeScope": tree.scope.as_str(),
         "treeReads": tree.served_reads(),
+        "rangeKeys": range_keys_served(collection, system),
         "fields": out,
         "schema": json_schema,
         "schemaHash": schema_hash,
@@ -947,6 +948,22 @@ fn build(
         collection: collection.clone(),
         fields: served,
     })
+}
+
+/// Kn-dev spec p2/48 R1: the collection's range keys as `range-keys.v1` holds them, every `scope`
+/// written out; `[]` on a system collection.
+fn range_keys_served(collection: &Record, system: bool) -> Value {
+    let items = if system {
+        Vec::new()
+    } else {
+        crate::range_keys::items(collection).unwrap_or_default()
+    };
+    Value::Array(
+        items
+            .into_iter()
+            .map(|i| json!({"key": i.key, "from": i.from, "to": i.to, "scope": i.scope.as_str()}))
+            .collect(),
+    )
 }
 
 #[cfg(test)]

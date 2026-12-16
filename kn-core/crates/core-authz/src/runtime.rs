@@ -1618,6 +1618,7 @@ fn same_metadata(expected: &core_model::Collection, actual: &core_model::Collect
         || expected.to_many != actual.to_many
         || expected.fields.len() != actual.fields.len()
         || expected.unique_keys != actual.unique_keys
+        || expected.range_keys != actual.range_keys
     {
         return false;
     }

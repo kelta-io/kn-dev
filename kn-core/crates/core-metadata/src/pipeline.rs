@@ -1607,6 +1607,11 @@ impl Pipeline {
         if !errors.is_empty() {
             return Err(WriteError::Validation(errors));
         }
+        // Kn-dev spec p2/48 R6: an inverted range never reaches the database.
+        let errors = crate::range_keys::validate_record(collection, body, stored);
+        if !errors.is_empty() {
+            return Err(WriteError::Validation(errors));
+        }
         // Kn-dev spec p2/42 R15: a hierarchical self lookup never closes a cycle.
         crate::hierarchy::check(tx, collection, body, stored).await?;
         let validators = &self.hooks.of(collection.name()).validators;

@@ -38,7 +38,8 @@ mod tests;
 
 pub use ddl::{
     ColumnType, DataCatalog, DdlOp, DdlSession, FROZEN_TRIGGER, Meter, NODE_METER_TRIGGERS, OnDelete,
-    PUBLIC_DDL_LOCK_CLASS, PUBLIC_DDL_LOCK_KEY, ReferenceTarget, SystemColumn, TableKey, UniqueScope,
+    PUBLIC_DDL_LOCK_CLASS, PUBLIC_DDL_LOCK_KEY, RANGE_KEY_MAX_COLUMNS, RangeKind, ReferenceTarget, SystemColumn,
+    TableKey, UniqueScope,
 };
 pub use error::{DbError, ORG_NODE_OFFBOARDING_SQLSTATE, Result, frozen_by};
 pub use options::{ACQUIRE_TIMEOUT_CAP, DbOptions, Timeouts, TxTimeouts};

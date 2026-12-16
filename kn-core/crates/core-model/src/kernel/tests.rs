@@ -170,6 +170,17 @@ fn kernel_matches_reference() {
                 let fields = expected["fields"].as_array_mut().unwrap();
                 let at = fields.iter().position(|f| f["name"] == "captureGeo").unwrap() + 1;
                 fields.insert(at, field);
+                // Kn-dev spec p2/48: range keys follow the unique constraints.
+                let range = added["fields"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|x| x["name"] == "rangeKeys")
+                    .unwrap()
+                    .clone();
+                let fields = expected["fields"].as_array_mut().unwrap();
+                let at = fields.iter().position(|f| f["name"] == "uniqueConstraints").unwrap() + 1;
+                fields.insert(at, range);
                 // Spec p2/30: `trackHistory` says what it now does.
                 let fields = added["fields"].as_array().unwrap();
                 let track = fields.iter().find(|x| x["name"] == "trackHistory").unwrap();

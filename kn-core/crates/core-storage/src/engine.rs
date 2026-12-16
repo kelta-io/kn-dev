@@ -32,6 +32,19 @@ pub enum StorageError {
         /// The key's columns, in order.
         columns: Vec<String>,
     },
+    /// `23P01` while adding a range key's exclusion constraint: rows already overlap (kn-dev spec
+    /// p2/48 R10).
+    #[error("overlapping periods in columns {from} and {to}")]
+    Overlap {
+        /// The key's columns, in order.
+        key: Vec<String>,
+        /// The column that starts the period.
+        from: String,
+        /// The column that ends the period.
+        to: String,
+        /// Rows whose end is before their start (`22000`) rather than overlapping rows.
+        inverted: bool,
+    },
     /// `23514` while replacing a table's tree policies: a `tenant` set's `ck_<t>_root` found rows
     /// off the root (kn-dev spec p9/03 R17: `409 TREE_SCOPE_IN_USE`).
     #[error("records sit below the root")]
@@ -72,6 +85,12 @@ fn map(error: DbError, op: &DdlOp) -> StorageError {
         (Some("23505"), DdlOp::CreateIndex { column, .. }) => StorageError::Duplicate { column: column.clone() },
         (Some("23505"), DdlOp::CreateUniqueKey { columns, .. }) => StorageError::DuplicateKey {
             columns: columns.clone(),
+        },
+        (Some(code @ ("23P01" | "22000")), DdlOp::CreateRangeKey { key, from, to, .. }) => StorageError::Overlap {
+            key: key.clone(),
+            from: from.clone(),
+            to: to.clone(),
+            inverted: code == "22000",
         },
         // Kn-dev spec p9/03 R17: `ck_<t>_root` found a row off the root.
         (Some("23514"), DdlOp::ReplaceTreePolicies { .. }) => StorageError::OffRoot,

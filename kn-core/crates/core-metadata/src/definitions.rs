@@ -50,6 +50,8 @@ pub const RESERVED_COLLECTION_NAME: &str = "RESERVED_COLLECTION_NAME";
 pub struct Config {
     /// `metadata.ddl.lock-timeout-ms`, read at every DDL session.
     pub lock_timeout: Live<Duration>,
+    /// The settings, for `metadata.range-keys.max-per-collection` (kn-dev spec p2/48 R2).
+    pub settings: kn_settings::Settings,
     /// The first path segments of the core's non-collection `/api/` routes (C14).
     pub reserved_segments: BTreeSet<String>,
 }
@@ -296,6 +298,11 @@ pub(crate) fn storage_error(error: StorageError, collection: &str, field: Option
                 "Columns {} have duplicate values; remove them before making them unique",
                 columns.join(", ")
             ),
+        )),
+        StorageError::Overlap { .. } => WriteError::field(FieldError::new(
+            "rangeKeys",
+            crate::range_keys::OVERLAP,
+            "Rows already overlap; fix them before adding the key",
         )),
         StorageError::NotATarget(target) => WriteError::field(invalid(
             "referenceTarget",

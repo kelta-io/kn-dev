@@ -23,6 +23,10 @@ pub const ASSIGNABLE_PROFILES_SCHEMA_ID: &str =
 pub const UNIQUE_CONSTRAINTS_SCHEMA_ID: &str =
     "https://schemas.kelta.io/kn-protocol/schemas/metadata/unique-constraints.v1.schema.json";
 
+/// `range-keys.v1`: the value of `collections.rangeKeys` (kn-dev spec p2/48).
+pub const RANGE_KEYS_SCHEMA_ID: &str =
+    "https://schemas.kelta.io/kn-protocol/schemas/metadata/range-keys.v1.schema.json";
+
 /// `field-display.v1`: the value of `fields.display` (kn-dev spec p8/14 R17).
 pub const FIELD_DISPLAY_SCHEMA_ID: &str =
     "https://schemas.kelta.io/kn-protocol/schemas/metadata/field-display.v1.schema.json";
@@ -35,7 +39,7 @@ pub const COLUMN_DISPLAY_SCHEMA_ID: &str =
 pub const DERIVE_SCHEMA_ID: &str = "https://schemas.kelta.io/kn-protocol/schemas/metadata/derive.v1.schema.json";
 
 /// The embedded files: (path under kn-protocol's `schemas/`, contents).
-const FILES: [(&str, &str); 51] = [
+const FILES: [(&str, &str); 52] = [
     (
         "config/org-node-template-seed.v1.schema.json",
         include_str!("../../../schemas/config/org-node-template-seed.v1.schema.json"),
@@ -119,6 +123,11 @@ const FILES: [(&str, &str); 51] = [
     (
         "metadata/unique-constraints.v1.schema.json",
         include_str!("../../../schemas/metadata/unique-constraints.v1.schema.json"),
+    ),
+    // Kn-dev spec p2/48: `collections.rangeKeys`.
+    (
+        "metadata/range-keys.v1.schema.json",
+        include_str!("../../../schemas/metadata/range-keys.v1.schema.json"),
     ),
     // Kn-dev spec p9/07 R5: `profiles.assignableProfiles`.
     (

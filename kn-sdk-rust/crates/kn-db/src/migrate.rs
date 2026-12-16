@@ -486,11 +486,42 @@ async fn role_contract_problems(conn: &mut PgConnection) -> Result<Vec<String>, 
         problems.push(problem);
     }
     problems.extend(root_role_problems(conn, app).await?);
+    problems.extend(extension_problems(conn, false).await?);
     if shape.public_owner != PLATFORM_ROLE && shape.public_owner != "pg_database_owner" {
         problems.push(format!(
             "the schema public is owned by {}; it must be owned by {PLATFORM_ROLE} (pg_database_owner)",
             shape.public_owner
         ));
+    }
+    Ok(problems)
+}
+
+/// The extensions the platform needs (kn-dev spec p2/48 R8): `btree_gist`, for a range key's
+/// exclusion constraint (equality on key columns inside a gist index).
+const REQUIRED_EXTENSIONS: [&str; 1] = ["btree_gist"];
+
+/// What is missing of [`REQUIRED_EXTENSIONS`]. With `installed` false (`migrate`, before its
+/// migrations, one of which creates the extension) it must be installable on this server; with
+/// `installed` true (`serve`) it must be created in this database.
+pub(crate) async fn extension_problems(conn: &mut PgConnection, installed: bool) -> Result<Vec<String>, sqlx::Error> {
+    let mut problems = Vec::new();
+    for extension in REQUIRED_EXTENSIONS {
+        let (available, created): (bool, bool) = sqlx::query_as(
+            "SELECT EXISTS (SELECT 1 FROM pg_available_extensions WHERE name = $1), \
+                    EXISTS (SELECT 1 FROM pg_extension WHERE extname = $1)",
+        )
+        .bind(extension)
+        .fetch_one(&mut *conn)
+        .await?;
+        if installed && !created {
+            problems.push(format!(
+                "the extension {extension} is not created in this database; run the migrate job (or CREATE EXTENSION {extension})"
+            ));
+        } else if !installed && !available && !created {
+            problems.push(format!(
+                "the extension {extension} is not installed on this PostgreSQL server (the contrib package); range keys need it"
+            ));
+        }
     }
     Ok(problems)
 }
@@ -884,6 +915,7 @@ pub async fn check_schema(db: &Db, set: &Migrations, command: &'static str) -> R
             .await
             .map_err(DbError::from)?,
     );
+    roles.extend(extension_problems(tx.raw(), true).await.map_err(DbError::from)?);
     if !roles.is_empty() {
         tx.commit().await?;
         return Err(SchemaCheckError::RoleContract(roles));
@@ -1300,6 +1332,23 @@ mod tests {
         let error = run(&tdb.database(), &[], &[], &DbOptions::default()).await.unwrap_err();
         assert!(matches!(error, MigrateError::RoleContract(_)), "{error:?}");
         admin(&tdb, &format!("DROP ROLE {}", quote_identifier(&other))).await;
+    }
+
+    /// Kn-dev spec p2/48 R8: `migrate` needs `btree_gist` installable, `serve` needs it created,
+    /// and both name it.
+    #[sqlx::test(migrations = false)]
+    async fn requires_btree_gist(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = TestDatabase::provision(pool, connect).await;
+        // Provisioned as the init script leaves a database.
+        assert_eq!(contract(&tdb).await, Vec::<String>::new());
+        serve(&tdb).await.unwrap();
+        admin(&tdb, "DROP EXTENSION btree_gist").await;
+        // Installable on the server: migrate goes on (one of its migrations creates it); serve
+        // refuses a database without it.
+        assert_eq!(contract(&tdb).await, Vec::<String>::new());
+        refused(serve(&tdb).await, "extension btree_gist");
+        admin(&tdb, "CREATE EXTENSION btree_gist").await;
+        serve(&tdb).await.unwrap();
     }
 
     #[sqlx::test(migrations = false)]

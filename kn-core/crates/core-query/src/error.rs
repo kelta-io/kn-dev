@@ -92,6 +92,22 @@ pub enum EngineError {
         /// own unique index, the item's fields for a `uniqueConstraints` item (spec p2/05).
         key: Vec<(String, String)>,
     },
+    /// `409 RANGE_OVERLAP` (kn-dev spec p2/48 R9): the write's period overlaps another record's
+    /// with the same key.
+    #[error("range overlap on {from} and {to}")]
+    RangeOverlap {
+        /// The collection.
+        collection: String,
+        /// Every field of the range key, key first, then `from`, then `to`; empty when the
+        /// caller may not write one of them (spec p2/24 §7).
+        fields: Vec<String>,
+        /// The field that starts the period.
+        from: String,
+        /// The field that ends the period.
+        to: String,
+        /// Whether the write sent `to`: the second error's pointer.
+        to_sent: bool,
+    },
     /// `409 REFERENCED_RECORD` (R27).
     #[error("record {id} of {collection} is still referenced")]
     ReferencedRecord {
