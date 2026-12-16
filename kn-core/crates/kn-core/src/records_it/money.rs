@@ -288,8 +288,11 @@ async fn amount_filters_and_sorts_are_currency_closed(pool: PgPoolOptions, conne
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
+    // R28: the sum is a money object, rounded once, never a bare number.
+    let text = body.to_string();
     assert!(
-        body.to_string().contains("1250") && body.to_string().contains("999"),
+        text.contains(r#"{"amount":"12.50","currency":"USD"}"#)
+            && text.contains(r#"{"amount":"9.99","currency":"EUR"}"#),
         "{body}"
     );
     // A sparse fieldset serves the whole money object (both columns are read).

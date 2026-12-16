@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 
 use core_model::{Collection, Ledger, ledger};
-use sea_query::{Alias, Asterisk, Expr, ExprTrait as _, Func, Query};
+use sea_query::{Alias, Asterisk, Expr, ExprTrait as _, Func, Order, Query, SelectExprTrait as _, WindowStatement};
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
@@ -118,22 +118,18 @@ pub async fn balances(
         .coded(TOO_LARGE)
         .into());
     }
-    let quote = |name: &str| -> Result<String, EngineError> {
-        let column = column(name)?;
-        Ok(format!("\"t\".\"{}\"", column.replace('"', "\"\"")))
-    };
-    let window = format!(
-        "SUM({amount}) OVER (ORDER BY {date}, {posted}, {group}, {line})",
-        amount = quote(&spec.amount)?,
-        date = quote(&spec.effective_date)?,
-        posted = quote(ledger::POSTED_AT)?,
-        group = quote(ledger::ENTRY_GROUP)?,
-        line = quote(ledger::LINE)?,
-    );
+    let col = |name: &str| -> Result<Expr, EngineError> { Ok(Expr::col((Alias::new("t"), Alias::new(column(name)?)))) };
+    let window = WindowStatement::new()
+        .order_by_expr(col(&spec.effective_date)?, Order::Asc)
+        .order_by_expr(col(ledger::POSTED_AT)?, Order::Asc)
+        .order_by_expr(col(ledger::ENTRY_GROUP)?, Order::Asc)
+        .order_by_expr(col(ledger::LINE)?, Order::Asc)
+        .to_owned();
+    let running = Func::sum(col(&spec.amount)?).over(window).alias(Alias::new("running"));
     let mut inner = sql::filtered_by(&source, filters);
     sql::narrow(&mut inner, scope);
     inner.expr_as(Expr::col((Alias::new("t"), Alias::new("id"))), Alias::new("id"));
-    inner.expr_as(Expr::cust(window), Alias::new("running"));
+    inner.expr(running);
     let wanted: Vec<Uuid> = ids.iter().filter_map(|id| Uuid::parse_str(id).ok()).collect();
     let mut outer = Query::select()
         .from_subquery(inner, Alias::new("w"))
