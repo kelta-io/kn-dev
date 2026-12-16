@@ -1333,7 +1333,7 @@ Legal holds · table `legal_hold` · core package · kind `data` · tenancy `ten
 | `status` | `STRING` | `status` | required, default `"ACTIVE"`, one of ACTIVE, RELEASED, ≤ 8 chars | ACTIVE or RELEASED. |
 | `expiresAt` | `DATETIME` | `expires_at` |  | When reached, the hold releases itself. |
 | `placedBy` | `LOOKUP` → `users` | `placed_by` | system-maintained | Who placed it. |
-| `placedAt` | `DATETIME` | `placed_at` | required, system-maintained | When it was placed. |
+| `placedAt` | `DATETIME` | `placed_at` | system-maintained | When it was placed. |
 | `releasedBy` | `STRING` | `released_by` | system-maintained, ≤ 36 chars | Who released it: a user id, or system. |
 | `releasedAt` | `DATETIME` | `released_at` | system-maintained | When it was released. |
 | `releaseNote` | `STRING` | `release_note` | ≤ 500 chars | An optional note. |

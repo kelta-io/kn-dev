@@ -66349,7 +66349,6 @@
         {
           "description": "When it was placed.",
           "name": "placedAt",
-          "required": true,
           "systemMaintained": true,
           "type": "DATETIME"
         },
