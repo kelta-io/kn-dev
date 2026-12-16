@@ -636,3 +636,22 @@ own; at the root `used` is the live tenant total and `direct` is that less every
 counter. A capped non-root node's quota meter adds `limit` and `limitSource` (`override`,
 `entitlement` or `default`).
 
+
+## Lookups over dated reference data (kn-dev spec p10/05, `core-metadata/src/lookups.rs`)
+
+`LOOKUP(table, field, asOf, key, value, ...)` and `LOOKUPREQUIRED` read one row of a collection with a
+range key (dated) or a unique constraint (undated) whose scope is the tenant's or the root's write.
+Compiling resolves the call against the tenant's `LookupTables` (from `Collection.host_data`) and
+refuses a node-scoped table, a key set that matches no constraint and an unreadable result field
+(`LOOKUP_TABLE_SCOPE`, `LOOKUP_KEY_MISMATCH`, `LOOKUP_NO_UNIQUE_KEY`, `LOOKUP_FIELD_TYPE`). The engine is
+synchronous: a hosted evaluation answers `Pending` and notes the call, the async caller reads it under
+its own `TenantTx` (`lookups::run`) and evaluates again, up to eight passes. A read is one statement
+with `LIMIT 2` (a second row is `LOOKUP_AMBIGUOUS`, a defect of the constraint) under a savepoint and
+the `formulas.lookup.timeout-ms` statement timeout (`LOOKUP_TIMEOUT`); the dated predicate is the
+expression the exclusion constraint's gist index was built with, so it is an index scan. Within one
+response the calls are deduplicated by tuple and capped by `formulas.lookup.max-per-request`; the
+rest answer `LOOKUP_LIMIT`. `core_api::formulas::Projection::warm` runs the loop once per read
+response so the sync rendering that follows holds every answer. The surfaces that may read reference
+data are formula fields, validation rules, approval conditions and derive expressions; applicableWhen,
+lifecycles, seals, triggers and value display compile pure. `lookup_refs` makes a table, a result or
+key field and a decision table a `409 IN_USE` on delete while a formula names it.

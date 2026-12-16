@@ -625,3 +625,11 @@ the access stage refused a read by id or a create's answer; core-authz
 `read_scope::own_run_scope`, the scope's third maker): rows whose `actor` is the caller,
 `actorSource` `CALLER`, not `test`, no `parentRun`; another run is `404`. Steps, signals, `PATCH`
 and the run list stay `MANAGE_WORKFLOWS`-only.
+
+## Reference data tools (kn-dev spec p10/05 R28)
+
+`decision.evaluate` `{table, inputs}` evaluates a decision table and `lookup.evaluate` `{table, field,
+asOf?, keys}` reads one row of a dated reference collection, each in the step's transaction with the same
+evaluator as `DECIDE` and `LOOKUP`. Both are idempotent core tools. `lookup.evaluate` answers `{found,
+value, record}`; a refusal is a catchable error named as the formula diagnostic (`LOOKUP_TABLE_SCOPE`,
+`LOOKUP_KEY_MISMATCH`, `LOOKUP_AMBIGUOUS`, `LOOKUP_TIMEOUT`).

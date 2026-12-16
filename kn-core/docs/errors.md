@@ -681,3 +681,13 @@ The flow tools raise `Calendar.NotDefined`, `Calendar.NoWorkingDay`, `Calendar.R
 | `500` | `LOOKUP_AMBIGUOUS` | a lookup read two rows for one key and day: a defect, never answered with a guess |
 
 The flow tool raises `Decision.InputInvalid`, `Decision.NoMatch`, `Decision.Ambiguous` and `Decision.Limit`. The formula diagnostics `LOOKUP_*`, `DECIDE_*` and `DECISION_*` are listed in `kn-protocol/schemas/metadata/formula-diagnostic.v1.schema.json`.
+
+## Lookups (kn-dev spec p10/05 R1-R16)
+
+Compile diagnostics (`FORMULA_INVALID`, `meta.diagnostics[].code`): `LOOKUP_LITERAL`, `LOOKUP_TABLE_SCOPE`,
+`LOOKUP_KEY_MISMATCH`, `LOOKUP_NO_UNIQUE_KEY`, `LOOKUP_FIELD_TYPE`, `LOOKUP_ASOF_TYPE`, `LOOKUP_KEY_TYPE`,
+`LOOKUP_LIMIT`, `LOOKUP_NESTED`, `LOOKUP_UNAVAILABLE`, `DECIDE_*`. Evaluation errors (null plus
+`meta.formulaErrors[field]`, no key value in a message): `LOOKUP_NOT_FOUND` (`LOOKUPREQUIRED` only),
+`LOOKUP_AMBIGUOUS`, `LOOKUP_TIMEOUT`, `LOOKUP_LIMIT`, `DECISION_NO_MATCH`, `DECISION_AMBIGUOUS`,
+`DECISION_LIMIT`, `DECISION_INPUT_INVALID`. `409 IN_USE`: a delete of a collection, field or decision
+table a formula or derivation names (`meta.dependants`).
