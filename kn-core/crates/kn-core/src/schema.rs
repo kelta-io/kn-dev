@@ -13,7 +13,7 @@ pub fn migrations() -> Migrations {
 
 /// The packaged `node` tables a migration makes (kn-dev spec p9/06 R9, R26, R30, R32).
 #[cfg(test)]
-const NODE_SYSTEM_TABLES: [&str; 9] = [
+const NODE_SYSTEM_TABLES: [&str; 10] = [
     "approval_assignment",
     "approval_request",
     "bulk_job",
@@ -23,6 +23,7 @@ const NODE_SYSTEM_TABLES: [&str; 9] = [
     "flow_run",
     "flow_run_step",
     "flow_signal",
+    "record_transition",
 ];
 
 #[cfg(test)]
@@ -645,6 +646,7 @@ mod tests {
             "job_queue_dead",
             "job_run",
             "job_type",
+            "lifecycle",
             "list_view",
             "member_quota",
             "member_quota_usage",
@@ -689,6 +691,7 @@ mod tests {
             "rate_tenant_head",
             "rate_tenant_realm",
             "rate_tenant_receipt",
+            "record_transition",
             "record_version",
             "sandbox",
             "scheduled_job",
@@ -902,6 +905,7 @@ mod tests {
             "job_run",
             "job_type",
             "kn_export_catalog_guard",
+            "lifecycle",
             "list_view",
             "member_quota",
             "member_quota_usage",
@@ -976,6 +980,7 @@ mod tests {
             "rate_tenant_head",
             "rate_tenant_realm",
             "rate_tenant_receipt",
+            "record_transition",
             "record_version",
             "sandbox",
             "scheduled_job",

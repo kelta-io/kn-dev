@@ -253,6 +253,7 @@ fn bind_authorization(
     let builder = core_metadata::seal::bind(builder, settings);
     let builder = core_metadata::currencies::bind(builder);
     let builder = core_metadata::money::bind(builder);
+    let builder = core_metadata::lifecycles::bind(builder, settings);
     // Kn-dev spec p8/13: the `fields` condition checks and write stage 8a′.
     let builder = core_metadata::conditions::bind(builder, settings);
     // Kn-dev spec p8/16: the `fields` derivation checks and write stage 6c.
@@ -456,6 +457,20 @@ mod tests {
         let tier = |spec: &core_model::CollectionSpec| spec.agent.as_ref().map(|a| (a.read, a.write));
         assert_eq!(tier(assignments), tier(users));
         assert_eq!(tier(assignments), Some((true, core_model::spec::AgentWrite::Plan)));
+    }
+
+    /// Kn-dev spec p10/01 R31 (CLAUDE.md rule 3): a lifecycle belongs to its collection's
+    /// definition, which a pod reloads only in the `ConfigChanged` handler of the definition
+    /// registry; the lifecycle module holds no registry of its own and never writes one.
+    #[test]
+    fn lifecycle_registry_mutates_only_in_config_changed() {
+        let handler = include_str!("../../core-storage/src/registry.rs");
+        assert!(handler.contains("Some(LIFECYCLES)"), "a lifecycle change reloads the definition");
+        let module = include_str!("../../core-metadata/src/lifecycles.rs");
+        let code = module.split("#[cfg(test)]").next().unwrap();
+        for forbidden in ["registry.insert", "registry.set", "registry.replace", "UserCollections", "static "] {
+            assert!(!code.contains(forbidden), "lifecycles.rs must not hold or mutate a registry: {forbidden}");
+        }
     }
 
     #[test]

@@ -39,6 +39,7 @@ pub mod hooks;
 pub mod icons;
 pub mod input;
 pub mod loader;
+pub mod lifecycles;
 pub mod lock;
 pub mod menus;
 pub mod message_templates;

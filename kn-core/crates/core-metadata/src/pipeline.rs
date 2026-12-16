@@ -114,6 +114,9 @@ pub struct Request<'a> {
     approval: Option<Approval>,
     /// A bulk record job's row (kn-dev spec p6/09 C19): set only by [`Request::bulk`].
     bulk: Option<Uuid>,
+    /// The transition this write fires (kn-dev spec p10/01 R11): the one writer of a bound field.
+    /// Set only by [`Request::transitioning`].
+    transition: Option<Transitioning<'a>>,
     /// What this request's writes share (kn-dev spec p4/11 C18): one instant, one budget. A write
     /// with none gets its own.
     session: Option<&'a WriteSession>,
@@ -123,6 +126,16 @@ pub struct Request<'a> {
     /// `query.cascade.max-records` for this writer (kn-dev spec p9/03 R29: a master's move takes
     /// its children); `None` is unbounded, for a writer that keeps integrity.
     cascade_max: Option<u64>,
+}
+
+/// The transition a write fires (kn-dev spec p10/01 R11, R14): stage 4b admits its lifecycle's
+/// bound field, and stage 8a judges its guard.
+#[derive(Clone, Copy, Debug)]
+pub struct Transitioning<'a> {
+    /// The lifecycle's name.
+    pub lifecycle: &'a str,
+    /// The transition's name.
+    pub transition: &'a str,
 }
 
 /// What [`Request::approval_outcome`] adds to the `APPROVALS` writer: the request it acts for and
@@ -181,6 +194,7 @@ impl<'a> Request<'a> {
             workflow: None,
             approval: None,
             bulk: None,
+            transition: None,
         }
     }
 
@@ -215,12 +229,40 @@ impl<'a> Request<'a> {
             }),
             approval: None,
             bulk: None,
+            transition: None,
         }
     }
 
     /// The run that writes, on a record tool's write (kn-dev spec p3/06 C11).
     pub fn flow_run(&self) -> Option<Uuid> {
         self.workflow.map(|workflow| workflow.run)
+    }
+
+    /// The same request firing `transition` (kn-dev spec p10/01 R11): the transition engine's
+    /// write of the bound field. Scan-pinned to [`crate::lifecycles`].
+    #[must_use]
+    pub(crate) fn transitioning(mut self, transition: Transitioning<'a>) -> Self {
+        self.transition = Some(transition);
+        self
+    }
+
+    /// The transition this write fires.
+    pub fn transition(&self) -> Option<Transitioning<'a>> {
+        self.transition
+    }
+
+    /// Whether the caller holds `permission` explicitly on `collection` (kn-dev spec p10/01 R16,
+    /// p2/47 C3): no shortcut for a broad permission.
+    pub fn holds(&self, collection: &str, permission: &str) -> bool {
+        self.admissions
+            .and_then(|admissions| admissions.entry(collection))
+            .is_some_and(|entry| entry.holds(permission))
+    }
+
+    /// Whether this write's actor is a record session's, a flow's or a bulk row's, or the approvals
+    /// writer: every writer that meets lifecycles (kn-dev spec p10/01 R11).
+    pub(crate) fn meets_lifecycles(&self) -> bool {
+        !matches!(self.actor, Actor::Platform(writer) if *writer != PlatformWriter::APPROVALS)
     }
 
     /// A bulk record job's row as the job's owner `actor`, admitted by `admissions` (kn-dev spec
@@ -241,6 +283,7 @@ impl<'a> Request<'a> {
             workflow: None,
             approval: None,
             bulk: Some(job),
+            transition: None,
         }
     }
 
@@ -283,6 +326,7 @@ impl<'a> Request<'a> {
                 via,
             }),
             bulk: None,
+            transition: None,
         }
     }
 
@@ -353,7 +397,7 @@ impl<'a> Request<'a> {
 
     /// A record version's `change_source`: `WORKFLOW` for a record tool's write, else the actor's
     /// (spec p2/30 C6).
-    fn data_change_source(&self) -> history::ChangeSource {
+    pub(crate) fn data_change_source(&self) -> history::ChangeSource {
         match (self.workflow, self.approval, self.bulk) {
             (Some(_), _, _) => history::ChangeSource::Workflow,
             (None, Some(_), _) => history::ChangeSource::Approval,
@@ -390,6 +434,7 @@ impl<'a> Request<'a> {
             workflow: None,
             approval: None,
             bulk: None,
+            transition: None,
         }
     }
 
@@ -414,6 +459,7 @@ impl<'a> Request<'a> {
             workflow: None,
             approval: None,
             bulk: None,
+            transition: None,
         }
     }
 
@@ -524,6 +570,7 @@ impl<'a> Request<'a> {
             workflow: None,
             approval: None,
             bulk: None,
+            transition: None,
         }
     }
 }
@@ -970,6 +1017,48 @@ impl Pipeline {
         Ok(receipts)
     }
 
+    /// The guard of the transition `request` fires (kn-dev spec p10/01 R5, R16): judged on the
+    /// merged record, once, with the stored one as the prior value.
+    async fn guard(
+        &self,
+        tx: &Tx<'_, '_>,
+        request: &Request<'_>,
+        collection: &Collection,
+        before: &Record,
+        body: &Record,
+    ) -> Result<(), WriteError> {
+        let Some(fired) = request.transition() else {
+            return Ok(());
+        };
+        let mut after = before.clone();
+        after.extend(body.iter().map(|(k, v)| (k.clone(), v.clone())));
+        for (_, hook) in self.hooks.every_lifecycle() {
+            let context = self.context(collection, request);
+            let write = crate::hooks::GuardedWrite {
+                lifecycle: fired.lifecycle,
+                transition: fired.transition,
+                before,
+                after: &after,
+            };
+            hook.check(context, tx.tenant(), write).await?;
+        }
+        Ok(())
+    }
+
+    /// The guards of `collection`'s lifecycles on the stored `record` (kn-dev spec p10/01 R19).
+    pub async fn guards(
+        &self,
+        collection: &Collection,
+        tenant: Option<kn_db::TenantId>,
+        record: &Record,
+    ) -> Result<BTreeMap<(String, String), bool>, WriteError> {
+        let mut all = BTreeMap::new();
+        for (_, hook) in self.hooks.every_lifecycle() {
+            all.extend(hook.guards(collection, tenant, record).await?);
+        }
+        Ok(all)
+    }
+
     /// Stage 8a (spec p2/26): the rules of `collection` over the final merged record. A warning
     /// names a field only if the caller may see it.
     async fn rules(
@@ -1398,7 +1487,13 @@ impl Pipeline {
             let entry = request.admissions.and_then(|a| a.entry(collection.name()));
             let restricted = entry
                 .as_ref()
-                .is_none_or(|entry| body.keys().chain(protected.names()).any(|name| entry.restricts(name)));
+                .is_none_or(|entry| {
+                    body.keys()
+                        .chain(protected.names())
+                        // Kn-dev spec p10/01 R16: the transition is the authorization of the bound field.
+                        .filter(|name| !crate::lifecycles::fires(request, collection, name))
+                        .any(|name| entry.restricts(name))
+                });
             if restricted {
                 return Err(WriteError::Forbidden(admission::forbidden_detail(
                     write,
@@ -1492,6 +1587,10 @@ impl Pipeline {
         }
         if !refused.is_empty() {
             return Err(WriteError::Validation(refused));
+        }
+        // 4b (kn-dev spec p10/01 R11, R12): a lifecycle's bound field changes only by a transition.
+        if request.meets_lifecycles() && !collection.lifecycles.is_empty() {
+            crate::lifecycles::managed(request, collection, &mut body, stored, &normalized)?;
         }
         // 5. (R7, C8): one rule for collection- and field-level immutability.
         if let Some(stored) = stored {
@@ -1731,6 +1830,10 @@ impl Pipeline {
             .await?;
         personal::refuse_named_owner(collection, &body)?;
         let mut body = self.screen(tx, request, collection, body, &protected, None)?;
+        // 4b (kn-dev spec p10/01 R12): a create without the state takes the lifecycle's initial one.
+        if request.meets_lifecycles() {
+            crate::lifecycles::initial(collection, &mut body);
+        }
         // 5b.
         Self::owner_stage(request, collection, None, &mut body)?;
         // 6.
@@ -1856,6 +1959,10 @@ impl Pipeline {
         for hook in own {
             let context = self.context(collection, request);
             effects.extend(hook.after_write(context, tx, None, &stored).await?);
+        }
+        // 10b′ (kn-dev spec p10/01 R12): the stage trail's first row.
+        if request.meets_lifecycles() {
+            crate::lifecycles::created(self, tx, request, collection, &stored).await?;
         }
         // 10c.
         effects.extend(self.rollups(tx, request, collection, None, Some(&stored)).await?);
@@ -2038,6 +2145,8 @@ impl Pipeline {
             .rules(tx, request, collection, Some(&before), &body)
             .await
             .map_err(|e| self.redacted(request, collection, Write::Update, e))?;
+        // 8a, the transition's guard (kn-dev spec p10/01 R16).
+        self.guard(tx, request, collection, &before, &body).await?;
         // 8a′.
         self.applicability(
             tx,
