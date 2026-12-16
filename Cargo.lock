@@ -1715,6 +1715,7 @@ dependencies = [
  "bytes",
  "core-api",
  "core-catalogs",
+ "core-metadata",
  "core-model",
  "core-query",
  "core-settings",

@@ -948,8 +948,12 @@ impl Jobs {
             .unwrap_or(jiff::Timestamp::MIN);
         let mut counts = Counts::default();
         let mut repair: Vec<Uuid> = Vec::new();
+        let mut pins = std::collections::HashMap::new();
         for (id, values, updated) in page {
-            let (expected, _) = rows_of(columns, values, config, limits.max_field_bytes);
+            // R33: a defined value's text is its pinned set's searchable keys'.
+            let mut values = values.clone();
+            crate::indexer::defined_text(tx, columns, &mut values, &mut pins).await?;
+            let (expected, _) = rows_of(columns, &values, config, limits.max_field_bytes);
             let held = documents.remove(id).unwrap_or_default();
             // Orphans: rows of fields that hold no token now, or do not qualify.
             let orphan: Vec<Uuid> = held

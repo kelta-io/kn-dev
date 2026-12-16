@@ -10,12 +10,12 @@ where kn-mcp generates the operation's tool (spec [p8/05](../specs/p8/05-mcp-ope
 C7); a `tool`, `records` or `config` operation with none is not generated, unless a hand-written
 tool serves it.
 
-371 operations, 97 system collections.
+373 operations, 97 system collections.
 
 | Agent path | Operations |
 |---|---|
-| tool read | 97 |
-| never (refused) | 82 |
+| tool read | 98 |
+| never (refused) | 83 |
 | never (platform) | 46 |
 | tool plan | 34 |
 | never (caller-credential) | 24 |
@@ -218,6 +218,13 @@ tool serves it.
 | Method | Path | Operation | Agent path | Toolset | Detail |
 |---|---|---|---|---|---|
 | POST | `/api/decision-table-evaluations` | createDecisionTableEvaluation | tool read | checks | Evaluates a decision table on sample inputs; stores nothing. |
+
+### core/defined-fields
+
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| POST | `/api/field-definition-sets/{id}/_publish` | publishFieldDefinitionSet | never (refused) |  | Kn-dev spec p10/11 R6: a published set changes what every record of a field is judged by, so a person publishes it. |
+| GET | `/api/{collection}/_defined-fields/{field}` | resolveDefinedFields | tool read |  |  |
 
 ### core/documents
 

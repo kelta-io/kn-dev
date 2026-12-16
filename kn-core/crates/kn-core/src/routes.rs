@@ -336,6 +336,8 @@ fn table(routes: Routes<CoreState>) -> Routes<CoreState> {
     let routes = crate::documents::add(routes);
     // Kn-dev spec p10/07 → Routes: capture, the list, one snapshot, its items, `_verify`, `_diff`.
     let routes = crate::data_snapshots::add(routes);
+    // Kn-dev spec p10/11 R6, R35: a set's publish action and the resolution route.
+    let routes = crate::defined_fields::add::<CoreState, RecordGate>(routes);
     let routes = crate::calculations::add(routes);
     // Kn-dev spec p8/06 R9, R10, R12: the plans and kn-identity's and kn-notify's reservations.
     let routes = crate::operation_plans::add(routes);

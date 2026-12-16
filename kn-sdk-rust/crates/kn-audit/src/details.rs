@@ -460,6 +460,18 @@ details! {
     "calculation-run.failed" => CalculationRunFailed { kind: String, key: String, version: i64, error_code: String, failed: i64 }
     /// `calculation-run.verified` (kn-dev spec p10/06 R34).
     "calculation-run.verified" => CalculationRunVerified { kind: String, key: String, version: i64, matched: i64, differ: i64, missing: i64 }
+    /// `field-definition-set.created` (kn-dev spec p10/11 R29): the field, the selector and the version (none until published).
+    "field-definition-set.created" => FieldDefinitionSetCreated { field: Option<Uuid>, selector: serde_json::Value, version: Option<i64> }
+    /// `field-definition-set.published` (kn-dev spec p10/11 R29): the field, the selector and the version (none until published).
+    "field-definition-set.published" => FieldDefinitionSetPublished { field: Option<Uuid>, selector: serde_json::Value, version: Option<i64> }
+    /// `field-definition-set.retired` (kn-dev spec p10/11 R29): the field, the selector and the version (none until published).
+    "field-definition-set.retired" => FieldDefinitionSetRetired { field: Option<Uuid>, selector: serde_json::Value, version: Option<i64> }
+    /// `field-definition.created` (kn-dev spec p10/11 R29): the set's field, selector and version, the set and the key.
+    "field-definition.created" => FieldDefinitionCreated { field: Option<Uuid>, selector: serde_json::Value, version: Option<i64>, set: Option<Uuid>, key: String }
+    /// `field-definition.updated` (kn-dev spec p10/11 R29): the set's field, selector and version, the set and the key.
+    "field-definition.updated" => FieldDefinitionUpdated { field: Option<Uuid>, selector: serde_json::Value, version: Option<i64>, set: Option<Uuid>, key: String }
+    /// `field-definition.deleted` (kn-dev spec p10/11 R29): the set's field, selector and version, the set and the key.
+    "field-definition.deleted" => FieldDefinitionDeleted { field: Option<Uuid>, selector: serde_json::Value, version: Option<i64>, set: Option<Uuid>, key: String }
     /// `snapshot-spec.changed` (kn-dev spec p10/07 R7): the spec's name and how it changed.
     "snapshot-spec.changed" => SnapshotSpecChanged { spec: String, change: String }
     /// `org-node.created` (kn-dev spec p9/01 R22): the new node's parent (`None` for the root) and

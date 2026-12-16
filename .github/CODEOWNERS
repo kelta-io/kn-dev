@@ -843,3 +843,9 @@
 /kn-core/crates/core-metadata/src/defined_write.rs @cklinker
 # spec p10/11: the keys of a defined value the caller may not read, omitted on every read (R24, R25)
 /kn-core/crates/core-authz/src/defined_read.rs @cklinker
+# spec p10/11: the resolution route's answer: items the caller may not read are left out (R24, R35)
+/kn-core/crates/core-metadata/src/defined_serve.rs @cklinker
+# spec p10/11: the publish and resolution routes of defined values (R6, R35)
+/kn-core/crates/kn-core/src/defined_fields.rs @cklinker
+# spec p10/11: the resolution route: the caller's read scope and the per-key read gate decide what it serves (R24, R35)
+/kn-core/crates/kn-core/src/defined_fields/resolve.rs @cklinker

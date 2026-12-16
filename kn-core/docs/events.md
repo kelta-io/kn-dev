@@ -147,6 +147,14 @@ flowing.
 
 Runbook: [`runbooks/audit-capacity.md`](runbooks/audit-capacity.md).
 
+### Definition sets (kn-dev spec p10/11 R29)
+
+`field-definition-set.created`, `.published`, `.retired` and `field-definition.created`, `.updated`,
+`.deleted` (ordinary lane, `config`): the audit hook `field-definition-audit`
+(`core_metadata::defined_sets::Audit`) enqueues each in the write's transaction. Details name the
+set's field id, selector and version (none until published); an item's also name the set and the key.
+No value. A published set and its items never change, so the trail of a definition is its sets.
+
 ### Audit store (kn-dev spec p10/19)
 
 Every audit row stores `actor.kind` (`person`, `token`, `app`, `service`, `delegated`, `agent`,

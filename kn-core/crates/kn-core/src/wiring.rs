@@ -74,6 +74,9 @@ pub fn reserved_segments() -> Vec<String> {
     kernel.insert(crate::data_snapshots::DATA_SNAPSHOTS.to_owned());
     // `/api/calculation-runs` and its sub-routes (kn-dev spec p10/06 R6, R15-R21): the runs' own routes.
     kernel.insert(crate::calculations::CALCULATION_RUNS.to_owned());
+    // `/api/field-definition-sets/{id}/_publish` (`POST`, kn-dev spec p10/11 R6): that collection's own
+    // route; its reads and writes stay the generic record routes.
+    kernel.insert(core_metadata::defined_sets::SETS.to_owned());
     let table = crate::routes::route_table();
     core_api::routes::reserved_names(
         table.iter().map(|route| route.path),

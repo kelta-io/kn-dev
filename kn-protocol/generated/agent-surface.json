@@ -999,6 +999,26 @@
       "toolset": "checks"
     },
     {
+      "area": "core/defined-fields",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/field-definition-sets/{id}/_publish",
+      "operationId": "publishFieldDefinitionSet",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p10/11 R6: a published set changes what every record of a field is judged by, so a person publishes it."
+    },
+    {
+      "area": "core/defined-fields",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/{collection}/_defined-fields/{field}",
+      "operationId": "resolveDefinedFields",
+      "expose": "tool",
+      "tier": "read",
+      "gate": "none"
+    },
+    {
       "area": "core/documents",
       "server": "/{tenantSlug}",
       "method": "POST",

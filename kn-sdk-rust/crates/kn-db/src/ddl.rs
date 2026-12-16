@@ -178,6 +178,15 @@ pub mod names {
         bounded(&format!("uq_{table}_{column}"))
     }
 
+    /// The expression index of a defined-values column's part ([`DdlOp::CreateExpressionIndex`],
+    /// kn-dev spec p10/11 R34): `ex_<t>_<c>_<h>`, `<h>` the first 12 hex digits of the SHA-256 of
+    /// the part's text (`set`, or `key:<key>:<cast>`). Compute it from the definition, never parse it.
+    pub fn expression_index(table: &str, column: &str, part: &ExpressionPart) -> String {
+        let digest = Sha256::digest(part.text().as_bytes());
+        let hex: String = digest.iter().take(6).map(|b| format!("{b:02x}")).collect();
+        bounded(&format!("ex_{table}_{column}_{hex}"))
+    }
+
     /// The unique index of a unique key ([`DdlOp::CreateUniqueKey`], spec p2/05 D6):
     /// `uc_<t>_<h>`, where `<h>` is the first 12 hex digits of the SHA-256 of the columns joined
     /// by `,`, in the given order. A hash, because joined column names collide (`(a_b, c)` and
@@ -189,6 +198,78 @@ pub mod names {
         let digest = Sha256::digest(joined.as_bytes());
         let hex: String = digest.iter().take(6).map(|b| format!("{b:02x}")).collect();
         bounded(&format!("uc_{table}_{hex}"))
+    }
+}
+
+/// The part of a `DEFINED_VALUES` column an expression index covers (kn-dev spec p10/11 R34).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum ExpressionPart {
+    /// `(<c> ->> 'set')`: the pin, which finds the records of a set (R16).
+    Set,
+    /// `((<c> #>> '{values,<key>}')<cast>)`: one declared filter key.
+    Key {
+        /// The item key (`^[a-z][A-Za-z0-9_]{0,63}$`).
+        key: String,
+        /// The cast to the key's declared type.
+        cast: KeyCast,
+    },
+}
+
+/// The cast of an indexed key: only casts PostgreSQL marks immutable, so an index can hold them. A
+/// date or an instant is indexed as its ISO text, which orders as the date does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum KeyCast {
+    /// No cast: text, and ISO dates and instants.
+    Text,
+    /// `::bigint`.
+    Integer,
+    /// `::numeric`.
+    Numeric,
+    /// `::double precision`.
+    Float,
+    /// `::boolean`.
+    Boolean,
+}
+
+impl KeyCast {
+    /// The cast's SQL suffix.
+    pub fn suffix(self) -> &'static str {
+        match self {
+            Self::Text => "",
+            Self::Integer => "::bigint",
+            Self::Numeric => "::numeric",
+            Self::Float => "::double precision",
+            Self::Boolean => "::boolean",
+        }
+    }
+}
+
+impl ExpressionPart {
+    fn text(&self) -> String {
+        match self {
+            Self::Set => "set".to_owned(),
+            Self::Key { key, cast } => format!("key:{key}:{}", cast.suffix()),
+        }
+    }
+
+    /// The expression over `column` (already quoted, optionally table-qualified), as the index
+    /// and every query that uses it write it.
+    pub fn expression(&self, column: &str) -> Result<String> {
+        Ok(match self {
+            Self::Set => format!("(({column}) ->> 'set')"),
+            Self::Key { key, cast } => {
+                let valid = key.len() <= 64
+                    && key.starts_with(|c: char| c.is_ascii_lowercase())
+                    && key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+                if !valid {
+                    return Err(DbError::InvalidName {
+                        kind: "defined key",
+                        reason: "a key is a lowercase letter and up to 63 letters, digits or underscores",
+                    });
+                }
+                format!("((({column}) #>> '{{values,{key}}}'){})", cast.suffix())
+            }
+        })
     }
 }
 
@@ -690,6 +771,26 @@ pub enum DdlOp {
         /// The scope, as created.
         scope: UniqueScope,
     },
+    /// `ex_<t>_<c>_<h>` ([`names::expression_index`], kn-dev spec p10/11 R34): `CREATE INDEX … ON
+    /// <table> (tenant_id, <expression of the column's part>)`, on a `jsonb` `DEFINED_VALUES`
+    /// column. The part is the pin (R16) or one declared filter key (R34).
+    CreateExpressionIndex {
+        /// The table.
+        table: String,
+        /// The `DEFINED_VALUES` column.
+        column: String,
+        /// What it indexes.
+        part: ExpressionPart,
+    },
+    /// Drops the index [`DdlOp::CreateExpressionIndex`] made for the same part.
+    DropExpressionIndex {
+        /// The table.
+        table: String,
+        /// The column.
+        column: String,
+        /// The part, as created.
+        part: ExpressionPart,
+    },
     /// The column `org_node_id uuid NOT NULL`, every existing row at the tenant's root, then no
     /// default: `ADD COLUMN … DEFAULT '<tenant>'` and `DROP DEFAULT` in one session, a fast
     /// default with no rewrite (kn-dev spec p9/03 C9, R15, R18). No foreign key (R15).
@@ -1086,6 +1187,26 @@ pub fn render(scope: &TenantScope, op: &DdlOp) -> Result<Vec<String>> {
                 names::index(&table, &column)
             };
             vec![format!("DROP INDEX {}.{}", schema.quoted(), q(&name))]
+        }
+        DdlOp::CreateExpressionIndex { table, column, part } => {
+            let table = table_name(table)?;
+            let column = field_column(column)?;
+            vec![format!(
+                "CREATE INDEX {} ON {} ({}, {})",
+                q(&names::expression_index(&table, &column, part)),
+                qualified(&table),
+                q("tenant_id"),
+                part.expression(&q(&column))?
+            )]
+        }
+        DdlOp::DropExpressionIndex { table, column, part } => {
+            let table = table_name(table)?;
+            let column = field_column(column)?;
+            vec![format!(
+                "DROP INDEX {}.{}",
+                schema.quoted(),
+                q(&names::expression_index(&table, &column, part))
+            )]
         }
         DdlOp::CreateUniqueKey { table, columns, scope } => {
             let table = table_name(table)?;
@@ -2621,6 +2742,58 @@ mod tests {
             scope: UniqueScope::Node,
         };
         assert!(render(&s, &same).is_err(), "from and to are distinct");
+    }
+
+    /// Kn-dev spec p10/11 R34: the expression indexes of a defined-values column are rendered from
+    /// names alone, a key outside its pattern is refused, and the name is stable.
+    #[test]
+    fn expression_index_names_and_golden_sql() {
+        let s = schema();
+        let set = DdlOp::CreateExpressionIndex {
+            table: "workers".into(),
+            column: "details".into(),
+            part: ExpressionPart::Set,
+        };
+        let name = names::expression_index("workers", "details", &ExpressionPart::Set);
+        assert_eq!(
+            render(&s, &set).unwrap(),
+            [format!(
+                r#"CREATE INDEX "{name}" ON "t_0192f1a2b3c4d5e6f708192a3b4c5d6e"."workers" ("tenant_id", (("details") ->> 'set'))"#
+            )]
+        );
+        let part = ExpressionPart::Key {
+            key: "taxId".into(),
+            cast: KeyCast::Integer,
+        };
+        let create = DdlOp::CreateExpressionIndex {
+            table: "workers".into(),
+            column: "details".into(),
+            part: part.clone(),
+        };
+        assert!(
+            render(&s, &create).unwrap()[0].ends_with(r#"("tenant_id", ((("details") #>> '{values,taxId}')::bigint))"#)
+        );
+        assert_ne!(name, names::expression_index("workers", "details", &part));
+        let drop = DdlOp::DropExpressionIndex {
+            table: "workers".into(),
+            column: "details".into(),
+            part,
+        };
+        assert!(
+            render(&s, &drop).unwrap()[0]
+                .starts_with(r#"DROP INDEX "t_0192f1a2b3c4d5e6f708192a3b4c5d6e"."ex_workers_details_"#)
+        );
+        for key in ["", "Tax", "a'b", "a}b", "x\" y", "1a"] {
+            let op = DdlOp::CreateExpressionIndex {
+                table: "workers".into(),
+                column: "details".into(),
+                part: ExpressionPart::Key {
+                    key: key.into(),
+                    cast: KeyCast::Text,
+                },
+            };
+            assert!(matches!(render(&s, &op), Err(DbError::InvalidName { .. })), "{key:?}");
+        }
     }
 
     #[test]

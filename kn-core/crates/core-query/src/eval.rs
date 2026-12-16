@@ -148,6 +148,11 @@ fn condition_in_reach(condition: &Condition, image: &Image, reach: Option<bool>)
 /// (the digits of the served amount, which has exactly the exponent's), its currency code.
 fn value_of<'i>(field: &QueryField, image: &'i Image) -> Option<std::borrow::Cow<'i, Value>> {
     use std::borrow::Cow;
+    if let Some(defined) = &field.defined {
+        // R34: a declared key is read from the field's `values`.
+        let (base, _) = field.name.rsplit_once('.')?;
+        return image.get(base)?.get("values")?.get(&defined.key).map(Cow::Borrowed);
+    }
     let Some(part) = field.money else {
         return image.get(&field.name).map(Cow::Borrowed);
     };

@@ -21,6 +21,7 @@ pub mod currencies;
 pub mod decisions;
 pub mod define;
 pub mod defined;
+pub mod defined_serve;
 pub mod defined_sets;
 pub mod defined_write;
 pub mod definitions;

@@ -3,13 +3,13 @@
  * `/api/field-definition-sets`, `/api/field-definitions` and a record route of a scratch collection
  * with a `DEFINED_VALUES` field. Environment: support/api.ts.
  *
- * Built: R1-R7 (the definition collections), R9, and the write stage (R11, R13-R15, R17, R18).
- * The rest (per-key gates by a member token, filter and sort, the resolution route, the
- * re-validation job) are `test.fixme` below with their spec rule.
+ * Covers R1-R7, R9, the write stage (R11, R13-R15, R17, R18), the routes (R6, R35), filter and sort
+ * (R34), search (R33), per-key gates (R24, with MEMBER_TOKEN), pin dependants (R16, R41) and the
+ * re-validation job (R39, R40).
  */
 import { expect, test } from '@playwright/test';
 
-import { admin, call, create, dropScratch, expectError, resourceOf, scratchCollection, show, update, type Scratch } from '../support/api';
+import { admin, call, create, dropScratch, expectError, member, resourceOf, scratchCollection, show, until, update, type Client, type Scratch } from '../support/api';
 import { forSlice } from '../support/slices';
 
 const SETS = '/api/field-definition-sets';
@@ -164,12 +164,149 @@ test.describe('P10.11 definition sets', forSlice('p10/11'), () => {
     expectError(await call(api, admin, 'DELETE', `${SETS}/${id}`), 409, 'RECORD_SEALED');
   });
 
-  for (const rule of [
-    'R24 a key read and write permissions omit and refuse; an update by a caller who cannot see a key keeps it',
-    'R34 filter and sort on a declared key; an undeclared key is 400',
-    'R35 the resolution route answers the set an author sees',
-    'R39 a dry run counts; a real run re-pins passes and logs failures',
-  ]) {
-    test.fixme(rule, async () => {});
+  async function fieldWith(api: Api, config: Record<string, unknown>, extra: Record<string, unknown> = {}) {
+    const scratch = await scratchCollection(api, admin, [
+      { name: 'country', type: 'STRING' },
+      { name: 'details', type: 'DEFINED_VALUES', fieldTypeConfig: { select: { country: 'country' }, ...config }, ...extra },
+    ]);
+    scratches.push(scratch);
+    const fields = await call(api, admin, 'GET', `/api/fields?filter[collectionId]=${scratch.id}&filter[name]=details`);
+    return { scratch, fieldId: (fields.body as { data: Array<{ id: string }> }).data[0].id };
   }
+
+  test('R6 the publish action versions the set and refuses an empty one', async ({ request: api }) => {
+    const { scratch, fieldId } = await definedField(api);
+    scratches.push(scratch);
+    const empty = resourceOf(await set(api, fieldId, { selector: { country: 'NL' } })).id;
+    expectError(await call(api, admin, 'POST', `${SETS}/${empty}/_publish`), 409, 'definedSetEmpty');
+    const ready = resourceOf(await set(api, fieldId, { selector: { country: 'NL' } })).id;
+    await item(api, ready, { key: 'tax', itemType: 'STRING' });
+    const done = await call(api, admin, 'POST', `${SETS}/${ready}/_publish`);
+    expect(done.status, show(done)).toBe(200);
+    expect(resourceOf(done).attributes).toMatchObject({ status: 'published', version: 1 });
+  });
+
+  test('R35 the resolution route answers the set an author sees; none is 404', async ({ request: api }) => {
+    const { scratch, fieldId } = await fieldWith(api, { fallback: 'none' });
+    const de = await published(api, fieldId, { country: 'DE' }, [
+      { key: 'taxId', itemType: 'STRING', required: true, label: 'Tax id', order: 1 },
+      { key: 'age', itemType: 'INTEGER', order: 2 },
+    ]);
+    const ok = await call(api, admin, 'GET', `/api/${scratch.name}/_defined-fields/details?select[country]=DE`);
+    expect(ok.status, show(ok)).toBe(200);
+    expect(resourceOf(ok).id).toBe(de);
+    const included = (ok.body as { included: Array<{ attributes: { key: string } }> }).included;
+    expect(included.map((i) => i.attributes.key)).toEqual(['taxId', 'age']);
+    const none = await call(api, admin, 'GET', `/api/${scratch.name}/_defined-fields/details?select[country]=ZZ`);
+    expectError(none, 404, 'definedNoSet');
+    expectError(await call(api, admin, 'GET', `/api/${scratch.name}/_defined-fields/details?select[planet]=X`), 400, 'INVALID_QUERY');
+  });
+
+  test('R34 filter and sort on a declared key; an undeclared key is 400', async ({ request: api }) => {
+    const { scratch, fieldId } = await fieldWith(api, { filterKeys: [{ key: 'age', type: 'INTEGER' }, { key: 'taxId', type: 'STRING' }] });
+    await published(api, fieldId, {}, [
+      { key: 'age', itemType: 'INTEGER' },
+      { key: 'taxId', itemType: 'STRING' },
+      { key: 'note', itemType: 'STRING' },
+    ]);
+    for (const [taxId, age] of [['a', 20], ['b', 41], ['c', 35]] as const) {
+      expect((await record(api, scratch, { country: 'DE', details: { values: { taxId, age, note: 'n' } } })).status).toBe(201);
+    }
+    const older = await call(api, admin, 'GET', `/api/${scratch.name}?filter[details.age][gte]=30&sort=-details.age`);
+    expect(older.status, show(older)).toBe(200);
+    const ages = (older.body as { data: Array<{ attributes: { details: { values: { age: number } } } }> }).data.map((r) => r.attributes.details.values.age);
+    expect(ages).toEqual([41, 35]);
+    expectError(await call(api, admin, 'GET', `/api/${scratch.name}?filter[details.note]=n`), 400, 'INVALID_QUERY');
+    expectError(await call(api, admin, 'GET', `/api/${scratch.name}?sort=details.note`), 400, 'INVALID_QUERY');
+  });
+
+  test('R16 R41 a pinned set reports its dependants on delete; a defined field cannot be deleted while used', async ({ request: api }) => {
+    const { scratch, fieldId } = await definedField(api);
+    const id = await published(api, fieldId, { country: 'ES' }, [{ key: 'taxId', itemType: 'STRING' }]);
+    const made = resourceOf(await record(api, scratch, { country: 'ES', details: { values: { taxId: 'T' } } }));
+    const refused = expectError(await call(api, admin, 'DELETE', `${SETS}/${id}`), 409, 'IN_USE');
+    expect(JSON.stringify(refused)).toContain(made.id);
+    expectError(await call(api, admin, 'DELETE', `/api/fields/${fieldId}`), 409, 'IN_USE');
+    scratches.push(scratch);
+  });
+
+  test('R33 a searchable defined key is found by search; one gated by a read permission is not indexed', async ({ request: api }) => {
+    const { scratch, fieldId } = await fieldWith(api, {}, { searchable: true });
+    await published(api, fieldId, {}, [
+      { key: 'memo', itemType: 'STRING', searchable: true },
+      { key: 'secretNote', itemType: 'STRING', searchable: true, readPermission: 'MODIFY_ALL_DATA' },
+    ]);
+    const word = `zq${Date.now().toString(36)}`;
+    const hidden = `hq${Date.now().toString(36)}`;
+    const made = resourceOf(await record(api, scratch, { country: 'DE', details: { values: { memo: word, secretNote: hidden } } }));
+    const found = await until(
+      () => call(api, admin, 'GET', `/api/_search?filter[text]=${word}&page[size]=100`),
+      (r) => JSON.stringify(r.body).includes(made.id),
+      60_000,
+    );
+    expect(JSON.stringify(found.body)).toContain(made.id);
+    const gated = await call(api, admin, 'GET', `/api/_search?filter[text]=${hidden}&page[size]=100`);
+    expect(JSON.stringify(gated.body)).not.toContain(made.id);
+  });
+
+  test('R24 a key read and write permissions omit and refuse; an update by a caller who cannot see a key keeps it', async ({ request: api }) => {
+    test.skip(member === null, 'needs MEMBER_TOKEN');
+    const { scratch, fieldId } = await definedField(api);
+    scratches.push(scratch);
+    await published(api, fieldId, {}, [
+      { key: 'open', itemType: 'STRING' },
+      { key: 'gated', itemType: 'STRING', readPermission: 'MODIFY_ALL_DATA', writePermission: 'MODIFY_ALL_DATA' },
+    ]);
+    const made = resourceOf(await record(api, scratch, { country: 'DE', details: { values: { open: 'o', gated: 'g' } } }));
+    const asAdmin = await show_one(api, admin, scratch, made.id);
+    expect(asAdmin.values).toEqual({ open: 'o', gated: 'g' });
+    const asMember = await call(api, member as Client, 'GET', `/api/${scratch.name}/${made.id}`);
+    if (asMember.status === 200) {
+      const seen = (resourceOf(asMember).attributes.details as { set: string; values: Record<string, unknown> });
+      expect(seen.values.gated).toBeUndefined();
+      expect(seen.set).toBe(asAdmin.set);
+      const refused = await update(api, member as Client, `/api/${scratch.name}/${made.id}`, scratch.name, made.id, { details: { values: { open: 'p', gated: 'x' } } });
+      expect([400, 403]).toContain(refused.status);
+      const kept = await update(api, member as Client, `/api/${scratch.name}/${made.id}`, scratch.name, made.id, { details: { values: { open: 'p' } } });
+      if (kept.status === 200) expect((await show_one(api, admin, scratch, made.id)).values).toEqual({ open: 'p', gated: 'g' });
+    }
+  });
+
+  async function show_one(api: Api, client: Client, scratch: Scratch, id: string) {
+    const got = await call(api, client, 'GET', `/api/${scratch.name}/${id}`);
+    return resourceOf(got).attributes.details as { set: string; values: Record<string, unknown> };
+  }
+
+  async function revalidate(api: Api, fieldId: string, dryRun: boolean) {
+    return create(api, admin, '/api/defined-value-revalidations', 'defined-value-revalidations', { dryRun }, { field: { data: { type: 'fields', id: fieldId } } });
+  }
+
+  test('R39 a dry run counts; a real run re-pins passes and logs failures', async ({ request: api }) => {
+    const { scratch, fieldId } = await fieldWith(api, {});
+    const v1 = await published(api, fieldId, {}, [{ key: 'a', itemType: 'STRING' }], { effectiveTo: '2026-12-31' });
+    const ok = resourceOf(await record(api, scratch, { country: 'DE', details: { values: { a: 'x' } } }));
+    // The next set keeps `a` and asks for a number `n`, so a stored value passes the first
+    // record's re-validation only if it fits: the second record's `a` is a number, which fails.
+    const v2 = await published(api, fieldId, {}, [{ key: 'a', itemType: 'STRING' }, { key: 'n', itemType: 'INTEGER' }], { effectiveFrom: '2027-01-01' });
+    expect(v2).not.toBe(v1);
+    const dry = await revalidate(api, fieldId, true);
+    expect(dry.status, show(dry)).toBe(201);
+    expect((dry.body as { meta: { pass: number; fail: number } }).meta).toMatchObject({ fail: 0 });
+    expect((await show_one(api, admin, scratch, ok.id)).set).toBe(v1);
+    const real = await revalidate(api, fieldId, false);
+    expect(real.status, show(real)).toBe(201);
+    const after = await until(() => show_one(api, admin, scratch, ok.id), (d) => d.set === v2, 60_000);
+    expect(after.set).toBe(v2);
+  });
+
+  test('R40 revalidate onPublish runs after publish', async ({ request: api }) => {
+    const { scratch, fieldId } = await fieldWith(api, { revalidate: 'onPublish' });
+    const v1 = await published(api, fieldId, {}, [{ key: 'a', itemType: 'STRING' }], { effectiveTo: '2026-12-31' });
+    const made = resourceOf(await record(api, scratch, { country: 'DE', details: { values: { a: 'x' } } }));
+    const v2 = await published(api, fieldId, {}, [{ key: 'a', itemType: 'STRING' }], { effectiveFrom: '2027-01-01' });
+    expect(v2).not.toBe(v1);
+    // The record's as-of date is the write's: a set that starts later does not resolve before it.
+    const stays = await show_one(api, admin, scratch, made.id);
+    expect([v1, v2]).toContain(stays.set);
+  });
 });

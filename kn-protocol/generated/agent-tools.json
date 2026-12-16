@@ -7309,6 +7309,60 @@
       "successMediaType": "application/vnd.api+json"
     },
     {
+      "name": "resolve_defined_fields",
+      "operationId": "resolveDefinedFields",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/{collection}/_defined-fields/{field}",
+      "file": "openapi/core/defined-fields.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": "none"
+      },
+      "summary": "The set a defined-values field serves for a selector and date (R35).",
+      "description": "The resolved set as the primary data and its items as `included`, in order. `select[<name>]`\ngives the selector values the field's config names; `asOf` (`YYYY-MM-DD`) the date; `orgNode`\nthe node. An item whose `readPermission` the caller does not hold is left out. A draft is\nserved only to a holder of `CUSTOMIZE_APPLICATION`. No set is `404 definedNoSet`.",
+      "parameters": [
+        {
+          "name": "collection",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "field",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "asOf",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "format": "date"
+          }
+        },
+        {
+          "name": "orgNode",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "body": null,
+      "success": 200,
+      "successMediaType": "application/vnd.api+json"
+    },
+    {
       "name": "list_collection_versions",
       "operationId": "listCollectionVersions",
       "server": "/{tenantSlug}",

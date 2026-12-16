@@ -963,6 +963,8 @@ fn ddl_line(op: &DdlOp) -> DdlLine {
         | DdlOp::RenameColumn { table, column, .. }
         | DdlOp::AddReference { table, column, .. }
         | DdlOp::CreateIndex { table, column, .. }
+        | DdlOp::CreateExpressionIndex { table, column, .. }
+        | DdlOp::DropExpressionIndex { table, column, .. }
         | DdlOp::DropIndex { table, column, .. } => (Some(table.clone()), Some(column.clone())),
     };
     DdlLine {

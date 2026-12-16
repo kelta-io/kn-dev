@@ -33,6 +33,8 @@ pub struct Families {
     pub cursor: bool,
     /// `filter[…]`.
     pub filter: bool,
+    /// `select[<key>]`: one selector key's value (kn-dev spec p10/11 R35).
+    pub select: bool,
 }
 
 /// One route's negotiation policy: the families it admits, its implementation parameters
@@ -68,6 +70,7 @@ impl Policy {
                 page: false,
                 cursor: false,
                 filter: false,
+                select: false,
             },
             params: &[],
             ext: &[],
@@ -114,6 +117,13 @@ impl Policy {
     #[must_use]
     pub const fn filter(mut self) -> Self {
         self.families.filter = true;
+        self
+    }
+
+    /// Admits `select[<key>]`, one parameter per selector key (kn-dev spec p10/11 R35).
+    #[must_use]
+    pub const fn select(mut self) -> Self {
+        self.families.select = true;
         self
     }
 

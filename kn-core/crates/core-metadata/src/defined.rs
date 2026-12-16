@@ -62,6 +62,25 @@ pub fn item_type_allowed(entry: &FieldTypeEntry) -> bool {
         )
 }
 
+/// The storage a declared filter key's type is queried as, and the cast its expression index
+/// holds (R34). A date or an instant is queried as its ISO text, which orders as the date does,
+/// because a cast to `date` is not immutable and an index cannot hold it. `None` for a type a
+/// filter key cannot take (a tenant's own type is not resolved here).
+pub fn key_storage(type_key: &str) -> Option<(StorageType, kn_db::KeyCast)> {
+    use kn_db::KeyCast;
+    Some(match type_key {
+        "STRING" | "TEXT" | "PICKLIST" | "PHONE" | "EMAIL" | "URL" | "EXTERNAL_ID" => {
+            (StorageType::String, KeyCast::Text)
+        }
+        "DATE" | "DATETIME" => (StorageType::String, KeyCast::Text),
+        "INTEGER" | "LONG" => (StorageType::Integer, KeyCast::Integer),
+        "RATE" | "PERCENT" => (StorageType::Decimal, KeyCast::Numeric),
+        "DOUBLE" => (StorageType::Float, KeyCast::Float),
+        "BOOLEAN" => (StorageType::Boolean, KeyCast::Boolean),
+        _ => return None,
+    })
+}
+
 /// A condition on the submitted `values` (R19): data, not a formula.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Condition {
@@ -594,10 +613,13 @@ pub fn changed_keys(before: &Map<String, Value>, after: &Map<String, Value>) -> 
         .collect()
 }
 
-/// The text of the searchable keys of `values`, in key order (R33).
+/// The text of the searchable keys of `values`, in item order (R33). A key gated by a read
+/// permission is never indexed: the index is built as the platform and a hit cannot be judged
+/// per key, so a match on it would tell a caller who may not read the key that it holds a word
+/// (R25).
 pub fn search_text(items: &[Item], values: &Map<String, Value>) -> String {
     let mut parts = Vec::new();
-    for item in items.iter().filter(|i| i.searchable) {
+    for item in items.iter().filter(|i| i.searchable && i.read_permission.is_none()) {
         match values.get(&item.key) {
             Some(Value::String(s)) => parts.push(s.clone()),
             Some(Value::Null) | None => {}

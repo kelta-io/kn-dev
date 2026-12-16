@@ -1266,3 +1266,12 @@ paths:
   - path: /kn-core/crates/core-authz/src/defined_read.rs
     spec: p10/11
     reason: "the keys of a defined value the caller may not read, omitted on every read (R24, R25)"
+  - path: /kn-core/crates/core-metadata/src/defined_serve.rs
+    spec: p10/11
+    reason: "the resolution route's answer: items the caller may not read are left out (R24, R35)"
+  - path: /kn-core/crates/kn-core/src/defined_fields.rs
+    spec: p10/11
+    reason: "the publish and resolution routes of defined values (R6, R35)"
+  - path: /kn-core/crates/kn-core/src/defined_fields/resolve.rs
+    spec: p10/11
+    reason: "the resolution route: the caller's read scope and the per-key read gate decide what it serves (R24, R35)"

@@ -187,6 +187,19 @@ and the page agree.
 Every database runs collation and ctype `C` (`kn_db::migrate` refuses another): text sorts and
 compares by byte, upper case before lower case, accented letters after ASCII.
 
+### Declared keys of a defined-values field (kn-dev spec p10/11 R34)
+
+A `DEFINED_VALUES` field names up to 8 `filterKeys` in its config, each with a type. For each,
+`filter[<f>.<key>][<op>]` and `sort=<f>.<key>` work with the operators of that type
+(`core_query::grammar::defined_member`), compiled to `((<f>) #>> '{values,<key>}')` with the
+type's cast: `bigint`, `numeric`, `double precision`, `boolean`, and for text, a date and an
+instant plain text (a cast to `date` is not immutable, so an index cannot hold it; ISO dates order
+as text). The same expression is the field's expression index (`kn_db::DdlOp::CreateExpressionIndex`,
+made with the field by `core_storage::plan::field_objects`, found by reconcile). A key outside
+`filterKeys` is `400 INVALID_QUERY`; a key the caller may not read is hidden like a hidden field
+(`grammar::hidden_names`). Cursor pages order by `createdAt` and `id` only, so a sort on a key
+takes number pages. An in-memory evaluation (realtime) reads the key from the image's `values`.
+
 ## Documents
 
 A record is a JSON:API resource (`core_metadata::resource`, spec p2/40): every served field but

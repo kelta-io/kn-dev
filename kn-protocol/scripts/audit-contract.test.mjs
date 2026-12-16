@@ -61,10 +61,11 @@ test('the catalog names the spec\'s lanes', () => {
   // Kn-dev spec p10/10 R19: org-assignment-node.created, .updated, .deleted (ordinary).
   // Kn-dev spec p10/18 R34: data-key.created, .rotated, .revoked, .restored, .destroyed, .rewrapped, .provider-denied
   // (ordinary) and the platform entries key-provider.unavailable and .recovered.
-  assert.equal(audit.length, 213)
+  // Kn-dev spec p10/11 R29: field-definition-set.created, .published, .retired and field-definition.created, .updated, .deleted (ordinary).
+  assert.equal(audit.length, 219)
   const lane = (name) => audit.filter((entry) => entry.lane === name).map((entry) => entry.eventType).sort()
   assert.deepEqual(lane('containment'), ['claim-link.revoked', 'connected-app-principal.retired', 'connected-app-principal.suspended', 'connected-app.grant-revoked', 'connected-app.grants-revoked', 'connected-app.secret-deleted', 'consent.withdrawn', 'federated-identity.unlinked', 'module-principal.retired', 'module-principal.suspended', 'password.changed', 'pat.revoked', 'tenant-module.disabled', 'tenant-module.failed', 'tenant-module.uninstalled', 'token.dpop-mismatch', 'token.reuse-detected', 'user.status-changed'])
   assert.deepEqual(lane('intake'), ['access.denied'])
-  assert.equal(lane('ordinary').length, 171)
+  assert.equal(lane('ordinary').length, 177)
   assert.ok(audit.filter((entry) => entry.scope === 'platform').every((entry) => !entry.lane))
 })

@@ -252,3 +252,208 @@ async fn no_set_is_refused(pool: PgPoolOptions, connect: PgConnectOptions) {
     assert_eq!(code(&body), "definedNoSet", "{body}");
     h.stop().await;
 }
+
+/// A draft set of `field` with `items`, committed, not published; its id.
+async fn draft(h: &Harness, field: Uuid, selector: Value, from: &str, items: &[(&str, &str, bool)]) -> Uuid {
+    let actor = h.actor();
+    let request = Request::testing(&actor, None, None);
+    let sets = h.pipeline.registry().get(SETS).unwrap();
+    let rows = h.pipeline.registry().get(ITEMS).unwrap();
+    let mut tx =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
+    let set = h
+        .pipeline
+        .create(
+            &mut Tx::Tenant(&mut tx),
+            &request,
+            sets,
+            record(json!({"field": field.to_string(), "selector": selector, "effectiveFrom": from})),
+        )
+        .await
+        .unwrap();
+    let mut pending = set.pending;
+    let id = id_of(&set.record);
+    for (key, kind, required) in items {
+        let item = h
+            .pipeline
+            .create(
+                &mut Tx::Tenant(&mut tx),
+                &request,
+                rows,
+                record(
+                    json!({"set": id.to_string(), "key": key, "label": key, "itemType": kind, "required": required}),
+                ),
+            )
+            .await
+            .unwrap();
+        pending.extend(item.pending);
+    }
+    h.commit(tx, pending, false).await;
+    id
+}
+
+/// R6: the publish action is a thin caller of the write; an empty set is `409 definedSetEmpty`.
+/// R35: the resolution route answers the set a new record takes, with its items; none is `404`.
+/// R29: each definition write left an audit entry.
+#[sqlx::test(migrations = false)]
+async fn publish_route_and_resolution_route(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    workers(&h, json!({})).await;
+    let field = field_id(&h, "workers", "details").await;
+    let empty = draft(&h, field, json!({"country": "DE"}), "2020-01-01", &[]).await;
+    let (status, body) = h
+        .call(Method::POST, &format!("{SETS}/{empty}/_publish"), Some(json!({})))
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(code(&body), "definedSetEmpty", "{body}");
+
+    let de = draft(
+        &h,
+        field,
+        json!({"country": "DE"}),
+        "2020-01-01",
+        &[("taxId", "STRING", true), ("age", "INTEGER", false)],
+    )
+    .await;
+    // A draft is not served by the resolution route: it is not published.
+    let (status, body) = h
+        .call(
+            Method::GET,
+            "workers/_defined-fields/details?select%5Bcountry%5D=DE",
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert_eq!(body["errors"][0]["code"], "definedNoSet", "{body}");
+    let (status, body) = h
+        .call(Method::POST, &format!("{SETS}/{de}/_publish"), Some(json!({})))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["attributes"]["version"], 1, "{body}");
+    assert_eq!(body["data"]["attributes"]["status"], "published", "{body}");
+
+    let (status, body) = h
+        .call(
+            Method::GET,
+            "workers/_defined-fields/details?select%5Bcountry%5D=DE&asOf=2026-05-01",
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["id"], de.to_string(), "{body}");
+    let keys: Vec<&str> = body["included"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["attributes"]["key"].as_str().unwrap())
+        .collect();
+    assert_eq!(keys, ["age", "taxId"], "{body}");
+    // No German set effective before it starts, and no default: nothing resolves.
+    let (status, body) = h
+        .call(
+            Method::GET,
+            "workers/_defined-fields/details?select%5Bcountry%5D=DE&asOf=2019-05-01",
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    // A key the field does not select is a 400; a field that is not defined values is a 404.
+    let (status, body) = h
+        .call(
+            Method::GET,
+            "workers/_defined-fields/details?select%5Bplanet%5D=X",
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let (status, _) = h.call(Method::GET, "workers/_defined-fields/name", None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    h.stop().await;
+}
+
+/// R34: a declared key filters and sorts with its type's operators and is served by its
+/// expression index; an undeclared key is `400 INVALID_QUERY`.
+#[sqlx::test(migrations = false)]
+async fn filter_and_sort_on_a_declared_key(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    workers(
+        &h,
+        json!({"filterKeys": [{"key": "age", "type": "INTEGER"}, {"key": "taxId", "type": "STRING"}]}),
+    )
+    .await;
+    let field = field_id(&h, "workers", "details").await;
+    publish(
+        &h,
+        field,
+        json!({}),
+        "2020-01-01",
+        &[
+            ("taxId", "STRING", false),
+            ("age", "INTEGER", false),
+            ("note", "STRING", false),
+        ],
+    )
+    .await;
+    for (name, age) in [("a", 20), ("b", 41), ("c", 35)] {
+        h.create(
+            "workers",
+            json!({"name": name, "country": "DE", "details": {"values": {"age": age, "taxId": name, "note": "n"}}}),
+        )
+        .await;
+    }
+    let names = |body: &Value| -> Vec<String> {
+        body["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["attributes"]["name"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let (status, body) = h
+        .call(
+            Method::GET,
+            "workers?filter%5Bdetails.age%5D%5Bgte%5D=30&sort=-details.age",
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(names(&body), ["b", "c"], "{body}");
+    let (status, body) = h.call(Method::GET, "workers?filter%5Bdetails.taxId%5D=a", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(names(&body), ["a"], "{body}");
+    // `note` is not a declared filter key.
+    let (status, body) = h.call(Method::GET, "workers?filter%5Bdetails.note%5D=n", None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let (status, _) = h.call(Method::GET, "workers?sort=details.note", None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // The expression indexes exist with the field, and the planner uses them.
+    let mut tx =
+        h.db.begin_tenant_read(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
+    let schema = h.scope.data_schema().quoted();
+    sqlx::query("SET LOCAL enable_seqscan = off")
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    for (expression, index) in [
+        ("(details ->> 'set')", "set"),
+        ("((details #>> '{values,age}')::bigint)", "age"),
+    ] {
+        let sql: &'static str = Box::leak(
+            format!("EXPLAIN SELECT id FROM {schema}.workers WHERE tenant_id = $1 AND {expression} IS NOT NULL")
+                .into_boxed_str(),
+        );
+        let plan: Vec<String> = sqlx::query_scalar(sql)
+            .bind(h.scope.id().as_uuid())
+            .fetch_all(tx.conn())
+            .await
+            .unwrap();
+        assert!(plan.join("\n").contains("ex_workers_details_"), "{index}: {plan:?}");
+    }
+    tx.rollback().await.unwrap();
+    h.stop().await;
+}

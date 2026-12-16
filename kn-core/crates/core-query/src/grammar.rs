@@ -34,6 +34,18 @@ pub struct QueryField {
     /// Which member of a `MONEY` field this name addresses (kn-dev spec p10/03 R27): the amount
     /// column in minor units, or the currency column; `None` for any other field.
     pub money: Option<MoneyPart>,
+    /// The declared filter key of a `DEFINED_VALUES` field this name addresses (kn-dev spec
+    /// p10/11 R34): `column` is the field's column, the key is read from its `values`.
+    pub defined: Option<DefinedKey>,
+}
+
+/// A key of a `DEFINED_VALUES` field's `values` a query names (kn-dev spec p10/11 R34).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DefinedKey {
+    /// The item key.
+    pub key: String,
+    /// The cast of the expression, and of its index.
+    pub cast: kn_db::KeyCast,
 }
 
 /// A member of a `MONEY` field a query names (kn-dev spec p10/03 R27).
@@ -49,7 +61,29 @@ pub enum MoneyPart {
 /// field cut off, else the name as sent. Visibility (hidden fields, a guest's readable set) is a
 /// property of the field, so every check of it reads this name.
 pub fn base_name<'a>(collection: &Collection, name: &'a str) -> &'a str {
-    money_member(collection, name).map_or(name, |(base, _)| base)
+    money_member(collection, name)
+        .map(|(base, _)| base)
+        .or_else(|| defined_member(collection, name).map(|(base, _, _)| base))
+        .unwrap_or(name)
+}
+
+/// `<field>.<key>` where `field` is a `DEFINED_VALUES` field that declares `key` a filter key
+/// (kn-dev spec p10/11 R34): the field, the key and its declared storage and cast.
+fn defined_member<'a>(collection: &Collection, name: &'a str) -> Option<(&'a str, DefinedKey, StorageType)> {
+    let (base, key) = name.rsplit_once('.')?;
+    let field = collection.field(base).filter(|f| f.entry.is_defined_values())?;
+    let config =
+        core_metadata::defined::parse_config(field.spec.type_config.clone().map(Value::Object).as_ref()).ok()?;
+    let (_, type_key) = config.filter_keys.iter().find(|(k, _)| k == key)?;
+    let (storage, cast) = core_metadata::defined::key_storage(type_key)?;
+    Some((
+        base,
+        DefinedKey {
+            key: key.to_owned(),
+            cast,
+        },
+        storage,
+    ))
 }
 
 fn money_member<'a>(collection: &Collection, name: &'a str) -> Option<(&'a str, MoneyPart)> {
@@ -98,6 +132,7 @@ pub fn query_field(collection: &Collection, name: &str) -> Option<QueryField> {
             type_name: "ID".into(),
             codec: None,
             money: None,
+            defined: None,
         });
     }
     if let Some((base, part)) = money_member(collection, name) {
@@ -118,6 +153,22 @@ pub fn query_field(collection: &Collection, name: &str) -> Option<QueryField> {
             type_name: type_name.into(),
             codec: None,
             money: Some(part),
+            defined: None,
+        });
+    }
+    if let Some((base, key, storage)) = defined_member(collection, name) {
+        let field = collection
+            .field(base)
+            .filter(|f| !f.spec.server_only && !f.entry.computed && !f.spec.encrypted)?;
+        return Some(QueryField {
+            name: name.to_owned(),
+            column: field.column.clone(),
+            storage,
+            config: StorageConfig::default(),
+            type_name: "DEFINED_VALUES".into(),
+            codec: None,
+            money: None,
+            defined: Some(key),
         });
     }
     let field = collection
@@ -131,6 +182,7 @@ pub fn query_field(collection: &Collection, name: &str) -> Option<QueryField> {
         type_name: field.spec.type_key.clone(),
         codec: field.entry.codec,
         money: None,
+        defined: None,
     })
 }
 
@@ -903,12 +955,15 @@ pub fn hidden_names(
     for (key, value) in params {
         if key == "filter" || key.starts_with("filter[") {
             let (field, _) = filter_key(key).ok_or_else(|| QueryError::new(key, MALFORMED))?;
-            if scope.hides(collection, base_name(collection, field)) {
+            if scope.hides(collection, base_name(collection, field)) || denies_key(scope, collection, field) {
                 hidden.insert(key.clone());
             }
         } else if naming.contains(&key.as_str()) {
             let name = |name: &str| name.strip_prefix('-').unwrap_or(name).to_owned();
-            if split_list(value).any(|sent| scope.hides(collection, base_name(collection, &name(sent)))) {
+            if split_list(value).any(|sent| {
+                scope.hides(collection, base_name(collection, &name(sent)))
+                    || denies_key(scope, collection, &name(sent))
+            }) {
                 hidden.insert(key.clone());
             }
         }
@@ -917,6 +972,13 @@ pub fn hidden_names(
         .into_iter()
         .map(|parameter| QueryError::hidden(&parameter, collection.name()))
         .collect())
+}
+
+/// Whether `name` is a declared key of a `DEFINED_VALUES` field that `scope` may not read (kn-dev
+/// spec p10/11 R25, R34): a filter or a sort on it would tell the caller what it holds.
+fn denies_key(scope: &ReadScope, collection: &Collection, name: &str) -> bool {
+    defined_member(collection, name)
+        .is_some_and(|(base, key, _)| scope.denied_keys(base).is_some_and(|denied| denied.contains(&key.key)))
 }
 
 /// Whether every name of the list `value` is one a guest may read of `collection`.

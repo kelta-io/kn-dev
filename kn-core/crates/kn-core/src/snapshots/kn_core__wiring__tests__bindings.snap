@@ -121,10 +121,13 @@ event-types validator reference-guard
 event-types delete-guard reference-guard
 field-definition-sets validator field-definition-set-rules
 field-definition-sets pre-store field-definition-set-rules
+field-definition-sets effect field-definition-audit
 field-definition-sets delete-guard field-definition-set-rules
 field-definitions validator field-definition-rules
 field-definitions pre-store field-definition-rules
+field-definitions effect field-definition-audit
 field-definitions delete-guard field-definition-rules
+field-definitions delete-guard field-definition-audit
 field-types validator tenant-field-types
 field-types validator reference-guard
 field-types effect field-type-search
@@ -165,6 +168,7 @@ fields delete-guard user-definitions
 fields delete-guard lookup-refs
 fields delete-guard derive
 fields delete-guard rollups
+fields delete-guard defined-field-in-use
 fields delete-guard connected-app-grant-prune
 fields delete-guard analytics-field-guard
 fields delete-effect user-definitions

@@ -216,6 +216,9 @@ fn object_of(op: &DdlOp, schema: &SchemaName) -> String {
         DdlOp::CreateUniqueKey { table, columns, scope } | DdlOp::DropUniqueKey { table, columns, scope } => {
             format!("index {}", names::unique_key_scoped(table, columns, *scope))
         }
+        DdlOp::CreateExpressionIndex { table, column, part } | DdlOp::DropExpressionIndex { table, column, part } => {
+            format!("index {}", names::expression_index(table, column, part))
+        }
         DdlOp::CreateRangeKey {
             table,
             key,
@@ -695,6 +698,13 @@ fn field_diff(b: &mut Builder<'_>, schema: &SchemaName, name: &str, table: Optio
                             );
                         }
                     }
+                }
+            }
+            DdlOp::CreateExpressionIndex { part, .. } => {
+                // Kn-dev spec p10/11 R34: a missing expression index is created; one that is
+                // there is the field's own (its name hashes its part).
+                if table.index(&names::expression_index(name, column, part)).is_none() {
+                    b.create(3, Some(name), op.clone());
                 }
             }
             DdlOp::CreateIndex { unique, scope, .. } => {

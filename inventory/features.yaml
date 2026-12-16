@@ -9282,34 +9282,6 @@
     - "kn-dev:acceptance/org-tree/tests/assignment-nodes.spec.ts"
   notes: ""
 
-- id: core.metadata.defined-fields
-  name: "Schema-driven dynamic fields (defined-fields)"
-  area: core.metadata
-  decision: change
-  decisionSource: reviewed
-  why: "Kelta Next only (2026-12-15): slice p10/11"
-  target: { repo: kn-core, phase: 10 }
-  status: planned
-  owns: []
-  docs:
-    - "kn-dev:specs/p10/11-dynamic-fields.md"
-  tests: []
-  notes: ""
-
-- id: core.ui.defined-values-control
-  name: "Schema-driven dynamic fields (defined-values-control)"
-  area: core.ui
-  decision: change
-  decisionSource: reviewed
-  why: "Kelta Next only (2026-12-15): slice p10/11"
-  target: { repo: kn-core, phase: 10 }
-  status: planned
-  owns: []
-  docs:
-    - "kn-dev:specs/p10/11-dynamic-fields.md"
-  tests: []
-  notes: ""
-
 - id: core.flows.llm-step
   name: "The LLM step (llm-step)"
   area: core.flows

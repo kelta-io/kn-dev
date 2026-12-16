@@ -29,6 +29,7 @@ pub mod connected_apps;
 pub mod connectors;
 pub mod data_snapshots;
 pub mod decision_tools;
+pub mod defined_fields;
 pub mod documents;
 pub mod domains;
 pub mod edge;

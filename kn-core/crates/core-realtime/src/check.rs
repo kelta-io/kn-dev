@@ -191,6 +191,7 @@ mod tests {
             type_name: "LOOKUP".into(),
             codec: None,
             money: None,
+            defined: None,
         }
     }
 

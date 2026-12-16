@@ -719,6 +719,8 @@ table a formula or derivation names (`meta.dependants`).
 | 400 | `definedSetMismatch` | A `set` pin other than the server's |
 | 400 | `definedValuesTooLarge` | `values` over `defined-fields.max-value-bytes` |
 | 400 | `definedItemType` | A field-definition item of a type an item cannot take |
+| 404 | `definedNoSet` | `GET /api/<collection>/_defined-fields/<field>`: no published set resolves (also `meta.code`) |
+| 409 | `IN_USE` | Delete of a set a record pins (`meta.dependants`: `{type, key, path: "/<f>/set"}`), or of a `DEFINED_VALUES` field any set uses |
 | 409 | `definedSetEmpty` | Publish of a set with no item |
 | 409 | `definedKeyTypeConflict` | Publish with an item whose type differs from the field's declared filter key |
 | 409 | `REACH_TOO_WIDE` | A relation resolved more than `reach.resolve.max-rows` rows; `meta.relation`, `meta.max` |

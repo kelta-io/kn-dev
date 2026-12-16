@@ -152,9 +152,30 @@ fn text_of(typed: &Typed) -> &str {
     }
 }
 
+/// The expression a field's value is read from: its column, or, for a declared key of a
+/// `DEFINED_VALUES` field, the key's expression, written as its expression index writes it (kn-dev
+/// spec p10/11 R34). The key and the column come from the definition, never from the request text.
+fn field_expr(field: &QueryField) -> Expr {
+    match &field.defined {
+        None => column_of(&field.column),
+        Some(defined) => {
+            let part = kn_db::ExpressionPart::Key {
+                key: defined.key.clone(),
+                cast: defined.cast,
+            };
+            let column = format!("\"{T}\".\"{}\"", field.column.replace('"', ""));
+            match part.expression(&column) {
+                Ok(text) => Expr::cust(text),
+                // A key outside its pattern matches nothing: the config check refuses it on save.
+                Err(_) => Expr::val(false).into(),
+            }
+        }
+    }
+}
+
 /// The column as the operators see it: a `JSON` column as its JSON text (R14).
 fn operand(field: &QueryField) -> Expr {
-    let column = column_of(&field.column);
+    let column = field_expr(field);
     if field.storage == core_catalogs::StorageType::Json {
         Func::cast_as(column, Alias::new("text")).into()
     } else {
@@ -259,8 +280,8 @@ fn condition(condition: &Condition) -> Expr {
                 _ => Expr::val(false),
             }
         }
-        Condition::IsNull { field, null: true } => column_of(&field.column).is_null(),
-        Condition::IsNull { field, null: false } => column_of(&field.column).is_not_null(),
+        Condition::IsNull { field, null: true } => field_expr(field).is_null(),
+        Condition::IsNull { field, null: false } => field_expr(field).is_not_null(),
         Condition::In { field, values } => operand(field).is_in(values.iter().map(value)),
         Condition::Compare { field, op, value: v } => {
             let column = operand(field);
@@ -390,7 +411,7 @@ fn order(select: &mut SelectStatement, collection: &Collection, sort: &[SortKey]
             if let Some(related) = &key.related {
                 select.order_by_expr_with_nulls(related_sort(related), direction, NullOrdering::Last);
             } else {
-                select.order_by_expr(column_of(&key.field.column), direction);
+                select.order_by_expr(field_expr(&key.field), direction);
             }
         }
     }

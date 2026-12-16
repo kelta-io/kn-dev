@@ -3526,3 +3526,93 @@ eventTypes:
     detailsSchema: {"type": "object", "additionalProperties": false, "required": ["lagSeconds", "maxSeconds"], "properties": {"lagSeconds": {"type": "integer", "minimum": 0}, "maxSeconds": {"type": "integer", "minimum": 0}}}
     since: p10/17
     examples: [examples/audit.analytics.replica-lag.json]
+  - eventType: field-definition-set.created
+    displayName: "Field definition set created"
+    description: "A definition set was created as a draft (kn-dev spec p10/11 R29). The target is the field-definition-sets row; details name the field, the selector and the version (null until published)."
+    category: config
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.field-definition-set.created
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: info
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["field", "selector"], "properties": {"field": {"type": ["string", "null"], "format": "uuid"}, "selector": {"type": "object", "description": "The set's selector, string values only."}, "version": {"type": ["integer", "null"], "minimum": 1}}}
+    since: p10/11
+    examples: [examples/audit.field-definition-set.created.json]
+  - eventType: field-definition-set.published
+    displayName: "Field definition set published"
+    description: "A definition set was published: it took its version and sealed with its items (kn-dev spec p10/11 R6, R29). Details name the field, the selector and the version."
+    category: config
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.field-definition-set.published
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: warning
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["field", "selector"], "properties": {"field": {"type": ["string", "null"], "format": "uuid"}, "selector": {"type": "object", "description": "The set's selector, string values only."}, "version": {"type": ["integer", "null"], "minimum": 1}}}
+    since: p10/11
+    examples: [examples/audit.field-definition-set.published.json]
+  - eventType: field-definition-set.retired
+    displayName: "Field definition set retired"
+    description: "A published definition set was retired: no new record resolves to it (kn-dev spec p10/11 R5, R29)."
+    category: config
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.field-definition-set.retired
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: warning
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["field", "selector"], "properties": {"field": {"type": ["string", "null"], "format": "uuid"}, "selector": {"type": "object", "description": "The set's selector, string values only."}, "version": {"type": ["integer", "null"], "minimum": 1}}}
+    since: p10/11
+    examples: [examples/audit.field-definition-set.retired.json]
+  - eventType: field-definition.created
+    displayName: "Field definition created"
+    description: "A key was added to a draft definition set (kn-dev spec p10/11 R29). The target is the field-definitions row; details name the set's field, selector and version, the set and the key."
+    category: config
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.field-definition.created
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: info
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["field", "selector", "set", "key"], "properties": {"field": {"type": ["string", "null"], "format": "uuid"}, "selector": {"type": "object", "description": "The set's selector, string values only."}, "version": {"type": ["integer", "null"], "minimum": 1}, "set": {"type": ["string", "null"], "format": "uuid"}, "key": {"type": "string", "maxLength": 64}}}
+    since: p10/11
+    examples: [examples/audit.field-definition.created.json]
+  - eventType: field-definition.updated
+    displayName: "Field definition updated"
+    description: "A key of a draft definition set changed (kn-dev spec p10/11 R29)."
+    category: config
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.field-definition.updated
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: info
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["field", "selector", "set", "key"], "properties": {"field": {"type": ["string", "null"], "format": "uuid"}, "selector": {"type": "object", "description": "The set's selector, string values only."}, "version": {"type": ["integer", "null"], "minimum": 1}, "set": {"type": ["string", "null"], "format": "uuid"}, "key": {"type": "string", "maxLength": 64}}}
+    since: p10/11
+    examples: [examples/audit.field-definition.updated.json]
+  - eventType: field-definition.deleted
+    displayName: "Field definition deleted"
+    description: "A key was removed from a draft definition set (kn-dev spec p10/11 R29)."
+    category: config
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.field-definition.deleted
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: info
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["field", "selector", "set", "key"], "properties": {"field": {"type": ["string", "null"], "format": "uuid"}, "selector": {"type": "object", "description": "The set's selector, string values only."}, "version": {"type": ["integer", "null"], "minimum": 1}, "set": {"type": ["string", "null"], "format": "uuid"}, "key": {"type": "string", "maxLength": 64}}}
+    since: p10/11
+    examples: [examples/audit.field-definition.deleted.json]

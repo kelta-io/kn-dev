@@ -2224,6 +2224,19 @@
     },
     {
       "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/field-definition-sets/{id}/_publish",
+      "operationId": "publishFieldDefinitionSet",
+      "caller": "member",
+      "file": "openapi/core/defined-fields.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p10/11 R6: a published set changes what every record of a field is judged by, so a person publishes it."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
       "method": "GET",
       "path": "/api/flow-run-steps/{id}",
       "operationId": "getFlowRunStep",
@@ -4380,6 +4393,19 @@
           "action": "read"
         },
         "toolset": "records"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/{collection}/_defined-fields/{field}",
+      "operationId": "resolveDefinedFields",
+      "caller": "member",
+      "file": "openapi/core/defined-fields.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": "none"
       }
     },
     {

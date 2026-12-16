@@ -190,6 +190,8 @@ DELETE /{slug}/api/data-snapshots/{id}
 GET /{slug}/api/data-snapshots/{id}/items
 GET /{slug}/api/data-snapshots/{id}/_verify
 GET /{slug}/api/data-snapshots/{id}/_diff
+POST /{slug}/api/field-definition-sets/{id}/_publish
+GET /{slug}/api/{collection}/_defined-fields/{field}
 POST /{slug}/api/calculation-runs
 GET /{slug}/api/calculation-runs
 GET /{slug}/api/calculation-runs/{id}

@@ -20,13 +20,35 @@ use uuid::Uuid;
 
 use crate::defined::{self, Condition, Item};
 use crate::error::{FieldError, WriteError};
-use crate::hooks::{DeleteGuard, HookContext, HooksBuilder, PreStoreHook, StoredRead, Trigger, ValidatorHook};
+use crate::hooks::{
+    DeleteGuard, EffectHook, HookContext, HooksBuilder, PreStoreHook, StoredRead, Trigger, ValidatorHook,
+};
 use crate::store::{Record, Tx};
 use core_model::Collection;
 use kn_outbox::PendingReceipt;
 
 /// The sets collection.
 pub const SETS: &str = "field-definition-sets";
+/// The delete guard of a `DEFINED_VALUES` field (R41).
+pub const FIELD_GUARD_HOOK: &str = "defined-field-in-use";
+/// The audit hook's name in the binding snapshot (R29).
+pub const AUDIT_HOOK: &str = "field-definition-audit";
+/// The audit events of the definition writes (R29).
+pub mod events {
+    /// A set was created.
+    pub const SET_CREATED: &str = "field-definition-set.created";
+    /// A set was published.
+    pub const SET_PUBLISHED: &str = "field-definition-set.published";
+    /// A set was retired.
+    pub const SET_RETIRED: &str = "field-definition-set.retired";
+    /// An item was created.
+    pub const ITEM_CREATED: &str = "field-definition.created";
+    /// An item was updated.
+    pub const ITEM_UPDATED: &str = "field-definition.updated";
+    /// An item was deleted.
+    pub const ITEM_DELETED: &str = "field-definition.deleted";
+}
+
 /// The items collection.
 pub const ITEMS: &str = "field-definitions";
 /// The sets' validator and pre-store hook.
@@ -45,10 +67,14 @@ pub const MAX_OPTIONS: usize = 200;
 /// The hooks of both collections.
 pub struct Rules;
 
+/// The audit of the definition writes (R29).
+struct Audit;
+
 impl Rules {
     /// Binds the hooks (R1–R7).
     pub fn bind(builder: HooksBuilder) -> HooksBuilder {
         let rules = Arc::new(Rules);
+        let audit = Arc::new(Audit);
         builder
             .validator(SETS, SETS_HOOK, rules.clone())
             .pre_store(SETS, SETS_HOOK, rules.clone())
@@ -56,6 +82,10 @@ impl Rules {
             .pre_store(ITEMS, ITEMS_HOOK, rules.clone())
             .delete_guard(SETS, SETS_HOOK, rules.clone())
             .delete_guard(ITEMS, ITEMS_HOOK, rules)
+            .delete_guard("fields", FIELD_GUARD_HOOK, Arc::new(FieldGuard))
+            .effect(SETS, AUDIT_HOOK, audit.clone())
+            .effect(ITEMS, AUDIT_HOOK, audit.clone())
+            .delete_guard(ITEMS, AUDIT_HOOK, audit)
     }
 }
 
@@ -592,6 +622,19 @@ impl DeleteGuard for Rules {
         async move {
             if context.collection.name() == SETS {
                 if text(record, "status").is_some_and(|s| s != "draft") {
+                    // R16: a record that pins the set names itself; otherwise the seal.
+                    if let (Some(set), Some(field)) = (uuid_of(record, "id"), uuid_of(record, "field")) {
+                        let (collection, name, pinned) = pinning(tx, set, field).await?;
+                        if !pinned.is_empty() {
+                            return Err(in_use(
+                                "The set is pinned by a record",
+                                pinned
+                                    .iter()
+                                    .map(|id| json!({"type": collection, "key": id, "path": format!("/{name}/set")}))
+                                    .collect(),
+                            ));
+                        }
+                    }
                     return Err(sealed(SETS, "A published set is never deleted"));
                 }
                 return Ok(());
@@ -610,6 +653,234 @@ impl DeleteGuard for Rules {
     fn reads(&self, collection: &Collection) -> Vec<StoredRead> {
         let field = if collection.name() == SETS { "status" } else { "set" };
         vec![StoredRead::new(Trigger::Delete, collection.name(), field)]
+    }
+}
+
+/// `409 IN_USE` with `meta.dependants` (R16, R41).
+fn in_use(detail: &str, dependants: Vec<Value>) -> WriteError {
+    let mut meta = Map::new();
+    meta.insert("dependantCount".into(), json!(dependants.len()));
+    meta.insert("dependants".into(), Value::Array(dependants));
+    WriteError::Conflict {
+        code: crate::guards::references::IN_USE,
+        detail: detail.to_owned(),
+        meta,
+    }
+}
+
+/// The most dependants an `IN_USE` answer lists.
+const DEPENDANTS: u64 = 50;
+
+/// The records of the field's collection that pin `set`, by the field's expression index on
+/// `(<f> ->> 'set')` (R16, R34): the collection, the field's name and up to [`DEPENDANTS`] ids.
+async fn pinning(tx: &mut Tx<'_, '_>, set: Uuid, field: Uuid) -> Result<(String, String, Vec<Uuid>), WriteError> {
+    use sea_query::{Alias, Expr, ExprTrait as _, PostgresQueryBuilder, Query};
+    use sea_query_sqlx::SqlxBinder as _;
+    use sqlx::{Postgres, QueryBuilder, Row as _};
+    let tenant = tenant_id(tx).await?;
+    let query = sqlx::query_as::<_, (String, String, String)>(
+        "SELECT c.name, f.name, coalesce(nullif(f.column_name, ''), f.name) FROM field f \
+         JOIN collection c ON c.tenant_id = f.tenant_id AND c.id = f.collection_id \
+         WHERE f.tenant_id = $1 AND f.id = $2",
+    )
+    .bind(tenant)
+    .bind(field);
+    let Some((collection, name, column)) = run!(tx, query, fetch_optional, "pinned field read") else {
+        return Ok((String::new(), String::new(), Vec::new()));
+    };
+    let Tx::Tenant(t) = tx else {
+        return Ok((collection, name, Vec::new()));
+    };
+    let table = t
+        .user_table(&collection)
+        .map_err(|e| WriteError::Internal(e.to_string()))?;
+    let mut select = Query::select();
+    select
+        .column(Alias::new("id"))
+        .from(table.table_ref())
+        .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant))
+        .and_where(Expr::cust(format!("((\"{}\") ->> 'set')", column.replace('"', ""))).eq(set.to_string()))
+        .limit(DEPENDANTS);
+    let (text, values) = select.build_sqlx(PostgresQueryBuilder);
+    let rows = QueryBuilder::<Postgres>::with_arguments(text, values)
+        .build()
+        .fetch_all(t.conn())
+        .await
+        .map_err(failed("pinning records read"))?;
+    let ids = rows.iter().filter_map(|row| row.try_get::<Uuid, _>(0).ok()).collect();
+    Ok((collection, name, ids))
+}
+
+/// The delete guard of a `DEFINED_VALUES` field (R41): a field any set serves cannot be deleted.
+struct FieldGuard;
+
+impl DeleteGuard for FieldGuard {
+    fn check<'a>(
+        &'a self,
+        _context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        record: &'a Record,
+        _confirmed: bool,
+    ) -> BoxFuture<'a, Result<(), WriteError>> {
+        async move {
+            if text(record, "fieldType") != Some("DEFINED_VALUES") {
+                return Ok(());
+            }
+            let Some(field) = uuid_of(record, "id") else {
+                return Ok(());
+            };
+            let tenant = tenant_id(tx).await?;
+            let query = sqlx::query_scalar::<_, Uuid>(
+                "SELECT id FROM field_definition_set WHERE tenant_id = $1 AND field_id = $2 LIMIT 50",
+            )
+            .bind(tenant)
+            .bind(field);
+            let sets: Vec<Uuid> = run!(tx, query, fetch_all, "sets of a field read");
+            if sets.is_empty() {
+                return Ok(());
+            }
+            Err(in_use(
+                "A defined-values field is used by definition sets",
+                sets.iter()
+                    .map(|id| json!({"type": SETS, "key": id, "path": "/field"}))
+                    .collect(),
+            ))
+        }
+        .boxed()
+    }
+
+    fn reads(&self, collection: &Collection) -> Vec<StoredRead> {
+        vec![StoredRead::new(Trigger::Delete, collection.name(), "fieldType")]
+    }
+}
+
+/// The field, selector and version a set names, for the audit of the set and of its items.
+async fn set_identity(tx: &mut Tx<'_, '_>, set: Uuid) -> Result<(Value, Value, Value), WriteError> {
+    let tenant = tenant_id(tx).await?;
+    let query = sqlx::query_as::<_, (Uuid, Value, Option<i32>)>(
+        "SELECT field_id, selector, version FROM field_definition_set WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tenant)
+    .bind(set);
+    let row = match tx {
+        Tx::Tenant(t) => query.fetch_optional(t.conn()).await,
+        Tx::PlatformFor(t, _) | Tx::Platform(t) => query.fetch_optional(t.conn()).await,
+    }
+    .map_err(failed("set identity read"))?;
+    Ok(match row {
+        Some((field, selector, version)) => (json!(field), selector, json!(version)),
+        None => (Value::Null, json!({}), Value::Null),
+    })
+}
+
+async fn audit_event(
+    context: &HookContext<'_>,
+    tx: &mut Tx<'_, '_>,
+    name: &str,
+    target: (&str, &Record),
+    details: Value,
+) -> Result<PendingReceipt, WriteError> {
+    let queue = crate::audit::queue(context)?;
+    let id = text(target.1, "id").unwrap_or_default().to_owned();
+    let event = crate::audit::builder(name, context.actor, context.correlation_id, context.client)
+        .target(Some(kn_audit::Target::new(target.0, id, None)))
+        .details(&details)
+        .build()
+        .map_err(crate::audit::refused)?;
+    crate::audit::record(queue, tx, event).await
+}
+
+/// The details of an item's event: its set's field, selector and version, the set and the key.
+async fn item_details(tx: &mut Tx<'_, '_>, item: &Record) -> Result<Value, WriteError> {
+    let set = uuid_of(item, "set");
+    let (field, selector, version) = match set {
+        Some(set) => set_identity(tx, set).await?,
+        None => (Value::Null, json!({}), Value::Null),
+    };
+    Ok(json!({
+        "field": field,
+        "selector": selector,
+        "version": version,
+        "set": set,
+        "key": text(item, "key").unwrap_or_default(),
+    }))
+}
+
+impl EffectHook for Audit {
+    fn after_write<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        previous: Option<&'a Record>,
+        stored: &'a Record,
+    ) -> BoxFuture<'a, Result<Vec<PendingReceipt>, WriteError>> {
+        async move {
+            if context.collection.name() == ITEMS {
+                let name = if previous.is_none() {
+                    events::ITEM_CREATED
+                } else {
+                    events::ITEM_UPDATED
+                };
+                let details = item_details(tx, stored).await?;
+                return Ok(vec![
+                    audit_event(&context, tx, name, ("field-definition", stored), details).await?,
+                ]);
+            }
+            let status = text(stored, "status");
+            let name = match previous {
+                None => events::SET_CREATED,
+                Some(p) if text(p, "status") != status && status == Some("published") => events::SET_PUBLISHED,
+                Some(p) if text(p, "status") != status && status == Some("retired") => events::SET_RETIRED,
+                Some(_) => return Ok(Vec::new()),
+            };
+            let details = json!({
+                "field": text(stored, "field"),
+                "selector": stored.get("selector").cloned().unwrap_or_else(|| json!({})),
+                "version": stored.get("version").cloned().filter(|v| !v.is_null()),
+            });
+            Ok(vec![
+                audit_event(&context, tx, name, ("field-definition-set", stored), details).await?,
+            ])
+        }
+        .boxed()
+    }
+}
+
+impl DeleteGuard for Audit {
+    fn check<'a>(
+        &'a self,
+        _context: HookContext<'a>,
+        _tx: &'a mut Tx<'_, '_>,
+        _record: &'a Record,
+        _confirmed: bool,
+    ) -> BoxFuture<'a, Result<(), WriteError>> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+        Vec::new()
+    }
+
+    fn prepare<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        record: &'a Record,
+    ) -> BoxFuture<'a, Result<Vec<PendingReceipt>, WriteError>> {
+        async move {
+            let details = item_details(tx, record).await?;
+            Ok(vec![
+                audit_event(
+                    &context,
+                    tx,
+                    events::ITEM_DELETED,
+                    ("field-definition", record),
+                    details,
+                )
+                .await?,
+            ])
+        }
+        .boxed()
     }
 }
 

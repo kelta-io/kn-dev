@@ -30,6 +30,9 @@ pub struct FieldFacts {
     pub storage: Option<StorageType>,
     /// The field type's value codec, whose text is indexed (kn-dev spec ops/ui-portability R29).
     pub codec: Option<Codec>,
+    /// The field type holds defined values (kn-dev spec p10/11 R33): indexed from its pinned set's
+    /// searchable keys, whatever its storage.
+    pub defined: bool,
     /// Server-only.
     pub server_only: bool,
     /// Stored as ciphertext.
@@ -57,6 +60,7 @@ impl FieldFacts {
             search: if entry.computed { None } else { entry.search },
             storage: if entry.computed { None } else { entry.storage_type },
             codec: if entry.computed { None } else { entry.codec },
+            defined: !entry.computed && entry.is_defined_values(),
             server_only,
             encrypted,
             classification,
@@ -71,6 +75,14 @@ pub fn protected(server_only: bool, encrypted: bool, classification: Option<Clas
 
 /// §9.1: how `facts` is indexed, `None` when it is not indexable.
 pub fn indexable(facts: &FieldFacts) -> Option<Mode> {
+    if facts.defined {
+        // R33: only the field's own `searchable` flag, and only fulltext: the text is its set's
+        // searchable keys', never a structure.
+        return (facts.active
+            && facts.searchable
+            && !protected(facts.server_only, facts.encrypted, facts.classification))
+        .then_some(Mode::Fulltext);
+    }
     if !facts.active || !(facts.searchable || facts.display) {
         return None;
     }
@@ -136,6 +148,7 @@ mod tests {
             search: Some(SearchMode::Fulltext),
             storage: Some(StorageType::Text),
             codec: None,
+            defined: false,
             server_only: false,
             encrypted: false,
             classification: None,
@@ -165,6 +178,34 @@ mod tests {
             indexable(&FieldFacts {
                 searchable: false,
                 ..text()
+            })
+            .is_none()
+        );
+    }
+
+    /// R33: a defined-values field is indexed when its own `searchable` flag is set, whatever its
+    /// storage, and never when protected.
+    #[test]
+    fn a_defined_values_field_is_indexed_on_its_flag() {
+        let defined = FieldFacts {
+            defined: true,
+            search: Some(SearchMode::None),
+            storage: Some(StorageType::Json),
+            ..text()
+        };
+        assert_eq!(indexable(&defined), Some(Mode::Fulltext));
+        assert!(
+            indexable(&FieldFacts {
+                searchable: false,
+                display: true,
+                ..defined
+            })
+            .is_none()
+        );
+        assert!(
+            indexable(&FieldFacts {
+                encrypted: true,
+                ..defined
             })
             .is_none()
         );
