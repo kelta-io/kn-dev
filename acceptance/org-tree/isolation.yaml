@@ -581,6 +581,10 @@ notClaimed:
   - id: root-only-logs
     statement: Telemetry, mail and push delivery logs are not divided by node.
     reason: They are root-only, so no node below the root reads them.
+  - id: defined-field-sets
+    statement: Definition sets of dynamic fields (resolve, publish, re-validate) are not proven by a sibling-blind case in the org-tree gate.
+    reason: A set is configuration read as the platform inside the writer's transaction, and a worker at one node pins a set authored at an ancestor (spec p10/11 R30). The set's own writes follow reach, as the records claim states; a dedicated org-tree case is open work of that slice.
+    operations: [resolveDefinedFields, publishFieldDefinitionSet, createDefinedValueRevalidation]
   - id: provider-configuration
     statement: The gate proves the mechanism on fixture data, not a provider's own configuration.
     reason: A collection the provider marks as tenant-wide or readable up the tree is shared by design, and a root assignment given too widely reads everything. Auditing that configuration is the provider's task.
