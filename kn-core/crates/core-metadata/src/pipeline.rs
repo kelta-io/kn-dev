@@ -1476,6 +1476,7 @@ impl Pipeline {
         sandbox_scope(request.actor, collection)?;
         api_tools_scope(request.actor, collection)?;
         bulk_jobs_scope(request.actor, collection)?;
+        llm_calls_scope(request.actor, collection)?;
         org_invitations_scope(request.actor, collection)?;
         org_node_provision_scope(request.actor, collection, matches!(write, Some(Write::Create)))?;
         org_node_purge_scope(request.actor, collection, matches!(write, Some(Write::Update)))?;
@@ -3230,6 +3231,19 @@ fn bulk_jobs_scope(actor: &Actor, collection: &Collection) -> Result<(), WriteEr
     }
     Err(WriteError::Forbidden(format!(
         "The bulk jobs writer does not write {}",
+        collection.name()
+    )))
+}
+
+/// Kn-dev spec p10/12 R17, R31: `LLM_CALLS`' scope is closed: `llm-calls` and `llm-recordings` rows only.
+fn llm_calls_scope(actor: &Actor, collection: &Collection) -> Result<(), WriteError> {
+    if *actor != Actor::Platform(PlatformWriter::LLM_CALLS)
+        || matches!(collection.name(), "llm-calls" | "llm-recordings")
+    {
+        return Ok(());
+    }
+    Err(WriteError::Forbidden(format!(
+        "The LLM calls writer does not write {}",
         collection.name()
     )))
 }

@@ -215,6 +215,11 @@ fn platform_writers_are_used_only_by_their_owners() {
         ),
         // Kn-dev spec p10/08 R11: the erase operation's writer, held by the erasure jobs only.
         (concat!("PlatformWriter::", "ERASURE"), &["kn-core/src/erasure_jobs.rs"]),
+        // Kn-dev spec p10/12 R17, R31: the LLM step's call rows and recordings, and the guard closing its scope.
+        (
+            concat!("PlatformWriter::", "LLM_CALLS"),
+            &["core-metadata/src/pipeline.rs", "kn-core/src/llm/calls.rs"],
+        ),
         // Kn-dev spec p6/09 C9: a bulk record job's progress, and the guard closing its scope.
         (
             concat!("PlatformWriter::", "BULK_JOBS"),
@@ -488,6 +493,9 @@ fn raw_sql_reads_are_the_checked_list() {
             // firing and looks a collection's id up by name; it serves no record field (the rows
             // are read through the collection's generic routes).
             "core-metadata/src/lifecycles.rs",
+            // Kn-dev spec p10/12 R2, R5: the model and prompt rules read the protocol catalog, the
+            // newest version of a prompt and a model's name; they serve no record field.
+            "core-metadata/src/llm.rs",
             // Kn-dev spec p10/05 R19: the decision-table loader reads a table's row and its
             // version (`record_version`) by name for an evaluation; the definition is config the
             // route's `VIEW_SETUP` check and the flow tool's own check already gate, and no field
@@ -869,6 +877,9 @@ fn raw_sql_reads_are_the_checked_list() {
             // Kn-dev spec p9/12 R36: the purged-record ledger of a live export, which answers
             // record access for a purged record (ids only).
             "kn-core/src/internal/record_access.rs",
+            // Kn-dev spec p10/12 R12: the model call reads the prompt and the model rows it runs
+            // and counts the run tree's calls; its answer is a model's text, never a record field.
+            "kn-core/src/llm/mod.rs",
             // Kn-dev spec p9/02 C8: migrate reads each tenant's users without a root assignment
             // and its unbound PATs; it serves no record field.
             "kn-core/src/migrate/org_tree.rs",

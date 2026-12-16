@@ -3802,6 +3802,7 @@ dependencies = [
  "core-formula",
  "core-identity-data",
  "core-jobs",
+ "core-llm",
  "core-metadata",
  "core-model",
  "core-modules",

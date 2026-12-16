@@ -43,6 +43,7 @@ pub mod flow_runs;
 pub mod host_data;
 pub mod internal;
 mod lifecycle;
+pub mod llm;
 pub mod lookup_tools;
 pub mod metric_definitions;
 pub mod migrate;
@@ -617,6 +618,8 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
     let api_slot = core_flow_runs::ApiSlot::new();
     // Kn-dev spec p10/16 R25: the connector tool's runtime, built below.
     let connector_slot = core_flow_runs::ConnectorSlot::new();
+    // Kn-dev spec p10/12: the flow tool `llm.complete`, set below with the egress client.
+    let llm_slot = llm::Slot::new();
     // Kn-dev spec p6/12: the documents routes' state, and the flow tool `document.generate` over it.
     let snapshots_state = data_snapshots::Snapshots::new(records.clone(), documents_emitter.clone());
     // Kn-dev spec p10/06: the calculation engine. A process links its module host's engines here;
@@ -673,6 +676,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
                 calculation_tools::CLOSE,
                 calculation_tools::tool(calculation_tools::CLOSE, calculations_state.clone()),
             )
+            .with(llm::KEY, Arc::new(llm_slot.clone()))
             .with_modules(module_actions.clone())
             .with_apis(api_slot.clone())
             .with_connectors(connector_slot.clone()),
@@ -757,6 +761,14 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
     let api_caller =
         api_calls::caller::Caller::new(db.clone(), settings.clone(), api_egress.clone(), api_reader.clone());
     api_slot.set(Arc::new(api_caller.clone()));
+    llm_slot.set(llm::Complete::new(
+        db.clone(),
+        settings.clone(),
+        api_egress.clone(),
+        api_reader.clone(),
+        llm::calls::Calls::new(db.clone(), records.clone(), outbox.clone()),
+        QuotaMeter::new(quotas.clone()),
+    ));
     // Spec p3/15: the git connector, its queue kind and its drift job type.
     let config_git = config_git::ConfigGit::new(config_git::ConfigGitParts {
         db: db.clone(),

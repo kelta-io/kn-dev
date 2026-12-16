@@ -74849,6 +74849,118 @@
           "owner": "core",
           "since": "p10/07",
           "timeoutSeconds": 30
+        },
+        {
+          "category": "ai",
+          "description": "Sends a prompt version's rendered messages to the model its `llm-models` item names and answers the output validated against the prompt's `outputSchema` (kn-dev spec p10/12 R10-R16). Writes no record and calls no tool. At-least-once: a crash after the provider answered repeats the call and records both (R15).",
+          "displayName": "Complete with a model",
+          "errors": [
+            "Llm.Unavailable",
+            "Llm.RateLimited",
+            "Llm.Refused",
+            "Llm.CredentialUnavailable",
+            "Llm.DestinationBlocked",
+            "Llm.ResponseTooLarge",
+            "Llm.InvalidResponse",
+            "Llm.OutputInvalid",
+            "Llm.OutputTruncated",
+            "Llm.Blocked",
+            "Llm.Disabled",
+            "Llm.BudgetExceeded",
+            "Llm.LimitExceeded",
+            "Llm.PromptRetired",
+            "Llm.ReplayMiss"
+          ],
+          "idempotent": false,
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "maxOutputTokens": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "model": {
+                "description": "An `llm-models` name; else the prompt's.",
+                "maxLength": 40,
+                "minLength": 1,
+                "type": "string"
+              },
+              "prompt": {
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "maxLength": 60,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "version": {
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "type": "object"
+              },
+              "replay": {
+                "description": "`false` forces a live call whatever `llm.replay.mode` says (R30).",
+                "type": "boolean"
+              },
+              "temperature": {
+                "maximum": 2,
+                "minimum": 0,
+                "type": "number"
+              },
+              "variables": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "prompt"
+            ],
+            "type": "object"
+          },
+          "key": "llm.complete",
+          "kind": "core",
+          "maxTimeoutSeconds": 120,
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "call": {
+                "type": "string"
+              },
+              "cost": {
+                "type": "object"
+              },
+              "model": {
+                "type": "string"
+              },
+              "output": {},
+              "promptVersion": {
+                "type": "integer"
+              },
+              "replayed": {
+                "type": "boolean"
+              },
+              "usage": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "output",
+              "call",
+              "promptVersion",
+              "model",
+              "usage",
+              "cost",
+              "replayed"
+            ],
+            "type": "object"
+          },
+          "owner": "core",
+          "since": "p10/12",
+          "timeoutSeconds": 60
         }
       ]
     },

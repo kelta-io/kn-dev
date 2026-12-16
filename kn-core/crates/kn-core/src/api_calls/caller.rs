@@ -140,7 +140,7 @@ async fn read_api(tx: &mut TenantTx<'_>, name: &str) -> Result<Option<Api>, sqlx
     }))
 }
 
-async fn approved(tx: &mut TenantTx<'_>, host: &str, port: u16) -> Result<bool, sqlx::Error> {
+pub(crate) async fn approved(tx: &mut TenantTx<'_>, host: &str, port: u16) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM egress_host WHERE tenant_id = $1 AND host = $2 AND port = $3)")
         .bind(tx.tenant().as_uuid())
         .bind(host)
@@ -232,7 +232,7 @@ fn credential_unavailable(cause: &str) -> FlowError {
 }
 
 /// The `kn-egress` failure of a call as its error (C7, C11). A limit is the engine's deadline.
-fn egress_failed(error: EgressError) -> FlowError {
+pub(crate) fn egress_failed(error: EgressError) -> FlowError {
     match error {
         EgressError::Blocked(_) => failed(Failure::reason(ApiError::DestinationBlocked, Reason::Blocked)),
         EgressError::Unreachable | EgressError::Protocol => {
@@ -590,7 +590,7 @@ fn material_is_api_key(material: &Material) -> bool {
 
 /// Adds `material` to `request` (C6): secret headers and query pairs only; the values it added,
 /// in every form, for the redaction.
-fn inject(request: Request, material: Material) -> Result<(Request, Injected), EgressError> {
+pub(crate) fn inject(request: Request, material: Material) -> Result<(Request, Injected), EgressError> {
     let authorization = http::header::AUTHORIZATION;
     match material {
         Material::ApiKey {

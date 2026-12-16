@@ -119,6 +119,7 @@ enum Purpose {
     OrgNodeProvision,
     OrgNodePurge,
     Erasure,
+    LlmCalls,
     #[cfg(any(test, feature = "testing"))]
     Testing,
 }
@@ -198,6 +199,39 @@ const PORTAL_SIGNUP_FIELDS: &[(&str, &str)] = &[("users", "emailVerifiedAt"), ("
 
 /// The sandbox routes' and jobs' maintained fields of `sandboxes` (kn-dev spec p6/03 → The
 /// `sandboxes` collection): everything but `name`, `description` and `copyConfig`.
+/// What `LLM_CALLS` maintains (kn-dev spec p10/12 R17): every field of a call row.
+const LLM_CALL_FIELDS: &[(&str, &str)] = &[
+    ("llm-calls", "status"),
+    ("llm-calls", "attempt"),
+    ("llm-calls", "promptName"),
+    ("llm-calls", "promptVersion"),
+    ("llm-calls", "model"),
+    ("llm-calls", "providerModel"),
+    ("llm-calls", "protocol"),
+    ("llm-calls", "requestHash"),
+    ("llm-calls", "responseHash"),
+    ("llm-calls", "inputTokens"),
+    ("llm-calls", "outputTokens"),
+    ("llm-calls", "usageEstimated"),
+    ("llm-calls", "cost"),
+    ("llm-calls", "currency"),
+    ("llm-calls", "latencyMs"),
+    ("llm-calls", "finishReason"),
+    ("llm-calls", "errorName"),
+    ("llm-calls", "errorCode"),
+    ("llm-calls", "providerRequestId"),
+    ("llm-calls", "replayed"),
+    ("llm-calls", "queuedAt"),
+    ("llm-calls", "finishedAt"),
+    ("llm-calls", "input"),
+    ("llm-calls", "output"),
+    ("llm-calls", "step"),
+    ("llm-calls", "run"),
+    ("llm-calls", "flow"),
+    ("llm-calls", "actor"),
+    ("llm-calls", "review"),
+];
+
 /// What `BULK_JOBS` maintains (kn-dev spec p6/09 C9, C11, C14): a job's progress.
 const BULK_JOB_FIELDS: &[(&str, &str)] = &[
     ("bulk-jobs", "errorCode"),
@@ -314,6 +348,11 @@ impl PlatformWriter {
     /// timestamps, once per batch, in the batch's `TenantTx`. Only kn-core's `bulk_jobs` holds it;
     /// it writes `bulk-jobs` rows only, never a row the job's file names (those are the owner's).
     pub const BULK_JOBS: Self = Self(Purpose::BulkJobs);
+    /// The LLM step's call rows and recordings (kn-dev spec p10/12 R17, R31): the `llm-calls` row
+    /// written `STARTED` before a provider is called and settled with the step, and a recording in
+    /// `record` mode. Only kn-core's `llm` module holds it; it writes those two collections only
+    /// (the pipeline's `llm_calls_scope`).
+    pub const LLM_CALLS: Self = Self(Purpose::LlmCalls);
     /// A node invitation's user and assignment (kn-dev spec p9/07 R20; core-authz's
     /// `org_invitations`): an invited email's new `users` row (`email`, the given names, locale,
     /// timezone, `userType`, status `PENDING_ACTIVATION`) and the invitation's `org-assignments`
@@ -365,6 +404,7 @@ impl PlatformWriter {
             Purpose::OrgNodeProvision => "org-node-provision",
             Purpose::OrgNodePurge => "org-node-purge",
             Purpose::Erasure => "erasure",
+            Purpose::LlmCalls => "llm-calls",
             #[cfg(any(test, feature = "testing"))]
             Purpose::Testing => "testing",
         }
@@ -397,6 +437,7 @@ impl PlatformWriter {
             Purpose::OrgNodeProvision => &Actor::Platform(Self::ORG_NODE_PROVISION),
             Purpose::OrgNodePurge => &Actor::Platform(Self::ORG_NODE_PURGE),
             Purpose::Erasure => &Actor::Platform(Self::ERASURE),
+            Purpose::LlmCalls => &Actor::Platform(Self::LLM_CALLS),
             #[cfg(any(test, feature = "testing"))]
             Purpose::Testing => &Actor::Platform(Self::TESTING),
         }
@@ -425,6 +466,7 @@ impl PlatformWriter {
             Self::SANDBOX_LIFECYCLE,
             Self::API_TOOLS,
             Self::BULK_JOBS,
+            Self::LLM_CALLS,
             Self::ORG_INVITATIONS,
             Self::ORG_NODE_PROVISION,
             Self::ORG_NODE_PURGE,
@@ -461,7 +503,8 @@ impl PlatformWriter {
             | Purpose::OrgInvitations
             | Purpose::OrgNodeProvision
             | Purpose::OrgNodePurge
-            | Purpose::Erasure => false,
+            | Purpose::Erasure
+            | Purpose::LlmCalls => false,
             #[cfg(any(test, feature = "testing"))]
             Purpose::Testing => false,
         }
@@ -494,7 +537,8 @@ impl PlatformWriter {
             | Purpose::BulkJobs
             | Purpose::OrgNodeProvision
             | Purpose::OrgNodePurge
-            | Purpose::Erasure => false,
+            | Purpose::Erasure
+            | Purpose::LlmCalls => false,
             #[cfg(any(test, feature = "testing"))]
             Purpose::Testing => false,
         }
@@ -529,6 +573,7 @@ impl PlatformWriter {
             Purpose::OrgNodeProvision => &[],
             // It writes only fields an admin writes too.
             Purpose::OrgNodePurge | Purpose::Erasure => &[],
+            Purpose::LlmCalls => LLM_CALL_FIELDS,
             // The converter's own validated set lands with it (Phase 7).
             Purpose::Converter => &[],
             #[cfg(any(test, feature = "testing"))]

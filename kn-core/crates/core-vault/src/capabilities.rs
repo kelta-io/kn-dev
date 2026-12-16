@@ -121,6 +121,24 @@ pub struct ApiCredential<'a> {
     pub base_url: Option<&'a str>,
 }
 
+/// The capability that opens the credential of an `llm-models` item for one model call (kn-dev
+/// spec p10/12 R12, C8).
+pub const FLOWS_LLM: &str = "flows.llm";
+/// The credential types `flows.llm` opens (R1): a model takes a key or a bearer token only.
+pub const LLM_CREDENTIAL_TYPES: [&str; 2] = ["api-key", "bearer-token"];
+
+/// `flows.llm`'s checks (kn-dev spec p10/12 R12): the credential the model's own `credential`
+/// names, of type `api-key` or `bearer-token`, active, with a secret, bound to the model's
+/// normalized `base_url`. Never a credential a flow names.
+pub fn flows_llm(credential: Option<&ApiCredential<'_>>, base_url: &str) -> Result<(), Refusal> {
+    if let Some(c) = credential
+        && !LLM_CREDENTIAL_TYPES.contains(&c.credential_type)
+    {
+        return Err(Refusal::Unavailable("wrong-type"));
+    }
+    flows_api_operation(credential, base_url)
+}
+
 /// `flows.api-operation`'s checks (kn-dev spec p6/10 C6), on the credential the `apis` item's own
 /// `credential` names (`None`: it does not exist): one of the three types, active, with a secret,
 /// and bound to the API's normalized `base_url`. A refusal's reason is the error's `cause`.
@@ -639,5 +657,27 @@ mod tests {
         assert!(production.contains("current | previous"));
         assert!(!production.contains("current || previous"));
         assert!(!production.contains(" == sent"));
+    }
+
+    #[test]
+    fn flows_llm_opens_only_the_models_credential() {
+        let api = |kind, base| ApiCredential {
+            credential_type: kind,
+            active: true,
+            secret_set: true,
+            base_url: base,
+        };
+        const BASE: &str = "https://models.example.com";
+        assert_eq!(flows_llm(Some(&api("bearer-token", Some(BASE))), BASE), Ok(()));
+        assert_eq!(flows_llm(Some(&api("api-key", Some(BASE))), BASE), Ok(()));
+        assert_eq!(
+            flows_llm(Some(&api("basic-auth", Some(BASE))), BASE),
+            Err(Refusal::Unavailable("wrong-type"))
+        );
+        assert_eq!(flows_llm(None, BASE), Err(Refusal::Unavailable("missing")));
+        assert_eq!(
+            flows_llm(Some(&api("bearer-token", Some("https://other.example.com"))), BASE),
+            Err(Refusal::Unavailable("binding-mismatch"))
+        );
     }
 }

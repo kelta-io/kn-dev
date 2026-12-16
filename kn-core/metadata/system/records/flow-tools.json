@@ -2518,6 +2518,118 @@
       "maxTimeoutSeconds": 30,
       "idempotent": true,
       "since": "p10/07"
+    },
+    {
+      "key": "llm.complete",
+      "displayName": "Complete with a model",
+      "category": "ai",
+      "description": "Sends a prompt version's rendered messages to the model its `llm-models` item names and answers the output validated against the prompt's `outputSchema` (kn-dev spec p10/12 R10-R16). Writes no record and calls no tool. At-least-once: a crash after the provider answered repeats the call and records both (R15).",
+      "kind": "core",
+      "owner": "core",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "prompt"
+        ],
+        "properties": {
+          "prompt": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          },
+          "model": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "description": "An `llm-models` name; else the prompt's."
+          },
+          "variables": {
+            "type": "object"
+          },
+          "maxOutputTokens": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "temperature": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 2
+          },
+          "replay": {
+            "type": "boolean",
+            "description": "`false` forces a live call whatever `llm.replay.mode` says (R30)."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "output",
+          "call",
+          "promptVersion",
+          "model",
+          "usage",
+          "cost",
+          "replayed"
+        ],
+        "properties": {
+          "output": {},
+          "call": {
+            "type": "string"
+          },
+          "promptVersion": {
+            "type": "integer"
+          },
+          "model": {
+            "type": "string"
+          },
+          "usage": {
+            "type": "object"
+          },
+          "cost": {
+            "type": "object"
+          },
+          "replayed": {
+            "type": "boolean"
+          }
+        }
+      },
+      "errors": [
+        "Llm.Unavailable",
+        "Llm.RateLimited",
+        "Llm.Refused",
+        "Llm.CredentialUnavailable",
+        "Llm.DestinationBlocked",
+        "Llm.ResponseTooLarge",
+        "Llm.InvalidResponse",
+        "Llm.OutputInvalid",
+        "Llm.OutputTruncated",
+        "Llm.Blocked",
+        "Llm.Disabled",
+        "Llm.BudgetExceeded",
+        "Llm.LimitExceeded",
+        "Llm.PromptRetired",
+        "Llm.ReplayMiss"
+      ],
+      "timeoutSeconds": 60,
+      "maxTimeoutSeconds": 120,
+      "idempotent": false,
+      "since": "p10/12"
     }
   ]
 }

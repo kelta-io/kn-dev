@@ -792,6 +792,15 @@ paths:
   - path: /kn-core/crates/core-llm/
     spec: p10/12
     reason: "what leaves for a model provider and what is trusted of the answer: the prompt template, the canonical request hash recordings replay on, the wire shapes, output validation and the cost (R6, R12, R13, R18, R32)"
+  - path: /kn-core/crates/kn-core/src/llm/
+    spec: p10/12
+    reason: "the LLM step: the model call outside the step transaction, the credential read, the call rows and recordings"
+  - path: /kn-core/crates/core-metadata/src/llm.rs
+    spec: p10/12
+    reason: "the model and prompt save rules: the approved host, the credential binding, immutable published versions"
+  - path: /kn-core/crates/kn-core/migrations/0380_llm.sql
+    spec: p10/12
+    reason: "the llm tables and their tenant and node policies"
   - path: /kn-core/crates/core-analytics/
     spec: p10/17
     reason: "decides which columns leave the platform: the secret, encrypted and server-only refusals, the pii and sensitive gates, redactions and the keyed pseudonym (R6-R10, R31)"

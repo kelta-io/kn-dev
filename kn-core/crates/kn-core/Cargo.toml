@@ -53,6 +53,7 @@ core-identity-data.workspace = true
 core-approvals.workspace = true
 core-flow-runs.workspace = true
 core-flows.workspace = true
+core-llm.workspace = true
 core-formula.workspace = true
 core-analytics.workspace = true
 core-calendars.workspace = true
