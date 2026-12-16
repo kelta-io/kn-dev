@@ -404,9 +404,13 @@ fn direct_store_reads_are_the_checked_list() {
             // `setting-values` row it writes, before and after, for its `record_version`; an operator
             // command that serves no record field.
             "kn-core/src/admission/operator.rs",
+            // Kn-dev spec p10/07 R15–R17: the snapshot list reads its own table (`store::list`),
+            // never a record field; each item's content is read again through the record API as
+            // the caller before it is served.
             // Kn-dev spec p6/12 Generate step 3: a generation reads its template, theme and assets,
             // config rows no caller reads through it; the record itself is read through the record
             // API (`core_api::records::documents_read`).
+            "kn-core/src/data_snapshots/read.rs",
             "kn-core/src/documents/generate.rs",
             // Kn-dev spec p6/12 C30: template options list the collection's active templates,
             // config rows the caller does not read through it (key, label, description only).
@@ -747,6 +751,10 @@ fn raw_sql_reads_are_the_checked_list() {
             // Kn-dev spec p6/12 C22–C24, C27, Generate steps 8 and 9: the document tables (no
             // collection maps them); every route checks C24 before it answers a row.
             "kn-core/src/documents/store.rs",
+            // Kn-dev spec p10/07 R16, R17: the snapshot tables (no collection maps their
+            // columns); `data_snapshots::read` checks the row's visibility and re-reads every
+            // item as the caller before it serves content.
+            "kn-core/src/data_snapshots/store.rs",
             // Kn-dev spec p9/10: the server columns of `org_node_domain` (the proof, the check
             // clock, the mirrored certificate) and its check log; `org-node-domains` serves only
             // its computed `verification`, `routing` and `certificate`, and the token never.

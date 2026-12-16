@@ -35,9 +35,14 @@ pub(crate) struct Snap {
     pub(crate) retain_micros: Option<i64>,
 }
 
-const COLUMNS: &str = "id, spec, spec_version, label, parameters, algorithm, digest, item_count, byte_size, \
-    (EXTRACT(EPOCH FROM captured_at) * 1000000)::bigint AS captured_micros, captured_by_id, subject_collection, \
-    subject_id, (EXTRACT(EPOCH FROM retain_until) * 1000000)::bigint AS retain_micros";
+/// The columns of a snapshot row as `snap` reads them; a macro so a statement is one literal.
+macro_rules! columns {
+    () => {
+        "id, spec, spec_version, label, parameters, algorithm, digest, item_count, byte_size, \
+         (EXTRACT(EPOCH FROM captured_at) * 1000000)::bigint AS captured_micros, captured_by_id, \
+         subject_collection, subject_id, (EXTRACT(EPOCH FROM retain_until) * 1000000)::bigint AS retain_micros"
+    };
+}
 
 fn snap(row: &sqlx::postgres::PgRow) -> Result<Snap, sqlx::Error> {
     let collection: Option<String> = row.try_get("subject_collection")?;
@@ -102,13 +107,6 @@ pub(crate) async fn usage(tx: &mut TenantTx<'_>) -> Result<i64, sqlx::Error> {
             .fetch_one(tx.conn())
             .await?;
     Ok(bytes.unwrap_or(0))
-}
-
-/// The org node the transaction is bound to.
-pub(crate) async fn bound_node(tx: &mut TenantTx<'_>) -> Result<Uuid, sqlx::Error> {
-    sqlx::query_scalar("SELECT NULLIF(current_setting('app.current_org_node', true), '')::uuid")
-        .fetch_one(tx.conn())
-        .await
 }
 
 /// What a capture writes.
@@ -187,9 +185,11 @@ pub(crate) async fn insert(tx: &mut TenantTx<'_>, new: &New<'_>) -> Result<(), s
 
 /// One snapshot by id, in the reader's reach.
 pub(crate) async fn by_id(tx: &mut TenantTx<'_>, id: Uuid) -> Result<Option<Snap>, sqlx::Error> {
-    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "SELECT {COLUMNS} FROM data_snapshot WHERE tenant_id = $1 AND id = $2"
-    )))
+    let row = sqlx::query(concat!(
+        "SELECT ",
+        columns!(),
+        " FROM data_snapshot WHERE tenant_id = $1 AND id = $2"
+    ))
     .bind(tx.tenant().as_uuid())
     .bind(id)
     .fetch_optional(tx.conn())
@@ -211,15 +211,17 @@ pub(crate) struct Filter {
 
 /// Newest first (R15), at most `limit` rows.
 pub(crate) async fn list(tx: &mut TenantTx<'_>, filter: &Filter, limit: i64) -> Result<Vec<Snap>, sqlx::Error> {
-    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "SELECT {COLUMNS} FROM data_snapshot WHERE tenant_id = $1 \
+    let rows = sqlx::query(concat!(
+        "SELECT ",
+        columns!(),
+        " FROM data_snapshot WHERE tenant_id = $1 \
          AND ($2::text IS NULL OR spec = $2) \
          AND ($3::text IS NULL OR digest = $3) \
          AND ($4::text IS NULL OR (subject_collection = $4 AND subject_id = $5)) \
          AND ($6::uuid IS NULL OR captured_by_id = $6 OR subject_id IS NOT NULL) \
          AND ($7::bigint IS NULL OR (captured_at, id) < (to_timestamp($7::double precision / 1000000.0), $8)) \
          ORDER BY captured_at DESC, id DESC LIMIT $9"
-    )))
+    ))
     .bind(tx.tenant().as_uuid())
     .bind(&filter.spec)
     .bind(&filter.digest)
@@ -333,24 +335,8 @@ pub(crate) async fn transaction_micros(tx: &mut TenantTx<'_>) -> Result<i64, sql
 /// reference silently, so a delete asks first. Rows outside the transaction's reach cannot be
 /// seen, which is why the retention job runs at the root.
 pub(crate) async fn held(tx: &mut TenantTx<'_>, id: Uuid) -> Result<bool, sqlx::Error> {
-    let columns: Vec<(String, String)> = sqlx::query_as(
-        "SELECT c.conrelid::regclass::text, quote_ident(a.attname) FROM pg_constraint c \
-         JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY (c.conkey) \
-         WHERE c.contype = 'f' AND c.confrelid = 'data_snapshot'::regclass \
-         AND c.conrelid <> 'data_snapshot_item'::regclass",
-    )
-    .fetch_all(tx.conn())
-    .await?;
-    for (table, column) in columns {
-        let found: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-            "SELECT EXISTS (SELECT 1 FROM {table} WHERE {column} = $1)"
-        )))
+    sqlx::query_scalar("SELECT kn_data_snapshot_held($1)")
         .bind(id)
         .fetch_one(tx.conn())
-        .await?;
-        if found {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+        .await
 }

@@ -105,3 +105,30 @@ CREATE POLICY org_node_root_insert ON public.data_snapshot_item AS RESTRICTIVE F
     WITH CHECK (EXISTS (SELECT 1 FROM public.org_node_closure c WHERE c.tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)) AND c.ancestor_id = (SELECT NULLIF(current_setting('app.current_org_node', true), '')::uuid) AND c.descendant_id = org_node_id));
 CREATE POLICY org_node_root_update ON public.data_snapshot_item AS RESTRICTIVE FOR UPDATE TO kn_org_root
     USING (true) WITH CHECK (EXISTS (SELECT 1 FROM public.org_node_closure c WHERE c.tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)) AND c.ancestor_id = (SELECT NULLIF(current_setting('app.current_org_node', true), '')::uuid) AND c.descendant_id = org_node_id));
+
+-- R21, R26: whether a column of another table references a snapshot. A user collection's lookup to
+-- `data_snapshot` is a foreign key `ON DELETE SET NULL`, which would clear the reference silently,
+-- so a delete asks first. SECURITY INVOKER: the caller's row level security decides which rows it
+-- can see, so the answer covers the caller's reach only; the retention job runs at the root.
+CREATE FUNCTION kn_data_snapshot_held(p_snapshot uuid) RETURNS boolean
+    LANGUAGE plpgsql STABLE AS $$
+DECLARE
+    holder record;
+    found boolean;
+BEGIN
+    FOR holder IN
+        SELECT c.conrelid::regclass::text AS table_name, quote_ident(a.attname) AS column_name
+        FROM pg_constraint c
+        JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY (c.conkey)
+        WHERE c.contype = 'f' AND c.confrelid = 'data_snapshot'::regclass
+          AND c.conrelid <> 'data_snapshot_item'::regclass
+    LOOP
+        EXECUTE format('SELECT EXISTS (SELECT 1 FROM %s WHERE %s = $1)', holder.table_name, holder.column_name)
+            INTO found USING p_snapshot;
+        IF found THEN
+            RETURN true;
+        END IF;
+    END LOOP;
+    RETURN false;
+END;
+$$;

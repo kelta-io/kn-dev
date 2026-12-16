@@ -519,7 +519,7 @@ pub(crate) async fn prepare(
     {
         return Err(not_found());
     }
-    let node = store::bound_node(&mut tx).await.map_err(|e| ApiError::internal(&e))?;
+    let node = tx.node();
     let captured_micros = store::transaction_micros(&mut tx)
         .await
         .map_err(|e| ApiError::internal(&e))?;
