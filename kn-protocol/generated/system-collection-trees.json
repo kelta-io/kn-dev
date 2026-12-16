@@ -171,6 +171,31 @@
       "treeScope": "root"
     },
     {
+      "name": "erasure-reasons",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "erasure-request-items",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "erasure-requests",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "erasure-rules",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "erasure-tombstones",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
       "name": "event-types",
       "treeReads": null,
       "treeScope": "root"
@@ -237,6 +262,11 @@
     },
     {
       "name": "job-types",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "legal-holds",
       "treeReads": null,
       "treeScope": "root"
     },
@@ -379,6 +409,11 @@
       "name": "record-transitions",
       "treeReads": "down",
       "treeScope": "node"
+    },
+    {
+      "name": "retention-policies",
+      "treeReads": null,
+      "treeScope": "root"
     },
     {
       "name": "sandboxes",

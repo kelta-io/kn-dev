@@ -7433,7 +7433,8 @@
             "enum": [
               "CREATED",
               "UPDATED",
-              "DELETED"
+              "DELETED",
+              "ERASED"
             ]
           }
         }

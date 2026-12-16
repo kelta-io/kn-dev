@@ -480,6 +480,80 @@
     },
     {
       "agent": {
+        "detail": "A catalog of reasons: an agent drafts plans a person approves.",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "config",
+      "name": "erasure-reasons",
+      "readOnly": false,
+      "readPermission": null,
+      "source": "collections/erasure-reasons.json"
+    },
+    {
+      "agent": {
+        "detail": "An erasure is a person's act (kn-dev spec p10/08 R27).",
+        "read": false,
+        "reason": "refused",
+        "write": "never"
+      },
+      "kind": "log",
+      "name": "erasure-request-items",
+      "readOnly": true,
+      "readPermission": [
+        "ERASE_PERSONAL_DATA",
+        "VIEW_SETUP"
+      ],
+      "source": "collections/erasure-request-items.json"
+    },
+    {
+      "agent": {
+        "detail": "An erasure is a person's act (kn-dev spec p10/08 R27, p8/04 R4).",
+        "read": false,
+        "reason": "refused",
+        "write": "never"
+      },
+      "kind": "log",
+      "name": "erasure-requests",
+      "readOnly": false,
+      "readPermission": [
+        "ERASE_PERSONAL_DATA",
+        "VIEW_SETUP"
+      ],
+      "source": "collections/erasure-requests.json"
+    },
+    {
+      "agent": {
+        "detail": "A rule widens or narrows what an erasure destroys: an agent drafts plans a person approves (kn-dev spec p10/08 R24).",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "config",
+      "name": "erasure-rules",
+      "readOnly": false,
+      "readPermission": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "source": "collections/erasure-rules.json"
+    },
+    {
+      "agent": {
+        "detail": "An erasure is a person's act (kn-dev spec p10/08 R27).",
+        "read": false,
+        "reason": "refused",
+        "write": "never"
+      },
+      "kind": "log",
+      "name": "erasure-tombstones",
+      "readOnly": true,
+      "readPermission": [
+        "ERASE_PERSONAL_DATA",
+        "VIEW_SETUP"
+      ],
+      "source": "collections/erasure-tombstones.json"
+    },
+    {
+      "agent": {
         "detail": "A catalog the core package and the module host seed; no tenant caller writes it.",
         "read": true,
         "reason": "platform",
@@ -673,6 +747,22 @@
       "readOnly": true,
       "readPermission": null,
       "source": "collections/job-types.json"
+    },
+    {
+      "agent": {
+        "detail": "A hold is a person's act and what it protects is not for an agent to see (kn-dev spec p10/08 R29, R35).",
+        "read": false,
+        "reason": "refused",
+        "write": "never"
+      },
+      "kind": "data",
+      "name": "legal-holds",
+      "readOnly": false,
+      "readPermission": [
+        "MANAGE_LEGAL_HOLDS",
+        "VIEW_SETUP"
+      ],
+      "source": "collections/legal-holds.json"
     },
     {
       "agent": {
@@ -1082,6 +1172,20 @@
         "VIEW_ALL_DATA"
       ],
       "source": "collections/record-transitions.json"
+    },
+    {
+      "agent": {
+        "detail": "A policy destroys data for good: an agent drafts plans a person approves (kn-dev spec p10/08 R10).",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "config",
+      "name": "retention-policies",
+      "readOnly": false,
+      "readPermission": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "source": "collections/retention-policies.json"
     },
     {
       "agent": {
