@@ -11,6 +11,8 @@
     {"profileId": "System Administrator", "permissionName": "MANAGE_CREDENTIALS"},
     {"profileId": "System Administrator", "permissionName": "MANAGE_DELEGATED_ADMINS"},
     {"profileId": "System Administrator", "permissionName": "MANAGE_EGRESS"},
+    {"profileId": "System Administrator", "permissionName": "MANAGE_CONNECTORS"},
+    {"profileId": "System Administrator", "permissionName": "VIEW_CONNECTOR_LOG"},
     {"profileId": "System Administrator", "permissionName": "BULK_RECORD_JOBS"},
     {"profileId": "System Administrator", "permissionName": "DELETE_DOCUMENTS"},
     {"profileId": "System Administrator", "permissionName": "GENERATE_DOCUMENTS"},

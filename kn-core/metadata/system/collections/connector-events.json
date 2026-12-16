@@ -1,0 +1,97 @@
+{
+  "name": "connector-events",
+  "displayName": "Connector events",
+  "description": "One inbound delivery from a vendor (kn-dev spec p10/16 R22): verified, matched to a request by its external reference, or kept as an orphan. A redelivery of one event id changes nothing.",
+  "table": "connector_event",
+  "fieldGrants": false,
+  "readOnly": true,
+  "kind": "log",
+  "readPermission": [
+    "VIEW_CONNECTOR_LOG",
+    "MANAGE_CONNECTORS"
+  ],
+  "agent": {
+    "read": true,
+    "write": "never",
+    "reason": "platform",
+    "detail": "The receiver records it (kn-dev spec p10/16 R22)."
+  },
+  "fields": [
+    {
+      "name": "connector",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 40,
+        "pattern": "^[a-z][a-z0-9-]{0,39}$"
+      },
+      "description": "The connector's name (kept after the connector is deleted)."
+    },
+    {
+      "name": "eventId",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 500
+      },
+      "description": "The vendor's delivery id, or the SHA-256 of the body."
+    },
+    {
+      "name": "reference",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 500
+      },
+      "description": "The external reference the message names."
+    },
+    {
+      "name": "statusRaw",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 500
+      },
+      "description": "The vendor's status text."
+    },
+    {
+      "name": "matched",
+      "type": "BOOLEAN",
+      "description": "Whether a request had the reference. False is an orphan (R23)."
+    },
+    {
+      "name": "ignored",
+      "type": "BOOLEAN",
+      "description": "True when the request was already terminal."
+    },
+    {
+      "name": "request",
+      "type": "LOOKUP",
+      "column": "request_id",
+      "reference": {
+        "collection": "connector-requests"
+      },
+      "description": "The request it finished or named."
+    },
+    {
+      "name": "source",
+      "type": "STRING",
+      "required": true,
+      "enum": [
+        "vendor",
+        "double",
+        "module"
+      ],
+      "description": "vendor, double or module."
+    },
+    {
+      "name": "redacted",
+      "type": "JSON",
+      "description": "The body, redacted by the operation's response allowlist."
+    },
+    {
+      "name": "receivedAt",
+      "type": "DATETIME",
+      "required": true,
+      "description": "When it arrived."
+    }
+  ]
+}

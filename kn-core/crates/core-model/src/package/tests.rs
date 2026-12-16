@@ -460,8 +460,8 @@ fn unknown_permission_name_is_refused() {
     assert!(known.contains("VIEW_SETUP") && known.contains("MANAGE_USERS") && known.contains("MANAGE_TENANTS"));
     assert_eq!(
         known.len(),
-        33,
-        "core's catalog: 31 grantable entries (spec p9/01 C9: MANAGE_ORG_TREE; p9/10 R4: MANAGE_DOMAINS; \
+        36,
+        "core's catalog: 31 grantable entries (spec p10/16 R42: MANAGE_CONNECTORS, CALL_CONNECTORS, VIEW_CONNECTOR_LOG; spec p9/01 C9: MANAGE_ORG_TREE; p9/10 R4: MANAGE_DOMAINS; \
          p9/11 R25: VIEW_NODE_USAGE; p9/12 R22: OFFBOARD_ORG_NODES; p2/47 R9: OVERRIDE_SEAL; p10/03 R13: MANAGE_FX_RATES; p10/20 R20: MANAGE_CALENDARS; p10/07 R3: MANAGE_SNAPSHOTS; p10/06 R22: RUN_CALCULATIONS; p10/19 R21: VIEW_AUDIT, WRITE_AUDIT) and MANAGE_TENANTS"
     );
 }
@@ -530,6 +530,7 @@ fn no_ordinary_profile_holds_a_setup_grade_permission() {
         "GENERATE_DOCUMENTS",
         "MANAGE_FX_RATES",
         "MANAGE_LISTVIEWS",
+        "VIEW_CONNECTOR_LOG",
         "VIEW_CREDENTIALS",
         "VIEW_NODE_USAGE",
     ]

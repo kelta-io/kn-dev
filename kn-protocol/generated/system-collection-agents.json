@@ -265,6 +265,54 @@
     },
     {
       "agent": {
+        "detail": "The receiver records it (kn-dev spec p10/16 R22).",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "kind": "log",
+      "name": "connector-events",
+      "readOnly": true,
+      "readPermission": [
+        "VIEW_CONNECTOR_LOG",
+        "MANAGE_CONNECTORS"
+      ],
+      "source": "collections/connector-events.json"
+    },
+    {
+      "agent": {
+        "detail": "The call function records it (kn-dev spec p10/16 R10); a call goes through a flow tool or the connector-calls route.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "kind": "log",
+      "name": "connector-requests",
+      "readOnly": true,
+      "readPermission": [
+        "VIEW_CONNECTOR_LOG",
+        "MANAGE_CONNECTORS"
+      ],
+      "source": "collections/connector-requests.json"
+    },
+    {
+      "agent": {
+        "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A).",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "config",
+      "name": "connectors",
+      "readOnly": false,
+      "readPermission": [
+        "VIEW_SETUP",
+        "MANAGE_CONNECTORS",
+        "VIEW_CONNECTOR_LOG"
+      ],
+      "source": "collections/connectors.json"
+    },
+    {
+      "agent": {
         "detail": "The credential test route records it; the test itself is a tool write.",
         "read": true,
         "reason": "platform",

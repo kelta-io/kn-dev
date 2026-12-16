@@ -35343,6 +35343,7 @@
         "cache",
         "calendar",
         "config",
+        "connectors",
         "credentials",
         "db",
         "decisions",
@@ -36391,6 +36392,41 @@
           "sortOrder": 50
         },
         {
+          "category": "Integration & API",
+          "dataActions": [],
+          "delegationGrantable": false,
+          "description": "Write vendor connectors, their inbound secrets and their mode, and enable them (kn-dev spec p10/16 R42). Admin-grade: a connector calls an outside system with the tenant's credentials.",
+          "displayName": "Manage Connectors",
+          "name": "MANAGE_CONNECTORS",
+          "platformOnly": false,
+          "serviceGrantable": false,
+          "setupGrade": true,
+          "sortOrder": 60
+        },
+        {
+          "category": "Integration & API",
+          "dataActions": [],
+          "delegationGrantable": false,
+          "description": "Call a connector's operations: a flow's run-as, or a module's install (kn-dev spec p10/16 R29, R42). A call spends the tenant's vendor account.",
+          "displayName": "Call Connectors",
+          "name": "CALL_CONNECTORS",
+          "platformOnly": false,
+          "serviceGrantable": true,
+          "setupGrade": true,
+          "sortOrder": 70
+        },
+        {
+          "category": "Integration & API",
+          "dataActions": [],
+          "delegationGrantable": true,
+          "description": "Read the connector requests and inbound events: names, statuses and the allowlisted exchange, never a secret (kn-dev spec p10/16 R10, R42)",
+          "displayName": "View Connector Log",
+          "name": "VIEW_CONNECTOR_LOG",
+          "platformOnly": false,
+          "setupGrade": false,
+          "sortOrder": 80
+        },
+        {
           "category": "Platform",
           "dataActions": [],
           "delegationGrantable": false,
@@ -36577,6 +36613,14 @@
         },
         {
           "permissionName": "MANAGE_EGRESS",
+          "profileId": "System Administrator"
+        },
+        {
+          "permissionName": "MANAGE_CONNECTORS",
+          "profileId": "System Administrator"
+        },
+        {
+          "permissionName": "VIEW_CONNECTOR_LOG",
           "profileId": "System Administrator"
         },
         {
@@ -67762,14 +67806,14 @@
               },
               "in": {
                 "default": "header",
-                "description": "Where the key goes: a request header or a query parameter. Bound to the key.",
-                "pattern": "^(header|query)$",
+                "description": "Where the key goes: a request header, a query parameter, or one {name} segment of an operation's path template (kn-dev spec p10/16 R7). Bound to the key.",
+                "pattern": "^(header|query|path)$",
                 "title": "Sent in",
                 "type": "string",
                 "x-kn-secret-binding": true
               },
               "name": {
-                "description": "The header or query parameter name. A header the platform sets itself (Authorization, Cookie, Host and the others of kn-dev spec p6/10 C5) is refused. Bound to the key.",
+                "description": "The header or query parameter name, or the path placeholder (lower case letters, digits and underscore). A header the platform sets itself (Authorization, Cookie, Host and the others of kn-dev spec p6/10 C5) is refused. Bound to the key.",
                 "pattern": "^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,100}$",
                 "title": "Name",
                 "type": "string",
@@ -67913,6 +67957,162 @@
             "type": "object"
           },
           "since": "p6/10",
+          "testable": false
+        },
+        {
+          "description": "A client id and secret the platform exchanges at tokenUrl for a short-lived bearer token (kn-dev spec p10/16 R5, R6). The token is minted by core, stored sealed and refreshed once for every pod; it appears in no log, run state, record or event. tokenUrl and apiBaseUrl are bound to the secret: changing either without a new secret clears it, so the token is never sent to another host.",
+          "displayName": "OAuth 2.0 client credentials",
+          "key": "oauth2-client-credentials",
+          "owner": "core",
+          "propertiesSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "apiBaseUrl": {
+                "description": "The base URL whose calls the token authorizes. An apis item uses this credential only when its baseUrl is the same. Bound to the secret.",
+                "format": "uri",
+                "maxLength": 2000,
+                "pattern": "^https://[^/@?#]+(/[^?#]*)?$",
+                "title": "API base URL",
+                "type": "string",
+                "x-kn-secret-binding": true
+              },
+              "audience": {
+                "description": "The audience, when the vendor asks for one.",
+                "maxLength": 500,
+                "title": "Audience",
+                "type": "string"
+              },
+              "authMethod": {
+                "default": "client_secret_basic",
+                "description": "client_secret_basic or client_secret_post.",
+                "pattern": "^(client_secret_basic|client_secret_post)$",
+                "title": "Client authentication",
+                "type": "string"
+              },
+              "clientId": {
+                "description": "The client id. Not a secret: it names the account.",
+                "maxLength": 512,
+                "minLength": 1,
+                "title": "Client id",
+                "type": "string"
+              },
+              "scope": {
+                "description": "The space-separated scopes asked for.",
+                "maxLength": 1000,
+                "title": "Scope",
+                "type": "string"
+              },
+              "tokenUrl": {
+                "description": "The vendor's token endpoint: an https URL on an approved host. Bound to the secret.",
+                "format": "uri",
+                "maxLength": 2000,
+                "pattern": "^https://[^/@?#]+(/[^?#]*)?$",
+                "title": "Token URL",
+                "type": "string",
+                "x-kn-secret-binding": true
+              }
+            },
+            "required": [
+              "tokenUrl",
+              "clientId",
+              "apiBaseUrl"
+            ],
+            "type": "object"
+          },
+          "scopes": [
+            "tenant"
+          ],
+          "secretSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "clientSecret": {
+                "description": "The client secret, 256 to 65536 bytes at most as every secret.",
+                "maxLength": 4096,
+                "minLength": 8,
+                "title": "Client secret",
+                "type": "string",
+                "writeOnly": true
+              }
+            },
+            "required": [
+              "clientSecret"
+            ],
+            "type": "object"
+          },
+          "since": "p10/16",
+          "testable": true
+        },
+        {
+          "description": "The key that verifies a vendor's signed messages to one connector's inbound route (kn-dev spec p10/16 R24). The connector is bound to the key. Verify-only: the key never leaves the vault. previousKey lets both verify during a rotation.",
+          "displayName": "Connector inbound secret",
+          "key": "connector-webhook-secret",
+          "owner": "core",
+          "propertiesSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "connector": {
+                "description": "The connector's name. Bound to the key.",
+                "pattern": "^[a-z][a-z0-9-]{0,39}$",
+                "title": "Connector",
+                "type": "string",
+                "x-kn-secret-binding": true
+              },
+              "encoding": {
+                "default": "hex",
+                "description": "The tag's encoding for hmac-sha256-header: hex or base64.",
+                "pattern": "^(hex|base64)$",
+                "title": "Encoding",
+                "type": "string"
+              },
+              "scheme": {
+                "description": "standard-webhooks, hmac-sha256-header or shared-secret-header (the signature-schemes catalog).",
+                "pattern": "^(standard-webhooks|hmac-sha256-header|shared-secret-header)$",
+                "title": "Signature scheme",
+                "type": "string"
+              },
+              "signedPayload": {
+                "default": "body",
+                "description": "body, or timestamp.body.",
+                "pattern": "^(body|timestamp\\.body)$",
+                "title": "Signed payload",
+                "type": "string"
+              }
+            },
+            "required": [
+              "connector",
+              "scheme"
+            ],
+            "type": "object"
+          },
+          "scopes": [
+            "tenant"
+          ],
+          "secretSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "description": "The key, at least 16 characters (whsec_ and base64 for standard-webhooks).",
+                "maxLength": 4096,
+                "minLength": 16,
+                "title": "Key",
+                "type": "string",
+                "writeOnly": true
+              },
+              "previousKey": {
+                "description": "The key being retired; both verify.",
+                "maxLength": 4096,
+                "minLength": 16,
+                "title": "Previous key",
+                "type": "string",
+                "writeOnly": true
+              }
+            },
+            "required": [
+              "key"
+            ],
+            "type": "object"
+          },
+          "since": "p10/16",
           "testable": false
         }
       ]
@@ -70739,6 +70939,450 @@
       "writePermission": [
         "MANAGE_WORKFLOWS"
       ]
+    },
+    {
+      "agent": {
+        "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A).",
+        "read": true,
+        "write": "plan"
+      },
+      "description": "The outside systems this tenant's processes call and hear back from (kn-dev spec p10/16 R1): api-backed (an apis item) or module-backed (a provider module's connector port), with per-tenant enablement (default off), limits, retry, a record policy and an inbound route for signed vendor messages. Holds no secret: credentials are named by the apis item, the module's consent and the inbound secret credential.",
+      "displayField": "displayName",
+      "displayName": "Connectors",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "description": "The natural key, the middle part of each operation's tool key connector.<name>.<operation>. Immutable.",
+          "name": "name",
+          "required": true,
+          "type": "STRING",
+          "unique": true,
+          "validation": {
+            "maxLength": 40,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9-]{0,39}$"
+          }
+        },
+        {
+          "description": "The label the setup pages show.",
+          "name": "displayName",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100,
+            "minLength": 1
+          }
+        },
+        {
+          "description": "What the connector is for.",
+          "name": "description",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 1000
+          }
+        },
+        {
+          "description": "api: an apis item's operations; module: a tenant module that provides the port <module-id>.connector (R1, R3, R4). Immutable.",
+          "enum": [
+            "api",
+            "module"
+          ],
+          "name": "kind",
+          "required": true,
+          "type": "STRING"
+        },
+        {
+          "description": "Kind api: the apis item by name. An apis item a connector names cannot be deleted, and its api.* tools are refused at run time (Api.Managed, R28).",
+          "name": "api",
+          "reference": {
+            "collection": "apis"
+          },
+          "type": "STRING",
+          "validation": {
+            "maxLength": 40,
+            "pattern": "^[a-z][a-z0-9-]{0,39}$"
+          }
+        },
+        {
+          "description": "Kind module: the provider module's id.",
+          "name": "module",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "description": "Kind module: the port, <module-id>.connector, version 1 (R4).",
+          "name": "port",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 150
+          }
+        },
+        {
+          "description": "Kind module: the operations as data, {key, description, inputSchema, outputSchema, idempotent, idempotencyHeader, timeoutSeconds, reference, record, awaitsCallback, poll, errorCodePath, safeToTest, testInput, double}, so core validates, limits and records whatever the module does (R4).",
+          "name": "operations",
+          "type": "JSON"
+        },
+        {
+          "description": "Kind api: per apis-operation key, what p6/10 lacks: {reference, record, awaitsCallback, poll, errorCodePath, safeToTest, testInput, double} (R3). Keys must name the apis item's operations.",
+          "name": "operationSettings",
+          "type": "JSON"
+        },
+        {
+          "description": "Whether calls and the inbound route run. Default false; a bundle or git apply cannot turn it on (R2). Enabling needs the connector complete: connectorIncomplete names what is missing.",
+          "name": "enabled",
+          "type": "BOOLEAN"
+        },
+        {
+          "description": "live calls the vendor; double answers from each operation's double data and never leaves the platform (R35).",
+          "enum": [
+            "live",
+            "double"
+          ],
+          "name": "mode",
+          "type": "STRING"
+        },
+        {
+          "description": "{flows (default true), modules: [module ids], system: [module ids]} (R29). A system module must also be in the platform setting connectors.system-callers.",
+          "name": "allowedCallers",
+          "type": "JSON"
+        },
+        {
+          "description": "{maxAttempts 1-10, initialSeconds, factor, maxSeconds, jitter, on: [unreachable, timeout, rate-limited, server-error]} (R14). maxAttempts above 1 makes calls asynchronous.",
+          "name": "retry",
+          "type": "JSON"
+        },
+        {
+          "description": "{perMinute, perDay, concurrent, inboundPerMinute}, each optional (R31).",
+          "name": "limits",
+          "type": "JSON"
+        },
+        {
+          "description": "{allowPii} (R17): whether pii-classified members may be recorded. Each operation's own record lists the pointers.",
+          "name": "record",
+          "type": "JSON"
+        },
+        {
+          "description": "{enabled, scheme, signatureHeader, timestampHeader, eventIdPath, referencePath, statusPath, statusMap, secret, toleranceSeconds} (R20-R24). secret names a connector-webhook-secret credential.",
+          "name": "inbound",
+          "type": "JSON"
+        },
+        {
+          "description": "How long a PENDING request waits for its result before EXPIRED; default 86400, at most connectors.callback.max-timeout-seconds (R18).",
+          "name": "callbackTimeoutSeconds",
+          "type": "INTEGER",
+          "validation": {
+            "minValue": 1.0
+          }
+        },
+        {
+          "description": "The call timeout when the operation sets none; at most connectors.call.max-timeout-seconds (R13).",
+          "name": "timeoutSeconds",
+          "type": "INTEGER",
+          "validation": {
+            "minValue": 1.0
+          }
+        }
+      ],
+      "immutableFields": [
+        "name",
+        "kind"
+      ],
+      "name": "connectors",
+      "naturalKey": [
+        "name"
+      ],
+      "readPermission": [
+        "VIEW_SETUP",
+        "MANAGE_CONNECTORS",
+        "VIEW_CONNECTOR_LOG"
+      ],
+      "table": "connector",
+      "writePermission": [
+        "MANAGE_CONNECTORS"
+      ]
+    },
+    {
+      "agent": {
+        "detail": "The call function records it (kn-dev spec p10/16 R10); a call goes through a flow tool or the connector-calls route.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "description": "One call of a connector operation and everything that happened to it (kn-dev spec p10/16 R10): status, idempotency key, external reference, the allowlisted exchange. Written by core only; no secret, header, token or raw body is a field.",
+      "displayName": "Connector requests",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "description": "The connector's name (kept after the connector is deleted).",
+          "name": "connector",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 40,
+            "pattern": "^[a-z][a-z0-9-]{0,39}$"
+          }
+        },
+        {
+          "description": "The operation's key.",
+          "name": "operation",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "description": "QUEUED, SENDING, PENDING, SUCCEEDED, FAILED, UNKNOWN, EXPIRED or CANCELLED (R18).",
+          "enum": [
+            "QUEUED",
+            "SENDING",
+            "PENDING",
+            "SUCCEEDED",
+            "FAILED",
+            "UNKNOWN",
+            "EXPIRED",
+            "CANCELLED"
+          ],
+          "name": "status",
+          "required": true,
+          "type": "STRING"
+        },
+        {
+          "description": "The key; unique per connector and operation (R12).",
+          "name": "idempotencyKey",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 200,
+            "pattern": "^[A-Za-z0-9_.:-]{1,200}$"
+          }
+        },
+        {
+          "description": "The vendor's own id, read from its answer; matches a later inbound message (R22).",
+          "name": "externalReference",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 500
+          }
+        },
+        {
+          "description": "The caller's {kind, id}, so its own record is found when the request completes.",
+          "name": "correlation",
+          "type": "JSON"
+        },
+        {
+          "description": "flow, module or system (R29).",
+          "enum": [
+            "flow",
+            "module",
+            "system"
+          ],
+          "name": "callerKind",
+          "required": true,
+          "type": "STRING"
+        },
+        {
+          "description": "The flow run, install or module id.",
+          "name": "caller",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 200
+          }
+        },
+        {
+          "description": "live or double.",
+          "enum": [
+            "live",
+            "double"
+          ],
+          "name": "mode",
+          "required": true,
+          "type": "STRING"
+        },
+        {
+          "description": "Attempts made.",
+          "name": "attempts",
+          "required": true,
+          "type": "INTEGER",
+          "validation": {
+            "minValue": 0.0
+          }
+        },
+        {
+          "description": "The vendor's HTTP status.",
+          "name": "httpStatus",
+          "type": "INTEGER",
+          "validation": {
+            "maxValue": 599.0,
+            "minValue": 100.0
+          }
+        },
+        {
+          "description": "{name, cause?, vendorCode?}: an R16 name and a static cause; never a vendor body.",
+          "name": "error",
+          "type": "JSON"
+        },
+        {
+          "description": "The allowlisted members of the input, by pointer (R17).",
+          "name": "request",
+          "type": "JSON"
+        },
+        {
+          "description": "The allowlisted members of the answer, by pointer (R17).",
+          "name": "response",
+          "type": "JSON"
+        },
+        {
+          "description": "The input's size.",
+          "name": "requestBytes",
+          "required": true,
+          "type": "INTEGER",
+          "validation": {
+            "minValue": 0.0
+          }
+        },
+        {
+          "description": "The answer's size.",
+          "name": "responseBytes",
+          "required": true,
+          "type": "INTEGER",
+          "validation": {
+            "minValue": 0.0
+          }
+        },
+        {
+          "description": "How long the last send took.",
+          "name": "durationMs",
+          "type": "INTEGER",
+          "validation": {
+            "minValue": 0.0
+          }
+        },
+        {
+          "description": "When the first attempt was sent.",
+          "name": "sentAt",
+          "type": "DATETIME"
+        },
+        {
+          "description": "When it became terminal.",
+          "name": "completedAt",
+          "type": "DATETIME"
+        },
+        {
+          "description": "When the retention job may delete it (R19).",
+          "name": "expiresAt",
+          "required": true,
+          "type": "DATETIME"
+        }
+      ],
+      "kind": "log",
+      "name": "connector-requests",
+      "readOnly": true,
+      "readPermission": [
+        "VIEW_CONNECTOR_LOG",
+        "MANAGE_CONNECTORS"
+      ],
+      "table": "connector_request"
+    },
+    {
+      "agent": {
+        "detail": "The receiver records it (kn-dev spec p10/16 R22).",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "description": "One inbound delivery from a vendor (kn-dev spec p10/16 R22): verified, matched to a request by its external reference, or kept as an orphan. A redelivery of one event id changes nothing.",
+      "displayName": "Connector events",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "description": "The connector's name (kept after the connector is deleted).",
+          "name": "connector",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 40,
+            "pattern": "^[a-z][a-z0-9-]{0,39}$"
+          }
+        },
+        {
+          "description": "The vendor's delivery id, or the SHA-256 of the body.",
+          "name": "eventId",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 500
+          }
+        },
+        {
+          "description": "The external reference the message names.",
+          "name": "reference",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 500
+          }
+        },
+        {
+          "description": "The vendor's status text.",
+          "name": "statusRaw",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 500
+          }
+        },
+        {
+          "description": "Whether a request had the reference. False is an orphan (R23).",
+          "name": "matched",
+          "type": "BOOLEAN"
+        },
+        {
+          "description": "True when the request was already terminal.",
+          "name": "ignored",
+          "type": "BOOLEAN"
+        },
+        {
+          "column": "request_id",
+          "description": "The request it finished or named.",
+          "name": "request",
+          "reference": {
+            "collection": "connector-requests"
+          },
+          "type": "LOOKUP"
+        },
+        {
+          "description": "vendor, double or module.",
+          "enum": [
+            "vendor",
+            "double",
+            "module"
+          ],
+          "name": "source",
+          "required": true,
+          "type": "STRING"
+        },
+        {
+          "description": "The body, redacted by the operation's response allowlist.",
+          "name": "redacted",
+          "type": "JSON"
+        },
+        {
+          "description": "When it arrived.",
+          "name": "receivedAt",
+          "required": true,
+          "type": "DATETIME"
+        }
+      ],
+      "kind": "log",
+      "name": "connector-events",
+      "readOnly": true,
+      "readPermission": [
+        "VIEW_CONNECTOR_LOG",
+        "MANAGE_CONNECTORS"
+      ],
+      "table": "connector_event"
     },
     {
       "agent": {
@@ -81720,6 +82364,325 @@
             "maximum": 500,
             "minimum": 1,
             "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "connectors",
+          "default": 30,
+          "description": "A connector call's timeout when neither the operation nor the connector sets one (R13). (kn-dev spec p10/16)",
+          "exposure": "platform",
+          "key": "connectors.call.default-timeout-seconds",
+          "label": "Connector call timeout",
+          "schema": {
+            "maximum": 300,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "connectors",
+          "default": 120,
+          "description": "The longest timeout any connector call may have; a larger value is refused on save (R13). (kn-dev spec p10/16)",
+          "exposure": "platform",
+          "key": "connectors.call.max-timeout-seconds",
+          "label": "Connector call maximum timeout",
+          "schema": {
+            "maximum": 300,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier"
+          ],
+          "category": "connectors",
+          "default": 3000,
+          "description": "The most connector calls one tenant makes per minute across every connector (R32). (kn-dev spec p10/16)",
+          "exposure": "platform",
+          "key": "connectors.call.max-per-minute",
+          "label": "Connector calls per minute",
+          "schema": {
+            "maximum": 100000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "connectors",
+          "default": 256,
+          "description": "The most connector calls one process holds open; the rest wait and then fail RateLimited (R34). (kn-dev spec p10/16)",
+          "exposure": "platform",
+          "key": "connectors.call.max-in-flight",
+          "label": "Connector calls in flight",
+          "schema": {
+            "maximum": 10000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "connectors",
+          "default": true,
+          "description": "Whether a vendor 429 or 503 with Retry-After pauses the connector (R33). (kn-dev spec p10/16)",
+          "exposure": "platform",
+          "key": "connectors.call.honor-retry-after",
+          "label": "Honor vendor Retry-After",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "connectors",
+          "default": 300,
+          "description": "The longest a vendor's Retry-After pauses a connector (R33). (kn-dev spec p10/16)",
+          "exposure": "platform",
+          "key": "connectors.call.max-pause-seconds",
+          "label": "Longest vendor pause",
+          "schema": {
+            "maximum": 86400,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "connectors",
+          "default": 16384,
+          "description": "The most bytes of one stored side (request or response) of a request row (R17). (kn-dev spec p10/16)",
+          "exposure": "platform",
+          "key": "connectors.record.max-bytes",
+          "label": "Recorded exchange size",
+          "schema": {
+            "maximum": 1048576,
+            "minimum": 256,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "connectors",
+          "default": 5,
+          "description": "The shortest everySeconds of an operation's poll (R15). (kn-dev spec p10/16)",
+          "exposure": "platform",
+          "key": "connectors.poll.min-seconds",
+          "label": "Shortest poll interval",
+          "schema": {
+            "maximum": 3600,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "connectors",
+          "default": 2592000,
+          "description": "The longest callbackTimeoutSeconds a connector may set (R18). (kn-dev spec p10/16)",
+          "exposure": "platform",
+          "key": "connectors.callback.max-timeout-seconds",
+          "label": "Longest callback wait",
+          "schema": {
+            "maximum": 31536000,
+            "minimum": 60,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "connectors",
+          "default": 262144,
+          "description": "The largest body the connector-events route reads (R20). (kn-dev spec p10/16)",
+          "exposure": "platform",
+          "key": "connectors.inbound.max-body-bytes",
+          "label": "Inbound body limit",
+          "schema": {
+            "maximum": 8388608,
+            "minimum": 1024,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "connectors",
+          "default": 900,
+          "description": "The largest toleranceSeconds a connector may set (R21). (kn-dev spec p10/16)",
+          "exposure": "platform",
+          "key": "connectors.inbound.max-tolerance-seconds",
+          "label": "Inbound clock tolerance",
+          "schema": {
+            "maximum": 3600,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "connectors",
+          "default": 300,
+          "description": "Refused inbound deliveries of one connector are one audit event per window, with a count (R40). (kn-dev spec p10/16)",
+          "exposure": "platform",
+          "key": "connectors.inbound.audit-window-seconds",
+          "label": "Refused delivery audit window",
+          "schema": {
+            "maximum": 86400,
+            "minimum": 10,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "connectors",
+          "default": 60,
+          "description": "A stored OAuth 2.0 token expiring within this many seconds is replaced (R6). (kn-dev spec p10/16)",
+          "exposure": "platform",
+          "key": "connectors.oauth2.skew-seconds",
+          "label": "Token refresh skew",
+          "schema": {
+            "maximum": 600,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "connectors",
+          "default": 3600,
+          "description": "The longest a stored OAuth 2.0 token is kept, whatever expires_in says (R6). (kn-dev spec p10/16)",
+          "exposure": "platform",
+          "key": "connectors.oauth2.max-ttl-seconds",
+          "label": "Token lifetime cap",
+          "schema": {
+            "maximum": 86400,
+            "minimum": 60,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "connectors",
+          "default": true,
+          "description": "Whether a connector may be in double mode; a platform operator turns it off for a production tier (R35). (kn-dev spec p10/16)",
+          "exposure": "platform",
+          "key": "connectors.double.allowed",
+          "label": "Connector test doubles allowed",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "connectors",
+          "default": 90,
+          "description": "How many days a finished connector request is kept (R19). (kn-dev spec p10/16)",
+          "exposure": "admin",
+          "key": "connectors.requests.retention-days",
+          "label": "Connector request retention",
+          "schema": {
+            "maximum": 3650,
+            "minimum": 7,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "connectors",
+          "default": 1000,
+          "description": "The most inbound events that matched no request kept per connector; the oldest are dropped (R23). (kn-dev spec p10/16)",
+          "exposure": "platform",
+          "key": "connectors.events.max-orphans",
+          "label": "Orphan inbound events kept",
+          "schema": {
+            "maximum": 100000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "connectors",
+          "default": [],
+          "description": "The system modules a connector's allowedCallers.system may list (R29). A guard: a tenant admin alone cannot make a system module call a vendor. (kn-dev spec p10/16)",
+          "exposure": "platform",
+          "guard": true,
+          "key": "connectors.system-callers",
+          "label": "System modules that may call connectors",
+          "schema": {
+            "items": {
+              "pattern": "^[a-z][a-z0-9-]{0,99}$",
+              "type": "string"
+            },
+            "maxItems": 20,
+            "type": "array",
+            "uniqueItems": true
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "quota",
+          "default": 50,
+          "description": "Connectors the tenant keeps (kn-dev spec p10/16 R1). Empty (null) is no limit.",
+          "exposure": "admin",
+          "key": "quota.connectors",
+          "label": "Connectors",
+          "protected": true,
+          "quota": {
+            "collection": "connectors",
+            "counter": "count"
+          },
+          "schema": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         }
       ],

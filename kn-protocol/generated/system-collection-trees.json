@@ -96,6 +96,21 @@
       "treeScope": "root"
     },
     {
+      "name": "connector-events",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "connector-requests",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "connectors",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
       "name": "credential-tests",
       "treeReads": null,
       "treeScope": "root"

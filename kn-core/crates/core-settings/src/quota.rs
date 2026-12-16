@@ -855,6 +855,7 @@ mod tests {
                 "quota.calendar-days-per-calendar",
                 "quota.calendar-rules-per-calendar",
                 "quota.calendars",
+                "quota.connectors",
                 "quota.credentials",
                 "quota.custom-domain-adds-per-day",
                 "quota.cutoff-rules-per-calendar",

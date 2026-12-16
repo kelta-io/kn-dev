@@ -1,0 +1,163 @@
+{
+  "name": "connectors",
+  "displayName": "Connectors",
+  "description": "The outside systems this tenant's processes call and hear back from (kn-dev spec p10/16 R1): api-backed (an apis item) or module-backed (a provider module's connector port), with per-tenant enablement (default off), limits, retry, a record policy and an inbound route for signed vendor messages. Holds no secret: credentials are named by the apis item, the module's consent and the inbound secret credential.",
+  "table": "connector",
+  "fieldGrants": false,
+  "naturalKey": [
+    "name"
+  ],
+  "displayField": "displayName",
+  "immutableFields": [
+    "name",
+    "kind"
+  ],
+  "readPermission": [
+    "VIEW_SETUP",
+    "MANAGE_CONNECTORS",
+    "VIEW_CONNECTOR_LOG"
+  ],
+  "writePermission": [
+    "MANAGE_CONNECTORS"
+  ],
+  "agent": {
+    "read": true,
+    "write": "plan",
+    "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A)."
+  },
+  "fields": [
+    {
+      "name": "name",
+      "type": "STRING",
+      "required": true,
+      "unique": true,
+      "validation": {
+        "minLength": 1,
+        "maxLength": 40,
+        "pattern": "^[a-z][a-z0-9-]{0,39}$"
+      },
+      "description": "The natural key, the middle part of each operation's tool key connector.<name>.<operation>. Immutable."
+    },
+    {
+      "name": "displayName",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "minLength": 1,
+        "maxLength": 100
+      },
+      "description": "The label the setup pages show."
+    },
+    {
+      "name": "description",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 1000
+      },
+      "description": "What the connector is for."
+    },
+    {
+      "name": "kind",
+      "type": "STRING",
+      "required": true,
+      "enum": [
+        "api",
+        "module"
+      ],
+      "description": "api: an apis item's operations; module: a tenant module that provides the port <module-id>.connector (R1, R3, R4). Immutable."
+    },
+    {
+      "name": "api",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 40,
+        "pattern": "^[a-z][a-z0-9-]{0,39}$"
+      },
+      "reference": {
+        "collection": "apis"
+      },
+      "description": "Kind api: the apis item by name. An apis item a connector names cannot be deleted, and its api.* tools are refused at run time (Api.Managed, R28)."
+    },
+    {
+      "name": "module",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 100
+      },
+      "description": "Kind module: the provider module's id."
+    },
+    {
+      "name": "port",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 150
+      },
+      "description": "Kind module: the port, <module-id>.connector, version 1 (R4)."
+    },
+    {
+      "name": "operations",
+      "type": "JSON",
+      "description": "Kind module: the operations as data, {key, description, inputSchema, outputSchema, idempotent, idempotencyHeader, timeoutSeconds, reference, record, awaitsCallback, poll, errorCodePath, safeToTest, testInput, double}, so core validates, limits and records whatever the module does (R4)."
+    },
+    {
+      "name": "operationSettings",
+      "type": "JSON",
+      "description": "Kind api: per apis-operation key, what p6/10 lacks: {reference, record, awaitsCallback, poll, errorCodePath, safeToTest, testInput, double} (R3). Keys must name the apis item's operations."
+    },
+    {
+      "name": "enabled",
+      "type": "BOOLEAN",
+      "description": "Whether calls and the inbound route run. Default false; a bundle or git apply cannot turn it on (R2). Enabling needs the connector complete: connectorIncomplete names what is missing."
+    },
+    {
+      "name": "mode",
+      "type": "STRING",
+      "enum": [
+        "live",
+        "double"
+      ],
+      "description": "live calls the vendor; double answers from each operation's double data and never leaves the platform (R35)."
+    },
+    {
+      "name": "allowedCallers",
+      "type": "JSON",
+      "description": "{flows (default true), modules: [module ids], system: [module ids]} (R29). A system module must also be in the platform setting connectors.system-callers."
+    },
+    {
+      "name": "retry",
+      "type": "JSON",
+      "description": "{maxAttempts 1-10, initialSeconds, factor, maxSeconds, jitter, on: [unreachable, timeout, rate-limited, server-error]} (R14). maxAttempts above 1 makes calls asynchronous."
+    },
+    {
+      "name": "limits",
+      "type": "JSON",
+      "description": "{perMinute, perDay, concurrent, inboundPerMinute}, each optional (R31)."
+    },
+    {
+      "name": "record",
+      "type": "JSON",
+      "description": "{allowPii} (R17): whether pii-classified members may be recorded. Each operation's own record lists the pointers."
+    },
+    {
+      "name": "inbound",
+      "type": "JSON",
+      "description": "{enabled, scheme, signatureHeader, timestampHeader, eventIdPath, referencePath, statusPath, statusMap, secret, toleranceSeconds} (R20-R24). secret names a connector-webhook-secret credential."
+    },
+    {
+      "name": "callbackTimeoutSeconds",
+      "type": "INTEGER",
+      "validation": {
+        "minValue": 1.0
+      },
+      "description": "How long a PENDING request waits for its result before EXPIRED; default 86400, at most connectors.callback.max-timeout-seconds (R18)."
+    },
+    {
+      "name": "timeoutSeconds",
+      "type": "INTEGER",
+      "validation": {
+        "minValue": 1.0
+      },
+      "description": "The call timeout when the operation sets none; at most connectors.call.max-timeout-seconds (R13)."
+    }
+  ]
+}

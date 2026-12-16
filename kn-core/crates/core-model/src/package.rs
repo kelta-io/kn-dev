@@ -714,6 +714,19 @@ pub const CORE_FILES: &[(&str, &str)] = &[
         "collections/apis.json",
         include_str!("../../../metadata/system/collections/apis.json"),
     ),
+    // Kn-dev spec p10/16: vendor connectors, their requests and their inbound events.
+    (
+        "collections/connectors.json",
+        include_str!("../../../metadata/system/collections/connectors.json"),
+    ),
+    (
+        "collections/connector-requests.json",
+        include_str!("../../../metadata/system/collections/connector-requests.json"),
+    ),
+    (
+        "collections/connector-events.json",
+        include_str!("../../../metadata/system/collections/connector-events.json"),
+    ),
     (
         "collections/bulk-jobs.json",
         include_str!("../../../metadata/system/collections/bulk-jobs.json"),
