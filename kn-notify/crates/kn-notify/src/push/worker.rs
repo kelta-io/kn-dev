@@ -3,7 +3,7 @@
 //! attempt reads the recipient's devices, the app's key per app id and sends one APNs request per
 //! device. It is `SENT` when a device accepted it or the recipient has none, retried when APNs or
 //! the vault failed for every device, else `FAILED`. A device APNs calls gone is deleted.
-use super::{apns, payload, store};
+use super::{apns, fcm, payload, store};
 use crate::{core_client, queue, settings::NotifySettings};
 use async_nats::jetstream::{self, AckKind, Message};
 use futures::StreamExt as _;
@@ -43,6 +43,8 @@ pub struct Worker {
     core: core_client::Client,
     /// `None` when no TLS configuration can be made: every attempt fails `APNS_TEMPORARY`.
     apns: Option<apns::Client>,
+    /// `None` when no TLS configuration can be made: every Android attempt fails temporarily.
+    fcm: Option<fcm::Client>,
 }
 
 /// What the devices of one attempt did.
@@ -97,12 +99,19 @@ impl Worker {
             settings,
             core,
             apns: apns::Client::new(roots),
+            fcm: fcm::Client::new(roots),
         }
     }
 
     /// The same worker sending through `client` (tests: a stand-in's trust).
     pub fn with_client(mut self, client: apns::Client) -> Self {
         self.apns = Some(client);
+        self
+    }
+
+    /// The same worker sending Android pushes through `client` (tests: a stand-in's trust).
+    pub fn with_fcm_client(mut self, client: fcm::Client) -> Self {
+        self.fcm = Some(client);
         self
     }
 
@@ -288,10 +297,6 @@ impl Worker {
         if targets.is_empty() {
             return (tally, gone);
         }
-        let Some(client) = self.apns.as_ref() else {
-            tally.temporary += 1;
-            return (tally, gone);
-        };
         let workspace = match self.core.tenant(tenant, values.core_timeout()).await {
             Ok(Some(found)) => values.tenant_app_url(&found.slug),
             _ => {
@@ -308,15 +313,35 @@ impl Worker {
             body: attempt.body.expose(),
             template_key: &attempt.template_key,
             workspace: &workspace,
-            notification_id: attempt.id,
+            notification_id: attempt.inbox_id.unwrap_or(attempt.id),
             route: &attempt.route,
             params: &attempt.params,
         })
         .to_string();
         let allowed = values.apple_app_ids();
-        let collapse = attempt.id.to_string();
+        // R35, R42: a tap marks the inbox row read when there is one.
+        let shown_id = attempt.inbox_id.unwrap_or(attempt.id);
+        let collapse = shown_id.to_string();
         let mut keys: HashMap<String, Result<apns::Key, core_client::VaultError>> = HashMap::new();
+        let mut accounts: HashMap<String, Result<fcm::Account, core_client::VaultError>> =
+            HashMap::new();
         for target in targets {
+            if target.platform == "android" {
+                self.android(
+                    attempt,
+                    target,
+                    &workspace,
+                    values,
+                    &mut accounts,
+                    (&mut tally, &mut gone),
+                )
+                .await;
+                continue;
+            }
+            let Some(client) = self.apns.as_ref() else {
+                tally.temporary += 1;
+                continue;
+            };
             let Some(environment) = apns::Environment::parse(&target.environment) else {
                 tally.rejected += 1;
                 continue;
@@ -402,6 +427,99 @@ impl Worker {
             }
         }
         (tally, gone)
+    }
+}
+
+impl Worker {
+    /// One Android device through FCM (kn-dev spec p10/13 R41): the access token comes from the
+    /// in-memory cache or a fresh grant; a `401` or `403` drops it once and retries.
+    async fn android(
+        &self,
+        attempt: &store::Attempt,
+        target: &store::Target,
+        workspace: &str,
+        values: &crate::settings::Values,
+        accounts: &mut HashMap<String, Result<fcm::Account, core_client::VaultError>>,
+        (tally, gone): (&mut Tally, &mut Vec<(uuid::Uuid, Secret<String>)>),
+    ) {
+        let Some(client) = self.fcm.as_ref() else {
+            tally.temporary += 1;
+            return;
+        };
+        if !values
+            .android_app_ids()
+            .iter()
+            .any(|id| id == &target.app_id)
+        {
+            tally.credential_refused += 1;
+            return;
+        }
+        if !accounts.contains_key(&target.app_id) {
+            let read = self
+                .core
+                .fcm_account(&target.app_id, values.core_timeout())
+                .await;
+            accounts.insert(target.app_id.clone(), read);
+        }
+        let account = match accounts.get(&target.app_id) {
+            Some(Ok(account)) => account,
+            Some(Err(core_client::VaultError::Unavailable)) | None => {
+                tally.credential_unavailable += 1;
+                return;
+            }
+            Some(Err(core_client::VaultError::Refused(_))) => {
+                tally.credential_refused += 1;
+                return;
+            }
+        };
+        let (base, token_url, timeout) = values.fcm();
+        let request = fcm::message(
+            &fcm::Parts {
+                title: attempt.title.expose(),
+                body: attempt.body.expose(),
+                template_key: &attempt.template_key,
+                workspace,
+                notification_id: attempt.inbox_id.unwrap_or(attempt.id),
+                route: &attempt.route,
+                params: &attempt.params,
+                collapse_key: attempt.collapse_key.as_deref(),
+            },
+            target.token.expose(),
+            false,
+        );
+        let mut result = fcm::Outcome::Temporary;
+        for _ in 0..2 {
+            let access = match client.cached(&target.app_id) {
+                Some(access) => access,
+                None => match client
+                    .exchange(&target.app_id, account, &token_url, timeout)
+                    .await
+                {
+                    Ok(access) => access,
+                    Err(outcome) => {
+                        result = outcome;
+                        break;
+                    }
+                },
+            };
+            let (outcome, _retry_after) = client
+                .send(&base, &account.project_id, &access, &request, timeout)
+                .await;
+            result = outcome;
+            if outcome == fcm::Outcome::TokenRefused {
+                client.drop_token(&target.app_id);
+                continue;
+            }
+            break;
+        }
+        match result {
+            fcm::Outcome::Delivered => tally.delivered += 1,
+            fcm::Outcome::Unregistered => {
+                gone.push((target.id, Secret::new(target.token.expose().clone())));
+            }
+            fcm::Outcome::Temporary => tally.temporary += 1,
+            fcm::Outcome::Rejected | fcm::Outcome::TokenRefused => tally.rejected += 1,
+        }
     }
 }
 

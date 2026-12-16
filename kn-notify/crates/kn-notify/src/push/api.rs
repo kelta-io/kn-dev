@@ -152,29 +152,62 @@ pub(crate) fn registration(bytes: &[u8]) -> Result<Registration, ApiError> {
     if let Some(name) = attributes.keys().next() {
         return Err(invalid(name, "unknown", "Unsupported attribute"));
     }
-    if platform != "apple" {
-        return Err(invalid("platform", "enum", "The platform must be apple"));
-    }
-    if !super::is_device_token(token.expose()) {
-        return Err(invalid(
-            "token",
-            "format",
-            "The token must be 64 to 200 lower-case hex digits",
-        ));
-    }
-    if super::apns::Environment::parse(&environment).is_none() {
-        return Err(invalid(
-            "environment",
-            "enum",
-            "The environment must be production or sandbox",
-        ));
-    }
-    if !super::is_app_id(&app_id) {
-        return Err(invalid(
-            "appId",
-            "format",
-            "The app id must be <TEAMID>.<bundle id>",
-        ));
+    match platform.as_str() {
+        "apple" => {
+            if !super::is_device_token(token.expose()) {
+                return Err(invalid(
+                    "token",
+                    "format",
+                    "The token must be 64 to 200 lower-case hex digits",
+                ));
+            }
+            if super::apns::Environment::parse(&environment).is_none() {
+                return Err(invalid(
+                    "environment",
+                    "enum",
+                    "The environment must be production or sandbox",
+                ));
+            }
+            if !super::is_app_id(&app_id) {
+                return Err(invalid(
+                    "appId",
+                    "format",
+                    "The app id must be <TEAMID>.<bundle id>",
+                ));
+            }
+        }
+        // R39: FCM has no sandbox, a registration token has its own grammar and an Android
+        // application id is the package name.
+        "android" => {
+            if !super::is_fcm_token(token.expose()) {
+                return Err(invalid(
+                    "token",
+                    "format",
+                    "The token must be 20 to 4096 letters, digits, '_', ':' or '-'",
+                ));
+            }
+            if environment != "production" {
+                return Err(invalid(
+                    "environment",
+                    "enum",
+                    "An android device registers in production",
+                ));
+            }
+            if !super::is_android_app_id(&app_id) {
+                return Err(invalid(
+                    "appId",
+                    "format",
+                    "The app id must be an Android application id",
+                ));
+            }
+        }
+        _ => {
+            return Err(invalid(
+                "platform",
+                "enum",
+                "The platform must be apple or android",
+            ));
+        }
     }
     // The device's spelling is stored as sent (`push-device.v1`: `en-US` stays `en-US`);
     // `locale::normalize` is for comparison only, when a push picks its template variant.
@@ -255,12 +288,12 @@ pub async fn register_device(
     let result = async {
         let caller = api.caller_with(&parts, &slug, None).await?;
         let input = registration(&bytes(body, caller.values.body_bytes()).await?)?;
-        if !caller
-            .values
-            .apple_app_ids()
-            .iter()
-            .any(|id| id == &input.app_id)
-        {
+        let known = if input.platform == "android" {
+            caller.values.android_app_ids()
+        } else {
+            caller.values.apple_app_ids()
+        };
+        if !known.iter().any(|id| id == &input.app_id) {
             return Err(app_unknown());
         }
         let mut tx = tenant_tx(&api, &caller).await?;

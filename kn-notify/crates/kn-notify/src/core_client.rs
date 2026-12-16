@@ -19,6 +19,8 @@ pub const SMTP_CAPABILITY: &str = "notify.smtp";
 pub const RELAY_CAPABILITY: &str = "notify.relay";
 /// Core's capability for an APNs key (kn-dev spec p8/02 R52).
 pub const APNS_CAPABILITY: &str = "notify.apns";
+/// The vault capability that reads an `fcm-service-account` credential (kn-dev spec p10/13 R40).
+pub const FCM_CAPABILITY: &str = "notify.fcm";
 
 /// Why the vault did not hand over the relay credential. Holds no body, name or value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -104,6 +106,29 @@ struct ApnsProperties {
 struct ApnsSecret {
     #[serde(deserialize_with = "secret")]
     auth_key: Secret<String>,
+}
+/// The `notify.fcm` answer (kn-dev spec p10/13 R40): the private key is a [`Secret`].
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct FcmAnswer {
+    #[serde(rename = "credential")]
+    _credential: String,
+    credential_type: String,
+    properties: FcmProperties,
+    secret: FcmSecret,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FcmProperties {
+    app_id: String,
+    project_id: String,
+    client_email: String,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FcmSecret {
+    #[serde(deserialize_with = "secret")]
+    private_key: Secret<String>,
 }
 #[derive(Deserialize)]
 struct Refused {
@@ -567,6 +592,30 @@ impl Client {
             answer.properties.team_id,
             answer.properties.key_id,
             &answer.secret.auth_key,
+        )
+        .ok_or(VaultError::Refused(Refusal::Unavailable))
+    }
+    /// Opens the FCM service account of `app_id` through core's `notify.fcm` capability (kn-dev
+    /// spec p10/13 R40): the request names the app only. The key lives for the caller's grant
+    /// only; the answer is never logged or kept.
+    pub async fn fcm_account(
+        &self,
+        app_id: &str,
+        timeout: Duration,
+    ) -> Result<crate::push::fcm::Account, VaultError> {
+        let body = serde_json::json!({ "appId": app_id }).to_string();
+        let bytes = self.capability_read(FCM_CAPABILITY, body, timeout).await?;
+        let answer: FcmAnswer =
+            serde_json::from_slice(&bytes).map_err(|_| VaultError::Unavailable)?;
+        if answer.credential_type != crate::credential_types::FCM_SERVICE_ACCOUNT
+            || answer.properties.app_id != app_id
+        {
+            return Err(VaultError::Refused(Refusal::Unavailable));
+        }
+        crate::push::fcm::Account::new(
+            answer.properties.project_id,
+            answer.properties.client_email,
+            &answer.secret.private_key,
         )
         .ok_or(VaultError::Refused(Refusal::Unavailable))
     }

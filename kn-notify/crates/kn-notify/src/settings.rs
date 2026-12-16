@@ -60,6 +60,19 @@ pub fn definitions() -> Vec<Definition> {
 pub fn fallback_registry() -> Registry {
     Registry::fallback(definitions())
 }
+/// A tenant's caps on one channel (kn-dev spec p10/13 R23, R49, R50); `None` is unlimited and
+/// `Some(0)` closes the channel.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ChannelLimits {
+    /// Deliveries per fixed hour.
+    pub per_hour: Option<u64>,
+    /// Deliveries per fixed day.
+    pub per_day: Option<u64>,
+    /// Cost per fixed day, in the tenant's own unit.
+    pub cost_per_day: Option<rust_decimal::Decimal>,
+    /// Deliveries one user receives in a rolling day; 0 is off.
+    pub per_user_per_day: u64,
+}
 /// One effective platform/tenant snapshot. Deliberately no Debug implementation.
 #[derive(Clone)]
 pub struct Values {
@@ -294,6 +307,116 @@ impl Values {
     /// One APNs request's deadline.
     pub fn apns_timeout(&self) -> Duration {
         Duration::from_millis(self.number("notify.push.apns.timeout-ms").max(1000))
+    }
+    /// Whether the tenant sends on `channel` at all (kn-dev spec p10/13 R21): `push` also needs
+    /// `notify.push.enabled` (the two ANDed).
+    pub fn channel_enabled(&self, channel: &str) -> bool {
+        let on = self
+            .view
+            .get::<bool>(&format!("notify.channels.{channel}.enabled"))
+            .unwrap_or(true);
+        on && (channel != "push" || self.push_enabled())
+    }
+    /// The tenant's caps on `channel` (kn-dev spec p10/13 R23, R49, R50).
+    pub fn channel_limits(&self, channel: &str) -> ChannelLimits {
+        let key = |name: &str| format!("notify.channels.{channel}.{name}");
+        ChannelLimits {
+            per_hour: self
+                .view
+                .get::<Option<u64>>(&key("max-per-hour"))
+                .ok()
+                .flatten(),
+            per_day: self
+                .view
+                .get::<Option<u64>>(&key("max-per-day"))
+                .ok()
+                .flatten(),
+            cost_per_day: self
+                .view
+                .get::<Option<f64>>(&key("max-cost-per-day"))
+                .ok()
+                .flatten()
+                .and_then(rust_decimal::Decimal::from_f64_retain),
+            per_user_per_day: self
+                .view
+                .get::<u64>(&key("max-per-user-per-day"))
+                .ok()
+                .unwrap_or(0),
+        }
+    }
+    /// `notify.quiet-hours.max-defer-hours` (R22).
+    pub fn quiet_max_defer_hours(&self) -> i64 {
+        i64::try_from(self.number("notify.quiet-hours.max-defer-hours"))
+            .unwrap_or(24)
+            .max(1)
+    }
+    /// `notify.sms.max-chars` (R9).
+    pub fn sms_max_chars(&self) -> usize {
+        usize::try_from(self.number("notify.sms.max-chars")).unwrap_or(1600)
+    }
+    /// `notify.sms.segment-chars` (R50).
+    pub fn sms_segment_chars(&self) -> usize {
+        usize::try_from(self.number("notify.sms.segment-chars"))
+            .unwrap_or(160)
+            .max(1)
+    }
+    /// `notify.channel.part.max-bytes` (R9).
+    pub fn part_bytes(&self) -> usize {
+        usize::try_from(self.number("notify.channel.part.max-bytes")).unwrap_or(4096)
+    }
+    /// `notify.idempotency.ttl-hours` (R28).
+    pub fn idempotency_ttl_hours(&self) -> i64 {
+        i64::try_from(self.number("notify.idempotency.ttl-hours"))
+            .unwrap_or(24)
+            .max(1)
+    }
+    /// `notify.inbox.retention-days` and `notify.inbox.max-per-user`, and whether it is a dry run
+    /// (R34).
+    pub fn inbox_retention(&self) -> (u64, u64, bool) {
+        (
+            self.number("notify.inbox.retention-days").max(1),
+            self.number("notify.inbox.max-per-user").max(1),
+            self.view
+                .get("notify.inbox.retention-dry-run")
+                .unwrap_or(true),
+        )
+    }
+    /// `notify.deliveries.retention-days` and its dry run (R48).
+    pub fn deliveries_retention(&self) -> (u64, bool) {
+        (
+            self.number("notify.deliveries.retention-days").max(1),
+            self.view
+                .get("notify.deliveries.retention-dry-run")
+                .unwrap_or(true),
+        )
+    }
+    /// The destination verification settings (R16): code lifetime and starts per hour.
+    pub fn verification(&self) -> (u64, u64) {
+        (
+            self.number("notify.destinations.code-ttl-seconds").max(1),
+            self.number("notify.destinations.verify-max-per-hour"),
+        )
+    }
+    /// The breaker's two settings (R7).
+    pub fn breaker(&self) -> crate::channels::provider::BreakerSettings {
+        crate::channels::provider::BreakerSettings {
+            failures: u32::try_from(self.number("notify.provider.breaker-failures"))
+                .unwrap_or(5)
+                .max(1),
+            open_for: Duration::from_secs(self.number("notify.provider.breaker-seconds").max(1)),
+        }
+    }
+    /// FCM's two base URLs and its request deadline (R41).
+    pub fn fcm(&self) -> (String, String, Duration) {
+        (
+            self.get::<String>("notify.push.fcm.url"),
+            self.get::<String>("notify.push.fcm.token-url"),
+            Duration::from_millis(self.number("notify.push.fcm.timeout-ms").max(1000)),
+        )
+    }
+    /// The platform's Android app ids (kn-edge's `native.android.app-ids`, R39).
+    pub fn android_app_ids(&self) -> Vec<String> {
+        self.get::<Vec<String>>("native.android.app-ids")
     }
     /// `tenant.appUrl` of the tenant `slug` (kn-dev spec p6/07 C16):
     /// `{platform.ui-base-url, else platform.public-base-url}/{slug}`, empty when both are blank.

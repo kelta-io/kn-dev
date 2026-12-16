@@ -176,13 +176,15 @@ pub struct Target {
     pub environment: String,
     /// The app id.
     pub app_id: String,
+    /// `apple` or `android` (spec p10/13 R39).
+    pub platform: String,
 }
 
 /// The recipient's devices, for delivery.
 pub async fn targets(tx: &mut TenantTx<'_>, user: Uuid) -> Result<Vec<Target>, Error> {
     let tenant = tx.tenant().as_uuid();
     let rows = sqlx::query(
-        "SELECT id,token,environment,app_id FROM notify.push_device WHERE tenant_id=$1 AND user_id=$2 ORDER BY created_at,id",
+        "SELECT id,token,environment,app_id,platform FROM notify.push_device WHERE tenant_id=$1 AND user_id=$2 ORDER BY created_at,id",
     )
     .bind(tenant)
     .bind(user)
@@ -195,6 +197,7 @@ pub async fn targets(tx: &mut TenantTx<'_>, user: Uuid) -> Result<Vec<Target>, E
                 token: Secret::new(row.try_get("token")?),
                 environment: row.try_get("environment")?,
                 app_id: row.try_get("app_id")?,
+                platform: row.try_get("platform")?,
             })
         })
         .collect()
@@ -344,6 +347,10 @@ pub struct Attempt {
     pub route: String,
     /// Its params.
     pub params: Value,
+    /// The inbox row a tap marks read (spec p10/13 R35), when the send wrote one.
+    pub inbox_id: Option<Uuid>,
+    /// The collapse key (R36, R42).
+    pub collapse_key: Option<String>,
 }
 
 /// The broker disposition after reading the row.
@@ -366,7 +373,7 @@ pub async fn claim(
     max_attempts: u32,
 ) -> Result<Claim, Error> {
     let tenant = tx.tenant().as_uuid();
-    let row = sqlx::query("SELECT status,attempts,recipient,template_key,title,body,route,params,(extract(epoch FROM clock_timestamp())*1000)::bigint AS now_ms,(extract(epoch FROM next_attempt_at)*1000)::bigint AS due_ms,(extract(epoch FROM lease_until)*1000)::bigint AS lease_ms FROM notify.push_message WHERE tenant_id=$1 AND id=$2 FOR UPDATE")
+    let row = sqlx::query("SELECT status,attempts,recipient,template_key,title,body,route,params,inbox_id,collapse_key,(extract(epoch FROM clock_timestamp())*1000)::bigint AS now_ms,(extract(epoch FROM next_attempt_at)*1000)::bigint AS due_ms,(extract(epoch FROM lease_until)*1000)::bigint AS lease_ms FROM notify.push_message WHERE tenant_id=$1 AND id=$2 FOR UPDATE")
         .bind(tenant).bind(id).fetch_optional(tx.conn()).await?;
     let Some(row) = row else {
         return Ok(Claim::Ack);
@@ -411,6 +418,8 @@ pub async fn claim(
                 ),
                 route: row.try_get("route")?,
                 params: row.try_get("params")?,
+                inbox_id: row.try_get("inbox_id")?,
+                collapse_key: row.try_get("collapse_key")?,
             })))
         }
     }
