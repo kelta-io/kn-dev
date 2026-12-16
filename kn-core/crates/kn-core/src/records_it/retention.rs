@@ -5,7 +5,6 @@
 //! here because only the core service has the migrations. The audit type's are in
 //! `crate::audit::retention_it`.
 
-use core_jobs::retention::audit::Audit;
 use core_jobs::retention::flow_runs::FlowRuns;
 use core_jobs::retention::history::History;
 use core_jobs::retention::idempotency::Idempotency;
@@ -211,7 +210,6 @@ async fn every_type(h: &Harness) -> Vec<(&'static str, Vec<&'static str>, Vec<&'
         of(h, JobRuns).await,
         of(h, FlowRuns).await,
         of(h, History).await,
-        of(h, Audit::new(crate::testing::audit_queue_on(&h.db).await)).await,
         of(h, Pats).await,
         of(h, QuotaUsage::new(Vec::new())).await,
         of(h, Invitations).await,
@@ -268,12 +266,6 @@ async fn each_predicate_uses_its_index(pool: PgPoolOptions, connect: PgConnectOp
         (JobRuns.tables().to_vec(), Extra::None),
         (FlowRuns.tables().to_vec(), Extra::None),
         (History.tables().to_vec(), Extra::Int(5)),
-        (
-            Audit::new(crate::testing::audit_queue_on(&h.db).await)
-                .tables()
-                .to_vec(),
-            Extra::None,
-        ),
         (Pats.tables().to_vec(), Extra::None),
         (
             QuotaUsage::new(Vec::new()).tables().to_vec(),

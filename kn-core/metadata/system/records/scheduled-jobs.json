@@ -198,6 +198,28 @@
       "active": true,
       "overlap": "skip",
       "missedRuns": "once"
+    },
+    {
+      "name": "audit-seal",
+      "description": "Seals the tenant's audit chains (spec p10/19 R26).",
+      "jobType": "core.audit.seal",
+      "parameters": {},
+      "cron": "* * * * *",
+      "timeZone": "UTC",
+      "active": true,
+      "overlap": "skip",
+      "missedRuns": "once"
+    },
+    {
+      "name": "audit-rotate-signing-key",
+      "description": "Rotates an aged audit signing key (spec p10/19 R27).",
+      "jobType": "core.audit.rotate-signing-key",
+      "parameters": {},
+      "cron": "29 4 * * *",
+      "timeZone": "UTC",
+      "active": true,
+      "overlap": "skip",
+      "missedRuns": "once"
     }
   ]
 }

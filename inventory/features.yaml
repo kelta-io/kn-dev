@@ -9894,3 +9894,99 @@
     - "kn-dev:acceptance/automation/tests/snapshot-capture.spec.ts"
   notes: |
     Slice p10/07 R22, R23: `kn-core/src/snapshot_tools.rs`, over the same prepare and write steps as the route; `snapshot.read` reads under R16 and R17 as the run's identity. Built, with no kn-core DB test of its own yet.
+
+- id: core.audit.tamper-evidence
+  name: "Tamper-evident audit store"
+  area: core.audit
+  decision: change
+  decisionSource: reviewed
+  why: "leaf hash per row, signed Merkle blocks per retention class, append-only by privilege, whole-block retention with an anchor, online verification and a verifiable export (slice p10/19 R22-R40)"
+  target: { repo: kn-core, phase: 10 }
+  status: partial
+  owns:
+    - "table:audit_block"
+    - "table:audit_chain_anchor"
+    - "table:audit_signing_key"
+    - "job-type:core.audit.seal"
+    - "job-type:core.audit.rotate-signing-key"
+    - "job-type:core.audit.retention"
+  docs:
+    - "kn-dev:specs/p10/19-audit-store-and-touch.md"
+  tests:
+    - "kn-core:audit_chain::it::leaf_is_stored_with_the_row_and_a_clean_chain_verifies"
+    - "kn-core:audit_chain::it::each_tamper_fails_with_its_own_kind"
+    - "kn-core:audit_chain::it::signing_key_rotation_keeps_old_public_keys"
+    - "kn-core:audit_chain::it::update_and_delete_fail_with_42501_and_column_privileges_are_exact"
+    - "kn-core:audit::retention_it::retention_deletes_whole_blocks_and_writes_an_anchor"
+    - "kn-db:tests::migrate::mirror_does_not_widen_audit_privileges"
+  notes: |
+    Built so far: the migration (columns, blocks, anchors, signing keys, the SECURITY DEFINER retention and redaction functions), the writer's leaf, the sealer, the key ring and rotation, whole-block retention, the online verifier and `kn audit verify|redact`. Not built: the verification and export resources, the signing-keys route, the platform chain's seal job.
+
+- id: core.audit.actor-kinds
+  name: "Audit actor kinds"
+  area: core.audit
+  decision: change
+  decisionSource: reviewed
+  why: "every audit event carries a closed actor.kind and a module install's via.module and via.kind (slice p10/19 R1-R5)"
+  target: { repo: kn-core, phase: 10 }
+  status: partial
+  owns:
+    - "audit-field:actor.kind"
+    - "audit-field:actor.via.module"
+  docs:
+    - "kn-dev:specs/p10/19-audit-store-and-touch.md"
+  tests:
+    - "kn-audit:event::tests::every_amr_value_has_a_kind"
+  notes: |
+    Contract, producers and the writer's storage are built; the audit-events collection attributes and filters are not.
+
+- id: core.audit.touch
+  name: "Touch events"
+  area: core.audit
+  decision: change
+  decisionSource: reviewed
+  why: "profile- and place-driven touch events for record writes, reads and flow steps (slice p10/19 R10-R14)"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns:
+    - "audit-event:touch.*"
+  docs:
+    - "kn-dev:specs/p10/19-audit-store-and-touch.md"
+  tests: []
+  notes: |
+    The catalog entries and details types exist; the pipeline hook, profile touchMode and read-window coalescing are not built.
+
+- id: core.audit.record-api
+  name: "Audit recording and reading surface"
+  area: core.audit
+  decision: change
+  decisionSource: reviewed
+  why: "one way to record (kn_audit, the kn-core.audit port, POST /api/audit-records, the audit.record flow tool) and read (audit-events filters, a record's trail) (slice p10/19 R15-R21)"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns:
+    - "endpoint:worker:POST /api/audit-records"
+  docs:
+    - "kn-dev:specs/p10/19-audit-store-and-touch.md"
+  tests: []
+  notes: |
+    Not built beyond the Rust target constructor.
+
+- id: core.audit.verifiable-export
+  name: "Verifiable audit export"
+  area: core.audit
+  decision: change
+  decisionSource: reviewed
+  why: "POST /api/audit-exports bundles and the offline `kn audit verify` (slice p10/19 R36, R37)"
+  target: { repo: kn-core, phase: 10 }
+  status: partial
+  owns:
+    - "command:kn audit verify"
+    - "command:kn audit redact"
+  docs:
+    - "kn-dev:specs/p10/19-audit-store-and-touch.md"
+  tests:
+    - "kn-core:audit_chain::cli::tests::audit_verify_command_exit_codes"
+    - "kn-audit:verify::tests::verifies_an_export_with_no_database"
+  notes: |
+    The offline verifier and the command are built; the export builder and its route are not.

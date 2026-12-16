@@ -1149,3 +1149,27 @@ paths:
   - path: /kn-core/metadata/system/collections/data-snapshots.json
     spec: p10/07
     reason: "the stored snapshot's collection: read-only to every caller but its own routes"
+  - path: /kn-core/crates/kn-core/src/audit_chain/
+    spec: p10/19
+    reason: "the audit seal, retention, verify and signing-key modules: the leaf, the block signature, whole-block deletion and the anchor (R22-R29, R34)"
+  - path: /kn-core/crates/kn-core/migrations/0310_audit_store.sql
+    spec: p10/19
+    reason: "the audit tables' column privileges (append-only by privilege, R28) and the SECURITY DEFINER retention and redaction functions"
+  - path: /kn-sdk-rust/crates/kn-audit/src/verify.rs
+    spec: p10/19
+    reason: "the verifier every audit export and the online check run: what makes a chain verified (R35)"
+  - path: /kn-sdk-rust/crates/kn-audit/src/verify/
+    spec: p10/19
+    reason: "the verifier's parts: the export bundle reader and the walk"
+  - path: /kn-sdk-rust/crates/kn-audit/src/leaf.rs
+    spec: p10/19
+    reason: "the leaf hash and personal-member commitments: what an audit row's proof covers (R22)"
+  - path: /kn-sdk-rust/crates/kn-audit/src/block.rs
+    spec: p10/19
+    reason: "the block hash a signature covers (R25)"
+  - path: /kn-sdk-rust/crates/kn-audit/src/merkle.rs
+    spec: p10/19
+    reason: "the Merkle root of a block's leaves (R25)"
+  - path: /kn-protocol/schemas/events/examples/audit-leaf.golden.json
+    spec: p10/19
+    reason: "the golden vectors that pin the leaf, commitment and block bytes (R22)"

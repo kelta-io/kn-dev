@@ -11,11 +11,18 @@ api_call_budget
 approval_assignment
 approval_process
 approval_request
+audit_block
+audit_chain_anchor
 audit_event
+audit_export
+audit_export_part
 audit_intake_key
 audit_pending
 audit_receipt
+audit_signing_key
 audit_storage_usage
+audit_touch_window
+audit_verification
 auth_method
 authz_revision
 auto_number_counter
@@ -137,6 +144,8 @@ period_schedule
 permission
 personal_access_token
 platform_admin
+platform_audit_block
+platform_audit_chain_anchor
 platform_audit_event
 platform_audit_pending
 platform_audit_receipt

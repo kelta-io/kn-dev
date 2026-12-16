@@ -754,7 +754,13 @@ pub(crate) fn tree_scope_exceptions() -> Vec<kn_db::testing::Exception> {
             "a tenant-wide counter, budget or ledger: one row per tenant or key, never a record of a node",
             &[
                 "api_call_budget",
+                "audit_block",
+                "audit_chain_anchor",
+                "audit_export",
+                "audit_export_part",
                 "audit_storage_usage",
+                "audit_touch_window",
+                "audit_verification",
                 "auto_number_counter",
                 "credential_test_budget",
                 "document_usage",

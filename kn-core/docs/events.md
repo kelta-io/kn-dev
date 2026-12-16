@@ -147,6 +147,16 @@ flowing.
 
 Runbook: [`runbooks/audit-capacity.md`](runbooks/audit-capacity.md).
 
+### Audit store (kn-dev spec p10/19)
+
+Every audit row stores `actor.kind` (`person`, `token`, `app`, `service`, `delegated`, `agent`,
+`platform-admin`, `operator`, `system`, `anonymous`) and, for a module install acting for a user,
+`actor.via.module` and `via.kind`. Rows are sealed into signed blocks by `core.audit.seal`, and each
+sealed block enqueues the non-audit event `audit.block-sealed` on `KELTA_EVENTS`
+(`kelta.event.<tenantId>.audit.block-sealed`; payload `{class, blockNo, blockHash, root, leafCount,
+sealedAt, signerKid}`, no row data). A module's `events` subscription is the route to an external
+anchor. See [`audit.md`](audit.md).
+
 ## Operating
 
 The relay runs in every `serve` process (`events.outbox.relay.*`). Runbook:

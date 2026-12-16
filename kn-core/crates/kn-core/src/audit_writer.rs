@@ -27,6 +27,7 @@ use uuid::Uuid;
 use core_tenancy::TenantRegistry;
 
 use crate::audit::{AuditMetrics, DetailsSchemas, scope_of, window_of};
+use crate::audit_chain;
 
 /// The durable consumer group.
 pub const CONSUMER: &str = "kn-core-audit-writer";
@@ -54,9 +55,19 @@ const INSERT_RECEIPT: &str = "INSERT INTO audit_receipt (event_id, tenant_id, pr
 /// usage by it (spec p3/04 C10).
 const INSERT_EVENT: &str = "INSERT INTO audit_event (id, tenant_id, occurred_at, event_type, category, severity, \
      actor_type, actor_id, actor_login, user_id, target_type, target_id, target_name, client_ip, user_agent, \
-     correlation_id, details, payload_bytes, actor_via_id, actor_org_node_id, actor_org_assignment_id) \
+     correlation_id, details, payload_bytes, actor_via_id, actor_org_node_id, actor_org_assignment_id, \
+     actor_kind, actor_via_module, actor_via_kind, retention_class, leaf, salt, commitments) \
      VALUES ($1, $2, $3::text::timestamptz, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, \
-     $20, $21)";
+     $20, $21, $22, $23, $24, $25, $26, $27, $28)";
+
+/// The install behind a service principal (spec p10/19 R3): its module id and the distribution
+/// version's manifest `actorKind` (`integration` when the manifest names none). A version
+/// registered by the tenant is read from its own table.
+const INSTALL_OF: &str = "SELECT m.module_id, COALESCE(v.manifest ->> 'actorKind', t.manifest ->> 'actorKind', 'integration') \
+     FROM tenant_module m \
+     LEFT JOIN module_version v ON v.id = m.module_version_id \
+     LEFT JOIN tenant_module_version t ON t.id = m.tenant_module_version_id \
+     WHERE m.tenant_id = $1 AND m.principal_id = $2";
 
 const USAGE: &str = "INSERT INTO audit_storage_usage (tenant_id, stored_bytes, stored_rows, updated_at) \
      VALUES ($1, $2, 1, now()) ON CONFLICT (tenant_id) DO UPDATE SET \
@@ -73,8 +84,9 @@ const INSERT_PLATFORM_RECEIPT: &str = "INSERT INTO platform_audit_receipt (event
 
 const INSERT_PLATFORM_EVENT: &str = "INSERT INTO platform_audit_event (id, occurred_at, event_type, category, severity, \
      actor_type, actor_user_id, actor_tenant_id, target_tenant_id, target_type, target_id, target_name, client_ip, \
-     user_agent, correlation_id, details) \
-     VALUES ($1, $2::text::timestamptz, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) \
+     user_agent, correlation_id, details, actor_kind, retention_class, leaf, salt, commitments) \
+     VALUES ($1, $2::text::timestamptz, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, \
+     $20, $21) \
      ON CONFLICT (id) DO NOTHING";
 
 const DEAD_TENANT: &str = "INSERT INTO event_dead_letter (id, tenant_id, consumer, stream, stream_seq, subject, event_id, \
@@ -261,10 +273,30 @@ impl AuditWriter {
         let payload = &envelope.payload;
         let target = payload.target.as_ref();
         let client = payload.client.as_ref();
+        // Spec p10/19 R3: the install behind a delegated actor, from the tenant's own rows.
+        let via_install = match payload.actor.via.as_ref() {
+            Some(via) => match (via.module.clone(), via.kind) {
+                (Some(module), Some(kind)) => Some((module, kind.as_str().to_owned())),
+                _ => sqlx::query_as::<_, (String, String)>(INSTALL_OF)
+                    .bind(tenant)
+                    .bind(via.user_id)
+                    .fetch_optional(tx.conn())
+                    .await
+                    .map_err(transient)?,
+            },
+            None => None,
+        };
+        let sealed = audit_chain::Stored::tenant(
+            &event.envelope,
+            &event.details,
+            event.entry,
+            tenant,
+            via_install.as_ref(),
+        );
         sqlx::query(INSERT_EVENT)
             .bind(envelope.event_id)
             .bind(tenant)
-            .bind(&envelope.timestamp)
+            .bind(&sealed.occurred_at)
             .bind(event.entry.name)
             .bind(event.entry.category)
             .bind(event.entry.severity.as_str())
@@ -285,6 +317,13 @@ impl AuditWriter {
             // Kn-dev spec p9/06 R56: the actor's node, the root when the producer named none.
             .bind(payload.actor.org_node.unwrap_or(tenant))
             .bind(payload.actor.org_assignment)
+            .bind(payload.actor.kind.as_str())
+            .bind(via_install.as_ref().map(|(module, _)| module.as_str()))
+            .bind(via_install.as_ref().map(|(_, kind)| kind.as_str()))
+            .bind(&sealed.class)
+            .bind(sealed.leaf.as_slice())
+            .bind(sealed.salt.as_slice())
+            .bind(&sealed.commitments)
             .execute(tx.conn())
             .await
             .map_err(transient)?;
@@ -481,9 +520,17 @@ where
     let payload = &envelope.payload;
     let target = payload.target.as_ref();
     let client = payload.client.as_ref();
+    let sealed = audit_chain::Stored::platform(
+        &event.envelope,
+        &event.details,
+        event.entry,
+        actor_user,
+        actor_tenant,
+        target_tenant,
+    );
     sqlx::query(INSERT_PLATFORM_EVENT)
         .bind(envelope.event_id)
-        .bind(&envelope.timestamp)
+        .bind(&sealed.occurred_at)
         .bind(event.entry.name)
         .bind(event.entry.category)
         .bind(event.entry.severity.as_str())
@@ -498,6 +545,11 @@ where
         .bind(client.and_then(|c| c.user_agent.as_deref()))
         .bind(envelope.correlation_id.as_deref())
         .bind(&event.details)
+        .bind(payload.actor.kind.as_str())
+        .bind(&sealed.class)
+        .bind(sealed.leaf.as_slice())
+        .bind(sealed.salt.as_slice())
+        .bind(&sealed.commitments)
         .execute(conn)
         .await?;
     Ok(())

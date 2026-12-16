@@ -162,11 +162,11 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("kn-audit-verify-{}", Uuid::now_v7()));
         std::fs::create_dir_all(&dir).unwrap();
         let mut out = Vec::new();
-        assert_eq!(verify(&[dir.clone()], &mut out), ExitCode::from(78));
+        assert_eq!(verify(std::slice::from_ref(&dir), &mut out), ExitCode::from(78));
         assert!(String::from_utf8_lossy(&out).contains("no manifest.json"));
         std::fs::write(dir.join("manifest.json"), b"not json").unwrap();
         out.clear();
-        assert_eq!(verify(&[dir.clone()], &mut out), ExitCode::from(78));
+        assert_eq!(verify(std::slice::from_ref(&dir), &mut out), ExitCode::from(78));
         assert!(String::from_utf8_lossy(&out).contains("unreadable"));
         assert_eq!(verify(&[dir.join("absent")], &mut out), ExitCode::from(78));
         std::fs::remove_dir_all(&dir).unwrap();

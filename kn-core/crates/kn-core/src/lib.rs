@@ -12,6 +12,7 @@
 pub mod admission;
 pub mod api_calls;
 pub mod audit;
+pub mod audit_chain;
 pub mod audit_writer;
 pub mod bulk_jobs;
 pub mod calendar_tools;
@@ -827,6 +828,19 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
             module_jobs: Some(Arc::new(core_modules::jobs::JobCalls::new(modules_state.clone()))),
             types: vec![
                 (core_flow_runs::JOB_TYPE, Arc::new(flow_run_job)),
+                // Kn-dev spec p10/19 R26, R27, R29: the sealer, the key rotation, whole-block retention.
+                (
+                    audit_chain::seal::TYPE,
+                    audit_chain::seal::Sealer::new(db.clone(), settings.clone(), field_keys.clone(), outbox.clone()),
+                ),
+                (
+                    audit_chain::keys::ROTATE_TYPE,
+                    audit_chain::keys::Rotation::new(db.clone(), settings.clone(), field_keys.clone()),
+                ),
+                (
+                    audit_chain::retention::KEY,
+                    audit_chain::retention::AuditRetention::new(db.clone(), settings.clone(), audit_queue.clone()),
+                ),
                 (config_git::DRIFT_TYPE, config_git.drift_handler()),
                 // Kn-dev spec p6/09 C15: orphans first, then the sweep.
                 (

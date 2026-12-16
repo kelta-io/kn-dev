@@ -20,7 +20,7 @@ fn denial(tenant: Uuid, user: Uuid) -> Value {
         "correlationId": null,
         "occurredAt": "2026-11-02T12:00:00.123456Z",
         "payload": {
-            "actor": { "type": "user", "userId": user, "tenantId": null, "login": null },
+            "actor": { "type": "user", "kind": "person", "userId": user, "tenantId": null, "login": null },
             "user": user,
             "target": { "type": "route", "id": "core.api", "name": null },
             "client": { "ip": "203.0.113.7", "userAgent": "curl/8.9.1" },

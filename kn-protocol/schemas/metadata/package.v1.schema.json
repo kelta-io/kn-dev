@@ -21864,6 +21864,48 @@
           }
         },
         {
+          "description": "How the actor acted (spec p10/19 R1): person, token, app, service, delegated, agent, platform-admin, operator, system or anonymous.",
+          "name": "actorKind",
+          "required": false,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 20
+          }
+        },
+        {
+          "description": "The module install an actor acted through (R3).",
+          "name": "actorViaModule",
+          "required": false,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 63
+          }
+        },
+        {
+          "description": "The install's kind: integration or agent (R3).",
+          "name": "actorViaKind",
+          "required": false,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 20
+          }
+        },
+        {
+          "description": "The chain and retention window of the row (R22a).",
+          "name": "retentionClass",
+          "required": false,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 32
+          }
+        },
+        {
+          "description": "The block the row was sealed into; null until sealed (R25).",
+          "name": "blockNo",
+          "required": false,
+          "type": "LONG"
+        },
+        {
           "column": "actor_id",
           "description": "The acting user; null unless actorType is user.",
           "name": "actor",
@@ -21967,7 +22009,8 @@
       "name": "audit-events",
       "readOnly": true,
       "readPermission": [
-        "MANAGE_USERS"
+        "MANAGE_USERS",
+        "VIEW_AUDIT"
       ],
       "table": "audit_event"
     },
@@ -36214,6 +36257,32 @@
           "serviceGrantable": false,
           "setupGrade": true,
           "sortOrder": 10
+        },
+        {
+          "category": "Audit",
+          "dataActions": [],
+          "delegationGrantable": false,
+          "delegationReadable": false,
+          "description": "Read every audit entry, verify and export the audit log (spec p10/19)",
+          "displayName": "View Audit",
+          "name": "VIEW_AUDIT",
+          "platformOnly": false,
+          "serviceGrantable": false,
+          "setupGrade": true,
+          "sortOrder": 100
+        },
+        {
+          "category": "Audit",
+          "dataActions": [],
+          "delegationGrantable": false,
+          "delegationReadable": false,
+          "description": "Record audit entries of the tenant's own custom types (spec p10/19)",
+          "displayName": "Write Audit",
+          "name": "WRITE_AUDIT",
+          "platformOnly": false,
+          "serviceGrantable": false,
+          "setupGrade": true,
+          "sortOrder": 110
         }
       ]
     },
@@ -61966,7 +62035,7 @@
           "timeoutSeconds": 600
         },
         {
-          "description": "Deletes the tenant's audit entries older than audit.retention-days and lowers its audit storage usage; receipts stay. An armed run that deleted entries writes audit.retention-applied. Dry-run counts only (audit.retention.dry-run).",
+          "description": "Deletes the tenant's sealed audit blocks, per retention class, whose newest entry is older than the class's window (audit.retention.by-class, else audit.retention-days), oldest first and whole blocks only; leaves the chain's anchor and lowers the audit storage usage; receipts stay. An armed run that deleted entries writes audit.retention-applied per class. Dry-run counts only (audit.retention.dry-run).",
           "displayName": "Audit retention",
           "key": "core.audit.retention",
           "outputSchema": {
@@ -62759,6 +62828,83 @@
           ],
           "since": "p9/10",
           "timeoutSeconds": 900
+        },
+        {
+          "description": "Seals the tenant's unsealed audit entries into a signed Merkle block per retention class (spec p10/19 R26): when the oldest is older than audit.chain.seal-seconds or audit.chain.max-block-rows are waiting. An idle tenant seals nothing. Each block enqueues audit.block-sealed.",
+          "displayName": "Audit seal",
+          "key": "core.audit.seal",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "blocks": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "rows": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "blocks",
+              "rows"
+            ],
+            "type": "object"
+          },
+          "owner": "core",
+          "parametersSchema": {
+            "additionalProperties": false,
+            "type": "object"
+          },
+          "retry": {
+            "backoffSeconds": 30,
+            "maxAttempts": 3
+          },
+          "runsAs": "system",
+          "scopes": [
+            "tenant"
+          ],
+          "since": "p10/19",
+          "timeoutSeconds": 300
+        },
+        {
+          "description": "Rotates the platform's audit signing key when the active one is older than audit.chain.signing-key-max-age-days (spec p10/19 R27); the old public key stays. Idempotent: a run on any tenant's schedule rotates at most once per age window.",
+          "displayName": "Audit signing key rotation",
+          "key": "core.audit.rotate-signing-key",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "kid": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "rotated": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "rotated"
+            ],
+            "type": "object"
+          },
+          "owner": "core",
+          "parametersSchema": {
+            "additionalProperties": false,
+            "type": "object"
+          },
+          "retry": {
+            "backoffSeconds": 60,
+            "maxAttempts": 3
+          },
+          "runsAs": "system",
+          "scopes": [
+            "tenant",
+            "platform"
+          ],
+          "since": "p10/19",
+          "timeoutSeconds": 120
         }
       ]
     },
@@ -63140,6 +63286,28 @@
           "jobType": "core.domain-certificate-revocation",
           "missedRuns": "once",
           "name": "domain-certificate-revocation",
+          "overlap": "skip",
+          "parameters": {},
+          "timeZone": "UTC"
+        },
+        {
+          "active": true,
+          "cron": "* * * * *",
+          "description": "Seals the tenant's audit chains (spec p10/19 R26).",
+          "jobType": "core.audit.seal",
+          "missedRuns": "once",
+          "name": "audit-seal",
+          "overlap": "skip",
+          "parameters": {},
+          "timeZone": "UTC"
+        },
+        {
+          "active": true,
+          "cron": "29 4 * * *",
+          "description": "Rotates an aged audit signing key (spec p10/19 R27).",
+          "jobType": "core.audit.rotate-signing-key",
+          "missedRuns": "once",
+          "name": "audit-rotate-signing-key",
           "overlap": "skip",
           "parameters": {},
           "timeZone": "UTC"
@@ -80807,6 +80975,250 @@
               "integer",
               "null"
             ]
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "audit",
+          "default": 10000,
+          "description": "The most entries one sealed audit block holds; a backlog this long seals at once (R26). (spec p10/19)",
+          "exposure": "admin",
+          "key": "audit.chain.max-block-rows",
+          "label": "Audit block size",
+          "schema": {
+            "maximum": 100000,
+            "minimum": 100,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "audit",
+          "default": 60,
+          "description": "How old the oldest unsealed audit entry is before the sealer seals a block (R26). Entries inserted and deleted inside this window are not covered by the chain (R32). (spec p10/19)",
+          "exposure": "admin",
+          "key": "audit.chain.seal-seconds",
+          "label": "Audit seal interval",
+          "schema": {
+            "maximum": 3600,
+            "minimum": 10,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "audit",
+          "default": 10,
+          "description": "The most blocks one tenant's seal run writes (R26). (spec p10/19)",
+          "exposure": "platform",
+          "key": "audit.chain.max-blocks-per-run",
+          "label": "Audit blocks per seal run",
+          "schema": {
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "audit",
+          "default": 365,
+          "description": "The age at which core.audit.rotate-signing-key rotates the audit signing key; the old public key stays (R27). (spec p10/19)",
+          "exposure": "platform",
+          "key": "audit.chain.signing-key-max-age-days",
+          "label": "Audit signing key age",
+          "schema": {
+            "maximum": 3650,
+            "minimum": 30,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "retention",
+          "default": {},
+          "description": "Days to keep sealed audit blocks per retention class, each 30-3650; a class not named uses audit.retention-days (R22a, spec p10/19). A guard setting: a personal access token cannot shorten it.",
+          "exposure": "admin",
+          "guard": true,
+          "key": "audit.retention.by-class",
+          "label": "Audit retention per class",
+          "schema": {
+            "additionalProperties": {
+              "maximum": 3650,
+              "minimum": 30,
+              "type": "integer"
+            },
+            "type": "object"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "audit",
+          "default": 100000,
+          "description": "The most rows one audit verification recomputes leaves for (R34). (spec p10/19)",
+          "exposure": "admin",
+          "key": "audit.verify.max-sample-rows",
+          "label": "Audit verification rows",
+          "schema": {
+            "maximum": 10000000,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "audit",
+          "default": 1,
+          "description": "The most audit verifications one tenant runs at once (R34). (spec p10/19)",
+          "exposure": "platform",
+          "key": "audit.verify.max-concurrent",
+          "label": "Concurrent audit verifications",
+          "schema": {
+            "maximum": 10,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "audit",
+          "default": 5000000,
+          "description": "The most rows one audit export holds (R36). (spec p10/19)",
+          "exposure": "platform",
+          "key": "audit.export.max-rows",
+          "label": "Audit export rows",
+          "schema": {
+            "maximum": 100000000,
+            "minimum": 1000,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "audit",
+          "default": 2147483648,
+          "description": "The most bytes of audit export parts a tenant keeps at once (R36). (spec p10/19)",
+          "exposure": "platform",
+          "key": "audit.export.max-bytes",
+          "label": "Audit export bytes",
+          "schema": {
+            "maximum": 107374182400,
+            "minimum": 1048576,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "audit",
+          "default": 7,
+          "description": "Days an audit export's parts are kept after completion (R36). (spec p10/19)",
+          "exposure": "admin",
+          "key": "audit.export.keep-days",
+          "label": "Audit export keep days",
+          "schema": {
+            "maximum": 90,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "audit",
+          "default": 600,
+          "description": "One record-read touch per actor and record in this window (R12). (spec p10/19)",
+          "exposure": "admin",
+          "key": "audit.touch.read-window-seconds",
+          "label": "Touch read window",
+          "schema": {
+            "maximum": 86400,
+            "minimum": 10,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "audit",
+          "default": false,
+          "description": "When true, a record write below the actor's bound node (a person acting down the org tree) is a touch whatever the profile (R11, spec p10/19).",
+          "exposure": "admin",
+          "key": "audit.touch.ancestor-actor",
+          "label": "Touch on writes below the actor",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "audit",
+          "default": 300,
+          "description": "How far from now a caller-supplied occurredAt of POST /api/audit-records may be (R17). (spec p10/19)",
+          "exposure": "admin",
+          "key": "audit.record.max-skew-seconds",
+          "label": "Audit record clock skew",
+          "schema": {
+            "maximum": 86400,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "audit",
+          "default": 50,
+          "description": "The most custom.* audit types a tenant defines (R18). (spec p10/19)",
+          "exposure": "admin",
+          "key": "audit.custom-types.max",
+          "label": "Custom audit types",
+          "schema": {
+            "maximum": 500,
+            "minimum": 1,
+            "type": "integer"
           }
         }
       ],

@@ -75,6 +75,12 @@ pub enum Command {
         #[command(subcommand)]
         command: OrgTreeCommand,
     },
+    /// The audit chain (kn-dev spec p10/19 R37, R42): `audit verify <export>`, `audit redact`.
+    Audit {
+        /// What to do.
+        #[command(subcommand)]
+        command: kn_core::audit_chain::cli::AuditCommand,
+    },
     /// kn-identity's `bootstrap` and `identity-client-secret`.
     #[command(flatten)]
     Identity(IdentityCommand),
@@ -133,6 +139,7 @@ pub fn main() -> ExitCode {
         Command::Protection { command } => kn_core::protection::protection_with(command, crate::DECLARED_VARS),
         Command::Modules { command } => kn_core::module_signing::cli::modules_with(command, crate::DECLARED_VARS),
         Command::OrgTree { command } => kn_core::cli::org_tree_with(command, crate::DECLARED_VARS),
+        Command::Audit { command } => kn_core::cli::audit_with(command, crate::DECLARED_VARS),
         Command::Identity(command) => command.run(),
         Command::Config { command } => command.run(),
     }

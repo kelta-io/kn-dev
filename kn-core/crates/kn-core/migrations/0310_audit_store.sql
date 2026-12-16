@@ -81,6 +81,7 @@ CREATE INDEX platform_audit_event_block ON platform_audit_event (retention_class
 
 -- A block: one signed Merkle tree of a chain's leaves (R25).
 CREATE TABLE audit_block (
+    id uuid NOT NULL,
     tenant_id uuid NOT NULL REFERENCES tenant (id) ON DELETE RESTRICT,
     class text NOT NULL CHECK (class ~ '^[a-z][a-z0-9-]{0,31}$'),
     block_no bigint NOT NULL CHECK (block_no >= 1),
@@ -92,9 +93,11 @@ CREATE TABLE audit_block (
     block_hash bytea NOT NULL CHECK (octet_length(block_hash) = 32),
     signature bytea NOT NULL CHECK (octet_length(signature) = 64),
     created_at timestamptz NOT NULL DEFAULT now(),
-    PRIMARY KEY (tenant_id, class, block_no)
+    PRIMARY KEY (tenant_id, id),
+    UNIQUE (tenant_id, class, block_no)
 );
 CREATE TABLE platform_audit_block (
+    id uuid PRIMARY KEY,
     class text NOT NULL CHECK (class ~ '^[a-z][a-z0-9-]{0,31}$'),
     block_no bigint NOT NULL CHECK (block_no >= 1),
     prev_hash bytea NOT NULL CHECK (octet_length(prev_hash) = 32),
@@ -105,32 +108,38 @@ CREATE TABLE platform_audit_block (
     block_hash bytea NOT NULL CHECK (octet_length(block_hash) = 32),
     signature bytea NOT NULL CHECK (octet_length(signature) = 64),
     created_at timestamptz NOT NULL DEFAULT now(),
-    PRIMARY KEY (class, block_no)
+    UNIQUE (class, block_no)
 );
 
 -- What retention leaves of the blocks it deleted (R29): one row per chain, replaced in place by
 -- `audit_retention_delete` alone.
 CREATE TABLE audit_chain_anchor (
+    id uuid NOT NULL,
     tenant_id uuid NOT NULL REFERENCES tenant (id) ON DELETE RESTRICT,
     class text NOT NULL,
     through_block_no bigint NOT NULL CHECK (through_block_no >= 1),
     through_block_hash bytea NOT NULL CHECK (octet_length(through_block_hash) = 32),
     deleted_rows bigint NOT NULL CHECK (deleted_rows >= 0),
     deleted_at timestamptz NOT NULL,
-    PRIMARY KEY (tenant_id, class)
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (tenant_id, id),
+    UNIQUE (tenant_id, class)
 );
 CREATE TABLE platform_audit_chain_anchor (
-    class text PRIMARY KEY,
+    id uuid PRIMARY KEY,
+    class text NOT NULL UNIQUE,
     through_block_no bigint NOT NULL CHECK (through_block_no >= 1),
     through_block_hash bytea NOT NULL CHECK (octet_length(through_block_hash) = 32),
     deleted_rows bigint NOT NULL CHECK (deleted_rows >= 0),
-    deleted_at timestamptz NOT NULL
+    deleted_at timestamptz NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
 );
 
 -- The platform's audit signing keys (R27): ES256 pairs, the private half sealed in the vault
 -- envelope with the `kid` as its associated data. Exactly one is ACTIVE.
 CREATE TABLE audit_signing_key (
-    kid text PRIMARY KEY,
+    id uuid PRIMARY KEY,
+    kid text NOT NULL UNIQUE,
     public_jwk jsonb NOT NULL CHECK (jsonb_typeof(public_jwk) = 'object'),
     wrapped_private bytea NOT NULL,
     state text NOT NULL CHECK (state IN ('ACTIVE', 'RETIRED')),
@@ -179,6 +188,7 @@ CREATE TABLE audit_export (
     PRIMARY KEY (tenant_id, id)
 );
 CREATE TABLE audit_export_part (
+    id uuid NOT NULL,
     tenant_id uuid NOT NULL REFERENCES tenant (id) ON DELETE RESTRICT,
     export_id uuid NOT NULL,
     n integer NOT NULL CHECK (n >= 1),
@@ -188,12 +198,14 @@ CREATE TABLE audit_export_part (
     sha256 text NOT NULL CHECK (sha256 ~ '^[0-9a-f]{64}$'),
     rows bigint NOT NULL CHECK (rows >= 0),
     created_at timestamptz NOT NULL DEFAULT now(),
-    PRIMARY KEY (tenant_id, export_id, n),
+    PRIMARY KEY (tenant_id, id),
+    UNIQUE (tenant_id, export_id, n),
     FOREIGN KEY (tenant_id, export_id) REFERENCES audit_export (tenant_id, id) ON DELETE CASCADE
 );
 
 -- A record read's coalescing window (R12): one row per (actor, record) while a window is open.
 CREATE TABLE audit_touch_window (
+    id uuid NOT NULL,
     tenant_id uuid NOT NULL REFERENCES tenant (id) ON DELETE RESTRICT,
     actor_id uuid NOT NULL,
     collection text NOT NULL,
@@ -203,7 +215,9 @@ CREATE TABLE audit_touch_window (
     org_node_id uuid NOT NULL,
     window_ends_at timestamptz NOT NULL,
     repeats bigint NOT NULL DEFAULT 0 CHECK (repeats >= 0),
-    PRIMARY KEY (tenant_id, actor_id, collection, record_id)
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (tenant_id, id),
+    UNIQUE (tenant_id, actor_id, collection, record_id)
 );
 CREATE INDEX audit_touch_window_due ON audit_touch_window (window_ends_at);
 
@@ -215,10 +229,10 @@ BEGIN
         EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', name);
         EXECUTE format('ALTER TABLE ONLY %I FORCE ROW LEVEL SECURITY', name);
         EXECUTE format($p$CREATE POLICY tenant_isolation ON %I FOR ALL
-            USING (tenant_id = COALESCE((SELECT kn_pinned_tenant()),
-                NULLIF(current_setting('app.current_tenant_id', true), '')::uuid))
-            WITH CHECK (tenant_id = COALESCE((SELECT kn_pinned_tenant()),
-                NULLIF(current_setting('app.current_tenant_id', true), '')::uuid))$p$, name);
+            USING (tenant_id = (SELECT COALESCE(kn_pinned_tenant(),
+                NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)))
+            WITH CHECK (tenant_id = (SELECT COALESCE(kn_pinned_tenant(),
+                NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)))$p$, name);
     END LOOP;
     FOREACH name IN ARRAY ARRAY['platform_audit_block', 'platform_audit_chain_anchor', 'audit_signing_key'] LOOP
         EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', name);
@@ -241,9 +255,9 @@ BEGIN
     -- Sealing writes the block position of a row, once; nothing else of a row ever changes.
     EXECUTE format('GRANT UPDATE (block_no, block_pos) ON audit_event TO %I', session_user);
     EXECUTE format('GRANT UPDATE (block_no, block_pos) ON platform_audit_event TO %I', session_user);
-    -- A key's state moves ACTIVE to RETIRED; its material never changes.
-    EXECUTE format('REVOKE UPDATE, DELETE, TRUNCATE ON audit_signing_key FROM %I', session_user);
-    EXECUTE format('GRANT UPDATE (state, retired_at) ON audit_signing_key TO %I', session_user);
+    -- The signing keys are the platform's own: only the owner's PlatformTx reaches them (forced RLS,
+    -- no policy), and the application role holds no privilege on them at all.
+    EXECUTE format('REVOKE ALL ON audit_signing_key FROM %I', session_user);
     -- An export's parts are deleted with the export; the row is only updated.
 END $$;
 
@@ -286,8 +300,8 @@ BEGIN
     GET DIAGNOSTICS removed = ROW_COUNT;
     DELETE FROM audit_block WHERE tenant_id = p_tenant AND class = p_class AND block_no <= p_through;
     SELECT deleted_rows INTO previous FROM audit_chain_anchor WHERE tenant_id = p_tenant AND class = p_class;
-    INSERT INTO audit_chain_anchor (tenant_id, class, through_block_no, through_block_hash, deleted_rows, deleted_at)
-         VALUES (p_tenant, p_class, p_through, last_hash, removed + COALESCE(previous, 0), now())
+    INSERT INTO audit_chain_anchor (id, tenant_id, class, through_block_no, through_block_hash, deleted_rows, deleted_at)
+         VALUES (gen_random_uuid(), p_tenant, p_class, p_through, last_hash, removed + COALESCE(previous, 0), now())
     ON CONFLICT (tenant_id, class) DO UPDATE SET
         through_block_no = EXCLUDED.through_block_no,
         through_block_hash = EXCLUDED.through_block_hash,
@@ -315,8 +329,8 @@ BEGIN
     GET DIAGNOSTICS removed = ROW_COUNT;
     DELETE FROM platform_audit_block WHERE class = p_class AND block_no <= p_through;
     SELECT deleted_rows INTO previous FROM platform_audit_chain_anchor WHERE class = p_class;
-    INSERT INTO platform_audit_chain_anchor (class, through_block_no, through_block_hash, deleted_rows, deleted_at)
-         VALUES (p_class, p_through, last_hash, removed + COALESCE(previous, 0), now())
+    INSERT INTO platform_audit_chain_anchor (id, class, through_block_no, through_block_hash, deleted_rows, deleted_at)
+         VALUES (gen_random_uuid(), p_class, p_through, last_hash, removed + COALESCE(previous, 0), now())
     ON CONFLICT (class) DO UPDATE SET
         through_block_no = EXCLUDED.through_block_no,
         through_block_hash = EXCLUDED.through_block_hash,

@@ -701,6 +701,20 @@ mod tests {
         // Spec p2/06 C12a.
         ("tenancy.request-concurrency-wait-ms", r#"2000"#, "P T N", "admin", true),
         ("audit.retention-days", r#"365"#, "P T N", "admin", false),
+        ("audit.chain.max-block-rows", r#"10000"#, "P T N", "admin", false),
+        ("audit.chain.seal-seconds", r#"60"#, "P T N", "admin", false),
+        ("audit.chain.max-blocks-per-run", r#"10"#, "P", "platform", false),
+        ("audit.chain.signing-key-max-age-days", r#"365"#, "P", "platform", false),
+        ("audit.retention.by-class", r#"{}"#, "P T N", "admin", false),
+        ("audit.verify.max-sample-rows", r#"100000"#, "P T N", "admin", false),
+        ("audit.verify.max-concurrent", r#"1"#, "P", "platform", false),
+        ("audit.export.max-rows", r#"5000000"#, "P", "platform", false),
+        ("audit.export.max-bytes", r#"2147483648"#, "P", "platform", false),
+        ("audit.export.keep-days", r#"7"#, "P T N", "admin", false),
+        ("audit.touch.read-window-seconds", r#"600"#, "P T N", "admin", false),
+        ("audit.touch.ancestor-actor", r#"false"#, "P T N", "admin", false),
+        ("audit.record.max-skew-seconds", r#"300"#, "P T N", "admin", false),
+        ("audit.custom-types.max", r#"50"#, "P T N", "admin", false),
         ("audit.queue.max-bytes", r#"268435456"#, "P", "platform", false),
         (
             "events.stream.kn-audit.duplicate-window-ms",
@@ -1888,10 +1902,32 @@ mod tests {
     /// Spec p3/04 C10, C12, C16: a personal access token can neither shorten nor arm the audit
     /// and token sweeps; every retention setting is in the `retention` category.
     #[test]
+    fn audit_chain_settings_have_seeded_defaults() {
+        let defs = embedded();
+        for (key, default) in [
+            ("audit.chain.max-block-rows", "10000"),
+            ("audit.chain.seal-seconds", "60"),
+            ("audit.chain.max-blocks-per-run", "10"),
+            ("audit.chain.signing-key-max-age-days", "365"),
+            ("audit.verify.max-sample-rows", "100000"),
+            ("audit.export.keep-days", "7"),
+            ("audit.touch.read-window-seconds", "600"),
+            ("audit.touch.ancestor-actor", "false"),
+            ("audit.record.max-skew-seconds", "300"),
+            ("audit.custom-types.max", "50"),
+            ("audit.retention.by-class", "{}"),
+        ] {
+            let d = find(&defs, key).unwrap_or_else(|| panic!("{key} is not defined"));
+            assert_eq!(d.default, serde_json::from_str::<Value>(default).unwrap(), "{key}");
+        }
+    }
+
+    #[test]
     fn audit_and_pat_retention_settings_are_guards() {
         let defs = embedded();
         for key in [
             "audit.retention-days",
+            "audit.retention.by-class",
             "audit.retention.dry-run",
             "pat.retention.max-age-days",
             "pat.retention.dry-run",

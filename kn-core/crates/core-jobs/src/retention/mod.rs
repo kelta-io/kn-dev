@@ -22,7 +22,6 @@
 //! - [`idempotency`]: `core.atomic.idempotency.retention`, expired atomic-request keys and their
 //!   stored answers (kn-dev spec p10/02 R19); its window is in hours ([`Unit`]).
 
-pub mod audit;
 pub mod flow_runs;
 pub mod history;
 pub mod idempotency;
@@ -426,7 +425,7 @@ fn metric() -> &'static Counter<u64> {
 pub fn handlers(
     db: &Db,
     settings: &Settings,
-    audit_queue: kn_audit::AuditQueue,
+    _audit_queue: kn_audit::AuditQueue,
     monthly_quotas: Vec<String>,
 ) -> Vec<(&'static str, Arc<dyn TypeHandler>)> {
     fn of<L: Log>(db: &Db, settings: &Settings, log: L) -> (&'static str, Arc<dyn TypeHandler>) {
@@ -436,7 +435,7 @@ pub fn handlers(
         of(db, settings, job_runs::JobRuns),
         of(db, settings, flow_runs::FlowRuns),
         of(db, settings, history::History),
-        of(db, settings, audit::Audit::new(audit_queue)),
+        // `core.audit.retention` is kn-core's own handler (spec p10/19 R29): whole sealed blocks.
         of(db, settings, pats::Pats),
         of(db, settings, quota::QuotaUsage::new(monthly_quotas)),
         of(db, settings, invitations::Invitations),

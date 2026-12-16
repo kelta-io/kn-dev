@@ -243,7 +243,7 @@
     {
       "key": "core.audit.retention",
       "displayName": "Audit retention",
-      "description": "Deletes the tenant's audit entries older than audit.retention-days and lowers its audit storage usage; receipts stay. An armed run that deleted entries writes audit.retention-applied. Dry-run counts only (audit.retention.dry-run).",
+      "description": "Deletes the tenant's sealed audit blocks, per retention class, whose newest entry is older than the class's window (audit.retention.by-class, else audit.retention-days), oldest first and whole blocks only; leaves the chain's anchor and lowers the audit storage usage; receipts stay. An armed run that deleted entries writes audit.retention-applied per class. Dry-run counts only (audit.retention.dry-run).",
       "owner": "core",
       "scopes": [
         "tenant",
@@ -1034,6 +1034,83 @@
         "backoffSeconds": 60
       },
       "since": "p9/10"
+    },
+    {
+      "key": "core.audit.seal",
+      "displayName": "Audit seal",
+      "description": "Seals the tenant's unsealed audit entries into a signed Merkle block per retention class (spec p10/19 R26): when the oldest is older than audit.chain.seal-seconds or audit.chain.max-block-rows are waiting. An idle tenant seals nothing. Each block enqueues audit.block-sealed.",
+      "owner": "core",
+      "scopes": [
+        "tenant"
+      ],
+      "runsAs": "system",
+      "parametersSchema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "blocks",
+          "rows"
+        ],
+        "properties": {
+          "blocks": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "rows": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "timeoutSeconds": 300,
+      "retry": {
+        "maxAttempts": 3,
+        "backoffSeconds": 30
+      },
+      "since": "p10/19"
+    },
+    {
+      "key": "core.audit.rotate-signing-key",
+      "displayName": "Audit signing key rotation",
+      "description": "Rotates the platform's audit signing key when the active one is older than audit.chain.signing-key-max-age-days (spec p10/19 R27); the old public key stays. Idempotent: a run on any tenant's schedule rotates at most once per age window.",
+      "owner": "core",
+      "scopes": [
+        "tenant",
+        "platform"
+      ],
+      "runsAs": "system",
+      "parametersSchema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "rotated"
+        ],
+        "properties": {
+          "rotated": {
+            "type": "boolean"
+          },
+          "kid": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "timeoutSeconds": 120,
+      "retry": {
+        "maxAttempts": 3,
+        "backoffSeconds": 60
+      },
+      "since": "p10/19"
     }
   ]
 }

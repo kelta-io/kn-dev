@@ -326,3 +326,12 @@ digest, and callers pass `secrets: inherit` so each Environment's `KN_API_TOKEN`
 job. `.github/scripts/selftest-config.sh` checks it under `ci-template-selftest.yml`.
 `config-staging.yml` applies `samples/staging-tree/` to staging's sample tenant on each pin and
 then checks drift (spec `specs/ops/homelab-staging.md` §6 V11).
+
+## `kn audit` (kn-dev spec p10/19 R37, R42)
+
+- `kn audit verify <export-dir | files...>`: the offline verifier (`kn_audit::verify`); no database and
+  no network. Exit `0` verified, `1` failed (the first failure, class and block named), `78`
+  unreadable bundle.
+- `kn audit redact --tenant <slug> --user <id> [--login <login>]`: removes the user's personal members
+  from the tenant's stored audit rows through `audit_redact`; leaves every leaf and block valid. Needs
+  the `DATABASE_*` values only. (Its audit entry `audit-row.redacted` is not written yet.)

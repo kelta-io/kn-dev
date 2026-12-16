@@ -765,3 +765,19 @@
 /kn-protocol/openapi/core/data-snapshots.yaml @cklinker
 # spec p10/07: the stored snapshot's collection: read-only to every caller but its own routes
 /kn-core/metadata/system/collections/data-snapshots.json @cklinker
+# spec p10/19: the audit seal, retention, verify and signing-key modules: the leaf, the block signature, whole-block deletion and the anchor (R22-R29, R34)
+/kn-core/crates/kn-core/src/audit_chain/ @cklinker
+# spec p10/19: the audit tables' column privileges (append-only by privilege, R28) and the SECURITY DEFINER retention and redaction functions
+/kn-core/crates/kn-core/migrations/0310_audit_store.sql @cklinker
+# spec p10/19: the verifier every audit export and the online check run: what makes a chain verified (R35)
+/kn-sdk-rust/crates/kn-audit/src/verify.rs @cklinker
+# spec p10/19: the verifier's parts: the export bundle reader and the walk
+/kn-sdk-rust/crates/kn-audit/src/verify/ @cklinker
+# spec p10/19: the leaf hash and personal-member commitments: what an audit row's proof covers (R22)
+/kn-sdk-rust/crates/kn-audit/src/leaf.rs @cklinker
+# spec p10/19: the block hash a signature covers (R25)
+/kn-sdk-rust/crates/kn-audit/src/block.rs @cklinker
+# spec p10/19: the Merkle root of a block's leaves (R25)
+/kn-sdk-rust/crates/kn-audit/src/merkle.rs @cklinker
+# spec p10/19: the golden vectors that pin the leaf, commitment and block bytes (R22)
+/kn-protocol/schemas/events/examples/audit-leaf.golden.json @cklinker

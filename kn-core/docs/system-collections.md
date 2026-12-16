@@ -330,6 +330,11 @@ Audit events · table `audit_event` · core package · kind `log` · tenancy `te
 | `severity` | `STRING` | `severity` | required, ≤ 10 chars | Copied from the entry when stored. |
 | `occurredAt` | `DATETIME` | `occurred_at` | required | When the action happened. |
 | `actorType` | `STRING` | `actor_type` | required, ≤ 20 chars | user, platform-admin, operator, system or anonymous. |
+| `actorKind` | `STRING` | `actor_kind` | ≤ 20 chars | How the actor acted (spec p10/19 R1): person, token, app, service, delegated, agent, platform-admin, operator, system or anonymous. |
+| `actorViaModule` | `STRING` | `actor_via_module` | ≤ 63 chars | The module install an actor acted through (R3). |
+| `actorViaKind` | `STRING` | `actor_via_kind` | ≤ 20 chars | The install's kind: integration or agent (R3). |
+| `retentionClass` | `STRING` | `retention_class` | ≤ 32 chars | The chain and retention window of the row (R22a). |
+| `blockNo` | `LONG` | `block_no` |  | The block the row was sealed into; null until sealed (R25). |
 | `actor` | `LOOKUP` → `users` | `actor_id` |  | The acting user; null unless actorType is user. |
 | `actorVia` | `LOOKUP` → `users` | `actor_via_id` |  | The module install's service principal the actor acted through with a delegated token (kn-dev spec p5/01 C18); null otherwise. |
 | `actorOrgNode` | `LOOKUP` → `org-nodes` | `actor_org_node_id` | required | The org node the actor acted at (kn-dev spec p9/06 R56): a user's bound node, the root for every other actor and for system work. |

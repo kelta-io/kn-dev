@@ -597,11 +597,17 @@ mod tests {
             "approval_assignment",
             "approval_process",
             "approval_request",
+            "audit_block",
+            "audit_chain_anchor",
             "audit_event",
+            "audit_export",
+            "audit_export_part",
             "audit_intake_key",
             "audit_pending",
             "audit_receipt",
             "audit_storage_usage",
+            "audit_touch_window",
+            "audit_verification",
             "auth_method",
             "authz_revision",
             "auto_number_counter",
@@ -875,11 +881,14 @@ mod tests {
             "approval_assignment",
             "approval_process",
             "approval_request",
-            "audit_event",
+            "audit_export",
+            "audit_export_part",
             "audit_intake_key",
             "audit_pending",
             "audit_receipt",
             "audit_storage_usage",
+            "audit_touch_window",
+            "audit_verification",
             "auth_method",
             "authz_revision",
             "auto_number_counter",
@@ -1002,7 +1011,6 @@ mod tests {
             "permission",
             "personal_access_token",
             "platform_admin",
-            "platform_audit_event",
             "platform_audit_pending",
             "platform_audit_receipt",
             "platform_credential",
@@ -1074,6 +1082,23 @@ mod tests {
             .flat_map(|t| dml.iter().map(|p| ((*t).to_owned(), (*p).to_owned())))
             // Kn-dev spec p4/05 C17: the module dead-letter view is read-only.
             .chain([("tenant_module_dead_letter".to_owned(), "SELECT".to_owned())])
+            // Kn-dev spec p10/19 R28: the audit tables are append-only by privilege; the two sealing
+            // columns' `UPDATE` is a column privilege, which this table-level list does not show.
+            .chain(
+                [
+                    "audit_event",
+                    "platform_audit_event",
+                    "audit_block",
+                    "platform_audit_block",
+                ]
+                .into_iter()
+                .flat_map(|t| ["INSERT", "SELECT"].map(|p| (t.to_owned(), p.to_owned()))),
+            )
+            .chain(
+                ["audit_chain_anchor", "platform_audit_chain_anchor"]
+                    .into_iter()
+                    .map(|t| (t.to_owned(), "SELECT".to_owned())),
+            )
             .collect();
         expected.sort();
         assert_eq!(grants, expected, "DML only, and none on tenant_db_role (kn_platform's)");

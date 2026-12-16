@@ -100,6 +100,12 @@ pub enum Command {
         #[command(subcommand)]
         command: crate::node_usage::OrgTreeCommand,
     },
+    /// The audit chain (kn-dev spec p10/19 R37, R42): `audit verify`, `audit redact`.
+    Audit {
+        /// What to do.
+        #[command(subcommand)]
+        command: crate::audit_chain::cli::AuditCommand,
+    },
 }
 
 /// `kn-core config …`: `DATABASE_*` only.
@@ -301,6 +307,39 @@ pub fn main() -> ExitCode {
         Command::Ui { command } => ui(command),
         Command::Config { command } => config(command),
         Command::OrgTree { command } => org_tree_with(command, &[crate::config::VARS]),
+        Command::Audit { command } => audit_with(command, &[crate::config::VARS]),
+    }
+}
+
+/// `audit verify <export>` (no configuration at all) and `audit redact --tenant … --user …`
+/// (the `DATABASE_*` values only). Exit `0` done or verified, `1` failed, `78` unreadable or a
+/// config problem.
+pub fn audit_with(command: crate::audit_chain::cli::AuditCommand, declared: &[ServiceVars]) -> ExitCode {
+    use crate::audit_chain::cli::AuditCommand;
+    match command {
+        AuditCommand::Verify { paths } => crate::audit_chain::cli::verify(&paths, &mut std::io::stdout().lock()),
+        AuditCommand::Redact { tenant, user, login } => {
+            let config = match database_config(declared) {
+                Ok(config) => config,
+                Err(code) => return code,
+            };
+            if let Err(code) = load_distribution(&config.database) {
+                return code;
+            }
+            run_command(async move {
+                let db = Db::connect(&config.database, DbOptions::default())?;
+                let done = crate::audit_chain::cli::redact(
+                    &db,
+                    &tenant,
+                    user,
+                    login.as_deref(),
+                    &mut std::io::stdout().lock(),
+                )
+                .await;
+                db.close().await;
+                done
+            })
+        }
     }
 }
 

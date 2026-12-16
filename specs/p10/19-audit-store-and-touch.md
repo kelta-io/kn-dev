@@ -1,6 +1,6 @@
 # P10.19 — The audit store and the touch SDK: tamper-evident audit, actor kinds, one way to record and read
 
-> **Status:** 🟡 Partly built (2026-12-16): the contracts, the actor kind end to end, and the leaf, Merkle, block and verifier library are in (see Implementation outcomes at the end). The store migration, writer, sealer, retention, API, touch, recording surface and commands are not. Draft of 2026-12-15. Security slice: it changes the audit writer, the audit table's
+> **Status:** 🟡 Partly built (2026-12-16, second piece): the contracts, the actor kind, the leaf, Merkle, block and verifier library, the store migration (`0310`), the writer's leaf, the sealer, the signing-key ring and its rotation, whole-block retention with the anchor, the online verifier, `kn audit verify` and `kn audit redact`, the settings, job types, schedules, permissions and `audit-events` attributes are in (see Implementation outcomes). Not built: the `audit-verifications`, `audit-exports` and `audit-signing-keys` routes and the export builder, the platform chain's seal job, the `audit-events` filters and a record's trail, touch (R10-R14), the recording surface (R15-R19: `POST /api/audit-records`, the `kn-core.audit` port, the `audit.record` tool, `custom.*` types), the `ERASURE` write source and `erasureDeleteAllowed`, and the acceptance specs. Draft of 2026-12-15. Security slice: it changes the audit writer, the audit table's
 > privileges, the audit event contract and what is signed, and adds a signing key. Craig reviews
 > the spec; the reviewer bot reviews it too.
 > **Repos:** kn-core (`kn-core` `audit_writer`, `core-jobs`, `core-metadata`, `core-authz`),
@@ -311,3 +311,38 @@ with golden vectors computed by an independent script. Resolved "to confirm" ite
   be extended, with a `mirror_does_not_widen_audit_privileges` test.
 - The `ERASURE` write source (p10/04 ledger) and `erasureDeleteAllowed` forced false on ledger collections
   are not yet done (p10/08).
+
+## Implementation outcomes (second piece, 2026-12-16)
+
+Built: `0310_audit_store.sql` (columns, `audit_block`, `audit_chain_anchor`, `audit_signing_key`,
+`audit_verification`, `audit_export`, `audit_export_part`, `audit_touch_window`, the platform twins, the column
+grants, the seal guard trigger, `audit_retention_delete`, `platform_audit_retention_delete`,
+`audit_redact`); kn-db's `mirror_app_grants` now mirrors column-level privileges (test
+`mirror_does_not_widen_audit_privileges`); `kn_core::audit_chain` (`Stored` the writer's leaf, `keys`,
+`seal`, `retention`, `verify`, `rows`, `cli`); the job types `core.audit.seal` and
+`core.audit.rotate-signing-key` and their seeded schedules; the `audit.chain.*`, `audit.verify.*`,
+`audit.export.*`, `audit.touch.*`, `audit.record.*`, `audit.custom-types.max` and `audit.retention.by-class`
+settings; `VIEW_AUDIT` and `WRITE_AUDIT`; `audit-events`' `actorKind`, `actorViaModule`, `actorViaKind`,
+`retentionClass` and `blockNo` attributes and its `VIEW_AUDIT` read gate.
+
+Decisions and spec changes:
+
+- **The settings key is `audit.retention.by-class`**, category `retention`: core-settings' name check
+  refuses a `-days` suffix on a non-integer, and its retention test wants every `*retention*` key in
+  category `retention`. R22a and R43 read accordingly.
+- **Every new table has a `uuid` id** (`PRIMARY KEY (tenant_id, id)` on the tenant tables) with the chain key
+  `(tenant, class, block_no)` as a `UNIQUE`: the schema conventions (ids are uuid) apply to chain tables too. The
+  tenant tables are tree-scope exceptions (tenant-wide ledgers, read and written at the root).
+- **The application role holds no privilege at all on `audit_signing_key`**: only the owner's `PlatformTx`
+  reaches it (forced RLS, no policy), so `UPDATE (state, retired_at)` is not granted.
+- **The ring is read per use, never cached** (rule 3): no `ConfigChanged` for `audit-signing-keys` is needed
+  until the verify and export routes cache keys; the sealer opens the active key once per run.
+- **`core.audit.rotate-signing-key` is a tenant-schedulable type** (scopes `tenant`, `platform`): the seeded
+  schedule runs it per tenant and the rotation is idempotent under an advisory lock, because the job engine has
+  no platform-only schedule yet.
+- `core-jobs`' `retention::audit` is replaced by `kn_core::audit_chain::retention` (whole blocks, per class).
+  `audit_retention_delete` runs as the owner, inside the caller's tenant transaction, so the table's
+  `tenant_isolation` still bounds it.
+- `kn audit redact` redacts the user's rows through `audit_redact` but does not yet write its
+  `audit-row.redacted` entry.
+

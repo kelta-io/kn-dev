@@ -80,7 +80,8 @@
       "name": "audit-events",
       "readOnly": true,
       "readPermission": [
-        "MANAGE_USERS"
+        "MANAGE_USERS",
+        "VIEW_AUDIT"
       ],
       "source": "collections/audit-events.json"
     },
