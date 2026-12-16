@@ -182,14 +182,14 @@ For Craig. Each has my recommendation.
 | R4 | `calendars.spec.ts › a member cannot write a calendar; a non-root binding cannot; bulk rows are checked per row` | black-box |
 | R5 | `calendars.spec.ts › overlapping rules of one calendar are 409 RANGE_OVERLAP; workDays must not be empty` | black-box |
 | R6 | `calendars.spec.ts › one day per date; holiday and working exceptions` | black-box |
-| R7 | `core_calendars::resolve::tests::child_exception_beats_parent`, `…::rule_chain_picks_first_covering`, `…::undefined_date_is_not_a_guess`; `calendars.spec.ts › a date outside every rule is 422 CALENDAR_NOT_DEFINED` | kn-core unit; black-box |
-| R8 | `core_calendars::periods::tests::vectors` (weekly, fortnight, monthly, quarterly, `[1,16]`, a month-end anchor, a leap year); `calendars.spec.ts › an anchor the pattern cannot generate is refused` | kn-core unit; black-box |
-| R9, R14 | `core_calendars::cutoff::tests::offset_roll_and_time`, `…::anchor_rules`; `calendars.spec.ts › a cutoff three working days before the period end` | kn-core unit; black-box |
-| R10 | `core_calendars::ops::tests::add_between_roll_vectors` (shared file `kn-protocol/schemas/calendars/vectors.json`) | kn-core unit |
-| R11 | `calendars.spec.ts › a range past calendar.max-range-days is 400; an all-holiday calendar is CALENDAR_NO_WORKING_DAY`; `core_calendars::ops::tests::loads_each_window_once` | black-box; kn-core unit |
+| R7 | `core_calendars::eval::tests::child_exception_beats_parent`, `…::rule_chain_picks_first_covering`, `…::undefined_date_is_not_a_guess`; `calendars.spec.ts › a date outside every rule is 422 CALENDAR_NOT_DEFINED` | kn-core unit; black-box |
+| R8 | `core_calendars::periods::tests::vectors` and `core_calendars::eval::tests::run_vectors` (weekly, fortnight, monthly, quarterly, `[1,16]`, a month-end anchor, a leap year); `calendars.spec.ts › an anchor the pattern cannot generate is refused` | kn-core unit; black-box |
+| R9, R14 | `core_calendars::eval::tests::add_between_roll_vectors`, `…::anchor_rules`; `calendars.spec.ts › a cutoff three working days before the period end` | kn-core unit; black-box |
+| R10 | `core_calendars::eval::tests::add_between_roll_vectors` (shared file `kn-protocol/schemas/calendars/vectors.json`) | kn-core unit |
+| R11 | `calendars.spec.ts › a range past calendar.max-range-days is 400; an all-holiday calendar is CALENDAR_NO_WORKING_DAY`; `core_calendars::eval::tests::loads_each_window_once` | black-box; kn-core unit |
 | R12, R13 | `core_calendars::tz::tests::gap_and_overlap` (America/New_York, Europe/Amsterdam), `…::instant_to_date_in_the_calendars_zone`; `calendars.spec.ts › an instant without an offset is 400` | kn-core unit; black-box |
 | R15 | `calendars.spec.ts › a flow's cutoff uses the step's start; an explicit at is honoured` | black-box |
-| R16 | `calendars.spec.ts › a holiday written now is seen by the next evaluation`; `core_calendars::tests::no_cache_outlives_a_request` | black-box; kn-core unit |
+| R16 | `calendars.spec.ts › a holiday written now is seen by the next evaluation`; `core_calendars::eval::tests::no_cache_outlives_a_request` | black-box; kn-core unit |
 | R17 | `calendars.spec.ts › unknown calendar, schedule and rule are 400 reference` | black-box |
 | R18 | `calendars.spec.ts › the evaluation resource answers each operation and is not stored`; route-table snapshot | black-box; kn-core unit |
 | R19, R20 | `calendars.spec.ts › a flow waits for a cutoff: calendar.cutoff feeds a wait's timestampPath; a past cutoff continues at once; an edit after the wait started does not move it` | black-box |

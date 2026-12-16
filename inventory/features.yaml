@@ -9675,12 +9675,31 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/20"
   target: { repo: kn-core, phase: 10 }
-  status: planned
-  owns: []
+  status: complete
+  owns:
+    - "system-collection:calendars"
+    - "system-collection:calendar-rules"
+    - "system-collection:calendar-days"
+    - "system-collection:period-schedules"
+    - "system-collection:cutoff-rules"
+    - "table:calendar"
+    - "table:calendar_rule"
+    - "table:calendar_day"
+    - "table:period_schedule"
+    - "table:cutoff_rule"
   docs:
     - "kn-dev:specs/p10/20-calendar-and-cutoffs.md"
-  tests: []
-  notes: ""
+  tests:
+    - "kn-core:records_it::calendars::calendar_rules_answer_at_the_field"
+    - "kn-core:records_it::calendars::concurrent_parent_writes_cannot_close_a_loop"
+    - "kn-core:records_it::calendars::overlapping_rules_answer_409"
+    - "kn-core:records_it::calendars::a_calendar_in_use_is_not_deleted"
+    - "kn-core:records_it::calendars::migration_range_key_names_are_the_computed_ones"
+    - "kn-core:core_settings::seed::tests::calendar_settings_and_quotas"
+    - "kn-dev:acceptance/automation/tests/calendars.spec.ts"
+  notes: |
+    Slice p10/20 part 1 built 2026-12-16: five tenant system collections (`treeScope` is `root-write`, a node reads and only the root writes), the range keys of p2/48 on a packaged collection, hooks in `core-calendars`, `MANAGE_CALENDARS`, settings and quotas, migration `0260_calendars.sql`.
+
 
 - id: core.calendars.evaluate
   name: "Calendars and cutoffs (evaluate)"
@@ -9689,12 +9708,27 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/20"
   target: { repo: kn-core, phase: 10 }
-  status: planned
-  owns: []
+  status: complete
+  owns:
+    - "endpoint:worker:POST /api/calendar-evaluations"
   docs:
     - "kn-dev:specs/p10/20-calendar-and-cutoffs.md"
-  tests: []
-  notes: ""
+  tests:
+    - "kn-core:core_calendars::eval::tests::add_between_roll_vectors"
+    - "kn-core:core_calendars::eval::tests::child_exception_beats_parent"
+    - "kn-core:core_calendars::eval::tests::rule_chain_picks_first_covering"
+    - "kn-core:core_calendars::eval::tests::undefined_date_is_not_a_guess"
+    - "kn-core:core_calendars::eval::tests::bounds"
+    - "kn-core:core_calendars::eval::tests::loads_each_window_once"
+    - "kn-core:core_calendars::eval::tests::no_cache_outlives_a_request"
+    - "kn-core:core_calendars::eval::tests::anchor_rules"
+    - "kn-core:core_calendars::periods::tests::vectors"
+    - "kn-core:core_calendars::tz::tests::gap_and_overlap"
+    - "kn-core:authz_it::record_tools::calendar_tools_answer_in_a_step"
+    - "kn-dev:acceptance/automation/tests/calendars.spec.ts"
+  notes: |
+    Slice p10/20 part 1: `POST /api/calendar-evaluations`, the six `calendar.*` flow tools, shared vectors `kn-protocol/schemas/calendars/vectors.json`.
+
 
 - id: core.calendars.schedules
   name: "Calendars and cutoffs (schedules)"
@@ -9703,12 +9737,22 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/20"
   target: { repo: kn-core, phase: 10 }
-  status: planned
-  owns: []
+  status: complete
+  owns:
+    - "queue-kind:core.calendar.rescan"
   docs:
     - "kn-dev:specs/p10/20-calendar-and-cutoffs.md"
-  tests: []
-  notes: ""
+  tests:
+    - "kn-core:core_calendars::slots::tests::saturday_skips_or_moves_with_the_same_local_time"
+    - "kn-core:records_it::calendars::a_job_skips_moves_or_fails_on_a_non_working_day"
+    - "kn-core:records_it::calendars::shifted_slots_run_once_across_replicas"
+    - "kn-core:records_it::calendars::two_slots_on_one_date_are_one_run"
+    - "kn-core:records_it::calendars::rescan_is_enqueued_in_the_write_and_deduped"
+    - "kn-core:records_it::calendars::stale_next_run_at_is_corrected_at_due_time"
+    - "kn-core:records_it::calendars::a_job_names_a_calendar_it_needs"
+  notes: |
+    Slice p10/20 part 1: `scheduled-jobs.calendar` and `onNonWorkingDay` (`run`, `skip`, `next`, `previous`), `NON_WORKING_DAY` skips, `CALENDAR_NOT_DEFINED` failures and the `core.calendar.rescan` queue kind.
+
 
 - id: core.formula.calendar
   name: "Calendars and cutoffs (calendar)"
@@ -9718,8 +9762,12 @@
   why: "Kelta Next only (2026-12-15): slice p10/20"
   target: { repo: kn-core, phase: 10 }
   status: planned
-  owns: []
+  owns:
+
   docs:
     - "kn-dev:specs/p10/20-calendar-and-cutoffs.md"
-  tests: []
-  notes: ""
+  tests:
+
+  notes: |
+    Part 2 of spec p10/20 (R25-R27, the formula functions) is not built: it is its own PR (spec p10/20 section 5, question 4).
+
