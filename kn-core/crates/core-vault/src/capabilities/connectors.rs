@@ -210,8 +210,13 @@ fn key_verifies(key: &str, input: &Inbound<'_>) -> bool {
 /// `connector-webhook-secret`), and answers [`Verification::Verified`] when the material verifies
 /// under `key` or `previousKey`. The caller checked the credential row (type, `active`, that its
 /// `connector` is the connector's name, which `slot`'s binding digest also seals).
-pub fn connectors_inbound(keys: &FieldKeys, slot: &Slot<'_>, envelope: &[u8], input: &Inbound<'_>) -> Verification {
-    let plaintext = match seal::open_zeroizing(keys, slot, envelope) {
+pub async fn connectors_inbound(
+    keys: &FieldKeys,
+    slot: &Slot<'_>,
+    envelope: &[u8],
+    input: &Inbound<'_>,
+) -> Verification {
+    let plaintext = match seal::open_zeroizing(keys, slot, envelope).await {
         Ok(plaintext) => plaintext,
         Err(failure) => return Verification::Refused(Refusal::Unavailable(failure.reason())),
     };
@@ -259,7 +264,7 @@ pub struct HeaderNames<'a> {
 /// `connectors.inbound-selftest` (R38): signs `body` with the connector's own key so core can
 /// send the connector's route a message of its scheme without the key leaving the vault. The
 /// answer holds the signature headers only.
-pub fn connectors_inbound_selftest(
+pub async fn connectors_inbound_selftest(
     keys: &FieldKeys,
     slot: &Slot<'_>,
     envelope: &[u8],
@@ -273,8 +278,9 @@ pub fn connectors_inbound_selftest(
         encoding,
         signed,
     } = format;
-    let plaintext =
-        seal::open_zeroizing(keys, slot, envelope).map_err(|failure| Refusal::Unavailable(failure.reason()))?;
+    let plaintext = seal::open_zeroizing(keys, slot, envelope)
+        .await
+        .map_err(|failure| Refusal::Unavailable(failure.reason()))?;
     let secret = serde_json::from_slice::<Keys<'_>>(plaintext.expose())
         .map_err(|_| Refusal::Unavailable("the secret is not a connector-webhook-secret"))?;
     let stamp = now.to_string();

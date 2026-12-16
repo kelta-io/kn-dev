@@ -164,8 +164,10 @@ mod tests {
     const BODY: &[u8] = br#"{"test": 2432232314}"#;
     const SIGNATURE: &str = "v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=";
 
-    fn keys() -> FieldKeys {
-        FieldKeys::ephemeral([3; 32], Vec::new()).unwrap()
+    /// One ephemeral set per process: a DEK made by one test's seal opens in another's open.
+    fn keys() -> &'static FieldKeys {
+        static KEYS: std::sync::OnceLock<FieldKeys> = std::sync::OnceLock::new();
+        KEYS.get_or_init(|| FieldKeys::ephemeral([3; 32], Vec::new()).unwrap())
     }
 
     fn binding(flow: &str) -> BindingDigest {
@@ -384,8 +386,11 @@ mod tests {
         }
     }
 
-    fn connector_envelope(slot: &Slot<'_>, secret: serde_json::Value) -> Vec<u8> {
-        seal::seal(&keys(), slot, &Secret::new(secret), 4096).unwrap().envelope
+    async fn connector_envelope(slot: &Slot<'_>, secret: serde_json::Value) -> Vec<u8> {
+        seal::seal(keys(), slot, &Secret::new(secret), 4096)
+            .await
+            .unwrap()
+            .envelope
     }
 
     fn hmac_hex(key: &str, parts: &[&[u8]]) -> String {
@@ -412,8 +417,8 @@ mod tests {
     }
 
     /// R24: each scheme verifies, the wrong key is refused, and a rotated key verifies with both.
-    #[test]
-    fn each_scheme_verifies_and_a_rotation_verifies_with_both() {
+    #[tokio::test]
+    async fn each_scheme_verifies_and_a_rotation_verifies_with_both() {
         let (tenant, credential) = (Uuid::now_v7(), Uuid::now_v7());
         let slot = connector_slot(tenant, credential, "screening");
         let keys = keys();
@@ -425,7 +430,8 @@ mod tests {
         let envelope = connector_envelope(
             &slot,
             json!({"key": "current-key-0001", "previousKey": "previous-key-001"}),
-        );
+        )
+        .await;
         for tag in [&good, &old] {
             let sig = [tag.as_bytes()];
             let ts = [&stamp[..]];
@@ -435,7 +441,8 @@ mod tests {
                     &slot,
                     &envelope,
                     &input(Scheme::HmacSha256Header, &sig, &ts, body)
-                ),
+                )
+                .await,
                 Verification::Verified
             );
         }
@@ -447,7 +454,8 @@ mod tests {
                 &slot,
                 &envelope,
                 &input(Scheme::HmacSha256Header, &sig, &ts, body)
-            ),
+            )
+            .await,
             Verification::Refused(Refusal::Signature)
         );
         // A stale timestamp under the hmac-over-timestamp scheme is refused.
@@ -456,7 +464,7 @@ mod tests {
         let sig = [good.as_bytes()];
         stale.signature = &sig;
         assert_eq!(
-            connectors_inbound(&keys, &slot, &envelope, &stale),
+            connectors_inbound(&keys, &slot, &envelope, &stale).await,
             Verification::Refused(Refusal::Signature)
         );
         // The body signed alone, base64.
@@ -473,7 +481,7 @@ mod tests {
         let sig = [tag.as_bytes()];
         plain.signature = &sig;
         assert_eq!(
-            connectors_inbound(&keys, &slot, &envelope, &plain),
+            connectors_inbound(&keys, &slot, &envelope, &plain).await,
             Verification::Verified
         );
         // The shared secret header.
@@ -484,7 +492,8 @@ mod tests {
                 &slot,
                 &envelope,
                 &input(Scheme::SharedSecretHeader, &shared, &[], body)
-            ),
+            )
+            .await,
             Verification::Verified
         );
         let bad = [&b"current-key-0002"[..]];
@@ -494,7 +503,8 @@ mod tests {
                 &slot,
                 &envelope,
                 &input(Scheme::SharedSecretHeader, &bad, &[], body)
-            ),
+            )
+            .await,
             Verification::Refused(Refusal::Signature)
         );
         // Each header exactly once.
@@ -505,60 +515,78 @@ mod tests {
                 &slot,
                 &envelope,
                 &input(Scheme::SharedSecretHeader, &twice, &[], body)
-            ),
+            )
+            .await,
             Verification::Refused(Refusal::Signature)
         );
     }
 
     /// R24: Standard Webhooks, as p3/14 C8 with the connector's own secret.
-    #[test]
-    fn standard_webhooks_verifies_with_the_connectors_secret() {
+    #[tokio::test]
+    async fn standard_webhooks_verifies_with_the_connectors_secret() {
         let slot = connector_slot(Uuid::now_v7(), Uuid::now_v7(), "screening");
-        let envelope = connector_envelope(&slot, json!({"key": SECRET}));
+        let envelope = connector_envelope(&slot, json!({"key": SECRET})).await;
         let (id, ts, sig) = ([ID.as_bytes()], [TS.as_bytes()], [SIGNATURE.as_bytes()]);
         let mut message = input(Scheme::StandardWebhooks, &sig, &ts, BODY);
         message.id = &id;
         message.now = 1_614_265_330;
         assert_eq!(
-            connectors_inbound(&keys(), &slot, &envelope, &message),
+            connectors_inbound(&keys(), &slot, &envelope, &message).await,
             Verification::Verified
         );
         message.body = b"{}";
         assert_eq!(
-            connectors_inbound(&keys(), &slot, &envelope, &message),
+            connectors_inbound(&keys(), &slot, &envelope, &message).await,
             Verification::Refused(Refusal::Signature)
         );
     }
 
     /// R24: the secret binds to one connector (and one credential, tenant and type).
-    #[test]
-    fn the_secret_binds_to_one_connector() {
+    #[tokio::test]
+    async fn the_secret_binds_to_one_connector() {
         let (tenant, credential) = (Uuid::now_v7(), Uuid::now_v7());
         let own = connector_slot(tenant, credential, "screening");
-        let envelope = connector_envelope(&own, json!({"key": "current-key-0001"}));
+        let envelope = connector_envelope(&own, json!({"key": "current-key-0001"})).await;
         let shared = [&b"current-key-0001"[..]];
         let message = input(Scheme::SharedSecretHeader, &shared, &[], b"{}");
         assert_eq!(
-            connectors_inbound(&keys(), &own, &envelope, &message),
+            connectors_inbound(&keys(), &own, &envelope, &message).await,
             Verification::Verified
         );
         let unavailable = Verification::Refused(Refusal::Unavailable("tag"));
         for other in [
             connector_slot(tenant, credential, "payments"),
             connector_slot(tenant, Uuid::now_v7(), "screening"),
-            connector_slot(Uuid::now_v7(), credential, "screening"),
         ] {
-            assert_eq!(connectors_inbound(&keys(), &other, &envelope, &message), unavailable);
+            assert_eq!(
+                connectors_inbound(keys(), &other, &envelope, &message).await,
+                unavailable
+            );
         }
+        // Another tenant holds no DEK with this id.
+        assert_eq!(
+            connectors_inbound(
+                keys(),
+                &connector_slot(Uuid::now_v7(), credential, "screening"),
+                &envelope,
+                &message
+            )
+            .await,
+            Verification::Refused(Refusal::Unavailable("unknown-key"))
+        );
     }
 
     /// R24, R38: no capability answers the key; the self-test answers headers only, and the
     /// route accepts what it signed.
-    #[test]
-    fn connectors_inbound_never_returns_the_key() {
+    #[tokio::test]
+    async fn connectors_inbound_never_returns_the_key() {
         let source = include_str!("capabilities/connectors.rs");
         let production = source.split("#[cfg(test)]").next().unwrap();
-        for start in production.match_indices("\npub fn ").map(|(at, _)| at + 1) {
+        for start in production
+            .match_indices("\npub fn ")
+            .chain(production.match_indices("\npub async fn "))
+            .map(|(at, _)| at + 1)
+        {
             let rest = &production[start..];
             let signature = rest[..rest.find('{').expect("a body")].trim_end();
             assert!(
@@ -567,7 +595,7 @@ mod tests {
             );
         }
         let slot = connector_slot(Uuid::now_v7(), Uuid::now_v7(), "screening");
-        let envelope = connector_envelope(&slot, json!({"key": "current-key-0001"}));
+        let envelope = connector_envelope(&slot, json!({"key": "current-key-0001"})).await;
         let names = HeaderNames {
             signature: "x-signature",
             timestamp: Some("x-timestamp"),
@@ -585,6 +613,7 @@ mod tests {
             1_700_000_000,
             b"{}",
         )
+        .await
         .unwrap();
         assert!(signed.headers.iter().all(|(_, v)| !v.contains("current-key-0001")));
         let sig = [signed.headers[0].1.as_bytes()];
@@ -595,14 +624,15 @@ mod tests {
                 &slot,
                 &envelope,
                 &input(Scheme::HmacSha256Header, &sig, &ts, b"{}")
-            ),
+            )
+            .await,
             Verification::Verified
         );
     }
 
     /// R24: the comparison is `subtle`'s, in full, for both keys.
-    #[test]
-    fn compares_in_constant_time() {
+    #[tokio::test]
+    async fn compares_in_constant_time() {
         let source = include_str!("capabilities/connectors.rs");
         let production = source.split("#[cfg(test)]").next().unwrap();
         assert!(production.contains("ct_eq"));
