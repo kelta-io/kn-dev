@@ -28,6 +28,10 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::catalog::{self, RUN_KIND};
+use core_calendars::pg::PgStore;
+use core_calendars::slots::{Effective, OnNonWorkingDay, effective, local_date};
+use core_calendars::{Evaluator, Limits};
+
 use crate::cron::{self, Cron};
 use crate::run::timeout_ceiling;
 
@@ -70,9 +74,11 @@ struct Due {
     missed_runs: String,
     timeout_seconds: Option<i32>,
     next_run_us: Option<i64>,
+    /// The calendar's key and what a non-working day does (kn-dev spec p10/20 R21).
+    calendar: Option<(String, OnNonWorkingDay)>,
 }
 
-type DueRow = (Uuid, String, String, String, String, String, Option<i32>, Option<i64>);
+type DueRow = (Uuid, String, String, String, String, String, Option<i32>, Option<i64>, Option<String>, String);
 
 /// What one pass did, for tests and logs.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -151,7 +157,7 @@ impl Scheduler {
         let now = Timestamp::from_microsecond(now_us).unwrap_or(Timestamp::UNIX_EPOCH);
         let rows: Vec<DueRow> = sqlx::query_as(
             "SELECT id, job_type, cron, time_zone, overlap, missed_runs, timeout_seconds, \
-                    (extract(epoch FROM next_run_at) * 1000000)::bigint \
+                    (extract(epoch FROM next_run_at) * 1000000)::bigint, calendar, on_non_working_day \
              FROM scheduled_job \
              WHERE tenant_id = $1 AND active AND (next_run_at IS NULL OR next_run_at <= now()) \
              ORDER BY next_run_at NULLS FIRST, id LIMIT $2 FOR UPDATE SKIP LOCKED",
@@ -161,7 +167,12 @@ impl Scheduler {
         .fetch_all(tx.conn())
         .await?;
         let mut pass = Pass::default();
-        for (id, job_type, cron, time_zone, overlap, missed_runs, timeout_seconds, next_run_us) in rows {
+        for (id, job_type, cron, time_zone, overlap, missed_runs, timeout_seconds, next_run_us, calendar, on_non_working) in
+            rows
+        {
+            let calendar = calendar
+                .zip(OnNonWorkingDay::parse(&on_non_working))
+                .filter(|(_, mode)| *mode != OnNonWorkingDay::Run);
             let due = Due {
                 id,
                 job_type,
@@ -171,6 +182,7 @@ impl Scheduler {
                 missed_runs,
                 timeout_seconds,
                 next_run_us,
+                calendar,
             };
             pass += self.slot(&mut tx, &due, now, grace, ceiling).await?;
         }
@@ -207,6 +219,9 @@ impl Scheduler {
                 _ => break,
             }
         }
+        if due.calendar.is_some() {
+            return self.calendar_slot(tx, due, now, grace, ceiling, &schedule, &zone).await;
+        }
         let latest = *slots.last().unwrap_or(&first);
         let on_time = now.duration_since(latest).unsigned_abs() <= grace;
         let (run, missed) = match due.missed_runs.as_str() {
@@ -228,6 +243,77 @@ impl Scheduler {
             }
         }
         set_next(tx, due.id, schedule.next_after(now, &zone)).await?;
+        Ok(pass)
+    }
+
+    /// A job that follows a calendar (kn-dev spec p10/20 R22, R23, R24): each cron slot becomes an
+    /// effect (run, shifted run, skip, undefined), one run per local date, and the calendar is read
+    /// again here, at the slot's due time, which is the authority.
+    #[allow(clippy::too_many_arguments)]
+    async fn calendar_slot(
+        &self,
+        tx: &mut TenantTx<'_>,
+        due: &Due,
+        now: Timestamp,
+        grace: Duration,
+        ceiling: Duration,
+        schedule: &Cron,
+        zone: &jiff::tz::TimeZone,
+    ) -> kn_jobs::Result<Pass> {
+        let mut pass = Pass::default();
+        let Some((key, mode)) = due.calendar.clone() else {
+            return Ok(pass);
+        };
+        let first = due
+            .next_run_us
+            .and_then(|us| Timestamp::from_microsecond(us).ok())
+            .unwrap_or(now);
+        let limits = Limits::of(&self.settings, tx.tenant()).await;
+        let Some(events) = calendar_events(tx, limits, &key, mode, schedule, zone, first, now).await? else {
+            tracing::warn!(job = %due.id, calendar = %key, "a scheduled job's calendar cannot be read");
+            set_next(tx, due.id, now.checked_add(jiff::SignedDuration::from_hours(1)).ok()).await?;
+            return Ok(pass);
+        };
+        let next = events.iter().map(|(at, _)| *at).find(|at| *at > now);
+        let mut runs: Vec<Timestamp> = Vec::new();
+        for (at, effect) in events.iter().filter(|(at, _)| *at <= now) {
+            match effect {
+                Effective::Run(_) => runs.push(*at),
+                Effective::Skip => {
+                    skipped(tx, due, *at, "NON_WORKING_DAY").await?;
+                    pass.skipped += 1;
+                }
+                Effective::Undefined => {
+                    let id = Uuid::now_v7();
+                    insert_run(tx, id, due, *at, "QUEUED", None).await?;
+                    let detail = format!("no rule of calendar {key} covers {}", local_date(zone, *at));
+                    crate::run::finish(tx, id, crate::run::Finish::failed("CALENDAR_NOT_DEFINED", &detail)).await?;
+                    pass.skipped += 1;
+                }
+            }
+        }
+        if let Some(&latest) = runs.last() {
+            let on_time = now.duration_since(latest).unsigned_abs() <= grace;
+            let (run, missed) = match due.missed_runs.as_str() {
+                "skip" if on_time => (Some(latest), runs.len() > 1),
+                "skip" => (None, true),
+                _ => (Some(latest), false),
+            };
+            if missed {
+                let newest_missed = if run.is_some() { runs[runs.len() - 2] } else { latest };
+                skipped(tx, due, newest_missed, "MISSED").await?;
+                pass.skipped += 1;
+            }
+            if let Some(slot) = run {
+                if due.overlap == "skip" && in_progress(tx, due.id).await? {
+                    skipped(tx, due, slot, "OVERLAP").await?;
+                    pass.skipped += 1;
+                } else if self.queue_run(tx, due, slot, ceiling).await? {
+                    pass.queued += 1;
+                }
+            }
+        }
+        set_next(tx, due.id, next).await?;
         Ok(pass)
     }
 
@@ -283,6 +369,61 @@ async fn in_progress(tx: &mut TenantTx<'_>, job: Uuid) -> Result<bool, sqlx::Err
     .bind(job)
     .fetch_one(tx.conn())
     .await
+}
+
+/// The effects of the cron slots from `first` on, the ones due by `now` and the next after it,
+/// sorted by the time each takes effect, one run per local date (R22, R23). `None` when the
+/// calendar cannot be read.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn calendar_events(
+    tx: &mut TenantTx<'_>,
+    limits: Limits,
+    key: &str,
+    mode: OnNonWorkingDay,
+    schedule: &Cron,
+    zone: &jiff::tz::TimeZone,
+    first: Timestamp,
+    now: Timestamp,
+) -> Result<Option<Vec<(Timestamp, Effective)>>, sqlx::Error> {
+    let mut events: Vec<(Timestamp, Effective)> = Vec::new();
+    {
+        let mut evaluator = Evaluator::new(PgStore::new(tx), limits);
+        let Ok(chain) = evaluator.chain(key).await else {
+            return Ok(None);
+        };
+        let mut cron_slot = first;
+        let mut floor = None;
+        let mut beyond = 0;
+        for _ in 0..MAX_SLOTS {
+            let effect = effective(&mut evaluator, &chain, mode, zone, cron_slot, floor)
+                .await
+                .unwrap_or(Effective::Undefined);
+            let at = match effect {
+                Effective::Run(at) => at,
+                Effective::Skip | Effective::Undefined => cron_slot,
+            };
+            events.push((at, effect));
+            floor = Some(local_date(zone, cron_slot));
+            if cron_slot > now {
+                beyond += 1;
+                if beyond > 2 {
+                    break;
+                }
+            }
+            match schedule.next_after(cron_slot, zone) {
+                Some(next) => cron_slot = next,
+                None => break,
+            }
+        }
+    }
+    // One run per local date: the earliest effective time wins (R23).
+    events.sort_by_key(|(at, _)| *at);
+    let mut dates = std::collections::HashSet::new();
+    events.retain(|(at, effect)| match effect {
+        Effective::Run(_) => dates.insert(local_date(zone, *at)),
+        _ => true,
+    });
+    Ok(Some(events))
 }
 
 async fn insert_run(

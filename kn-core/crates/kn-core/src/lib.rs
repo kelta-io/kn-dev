@@ -832,6 +832,11 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
             ],
             handlers: vec![
                 (core_flow_runs::STEP_KIND, Arc::new(flow_engine.clone())),
+                // Kn-dev spec p10/20 R24: a calendar edit moves the schedules that follow it.
+                (
+                    core_jobs::calendar_rescan::RESCAN_KIND,
+                    Arc::new(core_jobs::calendar_rescan::Rescan::new(db.clone(), settings.clone())),
+                ),
                 // Kn-dev spec p9/12 R17: a suspended subtree's unfinished work, in batches.
                 (
                     core_org_tree::node_events::END_WORK_KIND,

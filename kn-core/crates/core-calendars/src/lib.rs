@@ -18,6 +18,7 @@ pub mod hooks;
 pub mod model;
 pub mod pg;
 pub mod periods;
+pub mod rescan;
 pub mod settings;
 pub mod slots;
 pub mod tz;

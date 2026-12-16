@@ -50,6 +50,7 @@ core-approvals.workspace = true
 core-flow-runs.workspace = true
 core-flows.workspace = true
 core-formula.workspace = true
+core-calendars.workspace = true
 core-jobs.workspace = true
 core-settings.workspace = true
 core-protection.workspace = true

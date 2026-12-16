@@ -11,7 +11,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use core_metadata::hooks::{DeleteGuard, HookContext, HooksBuilder, StoredRead, Trigger, ValidatorHook};
+use core_metadata::hooks::{DeleteGuard, EffectHook, HookContext, HooksBuilder, StoredRead, Trigger, ValidatorHook};
 use core_metadata::store::{Record, Tx};
 use core_metadata::{FieldError, WriteError};
 use core_model::Collection;
@@ -19,6 +19,8 @@ use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use jiff::civil::Date;
 use kn_db::TenantTx;
+use kn_jobs::JobQueue;
+use kn_outbox::PendingReceipt;
 use kn_settings::Settings;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
@@ -30,6 +32,10 @@ use crate::{Limits, periods, tz};
 pub const CALENDARS: &str = "calendars";
 /// `calendar-rules`.
 pub const CALENDAR_RULES: &str = "calendar-rules";
+/// `calendar-days`.
+pub const CALENDAR_DAYS: &str = "calendar-days";
+/// `scheduled-jobs`.
+pub const SCHEDULED_JOBS: &str = "scheduled-jobs";
 /// `period-schedules`.
 pub const PERIOD_SCHEDULES: &str = "period-schedules";
 /// `cutoff-rules`.
@@ -41,9 +47,14 @@ pub const CALENDAR_CYCLE: &str = "CALENDAR_CYCLE";
 pub const IN_USE: &str = "IN_USE";
 
 /// Binds every calendar hook on `builder`.
-pub fn bind(builder: HooksBuilder, settings: &Settings) -> HooksBuilder {
+pub fn bind(builder: HooksBuilder, settings: &Settings, queue: JobQueue) -> HooksBuilder {
     let settings = Arc::new(settings.clone());
+    let rescan = Arc::new(Rescan { queue });
     builder
+        .validator(SCHEDULED_JOBS, "calendar", Arc::new(JobCalendar))
+        .effect(CALENDARS, "rescan", Arc::new(Rescan { queue: rescan.queue.clone() }))
+        .effect(CALENDAR_RULES, "rescan", rescan.clone())
+        .effect(CALENDAR_DAYS, "rescan", rescan)
         .validator(CALENDARS, "zone-and-parent", Arc::new(CalendarRules { settings }))
         .validator(CALENDAR_RULES, "work-days", Arc::new(WorkDays))
         .validator(PERIOD_SCHEDULES, "anchor", Arc::new(ScheduleRules))
@@ -379,5 +390,84 @@ impl DeleteGuard for InUse {
 
     fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
         StoredRead::each(&Trigger::Delete, CALENDARS, &["key"])
+    }
+}
+
+/// R24: the write's own transaction carries the rescan job.
+struct Rescan {
+    queue: JobQueue,
+}
+
+impl EffectHook for Rescan {
+    fn after_write<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        previous: Option<&'a Record>,
+        stored: &'a Record,
+    ) -> BoxFuture<'a, Result<Vec<PendingReceipt>, WriteError>> {
+        async move {
+            let Some(tx) = tenant_tx(tx) else { return Ok(Vec::new()) };
+            // A calendar's own id, or the calendar a rule or a day belongs to.
+            let field = if context.collection.name() == CALENDARS { "id" } else { "calendar" };
+            let mut ids: Vec<Uuid> = id_of(stored, field).into_iter().collect();
+            // A rule moved to another calendar changes both.
+            ids.extend(previous.and_then(|p| id_of(p, field)).filter(|p| !ids.contains(p)));
+            for id in ids {
+                crate::rescan::enqueue(tx, &self.queue, id)
+                    .await
+                    .map_err(|e| WriteError::Internal(format!("enqueue {}: {e}", crate::rescan::KIND)))?;
+            }
+            Ok(Vec::new())
+        }
+        .boxed()
+    }
+}
+
+/// R21: a scheduled job's `calendar` names a calendar, and a non-`run` choice needs one.
+struct JobCalendar;
+
+impl ValidatorHook for JobCalendar {
+    fn validate<'a>(
+        &'a self,
+        _context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        _before: Option<&'a Record>,
+        after: &'a Record,
+    ) -> BoxFuture<'a, Result<Vec<FieldError>, WriteError>> {
+        async move {
+            let calendar = text(after, "calendar").filter(|c| !c.is_empty());
+            let mode = text(after, "onNonWorkingDay").unwrap_or("run");
+            let mut errors = Vec::new();
+            match calendar {
+                None if mode != "run" => errors.push(FieldError::new(
+                    "onNonWorkingDay",
+                    "calendarRequired",
+                    "a schedule that skips or moves on a non-working day needs a calendar",
+                )),
+                Some(key) => {
+                    if let Some(tx) = tenant_tx(tx) {
+                        let known: bool = sqlx::query_scalar(
+                            "SELECT EXISTS (SELECT 1 FROM calendar WHERE tenant_id = $1 AND key = $2)",
+                        )
+                        .bind(tx.tenant().as_uuid())
+                        .bind(key)
+                        .fetch_one(tx.conn())
+                        .await
+                        .map_err(internal("calendar"))?;
+                        if !known {
+                            errors.push(FieldError::new("calendar", "reference", format!("no calendar {key}")));
+                        }
+                    }
+                }
+                None => {}
+            }
+            Ok(errors)
+        }
+        .boxed()
+    }
+
+    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+        Vec::new()
     }
 }

@@ -319,6 +319,8 @@ fn bind_authorization(
     let builder = crate::record_tools::literals::Literals::bind(builder, settings);
     let builder = core_metadata::ui_messages::Rules::bind(builder);
     let builder = core_jobs::hooks::bind(builder, settings, core_jobs::engine::queue());
+    // Kn-dev spec p10/20: calendar rules, the rescan after a calendar edit, the jobs' calendar.
+    let builder = core_calendars::hooks::bind(builder, settings, core_jobs::engine::queue());
     // Spec p3/03: launch, retry and cancel of flow runs; a flow's delete guard; `flow.run` jobs.
     let builder = core_flow_runs::hooks::bind(builder, settings, core_jobs::engine::queue());
     // Spec p3/06 C17 (c): a row that runs as another user needs the writer to hold their rights;

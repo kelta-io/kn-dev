@@ -1132,6 +1132,8 @@ dependencies = [
  "jiff",
  "jiff-tzdb",
  "kn-db",
+ "kn-jobs",
+ "kn-outbox",
  "kn-settings",
  "serde_json",
  "sqlx",
@@ -1368,6 +1370,7 @@ dependencies = [
 name = "core-jobs"
 version = "0.0.0"
 dependencies = [
+ "core-calendars",
  "core-catalogs",
  "core-metadata",
  "core-model",
@@ -3689,6 +3692,7 @@ dependencies = [
  "core-api",
  "core-approvals",
  "core-authz",
+ "core-calendars",
  "core-catalogs",
  "core-config",
  "core-config-git",
