@@ -4,7 +4,7 @@
  * apis: 6b8971356bec7b08894595bccfcfa7b7cad0fe12f57435f8d88ea9c5a06b8398
  * approval-processes: 0d182ab269de8598801d028ccc5f02eae7bbd85cb78c45bec8f8f949f635155f
  * auth-methods: 1e2673a4af2a562d50d9aa14b073b434a4f10dd7948501129c69faf2d432fee4
- * collections: 8bc0341c643acd114c3658c64628ee3554cbf997f8cea42c539a4027e8f2a2fb
+ * collections: 1ce8cedf9bae8cf3d118c313121bbe8273f8ed4f6739d9ff2ec1a35f3ac772b5
  * components: b060debce9635f16f370bdceef72d9bd77e4ca8547b6285cf9f1bc3751623c21
  * connected-apps: 4f0ac376a989aef8d8fb74e698fac5875efa7c165d19ef8185e3cf0afc4c097e
  * credential-types: 5b95d0444e3191e8f57383de5b5d92def514ab17e7e17fbad3005df840236ad3
@@ -16,7 +16,7 @@
  * egress-hosts: 1b8b6e0cc7604ea17f5e4a02fd34169784b0c8291a8624cad2d03d9357d594e0
  * event-types: 4f47745f946829454b0da32e8778f606ad7f500ecdd5a6dec58050bc4e544fe5
  * field-types: 7fab99315eb270b7ad9e50ab84517df0df2c5eedb9992e82b70d4e5aa37db484
- * fields: d8a229ed069e4c91307e789beb2a31fd31b1ac1dc01470e859815dac0451979c
+ * fields: 03eb91ffba24e7248433d92c8c7a1e477b7602e38d4b7488b4f7ea4343e134c1
  * flow-tools: d7bbad9f2324312d916eac5fc5bb38a69928acc2fe74aedeaccfe8290d111e8e
  * flows: 2976544e26c8a033acac7d6f21878a2b40da7b594d9816b425f9e1fd69d1151b
  * global-picklists: bf57b5b4de95560864ebd4602dd04597ddb3d8895eff86f4ba04a4d73f39e735
@@ -845,6 +845,11 @@ export interface CollectionsAttributes {
    */
   readonly rangeKeys: NonNullable<JsonValue> | null;
   /**
+   * ledger
+   * Ledger: {"account", "amount", "effectiveDate", "dimensions"} names the fields of an append-only ledger of entries posted in balanced groups; empty when the collection is not a ledger.
+   */
+  readonly ledger: NonNullable<JsonValue> | null;
+  /**
    * ownerField
    * Field holding the owning user's id (a lookup to users, or createdBy); empty when records are not owned.
    * @maxLength 100
@@ -967,6 +972,11 @@ export interface CollectionsCreate {
    */
     readonly rangeKeys?: NonNullable<JsonValue> | null;
   /**
+   * ledger
+   * Ledger: {"account", "amount", "effectiveDate", "dimensions"} names the fields of an append-only ledger of entries posted in balanced groups; empty when the collection is not a ledger.
+   */
+    readonly ledger?: NonNullable<JsonValue> | null;
+  /**
    * ownerField
    * Field holding the owning user's id (a lookup to users, or createdBy); empty when records are not owned.
    * @maxLength 100
@@ -1082,6 +1092,11 @@ export interface CollectionsUpdate {
    * @default []
    */
     readonly rangeKeys?: NonNullable<JsonValue> | null;
+  /**
+   * ledger
+   * Ledger: {"account", "amount", "effectiveDate", "dimensions"} names the fields of an append-only ledger of entries posted in balanced groups; empty when the collection is not a ledger.
+   */
+    readonly ledger?: NonNullable<JsonValue> | null;
   /**
    * ownerField
    * Field holding the owning user's id (a lookup to users, or createdBy); empty when records are not owned.

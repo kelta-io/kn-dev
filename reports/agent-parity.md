@@ -10,12 +10,12 @@ where kn-mcp generates the operation's tool (spec [p8/05](../specs/p8/05-mcp-ope
 C7); a `tool`, `records` or `config` operation with none is not generated, unless a hand-written
 tool serves it.
 
-330 operations, 85 system collections.
+338 operations, 87 system collections.
 
 | Agent path | Operations |
 |---|---|
 | tool read | 96 |
-| never (refused) | 50 |
+| never (refused) | 58 |
 | never (platform) | 41 |
 | tool plan | 34 |
 | never (caller-credential) | 24 |
@@ -141,6 +141,19 @@ tool serves it.
 | GET | `/api/credentials/{id}` | getCredential | tool read | admin |  |
 | PATCH | `/api/credentials/{id}` | updateCredential | never (secret) |  | The body holds the secret. |
 | DELETE | `/api/credentials/{id}` | deleteCredential | tool plan | admin |  |
+
+### core/data-snapshots
+
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/api/data-snapshots` | listDataSnapshots | never (refused) |  | Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated. |
+| POST | `/api/data-snapshots` | captureDataSnapshot | never (refused) |  | Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated. |
+| GET | `/api/data-snapshots/{id}` | getDataSnapshot | never (refused) |  | Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated. |
+| PATCH | `/api/data-snapshots/{id}` | patchDataSnapshot | never (refused) |  | Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated. |
+| DELETE | `/api/data-snapshots/{id}` | deleteDataSnapshot | never (refused) |  | Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated. |
+| GET | `/api/data-snapshots/{id}/_diff` | diffDataSnapshot | never (refused) |  | Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated. |
+| GET | `/api/data-snapshots/{id}/_verify` | verifyDataSnapshot | never (refused) |  | Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated. |
+| GET | `/api/data-snapshots/{id}/items` | listDataSnapshotItems | never (refused) |  | Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated. |
 
 ### core/decisions
 
@@ -695,6 +708,7 @@ User collections are not listed: an agent reads and writes them directly, as the
 | credentials | config | yes | never | secret | Readable, since the secret is never served (rule 5); a write carries the secret. |
 | currencies | config | yes | plan |  | A currency decides what every stored amount means: an agent drafts plans a person approves (spec p10/03 R10). |
 | cutoff-rules | data | yes | plan |  | Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves (kn-dev spec p10/20 R4). |
+| data-snapshots (read-only) | log | yes | never | platform | The capture route and the flow tool snapshot.capture write a snapshot in the capture's own transaction; POST /api/data-snapshots captures one (kn-dev spec p10/07 R8). |
 | decision-tables | config | yes | plan |  | A decision table decides amounts, levels and rates that rules and approvals act on: an agent drafts plans a person approves (spec p10/05 R17). |
 | document-assets | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
 | document-templates | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
@@ -742,6 +756,7 @@ User collections are not listed: an agent reads and writes them directly, as the
 | scheduled-jobs | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
 | seal-rules | config | yes | plan |  | A seal rule decides who may change which records: an agent drafts plans a person approves (spec p2/47 R15). |
 | setting-values | config | yes | plan |  | A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A). |
+| snapshot-specs | config | yes | plan |  | A spec decides what a capture pins; an agent drafts plans a person approves (kn-dev spec p10/07 R7). |
 | tenant-module-applies (read-only) | log | yes | never | platform | The module apply records it; applies are plans a person approves. |
 | tenant-module-dead-letters (read-only) | log | yes | plan |  | Read-only to the records API: replayed and discarded through their own routes, as plans a person approves (security area). |
 | tenant-modules (read-only) | log | yes | plan |  | Read-only to the records API: written through tenant-module-plans and tenant-module-applies, which a person approves (security area). |

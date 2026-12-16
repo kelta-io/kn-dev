@@ -14,18 +14,18 @@ Owners that enforce the reach themselves: `core`, `kn-identity`, `module:kn-file
 
 | Owner | reach | self | subtree-admin | root-only | public | Total |
 |---|---:|---:|---:|---:|---:|---:|
-| core | 49 | 43 | 29 | 159 | 3 | 283 |
+| core | 57 | 43 | 29 | 159 | 3 | 291 |
 | kn-edge | 0 | 0 | 0 | 0 | 1 | 1 |
 | kn-identity | 0 | 7 | 13 | 8 | 29 | 57 |
 | kn-notify | 0 | 3 | 0 | 5 | 4 | 12 |
 | module:kn-files | 7 | 0 | 0 | 0 | 0 | 7 |
 | module:kn-mcp | 2 | 0 | 0 | 0 | 0 | 2 |
 | module:kn-observability | 0 | 0 | 0 | 8 | 0 | 8 |
-| **All** | **58** | **53** | **42** | **180** | **37** | **370** |
+| **All** | **66** | **53** | **42** | **180** | **37** | **378** |
 
 ## What a non-root binding reaches today
 
-58 `reach` operations (on collections whose `treeScope` is not `root`: 18 of 85 system collections, and every user collection), 53 `self` operations and 42 `subtree-admin` operations.
+66 `reach` operations (on collections whose `treeScope` is not `root`: 19 of 87 system collections, and every user collection), 53 `self` operations and 42 `subtree-admin` operations.
 
 ## Pending, by slice
 
@@ -156,6 +156,19 @@ The operations each slice is to open. A slice that opens none of them retags eac
 | GET | `/{slug}/api/credentials/{id}` | getCredential | root-only |  |
 | PATCH | `/{slug}/api/credentials/{id}` | updateCredential | root-only |  |
 | DELETE | `/{slug}/api/credentials/{id}` | deleteCredential | root-only |  |
+
+#### `openapi/core/data-snapshots.yaml`
+
+| Method | Path | Operation | Scope | Until |
+|---|---|---|---|---|
+| GET | `/{slug}/api/data-snapshots` | listDataSnapshots | reach |  |
+| POST | `/{slug}/api/data-snapshots` | captureDataSnapshot | reach |  |
+| GET | `/{slug}/api/data-snapshots/{id}` | getDataSnapshot | reach |  |
+| PATCH | `/{slug}/api/data-snapshots/{id}` | patchDataSnapshot | reach |  |
+| DELETE | `/{slug}/api/data-snapshots/{id}` | deleteDataSnapshot | reach |  |
+| GET | `/{slug}/api/data-snapshots/{id}/_diff` | diffDataSnapshot | reach |  |
+| GET | `/{slug}/api/data-snapshots/{id}/_verify` | verifyDataSnapshot | reach |  |
+| GET | `/{slug}/api/data-snapshots/{id}/items` | listDataSnapshotItems | reach |  |
 
 #### `openapi/core/decisions.yaml`
 
@@ -786,6 +799,7 @@ A `reach` records operation reaches a collection only when its `treeScope` is no
 | credentials | root |  |
 | currencies | root-write |  |
 | cutoff-rules | root-write |  |
+| data-snapshots | node | down |
 | decision-tables | root |  |
 | document-assets | root |  |
 | document-templates | root |  |
@@ -833,6 +847,7 @@ A `reach` records operation reaches a collection only when its `treeScope` is no
 | scheduled-jobs | root |  |
 | seal-rules | root |  |
 | setting-values | root |  |
+| snapshot-specs | root |  |
 | tenant-module-applies | root |  |
 | tenant-module-dead-letters | root |  |
 | tenant-modules | root |  |

@@ -3929,6 +3929,15 @@
       "detail": "Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves (kn-dev spec p10/20 R4)."
     },
     {
+      "name": "data-snapshots",
+      "kind": "log",
+      "readOnly": true,
+      "read": true,
+      "write": "never",
+      "reason": "platform",
+      "detail": "The capture route and the flow tool snapshot.capture write a snapshot in the capture's own transaction; POST /api/data-snapshots captures one (kn-dev spec p10/07 R8)."
+    },
+    {
       "name": "decision-tables",
       "kind": "config",
       "readOnly": false,
@@ -4315,6 +4324,14 @@
       "read": true,
       "write": "plan",
       "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A)."
+    },
+    {
+      "name": "snapshot-specs",
+      "kind": "config",
+      "readOnly": false,
+      "read": true,
+      "write": "plan",
+      "detail": "A spec decides what a capture pins; an agent drafts plans a person approves (kn-dev spec p10/07 R7)."
     },
     {
       "name": "tenant-module-applies",
