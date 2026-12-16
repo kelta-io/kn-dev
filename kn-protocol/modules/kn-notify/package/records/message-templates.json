@@ -498,7 +498,8 @@
           "code"
         ],
         "additionalProperties": false
-      }
+      },
+      "html": "<p>Your {{ tenant.brand.name }} verification code is {{ code }}.</p>"
     }
   ]
 }
