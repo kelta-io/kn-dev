@@ -53,6 +53,8 @@ pub(crate) enum ErrorKind {
     FxRateNotFound,
     /// `CONVERT` / `FXRATE`: neither an argument nor the default setting names a source.
     FxSourceRequired,
+    /// A host function (`LOOKUP`, `DECIDE`; kn-dev spec p10/05): the wire code is `FormulaError::code`.
+    Host,
     /// Registering a function whose name is reserved (a built-in).
     #[cfg(any(test, feature = "conformance"))]
     Registration,
@@ -82,6 +84,7 @@ impl ErrorKind {
             ErrorKind::MoneyCurrency => "money_currency",
             ErrorKind::FxRateNotFound => "fx_rate_not_found",
             ErrorKind::FxSourceRequired => "fx_source_required",
+            ErrorKind::Host => "host",
             #[cfg(any(test, feature = "conformance"))]
             ErrorKind::Registration => "registration",
         }
@@ -95,14 +98,27 @@ pub(crate) struct FormulaError {
     pub(crate) kind: ErrorKind,
     pub(crate) message: String,
     pub(crate) position: Option<u32>,
+    /// A stable wire code that replaces the kind's (host functions, kn-dev spec p10/05 C2).
+    pub(crate) code: Option<&'static str>,
 }
 
 impl FormulaError {
+    /// An error with its own wire `code` (`LOOKUP_NOT_FOUND`, `DECISION_NO_MATCH`, ...).
+    pub(crate) fn coded(code: &'static str, message: impl Into<String>) -> Self {
+        FormulaError {
+            kind: ErrorKind::Host,
+            message: message.into(),
+            position: None,
+            code: Some(code),
+        }
+    }
+
     pub(crate) fn new(kind: ErrorKind, message: impl Into<String>) -> Self {
         FormulaError {
             kind,
             message: message.into(),
             position: None,
+            code: None,
         }
     }
 
@@ -111,6 +127,7 @@ impl FormulaError {
             kind,
             message: message.into(),
             position: Some(position),
+            code: None,
         }
     }
 

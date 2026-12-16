@@ -55,6 +55,13 @@ pub(crate) enum Builtin {
     /// The rule-only comparison `ISCHANGED(field)` compiles to: the new value, then the stored one
     /// (kn-dev spec p2/47 R16). Not in [`ALL`]: no expression names it outside a rule.
     IsChanged,
+    /// `LOOKUP(...)` after the compile pass (kn-dev spec p10/05): host functions, see [`crate::host`].
+    /// Not in [`ALL`]: no expression names the private spelling.
+    Lookup,
+    /// `LOOKUPREQUIRED(...)` after the compile pass.
+    LookupRequired,
+    /// `DECIDE(...)` after the compile pass.
+    Decide,
 }
 
 pub(crate) const ALL: [Builtin; 29] = [
@@ -122,6 +129,9 @@ impl Builtin {
             Builtin::Convert => "CONVERT",
             Builtin::FxRate => "FXRATE",
             Builtin::IsChanged => "__ISCHANGED",
+            Builtin::Lookup => "__LOOKUP",
+            Builtin::LookupRequired => "__LOOKUPREQUIRED",
+            Builtin::Decide => "__DECIDE",
         }
     }
 
@@ -152,12 +162,16 @@ impl Builtin {
             | Builtin::Regex
             | Builtin::DateDiff
             | Builtin::IsChanged => 2,
-            Builtin::If => 3,
+            Builtin::If | Builtin::Decide => 3,
+            Builtin::Lookup | Builtin::LookupRequired => 6,
         }
     }
 
     pub(crate) fn lookup(upper_name: &str) -> Option<Builtin> {
-        ALL.iter().copied().find(|b| b.name() == upper_name)
+        ALL.iter()
+            .copied()
+            .chain([Builtin::Lookup, Builtin::LookupRequired, Builtin::Decide])
+            .find(|b| b.name() == upper_name)
     }
 
     /// [`Self::lookup`] inside a validation rule, where the prior-value comparison resolves too.
@@ -259,6 +273,9 @@ impl Builtin {
         if let Some(result) = crate::money_fns::call(self, args, env) {
             return result;
         }
+        if let Some(result) = crate::host::call(self, args, env) {
+            return result;
+        }
         Ok(match self {
             Builtin::Today => Value::Date(env.today()),
             Builtin::Now => Value::DateTime(env.now),
@@ -315,6 +332,9 @@ impl Builtin {
             | Builtin::Divide
             | Builtin::Convert
             | Builtin::FxRate => return Err(FormulaError::type_err("Money function misrouted")),
+            Builtin::Lookup | Builtin::LookupRequired | Builtin::Decide => {
+                return Err(FormulaError::type_err("Host function misrouted"));
+            }
             Builtin::DateDiff => {
                 let d1 = to_date(a0, env)?;
                 let d2 = to_date(&args[1], env)?;

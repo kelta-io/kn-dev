@@ -21,6 +21,8 @@ pub(crate) struct Env {
     /// The host's `fx-rates` rows (R13) and the default source setting (R15).
     pub(crate) rates: std::sync::Arc<[crate::money::RateRow]>,
     pub(crate) default_source: Option<std::sync::Arc<str>>,
+    /// The host that answers `LOOKUP` and `DECIDE` (kn-dev spec p10/05 C1); `None` on a pure surface.
+    pub(crate) host: Option<std::sync::Arc<dyn crate::host::FormulaHost>>,
 }
 
 impl Env {
@@ -33,6 +35,7 @@ impl Env {
             currencies: None,
             rates: std::sync::Arc::from(Vec::new()),
             default_source: None,
+            host: None,
         }
     }
 
@@ -45,6 +48,7 @@ impl Env {
             currencies: None,
             rates: std::sync::Arc::from(Vec::new()),
             default_source: None,
+            host: None,
         })
     }
 

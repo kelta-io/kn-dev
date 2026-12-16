@@ -38,10 +38,11 @@ pub struct Diagnostic {
 impl Diagnostic {
     fn from_error(error: FormulaError, runtime: bool) -> Self {
         let code = match error.kind {
+            _ if error.code.is_some() => error.code.unwrap_or_default().to_string(),
             ErrorKind::NotBoolean => "TYPE".to_string(),
             _ => error.kind.as_str().to_ascii_uppercase(),
         };
-        let message = if runtime {
+        let message = if runtime && error.code.is_none() {
             match error.kind {
                 ErrorKind::DivisionByZero => "Division by zero",
                 ErrorKind::DependencyError => "A formula dependency failed",
@@ -89,6 +90,10 @@ pub struct Environment {
     /// The setting `money.fx.default-source` (R15); the source when a call names none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_source: Option<String>,
+    /// The host that answers `LOOKUP` and `DECIDE` (kn-dev spec p10/05 C1); never serialized, and
+    /// absent on every client surface.
+    #[serde(skip)]
+    pub host: Option<Arc<dyn crate::host::FormulaHost>>,
 }
 
 impl Environment {
@@ -113,6 +118,7 @@ impl Environment {
             currencies: None,
             rates: Vec::new(),
             default_source: None,
+            host: None,
         })
     }
 
@@ -128,6 +134,7 @@ impl Environment {
         env.currencies = self.currencies.clone().map(Arc::new);
         env.rates = Arc::from(self.rates.clone());
         env.default_source = self.default_source.as_deref().map(Arc::from);
+        env.host = self.host.clone();
         Ok(env)
     }
 }
@@ -320,9 +327,20 @@ impl EvaluationBudget {
 #[derive(Default)]
 pub struct Engine {
     regexes: RegexCache,
+    capabilities: crate::host::Capabilities,
 }
 
 impl Engine {
+    /// An engine whose compiled expressions may call the host functions `capabilities` names
+    /// (kn-dev spec p10/05 C1). [`Engine::default`] has none: it is the pure engine every client
+    /// surface uses.
+    pub fn with_capabilities(capabilities: crate::host::Capabilities) -> Self {
+        Self {
+            regexes: RegexCache::default(),
+            capabilities,
+        }
+    }
+
     /// Compile against optional active field definitions using explicit effective limits.
     pub fn compile(
         &self,
@@ -405,6 +423,7 @@ impl Engine {
                 refuse_prior(&ast)?;
                 (ast, Vec::new(), schema)
             };
+            let ast = crate::host::prepare(&ast, &self.capabilities)?;
             let inferred = analyze(&ast, schema.as_deref(), rule)?;
             let program = if rule {
                 Arc::new(Program::compile(&ast, &RuleBuiltins)?)

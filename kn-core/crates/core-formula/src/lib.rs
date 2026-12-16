@@ -11,6 +11,7 @@ mod env;
 mod error;
 #[cfg(any(test, feature = "conformance"))]
 mod evaluator;
+mod host;
 mod json_number;
 mod limits;
 mod money;
@@ -44,6 +45,10 @@ mod tests;
 pub use engine::{
     CheckReport, CompiledFormula, Diagnostic, ENGINE_VERSION, Engine, Environment, EvaluationBudget, PRIOR_PREFIX,
     tzdb_version,
+};
+pub use host::{
+    AsOf, Capabilities, DecideCall, DecideCatalog, DecideSignature, FormulaHost, HostAnswer, LookupCall, LookupCatalog,
+    LookupSignature, Refusal,
 };
 pub use limits::Limits;
 pub use money::{RateError, RateMatch, RateRow, resolve_rate};

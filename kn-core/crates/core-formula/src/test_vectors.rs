@@ -106,9 +106,12 @@ fn check(result: Result<Json, FormulaError>, expect: &Json) -> Result<(), String
                 return Err(format!("unexpected error: {} ({})", e.message, e.kind.as_str()));
             }
             if let Some(code) = expect.get("code").and_then(Json::as_str)
-                && !e.kind.as_str().eq_ignore_ascii_case(code)
+                && !e.code.unwrap_or_else(|| e.kind.as_str()).eq_ignore_ascii_case(code)
             {
-                return Err(format!("error {} is not {code}", e.kind.as_str()));
+                return Err(format!(
+                    "error {} is not {code}",
+                    e.code.unwrap_or_else(|| e.kind.as_str())
+                ));
             }
             if let Some(gt) = expect.get("positionGt").and_then(Json::as_u64) {
                 match e.position {
@@ -284,12 +287,19 @@ fn public_result(result: Result<Json, crate::Diagnostic>) -> Result<Json, Formul
             "MONEY_CURRENCY" => crate::ErrorKind::MoneyCurrency,
             "FX_RATE_NOT_FOUND" => crate::ErrorKind::FxRateNotFound,
             "FX_SOURCE_REQUIRED" => crate::ErrorKind::FxSourceRequired,
+            "LOOKUP_UNAVAILABLE" | "DECIDE_UNAVAILABLE" => crate::ErrorKind::Host,
             other => panic!("unexpected public diagnostic code {other}"),
+        };
+        let code = match diagnostic.code.as_str() {
+            "LOOKUP_UNAVAILABLE" => Some("LOOKUP_UNAVAILABLE"),
+            "DECIDE_UNAVAILABLE" => Some("DECIDE_UNAVAILABLE"),
+            _ => None,
         };
         FormulaError {
             kind,
             message: diagnostic.message,
             position: diagnostic.position,
+            code,
         }
     })
 }
