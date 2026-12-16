@@ -9,17 +9,26 @@
 > `money.fx.default-source` and `query.aggregate.money-rounding`, C6 (a packaged definition declares `rangeKeys`:
 > `CollectionSpec.range_keys`, p2/48 R2 relaxed for packages), `StorageType::Money`, `ColumnType::Char3`, `MONEY`
 > and `RATE` replacing `CURRENCY`, rounding modes (pure), display and edit controls, CLI text form, document
-> values, the record-form conformance fixtures. **Not built:** R9 (a MONEY display field, a sort key), the
-> per-tenant currency overlay (R10, R12: the pod's `CurrencyTable` is process-wide, so a tenant-added currency
-> or exponent is not read; there is no `ConfigChanged` handler for `currencies` yet), R15 rate resolution and the
-> `money.convert` flow tool (R22), R16-R24 (formulas: `ValueType::Money`, the operators, `MONEY()`, `AMOUNT()`,
-> `MULTIPLY()`, `DIVIDE()`, `CONVERT()`, `FXRATE()`, in `core-formula`, `core-formula-wasm` and `@kn/formula`
-> together), R25-R30 (the `<f>.amount` and `<f>.currency` query names, the currency-closed rule, aggregates,
-> `ROLLUP_SUMMARY_MONEY`, metrics), R31 (history check), R38 (an `encrypted` MONEY field is refused until the pair is
-> sealed together), R37 (bulk import and export), the realtime filter, the formula, the mcp-view and
-> ui-messages regenerations, four integration tests that still use the old companion entry
-> (`collections/it/p2_05.rs`, `authz_it/record_tools.rs` C12, `record_tools/literals.rs`, and the history tests
-> that relied on it). Deviation: the attribute schema is `money-field.v1` (`money.v1` is the value schema, R4).
+> values, the record-form conformance fixtures, the per-tenant currency overlay (R10, R12: the tenant's
+> `currencies` rows overlaid on the packaged ISO table, carried by `UserCollection`/`Field`, reloaded by the
+> `currencies` `ConfigChanged`), R15 (`core_formula::resolve_rate`: direct pair, else inverse, never a third
+> currency), R16-R24 in `core-formula`, `core-formula-wasm` and `@kn/formula` (`ValueType::Money`, the operators,
+> `MONEY()`, `AMOUNT()`, `MINORUNITS()`, `CURRENCYOF()`, `MULTIPLY()`, `DIVIDE()`, `CONVERT()`, `FXRATE()`, 69 shared
+> parity vectors), the derive freeze of rates (R20), R25 and R27 (`<f>.amount`, `<f>.currency` through
+> `core_query::grammar::query_field`, the currency-closed rule with `meta.code moneyCurrencyOpen`, filters in minor
+> units, a money sort by currency then amount), R30's in-memory filter (`eval.rs`), R31 (history tests), the
+> `record.query` flow tool taking the member names, and the restored C12 test. **Not built:** R9 (a MONEY display
+> field, a sort key), R26 (`ROLLUP_SUMMARY_MONEY`), R28 (`_aggregate` over money and `query.aggregate.money-rounding`
+> use), R29 (the quota meter refusal), the `metrics` rule of R28, R37 (bulk import and export), R38 (an `encrypted`
+> MONEY field is refused until the pair is sealed together), the `money.convert` flow tool (R22), the MONEY control
+> member of the render-model schema, the shell manifest currencies and `useCurrencies`, the mcp-view and ui-messages
+> (`blocks.check.moneyScale`) regenerations, server-side currencies and rates for live formula-field evaluation
+> (`core-api/src/records.rs`; the derive stage has them), and the committed wasm (pending from CI: the "Formula WASM"
+> job fails until it is rebuilt). Deviations: `MONEY_CURRENCIES_UNAVAILABLE` is raised at evaluation, not compile
+> time (the compile API has no environment); only `MONEY()` and `CONVERT` need the table (the other functions use
+> the value's own exponent); a formula treats an inactive currency as known (R6's refusal stays on the write path);
+> the overlay rides on the collection definition, not on a global registry (rule 3 holds: it changes only inside
+> the `ConfigChanged` reload). Deviation: the attribute schema is `money-field.v1` (`money.v1` is the value schema, R4).
 > Original status: ⚪ Draft (2026-12-15). Security slice by path: it changes `core-query` (`grammar.rs`,
 > `sql.rs`, `eval.rs`), `core-metadata` (`store.rs`, `pipeline.rs`, `derive.rs`, `money.rs`, `currencies.rs`),
 > `core-documents`, migration `0260_money.sql` and `kn-sdk-rust/crates/kn-db/src/ddl.rs`

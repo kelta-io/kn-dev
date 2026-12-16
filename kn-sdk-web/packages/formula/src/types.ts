@@ -9,7 +9,16 @@ export type FormulaValue =
 /** Own data properties of one immutable record snapshot. */
 export type FormulaValues = Readonly<Record<string, FormulaValue | undefined>>;
 /** Logical context type; numeric strings are numeric only when declared NUMBER. */
-export type FormulaValueType = 'TEXT' | 'NUMBER' | 'BOOLEAN' | 'DATE' | 'DATETIME' | 'JSON' | 'MONEY' | 'NULL' | 'UNKNOWN';
+export type FormulaValueType =
+  | 'TEXT'
+  | 'NUMBER'
+  | 'BOOLEAN'
+  | 'DATE'
+  | 'DATETIME'
+  | 'JSON'
+  | 'MONEY'
+  | 'NULL'
+  | 'UNKNOWN';
 export type FormulaFieldSchema = Readonly<
   Record<string, { readonly type: Exclude<FormulaValueType, 'NULL' | 'UNKNOWN'>; readonly nullable?: boolean }>
 >;

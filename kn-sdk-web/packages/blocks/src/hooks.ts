@@ -224,7 +224,7 @@ export function useCurrencies(options: { readonly enabled?: boolean } = {}): rea
       return NO_CURRENCIES;
     }
     return rows.flatMap((row) => {
-      const attributes = (row as { readonly attributes?: Record<string, unknown> }).attributes ?? {};
+      const attributes = (row as unknown as { readonly attributes?: Record<string, unknown> }).attributes ?? {};
       const { code, exponent, name, symbol, active } = attributes;
       return typeof code === 'string' && typeof exponent === 'number'
         ? [

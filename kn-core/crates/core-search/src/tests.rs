@@ -33,6 +33,7 @@ fn field(type_key: &str) -> Field {
         audit: false,
         applicable_when: None,
         derive: None,
+        currencies: None,
     }
 }
 

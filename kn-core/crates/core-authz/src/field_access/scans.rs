@@ -435,6 +435,8 @@ fn raw_sql_reads_are_the_checked_list() {
             // `/api`: the domains through their collection, the rest only decide or answer
             // internal routes.
             "kn-core/src/email_domains/store.rs",
+            // Kn-dev spec p10/03 R20: the `fx-rates` rows a derive expression's CONVERT freezes.
+            "core-metadata/src/money.rs",
             "core-metadata/src/ceiling.rs",
             "core-metadata/src/node_bound.rs",
             // Kn-dev spec p10/01 R17: the lifecycle engine appends the `record_transition` row of a

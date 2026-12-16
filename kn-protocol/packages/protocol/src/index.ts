@@ -8786,6 +8786,18 @@ export type RenderModelRecordFormControl = {
   decimal?: boolean;
   /** A hierarchical self lookup (spec p2/42 R24): the renderer offers a tree picker over the target collection instead of the search. */
   hierarchical?: boolean;
+  /** A `money` control's currency picker (kn-dev spec p10/03 R33): `fixed` when the field takes one code (shown, not editable), else the active served currencies narrowed by `money.currency.allowed`. `amount` is the typed amount's text, `null` until typed. The renderer sends `change {field, value: {amount, currency}}`. */
+  money?: {
+    fixed: boolean;
+    editable: boolean;
+    amount?: string | null;
+    currencies: ({
+      code: string;
+      symbol?: string | null;
+      name?: string | null;
+      exponent?: number | null;
+    })[];
+  };
 };
 
 /**
