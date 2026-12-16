@@ -304,3 +304,18 @@ async fn amount_filters_and_sorts_are_currency_closed(pool: PgPoolOptions, conne
     );
     h.stop().await;
 }
+
+/// R9: a MONEY field is not a record's display field, at definition or on a later change.
+#[sqlx::test(migrations = false)]
+async fn a_money_field_is_not_a_display_field(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let refused = h
+        .define_with("gadgets", gadgets_fields(), json!({"displayField": "price"}))
+        .await
+        .unwrap_err();
+    assert!(format!("{refused:?}").contains("moneyKey"), "{refused:?}");
+    h.define_with("gadgets", gadgets_fields(), json!({"displayField": "name"}))
+        .await
+        .unwrap();
+    h.stop().await;
+}

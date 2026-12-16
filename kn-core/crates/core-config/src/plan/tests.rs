@@ -126,6 +126,55 @@ fn range_key_ddl_lines() {
     assert!(!plan.steps[0].destructive);
 }
 
+/// Kn-dev spec p10/04 R6: a ledger collection's create step shows its guards as DDL; deleting
+/// the collection is a destructive step (the signed approval of p2/37 R10).
+#[test]
+fn a_ledger_collection_plans_its_guards_and_its_delete_is_destructive() {
+    let world = accounts();
+    let mut tree = world.exported();
+    tree.insert(
+        node("collections", "books"),
+        map(json!({"name": "books", "displayName": "books",
+                   "ledger": {"account": "account", "amount": "amount", "effectiveDate": "on", "dimensions": []}})),
+    );
+    let proto = tree[&node("fields", "accounts.name")].clone();
+    for field in ["account", "amount", "on"] {
+        let mut row = proto.clone();
+        row.insert("name".into(), json!(field));
+        row.insert("columnName".into(), json!(field));
+        row.insert("collectionId".into(), json!("books"));
+        tree.insert(node("fields", &format!("books.{field}")), row);
+    }
+    let plan = world.plan(tree, Mode::Merge).unwrap();
+    let step = plan
+        .steps
+        .iter()
+        .find(|s| s.node == node("collections", "books"))
+        .unwrap();
+    let ops: Vec<&str> = step.ddl.iter().map(|d| d.op.as_str()).collect();
+    assert!(ops.contains(&"CreateTable"), "{ops:?}");
+    assert!(ops.contains(&"CreateLedgerGuards"), "{ops:?}");
+    // Its delete drops the table: destructive.
+    let mut world = accounts();
+    world.set(
+        "collections",
+        "accounts",
+        "ledger",
+        json!({"account": "a", "amount": "b", "effectiveDate": "c"}),
+    );
+    let mut tree = world.exported();
+    tree.remove(&node("collections", "accounts"));
+    tree.remove(&node("fields", "accounts.name"));
+    let plan = world.plan(tree, Mode::Full).unwrap();
+    let delete = plan
+        .steps
+        .iter()
+        .find(|s| s.action == Action::Delete && s.node == node("collections", "accounts"))
+        .unwrap();
+    assert!(delete.destructive);
+    assert!(delete.ddl.iter().any(|d| d.op == "DropTable"));
+}
+
 fn with_grant() -> World {
     let mut world = accounts();
     let profile = world.row("profiles", "sales", json!({"name": "sales"}));

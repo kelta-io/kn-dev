@@ -243,6 +243,15 @@ pub fn check(registry: &SystemCollectionRegistry, body: &Value) -> Result<Map<St
                 "displayField",
                 "Display field must be a field of this collection",
             ));
+        } else if let Some(&i) = display.as_str().and_then(|d| names.get(d))
+            && list[i].get("type").and_then(Value::as_str) == Some("MONEY")
+        {
+            // Kn-dev spec p10/03 R9.
+            errors.push(FieldError::new(
+                "displayField",
+                "moneyKey",
+                "A MONEY field cannot be the display field: a name is text",
+            ));
         }
     }
     if errors.is_empty() {

@@ -65,6 +65,7 @@ collections on write displayFieldId: collections.systemCollection
 collections on write displayFieldId: fields.classification
 collections on write displayFieldId: fields.collectionId
 collections on write displayFieldId: fields.encrypted
+collections on write displayFieldId: fields.fieldType
 collections on write icon: collections.icon
 collections on write ledger: collections.ledger
 collections on write ledger: collections.name

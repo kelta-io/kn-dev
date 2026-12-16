@@ -768,6 +768,42 @@ fn unique_ops(table: &str, before: Option<&Map<String, Value>>, after: &Map<Stri
     removed.chain(added).collect()
 }
 
+/// Kn-dev spec p10/04 R6: a ledger collection's create (or replace, which drops the table and
+/// makes it again) shows its guards as DDL: the append-only triggers, the balance trigger and the
+/// two indexes `reconcile` installs.
+fn ledger_ops(
+    action: Action,
+    table: &str,
+    before: Option<&Map<String, Value>>,
+    after: &Map<String, Value>,
+) -> Vec<DdlOp> {
+    let ledger = |content: Option<&Map<String, Value>>| {
+        content
+            .and_then(|c| c.get("ledger"))
+            .and_then(core_model::Ledger::from_value)
+    };
+    let (old, new) = (ledger(before), ledger(Some(after)));
+    let Some(new) = new else {
+        return Vec::new();
+    };
+    if old.is_some() && !matches!(action, Action::Create | Action::Replace) {
+        return Vec::new();
+    }
+    let amount = column_name(&new.amount);
+    let mut balance_index: Vec<String> = new.key_fields().into_iter().map(column_name).collect();
+    balance_index.push(storage::money_currency_column(&amount));
+    balance_index.push(column_name(&new.effective_date));
+    vec![DdlOp::CreateLedgerGuards {
+        table: table.to_owned(),
+        currency_column: storage::money_currency_column(&amount),
+        amount_column: amount,
+        posting_key_column: column_name(core_model::ledger::POSTING_KEY),
+        entry_group_column: column_name(core_model::ledger::ENTRY_GROUP),
+        line_column: column_name(core_model::ledger::LINE),
+        balance_index,
+    }]
+}
+
 /// Kn-dev spec p2/48 R15: the range keys a collection change adds and drops, as the DDL of its
 /// line (`unique_ops`' sibling). The date type is read from the stored `from` field's item; a
 /// field the same plan creates reads as `DATE`, which only the line's name and table show.
@@ -863,6 +899,7 @@ fn ddl_of(
         if let Some(form) = form.filter(|_| action != Action::Delete) {
             ops.extend(unique_ops(name, stored.map(|s| &s.content), form));
             ops.extend(range_ops(inputs, name, stored.map(|s| &s.content), form));
+            ops.extend(ledger_ops(action, name, stored.map(|s| &s.content), form));
         }
     } else if node.kind == FIELDS {
         let old = stored.map(|s| field_of_row(s, inputs));

@@ -299,6 +299,13 @@ impl ValidatorHook for CollectionRules {
             let field = crate::store::find(tx, fields, display, false).await?;
             if field.as_ref().and_then(|f| uuid(f, "collectionId")) != Some(id) {
                 errors.extend(wrong());
+            } else if field.as_ref().and_then(|f| text(f, "fieldType")) == Some("MONEY") {
+                // Kn-dev spec p10/03 R9.
+                errors.push(FieldError::new(
+                    "displayFieldId",
+                    "moneyKey",
+                    "A MONEY field cannot be the display field: a name is text",
+                ));
             } else if field.as_ref().is_some_and(crate::protection::is_protected) {
                 // Spec p2/21 R13.
                 errors.push(invalid(
@@ -318,7 +325,11 @@ impl ValidatorHook for CollectionRules {
         let protected = StoredRead::each(
             &display,
             FIELDS,
-            &[crate::protection::ENCRYPTED, crate::protection::CLASSIFICATION],
+            &[
+                crate::protection::ENCRYPTED,
+                crate::protection::CLASSIFICATION,
+                "fieldType",
+            ],
         );
         let mut reads = StoredRead::each(
             &unique,
