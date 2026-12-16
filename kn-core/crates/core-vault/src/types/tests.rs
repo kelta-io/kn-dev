@@ -54,11 +54,20 @@ fn the_embedded_entries_build_the_catalog() {
             "apns",
             "basic-auth",
             "bearer-token",
+            "connector-webhook-secret",
             "github-token",
+            "oauth2-client-credentials",
             "smtp-login",
             "webhook-secret"
         ]
     );
+    // Kn-dev spec p10/16 R5, R24: the connector types bind their destination and connector.
+    let oauth = catalog.get("oauth2-client-credentials").unwrap();
+    assert!(oauth.testable() && oauth.allows(Scope::Tenant) && !oauth.allows(Scope::Platform));
+    assert_eq!(oauth.binding_names(), BTreeSet::from(["apiBaseUrl", "tokenUrl"]));
+    let inbound = catalog.get("connector-webhook-secret").unwrap();
+    assert!(!inbound.testable());
+    assert_eq!(inbound.binding_names(), BTreeSet::from(["connector"]));
     let github = catalog.get("github-token").unwrap();
     assert_eq!(github.owner(), "core");
     assert!(github.allows(Scope::Tenant) && !github.allows(Scope::Platform));

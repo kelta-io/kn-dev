@@ -13,8 +13,10 @@
 //!
 //! A secret crosses this crate only as a [`kn_config::Secret`], which has no `Serialize`.
 
+pub mod api_key;
 pub mod capabilities;
 pub mod headers;
+pub mod oauth2;
 pub mod seal;
 pub mod types;
 
