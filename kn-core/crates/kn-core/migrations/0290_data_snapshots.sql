@@ -56,7 +56,7 @@ CREATE INDEX data_snapshot_spec ON data_snapshot (tenant_id, spec, captured_at D
 CREATE INDEX data_snapshot_subject ON data_snapshot (tenant_id, subject_collection, subject_id, captured_at DESC) WHERE subject_id IS NOT NULL;
 CREATE INDEX data_snapshot_age ON data_snapshot (tenant_id, captured_at, id);
 CREATE INDEX data_snapshot_retention ON data_snapshot (tenant_id, retain_until, id) WHERE retain_until IS NOT NULL;
-CREATE INDEX no_data_snapshot ON data_snapshot (tenant_id, org_node_id, captured_at, id);
+CREATE INDEX no_data_snapshot ON data_snapshot (tenant_id, org_node_id, created_at, id);
 ALTER TABLE data_snapshot ENABLE ROW LEVEL SECURITY;
 ALTER TABLE ONLY data_snapshot FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON data_snapshot FOR ALL
@@ -85,9 +85,12 @@ CREATE TABLE data_snapshot_item (
     fields_omitted jsonb NOT NULL DEFAULT '[]'::jsonb,
     redacted boolean NOT NULL DEFAULT false,
     digest text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (tenant_id, id),
     UNIQUE (tenant_id, snapshot_id, ordinal),
     FOREIGN KEY (tenant_id, snapshot_id) REFERENCES data_snapshot (tenant_id, id) ON DELETE CASCADE
 );
+CREATE INDEX no_data_snapshot_item ON data_snapshot_item (tenant_id, org_node_id, created_at, id);
 -- R27: the records an erasure must reach, found without a scan of every value.
 CREATE INDEX data_snapshot_item_record ON data_snapshot_item (tenant_id, collection_name, record_id) WHERE kind = 'record';
 ALTER TABLE data_snapshot_item ENABLE ROW LEVEL SECURITY;

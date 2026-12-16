@@ -741,3 +741,15 @@
 /kn-core/crates/core-metadata/src/money.rs @cklinker
 # spec p10/03: the currency retention guard and the fx-rates write checks that every conversion trusts
 /kn-core/crates/core-metadata/src/currencies.rs @cklinker
+# spec p10/07: the snapshot digest and the spec save rules: what a replay or an audit trusts as the pinned inputs
+/kn-core/crates/core-metadata/src/snapshots/ @cklinker
+# spec p10/07: the data snapshot routes: capture and read decide what a caller may pin and see again
+/kn-core/crates/kn-core/src/data_snapshots.rs @cklinker
+# spec p10/07: capture, read-time visibility, verify, diff, hold and retention of data snapshots
+/kn-core/crates/kn-core/src/data_snapshots/ @cklinker
+# spec p10/07: the snapshot flow tools capture and read as the run's identity
+/kn-core/crates/kn-core/src/snapshot_tools.rs @cklinker
+# spec p10/07: the data snapshot contract: agent exposure refused, tree scope reach
+/kn-protocol/openapi/core/data-snapshots.yaml @cklinker
+# spec p10/07: the stored snapshot's collection: read-only to every caller but its own routes
+/kn-core/metadata/system/collections/data-snapshots.json @cklinker

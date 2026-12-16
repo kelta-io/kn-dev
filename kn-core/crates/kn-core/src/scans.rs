@@ -283,6 +283,7 @@ const ROOT_BINDINGS: &[(&str, &str)] = &[
     ("core-authz:views", CONFIG),
     ("core-flow-runs:job", FLOW),
     ("core-flow-runs:webhook", FLOW),
+    ("core-jobs:calendar-rescan", BACKGROUND),
     ("core-jobs:retention", BACKGROUND),
     ("core-jobs:retention/audit", BACKGROUND),
     ("core-jobs:run", BACKGROUND),

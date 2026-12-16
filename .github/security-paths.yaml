@@ -1113,3 +1113,21 @@ paths:
   - path: /kn-core/crates/core-metadata/src/currencies.rs
     spec: p10/03
     reason: "the currency retention guard and the fx-rates write checks that every conversion trusts"
+  - path: /kn-core/crates/core-metadata/src/snapshots/
+    spec: p10/07
+    reason: "the snapshot digest and the spec save rules: what a replay or an audit trusts as the pinned inputs"
+  - path: /kn-core/crates/kn-core/src/data_snapshots.rs
+    spec: p10/07
+    reason: "the data snapshot routes: capture and read decide what a caller may pin and see again"
+  - path: /kn-core/crates/kn-core/src/data_snapshots/
+    spec: p10/07
+    reason: "capture, read-time visibility, verify, diff, hold and retention of data snapshots"
+  - path: /kn-core/crates/kn-core/src/snapshot_tools.rs
+    spec: p10/07
+    reason: "the snapshot flow tools capture and read as the run's identity"
+  - path: /kn-protocol/openapi/core/data-snapshots.yaml
+    spec: p10/07
+    reason: "the data snapshot contract: agent exposure refused, tree scope reach"
+  - path: /kn-core/metadata/system/collections/data-snapshots.json
+    spec: p10/07
+    reason: "the stored snapshot's collection: read-only to every caller but its own routes"
