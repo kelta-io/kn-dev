@@ -22730,6 +22730,21 @@
               "actor": {
                 "additionalProperties": false,
                 "properties": {
+                  "kind": {
+                    "description": "(kn-dev spec p10/19 R1) How the actor acted, set by the producer from the verified credential: `person` (a user signed in, `amr` `oidc`), `token` (a personal access token, `pat`), `app` (a connected app's user token, `app`), `service` (a service principal's own token, `service`), `delegated` (a module install acting for the user, `delegated`, `via` set), `agent` (as `delegated`, where the install's kind is `agent`), and `platform-admin`, `operator`, `system`, `anonymous` as `type`. `type` `user` covers the first six. A delegated or agent actor has `via`; the kind fits the type.",
+                    "enum": [
+                      "person",
+                      "token",
+                      "app",
+                      "service",
+                      "delegated",
+                      "agent",
+                      "platform-admin",
+                      "operator",
+                      "system",
+                      "anonymous"
+                    ]
+                  },
                   "login": {
                     "description": "Only on `sign-in.failed`, `password-reset.refused` (kn-dev spec p5/03) and `portal-signup.refused` (kn-dev spec p5/11): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
                     "maxLength": 320,
@@ -22783,6 +22798,18 @@
                     "additionalProperties": false,
                     "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
                     "properties": {
+                      "kind": {
+                        "description": "(R3) The install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
+                        "enum": [
+                          "integration",
+                          "agent"
+                        ]
+                      },
+                      "module": {
+                        "description": "(kn-dev spec p10/19 R3) The install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
+                        "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                        "type": "string"
+                      },
                       "type": {
                         "const": "module"
                       },
@@ -22804,6 +22831,7 @@
                 },
                 "required": [
                   "type",
+                  "kind",
                   "userId",
                   "tenantId",
                   "login"
@@ -22894,11 +22922,21 @@
                       "document",
                       "org-node",
                       "org-assignment",
+                      "org-assignment-node",
                       "org-node-domain",
                       "org-node-email-domain",
                       "org-node-offboarding",
                       "record",
-                      "seal-rule"
+                      "seal-rule",
+                      "lifecycle",
+                      "data-snapshot",
+                      "snapshot-spec",
+                      "calculation-run",
+                      "flow-run",
+                      "audit-export",
+                      "audit-verification",
+                      "audit-chain",
+                      "audit-signing-key"
                     ]
                   }
                 },
@@ -23026,6 +23064,21 @@
               "actor": {
                 "additionalProperties": false,
                 "properties": {
+                  "kind": {
+                    "description": "(kn-dev spec p10/19 R1) How the actor acted, set by the producer from the verified credential: `person` (a user signed in, `amr` `oidc`), `token` (a personal access token, `pat`), `app` (a connected app's user token, `app`), `service` (a service principal's own token, `service`), `delegated` (a module install acting for the user, `delegated`, `via` set), `agent` (as `delegated`, where the install's kind is `agent`), and `platform-admin`, `operator`, `system`, `anonymous` as `type`. `type` `user` covers the first six. A delegated or agent actor has `via`; the kind fits the type.",
+                    "enum": [
+                      "person",
+                      "token",
+                      "app",
+                      "service",
+                      "delegated",
+                      "agent",
+                      "platform-admin",
+                      "operator",
+                      "system",
+                      "anonymous"
+                    ]
+                  },
                   "login": {
                     "description": "Only on `sign-in.failed`, `password-reset.refused` (kn-dev spec p5/03) and `portal-signup.refused` (kn-dev spec p5/11): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
                     "maxLength": 320,
@@ -23079,6 +23132,18 @@
                     "additionalProperties": false,
                     "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
                     "properties": {
+                      "kind": {
+                        "description": "(R3) The install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
+                        "enum": [
+                          "integration",
+                          "agent"
+                        ]
+                      },
+                      "module": {
+                        "description": "(kn-dev spec p10/19 R3) The install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
+                        "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                        "type": "string"
+                      },
                       "type": {
                         "const": "module"
                       },
@@ -23100,6 +23165,7 @@
                 },
                 "required": [
                   "type",
+                  "kind",
                   "userId",
                   "tenantId",
                   "login"
@@ -23199,11 +23265,21 @@
                       "document",
                       "org-node",
                       "org-assignment",
+                      "org-assignment-node",
                       "org-node-domain",
                       "org-node-email-domain",
                       "org-node-offboarding",
                       "record",
-                      "seal-rule"
+                      "seal-rule",
+                      "lifecycle",
+                      "data-snapshot",
+                      "snapshot-spec",
+                      "calculation-run",
+                      "flow-run",
+                      "audit-export",
+                      "audit-verification",
+                      "audit-chain",
+                      "audit-signing-key"
                     ]
                   }
                 },
@@ -23273,6 +23349,21 @@
               "actor": {
                 "additionalProperties": false,
                 "properties": {
+                  "kind": {
+                    "description": "(kn-dev spec p10/19 R1) How the actor acted, set by the producer from the verified credential: `person` (a user signed in, `amr` `oidc`), `token` (a personal access token, `pat`), `app` (a connected app's user token, `app`), `service` (a service principal's own token, `service`), `delegated` (a module install acting for the user, `delegated`, `via` set), `agent` (as `delegated`, where the install's kind is `agent`), and `platform-admin`, `operator`, `system`, `anonymous` as `type`. `type` `user` covers the first six. A delegated or agent actor has `via`; the kind fits the type.",
+                    "enum": [
+                      "person",
+                      "token",
+                      "app",
+                      "service",
+                      "delegated",
+                      "agent",
+                      "platform-admin",
+                      "operator",
+                      "system",
+                      "anonymous"
+                    ]
+                  },
                   "login": {
                     "description": "Only on `sign-in.failed`, `password-reset.refused` (kn-dev spec p5/03) and `portal-signup.refused` (kn-dev spec p5/11): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
                     "maxLength": 320,
@@ -23326,6 +23417,18 @@
                     "additionalProperties": false,
                     "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
                     "properties": {
+                      "kind": {
+                        "description": "(R3) The install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
+                        "enum": [
+                          "integration",
+                          "agent"
+                        ]
+                      },
+                      "module": {
+                        "description": "(kn-dev spec p10/19 R3) The install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
+                        "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                        "type": "string"
+                      },
                       "type": {
                         "const": "module"
                       },
@@ -23347,6 +23450,7 @@
                 },
                 "required": [
                   "type",
+                  "kind",
                   "userId",
                   "tenantId",
                   "login"
@@ -23432,11 +23536,21 @@
                       "document",
                       "org-node",
                       "org-assignment",
+                      "org-assignment-node",
                       "org-node-domain",
                       "org-node-email-domain",
                       "org-node-offboarding",
                       "record",
-                      "seal-rule"
+                      "seal-rule",
+                      "lifecycle",
+                      "data-snapshot",
+                      "snapshot-spec",
+                      "calculation-run",
+                      "flow-run",
+                      "audit-export",
+                      "audit-verification",
+                      "audit-chain",
+                      "audit-signing-key"
                     ]
                   }
                 },
@@ -23512,6 +23626,21 @@
               "actor": {
                 "additionalProperties": false,
                 "properties": {
+                  "kind": {
+                    "description": "(kn-dev spec p10/19 R1) How the actor acted, set by the producer from the verified credential: `person` (a user signed in, `amr` `oidc`), `token` (a personal access token, `pat`), `app` (a connected app's user token, `app`), `service` (a service principal's own token, `service`), `delegated` (a module install acting for the user, `delegated`, `via` set), `agent` (as `delegated`, where the install's kind is `agent`), and `platform-admin`, `operator`, `system`, `anonymous` as `type`. `type` `user` covers the first six. A delegated or agent actor has `via`; the kind fits the type.",
+                    "enum": [
+                      "person",
+                      "token",
+                      "app",
+                      "service",
+                      "delegated",
+                      "agent",
+                      "platform-admin",
+                      "operator",
+                      "system",
+                      "anonymous"
+                    ]
+                  },
                   "login": {
                     "description": "Only on `sign-in.failed`, `password-reset.refused` (kn-dev spec p5/03) and `portal-signup.refused` (kn-dev spec p5/11): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
                     "maxLength": 320,
@@ -23565,6 +23694,18 @@
                     "additionalProperties": false,
                     "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
                     "properties": {
+                      "kind": {
+                        "description": "(R3) The install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
+                        "enum": [
+                          "integration",
+                          "agent"
+                        ]
+                      },
+                      "module": {
+                        "description": "(kn-dev spec p10/19 R3) The install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
+                        "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                        "type": "string"
+                      },
                       "type": {
                         "const": "module"
                       },
@@ -23586,6 +23727,7 @@
                 },
                 "required": [
                   "type",
+                  "kind",
                   "userId",
                   "tenantId",
                   "login"
@@ -23677,11 +23819,21 @@
                       "document",
                       "org-node",
                       "org-assignment",
+                      "org-assignment-node",
                       "org-node-domain",
                       "org-node-email-domain",
                       "org-node-offboarding",
                       "record",
-                      "seal-rule"
+                      "seal-rule",
+                      "lifecycle",
+                      "data-snapshot",
+                      "snapshot-spec",
+                      "calculation-run",
+                      "flow-run",
+                      "audit-export",
+                      "audit-verification",
+                      "audit-chain",
+                      "audit-signing-key"
                     ]
                   }
                 },
@@ -23822,6 +23974,21 @@
               "actor": {
                 "additionalProperties": false,
                 "properties": {
+                  "kind": {
+                    "description": "(kn-dev spec p10/19 R1) How the actor acted, set by the producer from the verified credential: `person` (a user signed in, `amr` `oidc`), `token` (a personal access token, `pat`), `app` (a connected app's user token, `app`), `service` (a service principal's own token, `service`), `delegated` (a module install acting for the user, `delegated`, `via` set), `agent` (as `delegated`, where the install's kind is `agent`), and `platform-admin`, `operator`, `system`, `anonymous` as `type`. `type` `user` covers the first six. A delegated or agent actor has `via`; the kind fits the type.",
+                    "enum": [
+                      "person",
+                      "token",
+                      "app",
+                      "service",
+                      "delegated",
+                      "agent",
+                      "platform-admin",
+                      "operator",
+                      "system",
+                      "anonymous"
+                    ]
+                  },
                   "login": {
                     "description": "Only on `sign-in.failed`, `password-reset.refused` (kn-dev spec p5/03) and `portal-signup.refused` (kn-dev spec p5/11): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
                     "maxLength": 320,
@@ -23875,6 +24042,18 @@
                     "additionalProperties": false,
                     "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
                     "properties": {
+                      "kind": {
+                        "description": "(R3) The install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
+                        "enum": [
+                          "integration",
+                          "agent"
+                        ]
+                      },
+                      "module": {
+                        "description": "(kn-dev spec p10/19 R3) The install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
+                        "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                        "type": "string"
+                      },
                       "type": {
                         "const": "module"
                       },
@@ -23896,6 +24075,7 @@
                 },
                 "required": [
                   "type",
+                  "kind",
                   "userId",
                   "tenantId",
                   "login"
@@ -23987,11 +24167,21 @@
                       "document",
                       "org-node",
                       "org-assignment",
+                      "org-assignment-node",
                       "org-node-domain",
                       "org-node-email-domain",
                       "org-node-offboarding",
                       "record",
-                      "seal-rule"
+                      "seal-rule",
+                      "lifecycle",
+                      "data-snapshot",
+                      "snapshot-spec",
+                      "calculation-run",
+                      "flow-run",
+                      "audit-export",
+                      "audit-verification",
+                      "audit-chain",
+                      "audit-signing-key"
                     ]
                   }
                 },
@@ -24108,6 +24298,21 @@
               "actor": {
                 "additionalProperties": false,
                 "properties": {
+                  "kind": {
+                    "description": "(kn-dev spec p10/19 R1) How the actor acted, set by the producer from the verified credential: `person` (a user signed in, `amr` `oidc`), `token` (a personal access token, `pat`), `app` (a connected app's user token, `app`), `service` (a service principal's own token, `service`), `delegated` (a module install acting for the user, `delegated`, `via` set), `agent` (as `delegated`, where the install's kind is `agent`), and `platform-admin`, `operator`, `system`, `anonymous` as `type`. `type` `user` covers the first six. A delegated or agent actor has `via`; the kind fits the type.",
+                    "enum": [
+                      "person",
+                      "token",
+                      "app",
+                      "service",
+                      "delegated",
+                      "agent",
+                      "platform-admin",
+                      "operator",
+                      "system",
+                      "anonymous"
+                    ]
+                  },
                   "login": {
                     "description": "Only on `sign-in.failed`, `password-reset.refused` (kn-dev spec p5/03) and `portal-signup.refused` (kn-dev spec p5/11): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
                     "maxLength": 320,
@@ -24161,6 +24366,18 @@
                     "additionalProperties": false,
                     "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
                     "properties": {
+                      "kind": {
+                        "description": "(R3) The install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
+                        "enum": [
+                          "integration",
+                          "agent"
+                        ]
+                      },
+                      "module": {
+                        "description": "(kn-dev spec p10/19 R3) The install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
+                        "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                        "type": "string"
+                      },
                       "type": {
                         "const": "module"
                       },
@@ -24182,6 +24399,7 @@
                 },
                 "required": [
                   "type",
+                  "kind",
                   "userId",
                   "tenantId",
                   "login"
@@ -24273,11 +24491,21 @@
                       "document",
                       "org-node",
                       "org-assignment",
+                      "org-assignment-node",
                       "org-node-domain",
                       "org-node-email-domain",
                       "org-node-offboarding",
                       "record",
-                      "seal-rule"
+                      "seal-rule",
+                      "lifecycle",
+                      "data-snapshot",
+                      "snapshot-spec",
+                      "calculation-run",
+                      "flow-run",
+                      "audit-export",
+                      "audit-verification",
+                      "audit-chain",
+                      "audit-signing-key"
                     ]
                   }
                 },
@@ -24356,6 +24584,21 @@
               "actor": {
                 "additionalProperties": false,
                 "properties": {
+                  "kind": {
+                    "description": "(kn-dev spec p10/19 R1) How the actor acted, set by the producer from the verified credential: `person` (a user signed in, `amr` `oidc`), `token` (a personal access token, `pat`), `app` (a connected app's user token, `app`), `service` (a service principal's own token, `service`), `delegated` (a module install acting for the user, `delegated`, `via` set), `agent` (as `delegated`, where the install's kind is `agent`), and `platform-admin`, `operator`, `system`, `anonymous` as `type`. `type` `user` covers the first six. A delegated or agent actor has `via`; the kind fits the type.",
+                    "enum": [
+                      "person",
+                      "token",
+                      "app",
+                      "service",
+                      "delegated",
+                      "agent",
+                      "platform-admin",
+                      "operator",
+                      "system",
+                      "anonymous"
+                    ]
+                  },
                   "login": {
                     "description": "Only on `sign-in.failed`, `password-reset.refused` (kn-dev spec p5/03) and `portal-signup.refused` (kn-dev spec p5/11): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
                     "maxLength": 320,
@@ -24409,6 +24652,18 @@
                     "additionalProperties": false,
                     "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
                     "properties": {
+                      "kind": {
+                        "description": "(R3) The install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
+                        "enum": [
+                          "integration",
+                          "agent"
+                        ]
+                      },
+                      "module": {
+                        "description": "(kn-dev spec p10/19 R3) The install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
+                        "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                        "type": "string"
+                      },
                       "type": {
                         "const": "module"
                       },
@@ -24430,6 +24685,7 @@
                 },
                 "required": [
                   "type",
+                  "kind",
                   "userId",
                   "tenantId",
                   "login"
@@ -24524,11 +24780,21 @@
                       "document",
                       "org-node",
                       "org-assignment",
+                      "org-assignment-node",
                       "org-node-domain",
                       "org-node-email-domain",
                       "org-node-offboarding",
                       "record",
-                      "seal-rule"
+                      "seal-rule",
+                      "lifecycle",
+                      "data-snapshot",
+                      "snapshot-spec",
+                      "calculation-run",
+                      "flow-run",
+                      "audit-export",
+                      "audit-verification",
+                      "audit-chain",
+                      "audit-signing-key"
                     ]
                   }
                 },
@@ -24607,6 +24873,21 @@
               "actor": {
                 "additionalProperties": false,
                 "properties": {
+                  "kind": {
+                    "description": "(kn-dev spec p10/19 R1) How the actor acted, set by the producer from the verified credential: `person` (a user signed in, `amr` `oidc`), `token` (a personal access token, `pat`), `app` (a connected app's user token, `app`), `service` (a service principal's own token, `service`), `delegated` (a module install acting for the user, `delegated`, `via` set), `agent` (as `delegated`, where the install's kind is `agent`), and `platform-admin`, `operator`, `system`, `anonymous` as `type`. `type` `user` covers the first six. A delegated or agent actor has `via`; the kind fits the type.",
+                    "enum": [
+                      "person",
+                      "token",
+                      "app",
+                      "service",
+                      "delegated",
+                      "agent",
+                      "platform-admin",
+                      "operator",
+                      "system",
+                      "anonymous"
+                    ]
+                  },
                   "login": {
                     "description": "Only on `sign-in.failed`, `password-reset.refused` (kn-dev spec p5/03) and `portal-signup.refused` (kn-dev spec p5/11): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
                     "maxLength": 320,
@@ -24660,6 +24941,18 @@
                     "additionalProperties": false,
                     "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
                     "properties": {
+                      "kind": {
+                        "description": "(R3) The install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
+                        "enum": [
+                          "integration",
+                          "agent"
+                        ]
+                      },
+                      "module": {
+                        "description": "(kn-dev spec p10/19 R3) The install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
+                        "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                        "type": "string"
+                      },
                       "type": {
                         "const": "module"
                       },
@@ -24681,6 +24974,7 @@
                 },
                 "required": [
                   "type",
+                  "kind",
                   "userId",
                   "tenantId",
                   "login"
@@ -24775,11 +25069,21 @@
                       "document",
                       "org-node",
                       "org-assignment",
+                      "org-assignment-node",
                       "org-node-domain",
                       "org-node-email-domain",
                       "org-node-offboarding",
                       "record",
-                      "seal-rule"
+                      "seal-rule",
+                      "lifecycle",
+                      "data-snapshot",
+                      "snapshot-spec",
+                      "calculation-run",
+                      "flow-run",
+                      "audit-export",
+                      "audit-verification",
+                      "audit-chain",
+                      "audit-signing-key"
                     ]
                   }
                 },
@@ -24850,6 +25154,21 @@
               "actor": {
                 "additionalProperties": false,
                 "properties": {
+                  "kind": {
+                    "description": "(kn-dev spec p10/19 R1) How the actor acted, set by the producer from the verified credential: `person` (a user signed in, `amr` `oidc`), `token` (a personal access token, `pat`), `app` (a connected app's user token, `app`), `service` (a service principal's own token, `service`), `delegated` (a module install acting for the user, `delegated`, `via` set), `agent` (as `delegated`, where the install's kind is `agent`), and `platform-admin`, `operator`, `system`, `anonymous` as `type`. `type` `user` covers the first six. A delegated or agent actor has `via`; the kind fits the type.",
+                    "enum": [
+                      "person",
+                      "token",
+                      "app",
+                      "service",
+                      "delegated",
+                      "agent",
+                      "platform-admin",
+                      "operator",
+                      "system",
+                      "anonymous"
+                    ]
+                  },
                   "login": {
                     "description": "Only on `sign-in.failed`, `password-reset.refused` (kn-dev spec p5/03) and `portal-signup.refused` (kn-dev spec p5/11): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
                     "maxLength": 320,
@@ -24903,6 +25222,18 @@
                     "additionalProperties": false,
                     "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
                     "properties": {
+                      "kind": {
+                        "description": "(R3) The install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
+                        "enum": [
+                          "integration",
+                          "agent"
+                        ]
+                      },
+                      "module": {
+                        "description": "(kn-dev spec p10/19 R3) The install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
+                        "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                        "type": "string"
+                      },
                       "type": {
                         "const": "module"
                       },
@@ -24924,6 +25255,7 @@
                 },
                 "required": [
                   "type",
+                  "kind",
                   "userId",
                   "tenantId",
                   "login"
@@ -25010,11 +25342,21 @@
                       "document",
                       "org-node",
                       "org-assignment",
+                      "org-assignment-node",
                       "org-node-domain",
                       "org-node-email-domain",
                       "org-node-offboarding",
                       "record",
-                      "seal-rule"
+                      "seal-rule",
+                      "lifecycle",
+                      "data-snapshot",
+                      "snapshot-spec",
+                      "calculation-run",
+                      "flow-run",
+                      "audit-export",
+                      "audit-verification",
+                      "audit-chain",
+                      "audit-signing-key"
                     ]
                   }
                 },
@@ -25085,6 +25427,21 @@
               "actor": {
                 "additionalProperties": false,
                 "properties": {
+                  "kind": {
+                    "description": "(kn-dev spec p10/19 R1) How the actor acted, set by the producer from the verified credential: `person` (a user signed in, `amr` `oidc`), `token` (a personal access token, `pat`), `app` (a connected app's user token, `app`), `service` (a service principal's own token, `service`), `delegated` (a module install acting for the user, `delegated`, `via` set), `agent` (as `delegated`, where the install's kind is `agent`), and `platform-admin`, `operator`, `system`, `anonymous` as `type`. `type` `user` covers the first six. A delegated or agent actor has `via`; the kind fits the type.",
+                    "enum": [
+                      "person",
+                      "token",
+                      "app",
+                      "service",
+                      "delegated",
+                      "agent",
+                      "platform-admin",
+                      "operator",
+                      "system",
+                      "anonymous"
+                    ]
+                  },
                   "login": {
                     "description": "Only on `sign-in.failed`, `password-reset.refused` (kn-dev spec p5/03) and `portal-signup.refused` (kn-dev spec p5/11): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
                     "maxLength": 320,
@@ -25138,6 +25495,18 @@
                     "additionalProperties": false,
                     "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
                     "properties": {
+                      "kind": {
+                        "description": "(R3) The install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
+                        "enum": [
+                          "integration",
+                          "agent"
+                        ]
+                      },
+                      "module": {
+                        "description": "(kn-dev spec p10/19 R3) The install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
+                        "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                        "type": "string"
+                      },
                       "type": {
                         "const": "module"
                       },
@@ -25159,6 +25528,7 @@
                 },
                 "required": [
                   "type",
+                  "kind",
                   "userId",
                   "tenantId",
                   "login"
@@ -25245,11 +25615,21 @@
                       "document",
                       "org-node",
                       "org-assignment",
+                      "org-assignment-node",
                       "org-node-domain",
                       "org-node-email-domain",
                       "org-node-offboarding",
                       "record",
-                      "seal-rule"
+                      "seal-rule",
+                      "lifecycle",
+                      "data-snapshot",
+                      "snapshot-spec",
+                      "calculation-run",
+                      "flow-run",
+                      "audit-export",
+                      "audit-verification",
+                      "audit-chain",
+                      "audit-signing-key"
                     ]
                   }
                 },
@@ -26009,6 +26389,21 @@
               "actor": {
                 "additionalProperties": false,
                 "properties": {
+                  "kind": {
+                    "description": "(kn-dev spec p10/19 R1) How the actor acted, set by the producer from the verified credential: `person` (a user signed in, `amr` `oidc`), `token` (a personal access token, `pat`), `app` (a connected app's user token, `app`), `service` (a service principal's own token, `service`), `delegated` (a module install acting for the user, `delegated`, `via` set), `agent` (as `delegated`, where the install's kind is `agent`), and `platform-admin`, `operator`, `system`, `anonymous` as `type`. `type` `user` covers the first six. A delegated or agent actor has `via`; the kind fits the type.",
+                    "enum": [
+                      "person",
+                      "token",
+                      "app",
+                      "service",
+                      "delegated",
+                      "agent",
+                      "platform-admin",
+                      "operator",
+                      "system",
+                      "anonymous"
+                    ]
+                  },
                   "login": {
                     "description": "Only on `sign-in.failed`, `password-reset.refused` (kn-dev spec p5/03) and `portal-signup.refused` (kn-dev spec p5/11): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
                     "maxLength": 320,
@@ -26062,6 +26457,18 @@
                     "additionalProperties": false,
                     "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
                     "properties": {
+                      "kind": {
+                        "description": "(R3) The install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
+                        "enum": [
+                          "integration",
+                          "agent"
+                        ]
+                      },
+                      "module": {
+                        "description": "(kn-dev spec p10/19 R3) The install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
+                        "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                        "type": "string"
+                      },
                       "type": {
                         "const": "module"
                       },
@@ -26083,6 +26490,7 @@
                 },
                 "required": [
                   "type",
+                  "kind",
                   "userId",
                   "tenantId",
                   "login"
@@ -26168,11 +26576,21 @@
                       "document",
                       "org-node",
                       "org-assignment",
+                      "org-assignment-node",
                       "org-node-domain",
                       "org-node-email-domain",
                       "org-node-offboarding",
                       "record",
-                      "seal-rule"
+                      "seal-rule",
+                      "lifecycle",
+                      "data-snapshot",
+                      "snapshot-spec",
+                      "calculation-run",
+                      "flow-run",
+                      "audit-export",
+                      "audit-verification",
+                      "audit-chain",
+                      "audit-signing-key"
                     ]
                   }
                 },
@@ -26249,6 +26667,21 @@
               "actor": {
                 "additionalProperties": false,
                 "properties": {
+                  "kind": {
+                    "description": "(kn-dev spec p10/19 R1) How the actor acted, set by the producer from the verified credential: `person` (a user signed in, `amr` `oidc`), `token` (a personal access token, `pat`), `app` (a connected app's user token, `app`), `service` (a service principal's own token, `service`), `delegated` (a module install acting for the user, `delegated`, `via` set), `agent` (as `delegated`, where the install's kind is `agent`), and `platform-admin`, `operator`, `system`, `anonymous` as `type`. `type` `user` covers the first six. A delegated or agent actor has `via`; the kind fits the type.",
+                    "enum": [
+                      "person",
+                      "token",
+                      "app",
+                      "service",
+                      "delegated",
+                      "agent",
+                      "platform-admin",
+                      "operator",
+                      "system",
+                      "anonymous"
+                    ]
+                  },
                   "login": {
                     "description": "Only on `sign-in.failed`, `password-reset.refused` (kn-dev spec p5/03) and `portal-signup.refused` (kn-dev spec p5/11): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
                     "maxLength": 320,
@@ -26302,6 +26735,18 @@
                     "additionalProperties": false,
                     "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
                     "properties": {
+                      "kind": {
+                        "description": "(R3) The install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
+                        "enum": [
+                          "integration",
+                          "agent"
+                        ]
+                      },
+                      "module": {
+                        "description": "(kn-dev spec p10/19 R3) The install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
+                        "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                        "type": "string"
+                      },
                       "type": {
                         "const": "module"
                       },
@@ -26323,6 +26768,7 @@
                 },
                 "required": [
                   "type",
+                  "kind",
                   "userId",
                   "tenantId",
                   "login"
@@ -26415,11 +26861,21 @@
                       "document",
                       "org-node",
                       "org-assignment",
+                      "org-assignment-node",
                       "org-node-domain",
                       "org-node-email-domain",
                       "org-node-offboarding",
                       "record",
-                      "seal-rule"
+                      "seal-rule",
+                      "lifecycle",
+                      "data-snapshot",
+                      "snapshot-spec",
+                      "calculation-run",
+                      "flow-run",
+                      "audit-export",
+                      "audit-verification",
+                      "audit-chain",
+                      "audit-signing-key"
                     ]
                   }
                 },
@@ -26500,6 +26956,21 @@
               "actor": {
                 "additionalProperties": false,
                 "properties": {
+                  "kind": {
+                    "description": "(kn-dev spec p10/19 R1) How the actor acted, set by the producer from the verified credential: `person` (a user signed in, `amr` `oidc`), `token` (a personal access token, `pat`), `app` (a connected app's user token, `app`), `service` (a service principal's own token, `service`), `delegated` (a module install acting for the user, `delegated`, `via` set), `agent` (as `delegated`, where the install's kind is `agent`), and `platform-admin`, `operator`, `system`, `anonymous` as `type`. `type` `user` covers the first six. A delegated or agent actor has `via`; the kind fits the type.",
+                    "enum": [
+                      "person",
+                      "token",
+                      "app",
+                      "service",
+                      "delegated",
+                      "agent",
+                      "platform-admin",
+                      "operator",
+                      "system",
+                      "anonymous"
+                    ]
+                  },
                   "login": {
                     "description": "Only on `sign-in.failed`, `password-reset.refused` (kn-dev spec p5/03) and `portal-signup.refused` (kn-dev spec p5/11): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
                     "maxLength": 320,
@@ -26553,6 +27024,18 @@
                     "additionalProperties": false,
                     "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
                     "properties": {
+                      "kind": {
+                        "description": "(R3) The install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
+                        "enum": [
+                          "integration",
+                          "agent"
+                        ]
+                      },
+                      "module": {
+                        "description": "(kn-dev spec p10/19 R3) The install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
+                        "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                        "type": "string"
+                      },
                       "type": {
                         "const": "module"
                       },
@@ -26574,6 +27057,7 @@
                 },
                 "required": [
                   "type",
+                  "kind",
                   "userId",
                   "tenantId",
                   "login"
@@ -26670,11 +27154,21 @@
                       "document",
                       "org-node",
                       "org-assignment",
+                      "org-assignment-node",
                       "org-node-domain",
                       "org-node-email-domain",
                       "org-node-offboarding",
                       "record",
-                      "seal-rule"
+                      "seal-rule",
+                      "lifecycle",
+                      "data-snapshot",
+                      "snapshot-spec",
+                      "calculation-run",
+                      "flow-run",
+                      "audit-export",
+                      "audit-verification",
+                      "audit-chain",
+                      "audit-signing-key"
                     ]
                   }
                 },
@@ -26749,6 +27243,21 @@
               "actor": {
                 "additionalProperties": false,
                 "properties": {
+                  "kind": {
+                    "description": "(kn-dev spec p10/19 R1) How the actor acted, set by the producer from the verified credential: `person` (a user signed in, `amr` `oidc`), `token` (a personal access token, `pat`), `app` (a connected app's user token, `app`), `service` (a service principal's own token, `service`), `delegated` (a module install acting for the user, `delegated`, `via` set), `agent` (as `delegated`, where the install's kind is `agent`), and `platform-admin`, `operator`, `system`, `anonymous` as `type`. `type` `user` covers the first six. A delegated or agent actor has `via`; the kind fits the type.",
+                    "enum": [
+                      "person",
+                      "token",
+                      "app",
+                      "service",
+                      "delegated",
+                      "agent",
+                      "platform-admin",
+                      "operator",
+                      "system",
+                      "anonymous"
+                    ]
+                  },
                   "login": {
                     "description": "Only on `sign-in.failed`, `password-reset.refused` (kn-dev spec p5/03) and `portal-signup.refused` (kn-dev spec p5/11): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
                     "maxLength": 320,
@@ -26802,6 +27311,18 @@
                     "additionalProperties": false,
                     "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
                     "properties": {
+                      "kind": {
+                        "description": "(R3) The install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
+                        "enum": [
+                          "integration",
+                          "agent"
+                        ]
+                      },
+                      "module": {
+                        "description": "(kn-dev spec p10/19 R3) The install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
+                        "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                        "type": "string"
+                      },
                       "type": {
                         "const": "module"
                       },
@@ -26823,6 +27344,7 @@
                 },
                 "required": [
                   "type",
+                  "kind",
                   "userId",
                   "tenantId",
                   "login"
@@ -26913,11 +27435,21 @@
                       "document",
                       "org-node",
                       "org-assignment",
+                      "org-assignment-node",
                       "org-node-domain",
                       "org-node-email-domain",
                       "org-node-offboarding",
                       "record",
-                      "seal-rule"
+                      "seal-rule",
+                      "lifecycle",
+                      "data-snapshot",
+                      "snapshot-spec",
+                      "calculation-run",
+                      "flow-run",
+                      "audit-export",
+                      "audit-verification",
+                      "audit-chain",
+                      "audit-signing-key"
                     ]
                   }
                 },
@@ -27114,6 +27646,21 @@
               "actor": {
                 "additionalProperties": false,
                 "properties": {
+                  "kind": {
+                    "description": "(kn-dev spec p10/19 R1) How the actor acted, set by the producer from the verified credential: `person` (a user signed in, `amr` `oidc`), `token` (a personal access token, `pat`), `app` (a connected app's user token, `app`), `service` (a service principal's own token, `service`), `delegated` (a module install acting for the user, `delegated`, `via` set), `agent` (as `delegated`, where the install's kind is `agent`), and `platform-admin`, `operator`, `system`, `anonymous` as `type`. `type` `user` covers the first six. A delegated or agent actor has `via`; the kind fits the type.",
+                    "enum": [
+                      "person",
+                      "token",
+                      "app",
+                      "service",
+                      "delegated",
+                      "agent",
+                      "platform-admin",
+                      "operator",
+                      "system",
+                      "anonymous"
+                    ]
+                  },
                   "login": {
                     "description": "Only on `sign-in.failed`, `password-reset.refused` (kn-dev spec p5/03) and `portal-signup.refused` (kn-dev spec p5/11): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
                     "maxLength": 320,
@@ -27167,6 +27714,18 @@
                     "additionalProperties": false,
                     "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
                     "properties": {
+                      "kind": {
+                        "description": "(R3) The install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
+                        "enum": [
+                          "integration",
+                          "agent"
+                        ]
+                      },
+                      "module": {
+                        "description": "(kn-dev spec p10/19 R3) The install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
+                        "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                        "type": "string"
+                      },
                       "type": {
                         "const": "module"
                       },
@@ -27188,6 +27747,7 @@
                 },
                 "required": [
                   "type",
+                  "kind",
                   "userId",
                   "tenantId",
                   "login"
@@ -27283,11 +27843,21 @@
                       "document",
                       "org-node",
                       "org-assignment",
+                      "org-assignment-node",
                       "org-node-domain",
                       "org-node-email-domain",
                       "org-node-offboarding",
                       "record",
-                      "seal-rule"
+                      "seal-rule",
+                      "lifecycle",
+                      "data-snapshot",
+                      "snapshot-spec",
+                      "calculation-run",
+                      "flow-run",
+                      "audit-export",
+                      "audit-verification",
+                      "audit-chain",
+                      "audit-signing-key"
                     ]
                   }
                 },
@@ -27454,6 +28024,21 @@
               "actor": {
                 "additionalProperties": false,
                 "properties": {
+                  "kind": {
+                    "description": "(kn-dev spec p10/19 R1) How the actor acted, set by the producer from the verified credential: `person` (a user signed in, `amr` `oidc`), `token` (a personal access token, `pat`), `app` (a connected app's user token, `app`), `service` (a service principal's own token, `service`), `delegated` (a module install acting for the user, `delegated`, `via` set), `agent` (as `delegated`, where the install's kind is `agent`), and `platform-admin`, `operator`, `system`, `anonymous` as `type`. `type` `user` covers the first six. A delegated or agent actor has `via`; the kind fits the type.",
+                    "enum": [
+                      "person",
+                      "token",
+                      "app",
+                      "service",
+                      "delegated",
+                      "agent",
+                      "platform-admin",
+                      "operator",
+                      "system",
+                      "anonymous"
+                    ]
+                  },
                   "login": {
                     "description": "Only on `sign-in.failed`, `password-reset.refused` (kn-dev spec p5/03) and `portal-signup.refused` (kn-dev spec p5/11): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
                     "maxLength": 320,
@@ -27507,6 +28092,18 @@
                     "additionalProperties": false,
                     "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
                     "properties": {
+                      "kind": {
+                        "description": "(R3) The install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
+                        "enum": [
+                          "integration",
+                          "agent"
+                        ]
+                      },
+                      "module": {
+                        "description": "(kn-dev spec p10/19 R3) The install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
+                        "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                        "type": "string"
+                      },
                       "type": {
                         "const": "module"
                       },
@@ -27528,6 +28125,7 @@
                 },
                 "required": [
                   "type",
+                  "kind",
                   "userId",
                   "tenantId",
                   "login"
@@ -27614,11 +28212,21 @@
                       "document",
                       "org-node",
                       "org-assignment",
+                      "org-assignment-node",
                       "org-node-domain",
                       "org-node-email-domain",
                       "org-node-offboarding",
                       "record",
-                      "seal-rule"
+                      "seal-rule",
+                      "lifecycle",
+                      "data-snapshot",
+                      "snapshot-spec",
+                      "calculation-run",
+                      "flow-run",
+                      "audit-export",
+                      "audit-verification",
+                      "audit-chain",
+                      "audit-signing-key"
                     ]
                   }
                 },
@@ -27814,11 +28422,23 @@
           "detailsSchema": {
             "additionalProperties": false,
             "properties": {
+              "class": {
+                "maxLength": 63,
+                "type": "string"
+              },
               "cutoff": {
                 "format": "date-time",
                 "type": "string"
               },
               "deleted": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "fromBlock": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "throughBlock": {
                 "minimum": 1,
                 "type": "integer"
               }
@@ -29770,6 +30390,21 @@
               "actor": {
                 "additionalProperties": false,
                 "properties": {
+                  "kind": {
+                    "description": "(kn-dev spec p10/19 R1) How the actor acted, set by the producer from the verified credential: `person` (a user signed in, `amr` `oidc`), `token` (a personal access token, `pat`), `app` (a connected app's user token, `app`), `service` (a service principal's own token, `service`), `delegated` (a module install acting for the user, `delegated`, `via` set), `agent` (as `delegated`, where the install's kind is `agent`), and `platform-admin`, `operator`, `system`, `anonymous` as `type`. `type` `user` covers the first six. A delegated or agent actor has `via`; the kind fits the type.",
+                    "enum": [
+                      "person",
+                      "token",
+                      "app",
+                      "service",
+                      "delegated",
+                      "agent",
+                      "platform-admin",
+                      "operator",
+                      "system",
+                      "anonymous"
+                    ]
+                  },
                   "login": {
                     "description": "Only on `sign-in.failed`, `password-reset.refused` (kn-dev spec p5/03) and `portal-signup.refused` (kn-dev spec p5/11): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
                     "maxLength": 320,
@@ -29823,6 +30458,18 @@
                     "additionalProperties": false,
                     "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
                     "properties": {
+                      "kind": {
+                        "description": "(R3) The install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
+                        "enum": [
+                          "integration",
+                          "agent"
+                        ]
+                      },
+                      "module": {
+                        "description": "(kn-dev spec p10/19 R3) The install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
+                        "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                        "type": "string"
+                      },
                       "type": {
                         "const": "module"
                       },
@@ -29844,6 +30491,7 @@
                 },
                 "required": [
                   "type",
+                  "kind",
                   "userId",
                   "tenantId",
                   "login"
@@ -29964,11 +30612,21 @@
                       "document",
                       "org-node",
                       "org-assignment",
+                      "org-assignment-node",
                       "org-node-domain",
                       "org-node-email-domain",
                       "org-node-offboarding",
                       "record",
-                      "seal-rule"
+                      "seal-rule",
+                      "lifecycle",
+                      "data-snapshot",
+                      "snapshot-spec",
+                      "calculation-run",
+                      "flow-run",
+                      "audit-export",
+                      "audit-verification",
+                      "audit-chain",
+                      "audit-signing-key"
                     ]
                   }
                 },
@@ -32560,6 +33218,21 @@
               "actor": {
                 "additionalProperties": false,
                 "properties": {
+                  "kind": {
+                    "description": "(kn-dev spec p10/19 R1) How the actor acted, set by the producer from the verified credential: `person` (a user signed in, `amr` `oidc`), `token` (a personal access token, `pat`), `app` (a connected app's user token, `app`), `service` (a service principal's own token, `service`), `delegated` (a module install acting for the user, `delegated`, `via` set), `agent` (as `delegated`, where the install's kind is `agent`), and `platform-admin`, `operator`, `system`, `anonymous` as `type`. `type` `user` covers the first six. A delegated or agent actor has `via`; the kind fits the type.",
+                    "enum": [
+                      "person",
+                      "token",
+                      "app",
+                      "service",
+                      "delegated",
+                      "agent",
+                      "platform-admin",
+                      "operator",
+                      "system",
+                      "anonymous"
+                    ]
+                  },
                   "login": {
                     "description": "Only on `sign-in.failed`, `password-reset.refused` (kn-dev spec p5/03) and `portal-signup.refused` (kn-dev spec p5/11): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
                     "maxLength": 320,
@@ -32613,6 +33286,18 @@
                     "additionalProperties": false,
                     "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
                     "properties": {
+                      "kind": {
+                        "description": "(R3) The install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
+                        "enum": [
+                          "integration",
+                          "agent"
+                        ]
+                      },
+                      "module": {
+                        "description": "(kn-dev spec p10/19 R3) The install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
+                        "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                        "type": "string"
+                      },
                       "type": {
                         "const": "module"
                       },
@@ -32634,6 +33319,7 @@
                 },
                 "required": [
                   "type",
+                  "kind",
                   "userId",
                   "tenantId",
                   "login"
@@ -32737,11 +33423,21 @@
                       "document",
                       "org-node",
                       "org-assignment",
+                      "org-assignment-node",
                       "org-node-domain",
                       "org-node-email-domain",
                       "org-node-offboarding",
                       "record",
-                      "seal-rule"
+                      "seal-rule",
+                      "lifecycle",
+                      "data-snapshot",
+                      "snapshot-spec",
+                      "calculation-run",
+                      "flow-run",
+                      "audit-export",
+                      "audit-verification",
+                      "audit-chain",
+                      "audit-signing-key"
                     ]
                   }
                 },
@@ -32818,6 +33514,21 @@
               "actor": {
                 "additionalProperties": false,
                 "properties": {
+                  "kind": {
+                    "description": "(kn-dev spec p10/19 R1) How the actor acted, set by the producer from the verified credential: `person` (a user signed in, `amr` `oidc`), `token` (a personal access token, `pat`), `app` (a connected app's user token, `app`), `service` (a service principal's own token, `service`), `delegated` (a module install acting for the user, `delegated`, `via` set), `agent` (as `delegated`, where the install's kind is `agent`), and `platform-admin`, `operator`, `system`, `anonymous` as `type`. `type` `user` covers the first six. A delegated or agent actor has `via`; the kind fits the type.",
+                    "enum": [
+                      "person",
+                      "token",
+                      "app",
+                      "service",
+                      "delegated",
+                      "agent",
+                      "platform-admin",
+                      "operator",
+                      "system",
+                      "anonymous"
+                    ]
+                  },
                   "login": {
                     "description": "Only on `sign-in.failed`, `password-reset.refused` (kn-dev spec p5/03) and `portal-signup.refused` (kn-dev spec p5/11): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
                     "maxLength": 320,
@@ -32871,6 +33582,18 @@
                     "additionalProperties": false,
                     "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
                     "properties": {
+                      "kind": {
+                        "description": "(R3) The install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
+                        "enum": [
+                          "integration",
+                          "agent"
+                        ]
+                      },
+                      "module": {
+                        "description": "(kn-dev spec p10/19 R3) The install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
+                        "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                        "type": "string"
+                      },
                       "type": {
                         "const": "module"
                       },
@@ -32892,6 +33615,7 @@
                 },
                 "required": [
                   "type",
+                  "kind",
                   "userId",
                   "tenantId",
                   "login"
@@ -32984,11 +33708,21 @@
                       "document",
                       "org-node",
                       "org-assignment",
+                      "org-assignment-node",
                       "org-node-domain",
                       "org-node-email-domain",
                       "org-node-offboarding",
                       "record",
-                      "seal-rule"
+                      "seal-rule",
+                      "lifecycle",
+                      "data-snapshot",
+                      "snapshot-spec",
+                      "calculation-run",
+                      "flow-run",
+                      "audit-export",
+                      "audit-verification",
+                      "audit-chain",
+                      "audit-signing-key"
                     ]
                   }
                 },
@@ -34951,6 +35685,21 @@
               "actor": {
                 "additionalProperties": false,
                 "properties": {
+                  "kind": {
+                    "description": "(kn-dev spec p10/19 R1) How the actor acted, set by the producer from the verified credential: `person` (a user signed in, `amr` `oidc`), `token` (a personal access token, `pat`), `app` (a connected app's user token, `app`), `service` (a service principal's own token, `service`), `delegated` (a module install acting for the user, `delegated`, `via` set), `agent` (as `delegated`, where the install's kind is `agent`), and `platform-admin`, `operator`, `system`, `anonymous` as `type`. `type` `user` covers the first six. A delegated or agent actor has `via`; the kind fits the type.",
+                    "enum": [
+                      "person",
+                      "token",
+                      "app",
+                      "service",
+                      "delegated",
+                      "agent",
+                      "platform-admin",
+                      "operator",
+                      "system",
+                      "anonymous"
+                    ]
+                  },
                   "login": {
                     "description": "Only on `sign-in.failed`, `password-reset.refused` (kn-dev spec p5/03) and `portal-signup.refused` (kn-dev spec p5/11): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
                     "maxLength": 320,
@@ -35004,6 +35753,18 @@
                     "additionalProperties": false,
                     "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
                     "properties": {
+                      "kind": {
+                        "description": "(R3) The install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
+                        "enum": [
+                          "integration",
+                          "agent"
+                        ]
+                      },
+                      "module": {
+                        "description": "(kn-dev spec p10/19 R3) The install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
+                        "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                        "type": "string"
+                      },
                       "type": {
                         "const": "module"
                       },
@@ -35025,6 +35786,7 @@
                 },
                 "required": [
                   "type",
+                  "kind",
                   "userId",
                   "tenantId",
                   "login"
@@ -35115,11 +35877,21 @@
                       "document",
                       "org-node",
                       "org-assignment",
+                      "org-assignment-node",
                       "org-node-domain",
                       "org-node-email-domain",
                       "org-node-offboarding",
                       "record",
-                      "seal-rule"
+                      "seal-rule",
+                      "lifecycle",
+                      "data-snapshot",
+                      "snapshot-spec",
+                      "calculation-run",
+                      "flow-run",
+                      "audit-export",
+                      "audit-verification",
+                      "audit-chain",
+                      "audit-signing-key"
                     ]
                   }
                 },
@@ -35272,6 +36044,988 @@
           "since": "p9/12",
           "stream": "KELTA_RECORDS",
           "subject": "kelta.record.erased.<tenantId>.<collectionName>"
+        },
+        {
+          "audit": false,
+          "category": "record",
+          "description": "A transition of a collection's lifecycle moved a record to another state (kn-dev spec p10/01 R20). It is enqueued in the firing's own transaction beside the record's own `record.updated` and the transition record. It holds the ids and states, never the reason, which can hold personal data.",
+          "displayName": "Record transitioned",
+          "name": "record.transitioned",
+          "payloadSchema": "record-transitioned.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "since": "p10/01",
+          "stream": "KELTA_RECORDS",
+          "subject": "kelta.record.transitioned.<tenantId>.<collectionName>"
+        },
+        {
+          "audit": true,
+          "category": "touch",
+          "description": "A person, or something acting for a person, wrote a record under a touch profile or a touch place (kn-dev spec p10/19 R10, R11). Names ids and field names, never a value. The target is the record, its name the collection.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "changedFields": {
+                "items": {
+                  "maxLength": 63,
+                  "type": "string"
+                },
+                "maxItems": 500,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "collection": {
+                "maxLength": 63,
+                "pattern": "^[a-z][a-z0-9_-]*$",
+                "type": "string"
+              },
+              "operation": {
+                "enum": [
+                  "create",
+                  "update",
+                  "delete"
+                ],
+                "type": "string"
+              },
+              "orgNode": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "recordId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "run": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "collection",
+              "recordId",
+              "operation",
+              "changedFields",
+              "orgNode"
+            ],
+            "type": "object"
+          },
+          "displayName": "Record touched (written)",
+          "lane": "ordinary",
+          "name": "touch.record-written",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p10/19",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.touch.record-written"
+        },
+        {
+          "audit": true,
+          "category": "touch",
+          "description": "A person opened a record under a profile marked `reads-and-writes` (kn-dev spec p10/19 R12): one entry per window, `repeats` counting the opens inside it. A list, a search and an export are no touch.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "coalescing": {
+                "additionalProperties": false,
+                "properties": {
+                  "aggregate": {
+                    "type": "boolean"
+                  },
+                  "firstEventId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "incomplete": {
+                    "type": "boolean"
+                  },
+                  "lostRepeats": {
+                    "type": "boolean"
+                  },
+                  "phase": {
+                    "enum": [
+                      "first",
+                      "closed"
+                    ],
+                    "type": "string"
+                  },
+                  "windowEndsAt": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "windowId": {
+                    "format": "uuid",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "windowId",
+                  "phase",
+                  "windowEndsAt"
+                ],
+                "type": "object"
+              },
+              "collection": {
+                "maxLength": 63,
+                "pattern": "^[a-z][a-z0-9_-]*$",
+                "type": "string"
+              },
+              "orgNode": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "recordId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "repeats": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "collection",
+              "recordId",
+              "orgNode"
+            ],
+            "type": "object"
+          },
+          "displayName": "Record touched (read)",
+          "lane": "ordinary",
+          "name": "touch.record-read",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p10/19",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.touch.record-read"
+        },
+        {
+          "audit": true,
+          "category": "touch",
+          "description": "A person decided a flow step that waits for a person (an approval), under a touch profile or a step marked `touch` (kn-dev spec p10/19 R13). The comment is never copied: only that one was given. The target is the run.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "decision": {
+                "maxLength": 100,
+                "type": "string"
+              },
+              "flow": {
+                "maxLength": 100,
+                "type": "string"
+              },
+              "reasonPresent": {
+                "type": "boolean"
+              },
+              "run": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "step": {
+                "maxLength": 100,
+                "type": "string"
+              }
+            },
+            "required": [
+              "flow",
+              "run",
+              "step"
+            ],
+            "type": "object"
+          },
+          "displayName": "Flow step touched",
+          "lane": "ordinary",
+          "name": "touch.flow-step",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p10/19",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.touch.flow-step"
+        },
+        {
+          "audit": true,
+          "category": "audit",
+          "description": "An audit export bundle was requested (kn-dev spec p10/19 R36, R38). Ids, a range and counts only.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "class": {
+                "maxLength": 63,
+                "type": "string"
+              },
+              "exportId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "format": {
+                "enum": [
+                  "kn-audit-export.v1"
+                ],
+                "type": "string"
+              },
+              "from": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "to": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "exportId",
+              "format"
+            ],
+            "type": "object"
+          },
+          "displayName": "Audit export requested",
+          "lane": "ordinary",
+          "name": "audit-export.created",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p10/19",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.audit-export.created"
+        },
+        {
+          "audit": true,
+          "category": "audit",
+          "description": "The requester fetched a part of an audit export bundle (kn-dev spec p10/19 R36).",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "exportId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "part": {
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "exportId",
+              "part"
+            ],
+            "type": "object"
+          },
+          "displayName": "Audit export downloaded",
+          "lane": "ordinary",
+          "name": "audit-export.downloaded",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p10/19",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.audit-export.downloaded"
+        },
+        {
+          "audit": true,
+          "category": "audit",
+          "description": "An audit export's parts were deleted, after their keep days or on request (kn-dev spec p10/19 R36).",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "exportId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "reason": {
+                "enum": [
+                  "expired",
+                  "deleted"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "exportId",
+              "reason"
+            ],
+            "type": "object"
+          },
+          "displayName": "Audit export erased",
+          "lane": "ordinary",
+          "name": "audit-export.erased",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p10/19",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.audit-export.erased"
+        },
+        {
+          "audit": true,
+          "category": "audit",
+          "description": "An online verification of the audit chain finished (kn-dev spec p10/19 R34, R38). Status, counts and the kind of the first failure, never a row.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "checkedBlocks": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "checkedRows": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "failureKind": {
+                "maxLength": 50,
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "OK",
+                  "FAILED"
+                ],
+                "type": "string"
+              },
+              "verificationId": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "verificationId",
+              "status",
+              "checkedBlocks",
+              "checkedRows"
+            ],
+            "type": "object"
+          },
+          "displayName": "Audit verification completed",
+          "lane": "ordinary",
+          "name": "audit-verification.completed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p10/19",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.audit-verification.completed"
+        },
+        {
+          "audit": true,
+          "category": "audit",
+          "description": "Retention deleted whole sealed blocks of one chain and left an anchor (kn-dev spec p10/19 R29, R38): once per retention run per class.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "class": {
+                "maxLength": 63,
+                "type": "string"
+              },
+              "deletedRows": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "fromBlock": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "throughBlock": {
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "class",
+              "fromBlock",
+              "throughBlock",
+              "deletedRows"
+            ],
+            "type": "object"
+          },
+          "displayName": "Audit chain truncated",
+          "lane": "ordinary",
+          "name": "audit-chain.truncated",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p10/19",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.audit-chain.truncated"
+        },
+        {
+          "audit": true,
+          "category": "audit",
+          "description": "The personal members of a erased subject's audit rows were removed, the proof left valid (kn-dev spec p10/19 R41, R42). Names members and counts rows; never a value.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "members": {
+                "items": {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                "minItems": 1,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "rows": {
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "rows",
+              "members"
+            ],
+            "type": "object"
+          },
+          "displayName": "Audit rows redacted",
+          "lane": "ordinary",
+          "name": "audit-row.redacted",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p10/19",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.audit-row.redacted"
+        },
+        {
+          "audit": true,
+          "category": "audit",
+          "description": "The platform's audit signing key was rotated (kn-dev spec p10/19 R27, R38); the old public key is kept.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "kid": {
+                "maxLength": 100,
+                "type": "string"
+              },
+              "previousKid": {
+                "maxLength": 100,
+                "type": "string"
+              }
+            },
+            "required": [
+              "kid"
+            ],
+            "type": "object"
+          },
+          "displayName": "Audit signing key rotated",
+          "name": "audit-signing-key.rotated",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "platform",
+          "severity": "info",
+          "since": "p10/19",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.platform.audit-signing-key.rotated"
+        },
+        {
+          "audit": false,
+          "category": "audit",
+          "description": "The sealer closed a block of one audit chain and signed it (kn-dev spec p10/19 R31). A tenant, or a module with the `events` capability, subscribes and writes the anchor where it wants it kept. Carries no row data. Not an audit entry: sealing never writes the audit log.",
+          "displayName": "Audit block sealed",
+          "name": "audit.block-sealed",
+          "payloadSchema": "audit-block-sealed.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "since": "p10/19",
+          "stream": "KELTA_EVENTS",
+          "subject": "kelta.event.<tenantId>.audit.block-sealed"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "A lifecycle was created, changed in who may move a record where (its field, states, transitions, guards, permissions or active flag) or deleted (kn-dev spec p10/01 R32). The target is the lifecycles row; details hold the collection name, the lifecycle name and how it changed.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "change": {
+                "enum": [
+                  "created",
+                  "updated",
+                  "deleted"
+                ]
+              },
+              "collection": {
+                "maxLength": 63,
+                "minLength": 1,
+                "type": "string"
+              },
+              "lifecycle": {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "collection",
+              "lifecycle",
+              "change"
+            ],
+            "type": "object"
+          },
+          "displayName": "Lifecycle changed",
+          "lane": "ordinary",
+          "name": "lifecycle.changed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p10/01",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.lifecycle.changed"
+        },
+        {
+          "audit": true,
+          "category": "record",
+          "description": "A capture pinned settings, config items and records (kn-dev spec p10/07 R24). The target is the data-snapshots row; details hold the spec, the digest and the item counts by kind, never a value. The digest is the independent anchor of `_verify`.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "config": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "digest": {
+                "maxLength": 80,
+                "type": "string"
+              },
+              "records": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "settings": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "spec": {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              "subjectCollection": {
+                "maxLength": 63,
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "subjectId": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "spec",
+              "digest",
+              "settings",
+              "config",
+              "records"
+            ],
+            "type": "object"
+          },
+          "displayName": "Data snapshot captured",
+          "lane": "ordinary",
+          "name": "data-snapshot.captured",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p10/07",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.data-snapshot.captured"
+        },
+        {
+          "audit": true,
+          "category": "record",
+          "description": "A snapshot was deleted by the retention job or by a manager (kn-dev spec p10/07 R14, R20). The target is the data-snapshots row.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "reason": {
+                "enum": [
+                  "retention",
+                  "manual"
+                ]
+              },
+              "spec": {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "spec",
+              "reason"
+            ],
+            "type": "object"
+          },
+          "displayName": "Data snapshot deleted",
+          "lane": "ordinary",
+          "name": "data-snapshot.deleted",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p10/07",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.data-snapshot.deleted"
+        },
+        {
+          "audit": true,
+          "category": "record",
+          "description": "A `_verify` found stored content that no longer gives its digest (kn-dev spec p10/07 R18). Details name how many items fail, never which values.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "failing": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "spec": {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "spec",
+              "failing"
+            ],
+            "type": "object"
+          },
+          "displayName": "Data snapshot verify failed",
+          "lane": "ordinary",
+          "name": "data-snapshot.verify-failed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p10/07",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.data-snapshot.verify-failed"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "A snapshot spec was created, changed or deleted (kn-dev spec p10/07 R7). The target is the snapshot-specs row.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "change": {
+                "enum": [
+                  "created",
+                  "updated",
+                  "deleted"
+                ]
+              },
+              "spec": {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "spec",
+              "change"
+            ],
+            "type": "object"
+          },
+          "displayName": "Snapshot spec changed",
+          "lane": "ordinary",
+          "name": "snapshot-spec.changed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p10/07",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.snapshot-spec.changed"
+        },
+        {
+          "audit": true,
+          "category": "record",
+          "description": "(kn-dev spec p10/06 R34) A calculation run was created. The target is the calculation-runs row; details hold the kind, key, version and mode.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "maxLength": 100,
+                "type": "string"
+              },
+              "kind": {
+                "maxLength": 100,
+                "type": "string"
+              },
+              "mode": {
+                "enum": [
+                  "CALCULATE",
+                  "VERIFY"
+                ]
+              },
+              "version": {
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "key",
+              "version",
+              "mode"
+            ],
+            "type": "object"
+          },
+          "displayName": "Calculation run created",
+          "lane": "ordinary",
+          "name": "calculation-run.created",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p10/06",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.calculation-run.created"
+        },
+        {
+          "audit": true,
+          "category": "record",
+          "description": "(kn-dev spec p10/06 R25, R34) A run was closed: its results are final.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "maxLength": 100,
+                "type": "string"
+              },
+              "kind": {
+                "maxLength": 100,
+                "type": "string"
+              },
+              "subjects": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "version": {
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "key",
+              "version",
+              "subjects"
+            ],
+            "type": "object"
+          },
+          "displayName": "Calculation run closed",
+          "lane": "ordinary",
+          "name": "calculation-run.closed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p10/06",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.calculation-run.closed"
+        },
+        {
+          "audit": true,
+          "category": "record",
+          "description": "(kn-dev spec p10/06 R21, R34) A run was cancelled by its owner or superseded by a newer version.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "maxLength": 100,
+                "type": "string"
+              },
+              "kind": {
+                "maxLength": 100,
+                "type": "string"
+              },
+              "reason": {
+                "maxLength": 200,
+                "type": "string"
+              },
+              "version": {
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "key",
+              "version",
+              "reason"
+            ],
+            "type": "object"
+          },
+          "displayName": "Calculation run cancelled",
+          "lane": "ordinary",
+          "name": "calculation-run.cancelled",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p10/06",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.calculation-run.cancelled"
+        },
+        {
+          "audit": true,
+          "category": "record",
+          "description": "(kn-dev spec p10/06 R24, R34) A run ended FAILED. Details name the error code and the failed subject count, never a subject's data.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "errorCode": {
+                "maxLength": 100,
+                "type": "string"
+              },
+              "failed": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "key": {
+                "maxLength": 100,
+                "type": "string"
+              },
+              "kind": {
+                "maxLength": 100,
+                "type": "string"
+              },
+              "version": {
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "key",
+              "version",
+              "errorCode",
+              "failed"
+            ],
+            "type": "object"
+          },
+          "displayName": "Calculation run failed",
+          "lane": "ordinary",
+          "name": "calculation-run.failed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p10/06",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.calculation-run.failed"
+        },
+        {
+          "audit": true,
+          "category": "record",
+          "description": "(kn-dev spec p10/06 R30, R34) A VERIFY run finished: it matched or it differed.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "differ": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "key": {
+                "maxLength": 100,
+                "type": "string"
+              },
+              "kind": {
+                "maxLength": 100,
+                "type": "string"
+              },
+              "matched": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "missing": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "version": {
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "key",
+              "version",
+              "matched",
+              "differ",
+              "missing"
+            ],
+            "type": "object"
+          },
+          "displayName": "Calculation run verified",
+          "lane": "ordinary",
+          "name": "calculation-run.verified",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p10/06",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.calculation-run.verified"
         }
       ]
     },
@@ -63846,6 +65600,106 @@
           ],
           "since": "p10/19",
           "timeoutSeconds": 120
+        },
+        {
+          "description": "Moves this tenant's and the platform's data key rows off the configured key-encryption key (protection.kek-ref, or the key ring's current master) onto it, through the key provider; no value changes (spec p10/18 R25). Idempotent.",
+          "displayName": "Data key re-wrap",
+          "key": "core.protection.rewrap-keys",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "changed": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "changed"
+            ],
+            "type": "object"
+          },
+          "owner": "core",
+          "parametersSchema": {
+            "additionalProperties": false,
+            "type": "object"
+          },
+          "retry": {
+            "backoffSeconds": 60,
+            "maxAttempts": 3
+          },
+          "runsAs": "system",
+          "scopes": [
+            "tenant"
+          ],
+          "since": "p10/18",
+          "timeoutSeconds": 600
+        },
+        {
+          "description": "Gives this tenant's and the platform's data keys that are older than protection.dek.max-age-days, or sealed more than protection.dek.max-seals times, a new active key; the old one keeps decrypting (spec p10/18 R22).",
+          "displayName": "Data key rotation",
+          "key": "core.protection.rotate-keys",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "rotated": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "rotated"
+            ],
+            "type": "object"
+          },
+          "owner": "core",
+          "parametersSchema": {
+            "additionalProperties": false,
+            "type": "object"
+          },
+          "retry": {
+            "backoffSeconds": 60,
+            "maxAttempts": 3
+          },
+          "runsAs": "system",
+          "scopes": [
+            "tenant"
+          ],
+          "since": "p10/18",
+          "timeoutSeconds": 600
+        },
+        {
+          "description": "Seals every protected field value and vault secret of this tenant that is off its owner's active data key under it, without changing updatedAt, versions or events (spec p10/18 R24).",
+          "displayName": "Protected value re-seal",
+          "key": "core.protection.rewrap-values",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "complete": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "complete"
+            ],
+            "type": "object"
+          },
+          "owner": "core",
+          "parametersSchema": {
+            "additionalProperties": false,
+            "type": "object"
+          },
+          "retry": {
+            "backoffSeconds": 60,
+            "maxAttempts": 3
+          },
+          "runsAs": "system",
+          "scopes": [
+            "tenant"
+          ],
+          "since": "p10/18",
+          "timeoutSeconds": 3600
         }
       ]
     },
@@ -64260,6 +66114,39 @@
           "jobType": "core.audit.rotate-signing-key",
           "missedRuns": "once",
           "name": "audit-rotate-signing-key",
+          "overlap": "skip",
+          "parameters": {},
+          "timeZone": "UTC"
+        },
+        {
+          "active": true,
+          "cron": "11 4 * * *",
+          "description": "Moves data key rows onto the configured key-encryption key (spec p10/18 R25).",
+          "jobType": "core.protection.rewrap-keys",
+          "missedRuns": "once",
+          "name": "data-key-rewrap",
+          "overlap": "skip",
+          "parameters": {},
+          "timeZone": "UTC"
+        },
+        {
+          "active": true,
+          "cron": "17 4 * * *",
+          "description": "Rotates aged or heavily used data keys (spec p10/18 R22).",
+          "jobType": "core.protection.rotate-keys",
+          "missedRuns": "once",
+          "name": "data-key-rotate",
+          "overlap": "skip",
+          "parameters": {},
+          "timeZone": "UTC"
+        },
+        {
+          "active": true,
+          "cron": "23 4 * * *",
+          "description": "Seals protected values under the active data key (spec p10/18 R24).",
+          "jobType": "core.protection.rewrap-values",
+          "missedRuns": "once",
+          "name": "data-key-rewrap-values",
           "overlap": "skip",
           "parameters": {},
           "timeZone": "UTC"
