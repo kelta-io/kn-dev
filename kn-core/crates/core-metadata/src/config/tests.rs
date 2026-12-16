@@ -57,6 +57,7 @@ fn phase1_types() {
             "scheduled-jobs",
             "seal-rules",
             "setting-values",
+            "snapshot-specs",
             "trigger-types",
             "ui-hierarchies",
             "ui-menus",
