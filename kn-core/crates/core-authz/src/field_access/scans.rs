@@ -302,6 +302,9 @@ fn request_caller_is_used_only_by_the_access_stage() {
     assert_eq!(
         users_of(&[concat!("Request::", "caller(")]),
         set(&[
+            // Kn-dev spec p10/11 R33: the revalidate job writes each record back as the caller, through
+            // the access stage's gate.
+            "kn-core/src/defined_fields/revalidate.rs",
             "core-api/src/records.rs",
             "core-authz/src/collections.rs",
             "core-authz/src/config_plan.rs",
@@ -342,6 +345,12 @@ fn direct_store_reads_are_the_checked_list() {
     assert_eq!(
         users_of(&reads),
         set(&[
+            // Kn-dev spec p10/13 R13: the template save validator reads the channel and category
+            // rows it checks parts against; it serves none of them.
+            "core-metadata/src/message_templates.rs",
+            // Kn-dev spec p10/08 R8, R9: the erasure jobs read the record they erase or anonymize,
+            // through the erase operation; they serve none of its fields.
+            "kn-core/src/erasure_jobs.rs",
             "core-api/src/formula_checks.rs",
             // Kn-dev spec p3/11: the approvals engine reads the record it locks and decides on,
             // its process's users and the references a pin holds; it serves none of them (§2).
@@ -468,6 +477,18 @@ fn raw_sql_reads_are_the_checked_list() {
     assert_eq!(
         users_of(&raw),
         set(&[
+            // Kn-dev spec p10/17 R28, R33: the analytics health checks read the published objects
+            // and the applied contracts' names; no record field.
+            "core-analytics/src/health.rs",
+            "kn-core/src/analytics/health.rs",
+            // Kn-dev spec p10/08: the erase operation's hold, edge, version and search probes and
+            // the erasure jobs' request ledger. Ids, counts and statuses; no record field is served.
+            "core-metadata/src/erasure.rs",
+            "core-metadata/src/erasure/hooks.rs",
+            "core-metadata/src/pipeline.rs",
+            "kn-core/src/erasure_jobs.rs",
+            // Kn-dev spec p10/11 R33: the revalidate job's set-to-field lookup.
+            "kn-core/src/defined_fields/revalidate.rs",
             // Kn-dev spec p9/09: the email domains' store (the only Rust that names
             // `org_node_email_domain*`), the ceiling's profile facts, the node-bound name rule,
             // the lookup's node path and JIT provisioning at a node. None serves a field through
@@ -985,6 +1006,10 @@ fn apply_hooks_on_opened_types_read_the_pinned_principal() {
     assert_eq!(
         users_of(&["= u.profile_id"]),
         set(&[
+            // Kn-dev spec p10/17 R42: the analytics declaration's readability check. A delegated or
+            // pinned write holds nothing there (it publishes no `pii` or `sensitive` column), so it
+            // never decides on the caller's raw profile.
+            "core-analytics/src/rules.rs",
             "core-authz/src/author.rs",
             "core-authz/src/records.rs",
             "core-authz/src/views.rs",

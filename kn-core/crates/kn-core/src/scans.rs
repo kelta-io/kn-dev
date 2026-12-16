@@ -156,6 +156,11 @@ const CLASSIFIED: &[(&str, Reads, &str)] = &[
         "kn-dev spec p9/06 R5, R15, R16: runAs reads its assignments' profiles; platform_user only for the email and status",
     ),
     (
+        "core-analytics/src/rules.rs",
+        Reads::Root,
+        "kn-dev spec p10/17 R42: `analytics-schemas` is a root collection, so the writer is at the root, whose profile is the projection; a delegated write reads no profile",
+    ),
+    (
         "kn-core/src/migrate/org_tree.rs",
         Reads::Holders,
         "create-root-assignments reads the projection once to create the assignments",
@@ -246,6 +251,8 @@ const GATE: &str = "the record gate without a bound user: the guest on a platfor
 const INTERNAL: &str = "an `/internal/**` route: the token names no one (R38)";
 const FLOW: &str = "a flow run, its steps and tools, a webhook delivery (R38; slice 06 binds a node)";
 const BACKGROUND: &str = "no verified caller: a job, consumer, background task or startup read (R38)";
+const SIGNED: &str = "a signed inbound delivery (kn-dev spec p10/16 R3): the signature, not a caller, admits \
+    it, and it names no node";
 const OPERATOR: &str = "an operator command or a migrate step (R38)";
 const DOMAINS: &str = "a custom domain's check, job or registry step (kn-dev spec p9/10): \
     `org-node-domains` is a root collection, so the check route's caller is at the root, and a job \
@@ -384,6 +391,28 @@ const ROOT_BINDINGS: &[(&str, &str)] = &[
     ("kn-core:vault/webhook", FLOW),
     ("kn-core:webhooks", FLOW),
     ("realtime-reach", REACH),
+    ("core-analytics:reconcile", BACKGROUND),
+    ("core-modules:pure-action", FLOW),
+    ("kn-core:analytics/grants", BACKGROUND),
+    ("kn-core:analytics/health", BACKGROUND),
+    ("kn-core:analytics/index", BACKGROUND),
+    ("kn-core:analytics/jobs", BACKGROUND),
+    ("kn-core:calculations/retention", BACKGROUND),
+    ("kn-core:calculations/wasm_engine", FLOW),
+    ("kn-core:connectors/doors", FLOW),
+    ("kn-core:connectors/flow-tool", FLOW),
+    ("kn-core:connectors/follow-up", BACKGROUND),
+    ("kn-core:connectors/inbound", SIGNED),
+    ("kn-core:connectors/load", BACKGROUND),
+    ("kn-core:connectors/oauth2", FLOW),
+    ("kn-core:connectors/refused-audit", SIGNED),
+    ("kn-core:connectors/registry", BACKGROUND),
+    ("kn-core:connectors/retention", BACKGROUND),
+    ("kn-core:connectors/self-test", ROUTE),
+    ("kn-core:connectors/sender", BACKGROUND),
+    ("kn-core:connectors/store", BACKGROUND),
+    ("kn-core:vault/connector-inbound", SIGNED),
+    ("kn-core:vault/oauth2", FLOW),
 ];
 
 /// Every source that calls `NodeBinding::node`, with why (R39).

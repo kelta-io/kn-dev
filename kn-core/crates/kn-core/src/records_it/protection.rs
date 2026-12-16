@@ -230,8 +230,9 @@ async fn a_write_overwrites_an_unreadable_value(pool: PgPoolOptions, connect: Pg
     assert!(body["data"]["meta"].get("unavailableFields").is_none(), "{body}");
 }
 
-/// R2: a `decimal` field and its companion read back as their plain twins do. Their columns are
-/// `bytea`, so the write binds no `numeric`.
+/// R2: a decimal field reads back as its plain twin does. Its column is `bytea`, so the write binds
+/// no `numeric`. (Sealing a `MONEY` pair, kn-dev spec p10/03 R38, is not built: the type is refused
+/// `encrypted` until it is.)
 #[sqlx::test(migrations = false)]
 async fn a_decimal_field_reads_back_as_its_plain_twin(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
@@ -254,8 +255,8 @@ async fn a_decimal_field_reads_back_as_its_plain_twin(pool: PgPoolOptions, conne
             "prices",
             Some(document(json!({
                 "label": "one",
-                "amount": "19.99", "amount_currency_code": "EUR",
-                "plain_amount": "19.99", "plain_amount_currency_code": "EUR",
+                "amount": "19.99",
+                "plain_amount": "19.99",
                 "rate": "12.5", "plain_rate": "12.5",
             }))),
         )
@@ -267,7 +268,6 @@ async fn a_decimal_field_reads_back_as_its_plain_twin(pool: PgPoolOptions, conne
     for reply in [&body, &read] {
         let served = &reply["data"]["attributes"];
         assert_eq!(served["amount"], served["plain_amount"], "{reply}");
-        assert_eq!(served["amount_currency_code"], json!("EUR"), "{reply}");
         assert_eq!(served["rate"], served["plain_rate"], "{reply}");
     }
     assert!(stored(&h, "prices", "amount", &id).await.is_some());
