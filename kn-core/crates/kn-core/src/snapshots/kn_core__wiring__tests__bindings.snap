@@ -3,6 +3,7 @@ source: kn-core/crates/kn-core/src/wiring.rs
 expression: "hooks.bindings().join(\"\\n\")"
 ---
 * access collection-permission
+* access calculation-output
 * seal seal-rules
 * rules validation-rules
 * lifecycle lifecycles

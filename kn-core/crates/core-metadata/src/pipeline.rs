@@ -1368,6 +1368,7 @@ impl Pipeline {
             pipeline: self,
             admissions: request.admissions,
             in_cascade: request.in_cascade,
+            calculation: request.calculation.is_some(),
         }
     }
 

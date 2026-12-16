@@ -1033,6 +1033,7 @@ fn context<'a>(registry: &'a SystemCollectionRegistry, collection: &str, actor: 
         emitter: &EMITTER,
         pipeline,
         in_cascade: false,
+        calculation: false,
     }
 }
 

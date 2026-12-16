@@ -862,3 +862,15 @@ pub(crate) async fn sweep(
     }
     Ok((deleted, left, inputs))
 }
+
+/// Whether a kind of this tenant names `collection` as an output (R5).
+pub(crate) async fn is_output(tx: &mut TenantTx<'_>, collection: &str) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM calculation_kind WHERE tenant_id = $1 \
+         AND outputs @> jsonb_build_array(jsonb_build_object('collection', $2::text)))",
+    )
+    .bind(tx.tenant().as_uuid())
+    .bind(collection)
+    .fetch_one(tx.conn())
+    .await
+}

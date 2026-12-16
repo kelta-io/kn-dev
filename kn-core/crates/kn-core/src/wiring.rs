@@ -215,6 +215,11 @@ fn bind_authorization(
             None => Arc::new(core_authz::CollectionPermission),
         },
     );
+    // Kn-dev spec p10/06 R5: an output collection's rows change only through a calculation run.
+    let builder = builder.access_every(
+        crate::calculations::derived::NAME,
+        Arc::new(crate::calculations::derived::OutputGuard),
+    );
     // Spec p2/31 R49: these read the gate's evidence, as the Cedar hook does.
     let builder = match authorization {
         Some(_) => core_authz::hooks::bind(builder, registry, settings),

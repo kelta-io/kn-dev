@@ -118,6 +118,9 @@ pub struct HookContext<'a> {
     /// The write is a delete of a cascade (`Request::in_cascade`): a record a `MASTER_DETAIL`
     /// chain takes with the record the caller deletes, never the caller's own write.
     pub in_cascade: bool,
+    /// The write is a calculation run's result row (`Request::calculation`, kn-dev spec p10/06
+    /// R5): the only write an output collection admits.
+    pub calculation: bool,
 }
 
 /// What a write does, for an [`AccessHook`].

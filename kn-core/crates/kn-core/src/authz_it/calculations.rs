@@ -367,6 +367,45 @@ async fn sampled_self_check_fails_a_nondeterministic_action(pool: PgPoolOptions,
     assert!(row["subjectsFailed"].as_i64().unwrap_or(0) >= 1, "{row}");
 }
 
+/// R5: an output collection admits no writer but a calculation run: even the tenant's admin gets
+/// `403 derivedRow`, on a create, an update and a delete of a result row.
+#[sqlx::test(migrations = false)]
+async fn an_output_collection_refuses_every_writer_but_a_run(pool: PgPoolOptions, connect: PgConnectOptions) {
+    *TEST_ENGINES.lock().unwrap() = Some(Arc::new(Fake));
+    let h = Harness::new(pool, connect).await;
+    setup(&h, 2).await;
+    let (_, body) = create_run(&h, "r5", json!({})).await;
+    settled(&h, &resource_id(&body), "CALCULATED").await;
+    let path = api_path(&h.b, "scores");
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &path,
+            &h.b,
+            Some(h.b.admin),
+            Some(json!({"data": {"type": "scores", "attributes": {"title": "x", "points": 1}}})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert_eq!(body["errors"][0]["code"], json!("derivedRow"), "{body}");
+    let (_, list) = h.get(&format!("{path}?page[size]=5"), &h.b, h.b.admin).await;
+    let one = list["data"][0]["id"].as_str().unwrap().to_owned();
+    let (status, body) = h
+        .call(
+            Method::PATCH,
+            &format!("{path}/{one}"),
+            &h.b,
+            Some(h.b.admin),
+            Some(json!({"data": {"type": "scores", "id": one, "attributes": {"points": 99}}})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    let (status, body) = h
+        .call(Method::DELETE, &format!("{path}/{one}"), &h.b, Some(h.b.admin), None)
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+}
+
 /// R29: a cancelled run is purged: its result rows, then the run.
 #[sqlx::test(migrations = false)]
 async fn a_cancelled_run_is_purged_with_its_rows(pool: PgPoolOptions, connect: PgConnectOptions) {
