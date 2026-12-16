@@ -111,6 +111,11 @@
       "treeScope": "root-write"
     },
     {
+      "name": "data-snapshots",
+      "treeReads": "down",
+      "treeScope": "node"
+    },
+    {
       "name": "decision-tables",
       "treeReads": null,
       "treeScope": "root"
@@ -342,6 +347,11 @@
     },
     {
       "name": "setting-values",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "snapshot-specs",
       "treeReads": null,
       "treeScope": "root"
     },

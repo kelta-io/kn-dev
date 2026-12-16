@@ -305,6 +305,19 @@
     },
     {
       "agent": {
+        "detail": "The capture route and the flow tool snapshot.capture write a snapshot in the capture's own transaction; POST /api/data-snapshots captures one (kn-dev spec p10/07 R8).",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "kind": "log",
+      "name": "data-snapshots",
+      "readOnly": true,
+      "readPermission": null,
+      "source": "collections/data-snapshots.json"
+    },
+    {
+      "agent": {
         "detail": "A decision table decides amounts, levels and rates that rules and approvals act on: an agent drafts plans a person approves (spec p10/05 R17).",
         "read": true,
         "write": "plan"
@@ -969,6 +982,18 @@
         "VIEW_SETUP"
       ],
       "source": "collections/setting-values.json"
+    },
+    {
+      "agent": {
+        "detail": "A spec decides what a capture pins; an agent drafts plans a person approves (kn-dev spec p10/07 R7).",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "config",
+      "name": "snapshot-specs",
+      "readOnly": false,
+      "readPermission": null,
+      "source": "collections/snapshot-specs.json"
     },
     {
       "agent": {

@@ -584,6 +584,86 @@
       "toolset": "admin"
     },
     {
+      "area": "core/data-snapshots",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/data-snapshots",
+      "operationId": "listDataSnapshots",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated."
+    },
+    {
+      "area": "core/data-snapshots",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/data-snapshots",
+      "operationId": "captureDataSnapshot",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated."
+    },
+    {
+      "area": "core/data-snapshots",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/data-snapshots/{id}",
+      "operationId": "getDataSnapshot",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated."
+    },
+    {
+      "area": "core/data-snapshots",
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/data-snapshots/{id}",
+      "operationId": "patchDataSnapshot",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated."
+    },
+    {
+      "area": "core/data-snapshots",
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/data-snapshots/{id}",
+      "operationId": "deleteDataSnapshot",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated."
+    },
+    {
+      "area": "core/data-snapshots",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/data-snapshots/{id}/_diff",
+      "operationId": "diffDataSnapshot",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated."
+    },
+    {
+      "area": "core/data-snapshots",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/data-snapshots/{id}/_verify",
+      "operationId": "verifyDataSnapshot",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated."
+    },
+    {
+      "area": "core/data-snapshots",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/data-snapshots/{id}/items",
+      "operationId": "listDataSnapshotItems",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated."
+    },
+    {
       "area": "core/decisions",
       "server": "/{tenantSlug}",
       "method": "POST",

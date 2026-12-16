@@ -1,4 +1,4 @@
--- Kelta Next core schema 0290 (kn-dev spec p10/07 R1, R8, R12-R14): data snapshots.
+-- Kelta Next core schema 0291 (kn-dev spec p10/07 R1, R8, R12-R14): data snapshots.
 -- `snapshot_spec` is the `snapshot-specs` config type (a recipe). `data_snapshot` is the
 -- `data-snapshots` collection: an immutable capture, written only by the capture route and the
 -- flow tool. `data_snapshot_item` holds the pinned values (kind, key, version, value, digest);

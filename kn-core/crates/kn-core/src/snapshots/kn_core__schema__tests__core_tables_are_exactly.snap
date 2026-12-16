@@ -48,6 +48,7 @@ cutoff_rule
 data_record_version
 data_snapshot
 data_snapshot_item
+decision_table
 document
 document_asset
 document_attempt

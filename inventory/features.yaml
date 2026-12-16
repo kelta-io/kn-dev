@@ -9816,7 +9816,7 @@
     - "kn-core:wiring::tests::snapshot_spec_registry_mutates_only_in_config_changed"
     - "kn-dev:acceptance/api/tests/data-snapshots.spec.ts"
   notes: |
-    Slice p10/07 built 2026-12-16 (security slice): the `snapshot-specs` config type, its save rules in `core-metadata` `snapshots::hooks` (the validator, `snapshot-spec.changed` audit, the delete guard), `MANAGE_SNAPSHOTS`, the `snapshots.*` settings, migration `0290_data_snapshots.sql`.
+    Slice p10/07 built 2026-12-16 (security slice): the `snapshot-specs` config type, its save rules in `core-metadata` `snapshots::hooks` (the validator, `snapshot-spec.changed` audit, the delete guard), `MANAGE_SNAPSHOTS`, the `snapshots.*` settings, migration `0291_data_snapshots.sql`.
 
 - id: core.api.data-snapshots
   name: "Data snapshots (capture and read)"

@@ -35187,6 +35187,7 @@
         "security",
         "service",
         "settings",
+        "snapshots",
         "telemetry",
         "tenancy",
         "ui",
@@ -36000,6 +36001,18 @@
           "sortOrder": 30
         },
         {
+          "category": "Automation & Workflows",
+          "dataActions": [],
+          "delegationGrantable": true,
+          "description": "Write snapshot specs, read every snapshot and delete one past its minimum age. Admin-grade: a snapshot pins data as the capturer read it (kn-dev spec p10/07 R3)",
+          "displayName": "Manage Snapshots",
+          "name": "MANAGE_SNAPSHOTS",
+          "platformOnly": false,
+          "serviceGrantable": false,
+          "setupGrade": true,
+          "sortOrder": 31
+        },
+        {
           "category": "Data & Reporting",
           "dataActions": [],
           "delegationGrantable": true,
@@ -36307,6 +36320,10 @@
         },
         {
           "permissionName": "MANAGE_CALENDARS",
+          "profileId": "System Administrator"
+        },
+        {
+          "permissionName": "MANAGE_SNAPSHOTS",
           "profileId": "System Administrator"
         },
         {
@@ -60826,6 +60843,230 @@
     },
     {
       "agent": {
+        "detail": "A spec decides what a capture pins; an agent drafts plans a person approves (kn-dev spec p10/07 R7).",
+        "read": true,
+        "write": "plan"
+      },
+      "description": "A named recipe for a data snapshot (kn-dev spec p10/07 R1): the settings, config items and records a capture pins, with parameters in place of values. Config: a capture reads the spec and the caller's own access; the spec grants no read.",
+      "displayField": "name",
+      "displayName": "Snapshot specs",
+      "fields": [
+        {
+          "description": "Unique per tenant. Immutable. Lowercase letters, digits, dots, dashes and underscores.",
+          "name": "name",
+          "required": true,
+          "type": "STRING",
+          "unique": true,
+          "validation": {
+            "maxLength": 100,
+            "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$"
+          }
+        },
+        {
+          "description": "What the spec pins and for whom.",
+          "name": "description",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 500
+          }
+        },
+        {
+          "default": [],
+          "description": "The declared parameters: [{name, type (string|integer|boolean|date|uuid), required, default}]. A selector's value may be {\"param\": name}.",
+          "name": "params",
+          "type": "JSON"
+        },
+        {
+          "default": [],
+          "description": "Setting selectors: [{key}] or [{prefix}].",
+          "name": "settings",
+          "type": "JSON"
+        },
+        {
+          "default": [],
+          "description": "Config selectors: [{type, name}].",
+          "name": "config",
+          "type": "JSON"
+        },
+        {
+          "default": [],
+          "description": "Record selectors: [{collection, id | filter + limit, sort, fields}]. A filter selector needs a limit.",
+          "name": "records",
+          "type": "JSON"
+        },
+        {
+          "description": "A permission the capturer must hold besides API_ACCESS; empty is none.",
+          "name": "permission",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "description": "Days a snapshot of this spec is kept; empty uses snapshots.default-retain-days; 0 keeps it forever.",
+          "name": "retainDays",
+          "type": "INTEGER"
+        },
+        {
+          "default": true,
+          "description": "An inactive spec is refused at capture.",
+          "name": "active",
+          "required": true,
+          "type": "BOOLEAN"
+        }
+      ],
+      "immutableFields": [
+        "name"
+      ],
+      "moduleWrite": "user",
+      "name": "snapshot-specs",
+      "naturalKey": [
+        "name"
+      ],
+      "naturalKeySeparator": ":",
+      "table": "snapshot_spec",
+      "writePermission": [
+        "MANAGE_SNAPSHOTS"
+      ]
+    },
+    {
+      "agent": {
+        "detail": "The capture route and the flow tool snapshot.capture write a snapshot in the capture's own transaction; POST /api/data-snapshots captures one (kn-dev spec p10/07 R8).",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "description": "An immutable capture of settings, config items and records, with a digest (kn-dev spec p10/07 R8). Written only by POST /api/data-snapshots and the flow tool snapshot.capture; items live in data_snapshot_item and are read through /items.",
+      "displayName": "Data snapshots",
+      "fields": [
+        {
+          "description": "The spec's name at capture.",
+          "name": "spec",
+          "required": true,
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "description": "The spec's config version at capture.",
+          "name": "specVersion",
+          "systemMaintained": true,
+          "type": "INTEGER"
+        },
+        {
+          "description": "The capturer's note.",
+          "name": "label",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 200
+          }
+        },
+        {
+          "description": "The parameter values the capture bound.",
+          "name": "parameters",
+          "systemMaintained": true,
+          "type": "JSON"
+        },
+        {
+          "description": "The digest algorithm.",
+          "name": "algorithm",
+          "required": true,
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 50
+          }
+        },
+        {
+          "description": "sha256 over the items' digests and the spec name; who and when are not in it.",
+          "name": "digest",
+          "required": true,
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 80
+          }
+        },
+        {
+          "description": "How many items.",
+          "name": "itemCount",
+          "required": true,
+          "systemMaintained": true,
+          "type": "INTEGER"
+        },
+        {
+          "description": "Stored size of the items' values.",
+          "name": "byteSize",
+          "required": true,
+          "systemMaintained": true,
+          "type": "INTEGER"
+        },
+        {
+          "description": "When the capture read its data.",
+          "name": "capturedAt",
+          "required": true,
+          "systemMaintained": true,
+          "type": "DATETIME"
+        },
+        {
+          "column": "captured_by_id",
+          "description": "The capturer.",
+          "name": "capturedBy",
+          "reference": {
+            "collection": "users"
+          },
+          "systemMaintained": true,
+          "type": "LOOKUP"
+        },
+        {
+          "column": "subject_collection",
+          "description": "The subject record's collection, by name.",
+          "name": "subjectCollection",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 63
+          }
+        },
+        {
+          "column": "subject_id",
+          "description": "The record the snapshot is about, when the capture named one: polymorphic, its type is subjectCollection.",
+          "name": "subject",
+          "reference": {
+            "typeField": "subjectCollection"
+          },
+          "systemMaintained": true,
+          "type": "LOOKUP"
+        },
+        {
+          "column": "org_node_id",
+          "description": "The org node the capture was made at.",
+          "name": "orgNode",
+          "reference": {
+            "collection": "org-nodes",
+            "relationshipName": "Org Node"
+          },
+          "type": "LOOKUP"
+        },
+        {
+          "description": "The retention job deletes the snapshot after this; empty keeps it.",
+          "name": "retainUntil",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        }
+      ],
+      "kind": "log",
+      "name": "data-snapshots",
+      "readOnly": true,
+      "table": "data_snapshot",
+      "treeReads": "down",
+      "treeScope": "node"
+    },
+    {
+      "agent": {
         "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
         "read": true,
         "write": "direct"
@@ -61758,6 +61999,57 @@
           "timeoutSeconds": 600
         },
         {
+          "description": "Deletes data snapshots whose retainUntil is past and that no LOOKUP field references, each with its items and a data-snapshot.deleted event (reason retention, the digest, never content). Never a dry run; matched and deleted count snapshots (kn-dev spec p10/07 R20, R21).",
+          "displayName": "Snapshot retention",
+          "key": "core.snapshots.retention",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "cutoff": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "deleted": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "dryRun": {
+                "type": "boolean"
+              },
+              "matched": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "remaining": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "dryRun",
+              "cutoff",
+              "matched",
+              "deleted",
+              "remaining"
+            ],
+            "type": "object"
+          },
+          "owner": "core",
+          "parametersSchema": {
+            "additionalProperties": false,
+            "type": "object"
+          },
+          "retry": {
+            "backoffSeconds": 60,
+            "maxAttempts": 3
+          },
+          "runsAs": "system",
+          "scopes": [
+            "tenant"
+          ],
+          "since": "p10/07",
+          "timeoutSeconds": 600
+        },
+        {
           "description": "Starts a run of the flow named by flow with input, acting as the scheduled job's runAs user. The job run ends when its flow run ends, with the same status, and holds no worker meanwhile (spec p3/03 C16).",
           "displayName": "Run a flow",
           "fanOut": true,
@@ -62374,6 +62666,17 @@
           "jobType": "core.documents.retention",
           "missedRuns": "once",
           "name": "documents-retention",
+          "overlap": "skip",
+          "parameters": {},
+          "timeZone": "UTC"
+        },
+        {
+          "active": true,
+          "cron": "31 4 * * *",
+          "description": "Deletes data snapshots past their retainUntil that nothing references (kn-dev spec p10/07 R20).",
+          "jobType": "core.snapshots.retention",
+          "missedRuns": "once",
+          "name": "snapshots-retention",
           "overlap": "skip",
           "parameters": {},
           "timeZone": "UTC"
@@ -65137,6 +65440,165 @@
           "owner": "core",
           "since": "p10/05",
           "timeoutSeconds": 10
+        },
+        {
+          "category": "snapshots",
+          "description": "Captures a data snapshot of a spec as the run's identity, with the checks of POST /api/data-snapshots (kn-dev spec p10/07 R22). The snapshot commits with the step, so a retried or resumed step never makes a second one. As the first step of a flow it pins the run's inputs: later steps read them with snapshot.read.",
+          "displayName": "Capture a data snapshot",
+          "errors": [
+            "Snapshot.Hidden",
+            "Snapshot.TooLarge",
+            "Snapshot.Invalid",
+            "Record.Forbidden",
+            "Record.ActorUnavailable"
+          ],
+          "idempotent": true,
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "label": {
+                "maxLength": 200,
+                "type": "string"
+              },
+              "params": {
+                "description": "The spec's named parameters.",
+                "type": "object"
+              },
+              "spec": {
+                "description": "The `snapshot-specs` name. A literal is a reference of the flow (`x-kn-ref`): the spec cannot be deleted while a flow names it (`409 IN_USE`).",
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string",
+                "x-kn-ref": {
+                  "by": "name",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "snapshot-specs"
+                }
+              },
+              "subject": {
+                "additionalProperties": false,
+                "description": "The record, run or document the snapshot is for.",
+                "properties": {
+                  "collection": {
+                    "maxLength": 63,
+                    "pattern": "^[a-z][a-z0-9_-]*$",
+                    "type": "string"
+                  },
+                  "id": {
+                    "maxLength": 64,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "collection",
+                  "id"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "spec"
+            ],
+            "type": "object"
+          },
+          "key": "snapshot.capture",
+          "kind": "core",
+          "maxTimeoutSeconds": 30,
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "capturedAt": {
+                "type": "string"
+              },
+              "digest": {
+                "type": "string"
+              },
+              "id": {
+                "description": "The snapshot's id, a UUID.",
+                "type": "string"
+              },
+              "itemCount": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "digest",
+              "itemCount",
+              "capturedAt"
+            ],
+            "type": "object"
+          },
+          "owner": "core",
+          "since": "p10/07",
+          "timeoutSeconds": 30
+        },
+        {
+          "category": "snapshots",
+          "description": "Reads the items of a data snapshot as the run's identity, under the visibility rules of the snapshot routes (kn-dev spec p10/07 R23). It is how a later step, or a replay, reads the pinned values instead of the live ones.",
+          "displayName": "Read a data snapshot",
+          "errors": [
+            "Snapshot.Hidden",
+            "Record.Forbidden",
+            "Record.ActorUnavailable"
+          ],
+          "idempotent": true,
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "collection": {
+                "description": "Only the record items of this collection.",
+                "maxLength": 63,
+                "type": "string"
+              },
+              "id": {
+                "description": "The snapshot's id.",
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              "key": {
+                "description": "Only the items whose key has these members.",
+                "type": "object"
+              },
+              "kind": {
+                "enum": [
+                  "setting",
+                  "config",
+                  "record"
+                ]
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "type": "object"
+          },
+          "key": "snapshot.read",
+          "kind": "core",
+          "maxTimeoutSeconds": 30,
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "items": {
+                "description": "At most `snapshots.max-items` items, each `{kind, key, version, value, fieldsOmitted, redacted, digest}`.",
+                "items": {
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "items"
+            ],
+            "type": "object"
+          },
+          "owner": "core",
+          "since": "p10/07",
+          "timeoutSeconds": 30
         }
       ]
     },
@@ -79021,6 +79483,166 @@
           "schema": {
             "maximum": 10000000,
             "minimum": 1000,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "snapshots",
+          "default": 500,
+          "description": "The most items one capture holds. (kn-dev spec p10/07 R11).",
+          "exposure": "admin",
+          "key": "snapshots.max-items",
+          "label": "Snapshot items",
+          "schema": {
+            "maximum": 5000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "snapshots",
+          "default": 1048576,
+          "description": "The most bytes of values one capture holds. (kn-dev spec p10/07 R11).",
+          "exposure": "admin",
+          "key": "snapshots.max-bytes",
+          "label": "Snapshot bytes",
+          "schema": {
+            "maximum": 16777216,
+            "minimum": 1024,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "snapshots",
+          "default": 200,
+          "description": "The most records one filter selector may take. (kn-dev spec p10/07 R11).",
+          "exposure": "admin",
+          "key": "snapshots.max-records-per-selector",
+          "label": "Records per selector",
+          "schema": {
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "snapshots",
+          "default": 50,
+          "description": "The most selectors one snapshot spec names. (kn-dev spec p10/07 R11).",
+          "exposure": "admin",
+          "key": "snapshots.max-selectors",
+          "label": "Selectors per spec",
+          "schema": {
+            "maximum": 500,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "snapshots",
+          "default": 10000,
+          "description": "The time one capture may take, in milliseconds. (kn-dev spec p10/07 R11).",
+          "exposure": "admin",
+          "key": "snapshots.capture-deadline-ms",
+          "label": "Capture deadline",
+          "schema": {
+            "maximum": 60000,
+            "minimum": 1000,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "snapshots",
+          "default": 0,
+          "description": "The most days a spec may ask a snapshot to be kept; 0 is no limit. (kn-dev spec p10/07 R11).",
+          "exposure": "admin",
+          "key": "snapshots.max-retain-days",
+          "label": "Longest retention",
+          "schema": {
+            "maximum": 36500,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "snapshots",
+          "default": 0,
+          "description": "Days a snapshot is kept when its spec says nothing; 0 keeps it forever. (kn-dev spec p10/07 R11).",
+          "exposure": "admin",
+          "key": "snapshots.default-retain-days",
+          "label": "Default retention",
+          "schema": {
+            "maximum": 36500,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "snapshots",
+          "default": 1,
+          "description": "Days before a manager may delete a snapshot. (kn-dev spec p10/07 R11).",
+          "exposure": "admin",
+          "key": "snapshots.min-age-before-delete-days",
+          "label": "Minimum age before delete",
+          "schema": {
+            "maximum": 365,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "snapshots",
+          "default": 1073741824,
+          "description": "The most bytes of snapshot values a tenant keeps. (kn-dev spec p10/07 R11).",
+          "exposure": "admin",
+          "key": "snapshots.max-bytes-per-tenant",
+          "label": "Snapshot storage",
+          "schema": {
+            "maximum": 1099511627776,
+            "minimum": 1048576,
             "type": "integer"
           }
         }

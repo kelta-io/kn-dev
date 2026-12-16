@@ -1349,6 +1349,102 @@
       "owner": "core",
       "base": "root",
       "tenant": true,
+      "pattern": "/api/data-snapshots",
+      "method": "GET",
+      "operationId": "listDataSnapshots",
+      "file": "openapi/core/data-snapshots.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/data-snapshots",
+      "method": "POST",
+      "operationId": "captureDataSnapshot",
+      "file": "openapi/core/data-snapshots.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/data-snapshots/{id}",
+      "method": "GET",
+      "operationId": "getDataSnapshot",
+      "file": "openapi/core/data-snapshots.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/data-snapshots/{id}",
+      "method": "PATCH",
+      "operationId": "patchDataSnapshot",
+      "file": "openapi/core/data-snapshots.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/data-snapshots/{id}",
+      "method": "DELETE",
+      "operationId": "deleteDataSnapshot",
+      "file": "openapi/core/data-snapshots.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/data-snapshots/{id}/_diff",
+      "method": "GET",
+      "operationId": "diffDataSnapshot",
+      "file": "openapi/core/data-snapshots.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/data-snapshots/{id}/_verify",
+      "method": "GET",
+      "operationId": "verifyDataSnapshot",
+      "file": "openapi/core/data-snapshots.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/data-snapshots/{id}/items",
+      "method": "GET",
+      "operationId": "listDataSnapshotItems",
+      "file": "openapi/core/data-snapshots.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
       "pattern": "/api/decision-table-evaluations",
       "method": "POST",
       "operationId": "createDecisionTableEvaluation",
