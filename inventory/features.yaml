@@ -8780,7 +8780,7 @@
   decision: change
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): a record can stop changing once its stored state matches a tenant's condition, with allowed fields, an audited override permission and a 409 RECORD_SEALED; validation rules had no stored-state access (slice p2/47)"
-  target: { repo: kn-core, phase: 2 }
+  target: { repo: kn-core, phase: 10 }
   status: planned
   owns: []
   docs:
@@ -8794,7 +8794,7 @@
   decision: change
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): a rule reads the stored value beside the new one (slice p2/47)"
-  target: { repo: kn-core, phase: 2 }
+  target: { repo: kn-core, phase: 10 }
   status: planned
   owns: []
   docs:
@@ -8808,7 +8808,7 @@
   decision: change
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): records of one key may not cover overlapping date ranges, enforced by a Postgres exclusion constraint (slice p2/48)"
-  target: { repo: kn-core, phase: 2 }
+  target: { repo: kn-core, phase: 10 }
   status: planned
   owns: []
   docs:
