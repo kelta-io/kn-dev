@@ -337,7 +337,7 @@ mod tests {
         ("connectors.double.allowed", r#"true"#, "P T N", "platform", false),
         ("connectors.requests.retention-days", r#"90"#, "P T N", "admin", false),
         ("connectors.events.max-orphans", r#"1000"#, "P", "platform", false),
-        ("connectors.system-callers", r#"[]"#, "P", "platform", false),
+        ("connectors.system-callers", r#"["kn-notify"]"#, "P", "platform", false),
         ("quota.connectors", r#"50"#, "P T N", "admin", true),
         ("calc.chunk-timeout-seconds", r#"120"#, "P T N", "admin", false),
         ("calc.chunk-max-attempts", r#"5"#, "P", "platform", false),

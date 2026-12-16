@@ -24,6 +24,12 @@ paths:
   - path: /github-stand-in/certs/
     spec: p3/15
     reason: "the Phase 3 test stacks' kn-core trusts this CA, so it decides what their outbound TLS accepts"
+  - path: /compose/vendor-stand-in/
+    spec: p10/16
+    reason: "the vendor stand-in fixture: its test CA, leaf and token endpoint decide what the connector test stacks' core trusts as a vendor (R36)"
+  - path: /compose/overlays/connectors.yaml
+    spec: p10/16
+    reason: "the connector test overlay: puts the vendor stand-in on the stack's network under the host its CA vouches for (R36)"
   - path: /compose/test-ca-bundle.test-only.pem
     spec: p4/15
     reason: "core's CA bundle in the Phase 4 test stacks decides what their outbound TLS accepts"

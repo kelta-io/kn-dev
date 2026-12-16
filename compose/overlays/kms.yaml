@@ -11,7 +11,9 @@
 x-kn-phase: 10
 services:
   kms-stand-in:
-    build: ./compose/kms-stand-in
+    build:
+      context: .
+      dockerfile: compose/kms-stand-in/Dockerfile
     network_mode: "service:kn"
     environment:
       PORT: "8200"

@@ -2337,6 +2337,57 @@
       ],
       "enabled": true,
       "sortOrder": 0
+    },
+    {
+      "name": "core.connectors",
+      "path": "/connectors",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.connectors"
+      },
+      "title": "Connectors",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true,
+      "sortOrder": 35,
+      "description": "Vendors the tenant's processes call: connectors, their request log and inbound events",
+      "icon": "network",
+      "setupCategory": "automation"
+    },
+    {
+      "name": "core.connectors.new",
+      "path": "/connectors/new",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.connectors.new"
+      },
+      "title": "New connector",
+      "permissions": [
+        "MANAGE_CONNECTORS"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.connectors.edit",
+      "path": "/connectors/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.connectors.edit"
+      },
+      "title": "Connector",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true,
+      "sortOrder": 0
     }
   ]
 }

@@ -15,6 +15,8 @@ use core_connectors::call::{CallError, Outcome, StoreError};
 use core_connectors::config::CallerKind;
 use core_connectors::errors::ErrorName;
 use core_connectors::status::Status;
+use core_api::RecordsState;
+use core_authz::RecordGate;
 use core_flow_runs::errors::FlowError;
 use core_flow_runs::{ConnectorAnswer, ConnectorEntry, ConnectorTool, ToolCall};
 use core_outbox::{Emitter, Event};
@@ -30,12 +32,14 @@ use uuid::Uuid;
 use super::runtime::{Connectors, Request};
 use super::{REQUEST_COMPLETED, REQUEST_UPDATED};
 
-/// The tool: the runtime, the database and the emitter of the cancel events.
+/// The tool: the runtime, the database, the emitter of the cancel events and the record entry
+/// that decides the run-as's permission (R29).
 #[derive(Clone)]
 pub struct FlowTool {
     runtime: Connectors,
     db: Db,
     emitter: Emitter,
+    records: RecordsState<RecordGate>,
 }
 
 impl std::fmt::Debug for FlowTool {
@@ -45,11 +49,54 @@ impl std::fmt::Debug for FlowTool {
 }
 
 impl FlowTool {
-    /// The tool over the process's runtime.
-    pub fn new(runtime: Connectors) -> Self {
+    /// The tool over the process's runtime and the record entry.
+    pub fn new(runtime: Connectors, records: RecordsState<RecordGate>) -> Self {
         let db = runtime.db().clone();
         let emitter = runtime.emitter().clone();
-        Self { runtime, db, emitter }
+        Self {
+            runtime,
+            db,
+            emitter,
+            records,
+        }
+    }
+
+    /// R29, R42: the run-as (the user the run acts as, and the principal it acts through) still
+    /// holds `API_ACCESS` and `CALL_CONNECTORS`. A run with no user, or one that does not, fails
+    /// `Connector.Forbidden` (definite, before any request row); authorization that has not
+    /// converged is `Connector.Unavailable` and retries.
+    async fn run_as_may_call(&self, call: &ToolCall<'_>) -> Result<(), FlowError> {
+        let forbidden = |cause| flow_error(ErrorName::Forbidden, cause, true, None);
+        let (Some(user), Some(context)) = (call.actor, call.context) else {
+            return Err(forbidden("the run has no user to act as"));
+        };
+        let binding = context.assignment().map(|assignment| kn_service::assertion::Binding {
+            node: context.node(),
+            assignment,
+        });
+        let identity = crate::record_tools::run_identity_for_documents(
+            &self.records,
+            call.tenant.id(),
+            user,
+            call.actor_via,
+            binding,
+        )
+        .ok_or_else(|| forbidden("the run's user cannot act"))?;
+        let unavailable = || flow_error(ErrorName::Unavailable, "authorization-converging", false, None);
+        let mut tx = self
+            .db
+            .begin_tenant(call.tenant, NodeBinding::root("kn-core:connectors/flow-tool"))
+            .await
+            .map_err(|_| unavailable())?;
+        let held = crate::calculations::acting::permitted(&self.records, &identity, &mut tx, super::doors::CALL_PERMISSION)
+            .await;
+        // Read only: nothing was written.
+        let _ = tx.commit().await;
+        match held {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(forbidden("the run's user does not hold CALL_CONNECTORS")),
+            Err(_) => Err(unavailable()),
+        }
     }
 }
 
@@ -103,6 +150,7 @@ impl ConnectorTool for FlowTool {
         call: ToolCall<'a>,
     ) -> BoxFuture<'a, Result<ConnectorAnswer, FlowError>> {
         async move {
+            self.run_as_may_call(&call).await?;
             let request = Request {
                 connector: entry.connector.clone(),
                 operation: entry.operation.clone(),

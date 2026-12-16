@@ -68,6 +68,11 @@
 #                    net.egress.allowed-hosts, and TENANT_SLUG's own quota.max-custom-domains and
 #                    quota.custom-domain-adds-per-day null (unlimited), the room
 #                    acceptance/org-tree's domains.spec.ts asks for. Any phase.
+#   KN_CONNECTORS    1 on a stack with the vendor stand-in overlay (compose/overlays/connectors.yaml,
+#                    kn-dev spec p10/16 R36): `vendor.stand-in.test:443` in
+#                    net.egress.allowed-hosts (the token endpoint and the credential test) and in
+#                    apis.call.private-hosts (an api-backed connector's calls), so a tenant that
+#                    approves the host reaches the stand-in. Any phase.
 #
 # Needs bash 4.4+, curl, jq, openssl, GNU sed.
 set -euo pipefail
@@ -409,6 +414,13 @@ if [[ "${KN_DOMAINS:-}" == 1 ]]; then
     write_setting "$key" "$WORK/domains.next" tenant
     say "set $TENANT_SLUG's own $key to null"
   done
+fi
+
+# The vendor stand-in (compose/overlays/connectors.yaml, spec p10/16 R36): its address is private,
+# so the platform lists it for the token endpoint and for an api-backed connector's calls.
+if [[ "${KN_CONNECTORS:-}" == 1 ]]; then
+  allow_egress vendor.stand-in.test:443
+  add_to_list apis.call.private-hosts vendor.stand-in.test:443
 fi
 
 # 4. kn-identity has the redirect once its authorize endpoint redirects instead of the 400 page.

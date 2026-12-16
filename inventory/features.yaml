@@ -9891,7 +9891,7 @@
     - "kn-dev:acceptance/modules/tests/connector-modules.spec.ts"
   notes: |
     spec: specs/p10/16-vendor-connectors.md. Built: the contracts (kn-protocol OpenAPI, schemas, event types), the vault types and capabilities, core-connectors (the call function and its rules), the request store, the inbound decision, the api-backed and module senders, the OAuth 2.0 token mint, the signed receiver, the attempt, poll, expiry and retention jobs and the call doors; flow tools, the awaiting task, Api.Managed, triggerable request events and the connector audit events; the rest is listed in the spec's Build status.
-    deferred: the kn-conformance kit and vendor stand-in (R36, R37), kn-notify requires and system-callers seed (C14), seeded pages (R43), acceptance cases — slice p10/16
+    deferred: the self-test button on the connector page (R38 UI half) and a stack run of the acceptance cases — slice p10/16
 
 - id: connectors.inbound
   name: "Signed inbound vendor messages matched to requests by external reference"
@@ -9910,7 +9910,7 @@
     - "kn-dev:acceptance/automation/tests/connectors-inbound.spec.ts"
   notes: |
     spec: specs/p10/16-vendor-connectors.md. Built: the contracts (kn-protocol OpenAPI, schemas, event types), the vault types and capabilities, core-connectors (the call function and its rules), the request store, the inbound decision, the api-backed and module senders, the OAuth 2.0 token mint, the signed receiver, the attempt, poll, expiry and retention jobs and the call doors; flow tools, the awaiting task, Api.Managed, triggerable request events and the connector audit events; the rest is listed in the spec's Build status.
-    deferred: the kn-conformance kit and vendor stand-in (R36, R37), kn-notify requires and system-callers seed (C14), seeded pages (R43), acceptance cases — slice p10/16
+    deferred: the self-test button on the connector page (R38 UI half) and a stack run of the acceptance cases — slice p10/16
 
 - id: connectors.oauth2-credential
   name: "OAuth 2.0 client-credentials credential with a sealed, single-flight token; api-key in a path segment"
@@ -9930,7 +9930,7 @@
     - "kn-dev:acceptance/automation/tests/credentials.spec.ts"
   notes: |
     spec: specs/p10/16-vendor-connectors.md. Built: the contracts (kn-protocol OpenAPI, schemas, event types), the vault types and capabilities, core-connectors (the call function and its rules), the request store, the inbound decision, the api-backed and module senders, the OAuth 2.0 token mint, the signed receiver, the attempt, poll, expiry and retention jobs and the call doors; flow tools, the awaiting task, Api.Managed, triggerable request events and the connector audit events; the rest is listed in the spec's Build status.
-    deferred: the kn-conformance kit and vendor stand-in (R36, R37), kn-notify requires and system-callers seed (C14), seeded pages (R43), acceptance cases — slice p10/16
+    deferred: the self-test button on the connector page (R38 UI half) and a stack run of the acceptance cases — slice p10/16
 
 - id: connectors.request-log
   name: "The connector request log: status, idempotency, allowlisted exchange"
@@ -9949,7 +9949,7 @@
     - "kn-dev:acceptance/automation/tests/connectors.spec.ts"
   notes: |
     spec: specs/p10/16-vendor-connectors.md. Built: the contracts (kn-protocol OpenAPI, schemas, event types), the vault types and capabilities, core-connectors (the call function and its rules), the request store, the inbound decision, the api-backed and module senders, the OAuth 2.0 token mint, the signed receiver, the attempt, poll, expiry and retention jobs and the call doors; flow tools, the awaiting task, Api.Managed, triggerable request events and the connector audit events; the rest is listed in the spec's Build status.
-    deferred: the kn-conformance kit and vendor stand-in (R36, R37), kn-notify requires and system-callers seed (C14), seeded pages (R43), acceptance cases — slice p10/16
+    deferred: the self-test button on the connector page (R38 UI half) and a stack run of the acceptance cases — slice p10/16
 
 - id: core.metadata.defined-fields
   name: "Schema-driven dynamic fields (DEFINED_VALUES, definition sets)"

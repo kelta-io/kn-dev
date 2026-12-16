@@ -1,0 +1,42 @@
+# Vendor connectors test addition (kn-dev spec p10/16 R36, §6), layered last on a local all-in-one
+# test stack that already trusts the Phase 4 test CA bundle (compose/overlays/p4.test.yaml; the
+# bundle's seventh CA is this stand-in's):
+#
+#   docker compose -f compose.yaml -f compose/overlays/test.yaml -f compose/overlays/p2.yaml \
+#     -f compose/overlays/p3.test.yaml -f compose/overlays/p4.test.yaml -f compose/overlays/connectors.yaml up --build --wait
+#
+# The vendor stand-in (compose/vendor-stand-in, Node, no dependency) answers HTTPS for the host
+# `vendor.stand-in.test` on the stack's network with its committed test-only leaf; core reaches it
+# once the platform settings list it (`KN_CONNECTORS=1 scripts/stack-origin.sh`: net.egress.allowed-hosts
+# and apis.call.private-hosts), and a tenant that approves the host as an egress host. The tests' admin
+# API (counters, status, credentials) is http://localhost:${KN_DEV_VENDOR_STAND_IN_PORT:-8031}, the
+# suite's `VENDOR_STAND_IN_ADMIN`; the host the connectors name is VENDOR_STAND_IN_HOST
+# (`vendor.stand-in.test`). Its OAuth 2.0 client is VENDOR_CLIENT_ID / VENDOR_CLIENT_SECRET
+# (`stand-in-client` / `stand-in-secret`), both set per test through the admin API.
+#
+# TEST ONLY. No dev, install or gate stack includes this file.
+x-kn-phase: 10
+services:
+  vendor-stand-in:
+    build:
+      context: .
+      dockerfile: compose/vendor-stand-in/Dockerfile
+    # The image runs as `node`, which binds 443 only with this.
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: 0
+    ports:
+      - 127.0.0.1:${KN_DEV_VENDOR_STAND_IN_PORT:-8031}:8080
+    networks:
+      default:
+        aliases:
+          - vendor.stand-in.test
+    healthcheck:
+      # Busybox's wget (node:24-alpine): healthy once the admin API answers.
+      test: [CMD, wget, -q, -T, "2", -O, /dev/null, http://127.0.0.1:8080/_admin/health]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  kn:
+    depends_on:
+      vendor-stand-in:
+        condition: service_healthy

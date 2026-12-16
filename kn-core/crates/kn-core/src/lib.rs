@@ -871,6 +871,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
     );
     connector_slot.set(Arc::new(connectors::flow_tool::FlowTool::new(
         connectors_runtime.clone(),
+        records.clone(),
     )));
     let connectors_state = connectors::receiver::ConnectorsState::new(
         auth.clone(),

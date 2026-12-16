@@ -15,6 +15,10 @@
 /kn/src/serve.rs @cklinker
 # spec p3/15: the Phase 3 test stacks' kn-core trusts this CA, so it decides what their outbound TLS accepts
 /github-stand-in/certs/ @cklinker
+# spec p10/16: the vendor stand-in fixture: its test CA, leaf and token endpoint decide what the connector test stacks' core trusts as a vendor (R36)
+/compose/vendor-stand-in/ @cklinker
+# spec p10/16: the connector test overlay: puts the vendor stand-in on the stack's network under the host its CA vouches for (R36)
+/compose/overlays/connectors.yaml @cklinker
 # spec p4/15: core's CA bundle in the Phase 4 test stacks decides what their outbound TLS accepts
 /compose/test-ca-bundle.test-only.pem @cklinker
 # spec p4/15: the module fixture's certificates decide what the Phase 4 test stacks' outbound TLS accepts
