@@ -22940,7 +22940,8 @@
                       "audit-export",
                       "audit-verification",
                       "audit-chain",
-                      "audit-signing-key"
+                      "audit-signing-key",
+                      "connector"
                     ]
                   }
                 },
@@ -23283,7 +23284,8 @@
                       "audit-export",
                       "audit-verification",
                       "audit-chain",
-                      "audit-signing-key"
+                      "audit-signing-key",
+                      "connector"
                     ]
                   }
                 },
@@ -23554,7 +23556,8 @@
                       "audit-export",
                       "audit-verification",
                       "audit-chain",
-                      "audit-signing-key"
+                      "audit-signing-key",
+                      "connector"
                     ]
                   }
                 },
@@ -23837,7 +23840,8 @@
                       "audit-export",
                       "audit-verification",
                       "audit-chain",
-                      "audit-signing-key"
+                      "audit-signing-key",
+                      "connector"
                     ]
                   }
                 },
@@ -24185,7 +24189,8 @@
                       "audit-export",
                       "audit-verification",
                       "audit-chain",
-                      "audit-signing-key"
+                      "audit-signing-key",
+                      "connector"
                     ]
                   }
                 },
@@ -24509,7 +24514,8 @@
                       "audit-export",
                       "audit-verification",
                       "audit-chain",
-                      "audit-signing-key"
+                      "audit-signing-key",
+                      "connector"
                     ]
                   }
                 },
@@ -24798,7 +24804,8 @@
                       "audit-export",
                       "audit-verification",
                       "audit-chain",
-                      "audit-signing-key"
+                      "audit-signing-key",
+                      "connector"
                     ]
                   }
                 },
@@ -25087,7 +25094,8 @@
                       "audit-export",
                       "audit-verification",
                       "audit-chain",
-                      "audit-signing-key"
+                      "audit-signing-key",
+                      "connector"
                     ]
                   }
                 },
@@ -25360,7 +25368,8 @@
                       "audit-export",
                       "audit-verification",
                       "audit-chain",
-                      "audit-signing-key"
+                      "audit-signing-key",
+                      "connector"
                     ]
                   }
                 },
@@ -25633,7 +25642,8 @@
                       "audit-export",
                       "audit-verification",
                       "audit-chain",
-                      "audit-signing-key"
+                      "audit-signing-key",
+                      "connector"
                     ]
                   }
                 },
@@ -26594,7 +26604,8 @@
                       "audit-export",
                       "audit-verification",
                       "audit-chain",
-                      "audit-signing-key"
+                      "audit-signing-key",
+                      "connector"
                     ]
                   }
                 },
@@ -26879,7 +26890,8 @@
                       "audit-export",
                       "audit-verification",
                       "audit-chain",
-                      "audit-signing-key"
+                      "audit-signing-key",
+                      "connector"
                     ]
                   }
                 },
@@ -27172,7 +27184,8 @@
                       "audit-export",
                       "audit-verification",
                       "audit-chain",
-                      "audit-signing-key"
+                      "audit-signing-key",
+                      "connector"
                     ]
                   }
                 },
@@ -27453,7 +27466,8 @@
                       "audit-export",
                       "audit-verification",
                       "audit-chain",
-                      "audit-signing-key"
+                      "audit-signing-key",
+                      "connector"
                     ]
                   }
                 },
@@ -27861,7 +27875,8 @@
                       "audit-export",
                       "audit-verification",
                       "audit-chain",
-                      "audit-signing-key"
+                      "audit-signing-key",
+                      "connector"
                     ]
                   }
                 },
@@ -28230,7 +28245,8 @@
                       "audit-export",
                       "audit-verification",
                       "audit-chain",
-                      "audit-signing-key"
+                      "audit-signing-key",
+                      "connector"
                     ]
                   }
                 },
@@ -30630,7 +30646,8 @@
                       "audit-export",
                       "audit-verification",
                       "audit-chain",
-                      "audit-signing-key"
+                      "audit-signing-key",
+                      "connector"
                     ]
                   }
                 },
@@ -33441,7 +33458,8 @@
                       "audit-export",
                       "audit-verification",
                       "audit-chain",
-                      "audit-signing-key"
+                      "audit-signing-key",
+                      "connector"
                     ]
                   }
                 },
@@ -33726,7 +33744,8 @@
                       "audit-export",
                       "audit-verification",
                       "audit-chain",
-                      "audit-signing-key"
+                      "audit-signing-key",
+                      "connector"
                     ]
                   }
                 },
@@ -35895,7 +35914,8 @@
                       "audit-export",
                       "audit-verification",
                       "audit-chain",
-                      "audit-signing-key"
+                      "audit-signing-key",
+                      "connector"
                     ]
                   }
                 },
@@ -36571,45 +36591,392 @@
           "category": "connector",
           "description": "(kn-dev spec p10/16 R27) A connector request was recorded (QUEUED, or already terminal). Ids, names, status and error name only; never the exchange.",
           "displayName": "Connector request created",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "connector": {
+                "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                "type": "string"
+              },
+              "error": {
+                "pattern": "^Connector\\.[A-Za-z]+$",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "operation": {
+                "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                "type": "string"
+              },
+              "requestId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "QUEUED",
+                  "SENDING",
+                  "PENDING",
+                  "SUCCEEDED",
+                  "FAILED",
+                  "UNKNOWN",
+                  "EXPIRED",
+                  "CANCELLED"
+                ]
+              }
+            },
+            "required": [
+              "requestId",
+              "connector",
+              "operation",
+              "status"
+            ],
+            "type": "object"
+          },
           "name": "connector-request.created",
           "payloadSchema": "connector-request.v1.schema.json",
           "producers": [
             "kn-core"
           ],
+          "readPermission": "VIEW_CONNECTOR_LOG",
           "scope": "tenant",
           "since": "p10/16",
           "stream": "KELTA_EVENTS",
-          "subject": "kelta.event.<tenantId>.connector-request.created"
+          "subject": "kelta.event.<tenantId>.connector-request.created",
+          "triggerable": true
         },
         {
           "audit": false,
           "category": "connector",
           "description": "(kn-dev spec p10/16 R27) A connector request changed status. Ids, names, status and error name only; never the exchange.",
           "displayName": "Connector request updated",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "connector": {
+                "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                "type": "string"
+              },
+              "error": {
+                "pattern": "^Connector\\.[A-Za-z]+$",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "operation": {
+                "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                "type": "string"
+              },
+              "requestId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "QUEUED",
+                  "SENDING",
+                  "PENDING",
+                  "SUCCEEDED",
+                  "FAILED",
+                  "UNKNOWN",
+                  "EXPIRED",
+                  "CANCELLED"
+                ]
+              }
+            },
+            "required": [
+              "requestId",
+              "connector",
+              "operation",
+              "status"
+            ],
+            "type": "object"
+          },
           "name": "connector-request.updated",
           "payloadSchema": "connector-request.v1.schema.json",
           "producers": [
             "kn-core"
           ],
+          "readPermission": "VIEW_CONNECTOR_LOG",
           "scope": "tenant",
           "since": "p10/16",
           "stream": "KELTA_EVENTS",
-          "subject": "kelta.event.<tenantId>.connector-request.updated"
+          "subject": "kelta.event.<tenantId>.connector-request.updated",
+          "triggerable": true
         },
         {
           "audit": false,
           "category": "connector",
           "description": "(kn-dev spec p10/16 R27) A connector request reached a terminal status. Ids, names, status and error name only; never the exchange.",
           "displayName": "Connector request completed",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "connector": {
+                "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                "type": "string"
+              },
+              "error": {
+                "pattern": "^Connector\\.[A-Za-z]+$",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "operation": {
+                "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                "type": "string"
+              },
+              "requestId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "QUEUED",
+                  "SENDING",
+                  "PENDING",
+                  "SUCCEEDED",
+                  "FAILED",
+                  "UNKNOWN",
+                  "EXPIRED",
+                  "CANCELLED"
+                ]
+              }
+            },
+            "required": [
+              "requestId",
+              "connector",
+              "operation",
+              "status"
+            ],
+            "type": "object"
+          },
           "name": "connector-request.completed",
           "payloadSchema": "connector-request.v1.schema.json",
           "producers": [
             "kn-core"
           ],
+          "readPermission": "VIEW_CONNECTOR_LOG",
           "scope": "tenant",
           "since": "p10/16",
           "stream": "KELTA_EVENTS",
-          "subject": "kelta.event.<tenantId>.connector-request.completed"
+          "subject": "kelta.event.<tenantId>.connector-request.completed",
+          "triggerable": true
+        },
+        {
+          "audit": true,
+          "category": "connector",
+          "description": "A connector was enabled (a create with `enabled: true`, or a change to it): its operations may be called and its inbound route answers (kn-dev spec p10/16 R2, R40). The target is the connectors item.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "connector": {
+                "maxLength": 40,
+                "pattern": "^[a-z][a-z0-9-]{0,39}$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "connector"
+            ],
+            "type": "object"
+          },
+          "displayName": "Connector enabled",
+          "lane": "ordinary",
+          "name": "connector.enabled",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p10/16",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.connector.enabled"
+        },
+        {
+          "audit": true,
+          "category": "connector",
+          "description": "A connector was disabled or an enabled one deleted: its calls fail `Connector.Disabled` and its inbound route answers as an unknown connector (kn-dev spec p10/16 R2, R40).",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "connector": {
+                "maxLength": 40,
+                "pattern": "^[a-z][a-z0-9-]{0,39}$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "connector"
+            ],
+            "type": "object"
+          },
+          "displayName": "Connector disabled",
+          "lane": "ordinary",
+          "name": "connector.disabled",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p10/16",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.connector.disabled"
+        },
+        {
+          "audit": true,
+          "category": "connector",
+          "description": "A connector was switched between `live` and `double` (kn-dev spec p10/16 R35, R40). Details hold the old and the new mode.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "connector": {
+                "maxLength": 40,
+                "pattern": "^[a-z][a-z0-9-]{0,39}$",
+                "type": "string"
+              },
+              "from": {
+                "enum": [
+                  "live",
+                  "double"
+                ]
+              },
+              "to": {
+                "enum": [
+                  "live",
+                  "double"
+                ]
+              }
+            },
+            "required": [
+              "connector",
+              "from",
+              "to"
+            ],
+            "type": "object"
+          },
+          "displayName": "Connector mode changed",
+          "lane": "ordinary",
+          "name": "connector.mode-changed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p10/16",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.connector.mode-changed"
+        },
+        {
+          "audit": true,
+          "category": "connector",
+          "description": "The secret of a `connector-webhook-secret` credential was set or replaced (kn-dev spec p10/16 R6, R40); the credential own `vault-credential.secret-set` fires too. The target is the credential.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "connector": {
+                "maxLength": 40,
+                "pattern": "^[a-z][a-z0-9-]{0,39}$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "connector"
+            ],
+            "type": "object"
+          },
+          "displayName": "Connector inbound secret set",
+          "lane": "ordinary",
+          "name": "connector-webhook-secret.set",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p10/16",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.connector-webhook-secret.set"
+        },
+        {
+          "audit": true,
+          "category": "connector",
+          "description": "Deliveries to a connector inbound route that did not verify, coalesced per connector over `connectors.inbound.audit-window-seconds`: a first event when the window opens and a closed one with the `repeats` count (kn-dev spec p10/16 R40, p5/08). Only a connector that exists and takes deliveries is named; no header, body or secret is recorded.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "coalescing": {
+                "additionalProperties": false,
+                "properties": {
+                  "aggregate": {
+                    "type": "boolean"
+                  },
+                  "firstEventId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "incomplete": {
+                    "type": "boolean"
+                  },
+                  "lostRepeats": {
+                    "type": "boolean"
+                  },
+                  "phase": {
+                    "enum": [
+                      "first",
+                      "closed"
+                    ],
+                    "type": "string"
+                  },
+                  "windowEndsAt": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "windowId": {
+                    "format": "uuid",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "windowId",
+                  "phase",
+                  "windowEndsAt"
+                ],
+                "type": "object"
+              },
+              "connector": {
+                "maxLength": 40,
+                "pattern": "^[a-z][a-z0-9-]{0,39}$",
+                "type": "string"
+              },
+              "repeats": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "connector"
+            ],
+            "type": "object"
+          },
+          "displayName": "Connector inbound delivery refused",
+          "lane": "ordinary",
+          "name": "connector-inbound.refused",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p10/16",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.connector-inbound.refused"
         },
         {
           "audit": true,
@@ -37551,6 +37918,315 @@
           "since": "p10/18",
           "stream": "KN_AUDIT",
           "subject": "kn.audit.platform.key-provider.recovered"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "A definition set was created as a draft (kn-dev spec p10/11 R29). The target is the field-definition-sets row; details name the field, the selector and the version (null until published).",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "field": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "selector": {
+                "description": "The set's selector, string values only.",
+                "type": "object"
+              },
+              "version": {
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "field",
+              "selector"
+            ],
+            "type": "object"
+          },
+          "displayName": "Field definition set created",
+          "lane": "ordinary",
+          "name": "field-definition-set.created",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p10/11",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.field-definition-set.created"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "A definition set was published: it took its version and sealed with its items (kn-dev spec p10/11 R6, R29). Details name the field, the selector and the version.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "field": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "selector": {
+                "description": "The set's selector, string values only.",
+                "type": "object"
+              },
+              "version": {
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "field",
+              "selector"
+            ],
+            "type": "object"
+          },
+          "displayName": "Field definition set published",
+          "lane": "ordinary",
+          "name": "field-definition-set.published",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p10/11",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.field-definition-set.published"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "A published definition set was retired: no new record resolves to it (kn-dev spec p10/11 R5, R29).",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "field": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "selector": {
+                "description": "The set's selector, string values only.",
+                "type": "object"
+              },
+              "version": {
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "field",
+              "selector"
+            ],
+            "type": "object"
+          },
+          "displayName": "Field definition set retired",
+          "lane": "ordinary",
+          "name": "field-definition-set.retired",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p10/11",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.field-definition-set.retired"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "A key was added to a draft definition set (kn-dev spec p10/11 R29). The target is the field-definitions row; details name the set's field, selector and version, the set and the key.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "field": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "key": {
+                "maxLength": 64,
+                "type": "string"
+              },
+              "selector": {
+                "description": "The set's selector, string values only.",
+                "type": "object"
+              },
+              "set": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "version": {
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "field",
+              "selector",
+              "set",
+              "key"
+            ],
+            "type": "object"
+          },
+          "displayName": "Field definition created",
+          "lane": "ordinary",
+          "name": "field-definition.created",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p10/11",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.field-definition.created"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "A key of a draft definition set changed (kn-dev spec p10/11 R29).",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "field": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "key": {
+                "maxLength": 64,
+                "type": "string"
+              },
+              "selector": {
+                "description": "The set's selector, string values only.",
+                "type": "object"
+              },
+              "set": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "version": {
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "field",
+              "selector",
+              "set",
+              "key"
+            ],
+            "type": "object"
+          },
+          "displayName": "Field definition updated",
+          "lane": "ordinary",
+          "name": "field-definition.updated",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p10/11",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.field-definition.updated"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "A key was removed from a draft definition set (kn-dev spec p10/11 R29).",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "field": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "key": {
+                "maxLength": 64,
+                "type": "string"
+              },
+              "selector": {
+                "description": "The set's selector, string values only.",
+                "type": "object"
+              },
+              "set": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "version": {
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "field",
+              "selector",
+              "set",
+              "key"
+            ],
+            "type": "object"
+          },
+          "displayName": "Field definition deleted",
+          "lane": "ordinary",
+          "name": "field-definition.deleted",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p10/11",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.field-definition.deleted"
         }
       ]
     },

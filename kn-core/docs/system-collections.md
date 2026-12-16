@@ -1666,7 +1666,7 @@ Immutable: `key`, `kind`.
 | `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The label the designer shows. |
 | `description` | `STRING` | `description` | ≤ 1000 chars | What the tool does. |
 | `category` | `STRING` | `category` | ≤ 50 chars, pattern `^[a-z][a-z0-9-]*$` | The group the designer shows it under. |
-| `kind` | `STRING` | `kind` | required, one of core, flow, module, api-operation, script | How it runs: core, a kn-core handler; flow, a tenant subflow; module, a module's action (kn-dev spec p4/04 C1, p4/07 C20); api-operation, an operation of an apis item (kn-dev spec p6/10 C3), derived by core in the item's write and refused to every other writer (derivedRow). script is reserved. A tenant writes only flow rows. Immutable. |
+| `kind` | `STRING` | `kind` | required, one of core, flow, module, api-operation, connector-operation, script | How it runs: core, a kn-core handler; flow, a tenant subflow; module, a module's action (kn-dev spec p4/04 C1, p4/07 C20); api-operation, an operation of an apis item (kn-dev spec p6/10 C3), derived by core in the item's write and refused to every other writer (derivedRow); connector-operation, an operation of a connectors item (kn-dev spec p10/16 R25), derived the same way. script is reserved. A tenant writes only flow rows. Immutable. |
 | `owner` | `STRING` | `owner` | ≤ 100 chars, pattern `^(core\|module:[a-z][a-z0-9-]*)$` | Who runs it (kn-dev spec p3/10 C2, p4/04 C1): core for a core tool and an api-operation row; module:<id> for a module action, which the engine calls through the module protocol. A flow row has none. |
 | `inputSchema` | `JSON` | `input_schema` |  | The JSON Schema (spec p1/04's subset) of a task's parameters. Not on a flow row: the flow's is the tool's. |
 | `outputSchema` | `JSON` | `output_schema` |  | The JSON Schema of the tool's result. Not on a flow row. |
@@ -1679,7 +1679,8 @@ Immutable: `key`, `kind`.
 | `configEditor` | `STRING` | `config_editor` | ≤ 100 chars, pattern `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$` | The components key of the designer's parameter form; empty: the generic JSON Schema form. |
 | `flow` | `STRING` | `flow` | ≤ 63 chars, pattern `^[a-z][a-z0-9-]{0,62}$` | Kind flow only: the flow it runs, which must have an inputSchema. The flow cannot be deleted while a tool names it. |
 | `api` | `STRING` | `api` | ≤ 40 chars, pattern `^[a-z][a-z0-9-]{0,39}$` | Kind api-operation only: the apis item the row is derived from (kn-dev spec p6/10 C3). Deleting the item deletes its rows; refused on any other kind. |
-| `operation` | `STRING` | `operation` | ≤ 50 chars, pattern `^[a-z][a-z0-9-]{0,49}$` | Kind api-operation only: the key of the operation in the apis item's operations that the row is derived from (kn-dev spec p6/10 C3); refused on any other kind. |
+| `connector` | `STRING` | `connector` | ≤ 40 chars, pattern `^[a-z][a-z0-9-]{0,39}$` | Kind connector-operation only: the connectors item the row is derived from (kn-dev spec p10/16 R25). Deleting the item deletes its rows; refused on any other kind. |
+| `operation` | `STRING` | `operation` | ≤ 50 chars, pattern `^[a-z][a-z0-9-]{0,49}$` | Kinds api-operation and connector-operation only: the key of the operation in the apis item's operations that the row is derived from (kn-dev spec p6/10 C3); refused on any other kind. |
 | `since` | `STRING` | `since` | ≤ 20 chars, pattern `^p[0-9]+/[0-9a-z]+$` | The slice that added it (package entries). |
 
 ## `flows`

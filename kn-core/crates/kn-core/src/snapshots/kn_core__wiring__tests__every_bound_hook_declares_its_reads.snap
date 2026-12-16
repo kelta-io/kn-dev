@@ -1109,12 +1109,14 @@ trigger-types on Delete: flows.trigger
 trigger-types on Delete: trigger-types.key
 flow-tools on write api: apis.name
 flow-tools on write configEditor: components.key
+flow-tools on write connector: connectors.name
 flow-tools on write flow: flows.name
 flow-tools on write key: flow-tools.key
 flow-tools on write key: flows.definition
 flow-tools on write key: flows.name
 flow-tools on write triggerTypes: trigger-types.key
 flow-tools on AnyCreate: flow-tools.api
+flow-tools on AnyCreate: flow-tools.connector
 flow-tools on AnyCreate: flow-tools.flow
 flow-tools on AnyCreate: flow-tools.inputSchema
 flow-tools on AnyCreate: flow-tools.key
@@ -1126,8 +1128,10 @@ flow-tools on AnyCreate: flows.inputSchema
 flow-tools on AnyCreate: flows.name
 flow-tools on AnyUpdate: apis.name
 flow-tools on AnyUpdate: components.key
+flow-tools on AnyUpdate: connectors.name
 flow-tools on AnyUpdate: flow-tools.api
 flow-tools on AnyUpdate: flow-tools.configEditor
+flow-tools on AnyUpdate: flow-tools.connector
 flow-tools on AnyUpdate: flow-tools.flow
 flow-tools on AnyUpdate: flow-tools.inputSchema
 flow-tools on AnyUpdate: flow-tools.key
@@ -1415,6 +1419,8 @@ apis on Delete: flows.definition
 apis on Delete: flows.name
 connectors on write api: apis.name
 connectors on write name: connectors.name
+connectors on write name: flow-tools.connector
+connectors on write name: flow-tools.key
 connectors on AnyUpdate: apis.name
 connectors on AnyUpdate: connectors.api
 connectors on AnyUpdate: connectors.callbackTimeoutSeconds
@@ -1430,7 +1436,11 @@ connectors on AnyUpdate: connectors.port
 connectors on AnyUpdate: connectors.record
 connectors on AnyUpdate: connectors.retry
 connectors on AnyUpdate: connectors.timeoutSeconds
+connectors on Delete: connectors.enabled
 connectors on Delete: connectors.name
+connectors on Delete: flow-tools.connector
+connectors on Delete: flows.definition
+connectors on Delete: flows.name
 bulk-jobs on AnyUpdate: bulk-jobs.status
 bulk-jobs on Delete: bulk-jobs.status
 document-templates on write body: document-assets.key

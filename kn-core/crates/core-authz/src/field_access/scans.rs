@@ -475,6 +475,7 @@ fn raw_sql_reads_are_the_checked_list() {
             // Kn-dev spec p10/11 R11, R17: the definition sets and items a write resolves.
             "core-metadata/src/defined_write.rs",
             "core-metadata/src/defined_sets.rs",
+            "core-metadata/src/defined_serve.rs",
             "core-metadata/src/tombstone.rs",
             "kn-core/src/protection/keys.rs",
             "kn-core/src/record_tools/audit_record.rs",
@@ -613,6 +614,7 @@ fn raw_sql_reads_are_the_checked_list() {
             // Spec p3/07 C3: a collection's record flows, read to start their runs; nothing is
             // served.
             "core-flow-runs/src/records.rs",
+            "core-flow-runs/src/signals.rs",
             "core-flow-runs/src/store.rs",
             // Kn-dev spec p9/02: a user's live assignments (`/api/me/org-assignments` serves the
             // caller's own, ids and names only) and the binding's liveness checks.
@@ -816,10 +818,12 @@ fn raw_sql_reads_are_the_checked_list() {
             // Spec p10/16: the attempt, poll, expiry and retention jobs, the token store, the
             // inbound registry and the connector loader read `connector*` tables, config and logs
             // no caller reads through them; each answer is the allowlisted record (R17).
+            "kn-core/src/connectors/flow_tool.rs",
             "kn-core/src/connectors/inbound.rs",
             "kn-core/src/connectors/jobs.rs",
             "kn-core/src/connectors/oauth2.rs",
             "kn-core/src/connectors/receiver.rs",
+            "kn-core/src/connectors/refused.rs",
             "kn-core/src/connectors/registry.rs",
             "kn-core/src/connectors/runtime.rs",
             "kn-core/src/connectors/store.rs",
