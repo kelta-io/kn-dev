@@ -7,7 +7,7 @@ expression: to_canonical_pretty(schema)
     "approval-process.v1": {
       "$defs": {
         "approver": {
-          "description": "One approver entry: exactly one of `user`, `field` and `submitterManager` (C2).",
+          "description": "One approver entry: exactly one of `user`, `field`, `submitterManager` and `reach` with its `subject` (C2; kn-dev spec p10/10 R3).",
           "oneOf": [
             {
               "additionalProperties": false,
@@ -63,6 +63,41 @@ expression: to_canonical_pretty(schema)
               },
               "required": [
                 "submitterManager"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "reach": {
+                  "description": "A `reach-relations` item by name (kn-dev spec p10/10 R3): the users the relation relates to the record's subject when the step starts, as the platform. The relation cannot be deleted while a process names it.",
+                  "maxLength": 100,
+                  "type": "string",
+                  "x-kn-ref": {
+                    "by": "key",
+                    "onDelete": "restrict",
+                    "scope": "tenant",
+                    "type": "reach-relations"
+                  }
+                },
+                "subject": {
+                  "description": "A single-valued field of the process's collection whose target is the relation's `subjectField` target (`400 reachSubjectMismatch` otherwise): the record's value when the step starts.",
+                  "maxLength": 63,
+                  "type": "string",
+                  "x-kn-ref": {
+                    "by": "key",
+                    "onDelete": "restrict",
+                    "scope": "tenant",
+                    "type": "fields",
+                    "within": {
+                      "attribute": "collection"
+                    }
+                  }
+                }
+              },
+              "required": [
+                "reach",
+                "subject"
               ],
               "type": "object"
             }

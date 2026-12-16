@@ -9259,11 +9259,15 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/10"
   target: { repo: kn-core, phase: 10 }
-  status: planned
-  owns: []
+  status: complete
+  owns:
+    - "system-collection:reach-relations"
+    - "table:reach_relation"
   docs:
     - "kn-dev:specs/p10/10-relationship-reach.md"
-  tests: []
+  tests:
+    - "kn-dev:acceptance/automation/tests/reach-relations.spec.ts"
+    - "kn-dev:acceptance/automation/tests/reach-approvers.spec.ts"
   notes: ""
 
 - id: core.authz.assignment-nodes
@@ -9273,11 +9277,14 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/10"
   target: { repo: kn-core, phase: 10 }
-  status: planned
-  owns: []
+  status: complete
+  owns:
+    - "system-collection:org-assignment-nodes"
+    - "table:org_assignment_node"
   docs:
     - "kn-dev:specs/p10/10-relationship-reach.md"
-  tests: []
+  tests:
+    - "kn-dev:acceptance/org-tree/tests/assignment-nodes.spec.ts"
   notes: ""
 
 - id: core.metadata.defined-fields

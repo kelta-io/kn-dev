@@ -187,20 +187,12 @@ pub async fn reach(tx: &mut kn_db::TenantTx<'_>, up: bool, max: u64) -> Result<R
     // Kn-dev spec p10/10 R12: the subtrees of the bound assignment's live extra nodes. The
     // `up` reads stay the bound node's own.
     let assignment = tx.assignment();
-    if let Some(assignment) = assignment {
-        let select = kn_db::policy::extras_subquery("$1", "$2", false);
-        let extras: Vec<uuid::Uuid> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-            "{select} ORDER BY c.descendant_id LIMIT $3"
-        )))
-        .bind(tenant)
-        .bind(assignment)
-        .bind(limit)
-        .fetch_all(tx.conn())
-        .await?;
-        if !extras.is_empty() {
-            ids.extend(extras);
-            return Ok(classify_with(ids, node, up, max, Some(assignment)));
-        }
+    let extras = tx.extra_node_ids(limit).await?;
+    if let Some(assignment) = assignment
+        && !extras.is_empty()
+    {
+        ids.extend(extras);
+        return Ok(classify_with(ids, node, up, max, Some(assignment)));
     }
     Ok(classify(ids, node, up, max))
 }

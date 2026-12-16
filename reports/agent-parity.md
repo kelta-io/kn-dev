@@ -10,7 +10,7 @@ where kn-mcp generates the operation's tool (spec [p8/05](../specs/p8/05-mcp-ope
 C7); a `tool`, `records` or `config` operation with none is not generated, unless a hand-written
 tool serves it.
 
-344 operations, 89 system collections.
+344 operations, 91 system collections.
 
 | Agent path | Operations |
 |---|---|
@@ -748,6 +748,7 @@ User collections are not listed: an agent reads and writes them directly, as the
 | node-entitlements | data | yes | never | module-principal | writableBy: modules; only a module install's principal writes it. |
 | node-quotas | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
 | oidc-providers | config | yes | plan |  | A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A). |
+| org-assignment-nodes | data | yes | plan |  | An extra node widens what an assignment reaches: written only through a plan a person approves, as assignments are. |
 | org-assignments | data | yes | plan |  | An assignment gives a user a profile at a node, as users.profileId does at the root: written only through a plan a person approves, as users is. |
 | org-node-domain-checks (read-only) | log | yes | never | platform | The check route records it; the check itself is a tool write. |
 | org-node-domains | data | yes | plan |  | A proven domain routes a host to the tenant (spec p9/10 R4), and MANAGE_DOMAINS is not delegation-grantable: a domain is written only through a plan a person approves. |
@@ -764,6 +765,7 @@ User collections are not listed: an agent reads and writes them directly, as the
 | profile-object-permissions | config | yes | plan |  | A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A). |
 | profile-system-permissions | config | yes | plan |  | A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A). |
 | profiles | config | yes | plan |  | Profiles and permissions (security area): an agent drafts plans a person approves. |
+| reach-relations | config | yes | plan |  | A relation decides who may approve which records: an agent drafts plans a person approves (spec p10/10 R1). |
 | record-transitions (read-only) | log | yes | never | platform | The transition engine records each move; `POST /api/record-transitions` fires one. |
 | sandboxes (read-only) | log | yes | plan |  | Read-only to the records API: written through the sandbox routes, as plans a person approves (security area). |
 | scheduled-jobs | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |

@@ -787,3 +787,9 @@
 /kn-core/crates/kn-core/src/calculations/ @cklinker
 # spec p10/06: the calculation run contract: agent exposure refused, tree scope reach
 /kn-protocol/openapi/core/calculation-runs.yaml @cklinker
+# spec p10/10: the widened reach policies of every node table and the org_assignment_node table (R9, R14)
+/kn-core/crates/kn-core/migrations/0302_relationship_reach.sql @cklinker
+# spec p10/10: who may write the rows that widen a binding's reach (R9, R11)
+/kn-core/metadata/system/collections/org-assignment-nodes.json @cklinker
+# spec p10/10: who may define the relations that name approvers (R1, R2)
+/kn-core/metadata/system/collections/reach-relations.json @cklinker

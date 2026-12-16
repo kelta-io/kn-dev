@@ -101,6 +101,15 @@ impl NodePredicate {
         ))
     }
 
+    /// [`NodePredicate::extras_on`] for a reach a caller holds as plain ids (`core_query`'s
+    /// `Reach::Subtree`, kn-dev spec p10/10 R15).
+    pub fn extras_for(tenant: Uuid, assignment: Uuid, table: Option<&str>, write: bool) -> Expr {
+        Expr::cust_with_values(
+            crate::policy::extras_expression(&Self::column(table), "$1", "$2", write),
+            [tenant, assignment],
+        )
+    }
+
     /// The bound tenant.
     pub fn tenant(&self) -> Uuid {
         self.tenant.as_uuid()

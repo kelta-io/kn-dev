@@ -633,3 +633,11 @@ asOf?, keys}` reads one row of a dated reference collection, each in the step's 
 evaluator as `DECIDE` and `LOOKUP`. Both are idempotent core tools. `lookup.evaluate` answers `{found,
 value, record}`; a refusal is a catchable error named as the formula diagnostic (`LOOKUP_TABLE_SCOPE`,
 `LOOKUP_KEY_MISMATCH`, `LOOKUP_AMBIGUOUS`, `LOOKUP_TIMEOUT`).
+
+## Syncing extra nodes from a relationship table (kn-dev spec p10/10 D5)
+
+The platform runs no sync. A tenant keeps `org-assignment-nodes` rows in step with its own
+relationship collection with a record-triggered flow on that collection: on create or update, find
+the assignment of the user at the subject's node and write the `org-assignment-nodes` row
+(`access: read`, `source` naming the flow, `expiresAt` from the relationship's end date); on delete,
+delete the row. No flow, no grant: nothing else writes these rows.

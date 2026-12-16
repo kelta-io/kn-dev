@@ -1182,3 +1182,12 @@ paths:
   - path: /kn-protocol/openapi/core/calculation-runs.yaml
     spec: p10/06
     reason: "the calculation run contract: agent exposure refused, tree scope reach"
+  - path: /kn-core/crates/kn-core/migrations/0302_relationship_reach.sql
+    spec: p10/10
+    reason: "the widened reach policies of every node table and the org_assignment_node table (R9, R14)"
+  - path: /kn-core/metadata/system/collections/org-assignment-nodes.json
+    spec: p10/10
+    reason: "who may write the rows that widen a binding's reach (R9, R11)"
+  - path: /kn-core/metadata/system/collections/reach-relations.json
+    spec: p10/10
+    reason: "who may define the relations that name approvers (R1, R2)"

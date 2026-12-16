@@ -693,3 +693,12 @@ Compile diagnostics (`FORMULA_INVALID`, `meta.diagnostics[].code`): `LOOKUP_LITE
 `LOOKUP_AMBIGUOUS`, `LOOKUP_TIMEOUT`, `LOOKUP_LIMIT`, `DECISION_NO_MATCH`, `DECISION_AMBIGUOUS`,
 `DECISION_LIMIT`, `DECISION_INPUT_INVALID`. `409 IN_USE`: a delete of a collection, field or decision
 table a formula or derivation names (`meta.dependants`).
+
+## Relationship reach (kn-dev spec p10/10)
+
+| Status | Code | Meaning |
+|---|---|---|
+| 400 | `nodeAlreadyReached` | An `org-assignment-nodes` row whose node is the assignment's own or inside its subtree |
+| 400 | `reachSubjectMismatch` | A `{reach, subject}` approver entry whose subject field does not target the relation's subject target |
+| 400 | `reachRelationScope` | A `reach-relations` collection that is not `treeScope: tenant` |
+| 409 | `REACH_TOO_WIDE` | A relation resolved more than `reach.resolve.max-rows` rows; `meta.relation`, `meta.max` |

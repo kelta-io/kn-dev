@@ -4230,6 +4230,14 @@
       "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A)."
     },
     {
+      "name": "org-assignment-nodes",
+      "kind": "data",
+      "readOnly": false,
+      "read": true,
+      "write": "plan",
+      "detail": "An extra node widens what an assignment reaches: written only through a plan a person approves, as assignments are."
+    },
+    {
       "name": "org-assignments",
       "kind": "data",
       "readOnly": false,
@@ -4361,6 +4369,14 @@
       "read": true,
       "write": "plan",
       "detail": "Profiles and permissions (security area): an agent drafts plans a person approves."
+    },
+    {
+      "name": "reach-relations",
+      "kind": "config",
+      "readOnly": false,
+      "read": true,
+      "write": "plan",
+      "detail": "A relation decides who may approve which records: an agent drafts plans a person approves (spec p10/10 R1)."
     },
     {
       "name": "record-transitions",

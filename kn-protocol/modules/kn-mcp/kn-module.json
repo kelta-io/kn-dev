@@ -350,6 +350,12 @@
           ]
         },
         {
+          "collection": "org-assignment-nodes",
+          "actions": [
+            "read"
+          ]
+        },
+        {
           "collection": "org-assignments",
           "actions": [
             "read"
@@ -429,6 +435,12 @@
         },
         {
           "collection": "profiles",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "reach-relations",
           "actions": [
             "read"
           ]

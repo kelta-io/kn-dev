@@ -620,6 +620,44 @@ impl<'db> TenantTx<'db> {
         (!self.is_root()).then(|| crate::NodePredicate::new(self.scope.id(), self.node, self.assignment))
     }
 
+    /// The node ids the bound assignment's live extra nodes reach (kn-dev spec p10/10 R12, R15):
+    /// at most `limit`, ordered; empty without an assignment.
+    pub async fn extra_node_ids(&mut self, limit: i64) -> std::result::Result<Vec<Uuid>, sqlx::Error> {
+        let Some(assignment) = self.assignment else {
+            return Ok(Vec::new());
+        };
+        let sql = format!(
+            "{} ORDER BY c.descendant_id LIMIT $3",
+            crate::policy::extras_subquery("$1", "$2", false)
+        );
+        sqlx::query_scalar(AssertSqlSafe(sql))
+            .bind(self.scope.id().as_uuid())
+            .bind(assignment)
+            .bind(limit)
+            .fetch_all(self.conn())
+            .await
+    }
+
+    /// Whether `node` is reached by a live `write` extra node of the bound assignment (kn-dev spec
+    /// p10/10 R13); with `lock`, the node row is also locked `FOR KEY SHARE`.
+    pub async fn writes_node_by_extra(&mut self, node: Uuid, lock: bool) -> std::result::Result<bool, sqlx::Error> {
+        let Some(assignment) = self.assignment else {
+            return Ok(false);
+        };
+        let extras = crate::policy::extras_subquery("$1", "$2", true);
+        let lock = if lock { " FOR KEY SHARE OF n" } else { "" };
+        let sql = format!(
+            "SELECT n.id FROM public.org_node n WHERE n.tenant_id = $1 AND n.id = $3 AND n.id IN ({extras}){lock}"
+        );
+        let found: Option<Uuid> = sqlx::query_scalar(AssertSqlSafe(sql))
+            .bind(self.scope.id().as_uuid())
+            .bind(assignment)
+            .bind(node)
+            .fetch_optional(self.conn())
+            .await?;
+        Ok(found.is_some())
+    }
+
     /// The statement that puts this transaction back in its bound role (R4).
     pub(crate) fn bound_role_statement(&self) -> String {
         bound_role_statement(self.scope.id(), self.node)

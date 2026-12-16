@@ -337,6 +337,8 @@ fn direct_store_reads_are_the_checked_list() {
             // its process's users and the references a pin holds; it serves none of them (§2).
             "core-approvals/src/decide.rs",
             "core-approvals/src/process.rs",
+            // Kn-dev spec p10/10 R4: a reach relation's rows are read to name approvers; none is served.
+            "core-approvals/src/reach.rs",
             "core-approvals/src/steps.rs",
             "core-approvals/src/submit.rs",
             // Kn-dev spec p8/10 R8, R18: the route and slot rows the manifest reads, for an agent's
@@ -488,6 +490,10 @@ fn raw_sql_reads_are_the_checked_list() {
             // Kn-dev spec p3/11: the pending request of a record, a request's assignments and a
             // process's pending count; `/api` serves the rows only through the three collections.
             "core-approvals/src/store.rs",
+            // Kn-dev spec p10/10: the count of a tenant's reach relations (R2).
+            "core-approvals/src/reach.rs",
+            // Kn-dev spec p10/10 R11: the extra-node rows' own checks (assignment, node, count).
+            "core-org-tree/src/extras.rs",
             // Kn-dev spec p3/12 C1: a record read's `meta.approval` serves the pending request's
             // id, submitter and step (which the record's readers read anyway, p3/11 C13) and the
             // caller's own assignment id; nothing else of either row.

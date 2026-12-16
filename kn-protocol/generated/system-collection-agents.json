@@ -706,6 +706,22 @@
     },
     {
       "agent": {
+        "detail": "An extra node widens what an assignment reaches: written only through a plan a person approves, as assignments are.",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "data",
+      "name": "org-assignment-nodes",
+      "readOnly": false,
+      "readPermission": [
+        "VIEW_ALL_DATA",
+        "MODIFY_ALL_DATA",
+        "MANAGE_USERS"
+      ],
+      "source": "collections/org-assignment-nodes.json"
+    },
+    {
+      "agent": {
         "detail": "An assignment gives a user a profile at a node, as users.profileId does at the root: written only through a plan a person approves, as users is.",
         "read": true,
         "write": "plan"
@@ -940,6 +956,21 @@
       "readOnly": false,
       "readPermission": null,
       "source": "kernel"
+    },
+    {
+      "agent": {
+        "detail": "A relation decides who may approve which records: an agent drafts plans a person approves (spec p10/10 R1).",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "config",
+      "name": "reach-relations",
+      "readOnly": false,
+      "readPermission": [
+        "MANAGE_APPROVALS",
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "source": "collections/reach-relations.json"
     },
     {
       "agent": {

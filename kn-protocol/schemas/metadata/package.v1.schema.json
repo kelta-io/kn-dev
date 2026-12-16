@@ -28668,6 +28668,149 @@
         {
           "audit": true,
           "category": "config",
+          "description": "An extra node was added to an assignment's reach (kn-dev spec p10/10 R19). The target is the org-assignment-nodes row; details hold the assignment, the node and the access, never a name.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "access": {
+                "enum": [
+                  "read",
+                  "write"
+                ],
+                "type": "string"
+              },
+              "assignment": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "node": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "assignment",
+              "node",
+              "access"
+            ],
+            "type": "object"
+          },
+          "displayName": "Org assignment node created",
+          "lane": "ordinary",
+          "name": "org-assignment-node.created",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p10/10",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.org-assignment-node.created"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "An extra node's access, source or expiry changed (kn-dev spec p10/10 R19). Details hold the assignment, the node, the access now held and `fields`, which of `access`, `source` and `expiresAt` changed.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "access": {
+                "enum": [
+                  "read",
+                  "write"
+                ],
+                "type": "string"
+              },
+              "assignment": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "fields": {
+                "items": {
+                  "enum": [
+                    "access",
+                    "source",
+                    "expiresAt"
+                  ],
+                  "type": "string"
+                },
+                "minItems": 1,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "node": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "assignment",
+              "node",
+              "access",
+              "fields"
+            ],
+            "type": "object"
+          },
+          "displayName": "Org assignment node updated",
+          "lane": "ordinary",
+          "name": "org-assignment-node.updated",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p10/10",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.org-assignment-node.updated"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "An extra node was removed from an assignment's reach, or went with its assignment (kn-dev spec p10/10 R17, R19). Details hold the assignment, the node and the access it held.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "access": {
+                "enum": [
+                  "read",
+                  "write"
+                ],
+                "type": "string"
+              },
+              "assignment": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "node": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "assignment",
+              "node",
+              "access"
+            ],
+            "type": "object"
+          },
+          "displayName": "Org assignment node deleted",
+          "lane": "ordinary",
+          "name": "org-assignment-node.deleted",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p10/10",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.org-assignment-node.deleted"
+        },
+        {
+          "audit": true,
+          "category": "config",
           "description": "A host was added to a node of the tenant's org tree, `PENDING` until its proof is checked (kn-dev spec p9/10 R3, R36). The target is the org-node-domains row; details hold the host and the node.",
           "detailsSchema": {
             "additionalProperties": false,
@@ -35228,6 +35371,7 @@
         "quota",
         "quotas",
         "rate",
+        "reach",
         "realtime",
         "records",
         "retention",
@@ -40446,6 +40590,98 @@
         "MANAGE_USERS"
       ],
       "table": "org_assignment",
+      "treeReads": "down",
+      "treeScope": "node",
+      "writePermission": [
+        "MANAGE_USERS",
+        "MODIFY_ALL_DATA"
+      ]
+    },
+    {
+      "agent": {
+        "detail": "An extra node widens what an assignment reaches: written only through a plan a person approves, as assignments are.",
+        "read": true,
+        "write": "plan"
+      },
+      "description": "The extra nodes an assignment also reaches (kn-dev spec p10/10): each row names a live assignment and a node, and gives the assignment's binding the node's subtree, read-only (access read) or read-write (access write), until expiresAt. Data, not config. Written with MANAGE_USERS or MODIFY_ALL_DATA; a writer grants only nodes it reaches.",
+      "displayName": "Org assignment nodes",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "column": "assignment_id",
+          "description": "The live assignment the row widens. Never changes; deleting the assignment deletes its rows.",
+          "name": "assignment",
+          "reference": {
+            "collection": "org-assignments",
+            "onDelete": "cascade"
+          },
+          "required": true,
+          "type": "LOOKUP"
+        },
+        {
+          "column": "node_id",
+          "description": "The extra node: its whole subtree joins the assignment's reach. Not the assignment's own node and not inside its subtree. Never changes; a node a row names cannot be deleted.",
+          "name": "node",
+          "reference": {
+            "collection": "org-nodes",
+            "onDelete": "restrict"
+          },
+          "required": true,
+          "type": "LOOKUP"
+        },
+        {
+          "column": "org_node_id",
+          "description": "Where the row sits: its assignment's node. Set by the platform.",
+          "name": "orgNode",
+          "reference": {
+            "collection": "org-nodes",
+            "onDelete": "restrict"
+          },
+          "systemMaintained": true,
+          "type": "LOOKUP"
+        },
+        {
+          "default": "read",
+          "description": "read lets the binding read, list, count, aggregate, include, search and subscribe to records in the extra subtree and nothing more; write also lets it create, update and delete there.",
+          "enum": [
+            "read",
+            "write"
+          ],
+          "name": "access",
+          "required": true,
+          "type": "STRING"
+        },
+        {
+          "description": "A label for whoever wrote the row (a relation or a flow), so a re-run finds its own rows. Never interpreted.",
+          "name": "source",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "column": "expires_at",
+          "description": "When the row stops reaching anything. Absent: it does not expire.",
+          "name": "expiresAt",
+          "type": "DATETIME"
+        }
+      ],
+      "immutableFields": [
+        "assignment",
+        "node"
+      ],
+      "kind": "data",
+      "name": "org-assignment-nodes",
+      "naturalKey": [
+        "assignment",
+        "node"
+      ],
+      "readPermission": [
+        "VIEW_ALL_DATA",
+        "MODIFY_ALL_DATA",
+        "MANAGE_USERS"
+      ],
+      "table": "org_assignment_node",
       "treeReads": "down",
       "treeScope": "node",
       "writePermission": [
@@ -60036,6 +60272,116 @@
       ],
       "table": "decision_table",
       "writePermission": [
+        "CUSTOMIZE_APPLICATION"
+      ]
+    },
+    {
+      "agent": {
+        "detail": "A relation decides who may approve which records: an agent drafts plans a person approves (spec p10/10 R1).",
+        "read": true,
+        "write": "plan"
+      },
+      "description": "A relation between users and the subjects they look after, kept in a collection of the tenant's own (kn-dev spec p10/10): a reporting line, a coordinator list. An approval process step names one in an approver entry (`reach` and `subject`), and the step's approvers are the users the relation relates to the record's subject when the step starts. A relation never grants reach by itself; the platform does not know what a relation means.",
+      "displayField": "name",
+      "displayName": "Reach relations",
+      "fields": [
+        {
+          "description": "The natural key, unique per tenant. Immutable.",
+          "name": "name",
+          "required": true,
+          "type": "STRING",
+          "unique": true,
+          "validation": {
+            "maxLength": 100,
+            "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$"
+          }
+        },
+        {
+          "name": "description",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 1000
+          }
+        },
+        {
+          "access": true,
+          "default": true,
+          "description": "An inactive relation resolves nobody.",
+          "name": "active",
+          "required": true,
+          "type": "BOOLEAN"
+        },
+        {
+          "access": true,
+          "column": "collection_name",
+          "description": "The relation collection, by name: a user collection whose rows relate a user to a subject. It cannot be deleted while a relation names it.",
+          "name": "collection",
+          "reference": {
+            "collection": "collections"
+          },
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 63
+          }
+        },
+        {
+          "access": true,
+          "column": "user_field",
+          "description": "A single-valued LOOKUP to users on the relation collection: the user who looks after the subject. It cannot be deleted while a relation names it.",
+          "name": "userField",
+          "reference": {
+            "collection": "fields",
+            "within": {
+              "attribute": "collection"
+            }
+          },
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 63
+          }
+        },
+        {
+          "access": true,
+          "column": "subject_field",
+          "description": "A single-valued LOOKUP on the relation collection, to any collection and indexed: the subject the user looks after. It cannot be deleted while a relation names it.",
+          "name": "subjectField",
+          "reference": {
+            "collection": "fields",
+            "within": {
+              "attribute": "collection"
+            }
+          },
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 63
+          }
+        },
+        {
+          "access": true,
+          "description": "An optional BOOLEAN formula over a relation row, with TODAY() and NOW() in the tenant's zone: a row counts only while it is true. Absent: every row counts.",
+          "name": "activeWhen",
+          "type": "TEXT",
+          "widget": "formula.boolean"
+        }
+      ],
+      "immutableFields": [
+        "name"
+      ],
+      "moduleWrite": "user",
+      "name": "reach-relations",
+      "naturalKey": [
+        "name"
+      ],
+      "readPermission": [
+        "MANAGE_APPROVALS",
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "table": "reach_relation",
+      "writePermission": [
+        "MANAGE_APPROVALS",
         "CUSTOMIZE_APPLICATION"
       ]
     },
@@ -80636,6 +80982,63 @@
             "maximum": 1099511627776,
             "minimum": 1048576,
             "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "reach",
+          "default": 20,
+          "description": "The most reach relations a tenant defines (kn-dev spec p10/10 R2). A tenant or tier value may only lower the inherited one.",
+          "exposure": "admin",
+          "key": "reach.relations.max",
+          "label": "Reach relations",
+          "schema": {
+            "maximum": 200,
+            "minimum": 1,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "reach",
+          "default": 1000,
+          "description": "The most relation rows one reach approver entry reads when a step starts; more is 409 REACH_TOO_WIDE and nothing is written (kn-dev spec p10/10 R8). A tenant or tier value may only lower the inherited one.",
+          "exposure": "admin",
+          "key": "reach.resolve.max-rows",
+          "label": "Reach resolution rows",
+          "schema": {
+            "maximum": 100000,
+            "minimum": 1,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "org-tree",
+          "default": 5000,
+          "description": "The most extra nodes one assignment names (kn-dev spec p10/10 R11). A tenant or tier value may only lower the inherited one.",
+          "exposure": "admin",
+          "key": "org-tree.assignment-nodes.max",
+          "label": "Extra nodes per assignment",
+          "schema": {
+            "maximum": 100000,
+            "minimum": 1,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
           }
         },
         {

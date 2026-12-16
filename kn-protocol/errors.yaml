@@ -1482,6 +1482,12 @@ codes:
     detail: "Step '<step>' has no available approver"
     since: p3/11
     description: "A submit, or the approval that would start the next step, while that step's approvers do not resolve to available users (active, holding `API_ACCESS`, reading the collection), the submitter excluded unless the process allows self-approval (kn-dev spec p3/11 C5). Without `requireAll` the step needs at least one; with `requireAll` every entry must resolve to a distinct available approver. `meta.step` names the step. Nothing is written."
+  - code: REACH_TOO_WIDE
+    status: 409
+    title: Conflict
+    detail: "The relation <name> relates more than <max> rows to one subject"
+    since: p10/10
+    description: "A reach relation resolved more than `reach.resolve.max-rows` rows for one subject while a submit or an approval started a step (kn-dev spec p10/10 R8). `meta.relation` names the relation and `meta.max` the limit. Nothing is written."
   - code: APPROVAL_NOT_PENDING
     status: 409
     title: Conflict
@@ -2806,12 +2812,6 @@ constraints:
   - code: reachRelationScope
     since: p10/10
     description: "A `reach-relations` item whose `collection` is not `treeScope: tenant` (kn-dev spec p10/10 R2): resolution reads the relation rows as every binding does, which only a tenant-scoped collection guarantees. Pointer `/data/attributes/collection`. Nothing is written."
-  - code: REACH_TOO_WIDE
-    status: 409
-    title: Conflict
-    detail: "The relation <name> relates more than <max> rows to one subject"
-    since: p10/10
-    description: "A reach relation resolved more than `reach.resolve.max-rows` rows for one subject while a submit or an approval started a step (kn-dev spec p10/10 R8). `meta.relation` names the relation and `meta.max` the limit. Nothing is written."
   - code: referenceNotInReach
     since: p9/03
     description: "A reference (`LOOKUP` or `MASTER_DETAIL`) to a record the writer reads but some reader of the referencing record does not (kn-dev spec p9/03 R28): every node that can read the record, at its own node (and, with `treeReads: down-and-up`, below it), must read the target. A writer at A placing a record at A1 with a reference to A2's record, or a `down-and-up` record at A referencing A2's record, answers it; a move re-checks the record's outgoing references from its new node. A target outside the writer's reach answers `reference`, as a missing record. Pointer `/data/relationships/<field>`, `meta.field` the field."

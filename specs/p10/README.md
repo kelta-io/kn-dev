@@ -13,7 +13,7 @@ Specs drafted 2026-12-15, each from [`../_template.md`](../_template.md), writte
 | p10/07 | [Data snapshots](07-data-snapshots.md) | yes |
 | p10/08 | [Erasure, retention and legal hold](08-erasure-retention-legal-hold.md) | yes |
 | p10/09 | [Wire ids](09-wire-ids.md) | yes |
-| p10/10 | [Relationship-based reach](10-relationship-reach.md) | yes |
+| p10/10 | [Relationship-based reach](10-relationship-reach.md) | yes (built) |
 | p10/11 | [Schema-driven dynamic fields](11-dynamic-fields.md) | yes |
 | p10/12 | [The LLM step](12-llm-step.md) | yes |
 | p10/13 | [Notification channels](13-notification-channels.md) | yes |

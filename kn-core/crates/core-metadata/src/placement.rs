@@ -182,21 +182,13 @@ async fn below(tx: &mut Tx<'_, '_>, bound: Bound, node: Uuid, lock: bool) -> Res
     }
     // Kn-dev spec p10/10 R13: the subtrees of the live `write` extra nodes of the bound
     // assignment reach for writes as the bound node's does; `read` extras never do.
-    let Some(assignment) = bound.assignment else {
+    if bound.assignment.is_none() {
         return Ok(false);
-    };
-    let extras = kn_db::policy::extras_subquery("$1", "$2", true);
-    let lock_clause = if lock { " FOR KEY SHARE OF n" } else { "" };
-    let sql = format!(
-        "SELECT n.id FROM public.org_node n WHERE n.tenant_id = $1 AND n.id = $3 AND n.id IN ({extras}){lock_clause}"
-    );
-    let found: Option<Uuid> = on_conn!(tx, |conn| sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
-        .bind(bound.tenant)
-        .bind(assignment)
-        .bind(node)
-        .fetch_optional(conn)
-        .await)?;
-    Ok(found.is_some())
+    }
+    match tx {
+        Tx::Tenant(tenant_tx) => Ok(tenant_tx.writes_node_by_extra(node, lock).await?),
+        _ => Ok(false),
+    }
 }
 
 /// Whether `ancestor` is an ancestor of `descendant`, or the same node.

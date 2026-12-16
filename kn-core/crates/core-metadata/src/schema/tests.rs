@@ -77,6 +77,7 @@ fn phase1_types_snapshot() {
             "profile-object-permissions",
             "profile-system-permissions",
             "profiles",
+            "reach-relations",
             "scheduled-jobs",
             "seal-rules",
             "setting-values",

@@ -189,10 +189,7 @@ fn reach_condition(reach: &crate::grammar::Reach) -> Expr {
             match assignment {
                 // Kn-dev spec p10/10 R15: `kn_db::policy::extras_expression`'s text, with the
                 // tenant and the assignment as values.
-                Some(assignment) => own.or(Expr::cust_with_values(
-                    kn_db::policy::extras_expression("\"org_node_id\"", "$1", "$2", false),
-                    [*tenant, *assignment],
-                )),
+                Some(assignment) => own.or(kn_db::NodePredicate::extras_for(*tenant, *assignment, None, false)),
                 None => own,
             }
         }
