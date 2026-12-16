@@ -523,6 +523,10 @@ pub const CORE_FILES: &[(&str, &str)] = &[
         include_str!("../../../metadata/system/collections/seal-rules.json"),
     ),
     (
+        "collections/analytics-schemas.json",
+        include_str!("../../../metadata/system/collections/analytics-schemas.json"),
+    ),
+    (
         "collections/calendars.json",
         include_str!("../../../metadata/system/collections/calendars.json"),
     ),

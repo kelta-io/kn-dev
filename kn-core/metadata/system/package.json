@@ -2,6 +2,7 @@
   "formatVersion": 1,
   "id": "core",
   "settingNamespaces": [
+    "analytics",
     "api",
     "apis",
     "approvals",

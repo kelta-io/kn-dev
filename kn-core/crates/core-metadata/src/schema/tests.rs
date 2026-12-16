@@ -42,6 +42,7 @@ fn phase1_types_snapshot() {
         names,
         [
             "activity-sources",
+            "analytics-schemas",
             "apis",
             "approval-processes",
             "auth-methods",

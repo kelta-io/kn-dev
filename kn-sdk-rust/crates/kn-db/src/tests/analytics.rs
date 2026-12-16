@@ -149,7 +149,7 @@ async fn member_must_not_hold_create(pool: PgPoolOptions, connect: PgConnectOpti
 }
 
 const TOMBSTONES: &str = "CREATE TABLE record_tombstone (tenant_id uuid NOT NULL, collection text NOT NULL, record_id uuid NOT NULL, \
-     org_node_id uuid, deleted_at timestamptz NOT NULL, deleted_by uuid); \
+     node_id uuid, deleted_at timestamptz NOT NULL, deleted_by uuid); \
      CREATE TABLE analytics_schema_change (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, schema_name text NOT NULL, at timestamptz NOT NULL, \
      kind text NOT NULL, view_name text, column_name text, detail text)";
 

@@ -6,6 +6,11 @@
       "treeScope": "root"
     },
     {
+      "name": "analytics-schemas",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
       "name": "apis",
       "treeReads": null,
       "treeScope": "root"

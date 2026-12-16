@@ -15,6 +15,20 @@
     },
     {
       "agent": {
+        "detail": "A declaration decides which columns leave the platform: an agent drafts plans a person approves (kn-dev spec p10/17 R26).",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "config",
+      "name": "analytics-schemas",
+      "readOnly": false,
+      "readPermission": [
+        "VIEW_ANALYTICS"
+      ],
+      "source": "collections/analytics-schemas.json"
+    },
+    {
+      "agent": {
         "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A).",
         "read": true,
         "write": "plan"

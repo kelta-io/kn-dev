@@ -61,6 +61,7 @@ fn built_from_embedded_package_without_db() {
             "lifecycles",
             "record-transitions",
             "seal-rules",
+            "analytics-schemas",
             "calendars",
             "calendar-rules",
             "calendar-days",
@@ -379,6 +380,8 @@ fn service_grantable_defaults_and_seeds() {
             "MANAGE_WORKFLOWS",
             "OFFBOARD_ORG_NODES",
             "OVERRIDE_SEAL",
+            "VIEW_AUDIT",
+            "WRITE_AUDIT",
         ]
     );
     // Every other entry is grantable, by default or by an explicit `true`.
@@ -408,6 +411,7 @@ fn every_permission_declares_delegation_grantable() {
             "BULK_RECORD_JOBS",
             "CALL_CONNECTORS",
             "DELETE_DOCUMENTS",
+            "MANAGE_ANALYTICS",
             "MANAGE_CONNECTED_APPS",
             "MANAGE_CONNECTORS",
             "MANAGE_CREDENTIALS",

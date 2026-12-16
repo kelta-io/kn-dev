@@ -1482,6 +1482,30 @@ codes:
     detail: "The run's stored inputs were purged"
     since: p10/06
     description: "(kn-dev spec p10/06 R30) A VERIFY of a run whose inputs retention removed (R29)."
+  - code: ANALYTICS_BREAKING_CHANGE
+    status: 409
+    title: Conflict
+    detail: "The change would break version <version> of '<name>'; create version <next>"
+    since: p10/17
+    description: "A write of an `analytics-schemas` item of an existing (name, version) that removes, renames or retypes a view or column, exposes more through a redaction, changes a filter or loosens a classification (kn-dev spec p10/17 R28). `meta.changes` lists each as `{kind, view, column}`; nothing is saved."
+  - code: ANALYTICS_SUNSET_NOT_REACHED
+    status: 409
+    title: Conflict
+    detail: "Version <version> of '<name>' cannot retire before <sunsetAt>"
+    since: p10/17
+    description: "A retire of an `analytics-schemas` version before its `sunsetAt` has passed (kn-dev spec p10/17 R30): a warehouse pipeline must have its notice."
+  - code: ANALYTICS_ROLE_UNSAFE
+    status: 503
+    title: Service Unavailable
+    detail: "The analytics role is not safe; analytics is off"
+    since: p10/17
+    description: "`kn_analytics_reader` or a login that holds it fails the contract of kn-dev spec p10/17 R22. Declarations stay stored with `status: blocked`; nothing else is affected. `meta.role` names the role or login and `meta.problem` the first problem (never a credential)."
+  - code: ANALYTICS_CATALOG_UNSAFE
+    status: 500
+    title: Internal Server Error
+    detail: "A published analytics schema failed its catalog check"
+    since: p10/17
+    description: "The catalog self-check of kn-dev spec p10/17 R38 found a published object that is not a tenant-literal view owned by `kn_platform`. The schema's grants are revoked at once and the declaration is `blocked`. `meta.problem` names the object."
   - code: APPROVAL_PENDING
     status: 409
     title: Conflict
@@ -2497,6 +2521,18 @@ constraints:
   - code: calendarDepth
     since: p10/20
     description: "A `calendars.parent` that makes the chain longer than `calendar.max-depth`, pointer `/data/attributes/parent` (kn-dev spec p10/20 R3)."
+  - code: columnNotExtractable
+    since: p10/17
+    description: "A view column that names a `secret`, encrypted or `serverOnly` field, a system-collection field that is not exposable, or a `pii` or `sensitive` field that its redaction and the policy switches do not permit, pointer `/data/attributes/views/<i>/columns/<j>`, `meta.reason` the cause (kn-dev spec p10/17 R6, R7)."
+  - code: columnTypeUnsupported
+    since: p10/17
+    description: "A view column over a field whose storage type has no analytics type (bytes, vector, a many-valued array, or JSON without `allowJson`), pointer `/data/attributes/views/<i>/columns/<j>` (kn-dev spec p10/17 R4)."
+  - code: classificationMismatch
+    since: p10/17
+    description: "A view column that states a `classification` other than its field's (kn-dev spec p10/17 R3): the platform reads it from the field."
+  - code: reservedColumn
+    since: p10/17
+    description: "A view column named with a leading underscore (kn-dev spec p10/17 R15), pointer `/data/attributes/views/<i>/columns/<j>/name`."
   - code: unknownKey
     since: p4/04
     description: "A `PATCH /api/tenant-modules/{id}` whose `settings` holds a key the installed version's `module-settings.json` does not define, pointer `/data/attributes/settings/<key>` (kn-dev spec p4/04 C20)."
@@ -3143,6 +3179,9 @@ meta:
   - key: date
     since: p10/20
     description: "The civil date (`YYYY-MM-DD`) a `CALENDAR_NOT_DEFINED` answer is about, or where a `CALENDAR_NO_WORKING_DAY` search started (kn-dev spec p10/20 R7, R11)."
+  - key: changes
+    since: p10/17
+    description: "The breaking changes of an `ANALYTICS_BREAKING_CHANGE`, each `{kind, view, column}` (kn-dev spec p10/17 R28)."
   - key: lid
     since: p10/02
     description: "The client's `lid` of the operation an error of a `POST /api/operations` belongs to, when the operation has one (kn-dev spec p10/02 R13)."

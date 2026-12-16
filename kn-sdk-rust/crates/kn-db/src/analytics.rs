@@ -497,7 +497,7 @@ fn data_view_sql(scope_schema: &SchemaName, tenant: TenantId, view: &DataView) -
         let value = match column.source.as_deref() {
             Some("id") => "k.record_id".to_owned(),
             Some("updated_at") => "k.deleted_at".to_owned(),
-            Some(c) if c == crate::policy::ORG_NODE_COLUMN => "k.org_node_id".to_owned(),
+            Some(c) if c == crate::policy::ORG_NODE_COLUMN => "k.node_id".to_owned(),
             _ => format!("NULL::{ty}"),
         };
         dead.push(format!("{value} AS {}", quote_identifier(&column.name)));
@@ -510,7 +510,7 @@ fn data_view_sql(scope_schema: &SchemaName, tenant: TenantId, view: &DataView) -
     );
     if let Some(node) = view.subtree {
         dead_sql.push_str(" AND ");
-        dead_sql.push_str(&subtree_predicate("k.org_node_id", tenant, node));
+        dead_sql.push_str(&subtree_predicate("k.node_id", tenant, node));
     }
     Ok(format!("{live_sql} UNION ALL {dead_sql}"))
 }
@@ -1158,7 +1158,7 @@ mod tests {
         let sql = &render_view(&schema, &data_schema(), tenant(), &AnalyticsView::Data(v)).unwrap()[0];
         assert_eq!(sql.matches("public.org_node_closure").count(), 2);
         assert!(sql.contains("ancestor_id = '0192f1a2-b3c4-7d5e-8f70-000000000001'::uuid"));
-        assert!(sql.contains("k.org_node_id AS \"org_node_id\""));
+        assert!(sql.contains("k.node_id AS \"org_node_id\""));
     }
 
     /// Spec p10/17 R8: golden SQL per redaction.

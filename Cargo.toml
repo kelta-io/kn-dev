@@ -47,6 +47,7 @@ core-approvals = {path = "kn-core/crates/core-approvals"}
 core-authz = {path = "kn-core/crates/core-authz"}
 core-calculations = {path = "kn-core/crates/core-calculations"}
 core-connectors = {path = "kn-core/crates/core-connectors"}
+core-analytics = {path = "kn-core/crates/core-analytics"}
 core-calendars = {path = "kn-core/crates/core-calendars"}
 core-catalogs = {path = "kn-core/crates/core-catalogs"}
 core-config = {path = "kn-core/crates/core-config"}

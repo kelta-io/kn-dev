@@ -850,8 +850,10 @@ mod tests {
         assert_eq!(
             keys,
             [
+                "quota.analytics-schemas",
                 "quota.api-calls-per-day",
                 "quota.apis",
+                "quota.calculation-subjects-per-month",
                 "quota.calendar-days-per-calendar",
                 "quota.calendar-rules-per-calendar",
                 "quota.calendars",
