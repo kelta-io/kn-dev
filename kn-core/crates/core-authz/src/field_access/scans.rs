@@ -806,7 +806,15 @@ fn raw_sql_reads_are_the_checked_list() {
             "kn-core/src/config_git/push.rs",
             "kn-core/src/config_git/store.rs",
             // Kn-dev spec p10/16: the connector request store and the inbound decision (system collections).
+            // Spec p10/16: the attempt, poll, expiry and retention jobs, the token store, the
+            // inbound registry and the connector loader read `connector*` tables, config and logs
+            // no caller reads through them; each answer is the allowlisted record (R17).
             "kn-core/src/connectors/inbound.rs",
+            "kn-core/src/connectors/jobs.rs",
+            "kn-core/src/connectors/oauth2.rs",
+            "kn-core/src/connectors/receiver.rs",
+            "kn-core/src/connectors/registry.rs",
+            "kn-core/src/connectors/runtime.rs",
             "kn-core/src/connectors/store.rs",
             // Kn-dev spec p6/12 C22–C24, C27, Generate steps 8 and 9: the document tables (no
             // collection maps them); every route checks C24 before it answers a row.

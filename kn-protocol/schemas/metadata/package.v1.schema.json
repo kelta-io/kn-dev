@@ -65231,6 +65231,61 @@
           "timeoutSeconds": 600
         },
         {
+          "description": "Deletes finished connector requests past their expiry (connectors.requests.retention-days). A request that is not finished is never deleted. A dry run until the scheduled job's armed parameter is true (kn-dev spec p10/16 R19).",
+          "displayName": "Connector request retention",
+          "key": "core.connectors.retention",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "cutoff": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "deleted": {
+                "type": "integer"
+              },
+              "dryRun": {
+                "type": "boolean"
+              },
+              "matched": {
+                "type": "integer"
+              },
+              "remaining": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "dryRun",
+              "cutoff",
+              "matched",
+              "deleted",
+              "remaining"
+            ],
+            "type": "object"
+          },
+          "owner": "core",
+          "parametersSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "armed": {
+                "default": false,
+                "type": "boolean"
+              }
+            },
+            "type": "object"
+          },
+          "retry": {
+            "backoffSeconds": 60,
+            "maxAttempts": 3
+          },
+          "runsAs": "system",
+          "scopes": [
+            "tenant"
+          ],
+          "since": "p10/16",
+          "timeoutSeconds": 600
+        },
+        {
           "description": "Deletes final CANCELLED, FAILED and VERIFY runs older than calc.retention.max-age-days (those that wrote no result rows) and, when calc.inputs.keep-days-after-close is set, the stored inputs of CLOSED runs older than that. A CLOSED run is never deleted. With both settings empty it does nothing (kn-dev spec p10/06 R29).",
           "displayName": "Calculation run retention",
           "key": "core.calculations.retention",
@@ -66099,6 +66154,19 @@
           "name": "snapshots-retention",
           "overlap": "skip",
           "parameters": {},
+          "timeZone": "UTC"
+        },
+        {
+          "active": true,
+          "cron": "51 4 * * *",
+          "description": "Deletes finished connector requests past their retention; a dry run until armed (kn-dev spec p10/16 R19).",
+          "jobType": "core.connectors.retention",
+          "missedRuns": "once",
+          "name": "connectors-retention",
+          "overlap": "skip",
+          "parameters": {
+            "armed": false
+          },
           "timeZone": "UTC"
         },
         {
