@@ -882,6 +882,11 @@ mod tests {
             "admin",
             false,
         ),
+        // Kn-dev spec p10/11 R4, R39.
+        ("defined-fields.max-items-per-set", r#"200"#, "P N", "admin", false),
+        ("defined-fields.max-sets-per-field", r#"5000"#, "P N", "admin", false),
+        ("defined-fields.max-value-bytes", r#"65536"#, "P N", "admin", false),
+        ("defined-fields.revalidate.batch", r#"500"#, "P N", "admin", false),
         // Kn-dev spec p10/05 C4.
         ("formulas.lookup.max-key-fields", r#"4"#, "P N", "admin", false),
         ("formulas.lookup.max-per-expression", r#"10"#, "P N", "admin", false),

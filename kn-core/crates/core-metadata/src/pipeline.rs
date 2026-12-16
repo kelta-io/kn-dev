@@ -872,6 +872,11 @@ impl Pipeline {
         self
     }
 
+    /// The settings wired to this pipeline, when any.
+    pub fn settings(&self) -> Option<&kn_settings::Settings> {
+        self.settings.as_ref()
+    }
+
     /// The registered group checks.
     pub fn group_checks(&self) -> &crate::group_check::GroupChecks {
         &self.group_checks
@@ -1988,6 +1993,19 @@ impl Pipeline {
             .await
             .map_err(|e| saved.judge(e, &|field| request.hides(collection.name(), field)))
             .map_err(|e| self.redacted(request, collection, Write::Create, e))?;
+        // 7b (kn-dev spec p10/11): defined values resolve, pin and validate.
+        crate::defined_write::stage(
+            &self.registry,
+            self.settings.as_ref(),
+            tx,
+            request,
+            collection,
+            None,
+            &mut body,
+            session.now(),
+        )
+        .await
+        .map_err(|e| self.redacted(request, collection, Write::Create, e))?;
         // 7a (kn-dev spec p9/03 R28): references every reader of the record reads.
         crate::placement::references(tx, &self.registry, collection, None, &body).await?;
         // 8, the module validators.
@@ -2262,6 +2280,19 @@ impl Pipeline {
             .await
             .map_err(|e| saved.judge(e, &|field| request.hides(collection.name(), field)))
             .map_err(|e| self.redacted(request, collection, Write::Update, e))?;
+        // 7b (kn-dev spec p10/11): defined values resolve, pin and validate.
+        crate::defined_write::stage(
+            &self.registry,
+            self.settings.as_ref(),
+            tx,
+            request,
+            collection,
+            Some(&before),
+            &mut body,
+            session.now(),
+        )
+        .await
+        .map_err(|e| self.redacted(request, collection, Write::Update, e))?;
         // 7a (kn-dev spec p9/03 R28).
         crate::placement::references(tx, &self.registry, collection, Some(&before), &body).await?;
         // 8, the module validators.

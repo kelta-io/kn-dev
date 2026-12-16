@@ -2573,6 +2573,74 @@
       "exposure": "admin"
     },
     {
+      "key": "defined-fields.max-items-per-set",
+      "label": "Definitions per set",
+      "description": "The most field definitions (items) one definition set may hold (kn-dev spec p10/11 R4).",
+      "category": "records",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000
+      },
+      "default": 200,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "defined-fields.max-sets-per-field",
+      "label": "Definition sets per field",
+      "description": "The most definition sets one DEFINED_VALUES field may hold (kn-dev spec p10/11 R4).",
+      "category": "records",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100000
+      },
+      "default": 5000,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "defined-fields.max-value-bytes",
+      "label": "Defined values size",
+      "description": "The most serialized bytes of one record's defined values; past it a write is 400 definedValuesTooLarge (kn-dev spec p10/11 R4).",
+      "category": "records",
+      "schema": {
+        "type": "integer",
+        "minimum": 1024,
+        "maximum": 1048576
+      },
+      "default": 65536,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "defined-fields.revalidate.batch",
+      "label": "Re-validation batch",
+      "description": "How many records one re-validation batch moves in a transaction (kn-dev spec p10/11 R39).",
+      "category": "records",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000
+      },
+      "default": 500,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
       "key": "metadata.range-keys.max-per-collection",
       "label": "Range keys per collection",
       "description": "How many range keys one collection can hold. Each is an exclusion constraint every write of the collection checks.",

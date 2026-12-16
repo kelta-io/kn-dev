@@ -29,6 +29,7 @@
     "history",
     "jobs",
     "ledger",
+    "defined-fields",
     "lifecycles",
     "metadata",
     "modules",

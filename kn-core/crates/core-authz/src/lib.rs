@@ -45,6 +45,7 @@ pub mod config_audit;
 pub mod config_export;
 pub mod config_plan;
 pub mod config_reset;
+pub mod defined_read;
 pub mod delegated;
 pub mod error;
 pub mod field_access;

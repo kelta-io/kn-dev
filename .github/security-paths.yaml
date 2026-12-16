@@ -1257,3 +1257,9 @@ paths:
   - path: /kn-core/crates/core-metadata/src/defined_sets.rs
     spec: p10/11
     reason: "the seal of a published set and its items (R5, R6)"
+  - path: /kn-core/crates/core-metadata/src/defined_write.rs
+    spec: p10/11
+    reason: "the write stage: set resolution, the server's pin and the per-key write gate (R11, R13-R15, R26)"
+  - path: /kn-core/crates/core-authz/src/defined_read.rs
+    spec: p10/11
+    reason: "the keys of a defined value the caller may not read, omitted on every read (R24, R25)"

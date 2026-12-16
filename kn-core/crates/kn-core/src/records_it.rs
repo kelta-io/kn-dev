@@ -1978,6 +1978,7 @@ mod formulas;
 
 mod conditional_fields;
 mod decisions;
+mod defined_fields;
 mod derived_values;
 mod lifecycles;
 mod lookups;

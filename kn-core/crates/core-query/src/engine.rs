@@ -1258,6 +1258,7 @@ impl Engine {
         let admits = |name: &str| scope.admits_field(name);
         for version in &mut versions {
             data::project(collection, &admits, version);
+            scope.omit_denied(&mut version.snapshot);
         }
         Ok(VersionPage { versions, total })
     }
@@ -1284,6 +1285,7 @@ impl Engine {
         let admits = |name: &str| scope.admits_field(name);
         for version in &mut versions {
             data::project(collection, &admits, version);
+            scope.omit_denied(&mut version.snapshot);
         }
         Ok(VersionPage { versions, total })
     }
@@ -1324,6 +1326,7 @@ impl Engine {
             .map_err(|e| history_error(collection, raw, Some(number), e))?
             .ok_or_else(|| history_error(collection, raw, Some(number), WriteError::NotFound))?;
         data::project(collection, &|name| scope.admits_field(name), &mut version);
+        scope.omit_denied(&mut version.snapshot);
         Ok(version)
     }
 
@@ -1351,11 +1354,15 @@ impl Engine {
             DiffTarget::Current if record == HistoryRecord::Deleted => return Err(not_found(collection, raw)),
             DiffTarget::Current => {
                 let row = self.get(tx, collection, raw, scope).await?;
-                data::project_snapshot(
-                    collection,
-                    &|name| scope.admits_field(name),
-                    data::snapshot(collection, &row),
-                )
+                {
+                    let mut snapshot = data::project_snapshot(
+                        collection,
+                        &|name| scope.admits_field(name),
+                        data::snapshot(collection, &row),
+                    );
+                    scope.omit_denied(&mut snapshot);
+                    snapshot
+                }
             }
         };
         Ok(data::diff(collection, &from.snapshot, &to))

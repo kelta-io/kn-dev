@@ -22,6 +22,7 @@ pub mod decisions;
 pub mod define;
 pub mod defined;
 pub mod defined_sets;
+pub mod defined_write;
 pub mod definitions;
 pub mod derive;
 pub mod egress_hosts;

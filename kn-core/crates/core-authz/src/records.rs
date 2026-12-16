@@ -892,6 +892,8 @@ impl Gate for RecordGate {
                     )
                 });
             let scope = crate::read_scope::with_reach(tx, collection, scope, max).await?;
+            // Kn-dev spec p10/11 R25: the defined keys the caller may not read.
+            let scope = crate::defined_read::with_denials(tx, caller, collection, scope).await?;
             // Kn-dev spec p9/07 R10, R14, R16, R17: a node admin's reach over the org tree.
             let at = (!tx.is_root()).then(|| (tx.tenant().as_uuid(), tx.node()));
             crate::read_scope::node_admin(at, caller, collection, operation, scope)

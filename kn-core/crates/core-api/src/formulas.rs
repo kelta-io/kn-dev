@@ -389,6 +389,16 @@ impl<'a> Projection<'a> {
             (Some(fields), None) | (None, Some(fields)) => Some(fields.clone()),
             (Some(fields), Some(allowed)) => Some(fields.intersection(allowed).cloned().collect()),
         };
+        // Kn-dev spec p10/11 R25: the defined keys the caller may not read are absent.
+        let trimmed;
+        let record = if scope.denies_defined_keys() {
+            let mut copy = record.clone();
+            scope.omit_denied(&mut copy);
+            trimmed = copy;
+            &trimmed
+        } else {
+            record
+        };
         let opened = self.open(record, sealed, fields.as_ref(), &allowed, &formula_allowed)?;
         let unavailable = self.unavailable(&opened.failed, fields.as_ref(), &allowed);
         let protected = self.unavailable(&opened.withheld, fields.as_ref(), &allowed);

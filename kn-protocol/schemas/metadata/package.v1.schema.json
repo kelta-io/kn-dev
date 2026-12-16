@@ -35367,6 +35367,7 @@
         "history",
         "jobs",
         "ledger",
+        "defined-fields",
         "lifecycles",
         "metadata",
         "modules",
@@ -75387,6 +75388,74 @@
           "label": "Number series scopes per field",
           "schema": {
             "maximum": 1000000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "records",
+          "default": 200,
+          "description": "The most field definitions (items) one definition set may hold (kn-dev spec p10/11 R4).",
+          "exposure": "admin",
+          "key": "defined-fields.max-items-per-set",
+          "label": "Definitions per set",
+          "schema": {
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "records",
+          "default": 5000,
+          "description": "The most definition sets one DEFINED_VALUES field may hold (kn-dev spec p10/11 R4).",
+          "exposure": "admin",
+          "key": "defined-fields.max-sets-per-field",
+          "label": "Definition sets per field",
+          "schema": {
+            "maximum": 100000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "records",
+          "default": 65536,
+          "description": "The most serialized bytes of one record's defined values; past it a write is 400 definedValuesTooLarge (kn-dev spec p10/11 R4).",
+          "exposure": "admin",
+          "key": "defined-fields.max-value-bytes",
+          "label": "Defined values size",
+          "schema": {
+            "maximum": 1048576,
+            "minimum": 1024,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "records",
+          "default": 500,
+          "description": "How many records one re-validation batch moves in a transaction (kn-dev spec p10/11 R39).",
+          "exposure": "admin",
+          "key": "defined-fields.revalidate.batch",
+          "label": "Re-validation batch",
+          "schema": {
+            "maximum": 10000,
             "minimum": 1,
             "type": "integer"
           }

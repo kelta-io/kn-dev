@@ -35,9 +35,9 @@ pub const SETS_HOOK: &str = "field-definition-set-rules";
 pub const ITEMS_HOOK: &str = "field-definition-rules";
 /// `409`: the record is sealed (spec p2/47).
 const SEALED: &str = crate::seal::RECORD_SEALED;
-/// The most items a set holds until `defined-fields.max-items-per-set` is read from settings.
+/// The seeded `defined-fields.max-items-per-set`, used when no settings are wired.
 pub const MAX_ITEMS: i64 = 200;
-/// The most sets a field holds until `defined-fields.max-sets-per-field` is read from settings.
+/// The seeded `defined-fields.max-sets-per-field`, used when no settings are wired.
 pub const MAX_SETS: i64 = 5000;
 /// The most options a picklist item holds (R2).
 pub const MAX_OPTIONS: usize = 200;
@@ -413,11 +413,18 @@ async fn validate_set(
                 )
                 .bind(tenant)
                 .bind(field);
-                if run!(tx, query, fetch_one, "set count") >= MAX_SETS {
+                let max_sets = crate::defined_write::limit(
+                    context.pipeline.settings(),
+                    tx,
+                    crate::defined_write::MAX_SETS_PER_FIELD,
+                    MAX_SETS as u64,
+                )
+                .await as i64;
+                if run!(tx, query, fetch_one, "set count") >= max_sets {
                     errors.push(FieldError::new(
                         "field",
                         "maxItems",
-                        format!("A field holds at most {MAX_SETS} sets"),
+                        format!("A field holds at most {max_sets} sets"),
                     ));
                 }
             }
@@ -483,11 +490,18 @@ async fn validate_item(
             sqlx::query_scalar::<_, i64>("SELECT count(*) FROM field_definition WHERE tenant_id = $1 AND set_id = $2")
                 .bind(tenant)
                 .bind(set);
-        if run!(tx, query, fetch_one, "item count") >= MAX_ITEMS {
+        let max_items = crate::defined_write::limit(
+            context.pipeline.settings(),
+            tx,
+            crate::defined_write::MAX_ITEMS_PER_SET,
+            MAX_ITEMS as u64,
+        )
+        .await as i64;
+        if run!(tx, query, fetch_one, "item count") >= max_items {
             errors.push(FieldError::new(
                 "set",
                 "maxItems",
-                format!("A set holds at most {MAX_ITEMS} items"),
+                format!("A set holds at most {max_items} items"),
             ));
         }
     }
