@@ -1177,7 +1177,16 @@ async fn load_definitions(
             let rules = rules_of.remove(&row.0).unwrap_or_default();
             let seals = seals_of.remove(&row.0).unwrap_or_default();
             let lifecycles = lifecycles_of.remove(&row.1).unwrap_or_default();
-            collection(row, fields, &types, currencies.clone(), rules, seals, lifecycles, &bindings)
+            collection(
+                row,
+                fields,
+                &types,
+                currencies.clone(),
+                rules,
+                seals,
+                lifecycles,
+                &bindings,
+            )
         })
         .collect()
 }
