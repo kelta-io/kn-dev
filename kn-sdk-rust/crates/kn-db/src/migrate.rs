@@ -691,6 +691,41 @@ async fn grant_differences(
             },
         })
         .collect();
+    // Column-level privileges (`GRANT UPDATE (col) ON t`) live in `pg_attribute.attacl`, which the
+    // table ACLs above do not show: mirror them too, so a column-granted write (kn-core's audit
+    // tables, spec p10/19 R28) reaches the root role exactly as it is, no wider and no narrower.
+    let columns: Vec<(bool, String, String, String)> = sqlx::query_as(
+        "WITH held AS ( \
+             SELECT format('%I.%I', n.nspname, c.relname) AS name, a.attname AS col, x.privilege_type AS privilege, \
+                    pg_get_userbyid(x.grantee)::text AS grantee \
+               FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid \
+               JOIN pg_namespace n ON n.oid = c.relnamespace, aclexplode(a.attacl) x \
+              WHERE a.attacl IS NOT NULL AND NOT a.attisdropped AND c.relkind IN ('r', 'p') \
+                AND n.nspname <> 'information_schema' AND n.nspname NOT LIKE 'pg\\_%' \
+                AND pg_get_userbyid(x.grantee) IN ($1, $2) \
+         ), app AS (SELECT name, col, privilege FROM held WHERE grantee = $1), \
+            root AS (SELECT name, col, privilege FROM held WHERE grantee = $2) \
+         SELECT true, privilege, col::text, name FROM (SELECT * FROM app EXCEPT SELECT * FROM root) g \
+         UNION ALL \
+         SELECT false, privilege, col::text, name FROM (SELECT * FROM root EXCEPT SELECT * FROM app) r \
+         ORDER BY 4, 3, 2, 1",
+    )
+    .bind(app_role)
+    .bind(root)
+    .fetch_all(&mut *conn)
+    .await?;
+    differences.extend(columns.into_iter().map(|(grant, privilege, col, name)| {
+        let column = quote_identifier(&col);
+        GrantDifference {
+            grant,
+            what: format!("{privilege} ({col}) on TABLE {name}"),
+            statement: if grant {
+                format!("GRANT {privilege} ({column}) ON TABLE {name} TO {role}")
+            } else {
+                format!("REVOKE {privilege} ({column}) ON TABLE {name} FROM {role}")
+            },
+        }
+    }));
     // Default privileges kn_platform grants, per object type.
     let defaults: Vec<(bool, String, String, String)> = sqlx::query_as(
         "WITH d AS ( \
