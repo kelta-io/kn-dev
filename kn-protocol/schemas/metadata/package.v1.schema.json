@@ -65442,6 +65442,73 @@
           "timeoutSeconds": 10
         },
         {
+          "category": "decisions",
+          "description": "Reads one field of a dated reference collection of the tenant (kn-dev spec p10/05 R28): the row valid on `asOf` for the key values, or, without `asOf`, the row the key values name under a unique constraint. Returns `{found, value, record}`; no row is `found: false`. The collection needs a range key or unique constraint matching the key names and a tenant or root-write scope. Reads under the run's own access and writes nothing; the same reader as `LOOKUP`.",
+          "displayName": "Look up reference data",
+          "errors": [
+            "LOOKUP_TABLE_SCOPE",
+            "LOOKUP_KEY_MISMATCH",
+            "LOOKUP_AMBIGUOUS",
+            "LOOKUP_TIMEOUT",
+            "LOOKUP_UNAVAILABLE"
+          ],
+          "idempotent": true,
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "asOf": {
+                "description": "A date, or an instant for a `DATETIME` range key; omit to match a unique constraint.",
+                "type": "string"
+              },
+              "field": {
+                "description": "The field to return.",
+                "type": "string"
+              },
+              "keys": {
+                "description": "The key field values by name; each value may be a `.$` path. A null value matches nothing.",
+                "type": "object"
+              },
+              "table": {
+                "description": "The reference collection's name.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "table",
+              "field",
+              "keys"
+            ],
+            "type": "object"
+          },
+          "key": "lookup.evaluate",
+          "kind": "core",
+          "maxTimeoutSeconds": 10,
+          "outputSchema": {
+            "properties": {
+              "found": {
+                "type": "boolean"
+              },
+              "record": {
+                "description": "The matched row's id.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "value": {
+                "description": "The field's value in wire form; null when not found."
+              }
+            },
+            "required": [
+              "found"
+            ],
+            "type": "object"
+          },
+          "owner": "core",
+          "since": "p10/05",
+          "timeoutSeconds": 10
+        },
+        {
           "category": "snapshots",
           "description": "Captures a data snapshot of a spec as the run's identity, with the checks of POST /api/data-snapshots (kn-dev spec p10/07 R22). The snapshot commits with the step, so a retried or resumed step never makes a second one. As the first step of a flow it pins the run's inputs: later steps read them with snapshot.read.",
           "displayName": "Capture a data snapshot",
