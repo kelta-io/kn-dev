@@ -1,6 +1,6 @@
 # P10.13 — Notification channels: SMS, in-app inbox, push (Apple and Android) and chat beside email
 
-> **Status:** ⚪ Draft (2026-12-15). **Security slice.** It changes kn-notify, which `.github/security-paths.yaml`
+> **Status:** 🟡 In build (2026-12-16): contracts, the 3.0.0 package, `notify.fcm`, the internal connector route, provider choice, pace, rendering and destination verification are built; fan-out, preferences and quiet hours, the deliveries API, receipts, retention, the FCM client and acceptance runs remain. **Security slice.** It changes kn-notify, which `.github/security-paths.yaml`
 > lists whole (spec p5/13), adds a vault credential type and a vault read capability (kn-core
 > `core-vault`, a listed path), and writes a recipient's own data (a per-user inbox, phone numbers).
 > Craig reviews the spec; the reviewer bot reads it.

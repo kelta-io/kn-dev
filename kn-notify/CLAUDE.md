@@ -536,3 +536,16 @@ configured relay values, and a later configuration event without a manual test-s
 - Tests: `api::tests::{agent_tier_matches_the_contract,
   a_delegated_post_email_messages_is_operation_needs_approval, a_plan_header_reserves_the_send}`
   (the last two DB tests, on the stand-in core's via and plan routes), `scans::delegated_reads_use_via`.
+
+## Channels (kn-dev spec p10/13)
+
+`channels.rs` reads the tenant's channel catalog, providers and categories from core's tables in a root-bound
+`TenantTx` and holds the delivery vocabulary (R44). `channels/provider.rs` is provider choice (R4, R5, R7: first
+enabled provider by priority then name whose per-process, per-tenant breaker is closed; a recipient-class failure
+is terminal and never fails over), `channels/pace.rs` the per-provider token bucket (R8), `channels/render.rs` the
+per-channel part rendering (R9-R12; push falls back to the email subject and text, no other channel does).
+`destinations.rs` is the phone-number verification: a six-digit code stored as a salted SHA-256 hash, five wrong
+attempts, the pending state in `notify.destination_verification` (R16). A connector provider is called through
+core's `POST /internal/notify/connector-calls` (internal token, caller fixed as `kn-notify`; spec p10/16 R30 (c)
+amendment), and FCM's credential is read with the capability `notify.fcm`. Still to build: fan-out and preferences,
+the deliveries API, receipts, retention, the FCM client.
