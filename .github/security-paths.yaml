@@ -648,6 +648,18 @@ paths:
   - path: /kn-core/metadata/system/collections/seal-rules.json
     spec: p2/47
     reason: "the seal-rules collection: its access, its attributes' access class and its natural key"
+  - path: /kn-core/crates/core-metadata/src/lifecycles.rs
+    spec: p10/01
+    reason: "the transition engine: who may move a record between states, the guard, the one writer of a bound field, the stage trail and the audit of each lifecycle change"
+  - path: /kn-core/crates/core-metadata/src/lifecycles/
+    spec: p10/01
+    reason: "the transition engine's tests"
+  - path: /kn-core/metadata/system/collections/lifecycles.json
+    spec: p10/01
+    reason: "the lifecycles collection: its access, its attributes' access class and its natural key"
+  - path: /kn-core/metadata/system/collections/record-transitions.json
+    spec: p10/01
+    reason: "the record-transitions collection: the append-only stage history, its read scope and its tree scope"
   - path: /kn-core/crates/core-metadata/src/egress_hosts.rs
     spec: p6/10
     reason: "the egress-hosts checks: which outside hosts a tenant's flows may call, and their audit"

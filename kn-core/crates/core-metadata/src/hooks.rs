@@ -293,6 +293,9 @@ pub struct GuardedWrite<'a> {
     pub after: &'a Record,
 }
 
+/// Guard answers: `(lifecycle, transition)` to whether the guard is true.
+pub type GuardAnswers = BTreeMap<(String, String), bool>;
+
 /// The lifecycle guards (kn-dev spec p10/01 R5, R16, R19, R30), bound to every collection.
 pub trait LifecycleHook: Send + Sync {
     /// Stage 8a: `Ok` when the transition's guard is true; `422 TRANSITION_GUARD_FAILED` when it is
@@ -311,7 +314,7 @@ pub trait LifecycleHook: Send + Sync {
         collection: &'a Collection,
         tenant: Option<kn_db::TenantId>,
         record: &'a Record,
-    ) -> BoxFuture<'a, Result<BTreeMap<(String, String), bool>, WriteError>>;
+    ) -> BoxFuture<'a, Result<GuardAnswers, WriteError>>;
 }
 
 /// What stage 8a′ (kn-dev spec p8/13) judges: the write about to be stored.

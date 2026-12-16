@@ -1485,15 +1485,13 @@ impl Pipeline {
         if api {
             let write = if stored.is_some() { "edit" } else { "create" };
             let entry = request.admissions.and_then(|a| a.entry(collection.name()));
-            let restricted = entry
-                .as_ref()
-                .is_none_or(|entry| {
-                    body.keys()
-                        .chain(protected.names())
-                        // Kn-dev spec p10/01 R16: the transition is the authorization of the bound field.
-                        .filter(|name| !crate::lifecycles::fires(request, collection, name))
-                        .any(|name| entry.restricts(name))
-                });
+            let restricted = entry.as_ref().is_none_or(|entry| {
+                body.keys()
+                    .chain(protected.names())
+                    // Kn-dev spec p10/01 R16: the transition is the authorization of the bound field.
+                    .filter(|name| !crate::lifecycles::fires(request, collection, name))
+                    .any(|name| entry.restricts(name))
+            });
             if restricted {
                 return Err(WriteError::Forbidden(admission::forbidden_detail(
                     write,

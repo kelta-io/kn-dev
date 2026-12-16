@@ -53,7 +53,10 @@ async fn lifecycle(h: &Harness, attributes: Value) -> Result<Uuid, core_metadata
 
 fn firing(id: &str, transition: &str, attributes: Value) -> Value {
     let mut attrs = json!({"transition": transition});
-    attrs.as_object_mut().unwrap().extend(attributes.as_object().unwrap().clone());
+    attrs
+        .as_object_mut()
+        .unwrap()
+        .extend(attributes.as_object().unwrap().clone());
     json!({"data": {
         "type": "record-transitions",
         "attributes": attrs,
@@ -74,23 +77,45 @@ async fn a_transition_is_the_one_writer_of_the_stage(pool: PgPoolOptions, connec
     let id = super::id(&created);
 
     let (status, body) = h
-        .call(Method::PATCH, &format!("quotes/{id}"), Some(document(json!({"stage": "sent"}))))
+        .call(
+            Method::PATCH,
+            &format!("quotes/{id}"),
+            Some(document(json!({"stage": "sent"}))),
+        )
         .await;
-    assert_eq!((status, code(&body)), (StatusCode::BAD_REQUEST, "transitionManaged"), "{body}");
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::BAD_REQUEST, "transitionManaged"),
+        "{body}"
+    );
     assert_eq!(body["errors"][0]["source"]["pointer"], "/data/attributes/stage");
     // The stored value resent is no change.
     let (status, body) = h
-        .call(Method::PATCH, &format!("quotes/{id}"), Some(document(json!({"stage": "draft", "amount": 6}))))
+        .call(
+            Method::PATCH,
+            &format!("quotes/{id}"),
+            Some(document(json!({"stage": "draft", "amount": 6}))),
+        )
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     // Another create state is refused.
     let (status, body) = h
-        .call(Method::POST, "quotes", Some(document(json!({"name": "q2", "stage": "sent"}))))
+        .call(
+            Method::POST,
+            "quotes",
+            Some(document(json!({"name": "q2", "stage": "sent"}))),
+        )
         .await;
-    assert_eq!((status, code(&body)), (StatusCode::BAD_REQUEST, "transitionManaged"), "{body}");
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::BAD_REQUEST, "transitionManaged"),
+        "{body}"
+    );
 
     // The firing.
-    let (status, body) = h.call(Method::POST, "record-transitions", Some(firing(&id, "send", json!({})))).await;
+    let (status, body) = h
+        .call(Method::POST, "record-transitions", Some(firing(&id, "send", json!({}))))
+        .await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
     assert_eq!(body["data"]["type"], "record-transitions");
     assert_eq!(body["data"]["attributes"]["fromState"], "draft");
@@ -99,10 +124,19 @@ async fn a_transition_is_the_one_writer_of_the_stage(pool: PgPoolOptions, connec
     let (_, record) = h.call(Method::GET, &format!("quotes/{id}"), None).await;
     assert_eq!(record["data"]["attributes"]["stage"], "sent");
     // `send` leaves `draft` only.
-    let (status, body) = h.call(Method::POST, "record-transitions", Some(firing(&id, "send", json!({})))).await;
-    assert_eq!((status, code(&body)), (StatusCode::CONFLICT, "TRANSITION_NOT_ALLOWED"), "{body}");
+    let (status, body) = h
+        .call(Method::POST, "record-transitions", Some(firing(&id, "send", json!({}))))
+        .await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::CONFLICT, "TRANSITION_NOT_ALLOWED"),
+        "{body}"
+    );
     assert_eq!(body["errors"][0]["meta"]["state"], "sent");
-    assert_eq!(body["errors"][0]["meta"]["allowedTransitions"], json!(["accept", "withdraw"]));
+    assert_eq!(
+        body["errors"][0]["meta"]["allowedTransitions"],
+        json!(["accept", "withdraw"])
+    );
     // The history: the create row and the firing.
     let (status, body) = h
         .call(
@@ -125,14 +159,30 @@ async fn guards_and_statements_are_checked(pool: PgPoolOptions, connect: PgConne
     lifecycle(&h, quote_lifecycle()).await.unwrap();
     let created = h.create("quotes", json!({"name": "q1", "amount": 0})).await;
     let id = super::id(&created);
-    let (status, body) = h.call(Method::POST, "record-transitions", Some(firing(&id, "send", json!({})))).await;
-    assert_eq!((status, code(&body)), (StatusCode::UNPROCESSABLE_ENTITY, "TRANSITION_GUARD_FAILED"), "{body}");
+    let (status, body) = h
+        .call(Method::POST, "record-transitions", Some(firing(&id, "send", json!({}))))
+        .await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::UNPROCESSABLE_ENTITY, "TRANSITION_GUARD_FAILED"),
+        "{body}"
+    );
     assert_eq!(body["errors"][0]["detail"], "The amount must be above zero");
-    let (status, body) = h.call(Method::POST, "record-transitions", Some(firing(&id, "withdraw", json!({})))).await;
+    let (status, body) = h
+        .call(
+            Method::POST,
+            "record-transitions",
+            Some(firing(&id, "withdraw", json!({}))),
+        )
+        .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
     assert_eq!(body["errors"][0]["source"]["pointer"], "/data/attributes/reason");
     let (status, body) = h
-        .call(Method::POST, "record-transitions", Some(firing(&id, "withdraw", json!({"reason": "late"}))))
+        .call(
+            Method::POST,
+            "record-transitions",
+            Some(firing(&id, "withdraw", json!({"reason": "late"}))),
+        )
         .await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
     assert_eq!(body["data"]["attributes"]["reason"], "late");
@@ -148,8 +198,15 @@ async fn a_bad_graph_is_refused(pool: PgPoolOptions, connect: PgConnectOptions) 
     let mut unreachable = quote_lifecycle();
     unreachable["transitions"].as_array_mut().unwrap().remove(1);
     let refused = lifecycle(&h, unreachable).await.unwrap_err();
-    let core_metadata::WriteError::Validation(errors) = refused else { panic!("{refused:?}") };
-    assert!(errors.iter().any(|e| e.code() == "lifecycleState" && e.meta.contains_key("unreachable")), "{errors:?}");
+    let core_metadata::WriteError::Validation(errors) = refused else {
+        panic!("{refused:?}")
+    };
+    assert!(
+        errors
+            .iter()
+            .any(|e| e.code() == "lifecycleState" && e.meta.contains_key("unreachable")),
+        "{errors:?}"
+    );
     let mut escape = quote_lifecycle();
     escape["transitions"][1]["from"] = json!(["accepted"]);
     assert!(lifecycle(&h, escape).await.is_err());
@@ -174,10 +231,16 @@ async fn the_stage_history_is_append_only(pool: PgPoolOptions, connect: PgConnec
     lifecycle(&h, quote_lifecycle()).await.unwrap();
     let created = h.create("quotes", json!({"name": "q1", "amount": 5})).await;
     let id = super::id(&created);
-    let (_, fired) = h.call(Method::POST, "record-transitions", Some(firing(&id, "send", json!({})))).await;
+    let (_, fired) = h
+        .call(Method::POST, "record-transitions", Some(firing(&id, "send", json!({}))))
+        .await;
     let row = fired["data"]["id"].as_str().unwrap().to_owned();
     let (status, _) = h
-        .call(Method::PATCH, &format!("record-transitions/{row}"), Some(json!({"data": {"type": "record-transitions", "id": row, "attributes": {"reason": "x"}}})))
+        .call(
+            Method::PATCH,
+            &format!("record-transitions/{row}"),
+            Some(json!({"data": {"type": "record-transitions", "id": row, "attributes": {"reason": "x"}}})),
+        )
         .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
     let (status, _) = h.call(Method::DELETE, &format!("record-transitions/{row}"), None).await;

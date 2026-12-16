@@ -245,6 +245,12 @@
           ]
         },
         {
+          "collection": "lifecycles",
+          "actions": [
+            "read"
+          ]
+        },
+        {
           "collection": "list-views",
           "actions": [
             "read"
@@ -366,6 +372,12 @@
         },
         {
           "collection": "profiles",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "record-transitions",
           "actions": [
             "read"
           ]

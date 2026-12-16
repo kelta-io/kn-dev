@@ -227,6 +227,117 @@
       "since": "p3/06"
     },
     {
+      "key": "record.transition",
+      "displayName": "Fire a lifecycle transition",
+      "category": "records",
+      "description": "Moves one record to another state of its collection's lifecycle as the run's actor through POST /api/record-transitions, in the step's transaction (kn-dev spec p10/01 R21). Answers the transition record. The transition's guard, permission and inputs are judged as for any caller.",
+      "kind": "core",
+      "owner": "core",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "collection",
+          "id",
+          "transition"
+        ],
+        "properties": {
+          "collection": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]*$",
+            "maxLength": 63,
+            "description": "The collection's name. A literal is a reference of the flow (`x-kn-ref`): it must name a collection whose `flowAccess` the tool needs, or the save answers `400 reference` (no such collection) or `422 FLOW_PARAMETERS_INVALID` (no flow access); the collection cannot be deleted while a flow names it (`409 IN_USE`). A dynamic `collection.$` is checked when the step runs.",
+            "x-kn-ref": {
+              "type": "collections",
+              "by": "key",
+              "scope": "tenant",
+              "onDelete": "restrict"
+            }
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "The record's id. An id the actor cannot see is `Record.NotFound`."
+          },
+          "transition": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "The transition's name. A literal is checked when the step runs against the collection's active lifecycles (`Record.Invalid`)."
+          },
+          "lifecycle": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "The lifecycle's name, needed only when the collection has several with a transition of this name."
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 2000,
+            "description": "The statement the transition asks for."
+          },
+          "effectiveDate": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+            "description": "The date the move takes effect."
+          },
+          "fields": {
+            "type": "object",
+            "description": "The transition's `inputs`: field values written in the same write, under the actor's field security."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": [
+          "type",
+          "id",
+          "attributes"
+        ],
+        "additionalProperties": false,
+        "description": "The transition record: `attributes` holds the collection, lifecycle, transition, states, reason and date; `references.record` the subject record.",
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "attributes": {
+            "type": "object"
+          },
+          "references": {
+            "type": "object"
+          },
+          "meta": {
+            "type": "object"
+          }
+        }
+      },
+      "errors": [
+        "Record.NotFound",
+        "Record.Forbidden",
+        "Record.Invalid",
+        "Record.RuleFailed",
+        "Record.Conflict",
+        "Record.Busy",
+        "Record.ActorUnavailable"
+      ],
+      "timeoutSeconds": 30,
+      "maxTimeoutSeconds": 60,
+      "retry": [
+        {
+          "errorEquals": [
+            "Record.Busy"
+          ],
+          "maxRetries": 2
+        }
+      ],
+      "idempotent": false,
+      "since": "p10/01"
+    },
+    {
       "key": "record.delete",
       "displayName": "Delete a record",
       "category": "records",

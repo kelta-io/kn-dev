@@ -5173,6 +5173,58 @@
     {
       "server": "/{tenantSlug}",
       "method": "GET",
+      "path": "/api/record-transitions",
+      "operationId": "listRecordTransitions",
+      "caller": "member",
+      "body": false,
+      "families": [
+        "fields",
+        "filter",
+        "include",
+        "page",
+        "sort"
+      ],
+      "familyParameters": [
+        "fields[{type}]",
+        "filter[{field}]",
+        "filter[{field}][{op}]",
+        "include",
+        "page[after]",
+        "page[number]",
+        "page[size]",
+        "sort"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/record-transitions.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p10/01: a transition's permission is held by the caller's own profile, never by a delegation."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/record-transitions",
+      "operationId": "createRecordTransition",
+      "caller": "member",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/record-transitions.yaml",
+      "noLocation": "The transition record is an append-only history row; the answer carries the record's new ETag in `meta.record.etag`.",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p10/01: a transition's permission is held by the caller's own profile, never by a delegation."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
       "path": "/api/setting-choices",
       "operationId": "listSettingChoices",
       "caller": "admin",

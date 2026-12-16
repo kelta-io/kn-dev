@@ -55,7 +55,7 @@ const DAY: Duration = Duration::from_secs(24 * 3600);
 /// Record events (internal): `kelta.record.changed.<tenantId>.<collection>`, one per record
 /// write (the realtime bridge forwards them to clients); and an offboarding's batches (kn-dev
 /// spec p9/12 R54), `kelta.record.purged.<tenantId>.<collection>` (`records.purged`) and
-/// `kelta.record.erased.<tenantId>.<collection>` (`records.erased`). Every consumer filters the
+/// `kelta.record.erased.<tenantId>.<collection>` (`records.erased`); and a lifecycle firing (kn-dev spec p10/01 R20), `kelta.record.transitioned.<tenantId>.<collection>` (`record.transitioned`). Every consumer filters the
 /// subjects it takes; none takes the whole stream.
 pub const KELTA_RECORDS: StreamDecl = StreamDecl {
     name: "KELTA_RECORDS",
@@ -63,11 +63,13 @@ pub const KELTA_RECORDS: StreamDecl = StreamDecl {
         "kelta.record.changed.>",
         "kelta.record.purged.>",
         "kelta.record.erased.>",
+        "kelta.record.transitioned.>",
     ],
     tenancy: &[
         ("kelta.record.changed.>", Tenancy::Tenant),
         ("kelta.record.purged.>", Tenancy::Tenant),
         ("kelta.record.erased.>", Tenancy::Tenant),
+        ("kelta.record.transitioned.>", Tenancy::Tenant),
     ],
     max_age: DAY,
     duplicate_window: MIN_DUPLICATE_WINDOW,
@@ -677,7 +679,8 @@ mod tests {
             [
                 "kelta.record.changed.>",
                 "kelta.record.purged.>",
-                "kelta.record.erased.>"
+                "kelta.record.erased.>",
+                "kelta.record.transitioned.>"
             ]
         );
         assert_eq!(KN_CONFIG.max_age, DAY);

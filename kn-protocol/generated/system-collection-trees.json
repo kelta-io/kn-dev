@@ -171,6 +171,11 @@
       "treeScope": "root"
     },
     {
+      "name": "lifecycles",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
       "name": "list-views",
       "treeReads": null,
       "treeScope": "root-write"
@@ -284,6 +289,11 @@
       "name": "profiles",
       "treeReads": null,
       "treeScope": "root"
+    },
+    {
+      "name": "record-transitions",
+      "treeReads": "down",
+      "treeScope": "node"
     },
     {
       "name": "sandboxes",

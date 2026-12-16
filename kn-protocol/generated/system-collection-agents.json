@@ -476,6 +476,20 @@
     },
     {
       "agent": {
+        "detail": "A lifecycle decides who may move a record between states: an agent drafts plans a person approves (spec p10/01 R32).",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "config",
+      "name": "lifecycles",
+      "readOnly": false,
+      "readPermission": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "source": "collections/lifecycles.json"
+    },
+    {
+      "agent": {
         "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
         "read": true,
         "write": "direct"
@@ -810,6 +824,19 @@
       "readOnly": false,
       "readPermission": null,
       "source": "kernel"
+    },
+    {
+      "agent": {
+        "detail": "The transition engine records each move; `POST /api/record-transitions` fires one.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "kind": "log",
+      "name": "record-transitions",
+      "readOnly": true,
+      "readPermission": null,
+      "source": "collections/record-transitions.json"
     },
     {
       "agent": {

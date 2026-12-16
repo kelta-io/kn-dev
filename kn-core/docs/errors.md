@@ -157,6 +157,11 @@ or deactivate an assigned view.
 | `RECORD_SEALED` | 409 | An update or delete of a record a seal rule seals (spec p2/47): `detail` is the rule's `errorMessage`, `meta.rule`, `meta.collection`, `meta.fields` (absent on delete). Answered before the stale-write check and `RECORD_LOCKED`; never names the override permission |
 | `SEAL_RULE_ERROR` | 409 | A seal rule failed to evaluate, so the write is refused; `meta.rule`, `meta.diagnostics`. No override reaches it |
 | `SEAL_RULE_LIMIT` | 409 | A create past `metadata.seal-rules.max-per-collection`; `meta.limit`. Inactive rules count |
+| `TRANSITION_NOT_ALLOWED` | 409 | A firing whose record is not in a `from` state of the transition, or whose transition is `approvalOnly` (spec p10/01): `meta.state`, `meta.transition`, `meta.allowedTransitions` (names only). Answered after the seal, the lock and the stale-write check, before the permission |
+| `TRANSITION_GUARD_FAILED` | 422 | The transition's guard is false on the record as the firing would leave it; `detail` is the author's `guardMessage`, `meta.lifecycle`, `meta.transition` |
+| `TRANSITION_GUARD_ERROR` | 409 | The guard could not be evaluated, so the firing is refused (fail closed); `meta.lifecycle`, `meta.transition` |
+| `LIFECYCLE_LIMIT` | 409 | An activation past `lifecycles.max-per-collection`; `meta.limit` |
+| `transitionManaged` (field code) | 400 | A write that changes a field an active lifecycle binds, or a create naming a state outside `createStates`, at `/data/attributes/<field>` |
 
 A rule that does not check answers `400 FORMULA_INVALID` at `errorConditionFormula`. A field change
 that would break a rule answers it at `fieldType` or `active`, with fixed diagnostics: a field writer

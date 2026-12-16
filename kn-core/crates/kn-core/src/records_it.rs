@@ -1941,10 +1941,10 @@ mod formulas;
 
 mod conditional_fields;
 mod derived_values;
+mod lifecycles;
 mod rollups;
 mod rules;
 mod seal;
-mod lifecycles;
 
 mod search;
 

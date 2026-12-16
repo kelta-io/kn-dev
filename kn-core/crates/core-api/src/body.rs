@@ -109,8 +109,7 @@ pub fn transition(bytes: &[u8]) -> Result<(String, String, core_metadata::lifecy
         Some(_) => return Err(not_object("/data/attributes")),
     };
     let invalid = |pointer: &str, detail: &str| {
-        ApiError::new(StatusCode::BAD_REQUEST, "INVALID_PAYLOAD", detail)
-            .with_source(Source::Pointer(pointer.into()))
+        ApiError::new(StatusCode::BAD_REQUEST, "INVALID_PAYLOAD", detail).with_source(Source::Pointer(pointer.into()))
     };
     let required = |pointer: &str, detail: &str| {
         ApiError::new(StatusCode::BAD_REQUEST, "required", detail).with_source(Source::Pointer(pointer.into()))
@@ -145,7 +144,10 @@ pub fn transition(bytes: &[u8]) -> Result<(String, String, core_metadata::lifecy
             && date.as_bytes()[7] == b'-'
             && date.chars().filter(|c| c.is_ascii_digit()).count() == 8)
     {
-        return Err(invalid("/data/attributes/effectiveDate", "effectiveDate must be a date: YYYY-MM-DD"));
+        return Err(invalid(
+            "/data/attributes/effectiveDate",
+            "effectiveDate must be a date: YYYY-MM-DD",
+        ));
     }
     let fields = match attributes.get("fields") {
         None | Some(Value::Null) => Record::new(),
@@ -159,7 +161,10 @@ pub fn transition(bytes: &[u8]) -> Result<(String, String, core_metadata::lifecy
         .and_then(Value::as_object)
         .ok_or_else(|| required("/data/relationships/record", "the record is required"))?;
     let (Some(Value::String(kind)), Some(Value::String(id))) = (record.get("type"), record.get("id")) else {
-        return Err(required("/data/relationships/record", "the record needs a type and an id"));
+        return Err(required(
+            "/data/relationships/record",
+            "the record needs a type and an id",
+        ));
     };
     Ok((
         kind.clone(),

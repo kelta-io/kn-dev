@@ -1875,9 +1875,8 @@ async fn within<G: Gate>(
     };
     // Kn-dev spec p10/01 R14: a firing answers with the transition record, and the record's new
     // `ETag` in `meta.record`.
-    let mut record_tag = None;
     if let Some(row) = &fired {
-        record_tag = read_scope
+        let record_tag = read_scope
             .as_ref()
             .filter(|scope| scope.admits_field("updatedAt"))
             .and_then(|_| etag::header_of(&written.record));
@@ -2516,7 +2515,15 @@ async fn perform<G: Gate>(
             let if_match = etag::if_match(&head.headers);
             let fired = state
                 .engine
-                .transition(tx, &request()?, collection, id, &firing, if_match.as_deref(), scope.conditions())
+                .transition(
+                    tx,
+                    &request()?,
+                    collection,
+                    id,
+                    &firing,
+                    if_match.as_deref(),
+                    scope.conditions(),
+                )
                 .await
                 .map_err(|e| redacted(e, entry().ok().as_deref()))?;
             return Ok(Done::Transition(Box::new(fired)));
@@ -3300,7 +3307,13 @@ pub async fn record_transitions_list<G: Gate>(
     head: RequestHead,
     Path(slug): Path<String>,
 ) -> Response {
-    list(state, request_id, head, Path((slug, core_model::RECORD_TRANSITIONS.to_owned()))).await
+    list(
+        state,
+        request_id,
+        head,
+        Path((slug, core_model::RECORD_TRANSITIONS.to_owned())),
+    )
+    .await
 }
 
 /// The transition record a firing wrote, as a resource object (kn-dev spec p10/01 R14, R25).
@@ -3310,9 +3323,8 @@ fn transition_resource(
     record_tag: Option<&HeaderValue>,
 ) -> Value {
     let id = row.id.to_string();
-    let to_one = |kind: &str, id: Option<Uuid>| {
-        json!({ "data": id.map(|id| json!({ "type": kind, "id": id.to_string() })) })
-    };
+    let to_one =
+        |kind: &str, id: Option<Uuid>| json!({ "data": id.map(|id| json!({ "type": kind, "id": id.to_string() })) });
     let mut resource = json!({
         "type": "record-transitions",
         "id": id,
@@ -3635,12 +3647,18 @@ pub enum ToolOperation {
     Aggregate(Vec<(String, String)>),
     /// `GET /{collection}/{id}`.
     Get(String),
+    /// `POST /record-transitions` for the record `id` with this JSON:API document (kn-dev spec
+    /// p10/01 R21): the collection is the record's.
+    Transition(String, Bytes),
 }
 
 impl ToolOperation {
     /// Whether the operation writes.
     pub fn is_write(&self) -> bool {
-        matches!(self, Self::Create(_) | Self::Update(..) | Self::Delete(_))
+        matches!(
+            self,
+            Self::Create(_) | Self::Update(..) | Self::Delete(_) | Self::Transition(..)
+        )
     }
 }
 
@@ -3756,7 +3774,7 @@ async fn tool_call_in<G: Gate>(
     if call.module_read && !matches!(call.operation, ToolOperation::List(_) | ToolOperation::Get(_)) {
         let action = match call.operation {
             ToolOperation::Create(_) => Operation::Create,
-            ToolOperation::Update(..) => Operation::Update,
+            ToolOperation::Update(..) | ToolOperation::Transition(..) => Operation::Update,
             ToolOperation::Delete(_) => Operation::Delete,
             ToolOperation::List(_) | ToolOperation::Aggregate(_) | ToolOperation::Get(_) => Operation::Read,
         };
@@ -3889,6 +3907,12 @@ async fn entry_call<G: Gate>(
             axum::http::Method::GET,
             format!("{}/{id}", collection),
             Op::Get(id.clone()),
+            &[][..],
+        ),
+        ToolOperation::Transition(id, bytes) => (
+            axum::http::Method::POST,
+            "record-transitions".to_owned(),
+            Op::Transition(id.clone(), bytes.clone()),
             &[][..],
         ),
     };
@@ -4177,7 +4201,7 @@ pub async fn atomic_call<G: Gate>(
 ) -> Result<ToolAnswer, ApiError> {
     let operation = match &call.operation {
         ToolOperation::Create(_) => Operation::Create,
-        ToolOperation::Update(..) => Operation::Update,
+        ToolOperation::Update(..) | ToolOperation::Transition(..) => Operation::Update,
         ToolOperation::Delete(_) => Operation::Delete,
         ToolOperation::List(_) | ToolOperation::Aggregate(_) | ToolOperation::Get(_) => {
             return Err(ApiError::forbidden(Operation::Read.action(), call.collection));

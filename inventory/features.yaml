@@ -8866,12 +8866,18 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/01"
   target: { repo: kn-core, phase: 10 }
-  status: planned
-  owns: []
+  status: partial
+  owns:
+    - "system-collection:lifecycles"
+    - "table:lifecycle"
   docs:
     - "kn-dev:specs/p10/01-lifecycles.md"
-  tests: []
-  notes: ""
+  tests:
+    - "kn-dev:acceptance/api/tests/lifecycles.spec.ts"
+    - "kn-core:records_it::lifecycles::a_bad_graph_is_refused"
+    - "kn-core:records_it::lifecycles::a_transition_is_the_one_writer_of_the_stage"
+    - "kn-core:wiring::tests::lifecycle_registry_mutates_only_in_config_changed"
+  notes: "built: R1-R9, R11-R12, R31-R32 (the config type, the whole-graph save, stage 4b, the audit). planned: R10 in-use counts, R13 and R22-R23 (approvals outcomeTransitions), R27 retention."
 
 - id: core.api.record-transitions
   name: "Lifecycles (record-transitions)"
@@ -8880,12 +8886,17 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/01"
   target: { repo: kn-core, phase: 10 }
-  status: planned
-  owns: []
+  status: partial
+  owns:
+    - "system-collection:record-transitions"
+    - "table:record_transition"
   docs:
     - "kn-dev:specs/p10/01-lifecycles.md"
-  tests: []
-  notes: ""
+  tests:
+    - "kn-dev:acceptance/api/tests/record-transitions.spec.ts"
+    - "kn-core:records_it::lifecycles::guards_and_statements_are_checked"
+    - "kn-core:records_it::lifecycles::the_stage_history_is_append_only"
+  notes: "built: R14-R18, R20, R25-R26. planned: R19 meta.transitions, R28 read scope, R27 retention."
 
 - id: core.flows.record-transition
   name: "Lifecycles (record-transition)"
@@ -8894,12 +8905,13 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/01"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: partial
   owns: []
   docs:
     - "kn-dev:specs/p10/01-lifecycles.md"
-  tests: []
-  notes: ""
+  tests:
+    - "kn-dev:acceptance/automation/tests/record-transition-tool.spec.ts"
+  notes: "built: R21."
 
 - id: core.api.idempotency-key
   name: "Atomic multi-record writes (idempotency-key)"

@@ -1,0 +1,167 @@
+# Record transitions (kn-dev spec p10/01 R14-R20, R25, R28). Documents are
+# `schemas/jsonapi/document.schema.json`; codes are in `errors.yaml`.
+openapi: 3.1.0
+info:
+  title: Kelta Next record transitions
+  version: 1.0.0
+  description: |-
+    A lifecycle (spec p10/01) binds a restricted picklist field of a user collection to named states and transitions. `POST /api/record-transitions` is the one writer of that field: it fires one transition of one record in one transaction (the record write through every pipeline stage, the stage trail row and the `record.transitioned` event). `record-transitions` is a system collection of kind `log`: the rows are appended by the engine only, and every other API write to it is refused.
+
+    **Reads.** `GET /api/record-transitions` is the generic record list of the collection (`openapi/core/records.yaml` `listRecords`), served on this path because the create's static path would otherwise answer a `GET` `405` (kn-dev spec p9/04 R16). Filter by `filter[collection]` and `filter[record]` for a record's stage history.
+servers:
+- url: /{tenantSlug}
+  variables:
+    tenantSlug:
+      default: acme
+security:
+- bearer: []
+paths:
+  /api/record-transitions:
+    get:
+      operationId: listRecordTransitions
+      x-kn-agent: {expose: never, reason: refused, detail: "Kn-dev spec p10/01: a transition's permission is held by the caller's own profile, never by a delegation."}
+      x-kn-caller: member
+      x-kn-tree: {scope: reach}
+      summary: 'One page of stage history rows: the generic list of `record-transitions`.'
+      description: |-
+        The generic record list (`openapi/core/records.yaml` `listRecords`) of the collection `record-transitions`. A row follows its subject record's read authorization (spec p10/01 R28).
+      parameters:
+      - $ref: ../common/jsonapi.yaml#/components/parameters/pageNumber
+      - $ref: ../common/jsonapi.yaml#/components/parameters/pageSize
+      - $ref: records.yaml#/components/parameters/pageAfter
+      - $ref: records.yaml#/components/parameters/sort
+      - $ref: records.yaml#/components/parameters/filterOperator
+      - $ref: records.yaml#/components/parameters/filterEquals
+      - $ref: records.yaml#/components/parameters/fieldsByType
+      - $ref: records.yaml#/components/parameters/include
+      responses:
+        '200':
+          $ref: records.yaml#/components/responses/List
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+    post:
+      operationId: createRecordTransition
+      x-kn-agent: {expose: never, reason: refused, detail: "Kn-dev spec p10/01: a transition's permission is held by the caller's own profile, never by a delegation."}
+      x-kn-caller: member
+      x-kn-tree: {scope: reach}
+      x-kn-no-location: The transition record is an append-only history row; the answer carries the record's new ETag in `meta.record.etag`.
+      summary: Fires one lifecycle transition of one record.
+      description: |-
+        Checks run in this order, the first failure answering and nothing written (R15): the body's shape (`400` at the member's pointer); the lifecycle and transition exist and are active (`400 reference` at `/data/attributes/transition`); the record is readable and editable by the caller (`404`, `403`); the seal rule (`409 RECORD_SEALED`), the approval lock (`409 RECORD_LOCKED`) and `If-Match` (`412`); the record's state is in the transition's `from` (`409 TRANSITION_NOT_ALLOWED`, `meta.allowedTransitions`); the transition's `permission` (`403`, never naming the permission); `reason`, `effectiveDate` and `fields` (`400`); then the write with the guard (`422 TRANSITION_GUARD_FAILED`, `409 TRANSITION_GUARD_ERROR`).
+
+        `201` with the transition record and `meta.record.etag`, the record's new ETag.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: '#/components/schemas/create'
+      responses:
+        '201':
+          description: The transition record.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data:
+                      $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resource
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '409':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '412':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '415':
+          $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType
+        '422':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: An OIDC access token or a personal access token, verified by the edge.
+  schemas:
+    create:
+      type: object
+      required:
+      - data
+      properties:
+        data:
+          type: object
+          required:
+          - type
+          - attributes
+          - relationships
+          properties:
+            type:
+              const: record-transitions
+            attributes:
+              type: object
+              additionalProperties: false
+              required:
+              - transition
+              properties:
+                transition:
+                  type: string
+                  minLength: 1
+                  maxLength: 100
+                  description: The transition's name.
+                lifecycle:
+                  type: string
+                  maxLength: 100
+                  description: The lifecycle's name; required only when the collection has several active ones with a transition of this name.
+                reason:
+                  type: string
+                  maxLength: 2000
+                effectiveDate:
+                  type: string
+                  format: date
+                fields:
+                  type: object
+                  description: The transition's `inputs`, written in the same write under the caller's field security.
+            relationships:
+              type: object
+              required:
+              - record
+              properties:
+                record:
+                  type: object
+                  required:
+                  - data
+                  properties:
+                    data:
+                      type: object
+                      required:
+                      - type
+                      - id
+                      properties:
+                        type:
+                          type: string
+                          description: The record's collection.
+                        id:
+                          type: string

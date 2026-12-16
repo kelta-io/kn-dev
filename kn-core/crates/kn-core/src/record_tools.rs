@@ -60,6 +60,8 @@ pub const QUERY: &str = "record.query";
 pub const AGGREGATE: &str = "record.aggregate";
 /// Submits a record for approval (kn-dev spec p3/11 C15).
 pub const SUBMIT: &str = "approval.submit";
+/// `record.transition` (kn-dev spec p10/01 R21).
+pub const TRANSITION: &str = "record.transition";
 /// The submit's collection.
 const REQUESTS: &str = "approval-requests";
 
@@ -405,6 +407,7 @@ pub fn tools(records: RecordsState<RecordGate>) -> Tools {
         (QUERY, Kind::Query),
         (AGGREGATE, Kind::Aggregate),
         (SUBMIT, Kind::Submit),
+        (TRANSITION, Kind::Transition),
     ]
     .into_iter()
     .fold(Tools::new(), |tools, (key, kind)| {
@@ -428,6 +431,7 @@ enum Kind {
     Query,
     Aggregate,
     Submit,
+    Transition,
 }
 
 struct RecordTool {
@@ -583,6 +587,23 @@ fn operation(kind: Kind, parameters: &Value) -> Result<(String, ToolOperation), 
             ToolOperation::Update(id.clone(), document(&collection, Some(&id), parameters))
         }
         Kind::Delete => ToolOperation::Delete(id()?),
+        Kind::Transition => {
+            let id = id()?;
+            let transition = text("transition").ok_or_else(|| invalid_parameters("transition"))?;
+            let mut attributes = Map::new();
+            attributes.insert("transition".into(), json!(transition));
+            for key in ["lifecycle", "reason", "effectiveDate", "fields"] {
+                if let Some(value) = parameters.get(key) {
+                    attributes.insert(key.into(), value.clone());
+                }
+            }
+            let document = json!({"data": {
+                "type": "record-transitions",
+                "attributes": attributes,
+                "relationships": {"record": {"data": {"type": collection, "id": id}}},
+            }});
+            ToolOperation::Transition(id, Bytes::from(document.to_string()))
+        }
         Kind::Query => ToolOperation::List(query_params(&collection, parameters)?),
         Kind::Aggregate => ToolOperation::Aggregate(aggregate_params(parameters)?),
         // Built in the step's transaction ([`submission`]): its process is named by key.
@@ -830,7 +851,7 @@ fn output(
             };
             Ok(json!({"type": collection, "id": id, "deleted": true}))
         }
-        Kind::Create | Kind::Update | Kind::Submit => {
+        Kind::Create | Kind::Update | Kind::Submit | Kind::Transition => {
             Ok(resource(document.and_then(|d| d.get("data")).ok_or_else(defect)?))
         }
         Kind::Query => {

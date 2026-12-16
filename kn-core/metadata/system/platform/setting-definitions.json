@@ -8931,7 +8931,7 @@
       "key": "lifecycles.transition-retention-days",
       "label": "Transition record retention",
       "description": "The age in days after which transition records are deleted; 0 keeps them (kn-dev spec p10/01 R27).",
-      "category": "lifecycles",
+      "category": "retention",
       "schema": {
         "type": "integer",
         "minimum": 0,

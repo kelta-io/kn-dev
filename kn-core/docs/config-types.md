@@ -773,3 +773,30 @@ value changes, so a controller-only invalid change fails before storage/history/
 PATCH leaves historical invalid pairs alone. Multi values use native text arrays and preserve
 order; no JSON/semicolon serialization. Query operators share `core_catalogs::filter` with
 generated field metadata and support exact element, any/all membership and ordered equality.
+
+## Lifecycles (p10/01)
+
+`lifecycles` is a config type keyed `name`, one item per state machine: it binds a restricted
+single-valued `PICKLIST` field of a user collection (`collection`, `field`, both immutable) to
+`states` and named `transitions` (`from`, `to`, `guard`, `guardMessage`, `permission`, `reason`,
+`effectiveDate`, `inputs`, `set`, `approvalOnly`). The whole graph is one item: it is checked on
+save (every state an option and every active option a state, every state reachable from
+`initialState` or a `createStates` entry, no transition out of a final state, no self-transition,
+each guard compiled as a validation rule's condition with `PRIORVALUE` and `ISCHANGED`) and a
+failure leaves the stored item unchanged. It belongs to its collection's definition
+(`core_storage::definition` loads the active lifecycles with the definition, `Collection::lifecycles`),
+so it changes with `ConfigChanged` deliveries only and every write bumps the definition version.
+
+While a lifecycle is active the pipeline's **stage 4b** (`core_metadata::lifecycles::managed`)
+refuses every write that changes the field, from any actor but a platform writer other than the
+approvals writer: `400 transitionManaged`. A create without the field takes `initialState`
+(`lifecycles::initial`) and writes the stage trail's first row (`lifecycles::created`). The one
+writer is `lifecycles::fire`, called by `Engine::transition` for `POST /api/record-transitions`
+(`Op::Transition` in core-api) and by the flow tool `record.transition`: one `update_if` whose
+precondition is the route's stale-write check, then `admit` (state, permission held explicitly,
+`reason`, `effectiveDate`, `inputs`), the guard at stage 8a (`LifecycleHook`, with the stored record
+as `PRIORVALUE`'s before image), the `record_transition` row and the `record.transitioned` event,
+all in the write's transaction. `record-transitions` is a read-only system `log` collection: the
+engine writes its rows by SQL, a `PATCH`, `DELETE` or `POST` through the generic routes is refused.
+Writing, relaxing or deactivating a lifecycle writes the audit event `lifecycle.changed`. The
+limits are the `lifecycles.*` settings. A seal rule (p2/47) is judged first and never relaxed.

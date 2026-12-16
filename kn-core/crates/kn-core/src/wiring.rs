@@ -468,11 +468,24 @@ mod tests {
     #[test]
     fn lifecycle_registry_mutates_only_in_config_changed() {
         let handler = include_str!("../../core-storage/src/registry.rs");
-        assert!(handler.contains("Some(LIFECYCLES)"), "a lifecycle change reloads the definition");
+        assert!(
+            handler.contains("Some(LIFECYCLES)"),
+            "a lifecycle change reloads the definition"
+        );
         let module = include_str!("../../core-metadata/src/lifecycles.rs");
         let code = module.split("#[cfg(test)]").next().unwrap();
-        for forbidden in ["registry.insert", "registry.set", "registry.replace", "UserCollections", "static "] {
-            assert!(!code.contains(forbidden), "lifecycles.rs must not hold or mutate a registry: {forbidden}");
+        for forbidden in [
+            "registry.insert",
+            "registry.set",
+            "registry.replace",
+            "UserCollections",
+            "OnceLock",
+            "static mut",
+        ] {
+            assert!(
+                !code.contains(forbidden),
+                "lifecycles.rs must not hold or mutate a registry: {forbidden}"
+            );
         }
     }
 

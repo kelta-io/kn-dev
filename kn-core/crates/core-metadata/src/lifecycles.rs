@@ -32,8 +32,8 @@ use crate::definitions::{tenant_tx, text};
 use crate::error::{FieldError, VALIDATION_FAILED, WriteError};
 use crate::formulas::{CollectionFormulas, FormulaOptions};
 use crate::hooks::{
-    DeleteEffect, DeleteGuard, EffectHook, GuardedWrite, HookContext, HooksBuilder, LifecycleHook, StoredRead,
-    Trigger, ValidatorHook,
+    DeleteEffect, DeleteGuard, EffectHook, GuardedWrite, HookContext, HooksBuilder, LifecycleHook, StoredRead, Trigger,
+    ValidatorHook,
 };
 use crate::pipeline::{Pipeline, Request, Transitioning, Written};
 use crate::rules::{compile_rule, invalid, stored_limits};
@@ -124,7 +124,9 @@ pub(crate) fn managed(
         let Some(sent) = body.get(&lifecycle.field) else {
             continue;
         };
-        if fires(request, collection, &lifecycle.field) && request.transition().is_some_and(|t| t.lifecycle == lifecycle.name) {
+        if fires(request, collection, &lifecycle.field)
+            && request.transition().is_some_and(|t| t.lifecycle == lifecycle.name)
+        {
             continue;
         }
         let value = normalized(&lifecycle.field, sent);
@@ -271,10 +273,7 @@ pub fn admit(
         let detail = if transition.approval_only && !approval {
             format!("Transition '{}' is fired by an approval only", transition.name)
         } else {
-            format!(
-                "Transition '{}' does not leave state '{state}'",
-                transition.name
-            )
+            format!("Transition '{}' does not leave state '{state}'", transition.name)
         };
         return Err(conflict(TRANSITION_NOT_ALLOWED, detail, meta));
     }
@@ -371,11 +370,7 @@ fn node_of(record: &Record) -> Option<Uuid> {
 }
 
 /// Writes one transition record in the write's transaction (R17, R25). Its id.
-async fn insert(
-    tx: &mut Tx<'_, '_>,
-    request: &Request<'_>,
-    row: &Row<'_>,
-) -> Result<(Uuid, Option<Uuid>), WriteError> {
+async fn insert(tx: &mut Tx<'_, '_>, request: &Request<'_>, row: &Row<'_>) -> Result<(Uuid, Option<Uuid>), WriteError> {
     let tenant = tx
         .tenant()
         .ok_or_else(|| WriteError::Internal("a transition record needs a tenant".into()))?;
@@ -589,7 +584,12 @@ pub async fn fire(
     let row = FiredRow {
         id: row_id,
         collection: collection.name().to_owned(),
-        record_id: written.record.get("id").and_then(Value::as_str).unwrap_or_default().to_owned(),
+        record_id: written
+            .record
+            .get("id")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned(),
         lifecycle: lifecycle.name.clone(),
         transition: transition.name.clone(),
         from_state: from,
@@ -749,7 +749,13 @@ impl LifecycleHook for Stage {
             }
             let key = (write.lifecycle.to_owned(), write.transition.to_owned());
             let results = self
-                .evaluate(collection, tenant, write.before, write.after, Some((write.lifecycle, write.transition)))
+                .evaluate(
+                    collection,
+                    tenant,
+                    write.before,
+                    write.after,
+                    Some((write.lifecycle, write.transition)),
+                )
                 .await?;
             let mut meta = Map::new();
             meta.insert("lifecycle".into(), json!(write.lifecycle));
@@ -878,7 +884,9 @@ pub fn unreachable(
     transitions: &[(Vec<String>, String)],
 ) -> Vec<String> {
     let mut seen: BTreeSet<&str> = BTreeSet::new();
-    let mut stack: Vec<&str> = std::iter::once(initial).chain(create.iter().map(String::as_str)).collect();
+    let mut stack: Vec<&str> = std::iter::once(initial)
+        .chain(create.iter().map(String::as_str))
+        .collect();
     while let Some(state) = stack.pop() {
         if !seen.insert(state) {
             continue;
@@ -927,7 +935,10 @@ impl ValidatorHook for Rules {
             user.field_types = catalog.entries().cloned().collect();
             let view = self
                 .settings
-                .tenant(tx.tenant().ok_or_else(|| WriteError::Internal("a lifecycle needs a tenant".into()))?)
+                .tenant(
+                    tx.tenant()
+                        .ok_or_else(|| WriteError::Internal("a lifecycle needs a tenant".into()))?,
+                )
                 .await
                 .map_err(|_| WriteError::Internal("lifecycle settings unavailable".to_owned()))?;
             let (max_per, max_states, max_transitions) = (
@@ -939,7 +950,11 @@ impl ValidatorHook for Rules {
             let active = after.get("active").and_then(Value::as_bool).unwrap_or(true);
             if active {
                 let own = text(after, "name");
-                let others: Vec<&Lifecycle> = user.lifecycles.iter().filter(|l| Some(l.name.as_str()) != own).collect();
+                let others: Vec<&Lifecycle> = user
+                    .lifecycles
+                    .iter()
+                    .filter(|l| Some(l.name.as_str()) != own)
+                    .collect();
                 if others.iter().any(|l| l.field == field_name) {
                     return Err(conflict(
                         "UNIQUE_VIOLATION",
@@ -947,7 +962,9 @@ impl ValidatorHook for Rules {
                         Map::new(),
                     ));
                 }
-                if u64::try_from(others.len()).unwrap_or(u64::MAX) >= max_per && before.is_none_or(|b| b.get("active") != Some(&Value::Bool(true))) {
+                if u64::try_from(others.len()).unwrap_or(u64::MAX) >= max_per
+                    && before.is_none_or(|b| b.get("active") != Some(&Value::Bool(true)))
+                {
                     return Err(conflict(
                         "LIFECYCLE_LIMIT",
                         format!("A collection can hold at most {max_per} active lifecycles"),
@@ -966,7 +983,7 @@ impl ValidatorHook for Rules {
                 Some(field)
                     if field.entry.key == "PICKLIST"
                         && !field.spec.system_maintained
-                        && field.entry.computed == false
+                        && !field.entry.computed
                         && !field.spec.encrypted
                         && !field.spec.immutable
                         && field
@@ -994,11 +1011,9 @@ impl ValidatorHook for Rules {
                     for (i, state) in states.iter().enumerate() {
                         match state.get("name").and_then(Value::as_str) {
                             Some(n) => state_names.push(n.to_owned()),
-                            None => errors.push(at(
-                                &format!("states/{i}/name"),
-                                LIFECYCLE_STATE,
-                                "A state needs a name",
-                            )),
+                            None => {
+                                errors.push(at(&format!("states/{i}/name"), LIFECYCLE_STATE, "A state needs a name"))
+                            }
                         }
                     }
                 }
@@ -1033,7 +1048,11 @@ impl ValidatorHook for Rules {
                 _ => vec![initial.clone()],
             };
             if create.iter().any(|c| !state_names.contains(c)) {
-                errors.push(at("createStates", LIFECYCLE_STATE, "Every create state must be a state"));
+                errors.push(at(
+                    "createStates",
+                    LIFECYCLE_STATE,
+                    "Every create state must be a state",
+                ));
             }
             let finals: BTreeSet<String> = states
                 .iter()
@@ -1071,7 +1090,10 @@ impl ValidatorHook for Rules {
                             .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect())
                             .unwrap_or_default();
                         let to = t.get("to").and_then(Value::as_str).unwrap_or_default().to_owned();
-                        if from.is_empty() || from.iter().any(|f| !state_names.contains(f)) || !state_names.contains(&to) {
+                        if from.is_empty()
+                            || from.iter().any(|f| !state_names.contains(f))
+                            || !state_names.contains(&to)
+                        {
                             errors.push(at(
                                 &pointer("from"),
                                 LIFECYCLE_STATE,
@@ -1090,7 +1112,11 @@ impl ValidatorHook for Rules {
                             ));
                         }
                         if from.iter().any(|f| finals.contains(f)) {
-                            errors.push(at(&pointer("from"), LIFECYCLE_TRANSITION, "No transition leaves a final state"));
+                            errors.push(at(
+                                &pointer("from"),
+                                LIFECYCLE_TRANSITION,
+                                "No transition leaves a final state",
+                            ));
                         }
                         // R5.
                         if let Some(guard) = t.get("guard").and_then(Value::as_str).filter(|g| !g.trim().is_empty()) {
@@ -1134,7 +1160,11 @@ impl ValidatorHook for Rules {
                         if let Some(permission) = t.get("permission").and_then(Value::as_str)
                             && !permission_name(permission)
                         {
-                            errors.push(at(&pointer("permission"), "reference", "permission must name a permission"));
+                            errors.push(at(
+                                &pointer("permission"),
+                                "reference",
+                                "permission must name a permission",
+                            ));
                         }
                         // R7.
                         let forbidden = |n: &str| {
@@ -1220,7 +1250,11 @@ impl ValidatorHook for Rules {
                         "picklist",
                     ],
                 );
-                reads.extend(StoredRead::each(trigger, LIFECYCLES, &["name", "collection", "field", "active"]));
+                reads.extend(StoredRead::each(
+                    trigger,
+                    LIFECYCLES,
+                    &["name", "collection", "field", "active"],
+                ));
                 reads.extend(StoredRead::each(
                     trigger,
                     "field-types",
@@ -1288,7 +1322,14 @@ impl DeleteEffect for Rules {
 }
 
 /// The attributes whose change is a change of who may move a record where.
-const ATTRIBUTES: [&str; 6] = ["active", "initialState", "createStates", "states", "transitions", "field"];
+const ATTRIBUTES: [&str; 6] = [
+    "active",
+    "initialState",
+    "createStates",
+    "states",
+    "transitions",
+    "field",
+];
 
 async fn audit(
     context: &HookContext<'_>,

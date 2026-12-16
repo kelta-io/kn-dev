@@ -61,6 +61,7 @@ fn phase1_types_snapshot() {
             "flows",
             "global-picklists",
             "job-types",
+            "lifecycles",
             "list-views",
             "member-quotas",
             "message-templates",

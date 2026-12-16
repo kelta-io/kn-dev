@@ -4,7 +4,7 @@ Specs drafted 2026-12-15, each from [`../_template.md`](../_template.md), writte
 
 | Slice | Spec | Security |
 |---|---|---|
-| p10/01 | [Lifecycles](01-lifecycles.md) | yes |
+| p10/01 | [Lifecycles](01-lifecycles.md) | yes | 
 | p10/02 | [Atomic multi-record writes](02-atomic-writes.md) | no |
 | p10/03 | [MONEY](03-money.md) | yes |
 | p10/04 | [Ledger](04-ledger.md) | yes |

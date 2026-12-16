@@ -2003,6 +2003,26 @@
       "reason": "module-principal"
     },
     {
+      "area": "core/record-transitions",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/record-transitions",
+      "operationId": "listRecordTransitions",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p10/01: a transition's permission is held by the caller's own profile, never by a delegation."
+    },
+    {
+      "area": "core/record-transitions",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/record-transitions",
+      "operationId": "createRecordTransition",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p10/01: a transition's permission is held by the caller's own profile, never by a delegation."
+    },
+    {
       "area": "core/records",
       "server": "/{tenantSlug}",
       "method": "GET",
@@ -3883,6 +3903,14 @@
       "detail": "A catalog the core package and the module host seed; no tenant caller writes it."
     },
     {
+      "name": "lifecycles",
+      "kind": "config",
+      "readOnly": false,
+      "read": true,
+      "write": "plan",
+      "detail": "A lifecycle decides who may move a record between states: an agent drafts plans a person approves (spec p10/01 R32)."
+    },
+    {
       "name": "list-views",
       "kind": "config",
       "readOnly": false,
@@ -4072,6 +4100,15 @@
       "read": true,
       "write": "plan",
       "detail": "Profiles and permissions (security area): an agent drafts plans a person approves."
+    },
+    {
+      "name": "record-transitions",
+      "kind": "log",
+      "readOnly": true,
+      "read": true,
+      "write": "never",
+      "reason": "platform",
+      "detail": "The transition engine records each move; `POST /api/record-transitions` fires one."
     },
     {
       "name": "sandboxes",

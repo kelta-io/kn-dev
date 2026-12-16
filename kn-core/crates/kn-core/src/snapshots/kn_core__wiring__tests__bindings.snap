@@ -5,6 +5,7 @@ expression: "hooks.bindings().join(\"\\n\")"
 * access collection-permission
 * seal seal-rules
 * rules validation-rules
+* lifecycle lifecycles
 * applicability conditions
 * derive derive
 * delete-guard org-node-setting-references
@@ -163,6 +164,13 @@ job-runs defaults run-now
 job-runs effect enqueue-run
 job-types validator reference-guard
 job-types delete-guard reference-guard
+lifecycles validator lifecycles
+lifecycles validator reference-guard
+lifecycles effect lifecycles
+lifecycles effect lifecycle-audit
+lifecycles delete-guard reference-guard
+lifecycles delete-guard lifecycle-audit
+lifecycles delete-effect lifecycles
 list-views validator list-view-rules
 list-views validator icon-check
 list-views validator reference-guard

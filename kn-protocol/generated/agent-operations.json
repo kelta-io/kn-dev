@@ -3314,6 +3314,32 @@
     {
       "server": "/{tenantSlug}",
       "method": "GET",
+      "path": "/api/record-transitions",
+      "operationId": "listRecordTransitions",
+      "caller": "member",
+      "file": "openapi/core/record-transitions.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p10/01: a transition's permission is held by the caller's own profile, never by a delegation."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/record-transitions",
+      "operationId": "createRecordTransition",
+      "caller": "member",
+      "file": "openapi/core/record-transitions.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p10/01: a transition's permission is held by the caller's own profile, never by a delegation."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
       "path": "/api/setting-choices",
       "operationId": "listSettingChoices",
       "caller": "admin",
