@@ -9077,12 +9077,17 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/06"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: partial
   owns: []
   docs:
     - "kn-dev:specs/p10/06-calculation-runs.md"
-  tests: []
-  notes: "Partly built (2026-12-16): the wasm calculator world and the pure crate core-calculations (hash, stages, policy); the run engine is not built, see spec §9."
+  tests:
+    - "kn-core:authz_it::calculations::a_run_calculates_every_subject_and_closes"
+    - "kn-core:authz_it::calculations::sampled_self_check_fails_a_nondeterministic_action"
+    - "kn-dev:acceptance/automation/tests/calculation-runs.spec.ts"
+    - "kn-core:authz_it::calculations::an_output_collection_refuses_every_writer_but_a_run"
+    - "kn-core:authz_it::module_installs::wasm::a_wasm_calculator_of_an_installed_module_computes_a_run"
+  notes: "Partly built (2026-12-16): run engine, routes, VERIFY, purge, retention, quota, flow tools without the wait, wasm and pure-action engines, R4, R5, QUEUE_TIMEOUT. Not built: R8 tenant stages, the flow tool wait, the known gaps; see spec section 9."
 
 - id: core.calculations.kinds
   name: "Calculation runs (kinds)"
@@ -9091,12 +9096,15 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/06"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: partial
   owns: []
   docs:
     - "kn-dev:specs/p10/06-calculation-runs.md"
-  tests: []
-  notes: ""
+  tests:
+    - "kn-core:calculations::kinds::tests::a_kind_with_its_unique_key_passes"
+    - "kn-core:calculations::kinds::tests::an_output_without_the_unique_key_is_refused"
+    - "kn-core:core_modules::manifest::tests::annex_d_fixtures"
+  notes: "Kinds are checked on write (R4); calculators and pure actions are checked in the manifest (R2, R3); see spec section 9."
 
 - id: core.calculations.replay
   name: "Calculation runs (replay)"
@@ -9105,12 +9113,13 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/06"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: partial
   owns: []
   docs:
     - "kn-dev:specs/p10/06-calculation-runs.md"
-  tests: []
-  notes: ""
+  tests:
+    - "kn-core:authz_it::calculations::a_verify_run_matches_a_closed_run_and_flags_a_changed_result"
+  notes: "VERIFY runs (R30) are built; snapshotFrom is not."
 
 - id: core.metadata.snapshot-specs
   name: "Data snapshots (snapshot-specs)"

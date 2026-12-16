@@ -197,6 +197,11 @@ impl PlanHandler {
                 && u64::try_from(store::active_runs(&mut tx, run.id).await?).unwrap_or(u64::MAX)
                     >= limits.max_active_runs
             {
+                // R26: a run past `calc.queue-timeout-minutes` fails `QUEUE_TIMEOUT`.
+                if store::queued_longer_than(&mut tx, run.id, limits.queue_timeout_seconds).await? {
+                    drop(tx);
+                    return self.fail(job, run_id, codes::QUEUE_TIMEOUT).await;
+                }
                 // R26: a run past `calc.max-active-runs` stays QUEUED; its plan job comes back.
                 self.state
                     .queue

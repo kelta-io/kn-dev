@@ -256,6 +256,19 @@ pub(crate) async fn active_runs(tx: &mut TenantTx<'_>, except: Uuid) -> Result<i
     .await
 }
 
+/// Whether run `id` has been `QUEUED` for more than `seconds` (R26 `QUEUE_TIMEOUT`).
+pub(crate) async fn queued_longer_than(tx: &mut TenantTx<'_>, id: Uuid, seconds: u64) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT now() - queued_at > make_interval(secs => $3::double precision) \
+         FROM calculation_run WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tx.tenant().as_uuid())
+    .bind(id)
+    .bind(i64::try_from(seconds).unwrap_or(i64::MAX) as f64)
+    .fetch_one(tx.conn())
+    .await
+}
+
 /// `PLANNING`, started now (kept when the run has started).
 pub(crate) async fn start_planning(tx: &mut TenantTx<'_>, id: Uuid) -> Result<(), sqlx::Error> {
     sqlx::query(

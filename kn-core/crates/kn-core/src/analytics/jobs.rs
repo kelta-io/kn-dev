@@ -65,11 +65,7 @@ impl Maintain {
         let (mut retired, mut expired, mut pruned) = (0_u64, 0_u64, 0_u64);
 
         // Retire at the sunset.
-        let mut tx = self
-            .db
-            .begin_tenant(tenant, label)
-            .await
-            .map_err(|e| transient(&e))?;
+        let mut tx = self.db.begin_tenant(tenant, label).await.map_err(|e| transient(&e))?;
         let due: Vec<(Uuid, String, i32)> = sqlx::query_as(
             "SELECT id, name, version FROM analytics_schema WHERE status = 'deprecated' AND sunset_at <= current_date \
              ORDER BY name, version",
@@ -154,11 +150,7 @@ impl Maintain {
             .await
             .map_err(|e| transient(&e))?;
         if !lapsed.is_empty() {
-            let mut tx = self
-                .db
-                .begin_tenant(tenant, label)
-                .await
-                .map_err(|e| transient(&e))?;
+            let mut tx = self.db.begin_tenant(tenant, label).await.map_err(|e| transient(&e))?;
             for (_, role, declarations, org_node) in lapsed {
                 let grant = GrantRow {
                     role,
@@ -174,11 +166,7 @@ impl Maintain {
 
         // Prune tombstones.
         for _ in 0..MAX_BATCHES {
-            let mut tx = self
-                .db
-                .begin_tenant(tenant, label)
-                .await
-                .map_err(|e| transient(&e))?;
+            let mut tx = self.db.begin_tenant(tenant, label).await.map_err(|e| transient(&e))?;
             let gone = sqlx::query(
                 "DELETE FROM record_tombstone WHERE ctid IN (SELECT ctid FROM record_tombstone \
                  WHERE deleted_at < now() - make_interval(days => $1::int) LIMIT $2)",

@@ -121,6 +121,8 @@ pub(crate) struct CalcSettings {
     pub(crate) plan_batch_size: u64,
     pub(crate) max_explicit_subjects: u64,
     pub(crate) sample_percent: u64,
+    /// `calc.queue-timeout-minutes`, in seconds.
+    pub(crate) queue_timeout_seconds: u64,
     /// The differing subjects a `VERIFY` run lists (R30).
     pub(crate) max_differences: u64,
     /// `calc.retention.max-age-days` (0: keep).
@@ -149,6 +151,7 @@ impl CalcSettings {
             plan_batch_size: get("calc.plan-batch-size", 2000, 100, 10_000),
             max_explicit_subjects: get("calc.max-explicit-subjects", 10_000, 1, 100_000),
             sample_percent: get("calc.verify.sample-percent", 0, 0, 100),
+            queue_timeout_seconds: get("calc.queue-timeout-minutes", 1440, 1, 525_600) * 60,
             max_differences: get("calc.verify.max-differences", 50, 1, 1000),
             retention_max_age_days: get("calc.retention.max-age-days", 0, 0, 3650),
             keep_input_days: get("calc.inputs.keep-days-after-close", 0, 0, 3650),
@@ -235,6 +238,8 @@ pub mod codes {
     pub const HASH_DIFFERS: &str = "HASH_DIFFERS";
     /// `INPUTS_PURGED`.
     pub const INPUTS_PURGED: &str = "INPUTS_PURGED";
+    /// A run that stayed `QUEUED` past `calc.queue-timeout-minutes` (R26).
+    pub const QUEUE_TIMEOUT: &str = "QUEUE_TIMEOUT";
     /// `KIND_GONE`.
     pub const KIND_GONE: &str = "KIND_GONE";
 }

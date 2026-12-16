@@ -120,6 +120,7 @@ deliveries (`support/webhooks.ts`) and post them to `<API_BASE_URL>/hooks/<flow>
 | `tests/record-tools.spec.ts` | Playwright `request` spec | spec p3/06 §6 |
 | `tests/record-transaction.spec.ts` | Playwright `request` spec, kn-dev spec p10/02 (every case `forSlice('p10/02')`); written with the slice, not run on a stack yet | spec p10/02 R25, R26 |
 | `tests/calendars.spec.ts` | Playwright `request` spec, kn-dev spec p10/20 (every case `forSlice('p10/20')`); written with the slice, not run on a stack yet | spec p10/20 R1–R24 |
+| `tests/calculation-runs.spec.ts` | Playwright `request` spec, kn-dev spec p10/06 (every case `forSlice('p10/06')`); written with the slice, not run on a stack yet; the engine cases are kn-core `authz_it::calculations` | spec p10/06 R1, R6, R7 |
 | `tests/record-triggers.spec.ts` | Playwright `request` spec | spec p3/07 §6 |
 | `tests/wait-resume.spec.ts` | Playwright `request` spec | spec p3/08 §6 |
 | `tests/event-triggers.spec.ts` | Playwright `request` spec | spec p3/09 §6 |
@@ -149,6 +150,7 @@ reads this table as `kn-dev:acceptance/automation/<test>`.
 | `tests/record-tools.spec.ts` | `core.flows.record-actions`, `core.flows.sql-query` |
 | `tests/record-transaction.spec.ts` | `core.flows.record-transaction` |
 | `tests/calendars.spec.ts` | `core.calendars.data`, `core.calendars.evaluate`, `core.calendars.schedules` |
+| `tests/calculation-runs.spec.ts` | `core.calculations.runs`, `core.calculations.kinds` |
 | `tests/record-triggers.spec.ts` | `core.flows.record-triggers` |
 | `tests/wait-resume.spec.ts` | `core.flows.wait-resume` |
 | `tests/event-triggers.spec.ts` | `core.flows.nats-triggers` |
