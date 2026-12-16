@@ -96,6 +96,13 @@
     "token.only-to-the-api": "a native module's calls carry no token",
     "lifecycle.uninstalled-forgets": "a native module gets no lifecycle notice",
     "route.principal-token": "the version has no route that declares principal",
-    "route.principal-token-binding": "the version has no route that declares principal"
+    "route.principal-token-binding": "the version has no route that declares principal",
+    "connector.envelope-validated": "the version provides no connector",
+    "connector.idempotent-replay": "the version provides no connector",
+    "connector.key-conflict": "the version provides no connector",
+    "connector.error-names": "the version provides no connector",
+    "connector.timeout-inside": "the version provides no connector",
+    "connector.no-canary": "the version provides no connector",
+    "connector.inbound-fields": "the version provides no connector"
   }
 }
