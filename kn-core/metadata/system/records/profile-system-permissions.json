@@ -7,6 +7,7 @@
     {"profileId": "System Administrator", "permissionName": "MANAGE_ANALYTICS"},
     {"profileId": "System Administrator", "permissionName": "MANAGE_CALENDARS"},
     {"profileId": "System Administrator", "permissionName": "RUN_CALCULATIONS"},
+    {"profileId": "System Administrator", "permissionName": "MANAGE_LLM_MODELS"},
     {"profileId": "System Administrator", "permissionName": "MANAGE_SNAPSHOTS"},
     {"profileId": "System Administrator", "permissionName": "MANAGE_CONNECTED_APPS"},
     {"profileId": "System Administrator", "permissionName": "MANAGE_CREDENTIALS"},

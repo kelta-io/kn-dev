@@ -63,6 +63,11 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`cutoff-rules`](#cutoff-rules) | `cutoff_rule` | core package | `data` |
 | [`snapshot-specs`](#snapshot-specs) | `snapshot_spec` | core package | `config` |
 | [`calculation-runs`](#calculation-runs) | `calculation_run` | core package | `log` |
+| [`llm-models`](#llm-models) | `llm_model` | core package | `config` |
+| [`llm-prompts`](#llm-prompts) | `llm_prompt` | core package | `config` |
+| [`llm-calls`](#llm-calls) | `llm_call` | core package | `log` |
+| [`llm-recordings`](#llm-recordings) | `llm_recording` | core package | `config` |
+| [`llm-protocols`](#llm-protocols) | `llm_protocol` | core package | `config` |
 | [`calculation-kinds`](#calculation-kinds) | `calculation_kind` | core package | `config` |
 | [`data-snapshots`](#data-snapshots) | `data_snapshot` | core package | `log` |
 | [`validation-rules`](#validation-rules) | `validation_rule` | core package | `config` |
@@ -1457,6 +1462,152 @@ Calculation runs · table `calculation_run` · core package · kind `log` · ten
 | `supersedes` | `LOOKUP` → `calculation-runs` | `supersedes_id` | system-maintained | The previous version of the key. |
 | `verifies` | `LOOKUP` → `calculation-runs` | `verifies_id` | system-maintained | VERIFY only: the run being replayed. |
 | `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` |  | The org node the run was created at. |
+
+## `llm-models`
+
+A named model endpoint the LLM step may call (kn-dev spec p10/12 R1): protocol, base URL on an approved host, the provider's model id, the bound credential, defaults, limits and price. A model is a place tenant data can go, so writing one needs MANAGE_LLM_MODELS and a PAT needs session consent (R2).
+
+LLM models · table `llm_model` · core package · kind `config` · tenancy `tenant` · natural key `name`
+
+Immutable: `name`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `name` | `STRING` | `name` | required, unique, ≤ 40 chars, pattern `^[a-z][a-z0-9-]{0,39}$` | The natural key. Immutable. |
+| `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The label. |
+| `description` | `STRING` | `description` | ≤ 1000 chars | What the model is for. |
+| `protocol` | `STRING` | `protocol` | required, ≤ 60 chars, pattern `^[a-z][a-z0-9-]*$` | A key of the llm-protocols catalog (R3). |
+| `baseUrl` | `STRING` | `base_url` | required, ≤ 2000 chars | An absolute https URL without userinfo, query or fragment; its host:port is an approved host (egressHostNotApproved). |
+| `model` | `STRING` | `model` | required, ≤ 200 chars | The provider's model id. |
+| `credential` | `STRING` | `credential` | required, ≤ 100 chars | The tenant credential (api-key or bearer-token) bound to baseUrl (credentialBindingMismatch). |
+| `defaults` | `JSON` | `defaults` |  | {temperature 0-2 (default 0), maxOutputTokens, topP?}. |
+| `limits` | `JSON` | `limits` |  | {maxInputBytes, maxOutputTokens}. |
+| `pricing` | `JSON` | `pricing` |  | {inputPerMillionTokens, outputPerMillionTokens (decimal strings), currency (ISO 4217)}. |
+| `timeoutSeconds` | `INTEGER` | `timeout_seconds` |  | A call's timeout when the task sets none; at most llm.call.max-timeout-seconds. |
+| `active` | `BOOLEAN` | `active` | default `true` | An inactive model is refused by new calls. |
+
+## `llm-prompts`
+
+A prompt as immutable numbered versions (kn-dev spec p10/12 R4, R5): system text, a user template over declared variables, and the output schema the answer is validated against. A published version never changes.
+
+LLM prompts · table `llm_prompt` · core package · kind `config` · tenancy `tenant` · natural key `name`, `version`
+
+Immutable: `name`, `version`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `name` | `STRING` | `name` | required, ≤ 60 chars, pattern `^[a-z][a-z0-9-]{0,59}$` | The prompt's name. Immutable. |
+| `version` | `INTEGER` | `version` | required | The version, 1 or more; a POST without it takes max + 1 of the name (R4). Immutable. |
+| `description` | `STRING` | `description` | ≤ 1000 chars | What the prompt does. |
+| `status` | `STRING` | `status` | required, default `"DRAFT"`, ≤ 12 chars | DRAFT, PUBLISHED or RETIRED (R5). |
+| `system` | `STRING` | `system` | ≤ 20000 chars | The static system text: no variable (systemNotTemplated, R7). |
+| `user` | `STRING` | `user_template` | required, ≤ 100000 chars | The user template: {{name}} substitution only (R6). |
+| `variables` | `JSON` | `variables` |  | JSON Schema object of the variables the template may use. |
+| `outputSchema` | `JSON` | `output_schema` |  | JSON Schema of the answer, object at the root; required to publish (R8). |
+| `model` | `STRING` | `model` | ≤ 40 chars | The default model (an llm-models name). |
+| `parameters` | `JSON` | `parameters` |  | {temperature, maxOutputTokens} overrides. |
+| `reviewRequired` | `BOOLEAN` | `review_required` | default `false` | A step that names this prompt must set a review (R28). |
+| `changeNote` | `STRING` | `change_note` | ≤ 1000 chars | Why this version exists. |
+
+## `llm-calls`
+
+One row per model call (kn-dev spec p10/12 R17): tokens, cost, latency, status, prompt version and model. Written only by the LLM step as PlatformWriter::LLM_CALLS; read with MANAGE_WORKFLOWS (its content may hold what field security hides elsewhere).
+
+LLM calls · table `llm_call` · core package · kind `log` · tenancy `tenant` · read-only
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` |  | The org node the run was created at. |
+| `status` | `STRING` | `status` | required, system-maintained, ≤ 20 chars | STARTED, SUCCEEDED, FAILED, INVALID_OUTPUT, BLOCKED, REPLAYED, PENDING_REVIEW, APPROVED or REJECTED. |
+| `attempt` | `INTEGER` | `attempt` | required, system-maintained | 1, then 2 for a repair attempt. |
+| `promptName` | `STRING` | `prompt_name` | system-maintained, ≤ 60 chars | The prompt's name. |
+| `promptVersion` | `INTEGER` | `prompt_version` | system-maintained | The version the call resolved (R9). |
+| `model` | `STRING` | `model` | system-maintained, ≤ 40 chars | The model's name. |
+| `providerModel` | `STRING` | `provider_model` | system-maintained, ≤ 200 chars | The provider's model id at call time. |
+| `protocol` | `STRING` | `protocol` | system-maintained, ≤ 60 chars | The protocol key. |
+| `requestHash` | `STRING` | `request_hash` | system-maintained, ≤ 64 chars | The canonical request hash (R32). |
+| `responseHash` | `STRING` | `response_hash` | system-maintained, ≤ 64 chars | SHA-256 of the answer's text. |
+| `inputTokens` | `LONG` | `input_tokens` | system-maintained | The provider's input tokens or the estimate. |
+| `outputTokens` | `LONG` | `output_tokens` | system-maintained | The provider's output tokens or the estimate. |
+| `usageEstimated` | `BOOLEAN` | `usage_estimated` | system-maintained | Whether the tokens are ceil(bytes/4). |
+| `cost` | `STRING` | `cost` | system-maintained, ≤ 40 chars | A decimal string, six places, at the model's price at call time (R18). |
+| `currency` | `STRING` | `currency` | system-maintained, ≤ 3 chars | ISO 4217. |
+| `latencyMs` | `LONG` | `latency_ms` | system-maintained | Provider latency. |
+| `finishReason` | `STRING` | `finish_reason` | system-maintained, ≤ 20 chars | stop, length, content-filter or other. |
+| `errorName` | `STRING` | `error_name` | system-maintained, ≤ 60 chars | The Llm.* error name of a failed call. |
+| `errorCode` | `STRING` | `error_code` | system-maintained, ≤ 200 chars | The cause code, never a value. |
+| `providerRequestId` | `STRING` | `provider_request_id` | system-maintained, ≤ 200 chars | The provider's request id header. |
+| `replayed` | `BOOLEAN` | `replayed` | system-maintained | Served from a recording (R30). |
+| `queuedAt` | `DATETIME` | `queued_at` | system-maintained | When the call was started. |
+| `finishedAt` | `DATETIME` | `finished_at` | system-maintained | When it ended. |
+| `input` | `JSON` | `input` | system-maintained | The rendered messages, under llm.calls.record-content full (R19). |
+| `output` | `JSON` | `output` | system-maintained | The validated answer, under record-content output or full, or a reviewed call. |
+| `step` | `STRING` | `step_name` | system-maintained, ≤ 100 chars | The flow state name. |
+| `run` | `LOOKUP` → `flow-runs` | `run_id` | system-maintained | The flow run. |
+| `flow` | `LOOKUP` → `flows` | `flow_id` | system-maintained | The flow. |
+| `actor` | `LOOKUP` → `users` | `actor_id` | system-maintained | The run's actor. |
+| `review` | `LOOKUP` → `approval-requests` | `review_id` | system-maintained | The approval request of a reviewed call (R27). |
+
+## `llm-recordings`
+
+A stored model answer keyed by request hash, replayed in tests without any call (kn-dev spec p10/12 R30, R31). Created by the engine in record mode and by an admin import; deletable. Holds model answers, so it has the retention and field-security posture of llm-calls.
+
+LLM recordings · table `llm_recording` · core package · kind `config` · tenancy `tenant` · natural key `requestHash`
+
+Immutable: `requestHash`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `requestHash` | `STRING` | `request_hash` | required, unique, ≤ 64 chars, pattern `^[0-9a-f]{64}$` | The canonical request hash (R32). |
+| `protocol` | `STRING` | `protocol` | required, ≤ 60 chars | The protocol key. |
+| `providerModel` | `STRING` | `provider_model` | required, ≤ 200 chars | The provider's model id. |
+| `promptName` | `STRING` | `prompt_name` | ≤ 60 chars | The prompt's name. |
+| `promptVersion` | `INTEGER` | `prompt_version` |  | The prompt version. |
+| `response` | `TEXT` | `response` | required | The protocol-normalized answer text. |
+| `usage` | `JSON` | `usage` |  | {inputTokens, outputTokens, estimated}. |
+| `finishReason` | `STRING` | `finish_reason` | ≤ 20 chars | stop, length, content-filter or other. |
+| `source` | `STRING` | `source` | required, default `"IMPORTED"`, ≤ 10 chars | RECORDED or IMPORTED. |
+| `recordedAt` | `DATETIME` | `recorded_at` |  | When it was recorded or imported. |
+
+## `llm-protocols`
+
+The wire shapes the LLM step speaks (kn-dev spec p10/12 R3): read-only to tenants, seeded by core's package; each entry joins an adapter in core-llm.
+
+LLM protocols · table `llm_protocol` · core package · kind `config` · tenancy `tenant` · read-only · natural key `key`
+
+Immutable: `key`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `key` | `STRING` | `key` | required, unique, ≤ 60 chars, pattern `^[a-z][a-z0-9-]*$` | The protocol key. |
+| `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The label. |
+| `description` | `STRING` | `description` | required, ≤ 1000 chars | What the shape is. |
+| `request` | `JSON` | `request` | required | JSON Schema of the provider's request body as the adapter writes it. |
+| `response` | `JSON` | `response` | required | JSON Schema of the provider's answer as the adapter reads it. |
+| `supportsOutputSchema` | `BOOLEAN` | `supports_output_schema` | default `false` | The adapter passes the output schema natively. |
+| `finishReasons` | `JSON` | `finish_reasons` | required | The map from the provider's names to stop, length, content-filter, other. |
+| `usage` | `JSON` | `usage` | required | Where the token counts are. |
+| `since` | `STRING` | `since` | ≤ 20 chars | The first platform version. |
 
 ## `calculation-kinds`
 

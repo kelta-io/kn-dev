@@ -587,6 +587,30 @@ pub const CORE_FILES: &[(&str, &str)] = &[
         include_str!("../../../metadata/system/collections/calculation-runs.json"),
     ),
     (
+        "collections/llm-models.json",
+        include_str!("../../../metadata/system/collections/llm-models.json"),
+    ),
+    (
+        "collections/llm-prompts.json",
+        include_str!("../../../metadata/system/collections/llm-prompts.json"),
+    ),
+    (
+        "collections/llm-calls.json",
+        include_str!("../../../metadata/system/collections/llm-calls.json"),
+    ),
+    (
+        "collections/llm-recordings.json",
+        include_str!("../../../metadata/system/collections/llm-recordings.json"),
+    ),
+    (
+        "collections/llm-protocols.json",
+        include_str!("../../../metadata/system/collections/llm-protocols.json"),
+    ),
+    (
+        "records/llm-protocols.json",
+        include_str!("../../../metadata/system/records/llm-protocols.json"),
+    ),
+    (
         "collections/calculation-kinds.json",
         include_str!("../../../metadata/system/collections/calculation-kinds.json"),
     ),

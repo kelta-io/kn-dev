@@ -1,0 +1,130 @@
+{
+  "name": "llm-models",
+  "displayName": "LLM models",
+  "description": "A named model endpoint the LLM step may call (kn-dev spec p10/12 R1): protocol, base URL on an approved host, the provider's model id, the bound credential, defaults, limits and price. A model is a place tenant data can go, so writing one needs MANAGE_LLM_MODELS and a PAT needs session consent (R2).",
+  "table": "llm_model",
+  "moduleWrite": "user",
+  "naturalKey": [
+    "name"
+  ],
+  "displayField": "displayName",
+  "immutableFields": [
+    "name"
+  ],
+  "readPermission": [
+    "VIEW_SETUP",
+    "MANAGE_LLM_MODELS"
+  ],
+  "writePermission": [
+    "MANAGE_LLM_MODELS"
+  ],
+  "agent": {
+    "read": true,
+    "write": "plan",
+    "detail": "Config type: the config tools' rules apply (kn-dev spec p10/12 R34)."
+  },
+  "fields": [
+    {
+      "name": "name",
+      "type": "STRING",
+      "description": "The natural key. Immutable.",
+      "validation": {
+        "maxLength": 40,
+        "pattern": "^[a-z][a-z0-9-]{0,39}$"
+      },
+      "required": true,
+      "unique": true
+    },
+    {
+      "name": "displayName",
+      "type": "STRING",
+      "description": "The label.",
+      "validation": {
+        "maxLength": 100
+      },
+      "required": true
+    },
+    {
+      "name": "description",
+      "type": "STRING",
+      "description": "What the model is for.",
+      "validation": {
+        "maxLength": 1000
+      }
+    },
+    {
+      "name": "protocol",
+      "type": "STRING",
+      "description": "A key of the llm-protocols catalog (R3).",
+      "validation": {
+        "maxLength": 60,
+        "pattern": "^[a-z][a-z0-9-]*$"
+      },
+      "required": true
+    },
+    {
+      "name": "baseUrl",
+      "type": "STRING",
+      "description": "An absolute https URL without userinfo, query or fragment; its host:port is an approved host (egressHostNotApproved).",
+      "validation": {
+        "maxLength": 2000
+      },
+      "required": true
+    },
+    {
+      "name": "model",
+      "type": "STRING",
+      "description": "The provider's model id.",
+      "validation": {
+        "minLength": 1,
+        "maxLength": 200
+      },
+      "required": true
+    },
+    {
+      "name": "credential",
+      "type": "STRING",
+      "description": "The tenant credential (api-key or bearer-token) bound to baseUrl (credentialBindingMismatch).",
+      "validation": {
+        "maxLength": 100
+      },
+      "required": true,
+      "reference": {
+        "collection": "credentials",
+        "credentialTypes": [
+          "bearer-token",
+          "api-key"
+        ]
+      }
+    },
+    {
+      "name": "defaults",
+      "type": "JSON",
+      "description": "{temperature 0-2 (default 0), maxOutputTokens, topP?}."
+    },
+    {
+      "name": "limits",
+      "type": "JSON",
+      "description": "{maxInputBytes, maxOutputTokens}."
+    },
+    {
+      "name": "pricing",
+      "type": "JSON",
+      "description": "{inputPerMillionTokens, outputPerMillionTokens (decimal strings), currency (ISO 4217)}."
+    },
+    {
+      "name": "timeoutSeconds",
+      "type": "INTEGER",
+      "description": "A call's timeout when the task sets none; at most llm.call.max-timeout-seconds.",
+      "validation": {
+        "minValue": 1.0
+      }
+    },
+    {
+      "name": "active",
+      "type": "BOOLEAN",
+      "description": "An inactive model is refused by new calls.",
+      "default": true
+    }
+  ]
+}

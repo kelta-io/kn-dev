@@ -1033,6 +1033,21 @@ analytics-schemas on Delete: analytics-schemas.version
 calendars on Delete: calendars.key
 snapshot-specs on write name: snapshot-specs.name
 snapshot-specs on Delete: snapshot-specs.name
+llm-models on write credential: credentials.name
+llm-models on write name: llm-models.name
+llm-models on AnyUpdate: credentials.name
+llm-models on AnyUpdate: llm-models.credential
+llm-models on Delete: llm-models.name
+llm-prompts on write name: llm-prompts.name
+llm-prompts on write name: llm-prompts.version
+llm-prompts on write version: llm-prompts.name
+llm-prompts on write version: llm-prompts.version
+llm-prompts on Delete: llm-prompts.name
+llm-prompts on Delete: llm-prompts.version
+llm-recordings on write requestHash: llm-recordings.requestHash
+llm-recordings on Delete: llm-recordings.requestHash
+llm-protocols on write key: llm-protocols.key
+llm-protocols on Delete: llm-protocols.key
 calculation-kinds on write key: calculation-kinds.key
 calculation-kinds on Delete: calculation-kinds.key
 validation-rules on write collectionId: collections.name
@@ -1285,6 +1300,8 @@ credentials on write credentialType: credential-types.key
 credentials on write name: apis.credential
 credentials on write name: apis.name
 credentials on write name: credentials.name
+credentials on write name: llm-models.credential
+credentials on write name: llm-models.name
 credentials on write name: oidc-providers.credential
 credentials on write name: oidc-providers.name
 credentials on write properties: credentials.credentialType
@@ -1305,6 +1322,8 @@ credentials on Delete: credentials.credentialType
 credentials on Delete: credentials.name
 credentials on Delete: flows.name
 credentials on Delete: flows.trigger
+credentials on Delete: llm-models.credential
+credentials on Delete: llm-models.name
 credentials on Delete: oidc-providers.credential
 credentials on Delete: oidc-providers.name
 approval-processes on write collection: collections.name

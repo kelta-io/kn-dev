@@ -286,6 +286,31 @@
       "treeScope": "root-write"
     },
     {
+      "name": "llm-calls",
+      "treeReads": "down",
+      "treeScope": "node"
+    },
+    {
+      "name": "llm-models",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "llm-prompts",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "llm-protocols",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "llm-recordings",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
       "name": "member-quotas",
       "treeReads": null,
       "treeScope": "root"

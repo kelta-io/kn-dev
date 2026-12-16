@@ -808,6 +808,79 @@
     },
     {
       "agent": {
+        "detail": "The engine writes it (kn-dev spec p10/12 R34).",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "kind": "log",
+      "name": "llm-calls",
+      "readOnly": true,
+      "readPermission": [
+        "MANAGE_WORKFLOWS"
+      ],
+      "source": "collections/llm-calls.json"
+    },
+    {
+      "agent": {
+        "detail": "Config type: the config tools' rules apply (kn-dev spec p10/12 R34).",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "config",
+      "name": "llm-models",
+      "readOnly": false,
+      "readPermission": [
+        "VIEW_SETUP",
+        "MANAGE_LLM_MODELS"
+      ],
+      "source": "collections/llm-models.json"
+    },
+    {
+      "agent": {
+        "detail": "Config type: the config tools' rules apply (kn-dev spec p10/12 R34).",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "config",
+      "name": "llm-prompts",
+      "readOnly": false,
+      "readPermission": [
+        "VIEW_SETUP",
+        "MANAGE_WORKFLOWS"
+      ],
+      "source": "collections/llm-prompts.json"
+    },
+    {
+      "agent": {
+        "detail": "A catalog the core package seeds; no tenant caller writes it.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "kind": "config",
+      "name": "llm-protocols",
+      "readOnly": true,
+      "readPermission": null,
+      "source": "collections/llm-protocols.json"
+    },
+    {
+      "agent": {
+        "detail": "The engine and an admin import write it (kn-dev spec p10/12 R34).",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "kind": "config",
+      "name": "llm-recordings",
+      "readOnly": false,
+      "readPermission": [
+        "MANAGE_WORKFLOWS"
+      ],
+      "source": "collections/llm-recordings.json"
+    },
+    {
+      "agent": {
         "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
         "read": true,
         "write": "direct"

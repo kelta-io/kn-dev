@@ -1,0 +1,122 @@
+{
+  "name": "llm-prompts",
+  "displayName": "LLM prompts",
+  "description": "A prompt as immutable numbered versions (kn-dev spec p10/12 R4, R5): system text, a user template over declared variables, and the output schema the answer is validated against. A published version never changes.",
+  "table": "llm_prompt",
+  "moduleWrite": "user",
+  "naturalKey": [
+    "name",
+    "version"
+  ],
+  "displayField": "name",
+  "immutableFields": [
+    "name",
+    "version"
+  ],
+  "readPermission": [
+    "VIEW_SETUP",
+    "MANAGE_WORKFLOWS"
+  ],
+  "writePermission": [
+    "MANAGE_WORKFLOWS"
+  ],
+  "agent": {
+    "read": true,
+    "write": "plan",
+    "detail": "Config type: the config tools' rules apply (kn-dev spec p10/12 R34)."
+  },
+  "fields": [
+    {
+      "name": "name",
+      "type": "STRING",
+      "description": "The prompt's name. Immutable.",
+      "validation": {
+        "maxLength": 60,
+        "pattern": "^[a-z][a-z0-9-]{0,59}$"
+      },
+      "required": true
+    },
+    {
+      "name": "version",
+      "type": "INTEGER",
+      "description": "The version, 1 or more; a POST without it takes max + 1 of the name (R4). Immutable.",
+      "required": true,
+      "validation": {
+        "minValue": 1.0
+      }
+    },
+    {
+      "name": "description",
+      "type": "STRING",
+      "description": "What the prompt does.",
+      "validation": {
+        "maxLength": 1000
+      }
+    },
+    {
+      "name": "status",
+      "type": "STRING",
+      "description": "DRAFT, PUBLISHED or RETIRED (R5).",
+      "validation": {
+        "maxLength": 12
+      },
+      "required": true,
+      "default": "DRAFT"
+    },
+    {
+      "name": "system",
+      "type": "STRING",
+      "description": "The static system text: no variable (systemNotTemplated, R7).",
+      "validation": {
+        "maxLength": 20000
+      }
+    },
+    {
+      "name": "user",
+      "type": "STRING",
+      "description": "The user template: {{name}} substitution only (R6).",
+      "validation": {
+        "maxLength": 100000
+      },
+      "required": true,
+      "column": "user_template"
+    },
+    {
+      "name": "variables",
+      "type": "JSON",
+      "description": "JSON Schema object of the variables the template may use."
+    },
+    {
+      "name": "outputSchema",
+      "type": "JSON",
+      "description": "JSON Schema of the answer, object at the root; required to publish (R8)."
+    },
+    {
+      "name": "model",
+      "type": "STRING",
+      "description": "The default model (an llm-models name).",
+      "validation": {
+        "maxLength": 40
+      }
+    },
+    {
+      "name": "parameters",
+      "type": "JSON",
+      "description": "{temperature, maxOutputTokens} overrides."
+    },
+    {
+      "name": "reviewRequired",
+      "type": "BOOLEAN",
+      "description": "A step that names this prompt must set a review (R28).",
+      "default": false
+    },
+    {
+      "name": "changeNote",
+      "type": "STRING",
+      "description": "Why this version exists.",
+      "validation": {
+        "maxLength": 1000
+      }
+    }
+  ]
+}

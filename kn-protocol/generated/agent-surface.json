@@ -4573,6 +4573,49 @@
       "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15)."
     },
     {
+      "name": "llm-calls",
+      "kind": "log",
+      "readOnly": true,
+      "read": true,
+      "write": "never",
+      "reason": "platform",
+      "detail": "The engine writes it (kn-dev spec p10/12 R34)."
+    },
+    {
+      "name": "llm-models",
+      "kind": "config",
+      "readOnly": false,
+      "read": true,
+      "write": "plan",
+      "detail": "Config type: the config tools' rules apply (kn-dev spec p10/12 R34)."
+    },
+    {
+      "name": "llm-prompts",
+      "kind": "config",
+      "readOnly": false,
+      "read": true,
+      "write": "plan",
+      "detail": "Config type: the config tools' rules apply (kn-dev spec p10/12 R34)."
+    },
+    {
+      "name": "llm-protocols",
+      "kind": "config",
+      "readOnly": true,
+      "read": true,
+      "write": "never",
+      "reason": "platform",
+      "detail": "A catalog the core package seeds; no tenant caller writes it."
+    },
+    {
+      "name": "llm-recordings",
+      "kind": "config",
+      "readOnly": false,
+      "read": true,
+      "write": "never",
+      "reason": "platform",
+      "detail": "The engine and an admin import write it (kn-dev spec p10/12 R34)."
+    },
+    {
       "name": "member-quotas",
       "kind": "config",
       "readOnly": false,

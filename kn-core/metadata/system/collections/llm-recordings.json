@@ -1,0 +1,105 @@
+{
+  "name": "llm-recordings",
+  "displayName": "LLM recordings",
+  "description": "A stored model answer keyed by request hash, replayed in tests without any call (kn-dev spec p10/12 R30, R31). Created by the engine in record mode and by an admin import; deletable. Holds model answers, so it has the retention and field-security posture of llm-calls.",
+  "table": "llm_recording",
+  "moduleWrite": "user",
+  "naturalKey": [
+    "requestHash"
+  ],
+  "displayField": "requestHash",
+  "immutableFields": [
+    "requestHash"
+  ],
+  "readPermission": [
+    "MANAGE_WORKFLOWS"
+  ],
+  "writePermission": [
+    "MANAGE_WORKFLOWS"
+  ],
+  "agent": {
+    "read": true,
+    "write": "never",
+    "reason": "platform",
+    "detail": "The engine and an admin import write it (kn-dev spec p10/12 R34)."
+  },
+  "fields": [
+    {
+      "name": "requestHash",
+      "type": "STRING",
+      "description": "The canonical request hash (R32).",
+      "validation": {
+        "minLength": 64,
+        "maxLength": 64,
+        "pattern": "^[0-9a-f]{64}$"
+      },
+      "required": true,
+      "unique": true
+    },
+    {
+      "name": "protocol",
+      "type": "STRING",
+      "description": "The protocol key.",
+      "validation": {
+        "maxLength": 60
+      },
+      "required": true
+    },
+    {
+      "name": "providerModel",
+      "type": "STRING",
+      "description": "The provider's model id.",
+      "validation": {
+        "maxLength": 200
+      },
+      "required": true
+    },
+    {
+      "name": "promptName",
+      "type": "STRING",
+      "description": "The prompt's name.",
+      "validation": {
+        "maxLength": 60
+      }
+    },
+    {
+      "name": "promptVersion",
+      "type": "INTEGER",
+      "description": "The prompt version."
+    },
+    {
+      "name": "response",
+      "type": "TEXT",
+      "description": "The protocol-normalized answer text.",
+      "required": true
+    },
+    {
+      "name": "usage",
+      "type": "JSON",
+      "description": "{inputTokens, outputTokens, estimated}."
+    },
+    {
+      "name": "finishReason",
+      "type": "STRING",
+      "description": "stop, length, content-filter or other.",
+      "validation": {
+        "maxLength": 20
+      }
+    },
+    {
+      "name": "source",
+      "type": "STRING",
+      "description": "RECORDED or IMPORTED.",
+      "validation": {
+        "maxLength": 10
+      },
+      "required": true,
+      "default": "IMPORTED"
+    },
+    {
+      "name": "recordedAt",
+      "type": "DATETIME",
+      "description": "When it was recorded or imported."
+    }
+  ]
+}

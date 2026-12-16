@@ -1,0 +1,124 @@
+{
+  "collection": "llm-protocols",
+  "records": [
+    {
+      "key": "messages",
+      "displayName": "Messages",
+      "description": "A system text plus a list of user and assistant messages; the answer is a list of content blocks. The output schema is validated by the platform, not passed natively.",
+      "request": {
+        "type": "object",
+        "required": [
+          "model",
+          "max_tokens",
+          "messages"
+        ],
+        "properties": {
+          "model": {
+            "type": "string"
+          },
+          "max_tokens": {
+            "type": "integer"
+          },
+          "temperature": {
+            "type": "number"
+          },
+          "top_p": {
+            "type": "number"
+          },
+          "system": {
+            "type": "string"
+          },
+          "messages": {
+            "type": "array"
+          }
+        }
+      },
+      "response": {
+        "type": "object",
+        "required": [
+          "content"
+        ],
+        "properties": {
+          "content": {
+            "type": "array"
+          },
+          "stop_reason": {
+            "type": "string"
+          },
+          "usage": {
+            "type": "object"
+          }
+        }
+      },
+      "supportsOutputSchema": false,
+      "finishReasons": {
+        "end_turn": "stop",
+        "stop_sequence": "stop",
+        "max_tokens": "length",
+        "refusal": "content-filter"
+      },
+      "usage": {
+        "inputTokens": "usage.input_tokens",
+        "outputTokens": "usage.output_tokens"
+      },
+      "since": "p10/12"
+    },
+    {
+      "key": "chat-completions",
+      "displayName": "Chat completions",
+      "description": "A list of system, user and assistant messages; the answer is a list of choices. The output schema is passed as a native json_schema response format.",
+      "request": {
+        "type": "object",
+        "required": [
+          "model",
+          "messages"
+        ],
+        "properties": {
+          "model": {
+            "type": "string"
+          },
+          "max_tokens": {
+            "type": "integer"
+          },
+          "temperature": {
+            "type": "number"
+          },
+          "top_p": {
+            "type": "number"
+          },
+          "messages": {
+            "type": "array"
+          },
+          "response_format": {
+            "type": "object"
+          }
+        }
+      },
+      "response": {
+        "type": "object",
+        "required": [
+          "choices"
+        ],
+        "properties": {
+          "choices": {
+            "type": "array"
+          },
+          "usage": {
+            "type": "object"
+          }
+        }
+      },
+      "supportsOutputSchema": true,
+      "finishReasons": {
+        "stop": "stop",
+        "length": "length",
+        "content_filter": "content-filter"
+      },
+      "usage": {
+        "inputTokens": "usage.prompt_tokens",
+        "outputTokens": "usage.completion_tokens"
+      },
+      "since": "p10/12"
+    }
+  ]
+}

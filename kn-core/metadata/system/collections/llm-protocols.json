@@ -1,0 +1,90 @@
+{
+  "name": "llm-protocols",
+  "displayName": "LLM protocols",
+  "description": "The wire shapes the LLM step speaks (kn-dev spec p10/12 R3): read-only to tenants, seeded by core's package; each entry joins an adapter in core-llm.",
+  "table": "llm_protocol",
+  "readOnly": true,
+  "moduleWrite": "host",
+  "naturalKey": [
+    "key"
+  ],
+  "displayField": "displayName",
+  "immutableFields": [
+    "key"
+  ],
+  "agent": {
+    "read": true,
+    "write": "never",
+    "reason": "platform",
+    "detail": "A catalog the core package seeds; no tenant caller writes it."
+  },
+  "fields": [
+    {
+      "name": "key",
+      "type": "STRING",
+      "description": "The protocol key.",
+      "validation": {
+        "maxLength": 60,
+        "pattern": "^[a-z][a-z0-9-]*$"
+      },
+      "required": true,
+      "unique": true
+    },
+    {
+      "name": "displayName",
+      "type": "STRING",
+      "description": "The label.",
+      "validation": {
+        "maxLength": 100
+      },
+      "required": true
+    },
+    {
+      "name": "description",
+      "type": "STRING",
+      "description": "What the shape is.",
+      "validation": {
+        "maxLength": 1000
+      },
+      "required": true
+    },
+    {
+      "name": "request",
+      "type": "JSON",
+      "description": "JSON Schema of the provider's request body as the adapter writes it.",
+      "required": true
+    },
+    {
+      "name": "response",
+      "type": "JSON",
+      "description": "JSON Schema of the provider's answer as the adapter reads it.",
+      "required": true
+    },
+    {
+      "name": "supportsOutputSchema",
+      "type": "BOOLEAN",
+      "description": "The adapter passes the output schema natively.",
+      "default": false
+    },
+    {
+      "name": "finishReasons",
+      "type": "JSON",
+      "description": "The map from the provider's names to stop, length, content-filter, other.",
+      "required": true
+    },
+    {
+      "name": "usage",
+      "type": "JSON",
+      "description": "Where the token counts are.",
+      "required": true
+    },
+    {
+      "name": "since",
+      "type": "STRING",
+      "description": "The first platform version.",
+      "validation": {
+        "maxLength": 20
+      }
+    }
+  ]
+}

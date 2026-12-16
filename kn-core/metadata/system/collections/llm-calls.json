@@ -1,0 +1,266 @@
+{
+  "name": "llm-calls",
+  "displayName": "LLM calls",
+  "description": "One row per model call (kn-dev spec p10/12 R17): tokens, cost, latency, status, prompt version and model. Written only by the LLM step as PlatformWriter::LLM_CALLS; read with MANAGE_WORKFLOWS (its content may hold what field security hides elsewhere).",
+  "table": "llm_call",
+  "kind": "log",
+  "readOnly": true,
+  "readPermission": [
+    "MANAGE_WORKFLOWS"
+  ],
+  "agent": {
+    "read": true,
+    "write": "never",
+    "reason": "platform",
+    "detail": "The engine writes it (kn-dev spec p10/12 R34)."
+  },
+  "treeScope": "node",
+  "treeReads": "down",
+  "fields": [
+    {
+      "name": "orgNode",
+      "type": "LOOKUP",
+      "description": "The org node the run was created at.",
+      "column": "org_node_id",
+      "reference": {
+        "collection": "org-nodes",
+        "relationshipName": "Org Node"
+      }
+    },
+    {
+      "name": "status",
+      "type": "STRING",
+      "description": "STARTED, SUCCEEDED, FAILED, INVALID_OUTPUT, BLOCKED, REPLAYED, PENDING_REVIEW, APPROVED or REJECTED.",
+      "validation": {
+        "maxLength": 20
+      },
+      "required": true,
+      "systemMaintained": true
+    },
+    {
+      "name": "attempt",
+      "type": "INTEGER",
+      "description": "1, then 2 for a repair attempt.",
+      "required": true,
+      "systemMaintained": true
+    },
+    {
+      "name": "promptName",
+      "type": "STRING",
+      "description": "The prompt's name.",
+      "validation": {
+        "maxLength": 60
+      },
+      "systemMaintained": true
+    },
+    {
+      "name": "promptVersion",
+      "type": "INTEGER",
+      "description": "The version the call resolved (R9).",
+      "systemMaintained": true
+    },
+    {
+      "name": "model",
+      "type": "STRING",
+      "description": "The model's name.",
+      "validation": {
+        "maxLength": 40
+      },
+      "systemMaintained": true
+    },
+    {
+      "name": "providerModel",
+      "type": "STRING",
+      "description": "The provider's model id at call time.",
+      "validation": {
+        "maxLength": 200
+      },
+      "systemMaintained": true
+    },
+    {
+      "name": "protocol",
+      "type": "STRING",
+      "description": "The protocol key.",
+      "validation": {
+        "maxLength": 60
+      },
+      "systemMaintained": true
+    },
+    {
+      "name": "requestHash",
+      "type": "STRING",
+      "description": "The canonical request hash (R32).",
+      "validation": {
+        "maxLength": 64
+      },
+      "systemMaintained": true
+    },
+    {
+      "name": "responseHash",
+      "type": "STRING",
+      "description": "SHA-256 of the answer's text.",
+      "validation": {
+        "maxLength": 64
+      },
+      "systemMaintained": true
+    },
+    {
+      "name": "inputTokens",
+      "type": "LONG",
+      "description": "The provider's input tokens or the estimate.",
+      "systemMaintained": true
+    },
+    {
+      "name": "outputTokens",
+      "type": "LONG",
+      "description": "The provider's output tokens or the estimate.",
+      "systemMaintained": true
+    },
+    {
+      "name": "usageEstimated",
+      "type": "BOOLEAN",
+      "description": "Whether the tokens are ceil(bytes/4).",
+      "systemMaintained": true
+    },
+    {
+      "name": "cost",
+      "type": "STRING",
+      "description": "A decimal string, six places, at the model's price at call time (R18).",
+      "validation": {
+        "maxLength": 40
+      },
+      "systemMaintained": true
+    },
+    {
+      "name": "currency",
+      "type": "STRING",
+      "description": "ISO 4217.",
+      "validation": {
+        "maxLength": 3
+      },
+      "systemMaintained": true
+    },
+    {
+      "name": "latencyMs",
+      "type": "LONG",
+      "description": "Provider latency.",
+      "systemMaintained": true
+    },
+    {
+      "name": "finishReason",
+      "type": "STRING",
+      "description": "stop, length, content-filter or other.",
+      "validation": {
+        "maxLength": 20
+      },
+      "systemMaintained": true
+    },
+    {
+      "name": "errorName",
+      "type": "STRING",
+      "description": "The Llm.* error name of a failed call.",
+      "validation": {
+        "maxLength": 60
+      },
+      "systemMaintained": true
+    },
+    {
+      "name": "errorCode",
+      "type": "STRING",
+      "description": "The cause code, never a value.",
+      "validation": {
+        "maxLength": 200
+      },
+      "systemMaintained": true
+    },
+    {
+      "name": "providerRequestId",
+      "type": "STRING",
+      "description": "The provider's request id header.",
+      "validation": {
+        "maxLength": 200
+      },
+      "systemMaintained": true
+    },
+    {
+      "name": "replayed",
+      "type": "BOOLEAN",
+      "description": "Served from a recording (R30).",
+      "systemMaintained": true
+    },
+    {
+      "name": "queuedAt",
+      "type": "DATETIME",
+      "description": "When the call was started.",
+      "systemMaintained": true
+    },
+    {
+      "name": "finishedAt",
+      "type": "DATETIME",
+      "description": "When it ended.",
+      "systemMaintained": true
+    },
+    {
+      "name": "input",
+      "type": "JSON",
+      "description": "The rendered messages, under llm.calls.record-content full (R19).",
+      "systemMaintained": true
+    },
+    {
+      "name": "output",
+      "type": "JSON",
+      "description": "The validated answer, under record-content output or full, or a reviewed call.",
+      "systemMaintained": true
+    },
+    {
+      "name": "step",
+      "type": "STRING",
+      "description": "The flow state name.",
+      "validation": {
+        "maxLength": 100
+      },
+      "systemMaintained": true,
+      "column": "step_name"
+    },
+    {
+      "name": "run",
+      "type": "LOOKUP",
+      "description": "The flow run.",
+      "systemMaintained": true,
+      "column": "run_id",
+      "reference": {
+        "collection": "flow-runs"
+      }
+    },
+    {
+      "name": "flow",
+      "type": "LOOKUP",
+      "description": "The flow.",
+      "systemMaintained": true,
+      "column": "flow_id",
+      "reference": {
+        "collection": "flows"
+      }
+    },
+    {
+      "name": "actor",
+      "type": "LOOKUP",
+      "description": "The run's actor.",
+      "systemMaintained": true,
+      "column": "actor_id",
+      "reference": {
+        "collection": "users"
+      }
+    },
+    {
+      "name": "review",
+      "type": "LOOKUP",
+      "description": "The approval request of a reviewed call (R27).",
+      "systemMaintained": true,
+      "column": "review_id",
+      "reference": {
+        "collection": "approval-requests"
+      }
+    }
+  ]
+}

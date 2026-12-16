@@ -223,6 +223,14 @@ list-views validator list-view-rules
 list-views validator icon-check
 list-views validator reference-guard
 list-views delete-guard reference-guard
+llm-models validator reference-guard
+llm-models delete-guard reference-guard
+llm-prompts validator reference-guard
+llm-prompts delete-guard reference-guard
+llm-protocols validator reference-guard
+llm-protocols delete-guard reference-guard
+llm-recordings validator reference-guard
+llm-recordings delete-guard reference-guard
 member-quotas validator member-quota-rules
 member-quotas validator reference-guard
 member-quotas effect member-quota-meter

@@ -346,6 +346,36 @@
           ]
         },
         {
+          "collection": "llm-calls",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "llm-models",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "llm-prompts",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "llm-protocols",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "llm-recordings",
+          "actions": [
+            "read"
+          ]
+        },
+        {
           "collection": "member-quotas",
           "actions": [
             "read"
