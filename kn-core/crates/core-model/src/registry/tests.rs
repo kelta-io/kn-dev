@@ -61,6 +61,8 @@ fn built_from_embedded_package_without_db() {
             "fx-rates",
             "decision-tables",
             "reach-relations",
+            "field-definition-sets",
+            "field-definitions",
             "lifecycles",
             "record-transitions",
             "seal-rules",
@@ -120,7 +122,7 @@ fn built_from_embedded_package_without_db() {
     assert_eq!(registry.package().key(), "core");
     assert_eq!(registry.package().hash.len(), 64);
     let keys: Vec<&str> = registry.catalog().entries().map(|e| e.key.as_str()).collect();
-    assert_eq!(keys.len(), 29);
+    assert_eq!(keys.len(), 30);
     assert!(keys.contains(&"FORMULA"));
     for collection in registry.collections() {
         let audit: Vec<&str> = collection.fields.iter().take(4).map(Field::name).collect();
@@ -386,6 +388,7 @@ fn service_grantable_defaults_and_seeds() {
             "MANAGE_WORKFLOWS",
             "OFFBOARD_ORG_NODES",
             "OVERRIDE_SEAL",
+            "RUN_CALCULATIONS",
             "VIEW_AUDIT",
             "WRITE_AUDIT",
         ]

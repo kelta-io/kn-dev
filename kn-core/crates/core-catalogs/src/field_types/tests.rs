@@ -48,6 +48,7 @@ fn phase_2_entries_build_a_catalog() {
             "BOOLEAN",
             "DATE",
             "DATETIME",
+            "DEFINED_VALUES",
             "DOUBLE",
             "EMAIL",
             "ENTITLEMENTS",
@@ -71,7 +72,7 @@ fn phase_2_entries_build_a_catalog() {
             "ROLLUP_SUMMARY_DATETIME",
             "STRING",
             "TEXT",
-            "URL"
+            "URL",
         ]
     );
     let money = catalog.get("MONEY").unwrap();

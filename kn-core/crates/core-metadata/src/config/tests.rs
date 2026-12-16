@@ -28,6 +28,7 @@ fn phase1_types() {
             "collections",
             "components",
             "connected-apps",
+            "connectors",
             "credential-types",
             "credentials",
             "currencies",
