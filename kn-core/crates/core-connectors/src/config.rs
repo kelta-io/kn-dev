@@ -93,7 +93,7 @@ impl AllowedCallers {
 }
 
 /// An operation's polling (R15).
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, serde::Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Poll {
     /// The read operation to run.

@@ -7271,6 +7271,7 @@
   docs: []
   tests:
     - "kn-dev:acceptance/automation/tests/api-operations.spec.ts"
+    - "kn-dev:acceptance/automation/tests/connectors.spec.ts"
   notes: |
     `api_call_idempotency` backs JdbcIdempotencyStore for CALL_API; API operations become `flow-tools` entries in Kelta Next.
     spec: specs/p6/10-api-operations.md (apis, egress-hosts, the api-operation tool; no replay cache, C9).
@@ -9497,7 +9498,7 @@
 
 - id: connectors.framework
   name: "Vendor connectors (framework)"
-  area: connectors
+  area: external-data
   decision: change
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/16"
@@ -9511,7 +9512,7 @@
 
 - id: connectors.inbound
   name: "Vendor connectors (inbound)"
-  area: connectors
+  area: external-data
   decision: change
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/16"
@@ -9525,7 +9526,7 @@
 
 - id: connectors.oauth2-credential
   name: "Vendor connectors (oauth2-credential)"
-  area: connectors
+  area: external-data
   decision: change
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/16"
@@ -9539,7 +9540,7 @@
 
 - id: connectors.request-log
   name: "Vendor connectors (request-log)"
-  area: connectors
+  area: external-data
   decision: change
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/16"
@@ -9916,3 +9917,81 @@
     - "kn-dev:acceptance/api/tests/audit-chain.spec.ts"
   notes: |
     The offline verifier, the command, the export builder, `POST /api/audit-exports` with its part fetch and erasure, and the online verification are built for the tenant chain; the platform scope (R40) is not.
+
+- id: connectors.framework
+  name: "Vendor connectors: api- or module-backed operations with enablement, limits, retry, records and a test double"
+  area: external-data
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/16"
+  target: { repo: kn-core, phase: 10 }
+  status: partial
+  owns:
+    - "system-collection:connectors"
+    - "table:connector"
+  docs:
+    - "kn-dev:specs/p10/16-vendor-connectors.md"
+  tests:
+    - "kn-dev:acceptance/automation/tests/connectors.spec.ts"
+    - "kn-dev:acceptance/modules/tests/connector-modules.spec.ts"
+  notes: |
+    spec: specs/p10/16-vendor-connectors.md. Built: the contracts, the vault types and capabilities, core-connectors (the call function and its rules), the request store and the inbound decision; the rest is listed in the spec's Status line.
+    deferred: flow tool dispatch and the waiting task, the api-backed sender and OAuth 2.0 token mint, the public routes and the module port — slice p10/16 (spec p10/16 R25-R30)
+
+- id: connectors.inbound
+  name: "Signed inbound vendor messages matched to requests by external reference"
+  area: external-data
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/16"
+  target: { repo: kn-core, phase: 10 }
+  status: partial
+  owns:
+    - "route:public:POST /{slug}/connector-events/{connector}"
+    - "table:connector_event"
+  docs:
+    - "kn-dev:specs/p10/16-vendor-connectors.md"
+  tests:
+    - "kn-dev:acceptance/automation/tests/connectors-inbound.spec.ts"
+  notes: |
+    spec: specs/p10/16-vendor-connectors.md. Built: the contracts, the vault types and capabilities, core-connectors (the call function and its rules), the request store and the inbound decision; the rest is listed in the spec's Status line.
+    deferred: flow tool dispatch and the waiting task, the api-backed sender and OAuth 2.0 token mint, the public routes and the module port — slice p10/16 (spec p10/16 R25-R30)
+
+- id: connectors.oauth2-credential
+  name: "OAuth 2.0 client-credentials credential with a sealed, single-flight token; api-key in a path segment"
+  area: external-data
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/16"
+  target: { repo: kn-core, phase: 10 }
+  status: partial
+  owns:
+    - "credential-type:oauth2-client-credentials"
+    - "table:connector_token"
+  docs:
+    - "kn-dev:specs/p10/16-vendor-connectors.md"
+  tests:
+    - "kn-dev:acceptance/automation/tests/connectors.spec.ts"
+    - "kn-dev:acceptance/automation/tests/credentials.spec.ts"
+  notes: |
+    spec: specs/p10/16-vendor-connectors.md. Built: the contracts, the vault types and capabilities, core-connectors (the call function and its rules), the request store and the inbound decision; the rest is listed in the spec's Status line.
+    deferred: flow tool dispatch and the waiting task, the api-backed sender and OAuth 2.0 token mint, the public routes and the module port — slice p10/16 (spec p10/16 R25-R30)
+
+- id: connectors.request-log
+  name: "The connector request log: status, idempotency, allowlisted exchange"
+  area: external-data
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/16"
+  target: { repo: kn-core, phase: 10 }
+  status: partial
+  owns:
+    - "system-collection:connector-requests"
+    - "table:connector_request"
+  docs:
+    - "kn-dev:specs/p10/16-vendor-connectors.md"
+  tests:
+    - "kn-dev:acceptance/automation/tests/connectors.spec.ts"
+  notes: |
+    spec: specs/p10/16-vendor-connectors.md. Built: the contracts, the vault types and capabilities, core-connectors (the call function and its rules), the request store and the inbound decision; the rest is listed in the spec's Status line.
+    deferred: flow tool dispatch and the waiting task, the api-backed sender and OAuth 2.0 token mint, the public routes and the module port — slice p10/16 (spec p10/16 R25-R30)

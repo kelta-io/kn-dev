@@ -24,6 +24,7 @@ mod concurrency;
 pub mod config;
 pub mod config_git;
 pub mod connected_apps;
+pub mod connectors;
 pub mod data_snapshots;
 pub mod decision_tools;
 pub mod documents;

@@ -177,6 +177,8 @@ pub struct Update {
     pub duration_ms: u64,
     /// The output kept for a replay (the validated body; never persisted in a column of the log).
     pub output: Option<Value>,
+    /// Seconds until the next attempt, for a `QUEUED` update (R15).
+    pub next_attempt_after: Option<u64>,
 }
 
 /// The limits' answer.
@@ -462,6 +464,7 @@ pub async fn execute<S: Store, N: Sender>(
                 response_bytes: 0,
                 duration_ms: 0,
                 output: None,
+                next_attempt_after: None,
             };
             deps.store.finish(id, Status::Sending, update).await?;
             return Ok(Outcome {
@@ -530,7 +533,9 @@ pub async fn execute<S: Store, N: Sender>(
         let asynchronous = call.asynchronous || connector.retry.is_async();
         let retry_after = update.error.as_ref().and_then(|f| f.retry_after_seconds);
         if asynchronous && connector.retry.retries_after(attempt, name) {
-            requeue_after = Some(connector.retry.delay_seconds(attempt, (deps.unit)(), retry_after));
+            let delay = connector.retry.delay_seconds(attempt, (deps.unit)(), retry_after);
+            requeue_after = Some(delay);
+            update.next_attempt_after = Some(delay);
             update.status = Status::Queued;
         } else if let Some(failure) = update
             .error
@@ -578,6 +583,7 @@ fn classify(
         response_bytes: 0,
         duration_ms,
         output: None,
+        next_attempt_after: None,
     };
     let answer = match answered {
         Ok(answer) => answer,

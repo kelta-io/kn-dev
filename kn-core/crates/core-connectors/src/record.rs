@@ -11,7 +11,7 @@ pub const RECORD_CLASSIFIED: &str = "recordClassified";
 pub const DEFAULT_MAX_BYTES: usize = 16 * 1024;
 
 /// An operation's `record` member plus the connector's `allowPii`.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields, default)]
 pub struct Policy {
     /// Pointers into the input.

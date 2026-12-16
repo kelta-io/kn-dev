@@ -16,6 +16,7 @@ pub mod collection_schema;
 pub mod collections;
 pub mod conditions;
 pub mod config;
+pub mod connectors;
 pub mod currencies;
 pub mod decisions;
 pub mod define;

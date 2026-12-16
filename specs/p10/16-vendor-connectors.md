@@ -1,6 +1,6 @@
 # P10.16 — Vendor connectors: calling outside systems, and hearing back from them
 
-> **Status:** ⚪ Draft (2026-12-15). **Security slice.** It adds vault credential types and a verify-only
+> **Status:** 🟡 Partly built (2026-12-16): see "Build status" below. Draft of 2026-12-15 otherwise. **Security slice.** It adds vault credential types and a verify-only
 > vault capability (kn-core `core-vault`), a public unauthenticated inbound route (kn-core internal
 > routes and the receiver), and a new caller of outbound destinations chosen by a tenant
 > (`kn-sdk-rust` `kn-egress`): all paths in `.github/security-paths.yaml` (kn-core's vault, internal
@@ -222,6 +222,30 @@ For Craig. Each has my recommendation.
 6. **Self-test signed message (R38).** Signing in the vault so the key stays put needs a second capability. *Recommend allowing it*; otherwise the inbound path is only testable by a real vendor.
 7. **Which system module may call connectors?** R29 requires a platform setting and the connector's list. *Recommend both*: a tenant admin must not be able to make a system module call a destination alone.
 8. **Orphans (R23).** Keep them, bounded (`connectors.events.max-orphans` per connector, default 1000, oldest dropped), visible in a view. *Recommend yes*; the race between a vendor's fast callback and our own commit is real.
+
+## Build status (2026-12-16)
+
+**Built and tested:** the vault types `oauth2-client-credentials` and `connector-webhook-secret`, `api-key` with
+`in: path`, the verify-only `connectors.inbound` capability and its self-test (R5-R9, R24, R38 core);
+`core-connectors` (the call function, status machine, retry and backoff, idempotency, record allowlist,
+double mode, inbound matching, limits; R11-R18, R22, R31-R35, R41); the `connectors`, `connector-requests` and
+`connector-events` collections, migration `0320`, permissions and `connectors.*` settings (R1, R10, R42);
+the SQL request store with outbox events and the inbound decision in kn-core (R12, R18, R22, R23, R27, R31-R33);
+the `connector-rules` validation hook (R1-R3, R13, R15, R17, R35 on save); the inventory rows.
+
+**Not built (next session):** the api-backed sender over `api_calls` and the OAuth 2.0 token mint with its
+single-flight lock (R6, R9 runtime); the module sender and the `<module>.connector` port (R4, R30); the public
+route `/{slug}/connector-events/{connector}` and its registry (R20, R21); the flow tools, the awaiting task and
+cancellation (R25, R26, R28); the `connector.attempt` job, polling and retention (R14, R15, R19); the doors of R29/R30;
+audit event types (R40); `kn-conformance` connector kit and the vendor stand-in (R36, R37); the contracts under
+`kn-protocol` (OpenAPI, schemas, error codes); seeded pages (R43); docs pages and the runbook.
+
+**Open questions resolved in code:** Q1-Q8 as recommended. Additions the spec lacked: a request may move
+`SENDING -> QUEUED` (an async retry requeue) and `QUEUED -> FAILED/CANCELLED`; an api-backed connector keeps the
+per-operation extras (`reference`, `record`, `awaitsCallback`, `poll`, `errorCodePath`, `safeToTest`, `testInput`)
+in an `operationSettings` member keyed by operation, because `apis` items cannot carry them (R3); a replay of a
+terminal request answers its allowlisted `response`, since no raw body is stored (R11, R17); the tenant's call
+budget (R32) lives in `connector_call_budget`.
 
 ## 6. Test map
 
