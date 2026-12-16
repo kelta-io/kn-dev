@@ -336,6 +336,23 @@ impl TestDatabase {
         admin.execute(AssertSqlSafe(sql.to_owned())).await.map(|_| ())
     }
 
+    /// Runs the query `sql` as the `DATABASE_URL` superuser and returns every column of every row
+    /// as text (`NULL` is `None`): for a test that reads what the database holds, such as a
+    /// published analytics view (kn-dev spec p10/17).
+    pub async fn rows_as_superuser(&self, sql: &str) -> Vec<Vec<Option<String>>> {
+        use sqlx::Row as _;
+        let mut admin = self.admin().await;
+        let rows = setup(
+            admin
+                .fetch_all(AssertSqlSafe(format!(
+                    "SELECT ARRAY(SELECT e.value FROM json_each_text(row_to_json(q)) e) FROM ({sql}) q"
+                )))
+                .await,
+            "read rows as the superuser",
+        );
+        rows.iter().map(|row| row.get::<Vec<Option<String>>, _>(0)).collect()
+    }
+
     /// Runs `sql` as `migrate` does: the app role after `SET ROLE kn_platform`. Objects it
     /// creates belong to `kn_platform`, and `session_user` is the app role.
     ///

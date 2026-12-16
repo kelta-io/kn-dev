@@ -172,6 +172,7 @@ fn collection(name: &str, display_name: &str, table: &str, kind: Kind, fields: V
         module_write: None,
         writable_by: None,
         native_write: None,
+        analytics_exposable: false,
         field_grants: true,
         tenancy: Tenancy::Tenant,
         kind,

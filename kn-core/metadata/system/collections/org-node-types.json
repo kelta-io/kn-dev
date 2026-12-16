@@ -4,6 +4,7 @@
   "description": "The kinds of node a tenant's org tree holds (kn-dev spec p9/01 R1-R5): each type names the types a node of it may sit under. Core's package seeds `root`, the root node's type, which lists none. Members read them; MANAGE_ORG_TREE writes them. A type a node has, or another type lists, cannot be deleted.",
   "table": "org_node_type",
   "fieldGrants": false,
+  "analyticsExposable": true,
   "naturalKey": [
     "name"
   ],

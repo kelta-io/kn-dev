@@ -333,27 +333,37 @@ fn plan_view(
             "The org node the record belongs to.",
         ));
     }
+    // The automatic columns lead, so a column added to the declaration is appended and never moves
+    // them (R28 is append-only by position).
+    let mut lead = 0;
     for (name, physical, ty, description) in always {
         if !columns
             .iter()
             .any(|c| c.source.as_deref() == Some(physical) && c.name == name)
             && !columns.iter().any(|c| c.name == name)
         {
-            columns.push(AnalyticsColumn {
-                name: name.to_owned(),
-                source: Some(physical.to_owned()),
-                ty,
-                redaction: DbRedaction::None,
-            });
-            contract.push(ContractColumn {
-                name: name.to_owned(),
-                data_type: type_name(ty),
-                description: description.to_owned(),
-                classification: "none".into(),
-                redaction: "none".into(),
-                nullable: name == "org_node_id",
-                source_field: name.to_owned(),
-            });
+            columns.insert(
+                lead,
+                AnalyticsColumn {
+                    name: name.to_owned(),
+                    source: Some(physical.to_owned()),
+                    ty,
+                    redaction: DbRedaction::None,
+                },
+            );
+            contract.insert(
+                lead,
+                ContractColumn {
+                    name: name.to_owned(),
+                    data_type: type_name(ty),
+                    description: description.to_owned(),
+                    classification: "none".into(),
+                    redaction: "none".into(),
+                    nullable: name == "org_node_id",
+                    source_field: name.to_owned(),
+                },
+            );
+            lead += 1;
         }
     }
     let filter_sql = match &view.filter {
@@ -377,6 +387,7 @@ fn plan_view(
         DataView {
             name: view.name.clone(),
             table: source.table.clone(),
+            public: source.system,
             collection: source.name.clone(),
             columns,
             filter_sql,
@@ -611,8 +622,13 @@ mod tests {
             json!({"redaction": {"mask": {"keepLeft": 0, "keepRight": 4}}})
         )]));
         let planned = run(masked, json!({}), OFF, None).unwrap();
-        assert_eq!(planned.contract.views[0].columns[0].redaction, "mask(0,4)");
-        assert_eq!(planned.contract.views[0].columns[0].classification, "pii");
+        let ssn = planned.contract.views[0]
+            .columns
+            .iter()
+            .find(|c| c.name == "ssn")
+            .unwrap();
+        assert_eq!(ssn.redaction, "mask(0,4)");
+        assert_eq!(ssn.classification, "pii");
         let sensitive = view(json!([col("rating", json!({"redaction": "hash"}))]));
         assert_eq!(
             run(sensitive.clone(), json!({}), ON, None).unwrap_err()[0].reason,
@@ -665,8 +681,8 @@ mod tests {
         )
         .unwrap();
         let names: Vec<_> = ok.contract.views[0].columns.iter().map(|c| c.name.as_str()).collect();
-        assert_eq!(names, ["total", "placed", "id", "updated_at", "org_node_id"]);
-        assert_eq!(ok.contract.views[0].columns[0].data_type, "numeric(18,2)");
+        assert_eq!(names, ["id", "updated_at", "org_node_id", "total", "placed"]);
+        assert_eq!(ok.contract.views[0].columns[3].data_type, "numeric(18,2)");
         assert!(!names.contains(&"tenant_id"));
         assert!(
             run(
@@ -716,8 +732,14 @@ mod tests {
                 column: "status".into()
             }]
         );
-        assert_eq!(again.views[0].columns[0].source, None);
-        assert_eq!(again.contract.views[0].columns[0].data_type, "text");
+        let status = again.views[0].columns.iter().find(|c| c.name == "status").unwrap();
+        assert_eq!(status.source, None);
+        let status = again.contract.views[0]
+            .columns
+            .iter()
+            .find(|c| c.name == "status")
+            .unwrap();
+        assert_eq!(status.data_type, "text");
         assert!(plan("sales", &declaration, &world_now, &Eq, OFF, None).is_err());
     }
 

@@ -813,6 +813,7 @@ org-nodes on AnyUpdate: org-nodes.externalKey
 org-nodes on AnyUpdate: org-nodes.nodeType
 org-nodes on AnyUpdate: org-nodes.parent
 org-nodes on AnyUpdate: org-nodes.status
+org-nodes on Delete: org-nodes.name
 org-nodes on Delete: org-nodes.parent
 org-assignments on AnyUpdate: org-assignments.orgNode
 org-assignments on AnyUpdate: org-assignments.profile
@@ -936,10 +937,8 @@ field-definition-sets on AnyUpdate: field-definition-sets.field
 field-definition-sets on AnyUpdate: field-definition-sets.selector
 field-definition-sets on AnyUpdate: field-definition-sets.status
 field-definition-sets on AnyUpdate: field-definition-sets.version
-field-definition-sets on Delete: field-definition-sets.status
 field-definitions on write set: field-definitions.set
 field-definitions on AnyUpdate: field-definitions.set
-field-definitions on Delete: field-definitions.set
 lifecycles on write collection: collections.name
 lifecycles on write field: collections.name
 lifecycles on write field: fields.collectionId
@@ -1019,7 +1018,15 @@ analytics-schemas on write name: analytics-schemas.name
 analytics-schemas on write name: analytics-schemas.version
 analytics-schemas on write version: analytics-schemas.name
 analytics-schemas on write version: analytics-schemas.version
+analytics-schemas on AnyUpdate: analytics-schemas.name
+analytics-schemas on AnyUpdate: analytics-schemas.policy
+analytics-schemas on AnyUpdate: analytics-schemas.status
+analytics-schemas on AnyUpdate: analytics-schemas.sunsetAt
+analytics-schemas on AnyUpdate: analytics-schemas.supersedes
+analytics-schemas on AnyUpdate: analytics-schemas.version
+analytics-schemas on AnyUpdate: analytics-schemas.views
 analytics-schemas on Delete: analytics-schemas.name
+analytics-schemas on Delete: analytics-schemas.status
 analytics-schemas on Delete: analytics-schemas.version
 calendars on Delete: calendars.key
 snapshot-specs on write name: snapshot-specs.name

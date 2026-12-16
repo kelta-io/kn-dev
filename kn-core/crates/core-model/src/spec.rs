@@ -986,6 +986,11 @@ pub struct CollectionSpec {
     /// reads or writes its rows with no read scope to enforce one (spec p2/24). Absent: true.
     #[serde(default = "field_grants_default", skip_serializing_if = "is_true")]
     pub field_grants: bool,
+    /// A system collection an `analytics-schemas` view may read (kn-dev spec p10/17 R2): core's
+    /// package sets it for `org-nodes` and `org-node-types` only. A user collection is always
+    /// exposable by the tenant; this attribute is closed on every other system collection.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub analytics_exposable: bool,
     /// `tenant`, or `self` for the kernel `tenants` only.
     #[serde(default, skip_serializing_if = "Tenancy::is_default")]
     pub tenancy: Tenancy,

@@ -693,6 +693,49 @@
       "since": "p6/12"
     },
     {
+      "key": "core.analytics.maintain",
+      "displayName": "Analytics maintenance",
+      "description": "Retires deprecated analytics declarations at their sunset, revokes expired analytics grants, and prunes tombstones past analytics.tombstone.retention-days (kn-dev spec p10/17 R16, R24, R30).",
+      "owner": "core",
+      "scopes": [
+        "tenant"
+      ],
+      "runsAs": "system",
+      "parametersSchema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "retired",
+          "expiredGrants",
+          "prunedTombstones"
+        ],
+        "properties": {
+          "retired": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "expiredGrants": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "prunedTombstones": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "timeoutSeconds": 600,
+      "retry": {
+        "maxAttempts": 3,
+        "backoffSeconds": 60
+      },
+      "since": "p10/17"
+    },
+    {
       "key": "core.snapshots.retention",
       "displayName": "Snapshot retention",
       "description": "Deletes data snapshots whose retainUntil is past and that no LOOKUP field references, each with its items and a data-snapshot.deleted event (reason retention, the digest, never content). Never a dry run; matched and deleted count snapshots (kn-dev spec p10/07 R20, R21).",

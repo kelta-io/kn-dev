@@ -363,6 +363,7 @@ impl UserCollection {
             module_write: None,
             writable_by: None,
             native_write: None,
+            analytics_exposable: false,
             field_grants: true,
             tenancy: Tenancy::Tenant,
             kind: Kind::Data,

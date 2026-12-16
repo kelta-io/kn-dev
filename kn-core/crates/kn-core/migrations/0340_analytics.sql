@@ -131,11 +131,44 @@ CREATE FUNCTION kn_analytics_hash(tenant uuid, declaration text, value text) RET
     LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public
     AS $$
         SELECT encode(sha256(k.opad || sha256(k.ipad || convert_to(value, 'UTF8'))), 'hex')
-          FROM public.analytics_key k WHERE k.tenant_id = tenant AND k.declaration = declaration
+          FROM public.analytics_key k
+         WHERE k.tenant_id = kn_analytics_hash.tenant AND k.declaration = kn_analytics_hash.declaration
     $$;
 REVOKE ALL ON FUNCTION kn_analytics_hash(uuid, text, text) FROM PUBLIC;
 DO $$ BEGIN
     EXECUTE format('REVOKE ALL ON FUNCTION kn_analytics_hash(uuid, text, text) FROM %I, kn_org_root', session_user);
+END $$;
+
+-- R10: the key of a (tenant, declaration), made inside the database from the server's random source
+-- (two v4 uuids) and never returned: HMAC-SHA-256's ipad and opad halves of a 32-byte key. Run by
+-- the DDL session (kn_platform) when a declaration with a `hash` column is applied; idempotent.
+CREATE FUNCTION kn_analytics_ensure_key(p_tenant uuid, p_declaration text) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public
+    AS $$
+DECLARE
+    k bytea := uuid_send(gen_random_uuid()) || uuid_send(gen_random_uuid());
+    ipad bytea := ''::bytea;
+    opad bytea := ''::bytea;
+BEGIN
+    IF EXISTS (SELECT 1 FROM public.analytics_key WHERE tenant_id = p_tenant AND declaration = p_declaration) THEN
+        RETURN;
+    END IF;
+    FOR i IN 0..31 LOOP
+        ipad := ipad || set_byte('\x00'::bytea, 0, get_byte(k, i) # 54);
+        opad := opad || set_byte('\x00'::bytea, 0, get_byte(k, i) # 92);
+    END LOOP;
+    FOR i IN 32..63 LOOP
+        ipad := ipad || '\x36'::bytea;
+        opad := opad || '\x5c'::bytea;
+    END LOOP;
+    INSERT INTO public.analytics_key (id, tenant_id, declaration, ipad, opad, updated_at)
+    VALUES (gen_random_uuid(), p_tenant, p_declaration, ipad, opad, clock_timestamp())
+    ON CONFLICT (tenant_id, declaration) DO NOTHING;
+END
+$$;
+REVOKE ALL ON FUNCTION kn_analytics_ensure_key(uuid, text) FROM PUBLIC;
+DO $$ BEGIN
+    EXECUTE format('REVOKE ALL ON FUNCTION kn_analytics_ensure_key(uuid, text) FROM %I, kn_org_root', session_user);
 END $$;
 
 -- R24: a platform grant of a database login to one tenant's published schemas. No tenant_id
@@ -158,3 +191,7 @@ CREATE TABLE analytics_grant (
 CREATE INDEX analytics_grant_tenant ON analytics_grant (tenant, id);
 ALTER TABLE analytics_grant ENABLE ROW LEVEL SECURITY;
 ALTER TABLE ONLY analytics_grant FORCE ROW LEVEL SECURITY;
+-- A tenant's own transaction reads (never writes) the grants that name it, so applying a declaration
+-- grants the logins already approved (R24); the platform's routes run as kn_platform.
+CREATE POLICY tenant_read ON analytics_grant FOR SELECT
+    USING (tenant = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)));

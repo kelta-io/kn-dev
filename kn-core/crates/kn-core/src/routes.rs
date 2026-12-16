@@ -309,6 +309,7 @@ fn table(routes: Routes<CoreState>) -> Routes<CoreState> {
     let routes = CoreRealtime::add(routes);
     let routes = core_search::api::add::<CoreState, RecordGate>(routes);
     let routes = crate::vault::add(routes);
+    let routes = crate::analytics::grants::add(routes);
     let routes = crate::config_git::add(routes);
     let routes = crate::federation::add(routes);
     // Kn-dev spec p6/09 C1, C12: the bulk job create and its results.

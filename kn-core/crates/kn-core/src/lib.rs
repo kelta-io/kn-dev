@@ -10,6 +10,7 @@
 //! tasks, background tasks and health checks here, and nowhere else.
 
 pub mod admission;
+pub mod analytics;
 pub mod api_calls;
 pub mod audit;
 pub mod audit_chain;
@@ -903,6 +904,17 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
                     (
                         audit_chain::keys::ROTATE_TYPE,
                         audit_chain::keys::Rotation::new(db.clone(), settings.clone(), field_keys.clone()),
+                    ),
+                    // Kn-dev spec p10/17 R16, R24, R30: the retire at the sunset, the grant expiry and
+                    // the tombstone prune.
+                    (
+                        analytics::jobs::MAINTAIN_TYPE,
+                        analytics::jobs::Maintain::new(
+                            records.db().clone(),
+                            records.settings().clone(),
+                            documents_emitter.clone(),
+                            records.engine().pipeline().registry_arc(),
+                        ),
                     ),
                     (
                         audit_chain::retention::KEY,

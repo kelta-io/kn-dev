@@ -403,6 +403,21 @@ fn filtered(source: &Source, query: &ListQuery) -> SelectStatement {
     filtered_by(source, &query.filters)
 }
 
+/// The `WHERE` text of `filters` ANDed over the alias `t`, values inlined and escaped by sea-query
+/// (kn-dev spec p10/17 R11): a published view's definition cannot bind a parameter, and no part of
+/// the text comes from a caller but through the grammar's typed conditions.
+pub fn filter_text(filters: &[Condition]) -> String {
+    let mut select = Query::select();
+    select.expr(Expr::val(1)).from(Alias::new(T));
+    for term in filters {
+        select.and_where(condition(term));
+    }
+    let text = select.to_string(PostgresQueryBuilder);
+    text.split_once(" WHERE ")
+        .map(|(_, clause)| clause.to_owned())
+        .unwrap_or_default()
+}
+
 /// The table with its tenant predicate and `filters` (ANDed), selecting nothing yet.
 pub fn filtered_by(source: &Source, filters: &[Condition]) -> SelectStatement {
     let mut select = source.select();

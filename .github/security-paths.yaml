@@ -783,6 +783,9 @@ paths:
   - path: /kn-sdk-rust/crates/kn-db/src/analytics.rs
     spec: p10/17
     reason: "renders the published views a read-only login reads, with the tenant baked in, and checks the reader role and the catalog (R13-R16, R21-R23, R38)"
+  - path: /kn-core/crates/kn-core/src/analytics/
+    spec: p10/17
+    reason: "the grants route and the maintenance job: which login reads which tenant's published schemas, and their revoke on expiry (R22, R24, R25, R30)"
   - path: /kn-core/crates/core-metadata/src/tombstone.rs
     spec: p10/17
     reason: "the tombstone every hard delete writes in its own transaction (R16)"

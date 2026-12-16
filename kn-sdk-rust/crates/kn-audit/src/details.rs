@@ -407,6 +407,26 @@ details! {
     "record.seal-overridden" => RecordSealOverridden { collection: String, rules: Vec<String>, operation: String, fields: Vec<String> }
     /// `seal-rule.changed` (kn-dev spec p2/47 R15): the rule's collection and name, and how it changed.
     "seal-rule.changed" => SealRuleChanged { collection_id: Uuid, rule: String, change: String }
+    /// `analytics-schema.applied` (kn-dev spec p10/17 R41): names and counts, never a value.
+    "analytics-schema.applied" => AnalyticsSchemaApplied { name: String, version: i64, columns: Vec<String> }
+    /// `analytics-schema.deprecated` (kn-dev spec p10/17 R41): names and counts, never a value.
+    "analytics-schema.deprecated" => AnalyticsSchemaDeprecated { name: String, version: i64, sunset_at: Option<String> }
+    /// `analytics-schema.retired` (kn-dev spec p10/17 R41): names and counts, never a value.
+    "analytics-schema.retired" => AnalyticsSchemaRetired { name: String, version: i64 }
+    /// `analytics-schema.blocked` (kn-dev spec p10/17 R41): names and counts, never a value.
+    "analytics-schema.blocked" => AnalyticsSchemaBlocked { name: String, version: i64, columns: Vec<String>, reason: String }
+    /// `analytics-schema.changed` (kn-dev spec p10/17 R41): names and counts, never a value.
+    "analytics-schema.changed" => AnalyticsSchemaChanged { name: String, version: i64, kind: String, view: Option<String>, column: Option<String> }
+    /// `analytics-grant.created` (kn-dev spec p10/17 R41): names and counts, never a value.
+    "analytics-grant.created" => AnalyticsGrantCreated { role: String, tenant_id: Uuid, org_node_id: Option<Uuid>, declarations: Vec<String> }
+    /// `analytics-grant.deleted` (kn-dev spec p10/17 R41): names and counts, never a value.
+    "analytics-grant.deleted" => AnalyticsGrantDeleted { role: String, tenant_id: Uuid, org_node_id: Option<Uuid>, declarations: Vec<String> }
+    /// `analytics-grant.expired` (kn-dev spec p10/17 R41): names and counts, never a value.
+    "analytics-grant.expired" => AnalyticsGrantExpired { role: String, tenant_id: Uuid }
+    /// `analytics-role.unsafe` (kn-dev spec p10/17 R41): names and counts, never a value.
+    "analytics-role.unsafe" => AnalyticsRoleUnsafe { role: String, problem: String }
+    /// `analytics.replica-lag` (kn-dev spec p10/17 R41): names and counts, never a value.
+    "analytics.replica-lag" => AnalyticsReplicaLag { lag_seconds: i64, max_seconds: i64 }
     /// `lifecycle.changed` (kn-dev spec p10/01 R32): the lifecycle's collection and name, and how it changed.
     "lifecycle.changed" => LifecycleChanged { collection: String, lifecycle: String, change: String }
     /// `data-snapshot.captured` (kn-dev spec p10/07 R24): the spec, the digest and the item counts by kind; never a value.

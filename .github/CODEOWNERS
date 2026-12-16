@@ -521,6 +521,8 @@
 /kn-core/crates/core-analytics/ @cklinker
 # spec p10/17: renders the published views a read-only login reads, with the tenant baked in, and checks the reader role and the catalog (R13-R16, R21-R23, R38)
 /kn-sdk-rust/crates/kn-db/src/analytics.rs @cklinker
+# spec p10/17: the grants route and the maintenance job: which login reads which tenant's published schemas, and their revoke on expiry (R22, R24, R25, R30)
+/kn-core/crates/kn-core/src/analytics/ @cklinker
 # spec p10/17: the tombstone every hard delete writes in its own transaction (R16)
 /kn-core/crates/core-metadata/src/tombstone.rs @cklinker
 # spec p10/20: decides when scheduled jobs run, whether a day is a working day and when a period's cutoff passes (R10–R14, R21–R24)

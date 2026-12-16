@@ -3128,3 +3128,148 @@ eventTypes:
     detailsSchema: {"type": "object", "additionalProperties": false, "required": ["appId", "clientId", "scope", "grantsRevoked"], "properties": {"appId": {"type": ["string", "null"], "format": "uuid"}, "clientId": {"type": "string", "maxLength": 512, "pattern": "^(kca_[0-9a-hjkmnp-tv-z]{26}|https://.+)$"}, "scope": {"type": "array", "items": {"type": "string", "enum": ["openid", "profile", "email", "api"]}, "maxItems": 4, "uniqueItems": true, "minItems": 0}, "grantsRevoked": {"type": "integer", "minimum": 0}, "resource": {"type": "string", "maxLength": 2048, "pattern": "^https?://"}, "clientName": {"type": "string", "minLength": 1, "maxLength": 100}, "clientHost": {"type": "string", "maxLength": 253}}}
     since: p5/09
     examples: [examples/audit.consent.withdrawn.json]
+  - eventType: analytics-schema.applied
+    displayName: "Analytics schema applied"
+    description: "An `analytics-schemas` declaration was saved and its published schema rendered (kn-dev spec p10/17 R41). The target is the declaration; details hold its name, version and the published column names, never a value."
+    category: config
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.analytics-schema.applied
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: info
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["name", "version", "columns"], "properties": {"name": {"type": "string", "maxLength": 40}, "version": {"type": "integer", "minimum": 1}, "columns": {"type": "array", "items": {"type": "string", "maxLength": 130}}}}
+    since: p10/17
+    examples: [examples/audit.analytics-schema.applied.json]
+  - eventType: analytics-schema.deprecated
+    displayName: "Analytics schema deprecated"
+    description: "A declaration was deprecated: its sunset date is set (kn-dev spec p10/17 R30, R41)."
+    category: config
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.analytics-schema.deprecated
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: warning
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["name", "version", "sunsetAt"], "properties": {"name": {"type": "string", "maxLength": 40}, "version": {"type": "integer", "minimum": 1}, "sunsetAt": {"type": ["string", "null"]}}}
+    since: p10/17
+    examples: [examples/audit.analytics-schema.deprecated.json]
+  - eventType: analytics-schema.retired
+    displayName: "Analytics schema retired"
+    description: "A declaration was retired: its published schema and the grants on it are gone (kn-dev spec p10/17 R30, R41)."
+    category: config
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.analytics-schema.retired
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: warning
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["name", "version"], "properties": {"name": {"type": "string", "maxLength": 40}, "version": {"type": "integer", "minimum": 1}}}
+    since: p10/17
+    examples: [examples/audit.analytics-schema.retired.json]
+  - eventType: analytics-schema.blocked
+    displayName: "Analytics schema blocked"
+    description: "A declaration is blocked: a published column's field was reclassified and its value is now null, or the catalog self-check failed (kn-dev spec p10/17 R31, R38, R41). Details name the columns, never a value."
+    category: config
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.analytics-schema.blocked
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: warning
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["name", "version", "columns", "reason"], "properties": {"name": {"type": "string", "maxLength": 40}, "version": {"type": "integer", "minimum": 1}, "columns": {"type": "array", "items": {"type": "string", "maxLength": 130}}, "reason": {"enum": ["BLOCKED_COLUMN", "CATALOG_UNSAFE", "ROLE_UNSAFE"]}}}
+    since: p10/17
+    examples: [examples/audit.analytics-schema.blocked.json]
+  - eventType: analytics-schema.changed
+    displayName: "Analytics schema changed"
+    description: "The published surface of a declaration changed: a view or column was added, a redaction tightened, or the declaration deprecated, retired or blocked (kn-dev spec p10/17 R33). It names a kind, a view and a column, never a value."
+    category: config
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.analytics-schema.changed
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: info
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["name", "version", "kind", "view", "column"], "properties": {"name": {"type": "string", "maxLength": 40}, "version": {"type": "integer", "minimum": 1}, "kind": {"enum": ["view_added", "column_added", "deprecated", "sunset_set", "retired", "redaction_tightened", "blocked_column"]}, "view": {"type": ["string", "null"]}, "column": {"type": ["string", "null"]}}}
+    since: p10/17
+    examples: [examples/audit.analytics-schema.changed.json]
+  - eventType: analytics-grant.created
+    displayName: "Analytics grant created"
+    description: "A platform admin granted a database login read access to a tenant's published analytics schemas (kn-dev spec p10/17 R24, R41)."
+    category: config
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.platform.analytics-grant.created
+    stream: KN_AUDIT
+    scope: platform
+    producers: ["kn-core"]
+    audit: true
+    severity: warning
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["role", "tenantId", "orgNodeId", "declarations"], "properties": {"role": {"type": "string", "maxLength": 63}, "tenantId": {"type": "string", "format": "uuid"}, "orgNodeId": {"type": ["string", "null"], "format": "uuid"}, "declarations": {"type": "array", "items": {"type": "string", "maxLength": 40}}}}
+    since: p10/17
+    examples: [examples/audit.analytics-grant.created.json]
+  - eventType: analytics-grant.deleted
+    displayName: "Analytics grant deleted"
+    description: "A platform admin revoked a login's read access to a tenant's published analytics schemas (kn-dev spec p10/17 R24, R41)."
+    category: config
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.platform.analytics-grant.deleted
+    stream: KN_AUDIT
+    scope: platform
+    producers: ["kn-core"]
+    audit: true
+    severity: info
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["role", "tenantId", "orgNodeId", "declarations"], "properties": {"role": {"type": "string", "maxLength": 63}, "tenantId": {"type": "string", "format": "uuid"}, "orgNodeId": {"type": ["string", "null"], "format": "uuid"}, "declarations": {"type": "array", "items": {"type": "string", "maxLength": 40}}}}
+    since: p10/17
+    examples: [examples/audit.analytics-grant.deleted.json]
+  - eventType: analytics-grant.expired
+    displayName: "Analytics grant expired"
+    description: "A grant reached its `expiresAt` and the platform revoked it (kn-dev spec p10/17 R24, R41)."
+    category: config
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.platform.analytics-grant.expired
+    stream: KN_AUDIT
+    scope: platform
+    producers: ["kn-core"]
+    audit: true
+    severity: info
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["role", "tenantId"], "properties": {"role": {"type": "string", "maxLength": 63}, "tenantId": {"type": "string", "format": "uuid"}}}
+    since: p10/17
+    examples: [examples/audit.analytics-grant.expired.json]
+  - eventType: analytics-role.unsafe
+    displayName: "Analytics role unsafe"
+    description: "The read-only analytics role or one of its login members fails the contract of kn-dev spec p10/17 R21, R22: analytics stays off until it is fixed. `problem` is a sentence naming no value."
+    category: config
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.platform.analytics-role.unsafe
+    stream: KN_AUDIT
+    scope: platform
+    producers: ["kn-core"]
+    audit: true
+    severity: warning
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["role", "problem"], "properties": {"role": {"type": "string", "maxLength": 63}, "problem": {"type": "string", "maxLength": 500}}}
+    since: p10/17
+    examples: [examples/audit.analytics-role.unsafe.json]
+  - eventType: analytics.replica-lag
+    displayName: "Analytics replica lag"
+    description: "The analytics read replica lags the primary by more than `analytics.replica.max-lag-seconds` (kn-dev spec p10/17 R34). The platform's own monitor login measured it; no tenant is involved."
+    category: config
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.platform.analytics.replica-lag
+    stream: KN_AUDIT
+    scope: platform
+    producers: ["kn-core"]
+    audit: true
+    severity: warning
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["lagSeconds", "maxSeconds"], "properties": {"lagSeconds": {"type": "integer", "minimum": 0}, "maxSeconds": {"type": "integer", "minimum": 0}}}
+    since: p10/17
+    examples: [examples/audit.analytics.replica-lag.json]

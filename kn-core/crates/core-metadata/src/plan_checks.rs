@@ -142,6 +142,11 @@ pub const CLASSIFIED: &[Classified] = &[
     ),
     plan(FIELDS, "reference-guard", "the plan's own graph (spec p2/31: G1–G5)"),
     apply_only(
+        FIELDS,
+        "analytics-field-guard",
+        "it reads the published analytics declarations: deactivating or retyping a field a published column names is refused when the apply runs (kn-dev spec p10/17 R29)",
+    ),
+    apply_only(
         UI_VIEWS,
         "flow-launch-author",
         "an author limit (kn-dev spec p3/12 C13): it reads the writer's held permissions on the write; \

@@ -1494,6 +1494,12 @@ codes:
     detail: "Version <version> of '<name>' cannot retire before <sunsetAt>"
     since: p10/17
     description: "A retire of an `analytics-schemas` version before its `sunsetAt` has passed (kn-dev spec p10/17 R30): a warehouse pipeline must have its notice."
+  - code: ANALYTICS_SCHEMA_KEPT
+    status: 409
+    title: Conflict
+    detail: "A declaration is retired, never deleted: its name and version stay taken"
+    since: p10/17
+    description: "A delete of an `analytics-schemas` item (kn-dev spec p10/17 R30). Retire it instead: the row keeps its name and version taken so a pipeline never meets a reused one."
   - code: ANALYTICS_ROLE_UNSAFE
     status: 503
     title: Service Unavailable

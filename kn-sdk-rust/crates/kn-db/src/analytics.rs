@@ -197,8 +197,10 @@ pub struct AnalyticsColumn {
 pub struct DataView {
     /// The view's name.
     pub name: String,
-    /// The base table in the tenant's data schema.
+    /// The base table: in the tenant's data schema, or in `public` when [`DataView::public`].
     pub table: String,
+    /// The table is a system collection's, in `public` (R2: `org-nodes`, `org-node-types`).
+    pub public: bool,
     /// The collection's name (the tombstone's `collection`).
     pub collection: String,
     /// The columns; `id` and `updated_at` (sources of the same name) must be among them.
@@ -443,7 +445,11 @@ fn data_view_sql(scope_schema: &SchemaName, tenant: TenantId, view: &DataView) -
             check_identifier("column", source, &[])?;
         }
     }
-    let table = format!("{}.{}", scope_schema.quoted(), quote_identifier(&view.table));
+    let table = if view.public {
+        format!("public.{}", quote_identifier(&view.table))
+    } else {
+        format!("{}.{}", scope_schema.quoted(), quote_identifier(&view.table))
+    };
     let filter = view.filter_sql.as_deref();
 
     // The live branch. With exit markers every row of the collection is listed and a row outside
@@ -653,6 +659,12 @@ pub enum AnalyticsOp {
         /// The table.
         table: String,
     },
+    /// Makes the declaration's `hash` key if it has none (R10): `kn_analytics_ensure_key`, which
+    /// generates the key inside the database and returns nothing.
+    EnsureKey {
+        /// The declaration's name.
+        declaration: String,
+    },
 }
 
 /// The statements of `op` for `scope`'s tenant. Pure.
@@ -666,6 +678,14 @@ pub fn render_op(scope: &crate::tenant::TenantScope, op: &AnalyticsOp) -> Result
         AnalyticsOp::Revoke { schema, role } => render_revoke(schema, role),
         AnalyticsOp::CreateCursorIndex { table } => render_cursor_index(scope.data_schema(), table),
         AnalyticsOp::DropCursorIndex { table } => render_drop_cursor_index(scope.data_schema(), table),
+        AnalyticsOp::EnsureKey { declaration } => {
+            check_declaration(declaration)?;
+            Ok(vec![format!(
+                "SELECT public.kn_analytics_ensure_key('{}'::uuid, {})",
+                scope.id(),
+                literal(declaration)
+            )])
+        }
     }
 }
 
@@ -746,6 +766,29 @@ pub fn render_drop_cursor_index(data_schema: &SchemaName, table: &str) -> Result
         data_schema.quoted(),
         quote_identifier(&cursor_index(table))
     )])
+}
+
+/// [`analytics_role_problems`] for the application's own session in a platform transaction, plus
+/// whether `login` is a login member of the reader role (kn-dev spec p10/17 R22, R24): the
+/// problems (`None`: no reader role), and the membership.
+pub async fn platform_role_check(
+    tx: &mut crate::PlatformTx<'_>,
+    login: &str,
+) -> std::result::Result<(Option<Vec<String>>, bool), sqlx::Error> {
+    let conn = tx.raw();
+    let app: String = sqlx::query_scalar("SELECT session_user::text")
+        .fetch_one(&mut *conn)
+        .await?;
+    let problems = analytics_role_problems(&mut *conn, ANALYTICS_READER_ROLE, &app).await?;
+    let member: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.roleid \
+         JOIN pg_roles u ON u.oid = m.member WHERE r.rolname = $1 AND u.rolname = $2 AND u.rolcanlogin)",
+    )
+    .bind(ANALYTICS_READER_ROLE)
+    .bind(login)
+    .fetch_one(&mut *conn)
+    .await?;
+    Ok((problems, member))
 }
 
 /// Kn-dev spec p10/17 R21, R22: what is wrong with the read-only analytics role `reader`
@@ -1081,6 +1124,7 @@ mod tests {
         DataView {
             name: "orders".into(),
             table: "order".into(),
+            public: false,
             collection: "order".into(),
             columns: vec![
                 column("id", ColumnType::Uuid, Redaction::None),

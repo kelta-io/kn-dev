@@ -145,6 +145,17 @@
       "missedRuns": "once"
     },
     {
+      "name": "analytics-maintain",
+      "description": "Retires analytics declarations at their sunset, expires grants and prunes tombstones (kn-dev spec p10/17 R16, R24, R30).",
+      "jobType": "core.analytics.maintain",
+      "parameters": {},
+      "cron": "11 * * * *",
+      "timeZone": "UTC",
+      "active": true,
+      "overlap": "skip",
+      "missedRuns": "once"
+    },
+    {
       "name": "snapshots-retention",
       "description": "Deletes data snapshots past their retainUntil that nothing references (kn-dev spec p10/07 R20).",
       "jobType": "core.snapshots.retention",

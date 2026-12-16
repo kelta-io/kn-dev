@@ -263,6 +263,10 @@
           ],
           "description": "How an agent reads and writes the rows (kn-dev spec p8/04 R7): required on every\ncollection of core's package and on the kernel's, absent on a user collection."
         },
+        "analyticsExposable": {
+          "description": "A system collection an `analytics-schemas` view may read (kn-dev spec p10/17 R2): core's\npackage sets it for `org-nodes` and `org-node-types` only. A user collection is always\nexposable by the tenant; this attribute is closed on every other system collection.",
+          "type": "boolean"
+        },
         "description": {
           "description": "What the collection holds.",
           "maxLength": 500,
@@ -42214,6 +42218,7 @@
         "read": true,
         "write": "plan"
       },
+      "analyticsExposable": true,
       "description": "The kinds of node a tenant's org tree holds (kn-dev spec p9/01 R1-R5): each type names the types a node of it may sit under. Core's package seeds `root`, the root node's type, which lists none. Members read them; MANAGE_ORG_TREE writes them. A type a node has, or another type lists, cannot be deleted.",
       "displayField": "displayName",
       "displayName": "Org node types",
@@ -42285,6 +42290,7 @@
         "read": true,
         "write": "plan"
       },
+      "analyticsExposable": true,
       "description": "A tenant's org tree (kn-dev spec p9/01): the root, created with the tenant and whose id is the tenant's id, and below it the typed nodes a provider builds (its resellers, customers and their departments). Data, not config: in no tree, export, plan or bundle. Every write holds the tenant's tree lock and keeps the closure exact; read with MANAGE_ORG_TREE or VIEW_SETUP, written with MANAGE_ORG_TREE.",
       "displayField": "name",
       "displayName": "Org nodes",
@@ -65131,6 +65137,49 @@
           "timeoutSeconds": 600
         },
         {
+          "description": "Retires deprecated analytics declarations at their sunset, revokes expired analytics grants, and prunes tombstones past analytics.tombstone.retention-days (kn-dev spec p10/17 R16, R24, R30).",
+          "displayName": "Analytics maintenance",
+          "key": "core.analytics.maintain",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "expiredGrants": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "prunedTombstones": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "retired": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "retired",
+              "expiredGrants",
+              "prunedTombstones"
+            ],
+            "type": "object"
+          },
+          "owner": "core",
+          "parametersSchema": {
+            "additionalProperties": false,
+            "type": "object"
+          },
+          "retry": {
+            "backoffSeconds": 60,
+            "maxAttempts": 3
+          },
+          "runsAs": "system",
+          "scopes": [
+            "tenant"
+          ],
+          "since": "p10/17",
+          "timeoutSeconds": 600
+        },
+        {
           "description": "Deletes data snapshots whose retainUntil is past and that no LOOKUP field references, each with its items and a data-snapshot.deleted event (reason retention, the digest, never content). Never a dry run; matched and deleted count snapshots (kn-dev spec p10/07 R20, R21).",
           "displayName": "Snapshot retention",
           "key": "core.snapshots.retention",
@@ -66026,6 +66075,17 @@
           "jobType": "core.documents.retention",
           "missedRuns": "once",
           "name": "documents-retention",
+          "overlap": "skip",
+          "parameters": {},
+          "timeZone": "UTC"
+        },
+        {
+          "active": true,
+          "cron": "11 * * * *",
+          "description": "Retires analytics declarations at their sunset, expires grants and prunes tombstones (kn-dev spec p10/17 R16, R24, R30).",
+          "jobType": "core.analytics.maintain",
+          "missedRuns": "once",
+          "name": "analytics-maintain",
           "overlap": "skip",
           "parameters": {},
           "timeZone": "UTC"

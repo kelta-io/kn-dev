@@ -163,6 +163,7 @@ fn view() -> DataView {
     DataView {
         name: "items".into(),
         table: "item".into(),
+        public: false,
         collection: "item".into(),
         columns: vec![
             col("id", ColumnType::Uuid, Redaction::None),

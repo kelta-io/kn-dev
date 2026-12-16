@@ -14,8 +14,11 @@ expression: "hooks.bindings().join(\"\\n\")"
 * delete-guard audit-touch
 activity-sources validator reference-guard
 activity-sources delete-guard reference-guard
+analytics-schemas validator analytics-schema-rules
 analytics-schemas validator reference-guard
+analytics-schemas effect analytics-apply
 analytics-schemas delete-guard reference-guard
+analytics-schemas delete-guard analytics-schema-keep
 apis normalize api-rules
 apis validator api-rules
 apis validator reference-guard
@@ -65,6 +68,7 @@ collections delete-guard lookup-refs
 collections delete-guard node-quota-counted
 collections delete-guard rollups
 collections delete-guard connected-app-grant-prune
+collections delete-guard analytics-field-guard
 collections delete-effect user-definitions
 collections ownership system-definition-guard
 components validator reference-guard
@@ -114,10 +118,8 @@ event-types validator reference-guard
 event-types delete-guard reference-guard
 field-definition-sets validator field-definition-set-rules
 field-definition-sets pre-store field-definition-set-rules
-field-definition-sets delete-guard field-definition-set-rules
 field-definitions validator field-definition-rules
 field-definitions pre-store field-definition-rules
-field-definitions delete-guard field-definition-rules
 field-types validator tenant-field-types
 field-types validator reference-guard
 field-types effect field-type-search
@@ -142,6 +144,7 @@ fields validator derive
 fields validator value-display
 fields validator rollups
 fields validator auto-number
+fields validator analytics-field-guard
 fields validator icon-check
 fields validator reference-guard
 fields effect user-definitions
@@ -157,6 +160,7 @@ fields delete-guard lookup-refs
 fields delete-guard derive
 fields delete-guard rollups
 fields delete-guard connected-app-grant-prune
+fields delete-guard analytics-field-guard
 fields delete-effect user-definitions
 fields delete-effect rollups
 fields delete-effect auto-number
@@ -274,6 +278,7 @@ org-nodes delete-guard org-node-assignments
 org-nodes delete-guard org-node-domains
 org-nodes delete-guard org-node-email-domains
 org-nodes delete-guard org-node-sign-in-bindings
+org-nodes delete-guard analytics-node-guard
 period-schedules validator anchor
 permissions validator reference-guard
 permissions delete-guard reference-guard

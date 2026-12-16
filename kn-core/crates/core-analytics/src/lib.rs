@@ -10,13 +10,16 @@
 //! - [`hash`]: the padded keys of the `hash` redaction (R10).
 //! - [`metrics`]: the metric names, which carry no tenant, view or column label (R37).
 
+pub mod apply;
 pub mod contract;
 pub mod declaration;
 pub mod hash;
 pub mod metrics;
 pub mod plan;
+pub mod rules;
 pub mod source;
 pub mod types;
+pub mod world;
 
 /// The domain of the pseudonym key (R10).
 pub const KEY_DOMAIN: &str = "kn-core/analytics/v1";

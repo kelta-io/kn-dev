@@ -69,4 +69,89 @@ test.describe('P10.17 analytics schemas', forSlice('p10/17'), () => {
     });
     expect([401, 403]).toContain(reply.status);
   });
+
+  async function collectionWith(request: Request): Promise<string> {
+    const collection = uniqueName('an').replace(/_/g, '-').toLowerCase();
+    const made = await call(request, tenantA, 'POST', '/api/collections', {
+      data: {
+        type: 'collections',
+        attributes: {
+          name: collection,
+          displayName: collection,
+          fields: [
+            { name: 'title', type: 'STRING' },
+            { name: 'size', type: 'INTEGER' },
+          ],
+        },
+      },
+    });
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    return collection;
+  }
+
+  function views(collection: string, fields: string[]): unknown {
+    return [
+      {
+        name: 'rows',
+        collection,
+        description: 'rows',
+        columns: fields.map((field) => ({ field, description: field })),
+        changeTracking: true,
+      },
+    ];
+  }
+
+  test('R28 an added column is accepted; a removed one is 409 ANALYTICS_BREAKING_CHANGE with the changes listed', async ({ request }) => {
+    const collection = await collectionWith(request);
+    const name = uniqueName('d').replace(/_/g, '').toLowerCase().slice(0, 20);
+    const first = await post(request, tenantA, declaration(name, 1, views(collection, ['title'])));
+    if (first.status !== 201) return; // analytics.enabled is off on this stack: the declaration is refused, never a 500
+    const id = resourceOf(first).id;
+    created.push(id);
+    const grown = await call(request, tenantA, 'PATCH', `/api/analytics-schemas/${id}`, {
+      data: { type: 'analytics-schemas', id, attributes: { views: views(collection, ['title', 'size']) } },
+    });
+    expect(grown.status, JSON.stringify(grown.body)).toBe(200);
+    const shrunk = await call(request, tenantA, 'PATCH', `/api/analytics-schemas/${id}`, {
+      data: { type: 'analytics-schemas', id, attributes: { views: views(collection, ['title']) } },
+    });
+    expect(shrunk.status).toBe(409);
+    expect(errorsOf(shrunk)[0]?.code).toBe('ANALYTICS_BREAKING_CHANGE');
+  });
+
+  test('R29 a field a column names cannot be deleted, and its collection cannot be deleted', async ({ request }) => {
+    const collection = await collectionWith(request);
+    const name = uniqueName('d').replace(/_/g, '').toLowerCase().slice(0, 20);
+    const first = await post(request, tenantA, declaration(name, 1, views(collection, ['title'])));
+    if (first.status !== 201) return;
+    created.push(resourceOf(first).id);
+    const fields = await call(request, tenantA, 'GET', `/api/fields?filter[name]=title&filter[collection.name]=${collection}`);
+    const field = (fields.body as { data?: { id: string }[] }).data?.[0]?.id;
+    expect(field).toBeDefined();
+    const refused = await call(request, tenantA, 'DELETE', `/api/fields/${field}`);
+    expect(refused.status).toBe(409);
+    expect(errorsOf(refused)[0]?.code).toBe('IN_USE');
+  });
+
+  test('R30 a deprecation names its sunset, and a retire waits for it', async ({ request }) => {
+    const collection = await collectionWith(request);
+    const name = uniqueName('d').replace(/_/g, '').toLowerCase().slice(0, 20);
+    const first = await post(request, tenantA, declaration(name, 1, views(collection, ['title'])));
+    if (first.status !== 201) return;
+    const id = resourceOf(first).id;
+    created.push(id);
+    const patch = (attributes: Record<string, unknown>): Promise<ApiResult> =>
+      call(request, tenantA, 'PATCH', `/api/analytics-schemas/${id}`, { data: { type: 'analytics-schemas', id, attributes } });
+    expect((await patch({ status: 'deprecated' })).status).toBe(400);
+    const soon = new Date(Date.now() + 86_400_000 * 90).toISOString().slice(0, 10);
+    expect((await patch({ status: 'deprecated', sunsetAt: soon })).status).toBe(200);
+    const early = await patch({ status: 'retired' });
+    expect(early.status).toBe(409);
+    expect(errorsOf(early)[0]?.code).toBe('ANALYTICS_SUNSET_NOT_REACHED');
+  });
+
+  test('R24 the grants route is a platform admin on a session: a tenant admin or a PAT is 403', async ({ request }) => {
+    const reply = await call(request, tenantA, 'GET', '/api/admin/analytics-grants');
+    expect([401, 403]).toContain(reply.status);
+  });
 });

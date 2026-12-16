@@ -9560,12 +9560,16 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/17"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: partial
   owns: []
   docs:
     - "kn-dev:specs/p10/17-analytics-extraction.md"
-  tests: []
-  notes: ""
+  tests:
+    - "kn-dev:acceptance/api/tests/analytics-schemas.spec.ts"
+    - "kn-dev:kn-core/crates/kn-core/src/records_it/analytics.rs"
+  notes: |
+    built: slice p10/17 (spec specs/p10/17-analytics-extraction.md §9): the apply hook, guards, lifecycle and audit. Remaining: the cursor-index job, the seeded pages, the acceptance/analytics suite.
+
 
 - id: analytics.extraction-role
   name: "Analytics extraction (extraction-role)"
@@ -9574,12 +9578,16 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/17"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: partial
   owns: []
   docs:
     - "kn-dev:specs/p10/17-analytics-extraction.md"
-  tests: []
-  notes: ""
+  tests:
+    - "kn-dev:acceptance/api/tests/analytics-schemas.spec.ts"
+    - "kn-dev:kn-core/crates/kn-core/src/records_it/analytics.rs"
+  notes: |
+    built: slice p10/17: the role contract, the grants route and its expiry. Remaining: the catalog self-check job.
+
 
 - id: analytics.extraction-health
   name: "Analytics extraction (extraction-health)"

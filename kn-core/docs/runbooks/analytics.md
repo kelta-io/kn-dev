@@ -23,7 +23,8 @@ platform admin on a session (a personal access token is refused), `POST /{slug}/
 with `role`, `tenant`, optional `declarations`, `orgNode` (a node-scoped grant limits the schemas to
 that node's subtree) and `expiresAt`. The grant checks the login rules again and grants `USAGE` on
 each matching schema and `SELECT` on its views. `DELETE` revokes. A grant whose database state no
-longer matches shows `UNMANAGED`.
+longer matches shows `UNMANAGED` (reserved for a tenant on an external database, spec p8/01). A node
+that a grant names cannot be deleted (`409 IN_USE`).
 
 ## 3. What the tool reads
 
@@ -40,7 +41,11 @@ pauses longer must re-baseline.
 A version's contract is frozen. Appending a view or column to the same version is allowed; anything
 else is `409 ANALYTICS_BREAKING_CHANGE` listing `meta.changes`: write version N+1 with `supersedes`.
 Deprecate the old version with a `sunsetAt` at least `analytics.deprecation.min-days` ahead; the
-`analytics.retire` job drops its schema at sunset.
+`core.analytics.maintain` job (hourly, schedule `analytics-maintain`) retires it and drops its schema at
+sunset. A declaration that is `active` or `deprecated` is never deleted (`409 ANALYTICS_SCHEMA_KEPT`).
+The same job revokes a grant past its `expiresAt` (`analytics-grant.expired`) and prunes tombstones.
+With `analytics.enabled` off a saved declaration is `blocked` and renders nothing; save it again once
+the role check passes.
 
 ## 5. Health and drift
 

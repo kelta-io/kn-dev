@@ -5,6 +5,7 @@
   "table": "org_node",
   "kind": "data",
   "fieldGrants": false,
+  "analyticsExposable": true,
   "displayField": "name",
   "readPermission": [
     "MANAGE_ORG_TREE",

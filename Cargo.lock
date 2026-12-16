@@ -1014,11 +1014,22 @@ name = "core-analytics"
 version = "0.0.0"
 dependencies = [
  "core-catalogs",
+ "core-metadata",
  "core-model",
+ "core-outbox",
+ "core-query",
+ "core-storage",
+ "futures",
+ "jiff",
+ "kn-audit",
+ "kn-config",
  "kn-db",
+ "kn-outbox",
+ "kn-settings",
  "serde",
  "serde_json",
  "sha2 0.11.1",
+ "sqlx",
  "uuid",
 ]
 
@@ -3756,6 +3767,7 @@ dependencies = [
  "bytes",
  "calamine",
  "clap",
+ "core-analytics",
  "core-api",
  "core-approvals",
  "core-authz",
