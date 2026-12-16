@@ -238,13 +238,18 @@ fn attribute_error(code: &'static str, detail: &str) -> FieldError {
 }
 
 /// The attribute of a `fields` row, `None` when absent.
-pub(crate) fn attribute(record: &Record) -> Result<Option<MoneySpec>, FieldError> {
+pub(crate) fn attribute(record: &Record) -> Result<Option<MoneySpec>, Box<FieldError>> {
     record
         .get("money")
         .filter(|value| !value.is_null())
         .map(|value| serde_json::from_value(value.clone()))
         .transpose()
-        .map_err(|_| attribute_error("VALIDATION_FAILED", "The money attribute does not fit money-field.v1"))
+        .map_err(|_| {
+            Box::new(attribute_error(
+                "VALIDATION_FAILED",
+                "The money attribute does not fit money-field.v1",
+            ))
+        })
 }
 
 /// The currency codes the attribute names.
@@ -261,7 +266,7 @@ pub(crate) fn attribute_problems(before: Option<&Record>, after: &Record) -> Vec
     let entry = text(after, "fieldType") == Some(ENTRY);
     let spec = match attribute(after) {
         Ok(spec) => spec,
-        Err(error) => return vec![error],
+        Err(error) => return vec![*error],
     };
     let mut errors = Vec::new();
     if entry && after.get("unique").and_then(Value::as_bool) == Some(true) {

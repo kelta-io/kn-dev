@@ -1,17 +1,29 @@
 # P10.03 — MONEY: an amount in a currency, exact, validated and never silently rounded
 
-> **Status:** 🟡 Partly built (2026-12-15). Built: R1, R3 (two columns, no DB check constraint:
-> the pipeline is the only writer), R4–R8 without the `money` attribute's storage, `StorageType::Money`,
-> `ColumnType::Char3`, `MONEY` and `RATE` replacing `CURRENCY`, the seeded ISO rows
-> (`crates/core-catalogs/data/iso-4217.json`) and the pod table `core_catalogs::money::CurrencyTable`, rounding modes (pure),
-> display and edit controls, CLI text form, document values. **Not built** (follow-up on this branch): the
-> `currencies` and `fx-rates` collections, migration, `money` attribute storage (R2), tenant-added currencies
-> (the table is process-wide, so a per-tenant overlay is needed first), R9–R15, R16–R24 (formulas, `CONVERT`,
-> `money.convert`), R25–R30 (query names, aggregate, rollup, metrics), R31 history check, R38 (an
-> `encrypted` MONEY field is refused until the pair is sealed together), contracts, `MANAGE_FX_RATES`, the p2/48 R2
-> relaxation. Original status: ⚪ Draft (2026-12-15). Security slice by path: it changes `core-query` (`grammar.rs`,
-> `sql.rs`, `eval.rs`), `core-metadata` (`store.rs`, `pipeline.rs`, `derive.rs`), `core-documents`
-> and `kn-sdk-rust/crates/kn-db/src/ddl.rs` (`.github/security-paths.yaml`). Craig reviews the spec.
+> **Status:** 🟡 Partly built (2026-12-16). Built: R1, R2 (the `money` attribute: `fields.money` column, kernel field,
+> `money-field.v1` schema, `moneyBound`, `moneyKey`, the immutable mode and fixed code, a named currency must exist),
+> R3 (two columns, no DB check constraint: the pipeline is the only writer), R4-R8 (the unique, range-key and
+> unique-constraint refusals as `moneyKey`), R10-R11 (the `currencies` collection, migration `0260_money.sql`, the
+> seeded ISO rows in `crates/core-catalogs/data/iso-4217.json`, `CURRENCY_RETAINED` on delete), R13 (`fx-rates`, the
+> `fxPair` and `fxRate` checks, the exclusion constraint, `MANAGE_FX_RATES`), R14 (`RATE`), the settings
+> `money.fx.default-source` and `query.aggregate.money-rounding`, C6 (a packaged definition declares `rangeKeys`:
+> `CollectionSpec.range_keys`, p2/48 R2 relaxed for packages), `StorageType::Money`, `ColumnType::Char3`, `MONEY`
+> and `RATE` replacing `CURRENCY`, rounding modes (pure), display and edit controls, CLI text form, document
+> values, the record-form conformance fixtures. **Not built:** R9 (a MONEY display field, a sort key), the
+> per-tenant currency overlay (R10, R12: the pod's `CurrencyTable` is process-wide, so a tenant-added currency
+> or exponent is not read; there is no `ConfigChanged` handler for `currencies` yet), R15 rate resolution and the
+> `money.convert` flow tool (R22), R16-R24 (formulas: `ValueType::Money`, the operators, `MONEY()`, `AMOUNT()`,
+> `MULTIPLY()`, `DIVIDE()`, `CONVERT()`, `FXRATE()`, in `core-formula`, `core-formula-wasm` and `@kn/formula`
+> together), R25-R30 (the `<f>.amount` and `<f>.currency` query names, the currency-closed rule, aggregates,
+> `ROLLUP_SUMMARY_MONEY`, metrics), R31 (history check), R38 (an `encrypted` MONEY field is refused until the pair is
+> sealed together), R37 (bulk import and export), the realtime filter, the formula, the mcp-view and
+> ui-messages regenerations, four integration tests that still use the old companion entry
+> (`collections/it/p2_05.rs`, `authz_it/record_tools.rs` C12, `record_tools/literals.rs`, and the history tests
+> that relied on it). Deviation: the attribute schema is `money-field.v1` (`money.v1` is the value schema, R4).
+> Original status: ⚪ Draft (2026-12-15). Security slice by path: it changes `core-query` (`grammar.rs`,
+> `sql.rs`, `eval.rs`), `core-metadata` (`store.rs`, `pipeline.rs`, `derive.rs`, `money.rs`, `currencies.rs`),
+> `core-documents`, migration `0260_money.sql` and `kn-sdk-rust/crates/kn-db/src/ddl.rs`
+> (`.github/security-paths.yaml`). Craig reviews the spec.
 > **Repos:** kn-protocol, kn-core (`core-catalogs`, `core-model`, `core-storage`, `core-metadata`,
 > `core-query`, `core-formula`, `core-formula-wasm`, `core-views`, `core-documents`,
 > `documents-render`, `core-flows`), kn-sdk-rust (`kn-db`), kn-sdk-web (`@kn/formula`, `@kn/blocks`,
