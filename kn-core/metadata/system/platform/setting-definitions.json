@@ -699,7 +699,7 @@
       }
     },
     {
-      "key": "quota.period-schedules-per-calendar",
+      "key": "quota.schedules-per-calendar",
       "label": "Period schedules per calendar",
       "description": "Period schedules one calendar keeps (kn-dev spec p10/20 R28). Empty (null) is no limit.",
       "category": "quota",

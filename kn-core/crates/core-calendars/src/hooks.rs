@@ -52,7 +52,13 @@ pub fn bind(builder: HooksBuilder, settings: &Settings, queue: JobQueue) -> Hook
     let rescan = Arc::new(Rescan { queue });
     builder
         .validator(SCHEDULED_JOBS, "calendar", Arc::new(JobCalendar))
-        .effect(CALENDARS, "rescan", Arc::new(Rescan { queue: rescan.queue.clone() }))
+        .effect(
+            CALENDARS,
+            "rescan",
+            Arc::new(Rescan {
+                queue: rescan.queue.clone(),
+            }),
+        )
         .effect(CALENDAR_RULES, "rescan", rescan.clone())
         .effect(CALENDAR_DAYS, "rescan", rescan)
         .validator(CALENDARS, "zone-and-parent", Arc::new(CalendarRules { settings }))
@@ -153,7 +159,11 @@ impl ValidatorHook for CalendarRules {
                 errors.push(FieldError::new(
                     "parent",
                     "calendarDepth",
-                    format!("the chain would be {} calendars; the limit is {}", depth + below, limits.max_depth),
+                    format!(
+                        "the chain would be {} calendars; the limit is {}",
+                        depth + below,
+                        limits.max_depth
+                    ),
                 ));
             }
             Ok(errors)
@@ -365,14 +375,13 @@ impl DeleteGuard for InUse {
             .fetch_one(tx.conn())
             .await
             .map_err(internal("calendar rows"))?;
-            let jobs: i64 = sqlx::query_scalar(
-                "SELECT count(*) FROM scheduled_job WHERE tenant_id = $1 AND calendar = $2",
-            )
-            .bind(tenant)
-            .bind(&key)
-            .fetch_one(tx.conn())
-            .await
-            .map_err(internal("calendar jobs"))?;
+            let jobs: i64 =
+                sqlx::query_scalar("SELECT count(*) FROM scheduled_job WHERE tenant_id = $1 AND calendar = $2")
+                    .bind(tenant)
+                    .bind(&key)
+                    .fetch_one(tx.conn())
+                    .await
+                    .map_err(internal("calendar jobs"))?;
             if owned == 0 && jobs == 0 {
                 return Ok(());
             }
@@ -409,7 +418,11 @@ impl EffectHook for Rescan {
         async move {
             let Some(tx) = tenant_tx(tx) else { return Ok(Vec::new()) };
             // A calendar's own id, or the calendar a rule or a day belongs to.
-            let field = if context.collection.name() == CALENDARS { "id" } else { "calendar" };
+            let field = if context.collection.name() == CALENDARS {
+                "id"
+            } else {
+                "calendar"
+            };
             let mut ids: Vec<Uuid> = id_of(stored, field).into_iter().collect();
             // A rule moved to another calendar changes both.
             ids.extend(previous.and_then(|p| id_of(p, field)).filter(|p| !ids.contains(p)));

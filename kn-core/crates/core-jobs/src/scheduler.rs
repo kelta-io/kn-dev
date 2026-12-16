@@ -78,7 +78,18 @@ struct Due {
     calendar: Option<(String, OnNonWorkingDay)>,
 }
 
-type DueRow = (Uuid, String, String, String, String, String, Option<i32>, Option<i64>, Option<String>, String);
+type DueRow = (
+    Uuid,
+    String,
+    String,
+    String,
+    String,
+    String,
+    Option<i32>,
+    Option<i64>,
+    Option<String>,
+    String,
+);
 
 /// What one pass did, for tests and logs.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -167,8 +178,18 @@ impl Scheduler {
         .fetch_all(tx.conn())
         .await?;
         let mut pass = Pass::default();
-        for (id, job_type, cron, time_zone, overlap, missed_runs, timeout_seconds, next_run_us, calendar, on_non_working) in
-            rows
+        for (
+            id,
+            job_type,
+            cron,
+            time_zone,
+            overlap,
+            missed_runs,
+            timeout_seconds,
+            next_run_us,
+            calendar,
+            on_non_working,
+        ) in rows
         {
             let calendar = calendar
                 .zip(OnNonWorkingDay::parse(&on_non_working))

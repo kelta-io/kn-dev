@@ -22,6 +22,9 @@ auto_number_counter
 bulk_job
 bulk_job_result
 bulk_job_row
+calendar
+calendar_day
+calendar_rule
 collection
 component
 config_apply
@@ -40,6 +43,7 @@ custom_host
 custom_host_certificate
 custom_host_key
 custom_host_revocation
+cutoff_rule
 data_record_version
 document
 document_asset
@@ -119,6 +123,7 @@ package_install
 package_platform_resource
 package_resource
 package_state
+period_schedule
 permission
 personal_access_token
 platform_admin

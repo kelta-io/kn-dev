@@ -45,7 +45,10 @@ impl Rescan {
         };
         let mut after = Uuid::nil();
         loop {
-            let mut tx = self.db.begin_tenant(&job.tenant, NodeBinding::root("core-jobs:calendar-rescan")).await?;
+            let mut tx = self
+                .db
+                .begin_tenant(&job.tenant, NodeBinding::root("core-jobs:calendar-rescan"))
+                .await?;
             let limits = Limits::of(&self.settings, tx.tenant()).await;
             let rows: Vec<(Uuid, String, String, String, String)> = sqlx::query_as(
                 "WITH RECURSIVE below(id) AS (\
@@ -68,14 +71,17 @@ impl Rescan {
             let now = Timestamp::now();
             for (id, expression, zone, key, mode) in rows {
                 after = id;
-                let (Ok(schedule), Ok(zone), Some(mode)) =
-                    (Cron::parse(&expression), cron::zone(&zone), OnNonWorkingDay::parse(&mode))
-                else {
+                let (Ok(schedule), Ok(zone), Some(mode)) = (
+                    Cron::parse(&expression),
+                    cron::zone(&zone),
+                    OnNonWorkingDay::parse(&mode),
+                ) else {
                     continue;
                 };
-                let Some(start) = schedule.next_after(now, &zone) else { continue };
-                let Some(events) =
-                    calendar_events(&mut tx, limits, &key, mode, &schedule, &zone, start, now).await?
+                let Some(start) = schedule.next_after(now, &zone) else {
+                    continue;
+                };
+                let Some(events) = calendar_events(&mut tx, limits, &key, mode, &schedule, &zone, start, now).await?
                 else {
                     continue;
                 };

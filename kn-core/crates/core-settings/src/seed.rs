@@ -225,7 +225,7 @@ mod tests {
         ("quota.calendars", r#"200"#, "P T N", "admin", true),
         ("quota.calendar-rules-per-calendar", r#"500"#, "P T N", "admin", true),
         ("quota.calendar-days-per-calendar", r#"5000"#, "P T N", "admin", true),
-        ("quota.period-schedules-per-calendar", r#"50"#, "P T N", "admin", true),
+        ("quota.schedules-per-calendar", r#"50"#, "P T N", "admin", true),
         ("quota.cutoff-rules-per-calendar", r#"100"#, "P T N", "admin", true),
         ("api.request-timeout-seconds", r#"25"#, "P", "platform", false),
         ("api.retry-after-seconds", r#"1"#, "P", "platform", false),
@@ -1313,12 +1313,7 @@ mod tests {
                 Some("calendar"),
                 5000,
             ),
-            (
-                "quota.period-schedules-per-calendar",
-                "period-schedules",
-                Some("calendar"),
-                50,
-            ),
+            ("quota.schedules-per-calendar", "period-schedules", Some("calendar"), 50),
             ("quota.cutoff-rules-per-calendar", "cutoff-rules", Some("calendar"), 100),
         ] {
             let d = find(&defs, key).unwrap_or_else(|| panic!("{key} is not seeded"));

@@ -25,7 +25,8 @@ impl<'a, 'tx> PgStore<'a, 'tx> {
 }
 
 fn date(text: &str) -> Result<Date, StoreError> {
-    text.parse::<Date>().map_err(|e| StoreError::from(format!("stored date {text}: {e}")))
+    text.parse::<Date>()
+        .map_err(|e| StoreError::from(format!("stored date {text}: {e}")))
 }
 
 fn optional_date(text: Option<String>) -> Result<Option<Date>, StoreError> {
@@ -47,20 +48,22 @@ fn calendar(row: &sqlx::postgres::PgRow) -> Result<Calendar, StoreError> {
 
 impl Store for PgStore<'_, '_> {
     async fn calendar_by_key(&mut self, key: &str) -> Result<Option<Calendar>, StoreError> {
-        let row = sqlx::query("SELECT id, key, time_zone, parent_id, active FROM calendar WHERE tenant_id = $1 AND key = $2")
-            .bind(self.tx.tenant().as_uuid())
-            .bind(key)
-            .fetch_optional(self.tx.conn())
-            .await?;
+        let row =
+            sqlx::query("SELECT id, key, time_zone, parent_id, active FROM calendar WHERE tenant_id = $1 AND key = $2")
+                .bind(self.tx.tenant().as_uuid())
+                .bind(key)
+                .fetch_optional(self.tx.conn())
+                .await?;
         row.as_ref().map(calendar).transpose()
     }
 
     async fn calendar_by_id(&mut self, id: Uuid) -> Result<Option<Calendar>, StoreError> {
-        let row = sqlx::query("SELECT id, key, time_zone, parent_id, active FROM calendar WHERE tenant_id = $1 AND id = $2")
-            .bind(self.tx.tenant().as_uuid())
-            .bind(id)
-            .fetch_optional(self.tx.conn())
-            .await?;
+        let row =
+            sqlx::query("SELECT id, key, time_zone, parent_id, active FROM calendar WHERE tenant_id = $1 AND id = $2")
+                .bind(self.tx.tenant().as_uuid())
+                .bind(id)
+                .fetch_optional(self.tx.conn())
+                .await?;
         row.as_ref().map(calendar).transpose()
     }
 
@@ -156,7 +159,7 @@ impl Store for PgStore<'_, '_> {
     async fn days(&mut self, calendars: &[Uuid], from: Date, to: Date) -> Result<Vec<Exception>, StoreError> {
         let rows = sqlx::query(
             "SELECT calendar_id, to_char(calendar_date, 'YYYY-MM-DD') AS d, kind FROM calendar_day \
-             WHERE tenant_id = $1 AND calendar_id = ANY($2) AND calendar_date BETWEEN $3::date AND $4::date"
+             WHERE tenant_id = $1 AND calendar_id = ANY($2) AND calendar_date BETWEEN $3::date AND $4::date",
         )
         .bind(self.tx.tenant().as_uuid())
         .bind(calendars)
@@ -170,7 +173,11 @@ impl Store for PgStore<'_, '_> {
                 Ok(Exception {
                     calendar: row.try_get("calendar_id")?,
                     date: date(&row.try_get::<String, _>("d")?)?,
-                    kind: if kind == "WORKING" { DayKind::Working } else { DayKind::Holiday },
+                    kind: if kind == "WORKING" {
+                        DayKind::Working
+                    } else {
+                        DayKind::Holiday
+                    },
                 })
             })
             .collect()

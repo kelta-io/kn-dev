@@ -930,6 +930,7 @@ seal-rules on AnyUpdate: seal-rules.collectionId
 seal-rules on Delete: collections.name
 seal-rules on Delete: seal-rules.collectionId
 seal-rules on Delete: seal-rules.name
+calendars on Delete: calendars.key
 validation-rules on write collectionId: collections.name
 validation-rules on write collectionId: validation-rules.collectionId
 validation-rules on write collectionId: validation-rules.name

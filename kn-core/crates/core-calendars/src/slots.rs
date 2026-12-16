@@ -107,16 +107,26 @@ mod tests {
         let chain = evaluator.chain("base").await.expect("chain");
         let zone = tz::zone("Europe/Amsterdam").expect("zone");
         let slot: Timestamp = at.parse().expect("instant");
-        effective(&mut evaluator, &chain, mode, &zone, slot, floor.map(|f| f.parse().expect("date")))
-            .await
-            .expect("effective")
+        effective(
+            &mut evaluator,
+            &chain,
+            mode,
+            &zone,
+            slot,
+            floor.map(|f| f.parse().expect("date")),
+        )
+        .await
+        .expect("effective")
     }
 
     #[tokio::test]
     async fn a_working_day_runs_as_the_cron_says() {
         // 2026-03-02 is a Monday.
         let slot = "2026-03-02T08:00:00Z";
-        assert_eq!(run(OnNonWorkingDay::Skip, slot, None).await, Effective::Run(slot.parse().unwrap()));
+        assert_eq!(
+            run(OnNonWorkingDay::Skip, slot, None).await,
+            Effective::Run(slot.parse().unwrap())
+        );
     }
 
     #[tokio::test]
@@ -133,11 +143,17 @@ mod tests {
             Effective::Run("2026-02-27T08:00:00Z".parse().unwrap())
         );
         // The previous slot's own date is a floor.
-        assert_eq!(run(OnNonWorkingDay::Previous, slot, Some("2026-02-28")).await, Effective::Skip);
+        assert_eq!(
+            run(OnNonWorkingDay::Previous, slot, Some("2026-02-28")).await,
+            Effective::Skip
+        );
     }
 
     #[tokio::test]
     async fn a_date_outside_every_rule_is_undefined() {
-        assert_eq!(run(OnNonWorkingDay::Skip, "1990-01-06T08:00:00Z", None).await, Effective::Undefined);
+        assert_eq!(
+            run(OnNonWorkingDay::Skip, "1990-01-06T08:00:00Z", None).await,
+            Effective::Undefined
+        );
     }
 }

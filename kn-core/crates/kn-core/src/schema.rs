@@ -648,6 +648,11 @@ mod tests {
             "job_type",
             "lifecycle",
             "list_view",
+            "calendar",
+            "calendar_day",
+            "calendar_rule",
+            "cutoff_rule",
+            "period_schedule",
             "member_quota",
             "member_quota_usage",
             "message_template",
@@ -753,11 +758,23 @@ mod tests {
         )
         // Kn-dev spec p9/05 R26, p9/13 R3: the `root-write` tables' three restrictive write
         // policies.
-        .chain(["list_view", "ui_hierarchy"].into_iter().flat_map(|table| {
-            kn_db::policy::ROOT_WRITE_POLICY_NAMES
-                .iter()
-                .map(move |name| (table.to_owned(), (*name).to_owned()))
-        }))
+        .chain(
+            [
+                "list_view",
+                "ui_hierarchy",
+                "calendar",
+                "calendar_day",
+                "calendar_rule",
+                "cutoff_rule",
+                "period_schedule",
+            ]
+            .into_iter()
+            .flat_map(|table| {
+                kn_db::policy::ROOT_WRITE_POLICY_NAMES
+                    .iter()
+                    .map(move |name| (table.to_owned(), (*name).to_owned()))
+            }),
+        )
         .collect();
         let mut expected: Vec<(String, String)> = expected;
         expected.sort();
@@ -907,6 +924,11 @@ mod tests {
             "kn_export_catalog_guard",
             "lifecycle",
             "list_view",
+            "calendar",
+            "calendar_day",
+            "calendar_rule",
+            "cutoff_rule",
+            "period_schedule",
             "member_quota",
             "member_quota_usage",
             "message_template",

@@ -32,6 +32,12 @@ bulk-jobs validator bulk-job-cancel-only
 bulk-jobs pre-store bulk-job-stamp
 bulk-jobs effect bulk-job-start-or-cancel
 bulk-jobs delete-guard bulk-job-final-only
+calendar-days effect rescan
+calendar-rules validator work-days
+calendar-rules effect rescan
+calendars validator zone-and-parent
+calendars effect rescan
+calendars delete-guard in-use
 collections access ddl-lock-first
 collections normalize owner-rules
 collections normalize user-definitions
@@ -77,6 +83,7 @@ credentials delete-guard webhook-secret-in-use
 currencies validator reference-guard
 currencies delete-guard reference-guard
 currencies delete-guard money
+cutoff-rules validator anchor-and-schedule
 document-assets validator document-asset
 document-assets validator reference-guard
 document-assets delete-guard reference-guard
@@ -239,6 +246,7 @@ org-nodes delete-guard org-node-assignments
 org-nodes delete-guard org-node-domains
 org-nodes delete-guard org-node-email-domains
 org-nodes delete-guard org-node-sign-in-bindings
+period-schedules validator anchor
 permissions validator reference-guard
 permissions delete-guard reference-guard
 profile-field-permissions validator service-profiles
@@ -278,6 +286,7 @@ profiles delete-guard signup-profiles
 profiles ownership service-profiles
 scheduled-jobs normalize next-slot
 scheduled-jobs validator schedule-and-type
+scheduled-jobs validator calendar
 scheduled-jobs validator flow-run-parameters
 scheduled-jobs validator reference-guard
 scheduled-jobs delete-guard reference-guard
