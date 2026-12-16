@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-form.v1.schema.json",
   "title": "kn.record-form render model v1",
-  "description": "The `model` of a `kn.record-form` node (kn-dev spec p1/11 → Record form, p2/46 R46): `title` is New … or Edit …; without a `sections` slot `fields` are every editable field's control that applies (kn-dev spec p8/13), and each non-editable derived field's, `readOnly` (p8/16 R20). The renderer sends `submit` (a view's `submitForm` does the same and waits); a failed check or save shows each error at its control, the `summary` once a submit ran (`field` names the control to link), and the core's `focus` effect names the first invalid field. `failure` is an answer no field explains; `conflict` after a stale save (`keepEditing`, `reloadRecord`); `cancel` the list route on a create, the detail route on an edit; `saveLabel` unless the collection is read-only; `saving` while the save runs (controls are disabled).",
+  "description": "The `model` of a `kn.record-form` node (kn-dev spec p1/11 \u2192 Record form, p2/46 R46): `title` is New \u2026 or Edit \u2026; without a `sections` slot `fields` are every editable field's control that applies (kn-dev spec p8/13), and each non-editable derived field's, `readOnly` (p8/16 R20). The renderer sends `submit` (a view's `submitForm` does the same and waits); a failed check or save shows each error at its control, the `summary` once a submit ran (`field` names the control to link), and the core's `focus` effect names the first invalid field. `failure` is an answer no field explains; `conflict` after a stale save (`keepEditing`, `reloadRecord`); `cancel` the list route on a create, the detail route on an edit; `saveLabel` unless the collection is read-only; `saving` while the save runs (controls are disabled).",
   "type": "object",
   "required": [
     "status"
@@ -73,6 +73,80 @@
         "readOnly": {
           "type": "boolean",
           "description": "A non-editable derived field (kn-dev spec p8/16 R20): the renderer shows `value`, the live preview of its derivation, read-only; it is `disabled` and not `required`, and the form never sends it."
+        },
+        "money": {
+          "type": "object",
+          "description": "A money control (kn-dev spec p10/03 R33): the currency picker (`fixed`, `editable`, `currencies`), the amount input's `step` and `digits` once a currency is known (`amount`, else null) and the chosen `code`.",
+          "required": [
+            "fixed",
+            "editable",
+            "currencies",
+            "amount"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "fixed": {
+              "type": "boolean"
+            },
+            "editable": {
+              "type": "boolean"
+            },
+            "code": {
+              "type": "string"
+            },
+            "amount": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "required": [
+                "step",
+                "digits"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "step": {
+                  "type": "string"
+                },
+                "digits": {
+                  "type": "integer"
+                }
+              }
+            },
+            "currencies": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "code"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "symbol": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "exponent": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            }
+          }
         },
         "options": {
           "type": "array",

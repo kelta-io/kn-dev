@@ -8773,6 +8773,22 @@ export type RenderModelRecordFormControl = {
   disabled: boolean;
   /** A non-editable derived field (kn-dev spec p8/16 R20): the renderer shows `value`, the live preview of its derivation, read-only; it is `disabled` and not `required`, and the form never sends it. */
   readOnly?: boolean;
+  /** A money control (kn-dev spec p10/03 R33): the currency picker (`fixed`, `editable`, `currencies`), the amount input's `step` and `digits` once a currency is known (`amount`, else null) and the chosen `code`. */
+  money?: {
+    fixed: boolean;
+    editable: boolean;
+    code?: string;
+    amount: {
+      step: string;
+      digits: number;
+    } | null;
+    currencies: ({
+      code: string;
+      symbol?: string | null;
+      name?: string | null;
+      exponent?: number | null;
+    })[];
+  };
   options?: RenderModelRecordFormOption[];
   free?: boolean;
   /** A reference control: the renderer sends `search {field, text}` and shows `options` (the target's display value); `selectedLabel` is the chosen record's. */
