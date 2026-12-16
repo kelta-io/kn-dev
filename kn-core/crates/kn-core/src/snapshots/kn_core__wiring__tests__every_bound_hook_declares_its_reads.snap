@@ -358,6 +358,11 @@ fields on AnyUpdate: fields.uniqueConstraint
 fields on AnyUpdate: global-picklists.name
 fields on AnyUpdate: global-picklists.restricted
 fields on AnyUpdate: global-picklists.values
+fields on AnyUpdate: lifecycles.active
+fields on AnyUpdate: lifecycles.collection
+fields on AnyUpdate: lifecycles.field
+fields on AnyUpdate: lifecycles.name
+fields on AnyUpdate: lifecycles.states
 fields on Delete: approval-processes.fieldUpdates
 fields on Delete: approval-processes.name
 fields on Delete: approval-processes.steps
@@ -455,6 +460,7 @@ global-picklists on AnyCreate: fields.required
 global-picklists on AnyCreate: global-picklists.name
 global-picklists on AnyCreate: global-picklists.restricted
 global-picklists on AnyCreate: global-picklists.values
+global-picklists on AnyUpdate: collections.name
 global-picklists on AnyUpdate: fields.active
 global-picklists on AnyUpdate: fields.collectionId
 global-picklists on AnyUpdate: fields.defaultValue
@@ -465,6 +471,11 @@ global-picklists on AnyUpdate: fields.required
 global-picklists on AnyUpdate: global-picklists.name
 global-picklists on AnyUpdate: global-picklists.restricted
 global-picklists on AnyUpdate: global-picklists.values
+global-picklists on AnyUpdate: lifecycles.active
+global-picklists on AnyUpdate: lifecycles.collection
+global-picklists on AnyUpdate: lifecycles.field
+global-picklists on AnyUpdate: lifecycles.name
+global-picklists on AnyUpdate: lifecycles.states
 global-picklists on Delete: collections.name
 global-picklists on Delete: fields.collectionId
 global-picklists on Delete: fields.name

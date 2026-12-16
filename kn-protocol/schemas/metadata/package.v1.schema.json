@@ -60049,6 +60049,9 @@
       "kind": "log",
       "name": "record-transitions",
       "readOnly": true,
+      "readPermission": [
+        "VIEW_ALL_DATA"
+      ],
       "table": "record_transition",
       "treeReads": "down",
       "treeScope": "node"
@@ -61300,6 +61303,57 @@
           "timeoutSeconds": 600
         },
         {
+          "description": "Deletes stage-history rows (record-transitions) older than lifecycles.transition-retention-days; 0 keeps them all. Dry-run counts only (lifecycles.transition-retention.dry-run). Writes no event (kn-dev spec p10/01 R27).",
+          "displayName": "Transition record retention",
+          "key": "core.lifecycles.retention",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "cutoff": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "deleted": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "dryRun": {
+                "type": "boolean"
+              },
+              "matched": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "remaining": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "dryRun",
+              "cutoff",
+              "matched",
+              "deleted",
+              "remaining"
+            ],
+            "type": "object"
+          },
+          "owner": "core",
+          "parametersSchema": {
+            "additionalProperties": false,
+            "type": "object"
+          },
+          "retry": {
+            "backoffSeconds": 60,
+            "maxAttempts": 3
+          },
+          "runsAs": "system",
+          "scopes": [
+            "tenant"
+          ],
+          "since": "p10/01",
+          "timeoutSeconds": 600
+        },
+        {
           "description": "Cancels offboardings whose export stayed unconfirmed past org-tree.offboarding.unconfirmed-days (errorCode UNCONFIRMED), erases purged nodes' exports past exportExpiresAt, and drains erased exports' purged-record ledgers with records.erased events. No dry-run: an erasure the customer was promised is not optional (kn-dev spec p9/12 R37).",
           "displayName": "Offboarding export expiry",
           "key": "core.org-node.export-expiry",
@@ -62097,6 +62151,17 @@
           "jobType": "core.atomic.idempotency.retention",
           "missedRuns": "once",
           "name": "atomic-idempotency-retention",
+          "overlap": "skip",
+          "parameters": {},
+          "timeZone": "UTC"
+        },
+        {
+          "active": true,
+          "cron": "37 3 * * *",
+          "description": "Removes old stage-history rows when lifecycles.transition-retention-days is set (kn-dev spec p10/01 R27).",
+          "jobType": "core.lifecycles.retention",
+          "missedRuns": "once",
+          "name": "lifecycle-transitions-retention",
           "overlap": "skip",
           "parameters": {},
           "timeZone": "UTC"
@@ -66434,6 +66499,13 @@
           "description": "What each outcome (submit, approve, reject, recall) writes on the record, through the write pipeline with the acting user's attribution (C9, C10).",
           "name": "fieldUpdates",
           "schema": "https://schemas.kelta.io/kn-protocol/schemas/approvals/approval-process.v1.schema.json#/$defs/fieldUpdates",
+          "type": "JSON"
+        },
+        {
+          "access": true,
+          "description": "The lifecycle transition each outcome (submit, approve, reject, recall) fires on the record, as the approval's own write (kn-dev spec p10/01 R22).",
+          "name": "outcomeTransitions",
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/approvals/approval-process.v1.schema.json#/$defs/outcomeTransitions",
           "type": "JSON"
         },
         {
@@ -78487,11 +78559,12 @@
         },
         {
           "allowedScopes": [
+            "platform",
             "tenant"
           ],
           "category": "retention",
           "default": 0,
-          "description": "The age in days after which transition records are deleted; 0 keeps them (kn-dev spec p10/01 R27).",
+          "description": "The age in days after which transition records are deleted by core.lifecycles.retention; 0 keeps them (kn-dev spec p10/01 R27).",
           "exposure": "admin",
           "key": "lifecycles.transition-retention-days",
           "label": "Transition record retention",
@@ -78499,6 +78572,21 @@
             "maximum": 36500,
             "minimum": 0,
             "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "retention",
+          "default": false,
+          "description": "core.lifecycles.retention counts what it would delete and deletes nothing (kn-dev spec p10/01 R27).",
+          "exposure": "admin",
+          "key": "lifecycles.transition-retention.dry-run",
+          "label": "Transition retention dry run",
+          "schema": {
+            "type": "boolean"
           }
         }
       ],

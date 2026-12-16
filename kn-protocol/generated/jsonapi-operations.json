@@ -5931,7 +5931,12 @@
         "page[size]",
         "sort"
       ],
-      "parameters": [],
+      "parameters": [
+        {
+          "name": "withTransitions",
+          "required": false
+        }
+      ],
       "success": 200,
       "file": "openapi/core/records.yaml",
       "agent": {
@@ -6065,7 +6070,12 @@
         "fields[{type}]",
         "include"
       ],
-      "parameters": [],
+      "parameters": [
+        {
+          "name": "withTransitions",
+          "required": false
+        }
+      ],
       "success": 200,
       "file": "openapi/core/records.yaml",
       "agent": {

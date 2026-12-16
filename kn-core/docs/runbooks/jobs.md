@@ -161,6 +161,7 @@ the queue like any job, each seeded as an active `scheduled-jobs` row at its own
 | `core.bulk-jobs.retention` | `bulk-jobs-retention`, 03:57 | first, armed or not, ends orphaned bulk jobs (`QUEUED` or `RUNNING` with no live queue job for twice `bulk.batch-timeout-seconds` become `FAILED` `ABANDONED`, their parsed rows deleted); then final bulk jobs whose `finishedAt` is before the window, with their results (kn-dev spec p6/09 C15) | `bulk.retention.max-age-days` (90; platform, tier, tenant), `bulk.retention.dry-run` (true) |
 | `notify.email-log.retention` (kn-notify) | `email-log-retention`, 04:07 | `SENT` and `FAILED` email-log rows created before the window | `notify.log-retention.max-age-days` (90), `.dry-run` |
 | `kn-identity.authorization.retention` (kn-identity) | `authorization-retention`, 03:59 | grants whose `expires_at` is before the window, revoked or not, with their tokens; never a grant whose refresh family is still live (kn-dev spec p5/08 C24) | `identity.grant-retention.max-age-days` (30), `.dry-run` (true) |
+| `core.lifecycles.retention` | `lifecycle-transitions-retention`, 03:37 | `record_transition` rows created before the window (kn-dev spec p10/01 R27); the seeded window `0` keeps every row and a run does nothing | `lifecycles.transition-retention-days` (0 = keep), `lifecycles.transition-retention.dry-run` (false) |
 
 - **Arming.** Every type starts dry-run: a run selects what it would delete and deletes nothing.
   Read a dry run's `output.matched`, then turn the type's `.dry-run` off for a tenant (or for the

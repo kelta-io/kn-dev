@@ -118,6 +118,12 @@ pub const CLASSIFIED: &[Classified] = &[
     ),
     apply_only(
         FIELDS,
+        "lifecycle-options",
+        "kn-dev spec p10/01 R2: removing a picklist option that an active lifecycle on the field names as a \
+         state reads the stored lifecycles of the tenant at apply; a plan holds no stored rows",
+    ),
+    apply_only(
+        FIELDS,
         "derive",
         "kn-dev spec p8/16 R1–R6: it resolves the prospective definition, its lookups' target \
          collections, the field's provenance and the tenant's formula limits in the write's \

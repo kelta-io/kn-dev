@@ -895,7 +895,9 @@
       "kind": "log",
       "name": "record-transitions",
       "readOnly": true,
-      "readPermission": null,
+      "readPermission": [
+        "VIEW_ALL_DATA"
+      ],
       "source": "collections/record-transitions.json"
     },
     {

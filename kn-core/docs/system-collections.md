@@ -1663,6 +1663,7 @@ Immutable: `name`, `collection`.
 | `allowRecall` | `BOOLEAN` | `allow_recall` | required, default `true` | The submitter may recall a pending request. An approvals admin may whatever it says (C8). |
 | `allowSelfApproval` | `BOOLEAN` | `allow_self_approval` | required, default `false` | False: the submitter is never one of their request's approvers (C5, D4). |
 | `fieldUpdates` | `JSON` | `field_updates` |  | What each outcome (submit, approve, reject, recall) writes on the record, through the write pipeline with the acting user's attribution (C9, C10). |
+| `outcomeTransitions` | `JSON` | `outcome_transitions` |  | The lifecycle transition each outcome (submit, approve, reject, recall) fires on the record, as the approval's own write (kn-dev spec p10/01 R22). |
 | `steps` | `JSON` | `steps` | required | The ordered steps: a name, an optional BOOLEAN condition, the approvers (a user by email, a LOOKUP field to users, or the submitter's manager) and requireAll (C2). |
 
 ## `approval-requests`

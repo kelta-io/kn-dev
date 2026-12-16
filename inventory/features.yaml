@@ -8866,7 +8866,7 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/01"
   target: { repo: kn-core, phase: 10 }
-  status: partial
+  status: done
   owns:
     - "system-collection:lifecycles"
     - "table:lifecycle"
@@ -8877,7 +8877,12 @@
     - "kn-core:records_it::lifecycles::a_bad_graph_is_refused"
     - "kn-core:records_it::lifecycles::a_transition_is_the_one_writer_of_the_stage"
     - "kn-core:wiring::tests::lifecycle_registry_mutates_only_in_config_changed"
-  notes: "built: R1-R9, R11-R12, R31-R32 (the config type, the whole-graph save, stage 4b, the audit). planned: R10 in-use counts, R13 and R22-R23 (approvals outcomeTransitions), R27 retention."
+    - "kn-core:authz_it::lifecycles::a_lifecycle_keeps_what_records_use"
+    - "kn-core:authz_it::lifecycles::an_approval_moves_a_record_by_a_transition"
+    - "kn-core:authz_it::lifecycles::a_failed_outcome_keeps_the_request_pending"
+    - "kn-core:records_it::retention::transition_records_are_kept_until_a_window_is_set"
+    - "kn-core:core_metadata::lifecycles::tests::check_order"
+  notes: "built: R1-R13, R22-R23, R27, R31-R32 (the config type, the whole-graph save, stage 4b, the audit, in-use refs, approvals outcomeTransitions, retention). the kn-shell setup page is planned."
 
 - id: core.api.record-transitions
   name: "Lifecycles (record-transitions)"
@@ -8886,7 +8891,7 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/01"
   target: { repo: kn-core, phase: 10 }
-  status: partial
+  status: done
   owns:
     - "system-collection:record-transitions"
     - "table:record_transition"
@@ -8896,7 +8901,10 @@
     - "kn-dev:acceptance/api/tests/record-transitions.spec.ts"
     - "kn-core:records_it::lifecycles::guards_and_statements_are_checked"
     - "kn-core:records_it::lifecycles::the_stage_history_is_append_only"
-  notes: "built: R14-R18, R20, R25-R26. planned: R19 meta.transitions, R28 read scope, R27 retention."
+    - "kn-core:authz_it::lifecycles::meta_transitions_is_per_caller_and_per_state"
+    - "kn-core:authz_it::lifecycles::the_trail_is_read_as_the_record_is"
+    - "kn-sdk-web:blocks/src/transitions.test.ts"
+  notes: "built: R14-R20, R25-R28 (meta.transitions, the read scope, retention) and the @kn/blocks model. the kn-shell record-page action is planned."
 
 - id: core.flows.record-transition
   name: "Lifecycles (record-transition)"

@@ -7012,6 +7012,19 @@
           "schema": {
             "type": "string"
           }
+        },
+        {
+          "name": "withTransitions",
+          "in": "query",
+          "required": false,
+          "description": "Kn-dev spec p10/01 R19: `true` adds `meta.transitions` to each listed resource of a\ncollection with an active lifecycle (a single-record read always carries it): for each\nlifecycle, `{lifecycle, field, state, available: [{name, displayName, to, reason,\neffectiveDate, inputs, approvalOnly}]}`, the transitions the caller may fire now (the\nrecord's `edit`, the permission held, the guard true on the stored record). At most\n`lifecycles.max-list-transitions` (100) rows per page: a larger page answers `400`\n`pageTooLarge`. Advisory: a firing checks everything again. Ignored on other collections.\n",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "true",
+              "false"
+            ]
+          }
         }
       ],
       "body": null,
@@ -7316,6 +7329,19 @@
           "description": "Comma-separated include paths (spec p2/03 → Include contract; JSON:API 1.1 → Inclusion of\nRelated Resources). A path is a dot-separated list of relationship names: a reference\nfield, `createdBy` or `updatedBy` (to-one), or the `inverseName` a child's reference field\ndeclares (to-many). A collection name is not a relationship name. Each path adds its\nprefixes (`contacts.notes` includes the contacts). The answer is a compound document:\n`included` is present (`[]` when nothing is related), every included resource is linked\nfrom `data` or another included resource, each `(type, id)` appears once across both, and\na to-many relationship reached by a path gets `data`. An included resource is served only\nwhen the caller's read scope of its collection admits it: a collection the caller may not\nread is left out with every path under it (no `403`), and its to-many relationship then\nhas `links` and no `data`.\n\nErrors, each `400` with `source.parameter` `include`, found before any query: an empty\np",
           "schema": {
             "type": "string"
+          }
+        },
+        {
+          "name": "withTransitions",
+          "in": "query",
+          "required": false,
+          "description": "Kn-dev spec p10/01 R19: `true` adds `meta.transitions` to each listed resource of a\ncollection with an active lifecycle (a single-record read always carries it): for each\nlifecycle, `{lifecycle, field, state, available: [{name, displayName, to, reason,\neffectiveDate, inputs, approvalOnly}]}`, the transitions the caller may fire now (the\nrecord's `edit`, the permission held, the guard true on the stored record). At most\n`lifecycles.max-list-transitions` (100) rows per page: a larger page answers `400`\n`pageTooLarge`. Advisory: a firing checks everything again. Ignored on other collections.\n",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "true",
+              "false"
+            ]
           }
         }
       ],

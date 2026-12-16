@@ -116,6 +116,7 @@ fields validator owner-rules
 fields validator user-definitions
 fields validator formulas
 fields validator money
+fields validator lifecycle-options
 fields validator conditions
 fields validator derive
 fields validator value-display
@@ -164,6 +165,7 @@ fx-rates validator money
 global-picklists access ddl-lock-first
 global-picklists defaults picklists
 global-picklists validator picklists
+global-picklists validator lifecycle-options
 global-picklists validator icon-check
 global-picklists validator reference-guard
 global-picklists delete-guard reference-guard

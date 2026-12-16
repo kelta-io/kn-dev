@@ -17,6 +17,7 @@
         "MANAGE_WORKFLOWS",
         "GENERATE_DOCUMENTS",
         "VIEW_CREDENTIALS",
+        "VIEW_ALL_DATA",
         "VIEW_NODE_USAGE",
         "VIEW_EMAIL_LOG",
         "SEND_EMAIL",

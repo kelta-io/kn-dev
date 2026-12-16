@@ -1339,9 +1339,15 @@ impl ValidatorHook for Rules {
                 };
                 if within {
                     for state in used {
-                        let held =
-                            store::held_values(tx, resolved, field, &[state.clone()], true, cap.saturating_add(1))
-                                .await?;
+                        let held = store::held_values(
+                            tx,
+                            resolved,
+                            field,
+                            std::slice::from_ref(&state),
+                            true,
+                            cap.saturating_add(1),
+                        )
+                        .await?;
                         if !held.is_empty() {
                             return Err(in_use(&state, held.len(), cap));
                         }

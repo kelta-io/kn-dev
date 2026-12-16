@@ -2311,7 +2311,7 @@ async fn perform<G: Gate>(
                 let sized = Page::parse(None, query.page_size.as_deref(), &limits);
                 let size = sized.size;
                 if with_transitions {
-                    transitions_page(u64::try_from(size).unwrap_or(u64::MAX), transition_cap)?;
+                    transitions_page(size, transition_cap)?;
                 }
                 let found = state
                     .engine
@@ -2366,7 +2366,7 @@ async fn perform<G: Gate>(
             }
             let page = Page::parse(query.page_number.as_deref(), query.page_size.as_deref(), &limits);
             if with_transitions {
-                transitions_page(u64::try_from(page.size).unwrap_or(u64::MAX), transition_cap)?;
+                transitions_page(page.size, transition_cap)?;
             }
             if let Origin::Tool(_) | Origin::Bulk(_) | Origin::Documents | Origin::Composed(_) | Origin::Export =
                 call.origin
