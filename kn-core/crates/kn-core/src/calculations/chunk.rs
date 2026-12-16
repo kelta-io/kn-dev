@@ -149,15 +149,15 @@ impl ChunkHandler {
     async fn end(&self, job: &Job, run: Uuid, code: &str) -> Result<Outcome, BoxError> {
         let mut tx = self.state.records.db().begin_tenant(&job.tenant, job.binding()).await?;
         let mut pending = Vec::new();
-        if let Some(row) = store::lock_run(&mut tx, run).await? {
-            if row.status == "CALCULATING" {
-                store::end_run(&mut tx, run, "FAILED", code).await?;
-                pending.push(
-                    super::audit::failed(&self.state, &mut tx, &row, code)
-                        .await
-                        .map_err(|e| e.code().to_owned())?,
-                );
-            }
+        if let Some(row) = store::lock_run(&mut tx, run).await?
+            && row.status == "CALCULATING"
+        {
+            store::end_run(&mut tx, run, "FAILED", code).await?;
+            pending.push(
+                super::audit::failed(&self.state, &mut tx, &row, code)
+                    .await
+                    .map_err(|e| e.code().to_owned())?,
+            );
         }
         job.complete(&mut tx).await?;
         self.state.emitter.outbox().commit(tx, pending).await?;
@@ -528,10 +528,10 @@ impl Handler for ChunkHandler {
             let Some((run, _)) = payload(job) else { return Ok(()) };
             let invalid =
                 |e: &dyn std::fmt::Display| kn_jobs::JobError::Invalid(format!("calculation chunk give-up: {e}"));
-            if let Some(row) = store::lock_run(tx, run).await.map_err(|e| invalid(&e))? {
-                if row.status == "CALCULATING" {
-                    store::end_run(tx, run, "FAILED", code).await.map_err(|e| invalid(&e))?;
-                }
+            if let Some(row) = store::lock_run(tx, run).await.map_err(|e| invalid(&e))?
+                && row.status == "CALCULATING"
+            {
+                store::end_run(tx, run, "FAILED", code).await.map_err(|e| invalid(&e))?;
             }
             Ok(())
         })

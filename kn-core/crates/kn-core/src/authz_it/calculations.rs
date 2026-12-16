@@ -1,0 +1,268 @@
+//! Calculation runs (kn-dev spec p10/06) on the core process as `serve` wires it: the create
+//! route, the plan and chunk jobs the process's own workers run as the run's owner, the result
+//! rows, cancel and close. The engine is a fake that doubles a subject's `points`.
+
+use std::future::Future;
+use std::pin::Pin;
+
+use super::*;
+use crate::calculations::{Engine, Engines, TEST_ENGINES, Verdict};
+
+const RUNS: &str = "calculation-runs";
+
+struct Doubling;
+
+impl Engine for Doubling {
+    fn digest(&self) -> String {
+        "sha256:fake-doubling".to_owned()
+    }
+
+    fn calculate<'a>(&'a self, input: &'a str, _: Duration) -> Pin<Box<dyn Future<Output = Verdict> + Send + 'a>> {
+        Box::pin(async move {
+            let doc: Value = serde_json::from_str(input).unwrap();
+            if doc["subject"]["title"] == json!("bad") {
+                return Verdict::Refused {
+                    code: "BAD_SUBJECT".to_owned(),
+                    cause: "the subject is bad".to_owned(),
+                };
+            }
+            let points = doc["subject"]["points"].as_i64().unwrap_or(0);
+            Verdict::Ok(json!({"outputs": {"score": [{"points": points * 2}]}}))
+        })
+    }
+}
+
+struct Fake;
+
+impl Engines for Fake {
+    fn engine<'a>(
+        &'a self,
+        _: kn_db::TenantId,
+        _: &'a Value,
+        _: Option<&'a str>,
+    ) -> Pin<Box<dyn Future<Output = Option<Arc<dyn Engine>>> + Send + 'a>> {
+        Box::pin(async { Some(Arc::new(Doubling) as Arc<dyn Engine>) })
+    }
+}
+
+async fn define(h: &Harness, name: &str, fields: Value) {
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &definitions_path(&h.b, None),
+            &h.b,
+            Some(h.b.admin),
+            Some(definition(name, fields)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+}
+
+/// `people` (subjects) and `scores` (results, one per run and person), and the kind `doubling`.
+async fn setup(h: &Harness, people: usize) {
+    define(
+        h,
+        "people",
+        json!([{"name": "title", "type": "STRING"}, {"name": "points", "type": "INTEGER"}]),
+    )
+    .await;
+    define(
+        h,
+        "scores",
+        json!([
+            {"name": "title", "type": "STRING"},
+            {"name": "points", "type": "INTEGER"},
+            {"name": "run", "type": "LOOKUP", "reference": {"collection": RUNS}},
+            {"name": "person", "type": "LOOKUP", "reference": {"collection": "people"}},
+        ]),
+    )
+    .await;
+    for i in 0..people {
+        let (status, body) = h
+            .call(
+                Method::POST,
+                &api_path(&h.b, "people"),
+                &h.b,
+                Some(h.b.admin),
+                Some(json!({"data": {"type": "people", "attributes": {"title": format!("p{i}"), "points": i + 1}}})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+    }
+    let mut admin = h.tdb.admin().await;
+    sqlx::query(
+        "INSERT INTO calculation_kind (id, tenant_id, key, display_name, description, owner, engine, \
+         subject_collection, as_of_required, outputs) VALUES ($1, $2, 'doubling', 'Doubling', 'x', 'core', \
+         '{\"type\":\"capability\"}'::jsonb, 'people', false, $3)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(h.b.uuid())
+    .bind(json!([{"key": "score", "collection": "scores", "runField": "run", "subjectField": "person"}]))
+    .execute(&mut admin)
+    .await
+    .unwrap();
+}
+
+async fn run_row(h: &Harness, id: &str) -> Value {
+    let (status, body) = h.get(&api_path(&h.b, &format!("{RUNS}/{id}")), &h.b, h.b.admin).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    attributes(&body).clone()
+}
+
+async fn settled(h: &Harness, id: &str, want: &str) -> Value {
+    for _ in 0..600 {
+        let row = run_row(h, id).await;
+        if row["status"] == json!(want) {
+            return row;
+        }
+        assert!(
+            !matches!(row["status"].as_str(), Some("FAILED" | "CANCELLED" | "CLOSED")) || row["status"] == json!(want),
+            "{row}"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("run {id} never reached {want}: {}", run_row(h, id).await);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_run_calculates_every_subject_and_closes(pool: PgPoolOptions, connect: PgConnectOptions) {
+    *TEST_ENGINES.lock().unwrap() = Some(Arc::new(Fake));
+    let h = Harness::new(pool, connect).await;
+    setup(&h, 5).await;
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &api_path(&h.b, RUNS),
+            &h.b,
+            Some(h.b.admin),
+            Some(json!({"data": {"type": RUNS, "attributes": {
+                "kind": "doubling", "key": "2026-01", "subjects": {"filter": {}}}}})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let id = resource_id(&body);
+    let row = settled(&h, &id, "CALCULATED").await;
+    assert_eq!(row["subjectsTotal"], json!(5), "{row}");
+    assert_eq!(row["subjectsSucceeded"], json!(5), "{row}");
+    assert_eq!(row["resultRecords"], json!(5), "{row}");
+    let (status, scores) = h.get(&api_path(&h.b, "scores?page[size]=50"), &h.b, h.b.admin).await;
+    assert_eq!(status, StatusCode::OK, "{scores}");
+    let mut points: Vec<i64> = scores["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["attributes"]["points"].as_i64().unwrap())
+        .collect();
+    points.sort_unstable();
+    assert_eq!(points, vec![2, 4, 6, 8, 10]);
+    let (status, closed) = h
+        .call(
+            Method::PATCH,
+            &api_path(&h.b, &format!("{RUNS}/{id}")),
+            &h.b,
+            Some(h.b.admin),
+            Some(json!({"data": {"type": RUNS, "attributes": {"status": "CLOSED"}}})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{closed}");
+    assert_eq!(attributes(&closed)["status"], json!("CLOSED"));
+}
+
+async fn create_run(h: &Harness, key: &str, extra: Value) -> (StatusCode, Value) {
+    let mut attributes = json!({"kind": "doubling", "key": key, "subjects": {"filter": {}}});
+    attributes
+        .as_object_mut()
+        .unwrap()
+        .extend(extra.as_object().unwrap().clone());
+    h.call(
+        Method::POST,
+        &api_path(&h.b, RUNS),
+        &h.b,
+        Some(h.b.admin),
+        Some(json!({"data": {"type": RUNS, "attributes": attributes}})),
+    )
+    .await
+}
+
+async fn patch_status(h: &Harness, id: &str, status: &str) -> (StatusCode, Value) {
+    h.call(
+        Method::PATCH,
+        &api_path(&h.b, &format!("{RUNS}/{id}")),
+        &h.b,
+        Some(h.b.admin),
+        Some(json!({"data": {"type": RUNS, "attributes": {"status": status}}})),
+    )
+    .await
+}
+
+/// R15: a new version replaces a run still `CALCULATED`: the old one is cancelled as superseded.
+#[sqlx::test(migrations = false)]
+async fn a_new_version_supersedes_a_calculated_run(pool: PgPoolOptions, connect: PgConnectOptions) {
+    *TEST_ENGINES.lock().unwrap() = Some(Arc::new(Fake));
+    let h = Harness::new(pool, connect).await;
+    setup(&h, 2).await;
+    let (status, body) = create_run(&h, "k", json!({})).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let first = resource_id(&body);
+    settled(&h, &first, "CALCULATED").await;
+    let (status, body) = create_run(&h, "k", json!({})).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let (status, body) = create_run(&h, "k", json!({"reason": "again"})).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(attributes(&body)["version"], json!(2), "{body}");
+    let old = run_row(&h, &first).await;
+    assert_eq!(old["status"], json!("CANCELLED"), "{old}");
+    assert_eq!(old["reason"], json!("SUPERSEDED"), "{old}");
+    let (status, body) = patch_status(&h, &first, "CLOSED").await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+}
+
+/// R24: with the `stop` policy a refused subject fails the run; the other subjects are not lost.
+#[sqlx::test(migrations = false)]
+async fn a_refused_subject_fails_a_stop_run_and_a_tolerated_one_does_not(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    *TEST_ENGINES.lock().unwrap() = Some(Arc::new(Fake));
+    let h = Harness::new(pool, connect).await;
+    setup(&h, 2).await;
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &api_path(&h.b, "people"),
+            &h.b,
+            Some(h.b.admin),
+            Some(json!({"data": {"type": "people", "attributes": {"title": "bad", "points": 9}}})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (_, body) = create_run(&h, "stop", json!({})).await;
+    let row = settled(&h, &resource_id(&body), "FAILED").await;
+    assert_eq!(row["subjectsFailed"], json!(1), "{row}");
+    let (status, body) = create_run(
+        &h,
+        "tolerate",
+        json!({"failurePolicy": {"mode": "tolerate", "count": 1}}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let id = resource_id(&body);
+    let row = settled(&h, &id, "CALCULATED").await;
+    assert_eq!(row["subjectsFailed"], json!(1), "{row}");
+    assert_eq!(row["subjectsSucceeded"], json!(2), "{row}");
+    let (status, body) = patch_status(&h, &id, "CLOSED").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, subjects) = h
+        .get(
+            &api_path(&h.b, &format!("{RUNS}/{id}/subjects?filter[status]=FAILED")),
+            &h.b,
+            h.b.admin,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{subjects}");
+    assert_eq!(
+        subjects["data"][0]["attributes"]["errorCode"],
+        json!("BAD_SUBJECT"),
+        "{subjects}"
+    );
+}

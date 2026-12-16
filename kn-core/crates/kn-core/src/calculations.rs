@@ -225,3 +225,16 @@ where
 
 /// `GET /calculation-runs` and `…/subjects`: the filters and cursor pages.
 pub(crate) const LIST: kn_jsonapi::Policy = kn_jsonapi::Policy::new().filter().cursor();
+
+/// The engines this process runs: none until a module's capability lands (a test names its own).
+pub(crate) fn process_engines() -> Arc<dyn Engines> {
+    #[cfg(test)]
+    if let Some(engines) = TEST_ENGINES.lock().ok().and_then(|g| g.clone()) {
+        return engines;
+    }
+    Arc::new(NoEngines)
+}
+
+/// A test's engines, set before the service starts (one process per test under nextest).
+#[cfg(test)]
+pub(crate) static TEST_ENGINES: std::sync::Mutex<Option<Arc<dyn Engines>>> = std::sync::Mutex::new(None);

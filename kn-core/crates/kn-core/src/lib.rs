@@ -594,7 +594,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         records.clone(),
         documents_emitter.clone(),
         core_jobs::engine::queue(),
-        Arc::new(calculations::NoEngines),
+        calculations::process_engines(),
     );
     let documents_state = documents::Documents::new(records.clone(), documents_emitter.clone(), Arc::clone(&renderers));
     let flow_engine = core_flow_runs::Engine::new(

@@ -23,7 +23,6 @@ pub(crate) struct Request {
     pub(crate) subjects: Value,
     pub(crate) failure_policy: Value,
     pub(crate) reason: Option<String>,
-    pub(crate) snapshot_from: Option<Uuid>,
     pub(crate) verifies: Option<Uuid>,
 }
 
@@ -107,7 +106,10 @@ pub(crate) async fn create(
     if kind.as_of_required && request.as_of.is_none() && request.mode == "CALCULATE" {
         return Err(invalid("asOf", "required", "asOf is required for this kind"));
     }
-    for violation in core_catalogs::json_schema::validate(&kind.params, &request.params, 1000) {
+    if let Some(violation) = core_catalogs::json_schema::validate(&kind.params, &request.params, 1000)
+        .into_iter()
+        .next()
+    {
         return Err(invalid(
             &format!("params{}", violation.path),
             violation.code,

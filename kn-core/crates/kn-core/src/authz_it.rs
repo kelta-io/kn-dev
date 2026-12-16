@@ -3310,6 +3310,7 @@ mod apply_prereqs;
 mod approvals;
 mod auth_methods;
 mod bulk_jobs;
+mod calculations;
 mod cascades;
 mod connected_apps;
 mod lifecycles;

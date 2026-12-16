@@ -11,8 +11,6 @@ use uuid::Uuid;
 /// A `calculation_kind` row.
 #[derive(Debug, Clone)]
 pub(crate) struct Kind {
-    pub(crate) key: String,
-    pub(crate) owner: String,
     pub(crate) engine: Value,
     pub(crate) subject_collection: String,
     pub(crate) params: Value,
@@ -96,7 +94,7 @@ fn run(row: &sqlx::postgres::PgRow) -> Result<Run, sqlx::Error> {
 /// The kind `key`.
 pub(crate) async fn kind(tx: &mut TenantTx<'_>, key: &str) -> Result<Option<Kind>, sqlx::Error> {
     let row = sqlx::query(
-        "SELECT key, owner, engine, subject_collection, params, as_of_required, inputs, pins, outputs, permission \
+        "SELECT engine, subject_collection, params, as_of_required, inputs, pins, outputs, permission \
          FROM calculation_kind WHERE tenant_id = $1 AND key = $2",
     )
     .bind(tx.tenant().as_uuid())
@@ -105,8 +103,6 @@ pub(crate) async fn kind(tx: &mut TenantTx<'_>, key: &str) -> Result<Option<Kind
     .await?;
     row.map(|row| {
         Ok(Kind {
-            key: row.try_get("key")?,
-            owner: row.try_get("owner")?,
             engine: row.try_get("engine")?,
             subject_collection: row.try_get("subject_collection")?,
             params: row.try_get("params")?,
@@ -390,13 +386,12 @@ pub(crate) struct Pending {
     pub(crate) ordinal: i32,
     pub(crate) subject: Uuid,
     pub(crate) document: Value,
-    pub(crate) input_hash: Option<String>,
 }
 
 /// The `PENDING` subjects of `run` with ordinals in `[from, to]`, with their stored inputs.
 pub(crate) async fn pending(tx: &mut TenantTx<'_>, run: Uuid, from: i32, to: i32) -> Result<Vec<Pending>, sqlx::Error> {
     let rows = sqlx::query(
-        "SELECT s.ordinal, s.subject_id, i.document, s.input_hash FROM calculation_subject s \
+        "SELECT s.ordinal, s.subject_id, i.document FROM calculation_subject s \
          JOIN calculation_subject_input i ON i.tenant_id = s.tenant_id AND i.run_id = s.run_id AND i.ordinal = s.ordinal \
          WHERE s.tenant_id = $1 AND s.run_id = $2 AND s.status = 'PENDING' AND s.ordinal BETWEEN $3 AND $4 \
          ORDER BY s.ordinal",
@@ -413,7 +408,6 @@ pub(crate) async fn pending(tx: &mut TenantTx<'_>, run: Uuid, from: i32, to: i32
                 ordinal: row.try_get("ordinal")?,
                 subject: row.try_get("subject_id")?,
                 document: row.try_get("document")?,
-                input_hash: row.try_get("input_hash")?,
             })
         })
         .collect()
@@ -421,6 +415,7 @@ pub(crate) async fn pending(tx: &mut TenantTx<'_>, run: Uuid, from: i32, to: i32
 
 /// Marks the subject `ordinal` done if it is still `PENDING`; whether it was (R19: the status
 /// committed with the outputs is the exactly-once key).
+#[allow(clippy::too_many_arguments)] // one subject's settled columns
 pub(crate) async fn settle_subject(
     tx: &mut TenantTx<'_>,
     run: Uuid,

@@ -22,13 +22,13 @@ use super::store::{self, Run};
 use super::{CALCULATION_RUNS, CHUNK_KIND, CalcSettings, Calculations};
 
 /// The collection path.
-pub const PATH: &str = "/{slug}/api/calculation-runs";
+pub(crate) const PATH: &str = "/{slug}/api/calculation-runs";
 /// One run.
-pub const ONE_PATH: &str = "/{slug}/api/calculation-runs/{id}";
+pub(crate) const ONE_PATH: &str = "/{slug}/api/calculation-runs/{id}";
 /// Its subjects.
-pub const SUBJECTS_PATH: &str = "/{slug}/api/calculation-runs/{id}/subjects";
+pub(crate) const SUBJECTS_PATH: &str = "/{slug}/api/calculation-runs/{id}/subjects";
 /// The subject retries.
-pub const RETRIES_PATH: &str = "/{slug}/api/calculation-runs/{id}/subject-retries";
+pub(crate) const RETRIES_PATH: &str = "/{slug}/api/calculation-runs/{id}/subject-retries";
 
 fn no_store(mut response: Response) -> Response {
     response
@@ -218,7 +218,6 @@ fn parse_create(bytes: &[u8]) -> Result<Request, ApiError> {
             .cloned()
             .unwrap_or_else(|| json!({"mode": "stop"})),
         reason: text("reason", false)?,
-        snapshot_from: relation("snapshotFrom"),
         verifies: relation("verifies"),
     })
 }
@@ -260,7 +259,7 @@ pub(crate) async fn add(
                 ApiError::new(
                     StatusCode::FORBIDDEN,
                     "FORBIDDEN",
-                    &format!("the caller's context ended: {e}"),
+                    format!("the caller's context ended: {e}"),
                 )
             })?;
         let limits = opened.limits;
@@ -735,7 +734,7 @@ pub(crate) async fn retries(
                     ApiError::new(
                         StatusCode::FORBIDDEN,
                         "FORBIDDEN",
-                        &format!("the caller's context ended: {e}"),
+                        format!("the caller's context ended: {e}"),
                     )
                 })?;
             let first = i64::from(run.chunks_total).min(i64::try_from(limits.max_parallel_chunks).unwrap_or(4));

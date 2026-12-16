@@ -12,6 +12,7 @@ use super::Calculations;
 use super::store::Run;
 
 /// The event `name` about `run`, recorded as `actor`.
+#[allow(clippy::too_many_arguments)] // the event's parts, each named at the call
 pub(crate) async fn record(
     state: &Calculations,
     tx: &mut TenantTx<'_>,
