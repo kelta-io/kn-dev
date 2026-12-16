@@ -59,17 +59,13 @@ pub(crate) async fn open<'db>(state: &'db Snapshots, head: &RequestHead, write: 
     })
 }
 
-/// `snapshot.read` (R23): the items of snapshot `id` the identity may read, under R16 and R17.
-/// `Err(404)` for a snapshot the identity may not see, `403 SNAPSHOT_CONTENT_WITHHELD` for content
-/// it may not read.
-pub(crate) async fn read_items(
-    state: &Snapshots,
+/// Opens a read transaction as `identity` and finds snapshot `id` visible to it (R16).
+async fn open_visible<'db>(
+    state: &'db Snapshots,
     identity: Identity,
     scope: &kn_db::TenantScope,
     id: Uuid,
-    kind: Option<&str>,
-    collection: Option<&str>,
-) -> Result<Vec<Item>, ApiError> {
+) -> Result<(Opened<'db>, Snap, String), ApiError> {
     let gate = state.records.gate();
     let view = match state.records.settings().tenant(scope.id()).await {
         Ok(view) => view,
@@ -93,6 +89,37 @@ pub(crate) async fn read_items(
         limits: SnapshotSettings::of_view(&view),
     };
     let snap = visible(state, &mut opened, &slug, &id.to_string()).await?;
+    Ok((opened, snap, slug))
+}
+
+/// R25: snapshot `id` as a document's pin: visible to `identity` (R16) and its content readable
+/// (R17); its id and digest.
+pub(crate) async fn pin(
+    state: &Snapshots,
+    identity: &Identity,
+    scope: &kn_db::TenantScope,
+    id: Uuid,
+) -> Result<(Uuid, String), ApiError> {
+    let (mut opened, snap, slug) = open_visible(state, identity.clone(), scope, id).await?;
+    let everything = all_items(&mut opened, &snap).await?;
+    if !content_visible(state, &mut opened, &slug, &everything).await? {
+        return Err(withheld());
+    }
+    Ok((id, snap.digest.clone()))
+}
+
+/// `snapshot.read` (R23): the items of snapshot `id` the identity may read, under R16 and R17.
+/// `Err(404)` for a snapshot the identity may not see, `403 SNAPSHOT_CONTENT_WITHHELD` for content
+/// it may not read.
+pub(crate) async fn read_items(
+    state: &Snapshots,
+    identity: Identity,
+    scope: &kn_db::TenantScope,
+    id: Uuid,
+    kind: Option<&str>,
+    collection: Option<&str>,
+) -> Result<Vec<Item>, ApiError> {
+    let (mut opened, snap, slug) = open_visible(state, identity, scope, id).await?;
     let everything = all_items(&mut opened, &snap).await?;
     if !content_visible(state, &mut opened, &slug, &everything).await? {
         return Err(withheld());

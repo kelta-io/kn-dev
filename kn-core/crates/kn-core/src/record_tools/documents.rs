@@ -403,6 +403,7 @@ async fn steps(
             collection: &collection,
             record: parameters.record,
             key: None,
+            snapshot: None,
         },
         built,
     )

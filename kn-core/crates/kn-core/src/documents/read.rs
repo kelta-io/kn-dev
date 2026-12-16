@@ -48,10 +48,19 @@ pub(crate) fn resource(slug: &str, row: &Row) -> Value {
     if let Some(run) = row.flow_run {
         attributes["flowRun"] = json!(run.to_string());
     }
+    let mut relationships = serde_json::Map::new();
+    if let Some((snapshot, digest)) = &row.snapshot {
+        attributes["snapshotDigest"] = json!(digest);
+        relationships.insert(
+            "snapshot".to_owned(),
+            json!({"data": {"type": "data-snapshots", "id": snapshot.to_string()}}),
+        );
+    }
     json!({
         "type": DOCUMENTS,
         "id": row.id.to_string(),
         "attributes": attributes,
+        "relationships": relationships,
         "links": {"self": format!("/{slug}/api/documents/{}", row.id)},
     })
 }

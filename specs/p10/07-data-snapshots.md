@@ -3,9 +3,8 @@
 > **Status:** 🟡 Built in part (2026-12-16; security slice, waits for Craig's review). Built in
 > kn-dev branch `feature/p10-all`: the contracts, `snapshot-specs` and `data-snapshots`, capture,
 > reads, `_verify`, `_diff`, retention with the lookup hold, the audit events, the settings, and the
-> flow tools `snapshot.capture` and `snapshot.read` (R1–R24, R26–R30). **Not built:** R25 (the
-> documents `snapshot` relationship and `snapshotDigest`, p6/12), the kn-sdk-web `readSnapshot`
-> helper and the kn-shell setup page and record-page block. Acceptance cases are written
+> flow tools `snapshot.capture` and `snapshot.read` (R1–R30), the documents `snapshot` relationship and `snapshotDigest` (R25, p6/12) and the
+> kn-sdk-web `readSnapshot` helper. **Not built:** the kn-shell setup page and record-page block. Acceptance cases are written
 > (`acceptance/api/tests/data-snapshots.spec.ts`, `acceptance/automation/tests/snapshot-capture.spec.ts`)
 > and not run on a stack. See "Implementation outcomes" at the end. A snapshot is a **persistent
 > copy** of values read through field security, kept after the policy that allowed the read may
@@ -265,3 +264,12 @@ The two items the spec left "to confirm", and what the build did differently fro
   `retainDays`.
 - **Registry.** A `data-snapshots` collection name is exempt from the core-route-segment check in
   `wiring.rs`, as `record-transitions` is.
+- **R25, documents (built).** `document` gains `snapshot_id` and `snapshot_digest` (migration
+  `0291`, a composite foreign key that restricts the snapshot's delete, which `kn_data_snapshot_held`
+  sees). A generation takes `data.relationships.snapshot` and checks it with `read::pin` after the
+  record and field checks (R16 row visibility, R17 content, `404` or `403 SNAPSHOT_CONTENT_WITHHELD`),
+  before any render. A repeated idempotency key naming another snapshot is `IDEMPOTENCY_KEY_REUSED`.
+  The flow tool `document.generate` takes no snapshot.
+- **R30, `specVersion`.** Not recorded: the config history version of a spec is not read at capture.
+  The test `a_changed_spec_leaves_a_stored_snapshot_alone` pins the part that matters: a spec change
+  leaves stored snapshots alone.

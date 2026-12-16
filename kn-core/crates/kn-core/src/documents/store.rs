@@ -33,6 +33,8 @@ pub(crate) struct Row {
     pub(crate) generated_via: String,
     pub(crate) flow_run: Option<Uuid>,
     pub(crate) stored_bytes: i64,
+    /// The snapshot the document names and its digest (kn-dev spec p10/07 R25).
+    pub(crate) snapshot: Option<(Uuid, String)>,
     /// `created_at`, in microseconds since the epoch.
     pub(crate) created_micros: i64,
 }
@@ -41,7 +43,7 @@ pub(crate) struct Row {
 macro_rules! columns {
     () => {
         "SELECT id, name, template, template_version, collection, record, locale, time_zone, page_count, \
-         byte_size, sha256, viewer_pages, warnings, generated_by, actor_via, generated_via, flow_run, stored_bytes, \
+         byte_size, sha256, viewer_pages, warnings, generated_by, actor_via, generated_via, flow_run, stored_bytes, snapshot_id, snapshot_digest, \
          (EXTRACT(EPOCH FROM created_at) * 1000000)::bigint AS created_micros FROM document "
     };
 }
@@ -66,6 +68,9 @@ fn row_of(row: &sqlx::postgres::PgRow) -> Result<Row, sqlx::Error> {
         generated_via: row.try_get("generated_via")?,
         flow_run: row.try_get("flow_run")?,
         stored_bytes: row.try_get("stored_bytes")?,
+        snapshot: row
+            .try_get::<Option<Uuid>, _>("snapshot_id")?
+            .zip(row.try_get::<Option<String>, _>("snapshot_digest")?),
         created_micros: row.try_get("created_micros")?,
     })
 }
@@ -383,8 +388,8 @@ pub(crate) async fn insert(tx: &mut TenantTx<'_>, new: &NewDocument<'_>) -> Resu
     let inserted = sqlx::query(
         "INSERT INTO document (id, tenant_id, name, template, template_version, collection, record, locale, time_zone, \
          page_count, byte_size, sha256, viewer_pages, warnings, generated_by, actor_via, generated_via, flow_run, \
-         idempotency_key, stored_bytes, created_by, updated_by, org_node_id) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $15, $15, $21) \
+         idempotency_key, stored_bytes, created_by, updated_by, org_node_id, snapshot_id, snapshot_digest) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $15, $15, $21, $22, $23) \
          ON CONFLICT (tenant_id, generated_by, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING",
     )
     .bind(row.id)
@@ -408,6 +413,8 @@ pub(crate) async fn insert(tx: &mut TenantTx<'_>, new: &NewDocument<'_>) -> Resu
     .bind(new.idempotency_key)
     .bind(row.stored_bytes)
     .bind(new.org_node)
+    .bind(row.snapshot.as_ref().map(|(id, _)| *id))
+    .bind(row.snapshot.as_ref().map(|(_, digest)| digest.as_str()))
     .execute(tx.conn())
     .await?
     .rows_affected();

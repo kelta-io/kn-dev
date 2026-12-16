@@ -391,3 +391,97 @@ async fn a_protected_field_holds_no_value(pool: PgPoolOptions, connect: PgConnec
     assert!(items[0]["value"].get("taxId").is_none(), "{one}");
     assert_eq!(items[0]["key"]["id"], json!(record), "{one}");
 }
+
+/// R25: a generation naming a snapshot the caller cannot see is `404` before any render; one it
+/// may read goes on (here to the renderer that has not compiled, `503`); a stored document serves
+/// the `snapshot` relationship and `snapshotDigest`, and holds its snapshot against a delete.
+#[sqlx::test(migrations = false)]
+async fn a_document_names_its_snapshot(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let (record, document) = super::documents::stored_invoice(&h).await;
+    super::documents::template(&h, "invoice", true).await;
+    let made = pinned(&h, "inputs", &record).await;
+    let snapshot = made["data"]["id"].as_str().unwrap().to_owned();
+    let digest = made["meta"]["digest"].as_str().unwrap().to_owned();
+    let documents = api_path(&h.b, "documents");
+    let body = |id: &str| {
+        json!({"data": {"type": "documents",
+            "attributes": {"template": "invoice", "collection": "invoices", "record": record},
+            "relationships": {"snapshot": {"data": {"type": "data-snapshots", "id": id}}}}})
+    };
+
+    let (status, answer) = h
+        .call(
+            Method::POST,
+            &documents,
+            &h.b,
+            Some(h.b.admin),
+            Some(body(&Uuid::now_v7().to_string())),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{answer}");
+    let (status, answer) = h
+        .call(Method::POST, &documents, &h.b, Some(h.b.admin), Some(body(&snapshot)))
+        .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{answer}");
+
+    let mut admin = h.tdb.admin().await;
+    sqlx::query("UPDATE document SET snapshot_id = $2, snapshot_digest = $3 WHERE id = $1")
+        .bind(document)
+        .bind(snapshot.parse::<Uuid>().unwrap())
+        .bind(&digest)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    let (status, one) = h
+        .get(&api_path(&h.b, &format!("documents/{document}")), &h.b, h.b.admin)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{one}");
+    assert_eq!(one["data"]["attributes"]["snapshotDigest"], json!(digest));
+    assert_eq!(one["data"]["relationships"]["snapshot"]["data"]["id"], json!(snapshot));
+
+    sqlx::query("UPDATE data_snapshot SET captured_at = captured_at - interval '3 days' WHERE id = $1")
+        .bind(snapshot.parse::<Uuid>().unwrap())
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    let (status, answer) = h
+        .call(
+            Method::DELETE,
+            &path(&h, &format!("/{snapshot}")),
+            &h.b,
+            Some(h.b.admin),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{answer}");
+    assert_eq!(code(&answer), "IN_USE");
+}
+
+/// R30: a snapshot is what its spec said when it was captured. Changing the spec afterwards
+/// leaves the stored items and digest alone; the next capture follows the new spec.
+#[sqlx::test(migrations = false)]
+async fn a_changed_spec_leaves_a_stored_snapshot_alone(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let record = invoice(&h).await;
+    let first = pinned(&h, "inputs", &record).await;
+    let id = first["data"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(first["data"]["attributes"]["itemCount"], 2);
+
+    let (status, specs) = h.get(&api_path(&h.b, SPECS), &h.b, h.b.admin).await;
+    assert_eq!(status, StatusCode::OK, "{specs}");
+    let spec_id = specs["data"][0]["id"].as_str().unwrap().to_owned();
+    let (status, body) = h.patch(&h.b, h.b.admin, SPECS, &spec_id, json!({"settings": []})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let (status, one) = h.get(&path(&h, &format!("/{id}")), &h.b, h.b.admin).await;
+    assert_eq!(status, StatusCode::OK, "{one}");
+    assert_eq!(one["data"]["attributes"]["itemCount"], 2, "{one}");
+    let (status, verified) = h.get(&path(&h, &format!("/{id}/_verify")), &h.b, h.b.admin).await;
+    assert_eq!(status, StatusCode::OK, "{verified}");
+    assert_eq!(verified["data"]["attributes"]["matches"], true);
+
+    let (status, later) = capture(&h, h.b.admin, "inputs", json!({"invoice": record})).await;
+    assert_eq!(status, StatusCode::CREATED, "{later}");
+    assert_eq!(later["data"]["attributes"]["itemCount"], 1, "{later}");
+}

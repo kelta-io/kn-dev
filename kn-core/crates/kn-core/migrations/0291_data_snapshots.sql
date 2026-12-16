@@ -122,6 +122,7 @@ BEGIN
         JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY (c.conkey)
         WHERE c.contype = 'f' AND c.confrelid = 'data_snapshot'::regclass
           AND c.conrelid <> 'data_snapshot_item'::regclass
+          AND a.attname <> 'tenant_id'
     LOOP
         EXECUTE format('SELECT EXISTS (SELECT 1 FROM %s WHERE %s = $1)', holder.table_name, holder.column_name)
             INTO found USING p_snapshot;
@@ -132,3 +133,12 @@ BEGIN
     RETURN false;
 END;
 $$;
+
+-- Kn-dev spec p10/07 R25: a document names the snapshot it was generated beside, and its digest.
+-- The foreign key restricts a snapshot's delete, and `kn_data_snapshot_held` sees it.
+ALTER TABLE document
+    ADD COLUMN snapshot_id uuid,
+    ADD COLUMN snapshot_digest text,
+    ADD CONSTRAINT document_snapshot_pair CHECK ((snapshot_id IS NULL) = (snapshot_digest IS NULL)),
+    ADD CONSTRAINT document_snapshot_fk FOREIGN KEY (tenant_id, snapshot_id)
+        REFERENCES data_snapshot (tenant_id, id) ON DELETE RESTRICT;

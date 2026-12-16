@@ -9016,6 +9016,41 @@
                   "description": "Unique per generator and tenant (C16); never served."
                 }
               }
+            },
+            "relationships": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "snapshot": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "data"
+                  ],
+                  "description": "A data snapshot the generator may read the content of (kn-dev spec p10/07 R25); `404` or `403 SNAPSHOT_CONTENT_WITHHELD` otherwise. The document stores it and its digest.",
+                  "properties": {
+                    "data": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "required": [
+                        "type",
+                        "id"
+                      ],
+                      "properties": {
+                        "type": {
+                          "const": "data-snapshots"
+                        },
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
             }
           }
         }

@@ -39,6 +39,8 @@ pub(crate) struct Body {
     pub(crate) collection: String,
     pub(crate) record: Uuid,
     pub(crate) idempotency_key: Option<String>,
+    /// The snapshot relationship (kn-dev spec p10/07 R25).
+    pub(crate) snapshot: Option<Uuid>,
 }
 
 fn invalid(member: &str, code: &str, detail: &str) -> ApiError {
@@ -95,11 +97,27 @@ pub(crate) fn body(bytes: &[u8]) -> Result<Body, ApiError> {
             ));
         }
     };
+    let snapshot = match document.pointer("/data/relationships/snapshot/data") {
+        None | Some(Value::Null) => None,
+        Some(data) => {
+            let id = data
+                .get("id")
+                .and_then(Value::as_str)
+                .and_then(|id| id.parse::<Uuid>().ok());
+            match (data.get("type").and_then(Value::as_str), id) {
+                (Some("data-snapshots"), Some(id)) => Some(id),
+                _ => {
+                    return Err(invalid("snapshot", "type", "snapshot is a data-snapshots linkage"));
+                }
+            }
+        }
+    };
     Ok(Body {
         template,
         collection,
         record,
         idempotency_key,
+        snapshot,
     })
 }
 
@@ -662,13 +680,30 @@ async fn prepare(
         engine: access::engine_of(records, identity, &caller),
     };
     check_reads(&reader, &mut tx, &plan, body.record).await?;
+    // R25: the snapshot the document names, readable by the generator (R16, R17).
+    let pinned = match body.snapshot {
+        Some(id) => Some(
+            crate::data_snapshots::read::pin(
+                &crate::data_snapshots::Snapshots::new(state.records.clone(), state.emitter.clone()),
+                identity,
+                &scope,
+                id,
+            )
+            .await?,
+        ),
+        None => None,
+    };
     // Step 5.
     if let Some(key) = &body.idempotency_key
         && let Some(row) = store::by_key(&mut tx, user, key)
             .await
             .map_err(|e| ApiError::internal(&e))?
     {
-        if row.template != body.template || row.collection != body.collection || row.record != body.record {
+        if row.template != body.template
+            || row.collection != body.collection
+            || row.record != body.record
+            || row.snapshot.as_ref().map(|(id, _)| *id) != body.snapshot
+        {
             return Err(ApiError::new(
                 StatusCode::CONFLICT,
                 codes::IDEMPOTENCY_KEY_REUSED,
@@ -731,6 +766,7 @@ async fn prepare(
             collection: &body.collection,
             record: body.record,
             key: body.idempotency_key,
+            snapshot: pinned,
         },
         built,
     )
@@ -772,6 +808,8 @@ pub(crate) struct Generation<'a> {
     pub(crate) collection: &'a str,
     pub(crate) record: Uuid,
     pub(crate) key: Option<String>,
+    /// The pinned snapshot and its digest (kn-dev spec p10/07 R25).
+    pub(crate) snapshot: Option<(Uuid, String)>,
 }
 
 /// Step 8 past the build: the rates (C35), the render, its page and byte checks, and the row
@@ -793,6 +831,7 @@ pub(crate) async fn render(state: &Documents, generation: Generation<'_>, built:
         collection,
         record,
         key,
+        snapshot,
     } = generation;
     let Built {
         request,
@@ -949,6 +988,7 @@ pub(crate) async fn render(state: &Documents, generation: Generation<'_>, built:
         generated_via: generated_via.as_str().to_owned(),
         flow_run,
         stored_bytes,
+        snapshot,
         created_micros: jiff::Timestamp::now().as_microsecond(),
     };
     Ok(Rendered {
