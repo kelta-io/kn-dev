@@ -8815,3 +8815,843 @@
     - "kn-dev:specs/p2/48-range-keys.md"
   tests: []
   notes: ""
+
+- id: core.metadata.lifecycles
+  name: "Lifecycles (lifecycles)"
+  area: core.metadata
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/01"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/01-lifecycles.md"
+  tests: []
+  notes: ""
+
+- id: core.api.record-transitions
+  name: "Lifecycles (record-transitions)"
+  area: core.api
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/01"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/01-lifecycles.md"
+  tests: []
+  notes: ""
+
+- id: core.flows.record-transition
+  name: "Lifecycles (record-transition)"
+  area: core.flows
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/01"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/01-lifecycles.md"
+  tests: []
+  notes: ""
+
+- id: core.api.idempotency-key
+  name: "Atomic multi-record writes (idempotency-key)"
+  area: core.api
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/02"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/02-atomic-writes.md"
+  tests: []
+  notes: ""
+
+- id: core.flows.record-transaction
+  name: "Atomic multi-record writes (record-transaction)"
+  area: core.flows
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/02"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/02-atomic-writes.md"
+  tests: []
+  notes: ""
+
+- id: core.metadata.money-type
+  name: "MONEY (money-type)"
+  area: core.metadata
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/03"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/03-money.md"
+  tests: []
+  notes: ""
+
+- id: core.formula.money
+  name: "MONEY (money)"
+  area: core.formula
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/03"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/03-money.md"
+  tests: []
+  notes: ""
+
+- id: core.metadata.ledger
+  name: "Ledger (ledger)"
+  area: core.metadata
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/04"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/04-ledger.md"
+  tests: []
+  notes: ""
+
+- id: core.formula.number-series
+  name: "Ledger (number-series)"
+  area: core.formula
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/04"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/04-ledger.md"
+  tests: []
+  notes: ""
+
+- id: core.formula.lookup
+  name: "Lookups over dated reference data, and decision tables (lookup)"
+  area: core.formula
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/05"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/05-lookups-and-decision-tables.md"
+  tests: []
+  notes: ""
+
+- id: core.config.decision-tables
+  name: "Lookups over dated reference data, and decision tables (decision-tables)"
+  area: core.config
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/05"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/05-lookups-and-decision-tables.md"
+  tests: []
+  notes: ""
+
+- id: core.calculations.runs
+  name: "Calculation runs (runs)"
+  area: core.calculations
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/06"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/06-calculation-runs.md"
+  tests: []
+  notes: ""
+
+- id: core.calculations.kinds
+  name: "Calculation runs (kinds)"
+  area: core.calculations
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/06"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/06-calculation-runs.md"
+  tests: []
+  notes: ""
+
+- id: core.calculations.replay
+  name: "Calculation runs (replay)"
+  area: core.calculations
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/06"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/06-calculation-runs.md"
+  tests: []
+  notes: ""
+
+- id: core.metadata.snapshot-specs
+  name: "Data snapshots (snapshot-specs)"
+  area: core.metadata
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/07"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/07-data-snapshots.md"
+  tests: []
+  notes: ""
+
+- id: core.api.data-snapshots
+  name: "Data snapshots (data-snapshots)"
+  area: core.api
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/07"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/07-data-snapshots.md"
+  tests: []
+  notes: ""
+
+- id: core.flows.snapshot-capture
+  name: "Data snapshots (snapshot-capture)"
+  area: core.flows
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/07"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/07-data-snapshots.md"
+  tests: []
+  notes: ""
+
+- id: core.erasure.anonymize
+  name: "Erasure, retention and legal hold (anonymize)"
+  area: core.erasure
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/08"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/08-erasure-retention-legal-hold.md"
+  tests: []
+  notes: ""
+
+- id: core.erasure.subject-request
+  name: "Erasure, retention and legal hold (subject-request)"
+  area: core.erasure
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/08"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/08-erasure-retention-legal-hold.md"
+  tests: []
+  notes: ""
+
+- id: core.retention.policies
+  name: "Erasure, retention and legal hold (policies)"
+  area: core.retention
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/08"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/08-erasure-retention-legal-hold.md"
+  tests: []
+  notes: ""
+
+- id: core.legal-hold
+  name: "Erasure, retention and legal hold (legal-hold)"
+  area: core
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/08"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/08-erasure-retention-legal-hold.md"
+  tests: []
+  notes: ""
+
+- id: core.api.wire-ids
+  name: "Wire ids (wire-ids)"
+  area: core.api
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/09"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/09-wire-ids.md"
+  tests: []
+  notes: ""
+
+- id: core.protocol.id-register
+  name: "Wire ids (id-register)"
+  area: core.protocol
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/09"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/09-wire-ids.md"
+  tests: []
+  notes: ""
+
+- id: core.authz.reach-relations
+  name: "Relationship-based reach (reach-relations)"
+  area: core.authz
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/10"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/10-relationship-reach.md"
+  tests: []
+  notes: ""
+
+- id: core.authz.assignment-nodes
+  name: "Relationship-based reach (assignment-nodes)"
+  area: core.authz
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/10"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/10-relationship-reach.md"
+  tests: []
+  notes: ""
+
+- id: core.metadata.defined-fields
+  name: "Schema-driven dynamic fields (defined-fields)"
+  area: core.metadata
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/11"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/11-dynamic-fields.md"
+  tests: []
+  notes: ""
+
+- id: core.ui.defined-values-control
+  name: "Schema-driven dynamic fields (defined-values-control)"
+  area: core.ui
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/11"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/11-dynamic-fields.md"
+  tests: []
+  notes: ""
+
+- id: core.flows.llm-step
+  name: "The LLM step (llm-step)"
+  area: core.flows
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/12"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/12-llm-step.md"
+  tests: []
+  notes: ""
+
+- id: core.flows.llm-models
+  name: "The LLM step (llm-models)"
+  area: core.flows
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/12"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/12-llm-step.md"
+  tests: []
+  notes: ""
+
+- id: core.flows.llm-prompts
+  name: "The LLM step (llm-prompts)"
+  area: core.flows
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/12"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/12-llm-step.md"
+  tests: []
+  notes: ""
+
+- id: notify.channels
+  name: "Notification channels (channels)"
+  area: notify
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/13"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/13-notification-channels.md"
+  tests: []
+  notes: ""
+
+- id: notify.preferences
+  name: "Notification channels (preferences)"
+  area: notify
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/13"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/13-notification-channels.md"
+  tests: []
+  notes: ""
+
+- id: notify.deliveries
+  name: "Notification channels (deliveries)"
+  area: notify
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/13"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/13-notification-channels.md"
+  tests: []
+  notes: ""
+
+- id: identity.upstream-broker
+  name: "Federated sign-in through one upstream OIDC broker (upstream-broker)"
+  area: identity
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/14"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/14-upstream-oidc-broker.md"
+  tests: []
+  notes: ""
+
+- id: identity.backchannel-logout
+  name: "Federated sign-in through one upstream OIDC broker (backchannel-logout)"
+  area: identity
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/14"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/14-upstream-oidc-broker.md"
+  tests: []
+  notes: ""
+
+- id: identity.impersonation
+  name: "Federated sign-in through one upstream OIDC broker (impersonation)"
+  area: identity
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/14"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/14-upstream-oidc-broker.md"
+  tests: []
+  notes: ""
+
+- id: api.app-profile
+  name: "Headless customer apps (app-profile)"
+  area: api
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/15"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/15-headless-customer-api.md"
+  tests: []
+  notes: ""
+
+- id: api.tenant-openapi
+  name: "Headless customer apps (tenant-openapi)"
+  area: api
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/15"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/15-headless-customer-api.md"
+  tests: []
+  notes: ""
+
+- id: api.deprecation
+  name: "Headless customer apps (deprecation)"
+  area: api
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/15"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/15-headless-customer-api.md"
+  tests: []
+  notes: ""
+
+- id: realtime.app-tokens
+  name: "Headless customer apps (app-tokens)"
+  area: realtime
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/15"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/15-headless-customer-api.md"
+  tests: []
+  notes: ""
+
+- id: edge.app-rate-limits
+  name: "Headless customer apps (app-rate-limits)"
+  area: edge
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/15"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/15-headless-customer-api.md"
+  tests: []
+  notes: ""
+
+- id: connectors.framework
+  name: "Vendor connectors (framework)"
+  area: connectors
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/16"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/16-vendor-connectors.md"
+  tests: []
+  notes: ""
+
+- id: connectors.inbound
+  name: "Vendor connectors (inbound)"
+  area: connectors
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/16"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/16-vendor-connectors.md"
+  tests: []
+  notes: ""
+
+- id: connectors.oauth2-credential
+  name: "Vendor connectors (oauth2-credential)"
+  area: connectors
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/16"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/16-vendor-connectors.md"
+  tests: []
+  notes: ""
+
+- id: connectors.request-log
+  name: "Vendor connectors (request-log)"
+  area: connectors
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/16"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/16-vendor-connectors.md"
+  tests: []
+  notes: ""
+
+- id: analytics.extraction-schemas
+  name: "Analytics extraction (extraction-schemas)"
+  area: analytics
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/17"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/17-analytics-extraction.md"
+  tests: []
+  notes: ""
+
+- id: analytics.extraction-role
+  name: "Analytics extraction (extraction-role)"
+  area: analytics
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/17"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/17-analytics-extraction.md"
+  tests: []
+  notes: ""
+
+- id: analytics.extraction-health
+  name: "Analytics extraction (extraction-health)"
+  area: analytics
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/17"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/17-analytics-extraction.md"
+  tests: []
+  notes: ""
+
+- id: core.protection.envelope-kms
+  name: "Envelope encryption with an external KMS (envelope-kms)"
+  area: core.protection
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/18"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/18-envelope-encryption-kms.md"
+  tests: []
+  notes: ""
+
+- id: core.protection.data-key-rotation
+  name: "Envelope encryption with an external KMS (data-key-rotation)"
+  area: core.protection
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/18"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/18-envelope-encryption-kms.md"
+  tests: []
+  notes: ""
+
+- id: core.protection.tenant-key-revoke
+  name: "Envelope encryption with an external KMS (tenant-key-revoke)"
+  area: core.protection
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/18"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/18-envelope-encryption-kms.md"
+  tests: []
+  notes: ""
+
+- id: core.audit.tamper-evidence
+  name: "The audit store and the touch SDK (tamper-evidence)"
+  area: core.audit
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/19"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/19-audit-store-and-touch.md"
+  tests: []
+  notes: ""
+
+- id: core.audit.actor-kinds
+  name: "The audit store and the touch SDK (actor-kinds)"
+  area: core.audit
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/19"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/19-audit-store-and-touch.md"
+  tests: []
+  notes: ""
+
+- id: core.audit.touch
+  name: "The audit store and the touch SDK (touch)"
+  area: core.audit
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/19"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/19-audit-store-and-touch.md"
+  tests: []
+  notes: ""
+
+- id: core.audit.record-api
+  name: "The audit store and the touch SDK (record-api)"
+  area: core.audit
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/19"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/19-audit-store-and-touch.md"
+  tests: []
+  notes: ""
+
+- id: core.audit.verifiable-export
+  name: "The audit store and the touch SDK (verifiable-export)"
+  area: core.audit
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/19"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/19-audit-store-and-touch.md"
+  tests: []
+  notes: ""
+
+- id: core.calendars.data
+  name: "Calendars and cutoffs (data)"
+  area: core.calendars
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/20"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/20-calendar-and-cutoffs.md"
+  tests: []
+  notes: ""
+
+- id: core.calendars.evaluate
+  name: "Calendars and cutoffs (evaluate)"
+  area: core.calendars
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/20"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/20-calendar-and-cutoffs.md"
+  tests: []
+  notes: ""
+
+- id: core.calendars.schedules
+  name: "Calendars and cutoffs (schedules)"
+  area: core.calendars
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/20"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/20-calendar-and-cutoffs.md"
+  tests: []
+  notes: ""
+
+- id: core.formula.calendar
+  name: "Calendars and cutoffs (calendar)"
+  area: core.formula
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/20"
+  target: { repo: kn-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/20-calendar-and-cutoffs.md"
+  tests: []
+  notes: ""
