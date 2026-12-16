@@ -1,0 +1,150 @@
+/**
+ * P10.07 data snapshots (spec: kn-dev/specs/p10/07-data-snapshots.md, §6).
+ *
+ * Kelta Next only. Black-box through `snapshot-specs` and `/api/data-snapshots` (capture, list,
+ * items, `_verify`, `_diff`, delete). Status: written with the slice, not run on a stack yet; every
+ * case skips until slice p10/07 is built. The in-process proofs are kn-core `authz_it::data_snapshots`
+ * (capture, refusals, immutability, visibility, tamper, audit, withheld content, retention with a
+ * hold, redaction), `core_metadata::snapshots::*::tests` (digest, diff, spec rules) and
+ * `wiring::tests::snapshot_spec_registry_mutates_only_in_config_changed`.
+ *
+ * Each case makes its own collection and spec under a unique name and deletes them.
+ */
+import { expect, test, type APIRequestContext } from '@playwright/test';
+
+import {
+  call,
+  createNamedCollection,
+  createRecord,
+  deleteCollection,
+  expectError,
+  show,
+  tenantA,
+  uniqueName,
+  type Resource,
+  type UserCollection,
+} from '../support/records';
+import { forSlice } from '../support/slices';
+
+const SPECS = '/api/snapshot-specs';
+const SNAPSHOTS = '/api/data-snapshots';
+
+test.describe('P10.07 data snapshots', forSlice('p10/07'), () => {
+  const specs: string[] = [];
+  const snapshots: string[] = [];
+  const collections: UserCollection[] = [];
+  test.afterEach(async ({ request }) => {
+    for (const id of snapshots.splice(0)) await call(request, tenantA, 'DELETE', `${SNAPSHOTS}/${id}`);
+    for (const id of specs.splice(0)) await call(request, tenantA, 'DELETE', `${SPECS}/${id}`);
+    for (const c of collections.splice(0)) await deleteCollection(request, tenantA, c);
+  });
+
+  async function invoices(request: APIRequestContext): Promise<{ collection: UserCollection; record: Resource }> {
+    const collection = await createNamedCollection(request, tenantA, uniqueName('acc_inv'), [
+      { name: 'number', type: 'STRING' },
+    ]);
+    collections.push(collection);
+    const record = await createRecord(request, tenantA, collection.name, { number: '2026-1' });
+    return { collection, record };
+  }
+
+  async function spec(request: APIRequestContext, attributes: Record<string, unknown>) {
+    const result = await call(request, tenantA, 'POST', SPECS, {
+      body: { data: { type: 'snapshot-specs', attributes } },
+    });
+    if (result.status === 201) specs.push(result.body.data.id as string);
+    return result;
+  }
+
+  async function capture(request: APIRequestContext, name: string, params: Record<string, unknown> = {}) {
+    const result = await call(request, tenantA, 'POST', SNAPSHOTS, {
+      body: { data: { type: 'data-snapshots', attributes: { spec: name, params } } },
+    });
+    if (result.status === 201) snapshots.push(result.body.data.id as string);
+    return result;
+  }
+
+  test('the spec type, its parameters and its limits are checked on save', async ({ request }) => {
+    const name = uniqueName('acc-spec').replace(/_/g, '-');
+    const unknownParam = await spec(request, {
+      name,
+      records: [{ collection: 'nothing', id: { param: 'missing' } }],
+    });
+    expectError(unknownParam, 400, 'VALIDATION_FAILED');
+    const filterWithoutLimit = await spec(request, {
+      name,
+      records: [{ collection: 'nothing', filter: { number: { eq: 'x' } } }],
+    });
+    expectError(filterWithoutLimit, 400, 'VALIDATION_FAILED');
+  });
+
+  test('capture answers the check order and a first failure writes nothing', async ({ request }) => {
+    const { collection, record } = await invoices(request);
+    const name = uniqueName('acc-spec').replace(/_/g, '-');
+    const made = await spec(request, {
+      name,
+      params: [{ name: 'invoice', type: 'uuid', required: true }],
+      records: [{ collection: collection.name, id: { param: 'invoice' } }],
+    });
+    expect(made.status, show(made)).toBe(201);
+    expect((await capture(request, uniqueName('acc-none'))).status).toBe(400);
+    expect((await capture(request, name)).status).toBe(400);
+    const hidden = await capture(request, name, { invoice: '01900000-0000-7000-8000-000000000000' });
+    expectError(hidden, 422, 'SNAPSHOT_ITEM_HIDDEN');
+    const listed = await call(request, tenantA, 'GET', `${SNAPSHOTS}?filter[spec]=${name}`);
+    expect(listed.body.data, show(listed)).toHaveLength(0);
+    const ok = await capture(request, name, { invoice: record.id });
+    expect(ok.status, show(ok)).toBe(201);
+    expect(ok.headers['cache-control']).toContain('no-store');
+  });
+
+  test('a snapshot cannot be changed; a young one is not deleted', async ({ request }) => {
+    const { collection, record } = await invoices(request);
+    const name = uniqueName('acc-spec').replace(/_/g, '-');
+    await spec(request, { name, records: [{ collection: collection.name, id: record.id }] });
+    const made = await capture(request, name);
+    expect(made.status, show(made)).toBe(201);
+    const id = made.body.data.id as string;
+    const patch = await call(request, tenantA, 'PATCH', `${SNAPSHOTS}/${id}`, {
+      body: { data: { type: 'data-snapshots', id, attributes: { label: 'x' } } },
+    });
+    expect(patch.status, show(patch)).toBe(403);
+    expect((await call(request, tenantA, 'DELETE', `${SNAPSHOTS}/${id}`)).status).toBe(403);
+  });
+
+  test('verify matches, a pin outlives a record change, and diff names the change', async ({ request }) => {
+    const { collection, record } = await invoices(request);
+    const name = uniqueName('acc-spec').replace(/_/g, '-');
+    await spec(request, { name, records: [{ collection: collection.name, id: record.id }] });
+    const first = await capture(request, name);
+    const id = first.body.data.id as string;
+    const patched = await call(request, tenantA, 'PATCH', `/api/${collection.name}/${record.id}`, {
+      body: { data: { type: collection.name, id: record.id, attributes: { number: '2026-2' } } },
+    });
+    expect(patched.status, show(patched)).toBe(200);
+    const items = await call(request, tenantA, 'GET', `${SNAPSHOTS}/${id}/items`);
+    expect(JSON.stringify(items.body)).toContain('2026-1');
+    const verified = await call(request, tenantA, 'POST', `${SNAPSHOTS}/${id}/_verify`);
+    expect(verified.status, show(verified)).toBe(200);
+    expect(verified.body.meta.matches, show(verified)).toBe(true);
+    const diff = await call(request, tenantA, 'GET', `${SNAPSHOTS}/${id}/_diff`);
+    expect(diff.status, show(diff)).toBe(200);
+    expect(diff.body.meta.identical, show(diff)).toBe(false);
+    const second = await capture(request, name);
+    const pair = await call(request, tenantA, 'GET', `${SNAPSHOTS}/${id}/_diff?withSnapshot=${second.body.data.id as string}`);
+    expect(pair.body.meta.identical, show(pair)).toBe(false);
+  });
+
+  test('the audit event names the digest and no values', async ({ request }) => {
+    const { collection, record } = await invoices(request);
+    const name = uniqueName('acc-spec').replace(/_/g, '-');
+    await spec(request, { name, records: [{ collection: collection.name, id: record.id }] });
+    const made = await capture(request, name);
+    const id = made.body.data.id as string;
+    const events = await call(request, tenantA, 'GET', '/api/audit-events?filter[eventType]=data-snapshot.captured&page[size]=20');
+    expect(events.status, show(events)).toBe(200);
+    const text = JSON.stringify(events.body);
+    expect(text).toContain(id);
+    expect(text).not.toContain('2026-1');
+  });
+});

@@ -9774,6 +9774,7 @@
     - "kn-core:records_it::calendars::rescan_is_enqueued_in_the_write_and_deduped"
     - "kn-core:records_it::calendars::stale_next_run_at_is_corrected_at_due_time"
     - "kn-core:records_it::calendars::a_job_names_a_calendar_it_needs"
+    - "kn-dev:acceptance/automation/tests/calendars.spec.ts"
   notes: |
     Slice p10/20 part 1: `scheduled-jobs.calendar` and `onNonWorkingDay` (`run`, `skip`, `next`, `previous`), `NON_WORKING_DAY` skips, `CALENDAR_NOT_DEFINED` failures and the `core.calendar.rescan` queue kind.
 
@@ -9795,3 +9796,79 @@
   notes: |
     Part 2 of spec p10/20 (R25-R27, the formula functions) is not built: it is its own PR (spec p10/20 section 5, question 4).
 
+- id: core.metadata.snapshot-specs
+  name: "Data snapshots (specs)"
+  area: core.snapshots
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/07"
+  target: { repo: kn-core, phase: 10 }
+  status: complete
+  owns:
+    - "system-collection:snapshot-specs"
+    - "table:snapshot_spec"
+    - "config-type:snapshot-specs"
+  docs:
+    - "kn-dev:specs/p10/07-data-snapshots.md"
+  tests:
+    - "kn-core:core_metadata::snapshots::spec::tests"
+    - "kn-core:authz_it::data_snapshots::a_spec_is_checked_and_audited"
+    - "kn-core:wiring::tests::snapshot_spec_registry_mutates_only_in_config_changed"
+    - "kn-dev:acceptance/api/tests/data-snapshots.spec.ts"
+  notes: |
+    Slice p10/07 built 2026-12-16 (security slice): the `snapshot-specs` config type, its save rules in `core-metadata` `snapshots::hooks` (the validator, `snapshot-spec.changed` audit, the delete guard), `MANAGE_SNAPSHOTS`, the `snapshots.*` settings, migration `0290_data_snapshots.sql`.
+
+- id: core.api.data-snapshots
+  name: "Data snapshots (capture and read)"
+  area: core.snapshots
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/07"
+  target: { repo: kn-core, phase: 10 }
+  status: complete
+  owns:
+    - "system-collection:data-snapshots"
+    - "table:data_snapshot"
+    - "table:data_snapshot_item"
+    - "endpoint:worker:POST /api/data-snapshots"
+    - "endpoint:worker:GET /api/data-snapshots"
+    - "endpoint:worker:GET /api/data-snapshots/{id}"
+    - "endpoint:worker:GET /api/data-snapshots/{id}/items"
+    - "endpoint:worker:POST /api/data-snapshots/{id}/_verify"
+    - "endpoint:worker:GET /api/data-snapshots/{id}/_diff"
+    - "endpoint:worker:PATCH /api/data-snapshots/{id}"
+    - "endpoint:worker:DELETE /api/data-snapshots/{id}"
+  docs:
+    - "kn-dev:specs/p10/07-data-snapshots.md"
+  tests:
+    - "kn-core:core_metadata::snapshots::digest::tests"
+    - "kn-core:core_metadata::snapshots::diff::tests"
+    - "kn-core:authz_it::data_snapshots::capture_reads_verifies_and_compares"
+    - "kn-core:authz_it::data_snapshots::capture_refusals"
+    - "kn-core:authz_it::data_snapshots::a_snapshot_never_changes"
+    - "kn-core:authz_it::data_snapshots::visibility_and_tampering"
+    - "kn-core:authz_it::data_snapshots::a_capture_is_audited_without_values"
+    - "kn-core:authz_it::data_snapshots::content_is_withheld_when_a_record_is_gone"
+    - "kn-core:authz_it::data_snapshots::retention_is_bounded_and_respects_a_hold"
+    - "kn-core:authz_it::data_snapshots::a_redacted_item_keeps_its_key_and_digest"
+    - "kn-dev:acceptance/api/tests/data-snapshots.spec.ts"
+  notes: |
+    Slice p10/07 built 2026-12-16: capture at snapshot isolation as the caller, read-time visibility (R16, R17), `_verify`, `_diff`, retention job `core.snapshots.retention` with the lookup hold. Not built: the documents `snapshot` relationship (R25) and the kn-sdk-web `readSnapshot` helper and kn-shell page.
+
+- id: core.flows.snapshot-capture
+  name: "Data snapshots (flow tools)"
+  area: core.snapshots
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/07"
+  target: { repo: kn-core, phase: 10 }
+  status: complete
+  owns:
+    - "flow-tool:snapshot.capture"
+    - "flow-tool:snapshot.read"
+  docs:
+    - "kn-dev:specs/p10/07-data-snapshots.md"
+  tests:
+    - "kn-dev:acceptance/automation/tests/snapshot-capture.spec.ts"
+  notes: |
+    Slice p10/07 R22, R23: `kn-core/src/snapshot_tools.rs`, over the same prepare and write steps as the route; `snapshot.read` reads under R16 and R17 as the run's identity. Built, with no kn-core DB test of its own yet.

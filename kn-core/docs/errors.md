@@ -639,6 +639,21 @@ A provision's error from a template part carries `meta.template.member` (e.g. `/
 the pipeline's `source.pointer`. The flow tools answer `OrgNode.Forbidden`, `NotFound`,
 `Conflict`, `Invalid` and `Busy` (`docs/flows.md` → Org node tools).
 
+## Data snapshots (kn-dev spec p10/07, `crates/kn-core/src/data_snapshots.rs`, `data_snapshots/`)
+
+| Status | Code | When |
+|---|---|---|
+| `422` | `SNAPSHOT_ITEM_HIDDEN` | a record named by id, or a setting, that the capturer cannot read (`meta.item`; the cause is never given beyond "not readable") |
+| `422` | `SNAPSHOT_TOO_LARGE` | a capture past `snapshots.max-items` or `snapshots.max-bytes` (`meta.limit`); nothing is written |
+| `422` | `SNAPSHOT_STORAGE_FULL` | the tenant's snapshot bytes plus this one are over `snapshots.max-bytes-per-tenant` |
+| `403` | `SNAPSHOT_CONTENT_WITHHELD` | an item or items page where any part of the content is not readable by the caller now (R17) |
+| `403` | `FORBIDDEN` | `PATCH` of a snapshot (it never changes), or a delete before `snapshots.min-age-before-delete-days` |
+| `409` | `IN_USE` | a delete of a snapshot a record's `LOOKUP` field references (R21) |
+| `400` | `snapshotSpec` | a snapshot-spec save rule (field code, at the member's pointer) |
+| `504` | `REQUEST_TIMEOUT` | a capture past `snapshots.capture-deadline-ms` |
+
+The flow tools raise `Snapshot.Hidden`, `Snapshot.TooLarge`, `Snapshot.Invalid` and `Record.Forbidden`.
+
 ## Calendars (kn-dev spec p10/20, `crates/core-calendars/`, `crates/core-api/src/calendars.rs`)
 
 | Status | Code | When |

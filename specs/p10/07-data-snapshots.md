@@ -1,9 +1,15 @@
 # P10.07 — Data snapshots: pin the settings, configuration and records a run, flow or document used
 
-> **Status:** ⚪ Draft (2026-12-15). Security slice: a snapshot is a **persistent copy** of values
-> read through field security, kept after the policy that allowed the read may have changed, and it
-> adds a permission, a read rule and an audit event. Craig reviews the spec; the reviewer bot
-> reviews it too.
+> **Status:** 🟡 Built in part (2026-12-16; security slice, waits for Craig's review). Built in
+> kn-dev branch `feature/p10-all`: the contracts, `snapshot-specs` and `data-snapshots`, capture,
+> reads, `_verify`, `_diff`, retention with the lookup hold, the audit events, the settings, and the
+> flow tools `snapshot.capture` and `snapshot.read` (R1–R24, R26–R30). **Not built:** R25 (the
+> documents `snapshot` relationship and `snapshotDigest`, p6/12), the kn-sdk-web `readSnapshot`
+> helper and the kn-shell setup page and record-page block. Acceptance cases are written
+> (`acceptance/api/tests/data-snapshots.spec.ts`, `acceptance/automation/tests/snapshot-capture.spec.ts`)
+> and not run on a stack. See "Implementation outcomes" at the end. A snapshot is a **persistent
+> copy** of values read through field security, kept after the policy that allowed the read may
+> have changed, and it adds a permission, a read rule and an audit event.
 > **Repos:** kn-protocol, kn-core (`core-metadata`, `core-api`, `core-flows`, `core-documents`,
 > `core-settings`, `core-authz`), kn-sdk-web (a read helper), kn-shell (setup page and a record-page
 > block), kn-dev (acceptance, inventory) · **Extractor session:** the session that adds this file ·
@@ -225,3 +231,37 @@ collection and record id); `core-formula`'s shared vectors are not touched. kn-s
 and this status line. A **security PR**: it adds a permission to `core-authz` (listed in
 `.github/security-paths.yaml`), stores copies of field-secured data, and reads under current
 policy, so it waits for Craig's review.
+
+## 9. Implementation outcomes (2026-12-16)
+
+The two items the spec left "to confirm", and what the build did differently from the text above.
+
+- **R10, isolation (confirmed).** A `TenantTx` cannot raise its isolation level after its first
+  statement, so a capture reads in one `Db::begin_tenant_read` transaction (`REPEATABLE READ READ
+  ONLY`, spec p1/08 C30), computes the digest from that data, then writes in a separate
+  `begin_tenant` transaction. `capturedAt` is the read transaction's instant. The flow tool does the
+  same: `prepare` reads in its own read transaction, `call` writes in the step's savepoint; the
+  step's own `READ COMMITTED` transaction is not used for the reads. `snapshot.read` reads in its
+  own read transaction too.
+- **R21, the lookup hold (decided).** The generic `LOOKUP` delete guard does **not** cover a system
+  collection as a target: a user collection's `LOOKUP` foreign key to `data_snapshot` is `ON DELETE
+  SET NULL` (core-storage `plan::on_delete`), and the snapshot delete bypasses the record engine.
+  The hold is explicit instead: `store::held` lists the foreign keys that reference `data_snapshot`
+  (from `pg_constraint`, excluding `data_snapshot_item`) and checks each referencing column. A hand
+  delete of a held snapshot is `409 IN_USE`; retention skips it. The check sees only rows within the
+  transaction's reach; retention runs bound to the root, so it sees all.
+- **Event category.** The three `data-snapshot.*` events are in category `record`, not `data`, which
+  the audit catalog does not have; `snapshot-spec.changed` is `config` as written.
+- **`specVersion`** is stored NULL: no config-history version is captured with the spec yet (R30).
+- **`fieldsOmitted`** lists only the sparse fields a selector named and the caller could not read; a
+  field outside a selector's own `fields` is not listed as omitted.
+- **Setting context.** Settings resolve against the tenant view (no caller profile, user or
+  node-scope context). Exposure: a `client` setting is readable, an `admin` one needs `VIEW_SETUP`,
+  a `platform` one is hidden (`SNAPSHOT_ITEM_HIDDEN`).
+- **List filter.** The list filters by `filter[spec]`, `filter[subjectType]` with `filter[subject]`,
+  and `filter[label]`; `_diff` is not paged. A live diff re-runs the spec with the stored
+  parameters as the caller.
+- **`snapshots.max-retain-days`** is 0 (no cap) by default; a positive value caps a capture's
+  `retainDays`.
+- **Registry.** A `data-snapshots` collection name is exempt from the core-route-segment check in
+  `wiring.rs`, as `record-transitions` is.
