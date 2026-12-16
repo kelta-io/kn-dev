@@ -8773,3 +8773,45 @@
   docs: []
   tests: []
   notes: ""
+
+- id: core.metadata.seal-rules
+  name: "Seal rules"
+  area: core.metadata
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): a record can stop changing once its stored state matches a tenant's condition, with allowed fields, an audited override permission and a 409 RECORD_SEALED; validation rules had no stored-state access (slice p2/47)"
+  target: { repo: kn-core, phase: 2 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p2/47-seal-rules.md"
+  tests: []
+  notes: ""
+
+- id: core.formula.prior-value
+  name: "PRIORVALUE and ISCHANGED in validation rules"
+  area: core.formula
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): a rule reads the stored value beside the new one (slice p2/47)"
+  target: { repo: kn-core, phase: 2 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p2/47-seal-rules.md"
+  tests: []
+  notes: ""
+
+- id: core.metadata.range-keys
+  name: "Range keys"
+  area: core.metadata
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): records of one key may not cover overlapping date ranges, enforced by a Postgres exclusion constraint (slice p2/48)"
+  target: { repo: kn-core, phase: 2 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p2/48-range-keys.md"
+  tests: []
+  notes: ""
