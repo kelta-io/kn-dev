@@ -311,11 +311,13 @@ fn reach_is_satisfied_by_a_scoped_image() {
             tenant: Uuid::now_v7(),
             node,
             up: false,
+            assignment: None,
         },
         crate::grammar::Reach::Subtree {
             tenant: Uuid::now_v7(),
             node,
             up: true,
+            assignment: None,
         },
     ];
     for reach in reaches {

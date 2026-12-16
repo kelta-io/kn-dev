@@ -49,6 +49,9 @@ pub const FOLLOWS_MASTER: &str = "orgNodeFollowsMaster";
 struct Bound {
     tenant: Uuid,
     node: Uuid,
+    /// The bound assignment, whose live `write` extra nodes widen the write reach (kn-dev spec
+    /// p10/10 R13).
+    assignment: Option<Uuid>,
 }
 
 impl Bound {
@@ -57,10 +60,12 @@ impl Bound {
             Tx::Tenant(tx) => Some(Self {
                 tenant: tx.tenant().as_uuid(),
                 node: tx.node(),
+                assignment: tx.assignment(),
             }),
             Tx::PlatformFor(_, tenant) => Some(Self {
                 tenant: tenant.as_uuid(),
                 node: tenant.as_uuid(),
+                assignment: None,
             }),
             Tx::Platform(_) => None,
         }
@@ -134,6 +139,23 @@ pub async fn writable(tx: &mut Tx<'_, '_>, collection: &Collection, id: Uuid) ->
                 _ => Ok(()),
             }
         }
+        // Kn-dev spec p10/10 R13: a record the binding reads only through a `read` extra node is
+        // read-only: the node is not in its write reach.
+        TreeScope::Node if bound.assignment.is_some() => {
+            let Tx::Tenant(tenant_tx) = tx else {
+                return Ok(());
+            };
+            let table = tenant_tx.user_table(collection.table())?.quoted();
+            let mut qb = sqlx::QueryBuilder::<sqlx::Postgres>::new(format!(
+                "SELECT t.{ORG_NODE_COLUMN} FROM {table} AS t WHERE t.tenant_id = "
+            ));
+            qb.push_bind(bound.tenant).push(" AND t.id = ").push_bind(id);
+            let node: Option<Uuid> = qb.build_query_scalar().fetch_optional(tenant_tx.conn()).await?;
+            match node {
+                Some(node) if !below(tx, bound, node, false).await? => Err(read_only()),
+                _ => Ok(()),
+            }
+        }
         _ => Ok(()),
     }
 }
@@ -152,6 +174,25 @@ async fn below(tx: &mut Tx<'_, '_>, bound: Bound, node: Uuid, lock: bool) -> Res
     let found: Option<Uuid> = on_conn!(tx, |conn| sqlx::query_scalar(sql)
         .bind(bound.tenant)
         .bind(bound.node)
+        .bind(node)
+        .fetch_optional(conn)
+        .await)?;
+    if found.is_some() {
+        return Ok(true);
+    }
+    // Kn-dev spec p10/10 R13: the subtrees of the live `write` extra nodes of the bound
+    // assignment reach for writes as the bound node's does; `read` extras never do.
+    let Some(assignment) = bound.assignment else {
+        return Ok(false);
+    };
+    let extras = kn_db::policy::extras_subquery("$1", "$2", true);
+    let lock_clause = if lock { " FOR KEY SHARE OF n" } else { "" };
+    let sql = format!(
+        "SELECT n.id FROM public.org_node n WHERE n.tenant_id = $1 AND n.id = $3 AND n.id IN ({extras}){lock_clause}"
+    );
+    let found: Option<Uuid> = on_conn!(tx, |conn| sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+        .bind(bound.tenant)
+        .bind(assignment)
         .bind(node)
         .fetch_optional(conn)
         .await)?;

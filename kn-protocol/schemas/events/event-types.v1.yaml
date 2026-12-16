@@ -1511,6 +1511,51 @@ eventTypes:
     detailsSchema: {"type": "object", "additionalProperties": false, "required": ["user", "orgNode", "profile"], "properties": {"user": {"type": "string", "format": "uuid"}, "orgNode": {"type": "string", "format": "uuid"}, "profile": {"type": "string", "format": "uuid"}}}
     since: p9/02
     examples: [examples/audit.org-assignment.deleted.json]
+  - eventType: org-assignment-node.created
+    displayName: "Org assignment node created"
+    description: "An extra node was added to an assignment's reach (kn-dev spec p10/10 R19). The target is the org-assignment-nodes row; details hold the assignment, the node and the access, never a name."
+    category: config
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.org-assignment-node.created
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: warning
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["assignment", "node", "access"], "properties": {"assignment": {"type": "string", "format": "uuid"}, "node": {"type": "string", "format": "uuid"}, "access": {"type": "string", "enum": ["read", "write"]}}}
+    since: p10/10
+    examples: [examples/audit.org-assignment-node.created.json]
+  - eventType: org-assignment-node.updated
+    displayName: "Org assignment node updated"
+    description: "An extra node's access, source or expiry changed (kn-dev spec p10/10 R19). Details hold the assignment, the node, the access now held and `fields`, which of `access`, `source` and `expiresAt` changed."
+    category: config
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.org-assignment-node.updated
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: warning
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["assignment", "node", "access", "fields"], "properties": {"assignment": {"type": "string", "format": "uuid"}, "node": {"type": "string", "format": "uuid"}, "access": {"type": "string", "enum": ["read", "write"]}, "fields": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "enum": ["access", "source", "expiresAt"]}}}}
+    since: p10/10
+    examples: [examples/audit.org-assignment-node.updated.json]
+  - eventType: org-assignment-node.deleted
+    displayName: "Org assignment node deleted"
+    description: "An extra node was removed from an assignment's reach, or went with its assignment (kn-dev spec p10/10 R17, R19). Details hold the assignment, the node and the access it held."
+    category: config
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.org-assignment-node.deleted
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: warning
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["assignment", "node", "access"], "properties": {"assignment": {"type": "string", "format": "uuid"}, "node": {"type": "string", "format": "uuid"}, "access": {"type": "string", "enum": ["read", "write"]}}}
+    since: p10/10
+    examples: [examples/audit.org-assignment-node.deleted.json]
   - eventType: org-node-domain.added
     displayName: "Org node domain added"
     description: "A host was added to a node of the tenant's org tree, `PENDING` until its proof is checked (kn-dev spec p9/10 R3, R36). The target is the org-node-domains row; details hold the host and the node."

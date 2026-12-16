@@ -92,6 +92,8 @@ collections on write name: metrics.collection
 collections on write name: metrics.name
 collections on write name: org-node-templates.name
 collections on write name: org-node-templates.seed
+collections on write name: reach-relations.collection
+collections on write name: reach-relations.name
 collections on write name: ui-hierarchies.levels
 collections on write name: ui-hierarchies.name
 collections on write name: ui-menus.items
@@ -182,6 +184,10 @@ collections on Delete: org-node-templates.name
 collections on Delete: org-node-templates.seed
 collections on Delete: profile-field-permissions.fieldId
 collections on Delete: profile-object-permissions.collectionId
+collections on Delete: reach-relations.collection
+collections on Delete: reach-relations.name
+collections on Delete: reach-relations.subjectField
+collections on Delete: reach-relations.userField
 collections on Delete: seal-rules.collectionId
 collections on Delete: ui-hierarchies.levels
 collections on Delete: ui-hierarchies.name
@@ -220,6 +226,9 @@ fields on write collectionId: metrics.filter
 fields on write collectionId: metrics.measure
 fields on write collectionId: metrics.name
 fields on write collectionId: metrics.timeField
+fields on write collectionId: reach-relations.name
+fields on write collectionId: reach-relations.subjectField
+fields on write collectionId: reach-relations.userField
 fields on write display: fields.display
 fields on write fieldType: field-types.active
 fields on write fieldType: field-types.computed
@@ -271,6 +280,9 @@ fields on write name: metrics.filter
 fields on write name: metrics.measure
 fields on write name: metrics.name
 fields on write name: metrics.timeField
+fields on write name: reach-relations.name
+fields on write name: reach-relations.subjectField
+fields on write name: reach-relations.userField
 fields on write picklist: collections.name
 fields on write picklist: fields.collectionId
 fields on write picklist: fields.name
@@ -417,6 +429,9 @@ fields on Delete: metrics.measure
 fields on Delete: metrics.name
 fields on Delete: metrics.timeField
 fields on Delete: profile-field-permissions.fieldId
+fields on Delete: reach-relations.name
+fields on Delete: reach-relations.subjectField
+fields on Delete: reach-relations.userField
 field-types on write key: collections.name
 field-types on write key: field-types.key
 field-types on write key: fields.collectionId
@@ -807,6 +822,13 @@ org-assignments on Delete: org-assignments.orgNode
 org-assignments on Delete: org-assignments.profile
 org-assignments on Delete: org-assignments.status
 org-assignments on Delete: org-assignments.user
+org-assignment-nodes on write assignment: org-assignment-nodes.assignment
+org-assignment-nodes on AnyUpdate: org-assignment-nodes.access
+org-assignment-nodes on AnyUpdate: org-assignment-nodes.assignment
+org-assignment-nodes on AnyUpdate: org-assignment-nodes.node
+org-assignment-nodes on Delete: org-assignment-nodes.access
+org-assignment-nodes on Delete: org-assignment-nodes.assignment
+org-assignment-nodes on Delete: org-assignment-nodes.node
 org-node-domains on Delete: org-node-domains.host
 org-node-domains on Delete: org-node-domains.status
 org-node-templates on write adminProfile: profiles.name
@@ -889,6 +911,25 @@ decision-tables on Delete: collections.name
 decision-tables on Delete: decision-tables.name
 decision-tables on Delete: fields.collectionId
 decision-tables on Delete: fields.name
+reach-relations on write collection: collections.name
+reach-relations on write name: approval-processes.name
+reach-relations on write name: approval-processes.steps
+reach-relations on write name: reach-relations.name
+reach-relations on write subjectField: collections.name
+reach-relations on write subjectField: fields.collectionId
+reach-relations on write subjectField: fields.name
+reach-relations on write userField: collections.name
+reach-relations on write userField: fields.collectionId
+reach-relations on write userField: fields.name
+reach-relations on AnyUpdate: collections.name
+reach-relations on AnyUpdate: fields.collectionId
+reach-relations on AnyUpdate: fields.name
+reach-relations on AnyUpdate: reach-relations.collection
+reach-relations on AnyUpdate: reach-relations.subjectField
+reach-relations on AnyUpdate: reach-relations.userField
+reach-relations on Delete: approval-processes.name
+reach-relations on Delete: approval-processes.steps
+reach-relations on Delete: reach-relations.name
 lifecycles on write collection: collections.name
 lifecycles on write field: collections.name
 lifecycles on write field: fields.collectionId
@@ -1245,6 +1286,7 @@ approval-processes on write name: approval-processes.name
 approval-processes on write steps: collections.name
 approval-processes on write steps: fields.collectionId
 approval-processes on write steps: fields.name
+approval-processes on write steps: reach-relations.name
 approval-processes on write submitterField: collections.name
 approval-processes on write submitterField: fields.collectionId
 approval-processes on write submitterField: fields.name
@@ -1255,6 +1297,7 @@ approval-processes on AnyUpdate: approval-processes.submitterField
 approval-processes on AnyUpdate: collections.name
 approval-processes on AnyUpdate: fields.collectionId
 approval-processes on AnyUpdate: fields.name
+approval-processes on AnyUpdate: reach-relations.name
 approval-processes on Delete: approval-processes.name
 user-entitlements on AnyUpdate: user-entitlements.provider
 user-entitlements on Delete: user-entitlements.provider

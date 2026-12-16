@@ -75,6 +75,13 @@ pub struct Approver {
     /// The submitter's manager.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub submitter_manager: Option<bool>,
+    /// A `reach-relations` item by name (kn-dev spec p10/10 R3), with [`Approver::subject`]: the
+    /// users the relation relates to the record's subject when the step starts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reach: Option<String>,
+    /// The field of the process's collection that names the subject of [`Approver::reach`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subject: Option<String>,
 }
 
 /// The field updates of each outcome (C9).

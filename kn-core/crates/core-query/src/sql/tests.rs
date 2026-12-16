@@ -208,6 +208,7 @@ fn reach_renders_array_and_subquery() {
         tenant: TENANT,
         node,
         up: false,
+        assignment: None,
     });
     // kn-db's E2 (`policy::reach_expression`), built with sea-query so every value is bound.
     let arm = |pick: &str, at: &str, tenant: &str, node: &str| {
@@ -228,6 +229,7 @@ fn reach_renders_array_and_subquery() {
         tenant: TENANT,
         node,
         up: true,
+        assignment: None,
     });
     let down = arm("descendant_id", "ancestor_id", "$3", "$4");
     let ancestors = arm("ancestor_id", "descendant_id", "$5", "$6");

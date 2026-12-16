@@ -20,6 +20,7 @@ pub mod lock;
 pub mod meta;
 pub mod pinned;
 pub mod process;
+pub mod reach;
 pub mod steps;
 pub mod store;
 pub mod submit;
@@ -127,7 +128,9 @@ pub fn bind(builder: HooksBuilder, approvals: &Arc<Approvals>) -> HooksBuilder {
     let assignments = Arc::new(decide::AssignmentHooks(approvals.clone()));
     let processes = Arc::new(process::ProcessHooks(approvals.clone()));
     let pins = Arc::new(process::PinGuards);
+    let relations = Arc::new(reach::RelationHooks(approvals.clone()));
     builder
+        .validator(reach::RELATIONS, "reach-relation-check", relations)
         .pre_lock(REQUESTS, "approval-lock-order", requests.clone())
         .access(REQUESTS, "approval-request-writes", requests.clone())
         .normalize(REQUESTS, "approval-request-completion", requests.clone())

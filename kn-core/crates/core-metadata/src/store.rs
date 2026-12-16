@@ -673,6 +673,18 @@ pub async fn find_by(
     field: &str,
     value: &Value,
 ) -> Result<Vec<Record>, WriteError> {
+    find_by_limit(tx, collection, field, value, None).await
+}
+
+/// [`find_by`] reading at most `limit` records, in id order (kn-dev spec p10/10 R8: a reach
+/// resolution reads at most one row more than its setting allows).
+pub async fn find_by_limit(
+    tx: &mut Tx<'_, '_>,
+    collection: &Collection,
+    field: &str,
+    value: &Value,
+    limit: Option<u64>,
+) -> Result<Vec<Record>, WriteError> {
     let field = collection
         .field(field)
         .ok_or_else(|| WriteError::Internal(format!("{} has no field {field}", collection.name())))?;
@@ -686,6 +698,9 @@ pub async fn find_by(
     qb.push(format!(" AND t.{} = ", quote(&field.column)));
     push_value(&mut qb, field, value)?;
     qb.push(" ORDER BY t.\"id\"");
+    if let Some(limit) = limit {
+        qb.push(" LIMIT ").push_bind(i64::try_from(limit).unwrap_or(i64::MAX));
+    }
     let rows: Vec<String> = on_conn!(tx, |conn| qb.build_query_scalar().fetch_all(conn).await)?;
     rows.iter().map(|r| to_record(collection, r)).collect()
 }

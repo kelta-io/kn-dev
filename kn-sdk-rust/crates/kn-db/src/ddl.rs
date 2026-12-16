@@ -2746,6 +2746,9 @@ mod tests {
         let up = format!(
             "({e2} OR org_node_id IN (SELECT c.ancestor_id FROM public.org_node_closure c WHERE c.tenant_id = {tenant} AND c.descendant_id = {node}))"
         );
+        let assignment = "(SELECT NULLIF(current_setting('app.current_org_assignment', true), '')::uuid)";
+        let read_extras = crate::policy::extras_expression("org_node_id", tenant, assignment, false);
+        let write_extras = crate::policy::extras_expression("org_node_id", tenant, assignment, true);
         let policy = |name: &str, command: &str, to: &str, rest: String| {
             format!("CREATE POLICY {name} ON {QUALIFIED} AS RESTRICTIVE FOR {command} TO {to} {rest}")
         };
@@ -2763,33 +2766,31 @@ mod tests {
                 format!("USING (true) WITH CHECK ({e1})"),
             ),
         ];
-        let mut down = vec![policy(
-            "org_node_reach",
-            "ALL",
-            "SESSION_USER",
-            format!("USING ({e2}) WITH CHECK ({e1})"),
-        )];
+        let writes = |down: &str| {
+            vec![
+                policy(
+                    "org_node_reach",
+                    "ALL",
+                    "SESSION_USER",
+                    format!("USING (({down} OR {read_extras})) WITH CHECK (({e1} OR {write_extras}))"),
+                ),
+                policy(
+                    "org_node_reach_update",
+                    "UPDATE",
+                    "SESSION_USER",
+                    format!("USING (({e2} OR {write_extras}))"),
+                ),
+                policy(
+                    "org_node_reach_delete",
+                    "DELETE",
+                    "SESSION_USER",
+                    format!("USING (({e2} OR {write_extras}))"),
+                ),
+            ]
+        };
+        let mut down = writes(&e2);
         down.extend(root_writes.clone());
-        let mut down_and_up = vec![
-            policy(
-                "org_node_reach",
-                "ALL",
-                "SESSION_USER",
-                format!("USING ({up}) WITH CHECK ({e1})"),
-            ),
-            policy(
-                "org_node_reach_update",
-                "UPDATE",
-                "SESSION_USER",
-                format!("USING ({e2})"),
-            ),
-            policy(
-                "org_node_reach_delete",
-                "DELETE",
-                "SESSION_USER",
-                format!("USING ({e2})"),
-            ),
-        ];
+        let mut down_and_up = writes(&up);
         down_and_up.extend(root_writes);
         let tenant_set = vec![
             policy(

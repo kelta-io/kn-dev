@@ -155,9 +155,26 @@ mod tests {
                 policy.name
             );
         }
+        // Kn-dev spec p10/10 R14: migration 0302 rewrites the node tables' reach policies (and
+        // adds the update and delete ones); the root checks stay as 0133 made them.
+        let reach = include_str!("../migrations/0302_relationship_reach.sql");
         for policy in tree_policies(TreeScope::Node { up: false }) {
-            let text = policy.create("public.org_node_invitation");
-            assert!(migration.contains(&text), "0133 lacks {text}");
+            if policy.to == kn_db::policy::PolicyRole::Root {
+                let text = policy.create("public.org_node_invitation");
+                assert!(migration.contains(&text), "0133 lacks {text}");
+                continue;
+            }
+            for expression in policy.using.iter().chain(policy.check.iter()) {
+                assert!(
+                    reach.contains(expression.as_str()),
+                    "0302 lacks the {} expression {expression}",
+                    policy.name
+                );
+            }
+        }
+        for policy in kn_db::policy::assignment_node_tree_policies() {
+            let text = policy.create("public.org_assignment_node");
+            assert!(reach.contains(&text), "0302 lacks {text}");
         }
     }
 
@@ -691,6 +708,7 @@ mod tests {
             "oidc_provider_state",
             "operation_plan",
             "org_assignment",
+            "org_assignment_node",
             "org_node",
             "org_node_closure",
             "org_node_domain",
@@ -721,6 +739,7 @@ mod tests {
             "rate_tenant_head",
             "rate_tenant_realm",
             "rate_tenant_receipt",
+            "reach_relation",
             "record_transition",
             "record_version",
             "sandbox",
@@ -760,7 +779,13 @@ mod tests {
             // Kn-dev spec p9/06 R9, R26, R30, R32: the packaged `node` tables a migration makes
             // carry kn-db's three tree policies beside it, none of them a bypass.
             let tree: &[&str] = if super::NODE_SYSTEM_TABLES.contains(table) {
-                &["org_node_reach", "org_node_root_insert", "org_node_root_update"]
+                &[
+                    "org_node_reach",
+                    "org_node_reach_delete",
+                    "org_node_reach_update",
+                    "org_node_root_insert",
+                    "org_node_root_update",
+                ]
             } else {
                 &[]
             };
@@ -780,6 +805,12 @@ mod tests {
             kn_db::policy::tree_policies(kn_db::policy::TreeScope::Node { up: false })
                 .into_iter()
                 .map(|p| ("org_node_invitation".to_owned(), p.name.to_owned())),
+        )
+        // Kn-dev spec p10/10 R14: the extra-nodes table's own set, with no branch on itself.
+        .chain(
+            kn_db::policy::assignment_node_tree_policies()
+                .into_iter()
+                .map(|p| ("org_assignment_node".to_owned(), p.name.to_owned())),
         )
         // Kn-dev spec p9/05 R26, p9/13 R3: the `root-write` tables' three restrictive write
         // policies.
@@ -986,6 +1017,7 @@ mod tests {
             "oidc_provider_state",
             "operation_plan",
             "org_assignment",
+            "org_assignment_node",
             "org_node",
             "org_node_closure",
             "org_node_domain",
@@ -1039,6 +1071,7 @@ mod tests {
             "rate_tenant_head",
             "rate_tenant_realm",
             "rate_tenant_receipt",
+            "reach_relation",
             "record_transition",
             "record_version",
             "sandbox",

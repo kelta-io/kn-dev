@@ -244,6 +244,10 @@ mod tests {
             false,
         ),
         // Kn-dev spec p10/06 R26, R28: calculation runs.
+        // Kn-dev spec p10/10 R2, R8, R11: reach relations and an assignment's extra nodes.
+        ("reach.relations.max", r#"20"#, "P T N", "admin", false),
+        ("reach.resolve.max-rows", r#"1000"#, "P T N", "admin", false),
+        ("org-tree.assignment-nodes.max", r#"5000"#, "P T N", "admin", false),
         ("calc.max-subjects", r#"500000"#, "P T N", "admin", false),
         ("calc.chunk-size", r#"200"#, "P T N", "admin", false),
         ("calc.max-parallel-chunks", r#"4"#, "P T N", "admin", false),

@@ -128,7 +128,7 @@ pub struct Writer<'a> {
 }
 
 impl<'a> Writer<'a> {
-    fn of(context: &HookContext<'a>) -> Result<Self, WriteError> {
+    pub(crate) fn of(context: &HookContext<'a>) -> Result<Self, WriteError> {
         Ok(Self {
             actor: context.actor,
             correlation_id: context.correlation_id,
@@ -160,7 +160,7 @@ impl<'a> Writer<'a> {
         core_metadata::audit::record(self.queue, tx, event).await
     }
 
-    async fn inval(&self, tx: &mut Tx<'_, '_>, user: Uuid) -> Result<PendingReceipt, WriteError> {
+    pub(crate) async fn inval(&self, tx: &mut Tx<'_, '_>, user: Uuid) -> Result<PendingReceipt, WriteError> {
         let tenant = tx
             .tenant()
             .ok_or_else(|| WriteError::Internal("an assignment needs a tenant".into()))?;
@@ -654,11 +654,20 @@ impl DeleteGuard for NodeInUse {
                 .saturating_sub(dependants.len());
             let (records, collections) = crate::records::dependants(tx, node, left).await?;
             dependants.extend(records);
+            // Kn-dev spec p10/10 R17: the extra-node rows that name the node, in the same answer.
+            let left = usize::try_from(DEPENDANTS)
+                .unwrap_or(0)
+                .saturating_sub(dependants.len());
+            let (rows, extras) = crate::extras::node_dependants(tx, node, i64::try_from(left).unwrap_or(0)).await?;
+            dependants.extend(rows);
+            let count = count + extras;
             let detail = match (count, collections) {
                 (0, 0) => return Ok(()),
-                (_, 0) => format!("The node holds {count} assignments"),
+                (_, 0) => format!("The node holds {count} assignments or extra-node rows"),
                 (0, _) => format!("The node holds records of {collections} collections"),
-                _ => format!("The node holds {count} assignments and records of {collections} collections"),
+                _ => format!(
+                    "The node holds {count} assignments or extra-node rows and records of {collections} collections"
+                ),
             };
             Err(WriteError::Conflict {
                 code: IN_USE,

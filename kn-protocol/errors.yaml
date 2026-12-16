@@ -2797,6 +2797,21 @@ constraints:
   - code: orgNodeNotInReach
     since: p9/03
     description: "A record create or move whose `orgNode` names no org node of the writer's reach (kn-dev spec p9/03 R24, R26): the bound node or one of its descendants, down only even on a `treeReads: down-and-up` collection. A node that does not exist, is in another tenant, is an ancestor or a sibling gets the same answer. In a `treeScope: tenant` collection every record sits at the root: an `orgNode` other than the root answers it. Pointer `/data/relationships/orgNode`. Nothing is written. (kn-dev spec p9/07 R29, R30) A node admin's `org-node` setting value at a node outside its reach (the root and the binding node's ancestors included; the binding node itself is in reach), pointer `/data/relationships/orgNodeId`; on `GET /api/setting-choices`, `source.parameter` `filter[orgNode]`."
+  - code: nodeAlreadyReached
+    since: p10/10
+    description: "An `org-assignment-nodes` create whose `node` is the assignment's own node or inside its subtree (kn-dev spec p10/10 R11): the row would add nothing. Pointer `/data/relationships/node`. Nothing is written."
+  - code: reachSubjectMismatch
+    since: p10/10
+    description: "An approval process approver entry `{reach, subject}` whose `subject` is not a single-valued relationship field of the process's collection, or whose target is not the target of the relation's `subjectField` (kn-dev spec p10/10 R3). Pointer `/data/attributes/steps/<i>/approvers/<j>/subject`. Nothing is written."
+  - code: reachRelationScope
+    since: p10/10
+    description: "A `reach-relations` item whose `collection` is not `treeScope: tenant` (kn-dev spec p10/10 R2): resolution reads the relation rows as every binding does, which only a tenant-scoped collection guarantees. Pointer `/data/attributes/collection`. Nothing is written."
+  - code: REACH_TOO_WIDE
+    status: 409
+    title: Conflict
+    detail: "The relation <name> relates more than <max> rows to one subject"
+    since: p10/10
+    description: "A reach relation resolved more than `reach.resolve.max-rows` rows for one subject while a submit or an approval started a step (kn-dev spec p10/10 R8). `meta.relation` names the relation and `meta.max` the limit. Nothing is written."
   - code: referenceNotInReach
     since: p9/03
     description: "A reference (`LOOKUP` or `MASTER_DETAIL`) to a record the writer reads but some reader of the referencing record does not (kn-dev spec p9/03 R28): every node that can read the record, at its own node (and, with `treeReads: down-and-up`, below it), must read the target. A writer at A placing a record at A1 with a reference to A2's record, or a `down-and-up` record at A referencing A2's record, answers it; a move re-checks the record's outgoing references from its new node. A target outside the writer's reach answers `reference`, as a missing record. Pointer `/data/relationships/<field>`, `meta.field` the field."

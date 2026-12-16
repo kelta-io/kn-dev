@@ -577,7 +577,7 @@ async fn check_catalog_names_every_violation(pool: PgPoolOptions, connect: PgCon
             "{schema}.tree_no_index: has no node-order index no_tree_no_index on (tenant_id, org_node_id, created_at, id)"
         ),
         format!(
-            "{schema}.tree_mixed: its tree policies (org_node_reach, org_node_root_insert, org_node_root_update, org_node_tenant_insert) are not one tree set"
+            "{schema}.tree_mixed: its tree policies (org_node_reach, org_node_reach_delete, org_node_reach_update, org_node_root_insert, org_node_root_update, org_node_tenant_insert) are not one tree set"
         ),
         format!("{schema}.tree_no_root_check: a tenant-scoped table has no ck_tree_no_root_check_root"),
         format!("{schema}.tree_extra_policy: has policy sneaky; a tenant table has only tenant_isolation"),

@@ -617,7 +617,7 @@ impl<'db> TenantTx<'db> {
     /// the root, which adds no condition (R20). Row-level security stays the guarantee; this
     /// second, independent filter keeps statements inside the reach when RLS is off.
     pub fn node_predicate(&self) -> Option<crate::NodePredicate> {
-        (!self.is_root()).then(|| crate::NodePredicate::new(self.scope.id(), self.node))
+        (!self.is_root()).then(|| crate::NodePredicate::new(self.scope.id(), self.node, self.assignment))
     }
 
     /// The statement that puts this transaction back in its bound role (R4).

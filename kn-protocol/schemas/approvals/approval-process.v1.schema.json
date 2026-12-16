@@ -113,7 +113,7 @@
       }
     },
     "approver": {
-      "description": "One approver entry: exactly one of `user`, `field` and `submitterManager` (C2).",
+      "description": "One approver entry: exactly one of `user`, `field`, `submitterManager` and `reach` with its `subject` (C2; kn-dev spec p10/10 R3).",
       "oneOf": [
         {
           "type": "object",
@@ -149,6 +149,25 @@
             "submitterManager": {
               "const": true,
               "description": "The submitter's `users.managerId` (R15), which only user admins write."
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["reach", "subject"],
+          "properties": {
+            "reach": {
+              "type": "string",
+              "maxLength": 100,
+              "description": "A `reach-relations` item by name (kn-dev spec p10/10 R3): the users the relation relates to the record's subject when the step starts, as the platform. The relation cannot be deleted while a process names it.",
+              "x-kn-ref": {"type": "reach-relations", "by": "key", "scope": "tenant", "onDelete": "restrict"}
+            },
+            "subject": {
+              "type": "string",
+              "maxLength": 63,
+              "description": "A single-valued field of the process's collection whose target is the relation's `subjectField` target (`400 reachSubjectMismatch` otherwise): the record's value when the step starts.",
+              "x-kn-ref": {"type": "fields", "by": "key", "scope": "tenant", "onDelete": "restrict", "within": {"attribute": "collection"}}
             }
           }
         }

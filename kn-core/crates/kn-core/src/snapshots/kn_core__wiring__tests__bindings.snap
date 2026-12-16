@@ -218,6 +218,10 @@ oidc-providers validator oidc-provider-rules
 oidc-providers validator reference-guard
 oidc-providers effect oidc-discovery-enqueue
 oidc-providers delete-guard reference-guard
+org-assignment-nodes validator org-assignment-node-rules
+org-assignment-nodes pre-store org-assignment-node-site
+org-assignment-nodes effect org-assignment-node-events
+org-assignment-nodes delete-guard org-assignment-node-events
 org-assignments access grant-holders
 org-assignments validator node-admin
 org-assignments validator org-assignment-rules
@@ -295,6 +299,8 @@ profiles delete-guard built-in-profiles
 profiles delete-guard grants-follow-their-target
 profiles delete-guard signup-profiles
 profiles ownership service-profiles
+reach-relations validator reference-guard
+reach-relations delete-guard reference-guard
 scheduled-jobs normalize next-slot
 scheduled-jobs validator schedule-and-type
 scheduled-jobs validator calendar

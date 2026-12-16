@@ -118,6 +118,7 @@ oidc_provider
 oidc_provider_state
 operation_plan
 org_assignment
+org_assignment_node
 org_node
 org_node_closure
 org_node_domain
@@ -175,6 +176,7 @@ rate_ip_receipt
 rate_tenant_head
 rate_tenant_realm
 rate_tenant_receipt
+reach_relation
 record_transition
 record_version
 sandbox

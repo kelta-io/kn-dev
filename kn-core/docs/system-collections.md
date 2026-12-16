@@ -36,6 +36,7 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`org-node-types`](#org-node-types) | `org_node_type` | core package | `config` |
 | [`org-nodes`](#org-nodes) | `org_node` | core package | `data` |
 | [`org-assignments`](#org-assignments) | `org_assignment` | core package | `data` |
+| [`org-assignment-nodes`](#org-assignment-nodes) | `org_assignment_node` | core package | `data` |
 | [`org-node-domains`](#org-node-domains) | `org_node_domain` | core package | `data` |
 | [`org-node-templates`](#org-node-templates) | `org_node_template` | core package | `config` |
 | [`org-node-offboardings`](#org-node-offboardings) | `org_node_offboarding` | core package | `log` |
@@ -48,6 +49,7 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`currencies`](#currencies) | `currency` | core package | `config` |
 | [`fx-rates`](#fx-rates) | `fx_rate` | core package | `data` |
 | [`decision-tables`](#decision-tables) | `decision_table` | core package | `config` |
+| [`reach-relations`](#reach-relations) | `reach_relation` | core package | `config` |
 | [`lifecycles`](#lifecycles) | `lifecycle` | core package | `config` |
 | [`record-transitions`](#record-transitions) | `record_transition` | core package | `log` |
 | [`seal-rules`](#seal-rules) | `seal_rule` | core package | `config` |
@@ -788,6 +790,27 @@ Immutable: `user`, `orgNode`.
 | `status` | `STRING` | `status` | required, default `"ACTIVE"`, one of ACTIVE, SUSPENDED | ACTIVE or SUSPENDED. Suspending ends the assignment's credentials: those bound before it stay dead after a resume. |
 | `lastUsedAt` | `DATETIME` | `last_used_at` | system-maintained | When a sign-in or a switch last picked the assignment. |
 
+## `org-assignment-nodes`
+
+The extra nodes an assignment also reaches (kn-dev spec p10/10): each row names a live assignment and a node, and gives the assignment's binding the node's subtree, read-only (access read) or read-write (access write), until expiresAt. Data, not config. Written with MANAGE_USERS or MODIFY_ALL_DATA; a writer grants only nodes it reaches.
+
+Org assignment nodes · table `org_assignment_node` · core package · kind `data` · tenancy `tenant` · natural key `assignment`, `node`
+
+Immutable: `assignment`, `node`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `assignment` | `LOOKUP` → `org-assignments` | `assignment_id` | required | The live assignment the row widens. Never changes; deleting the assignment deletes its rows. |
+| `node` | `LOOKUP` → `org-nodes` | `node_id` | required | The extra node: its whole subtree joins the assignment's reach. Not the assignment's own node and not inside its subtree. Never changes; a node a row names cannot be deleted. |
+| `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` | system-maintained | Where the row sits: its assignment's node. Set by the platform. |
+| `access` | `STRING` | `access` | required, default `"read"`, one of read, write | read lets the binding read, list, count, aggregate, include, search and subscribe to records in the extra subtree and nothing more; write also lets it create, update and delete there. |
+| `source` | `STRING` | `source` | ≤ 100 chars | A label for whoever wrote the row (a relation or a flow), so a re-run finds its own rows. Never interpreted. |
+| `expiresAt` | `DATETIME` | `expires_at` |  | When the row stops reaching anything. Absent: it does not expire. |
+
 ## `org-node-domains`
 
 A tenant's custom hosts, each bound to a node of its org tree (kn-dev spec p9/10 C1). PENDING until a DNS check finds its proof, ACTIVE while it holds its host in the platform table custom_host (the only source of routing), LAPSED once it lost the proof or the host (R12, R14). Another tenant's row for the same host never conflicts at add (C2). Data, not config. Read with MANAGE_DOMAINS or VIEW_SETUP, written with MANAGE_DOMAINS; only a root binding reaches it.
@@ -1057,6 +1080,28 @@ Immutable: `name`.
 | `noMatch` | `STRING` | `no_match` | required, default `"empty"`, ≤ 10 chars, pattern `^(empty\|error)$` | `empty` or `error`. |
 | `rows` | `JSON` | `rows` | required | 1 to `decisions.max-rows` rows of `when` and `then`, in order. |
 | `tests` | `JSON` | `tests` | required, default `[]` | 0 to `decisions.max-tests` embedded tests, run on every save. |
+
+## `reach-relations`
+
+A relation between users and the subjects they look after, kept in a collection of the tenant's own (kn-dev spec p10/10): a reporting line, a coordinator list. An approval process step names one in an approver entry (`reach` and `subject`), and the step's approvers are the users the relation relates to the record's subject when the step starts. A relation never grants reach by itself; the platform does not know what a relation means.
+
+Reach relations · table `reach_relation` · core package · kind `config` · tenancy `tenant` · natural key `name`
+
+Immutable: `name`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `name` | `STRING` | `name` | required, unique, ≤ 100 chars, pattern `^[a-z0-9][a-z0-9._-]{0,99}$` | The natural key, unique per tenant. Immutable. |
+| `description` | `STRING` | `description` | ≤ 1000 chars |  |
+| `active` | `BOOLEAN` | `active` | required, default `true` | An inactive relation resolves nobody. |
+| `collection` | `STRING` | `collection_name` | required, ≤ 63 chars | The relation collection, by name: a user collection whose rows relate a user to a subject. It cannot be deleted while a relation names it. |
+| `userField` | `STRING` | `user_field` | required, ≤ 63 chars | A single-valued LOOKUP to users on the relation collection: the user who looks after the subject. It cannot be deleted while a relation names it. |
+| `subjectField` | `STRING` | `subject_field` | required, ≤ 63 chars | A single-valued LOOKUP on the relation collection, to any collection and indexed: the subject the user looks after. It cannot be deleted while a relation names it. |
+| `activeWhen` | `TEXT` | `active_when` |  | An optional BOOLEAN formula over a relation row, with TODAY() and NOW() in the tenant's zone: a row counts only while it is true. Absent: every row counts. |
 
 ## `lifecycles`
 

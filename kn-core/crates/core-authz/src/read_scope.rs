@@ -448,6 +448,7 @@ pub fn node_admin(
                 tenant,
                 node,
                 up: false,
+                assignment: None,
             }),
             Condition::Column {
                 column: "user_id".to_owned(),
@@ -464,7 +465,12 @@ fn narrowed(scope: ReadScope, reach: core_org_tree::Reach, tenant: uuid::Uuid) -
     match reach {
         core_org_tree::Reach::All => scope,
         core_org_tree::Reach::Nodes(ids) => scope.with_reach(core_query::Reach::Nodes(ids.into())),
-        core_org_tree::Reach::Subtree { node, up } => scope.with_reach(core_query::Reach::Subtree { tenant, node, up }),
+        core_org_tree::Reach::Subtree { node, up, assignment } => scope.with_reach(core_query::Reach::Subtree {
+            tenant,
+            node,
+            up,
+            assignment,
+        }),
     }
 }
 
@@ -654,6 +660,7 @@ mod tests {
             core_org_tree::Reach::Subtree {
                 node: Uuid::now_v7(),
                 up: true,
+                assignment: None,
             },
         ] {
             let scope = narrowed(
@@ -702,6 +709,7 @@ mod tests {
         let open = narrowed_open(core_org_tree::Reach::Subtree {
             node: Uuid::now_v7(),
             up: false,
+            assignment: None,
         });
         let held = open.without_reach().expect("a reach to take out");
         assert!(held.conditions().is_empty());
@@ -814,11 +822,23 @@ mod tests {
         );
         for up in [false, true] {
             let above = core_org_tree::classify(ids(k + 1), node, up, k);
-            assert_eq!(above, core_org_tree::Reach::Subtree { node, up });
+            assert_eq!(
+                above,
+                core_org_tree::Reach::Subtree {
+                    node,
+                    up,
+                    assignment: None
+                }
+            );
             let scope = narrowed(ReadScope::from_access_stage(None, None, None), above, tenant);
             assert_eq!(
                 reach_conditions(&scope),
-                [&core_query::Reach::Subtree { tenant, node, up }]
+                [&core_query::Reach::Subtree {
+                    tenant,
+                    node,
+                    up,
+                    assignment: None
+                }]
             );
         }
         // The array is sorted and holds each node once (an ancestor read twice with `up`).

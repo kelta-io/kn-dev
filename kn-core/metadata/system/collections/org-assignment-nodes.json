@@ -1,0 +1,92 @@
+{
+  "name": "org-assignment-nodes",
+  "displayName": "Org assignment nodes",
+  "description": "The extra nodes an assignment also reaches (kn-dev spec p10/10): each row names a live assignment and a node, and gives the assignment's binding the node's subtree, read-only (access read) or read-write (access write), until expiresAt. Data, not config. Written with MANAGE_USERS or MODIFY_ALL_DATA; a writer grants only nodes it reaches.",
+  "table": "org_assignment_node",
+  "kind": "data",
+  "fieldGrants": false,
+  "immutableFields": [
+    "assignment",
+    "node"
+  ],
+  "naturalKey": [
+    "assignment",
+    "node"
+  ],
+  "readPermission": [
+    "VIEW_ALL_DATA",
+    "MODIFY_ALL_DATA",
+    "MANAGE_USERS"
+  ],
+  "writePermission": [
+    "MANAGE_USERS",
+    "MODIFY_ALL_DATA"
+  ],
+  "treeScope": "node",
+  "treeReads": "down",
+  "agent": {
+    "read": true,
+    "write": "plan",
+    "detail": "An extra node widens what an assignment reaches: written only through a plan a person approves, as assignments are."
+  },
+  "fields": [
+    {
+      "name": "assignment",
+      "type": "LOOKUP",
+      "column": "assignment_id",
+      "required": true,
+      "reference": {
+        "collection": "org-assignments",
+        "onDelete": "cascade"
+      },
+      "description": "The live assignment the row widens. Never changes; deleting the assignment deletes its rows."
+    },
+    {
+      "name": "node",
+      "type": "LOOKUP",
+      "column": "node_id",
+      "required": true,
+      "reference": {
+        "collection": "org-nodes",
+        "onDelete": "restrict"
+      },
+      "description": "The extra node: its whole subtree joins the assignment's reach. Not the assignment's own node and not inside its subtree. Never changes; a node a row names cannot be deleted."
+    },
+    {
+      "name": "orgNode",
+      "type": "LOOKUP",
+      "column": "org_node_id",
+      "systemMaintained": true,
+      "reference": {
+        "collection": "org-nodes",
+        "onDelete": "restrict"
+      },
+      "description": "Where the row sits: its assignment's node. Set by the platform."
+    },
+    {
+      "name": "access",
+      "type": "STRING",
+      "required": true,
+      "default": "read",
+      "enum": [
+        "read",
+        "write"
+      ],
+      "description": "read lets the binding read, list, count, aggregate, include, search and subscribe to records in the extra subtree and nothing more; write also lets it create, update and delete there."
+    },
+    {
+      "name": "source",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 100
+      },
+      "description": "A label for whoever wrote the row (a relation or a flow), so a re-run finds its own rows. Never interpreted."
+    },
+    {
+      "name": "expiresAt",
+      "type": "DATETIME",
+      "column": "expires_at",
+      "description": "When the row stops reaching anything. Absent: it does not expire."
+    }
+  ]
+}

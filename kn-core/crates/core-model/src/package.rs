@@ -435,6 +435,10 @@ pub const CORE_FILES: &[(&str, &str)] = &[
         include_str!("../../../metadata/system/collections/org-assignments.json"),
     ),
     (
+        "collections/org-assignment-nodes.json",
+        include_str!("../../../metadata/system/collections/org-assignment-nodes.json"),
+    ),
+    (
         "collections/org-node-domains.json",
         include_str!("../../../metadata/system/collections/org-node-domains.json"),
     ),
@@ -493,6 +497,10 @@ pub const CORE_FILES: &[(&str, &str)] = &[
     (
         "collections/decision-tables.json",
         include_str!("../../../metadata/system/collections/decision-tables.json"),
+    ),
+    (
+        "collections/reach-relations.json",
+        include_str!("../../../metadata/system/collections/reach-relations.json"),
     ),
     (
         "collections/lifecycles.json",

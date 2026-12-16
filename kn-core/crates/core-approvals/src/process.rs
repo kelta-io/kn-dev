@@ -51,12 +51,12 @@ const CREDENTIALS: &str = "credentials";
 pub struct ProcessHooks(pub(crate) Arc<Approvals>);
 
 /// Whether `field` is a single-valued `LOOKUP` to `users`.
-fn is_user_field(field: Option<&Field>) -> bool {
+pub(crate) fn is_user_field(field: Option<&Field>) -> bool {
     field.is_some_and(|f| f.spec.type_key == "LOOKUP" && f.target() == Some("users") && f.companion_of.is_none())
 }
 
 /// Whether `field` is computed: no write sets it.
-fn is_computed(field: &Field) -> bool {
+pub(crate) fn is_computed(field: &Field) -> bool {
     field.entry.computed
         || field.spec.formula.is_some()
         || field.spec.rollup.is_some()
@@ -64,7 +64,7 @@ fn is_computed(field: &Field) -> bool {
 }
 
 /// Whether no process may write `field` of `collection` (C12).
-fn not_allowed(collection: &Collection, field: &Field) -> bool {
+pub(crate) fn not_allowed(collection: &Collection, field: &Field) -> bool {
     let owner = collection
         .spec
         .owner
@@ -185,6 +185,21 @@ impl ProcessHooks {
                         USER_FIELD_REQUIRED,
                         "an approver field is a single-valued LOOKUP to users",
                     ));
+                }
+                // Kn-dev spec p10/10 R3: a reach entry names a relation and a subject field of
+                // the right target.
+                if let Some(relation) = &approver.reach
+                    && let Some(error) = crate::reach::check_entry(
+                        &context,
+                        tx,
+                        &collection,
+                        &format!("steps/{i}/approvers/{j}"),
+                        relation,
+                        approver.subject.as_deref(),
+                    )
+                    .await?
+                {
+                    errors.push(error);
                 }
             }
         }

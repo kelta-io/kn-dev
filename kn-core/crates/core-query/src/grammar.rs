@@ -273,6 +273,9 @@ pub enum Reach {
         node: Uuid,
         /// `down-and-up`.
         up: bool,
+        /// The bound assignment whose live extra nodes' subtrees join the reach (kn-dev spec
+        /// p10/10 R15); `None` when it has none.
+        assignment: Option<Uuid>,
     },
 }
 

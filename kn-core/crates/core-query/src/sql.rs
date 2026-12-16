@@ -168,10 +168,15 @@ fn reach_condition(reach: &crate::grammar::Reach) -> Expr {
     match reach {
         crate::grammar::Reach::Nodes(ids) => column_of(kn_db::ORG_NODE_COLUMN).eq(PgFunc::any(Expr::val(ids.to_vec()))),
         // `kn_db::policy::reach_expression`'s text, built here from names (C19a).
-        crate::grammar::Reach::Subtree { tenant, node, up } => {
+        crate::grammar::Reach::Subtree {
+            tenant,
+            node,
+            up,
+            assignment,
+        } => {
             let down =
                 column_of(kn_db::ORG_NODE_COLUMN).in_subquery(closure(*tenant, *node, "ancestor_id", "descendant_id"));
-            if *up {
+            let own = if *up {
                 down.or(column_of(kn_db::ORG_NODE_COLUMN).in_subquery(closure(
                     *tenant,
                     *node,
@@ -180,6 +185,15 @@ fn reach_condition(reach: &crate::grammar::Reach) -> Expr {
                 )))
             } else {
                 down
+            };
+            match assignment {
+                // Kn-dev spec p10/10 R15: `kn_db::policy::extras_expression`'s text, with the
+                // tenant and the assignment as values.
+                Some(assignment) => own.or(Expr::cust_with_values(
+                    kn_db::policy::extras_expression("\"org_node_id\"", "$1", "$2", false),
+                    [*tenant, *assignment],
+                )),
+                None => own,
             }
         }
     }
