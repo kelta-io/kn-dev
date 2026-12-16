@@ -143,6 +143,12 @@
           ]
         },
         {
+          "collection": "currencies",
+          "actions": [
+            "read"
+          ]
+        },
+        {
           "collection": "document-assets",
           "actions": [
             "read"
@@ -210,6 +216,12 @@
         },
         {
           "collection": "flows",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "fx-rates",
           "actions": [
             "read"
           ]

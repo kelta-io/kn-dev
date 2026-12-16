@@ -75,6 +75,7 @@ credentials delete-guard vault-deleted
 credentials delete-guard webhook-secret-in-use
 currencies validator reference-guard
 currencies delete-guard reference-guard
+currencies delete-guard money
 document-assets validator document-asset
 document-assets validator reference-guard
 document-assets delete-guard reference-guard
@@ -149,6 +150,7 @@ flows validator webhook-flow-secret
 flows validator reference-guard
 flows delete-guard reference-guard
 flows delete-guard active-runs
+fx-rates validator money
 global-picklists access ddl-lock-first
 global-picklists defaults picklists
 global-picklists validator picklists

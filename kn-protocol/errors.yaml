@@ -1270,6 +1270,12 @@ codes:
     detail: "The record is pending approval and is locked"
     since: p3/11
     description: "An update or delete of a record that has a `PENDING` `approval-requests` row (kn-dev spec p3/11 C11), by any actor but a platform writer: the record routes, the record tools (`Record.Conflict`, spec p3/06 C6) and cascades. It is answered after the gate and owner scope, so a caller who cannot see the record gets `404` or `403` first, and before the stale-write check. When the request's pinned process is `ADMIN_ONLY`, an update passes for a writer whose profile is owner-exempt for edit and a delete for one owner-exempt for delete (spec p2/25 R2). Nothing is written."
+  - code: CURRENCY_RETAINED
+    status: 409
+    title: Conflict
+    detail: "A currency is never deleted"
+    since: p10/03
+    description: "A delete of a `currencies` row, for every row (kn-dev spec p10/03 R11): a stored amount cannot be read without its exponent, so a currency is deactivated (`active: false`), never deleted. Nothing is written."
   - code: RECORD_SEALED
     status: 409
     title: Conflict
@@ -2228,6 +2234,12 @@ constraints:
   - code: moneyCurrency
     since: p10/03
     description: "A `MONEY` value whose currency is missing on a variable field, unknown, inactive, not in the field's `allowed` list, or not the fixed field's code, pointer `/data/attributes/<field>/currency` (kn-dev spec p10/03 R4, R6)."
+  - code: fxPair
+    since: p10/03
+    description: "An `fx-rates` write whose `base` and `quote` are the same currency, pointer `/data/attributes/quote` (kn-dev spec p10/03 R13)."
+  - code: fxRate
+    since: p10/03
+    description: "An `fx-rates` write whose `rate` is not greater than zero, pointer `/data/attributes/rate` (kn-dev spec p10/03 R13)."
   - code: moneyRange
     since: p10/03
     description: "A `MONEY` amount whose minor units do not fit `bigint` or the field's `min` and `max`, pointer `/data/attributes/<field>/amount` (kn-dev spec p10/03 R6)."

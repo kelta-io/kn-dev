@@ -675,16 +675,11 @@
             "data": [
               {
                 "attributes": {
-                  "companions": [
-                    {
-                      "suffix": "currency_code"
-                    }
-                  ],
-                  "key": "currency",
-                  "renderer": "currency",
-                  "storageType": "decimal"
+                  "key": "money",
+                  "renderer": "money",
+                  "storageType": "money"
                 },
-                "id": "currency",
+                "id": "money",
                 "type": "field-types"
               },
               {
@@ -862,17 +857,22 @@
                     "value": "open"
                   },
                   {
-                    "decimal": true,
                     "disabled": false,
                     "error": null,
                     "field": "fee",
                     "help": null,
                     "label": "fee",
-                    "renderer": "currency",
+                    "money": {
+                      "amount": null,
+                      "currencies": [],
+                      "editable": true,
+                      "fixed": false
+                    },
+                    "renderer": "money",
                     "required": false,
                     "value": {
-                      "$amount": "",
-                      "currency_code": ""
+                      "amount": "",
+                      "currency": ""
                     }
                   },
                   {
@@ -1010,7 +1010,7 @@
                   },
                   {
                     "name": "fee",
-                    "type": "currency"
+                    "type": "money"
                   },
                   {
                     "name": "rate",

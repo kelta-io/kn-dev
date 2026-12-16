@@ -351,6 +351,8 @@ fn direct_store_reads_are_the_checked_list() {
             "core-metadata/src/collection_schema.rs",
             "core-metadata/src/collections.rs",
             "core-metadata/src/config.rs",
+            // Kn-dev spec p10/03 R13: an fx-rates write finds its two currencies by code.
+            "core-metadata/src/currencies.rs",
             "core-metadata/src/define.rs",
             "core-metadata/src/definitions.rs",
             // Kn-dev spec p8/16 R12: a lookup reads its target row after the writer's read

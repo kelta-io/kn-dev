@@ -3743,6 +3743,14 @@
       "detail": "Readable, since the secret is never served (rule 5); a write carries the secret."
     },
     {
+      "name": "currencies",
+      "kind": "config",
+      "readOnly": false,
+      "read": true,
+      "write": "plan",
+      "detail": "A currency decides what every stored amount means: an agent drafts plans a person approves (spec p10/03 R10)."
+    },
+    {
       "name": "document-assets",
       "kind": "config",
       "readOnly": false,
@@ -3839,6 +3847,14 @@
       "read": true,
       "write": "direct",
       "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15)."
+    },
+    {
+      "name": "fx-rates",
+      "kind": "data",
+      "readOnly": false,
+      "read": true,
+      "write": "plan",
+      "detail": "A rate moves money: an agent drafts plans a person approves."
     },
     {
       "name": "global-picklists",

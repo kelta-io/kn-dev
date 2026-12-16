@@ -10,7 +10,7 @@ where kn-mcp generates the operation's tool (spec [p8/05](../specs/p8/05-mcp-ope
 C7); a `tool`, `records` or `config` operation with none is not generated, unless a hand-written
 tool serves it.
 
-324 operations, 75 system collections.
+324 operations, 77 system collections.
 
 | Agent path | Operations |
 |---|---|
@@ -669,6 +669,7 @@ User collections are not listed: an agent reads and writes them directly, as the
 | credential-tests (read-only) | log | yes | never | platform | The credential test route records it; the test itself is a tool write. |
 | credential-types (read-only) | config | yes | never | platform | A catalog the core package and the module host seed; no tenant caller writes it. |
 | credentials | config | yes | never | secret | Readable, since the secret is never served (rule 5); a write carries the secret. |
+| currencies | config | yes | plan |  | A currency decides what every stored amount means: an agent drafts plans a person approves (spec p10/03 R10). |
 | document-assets | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
 | document-templates | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
 | egress-hosts | config | yes | plan |  | A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A). |
@@ -681,6 +682,7 @@ User collections are not listed: an agent reads and writes them directly, as the
 | flow-signals | log | yes | direct |  | Send a signal to a waiting run, as the caller. |
 | flow-tools | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
 | flows | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
+| fx-rates | data | yes | plan |  | A rate moves money: an agent drafts plans a person approves. |
 | global-picklists | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
 | job-runs | log | yes | never | platform | The job engine records each run; run now goes through scheduled-jobs. |
 | job-types (read-only) | config | yes | never | platform | A catalog the core package and the module host seed; no tenant caller writes it. |
