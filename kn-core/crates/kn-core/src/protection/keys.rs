@@ -58,15 +58,26 @@ macro_rules! run {
     }};
 }
 
-impl Tx<'_> {
-    /// The table of `owner`'s rows and the filter on `$1` (the tenant id; unused by the platform).
-    fn table(&self) -> (&'static str, &'static str) {
-        match self {
-            Tx::Tenant(..) => ("data_key", "tenant_id = $1"),
-            Tx::Platform(_) => ("platform_data_key", "$1::uuid IS NULL"),
+/// A statement over the owner's table as one `'static` string, built at compile time for both
+/// tables (`TABLE`, the filter on `$1` `FILTER` and the column list `COLS` stand in for the
+/// parts that differ): no dynamic SQL (kn-dev spec p1/02 C6).
+macro_rules! stmt {
+    ($tx:expr; $($t:tt)*) => {
+        match $tx {
+            Tx::Tenant(..) => stmt!(@go "data_key" "tenant_id = $1" [] $($t)*),
+            Tx::Platform(_) => stmt!(@go "platform_data_key" "$1::uuid IS NULL" [] $($t)*),
         }
-    }
+    };
+    (@go $tb:literal $fl:literal [$($a:literal),*]) => { concat!($($a),*) };
+    (@go $tb:literal $fl:literal [$($a:literal),*] TABLE $($r:tt)*) => { stmt!(@go $tb $fl [$($a,)* $tb] $($r)*) };
+    (@go $tb:literal $fl:literal [$($a:literal),*] FILTER $($r:tt)*) => { stmt!(@go $tb $fl [$($a,)* $fl] $($r)*) };
+    (@go $tb:literal $fl:literal [$($a:literal),*] COLS $($r:tt)*) => {
+        stmt!(@go $tb $fl [$($a,)* "id, purpose, state, provider, kek_ref, wrapped"] $($r)*)
+    };
+    (@go $tb:literal $fl:literal [$($a:literal),*] $l:literal $($r:tt)*) => { stmt!(@go $tb $fl [$($a,)* $l] $($r)*) };
+}
 
+impl Tx<'_> {
     fn tenant(&self) -> Option<Uuid> {
         match self {
             Tx::Tenant(_, tenant) => Some(*tenant),
@@ -96,8 +107,6 @@ fn db(error: impl std::fmt::Display) -> KeyError {
     tracing::warn!(error = %error, "the key directory's store failed");
     KeyError::Unavailable
 }
-
-const COLUMNS: &str = "id, purpose, state, provider, kek_ref, wrapped";
 
 fn record(owner: Owner, row: &sqlx::postgres::PgRow) -> Result<DekRecord, KeyError> {
     let state: String = row.try_get("state").map_err(db)?;
@@ -264,13 +273,8 @@ impl DbDirectory {
     /// Every row of `owner` (any state), newest first.
     pub async fn rows(&self, owner: Owner) -> Result<Vec<DekRecord>, KeyError> {
         let mut tx = self.begin(owner).await?;
-        let (table, filter) = tx.table();
-        let sql = format!("SELECT {COLUMNS} FROM {table} WHERE {filter} ORDER BY created_at DESC, id DESC");
-        let rows = run!(
-            &mut tx,
-            sqlx::query(sqlx::AssertSqlSafe(sql.clone())).bind(tx_tenant(&tx)),
-            fetch_all
-        );
+        let sql = stmt!(&tx; "SELECT " COLS " FROM " TABLE " WHERE " FILTER " ORDER BY created_at DESC, id DESC");
+        let rows = run!(&mut tx, sqlx::query(sql).bind(tx_tenant(&tx)), fetch_all);
         tx.rollback().await;
         let rows = rows.map_err(db)?;
         let out = rows
@@ -294,10 +298,9 @@ impl DbDirectory {
         }
         for (owner, counts) in by_owner {
             let Ok(mut tx) = self.begin(owner).await else { continue };
-            let (table, filter) = tx.table();
-            let sql = format!("UPDATE {table} SET seal_count = seal_count + $2 WHERE id = $3 AND {filter}");
+            let sql = stmt!(&tx; "UPDATE " TABLE " SET seal_count = seal_count + $2 WHERE id = $3 AND " FILTER);
             for (id, n) in counts {
-                let query = sqlx::query(sqlx::AssertSqlSafe(sql.clone()))
+                let query = sqlx::query(sql)
                     .bind(tx_tenant(&tx))
                     .bind(i64::try_from(n).unwrap_or(i64::MAX))
                     .bind(id.0);
@@ -329,13 +332,10 @@ impl DekDirectory for DbDirectory {
 
     async fn find(&self, owner: Owner, id: DekId) -> Result<Option<DekRecord>, KeyError> {
         let mut tx = self.begin(owner).await?;
-        let (table, filter) = tx.table();
-        let sql = format!("SELECT {COLUMNS} FROM {table} WHERE id = $2 AND {filter}");
+        let sql = stmt!(&tx; "SELECT " COLS " FROM " TABLE " WHERE id = $2 AND " FILTER);
         let row = run!(
             &mut tx,
-            sqlx::query(sqlx::AssertSqlSafe(sql.clone()))
-                .bind(tx_tenant(&tx))
-                .bind(id.0),
+            sqlx::query(sql).bind(tx_tenant(&tx)).bind(id.0),
             fetch_optional
         );
         tx.rollback().await;
@@ -346,15 +346,8 @@ impl DekDirectory for DbDirectory {
 
     async fn active(&self, owner: Owner, purpose: &str) -> Result<Option<DekRecord>, KeyError> {
         let mut tx = self.begin(owner).await?;
-        let (table, filter) = tx.table();
-        let sql = format!("SELECT {COLUMNS} FROM {table} WHERE purpose = $2 AND {filter}");
-        let rows = run!(
-            &mut tx,
-            sqlx::query(sqlx::AssertSqlSafe(sql.clone()))
-                .bind(tx_tenant(&tx))
-                .bind(purpose),
-            fetch_all
-        );
+        let sql = stmt!(&tx; "SELECT " COLS " FROM " TABLE " WHERE purpose = $2 AND " FILTER);
+        let rows = run!(&mut tx, sqlx::query(sql).bind(tx_tenant(&tx)).bind(purpose), fetch_all);
         tx.rollback().await;
         let rows = rows.map_err(db)?;
         let rows = rows
@@ -389,7 +382,6 @@ impl DekDirectory for DbDirectory {
             .await
             .map_err(KeyError::of_provider)?;
         let mut tx = self.begin(owner).await?;
-        let (table, filter) = tx.table();
         let lock = format!("{}:{purpose}", owner.context());
         let locked = run!(
             &mut tx,
@@ -400,12 +392,10 @@ impl DekDirectory for DbDirectory {
             tx.rollback().await;
             return Err(db(error));
         }
-        let existing = format!("SELECT {COLUMNS} FROM {table} WHERE purpose = $2 AND {filter}");
+        let existing = stmt!(&tx; "SELECT " COLS " FROM " TABLE " WHERE purpose = $2 AND " FILTER);
         let rows = run!(
             &mut tx,
-            sqlx::query(sqlx::AssertSqlSafe(existing.clone()))
-                .bind(tx_tenant(&tx))
-                .bind(purpose),
+            sqlx::query(existing).bind(tx_tenant(&tx)).bind(purpose),
             fetch_all
         );
         let rows = match rows {
@@ -547,7 +537,6 @@ impl DbDirectory {
             .await
             .map_err(|_| ActionError::Unavailable)?;
         let mut tx = self.begin(owner).await?;
-        let (table, filter) = tx.table();
         let lock = format!("{}:{purpose}", owner.context());
         run!(
             &mut tx,
@@ -555,12 +544,10 @@ impl DbDirectory {
             execute
         )
         .map_err(db)?;
-        let states = format!("SELECT state FROM {table} WHERE purpose = $2 AND {filter}");
+        let states = stmt!(&tx; "SELECT state FROM " TABLE " WHERE purpose = $2 AND " FILTER);
         let rows = run!(
             &mut tx,
-            sqlx::query(sqlx::AssertSqlSafe(states.clone()))
-                .bind(tx_tenant(&tx))
-                .bind(purpose),
+            sqlx::query(states).bind(tx_tenant(&tx)).bind(purpose),
             fetch_all
         )
         .map_err(db)?;
@@ -573,18 +560,9 @@ impl DbDirectory {
             tx.rollback().await;
             return Err(ActionError::Destroyed);
         }
-        let retire = format!(
-            "UPDATE {table} SET state = 'DECRYPT_ONLY', retired_at = now() \
-             WHERE purpose = $2 AND state = 'ACTIVE' AND {filter}"
-        );
-        run!(
-            &mut tx,
-            sqlx::query(sqlx::AssertSqlSafe(retire.clone()))
-                .bind(tx_tenant(&tx))
-                .bind(purpose),
-            execute
-        )
-        .map_err(db)?;
+        let retire = stmt!(&tx; "UPDATE " TABLE " SET state = 'DECRYPT_ONLY', retired_at = now() \
+             WHERE purpose = $2 AND state = 'ACTIVE' AND " FILTER);
+        run!(&mut tx, sqlx::query(retire).bind(tx_tenant(&tx)).bind(purpose), execute).map_err(db)?;
         let insert = match owner {
             Owner::Tenant(_) => {
                 "INSERT INTO data_key (id, tenant_id, purpose, state, provider, kek_ref, wrapped, activated_at) \
@@ -611,17 +589,9 @@ impl DbDirectory {
     /// and `destroy_after` is set. Returns the ids revoked.
     pub async fn revoke(&self, owner: Owner) -> Result<Vec<DekId>, ActionError> {
         let mut tx = self.begin(owner).await?;
-        let (table, filter) = tx.table();
-        let sql = format!(
-            "UPDATE {table} SET revoked_from = state, state = 'REVOKED', revoked_at = now() \
-             WHERE state IN ('ACTIVE', 'DECRYPT_ONLY') AND {filter} RETURNING id"
-        );
-        let rows = run!(
-            &mut tx,
-            sqlx::query(sqlx::AssertSqlSafe(sql.clone())).bind(tx_tenant(&tx)),
-            fetch_all
-        )
-        .map_err(db)?;
+        let sql = stmt!(&tx; "UPDATE " TABLE " SET revoked_from = state, state = 'REVOKED', revoked_at = now() \
+             WHERE state IN ('ACTIVE', 'DECRYPT_ONLY') AND " FILTER " RETURNING id");
+        let rows = run!(&mut tx, sqlx::query(sql).bind(tx_tenant(&tx)), fetch_all).map_err(db)?;
         let ids = rows
             .iter()
             .filter_map(|row| row.try_get::<Uuid, _>("id").ok().map(DekId))
@@ -634,17 +604,9 @@ impl DbDirectory {
     /// the KEK is usable (`check`, run by the caller through [`Self::check_provider`]).
     pub async fn restore(&self, owner: Owner) -> Result<Vec<DekId>, ActionError> {
         let mut tx = self.begin(owner).await?;
-        let (table, filter) = tx.table();
-        let sql = format!(
-            "UPDATE {table} SET state = revoked_from, revoked_from = NULL, revoked_at = NULL \
-             WHERE state = 'REVOKED' AND revoked_from IS NOT NULL AND {filter} RETURNING id"
-        );
-        let rows = run!(
-            &mut tx,
-            sqlx::query(sqlx::AssertSqlSafe(sql.clone())).bind(tx_tenant(&tx)),
-            fetch_all
-        )
-        .map_err(db)?;
+        let sql = stmt!(&tx; "UPDATE " TABLE " SET state = revoked_from, revoked_from = NULL, revoked_at = NULL \
+             WHERE state = 'REVOKED' AND revoked_from IS NOT NULL AND " FILTER " RETURNING id");
+        let rows = run!(&mut tx, sqlx::query(sql).bind(tx_tenant(&tx)), fetch_all).map_err(db)?;
         let ids = rows
             .iter()
             .filter_map(|row| row.try_get::<Uuid, _>("id").ok().map(DekId))
@@ -691,14 +653,11 @@ impl DbDirectory {
     pub async fn destroy(&self, owner: Owner, confirm: &[DekId], in_use: &[DekId]) -> Result<Vec<DekId>, ActionError> {
         let min_days = self.number(MIN_REVOKED_DAYS, 7);
         let mut tx = self.begin(owner).await?;
-        let (table, filter) = tx.table();
-        let select = format!(
-            "SELECT id, (revoked_at <= now() - make_interval(days => $2::int)) AS old_enough FROM {table} \
-             WHERE state = 'REVOKED' AND {filter} ORDER BY id"
-        );
+        let select = stmt!(&tx; "SELECT id, (revoked_at <= now() - make_interval(days => $2::int)) AS old_enough FROM " TABLE " \
+             WHERE state = 'REVOKED' AND " FILTER " ORDER BY id");
         let rows = run!(
             &mut tx,
-            sqlx::query(sqlx::AssertSqlSafe(select.clone()))
+            sqlx::query(select)
                 .bind(tx_tenant(&tx))
                 .bind(i32::try_from(min_days).unwrap_or(i32::MAX)),
             fetch_all
@@ -734,16 +693,9 @@ impl DbDirectory {
             tx.rollback().await;
             return Err(ActionError::InUse);
         }
-        let update = format!(
-            "UPDATE {table} SET state = 'DESTROYED', wrapped = '\\x'::bytea, destroyed_at = now() \
-             WHERE state = 'REVOKED' AND {filter}"
-        );
-        run!(
-            &mut tx,
-            sqlx::query(sqlx::AssertSqlSafe(update.clone())).bind(tx_tenant(&tx)),
-            execute
-        )
-        .map_err(db)?;
+        let update = stmt!(&tx; "UPDATE " TABLE " SET state = 'DESTROYED', wrapped = '\\x'::bytea, destroyed_at = now() \
+             WHERE state = 'REVOKED' AND " FILTER);
+        run!(&mut tx, sqlx::query(update).bind(tx_tenant(&tx)), execute).map_err(db)?;
         self.finish(tx, owner).await?;
         Ok(named)
     }
@@ -775,10 +727,8 @@ impl DbDirectory {
                     _ => ActionError::Unavailable,
                 })?;
             let mut tx = self.begin(owner).await?;
-            let (table, filter) = tx.table();
-            let sql =
-                format!("UPDATE {table} SET wrapped = $3, kek_ref = $4 WHERE id = $2 AND kek_ref = $5 AND {filter}");
-            let query = sqlx::query(sqlx::AssertSqlSafe(sql.clone()))
+            let sql = stmt!(&tx; "UPDATE " TABLE " SET wrapped = $3, kek_ref = $4 WHERE id = $2 AND kek_ref = $5 AND " FILTER);
+            let query = sqlx::query(sql)
                 .bind(tx_tenant(&tx))
                 .bind(row.id.0)
                 .bind(&moved)
@@ -797,14 +747,11 @@ impl DbDirectory {
         let max_age = self.number(MAX_AGE_DAYS, 365);
         let max_seals = self.number(MAX_SEALS, 1 << 30);
         let mut tx = self.begin(owner).await?;
-        let (table, filter) = tx.table();
-        let sql = format!(
-            "SELECT purpose FROM {table} WHERE state = 'ACTIVE' AND {filter} AND \
-             ((activated_at <= now() - make_interval(days => $2::int)) OR seal_count >= $3)"
-        );
+        let sql = stmt!(&tx; "SELECT purpose FROM " TABLE " WHERE state = 'ACTIVE' AND " FILTER " AND \
+             ((activated_at <= now() - make_interval(days => $2::int)) OR seal_count >= $3)");
         let rows = run!(
             &mut tx,
-            sqlx::query(sqlx::AssertSqlSafe(sql.clone()))
+            sqlx::query(sql)
                 .bind(tx_tenant(&tx))
                 .bind(i32::try_from(max_age).unwrap_or(i32::MAX))
                 .bind(i64::try_from(max_seals).unwrap_or(i64::MAX)),
