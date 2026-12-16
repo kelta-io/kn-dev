@@ -171,6 +171,10 @@
 /kn-core/crates/kn-core/src/connectors.rs @cklinker
 # spec p10/16: the connector adapters: the receiver's unauthenticated route, the token store and the three call doors (spec p10/16 R6, R20-R24, R30).
 /kn-core/crates/kn-core/src/connectors/ @cklinker
+# spec p10/16: the connector save rules: what a connector may name, its record allowlist and when it may be enabled (spec p10/16 R2, R17).
+/kn-core/crates/core-metadata/src/connectors.rs @cklinker
+# spec p10/16: the connector save rules: what a connector may name, its record allowlist and when it may be enabled (spec p10/16 R2, R17).
+/kn-core/crates/core-metadata/src/connectors/ @cklinker
 # spec rule 10: kn-core security path (rule 10)
 /kn-core/crates/core-vault/ @cklinker
 # spec rule 10: kn-core security path (rule 10)

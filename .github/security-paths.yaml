@@ -258,6 +258,12 @@ paths:
   - path: /kn-core/crates/kn-core/src/connectors/
     spec: p10/16
     reason: "the connector adapters: the receiver's unauthenticated route, the token store and the three call doors (spec p10/16 R6, R20-R24, R30)."
+  - path: /kn-core/crates/core-metadata/src/connectors.rs
+    spec: p10/16
+    reason: "the connector save rules: what a connector may name, its record allowlist and when it may be enabled (spec p10/16 R2, R17)."
+  - path: /kn-core/crates/core-metadata/src/connectors/
+    spec: p10/16
+    reason: "the connector save rules: what a connector may name, its record allowlist and when it may be enabled (spec p10/16 R2, R17)."
   - path: /kn-core/crates/core-vault/
     spec: rule 10
     reason: "kn-core security path (rule 10)"
