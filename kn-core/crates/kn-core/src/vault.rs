@@ -638,6 +638,27 @@ fn event(context: &HookContext<'_>, name: &str, record: &Record) -> Result<kn_au
     )
 }
 
+/// Kn-dev spec p10/16 R40: the secret of a `connector-webhook-secret` credential was set, a
+/// security event of its own beside the credential's `vault-credential.secret-set`.
+async fn webhook_secret_set(
+    context: &HookContext<'_>,
+    tx: &mut Tx<'_, '_>,
+    stored: &Record,
+) -> Result<Option<PendingReceipt>, WriteError> {
+    if text(stored, "credentialType") != Some(core_vault::capabilities::WEBHOOK_SECRET_TYPE) {
+        return Ok(None);
+    }
+    let connector = properties(Some(stored))
+        .get("connector")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    let details = serde_json::json!({"connector": connector});
+    record_event(context, tx, "connector-webhook-secret.set", stored, &details)
+        .await
+        .map(Some)
+}
+
 async fn record_event<T: Serialize>(
     context: &HookContext<'_>,
     tx: &mut Tx<'_, '_>,
@@ -735,6 +756,7 @@ impl EffectHook for Store {
                 if sealed {
                     pending
                         .push(record_event(&context, tx, "vault-credential.secret-set", stored, &NoDetails {}).await?);
+                    pending.extend(webhook_secret_set(&context, tx, stored).await?);
                 }
                 return Ok(pending);
             };
@@ -755,6 +777,7 @@ impl EffectHook for Store {
                     self.seal(&context, tx, &kind, stored, secret).await?;
                     pending
                         .push(record_event(&context, tx, "vault-credential.secret-set", stored, &NoDetails {}).await?);
+                    pending.extend(webhook_secret_set(&context, tx, stored).await?);
                     None
                 }
                 Some(None) => self.clear(tx, stored).await?.then_some("explicit"),

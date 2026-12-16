@@ -77,6 +77,7 @@ pub async fn receive(
     db: &Db,
     tenant: &TenantScope,
     emitter: &Emitter,
+    queue: &kn_jobs::JobQueue,
     delivery: &Delivery<'_>,
 ) -> Result<Outcome, core_connectors::call::StoreError> {
     let event = delivery.matching.read(delivery.body, delivery.raw);
@@ -191,6 +192,10 @@ pub async fn receive(
                             .await
                             .map_err(failed)?,
                     );
+                }
+                // R26: the run that waits for this request gets its result in the same transaction.
+                if to.is_terminal() {
+                    super::flow_tool::deliver(&mut tx, queue, id).await?;
                 }
                 emitter.outbox().commit(tx, pending).await.map_err(failed)?;
                 return Ok(Outcome::Applied(id, to));

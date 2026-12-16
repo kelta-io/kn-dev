@@ -246,6 +246,84 @@ impl std::fmt::Debug for ApiSlot {
     }
 }
 
+/// One call of a `connector-operation` row (kn-dev spec p10/16 R25): which operation of which
+/// connector, what the visit carries across its attempts, and whether the task waits for the
+/// result.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConnectorEntry {
+    /// The tool key, `connector.<connector>.<operation>`.
+    pub key: String,
+    /// The row's `connector`: the `connectors` item's name.
+    pub connector: String,
+    /// The row's `operation`: the operation's key.
+    pub operation: String,
+    /// The task state's `timeoutSeconds`, as written.
+    pub timeout_seconds: Option<u64>,
+    /// The attempt whose idempotency key this attempt carries (as for an API call, p6/10 C9).
+    pub key_attempt: u32,
+    /// The task's `await: true` (R26): wait for the vendor's result when the request is `PENDING`.
+    pub await_result: bool,
+}
+
+/// How a connector call ended without an error.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ConnectorAnswer {
+    /// The task's result `{requestId, status, output?, externalReference?, replayed}`.
+    Output(Value),
+    /// The request is `PENDING` and the task awaits it (R26): the step waits for the signal
+    /// `connector-result` keyed by `request_id`, for at most `timeout_seconds`.
+    Awaiting {
+        /// The request's id, the signal's key.
+        request_id: String,
+        /// The request's `callbackTimeoutSeconds`, the wait's timeout.
+        timeout_seconds: Option<u64>,
+    },
+}
+
+/// kn-core's connector runtime (kn-dev spec p10/16). The engine hands it each call and the runs
+/// it ends.
+pub trait ConnectorTool: Send + Sync {
+    /// Makes the call of `entry` through the connector call function.
+    fn call<'a>(
+        &'a self,
+        entry: &'a ConnectorEntry,
+        call: ToolCall<'a>,
+    ) -> BoxFuture<'a, Result<ConnectorAnswer, FlowError>>;
+
+    /// Cancels the `PENDING` requests `requests` in `tx`: their run ended while it waited for
+    /// them (R26). The vendor is not told; a request already terminal is left as it is.
+    fn cancel<'a, 'db>(&'a self, tx: &'a mut TenantTx<'db>, requests: &'a [Uuid]) -> BoxFuture<'a, Result<(), String>>;
+}
+
+/// Where `main()` puts kn-core's connector runtime (like [`ApiSlot`]): until it is set a
+/// `connector-operation` task fails `States.TaskFailed`.
+#[derive(Clone, Default)]
+pub struct ConnectorSlot(Arc<OnceLock<Arc<dyn ConnectorTool>>>);
+
+impl ConnectorSlot {
+    /// An empty slot.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Puts `tool` in the slot; `false` when it was set already.
+    pub fn set(&self, tool: Arc<dyn ConnectorTool>) -> bool {
+        self.0.set(tool).is_ok()
+    }
+
+    fn get(&self) -> Option<Arc<dyn ConnectorTool>> {
+        self.0.get().cloned()
+    }
+}
+
+impl std::fmt::Debug for ConnectorSlot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ConnectorSlot")
+            .field("set", &self.0.get().is_some())
+            .finish()
+    }
+}
+
 /// The tools the engine runs in a step job, by key, the module host and the API caller.
 #[derive(Clone, Default)]
 pub struct Tools {
@@ -253,6 +331,7 @@ pub struct Tools {
     step: HashMap<String, Arc<dyn StepTool>>,
     modules: ModuleSlot,
     apis: ApiSlot,
+    connectors: ConnectorSlot,
 }
 
 impl Tools {
@@ -302,6 +381,19 @@ impl Tools {
     pub fn with_apis(mut self, slot: ApiSlot) -> Self {
         self.apis = slot;
         self
+    }
+
+    /// Runs every `connector-operation` entry through the connector runtime in `slot` (kn-dev
+    /// spec p10/16 R25).
+    #[must_use]
+    pub fn with_connectors(mut self, slot: ConnectorSlot) -> Self {
+        self.connectors = slot;
+        self
+    }
+
+    /// The connector runtime, once `main()` set it.
+    pub fn connector(&self) -> Option<Arc<dyn ConnectorTool>> {
+        self.connectors.get()
     }
 
     /// The API caller, once `main()` set it.

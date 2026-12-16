@@ -390,6 +390,23 @@ impl ApiTool for Caller {
         entry: &'t ApiEntry,
     ) -> BoxFuture<'t, Result<Box<dyn ApiCall>, FlowError>> {
         async move {
+            // Kn-dev spec p10/16 R28: an `apis` item a connector uses is the connector's; its
+            // `api.*` tools refuse, so one controlled path (the connector's) reaches the vendor.
+            let managed: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM connector WHERE tenant_id = $1 AND kind = 'api' AND api = $2)",
+            )
+            .bind(tx.tenant().as_uuid())
+            .bind(&entry.api)
+            .fetch_one(tx.conn())
+            .await
+            .map_err(|_| FlowError::new("States.TaskFailed", "the connector registry could not be read"))?;
+            if managed {
+                return Err(FlowError::new(
+                    "Api.Managed",
+                    "the API belongs to a connector; call the connector's tool",
+                )
+                .definite());
+            }
             let prepared: Box<dyn ApiCall> = Box::new(self.prepare_entry(tx, entry).await?);
             Ok(prepared)
         }

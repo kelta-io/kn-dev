@@ -607,6 +607,8 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
     let module_actions = core_flow_runs::ModuleSlot::new();
     // Kn-dev spec p6/10: the api tools' caller, built below with the vault and kn-egress.
     let api_slot = core_flow_runs::ApiSlot::new();
+    // Kn-dev spec p10/16 R25: the connector tool's runtime, built below.
+    let connector_slot = core_flow_runs::ConnectorSlot::new();
     // Kn-dev spec p6/12: the documents routes' state, and the flow tool `document.generate` over it.
     let snapshots_state = data_snapshots::Snapshots::new(records.clone(), documents_emitter.clone());
     // Kn-dev spec p10/06: the calculation engine. A process links its module host's engines here;
@@ -664,7 +666,8 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
                 calculation_tools::tool(calculation_tools::CLOSE, calculations_state.clone()),
             )
             .with_modules(module_actions.clone())
-            .with_apis(api_slot.clone()),
+            .with_apis(api_slot.clone())
+            .with_connectors(connector_slot.clone()),
     );
     // Spec p3/09 C6: events of triggerable entries start event flows on the same queue.
     let flow_events = Arc::new(kn_nats::work::Work::new(
@@ -858,6 +861,9 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         connectors::oauth2::Minter::new(db.clone(), settings.clone(), api_egress, api_reader, field_keys.clone()),
         modules_state.clone(),
     );
+    connector_slot.set(Arc::new(connectors::flow_tool::FlowTool::new(
+        connectors_runtime.clone(),
+    )));
     let connectors_state = connectors::receiver::ConnectorsState::new(
         auth.clone(),
         settings.clone(),

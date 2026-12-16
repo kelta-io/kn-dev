@@ -60,6 +60,10 @@ impl Attempts {
             Some("poll") => self.poll(job).await,
             Some("expire") => self.expire(job).await,
             Some("double-callback") => self.double_callback(job).await,
+            Some(super::refused::CLOSE_TASK) => match text(&job.payload, "connector") {
+                Some(connector) => Ok(super::refused::close(&self.0, &job.tenant, connector).await?),
+                None => Ok(()),
+            },
             Some(_) => Ok(()),
         }
     }

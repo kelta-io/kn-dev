@@ -11,10 +11,12 @@
 //! `core_connectors::scan::ROOT_BINDING_SITES` and in this crate's scan test (R39).
 
 pub mod doors;
+pub mod flow_tool;
 pub mod inbound;
 pub mod jobs;
 pub mod oauth2;
 pub mod receiver;
+pub mod refused;
 pub mod registry;
 pub mod runtime;
 pub mod sender;

@@ -300,6 +300,7 @@ async fn deliver(fixture: &Fixture, body: Value) -> receive::Outcome {
         &fixture.db,
         &fixture.scope,
         &fixture.emitter,
+        &kn_jobs::JobQueue::core(),
         &Delivery {
             connector: "screening",
             matching: &m,

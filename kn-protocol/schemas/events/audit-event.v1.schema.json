@@ -65,7 +65,7 @@
           "required": ["type", "id", "name"],
           "additionalProperties": false,
           "properties": {
-            "type": { "enum": ["pat", "claim-link", "oauth-client", "grant", "route", "tenant", "user", "credential", "platform-credential", "config-git-push", "module-version", "tenant-module", "module-action", "attachment", "egress-host", "bulk-job", "document", "org-node", "org-assignment", "org-assignment-node", "org-node-domain", "org-node-email-domain", "org-node-offboarding", "record", "seal-rule", "lifecycle", "data-snapshot", "snapshot-spec", "calculation-run", "flow-run", "audit-export", "audit-verification", "audit-chain", "audit-signing-key"] },
+            "type": { "enum": ["pat", "claim-link", "oauth-client", "grant", "route", "tenant", "user", "credential", "platform-credential", "config-git-push", "module-version", "tenant-module", "module-action", "attachment", "egress-host", "bulk-job", "document", "org-node", "org-assignment", "org-assignment-node", "org-node-domain", "org-node-email-domain", "org-node-offboarding", "record", "seal-rule", "lifecycle", "data-snapshot", "snapshot-spec", "calculation-run", "flow-run", "audit-export", "audit-verification", "audit-chain", "audit-signing-key", "connector"] },
             "id": { "type": "string", "minLength": 1, "maxLength": 200 },
             "name": { "type": ["string", "null"], "maxLength": 320 }
           }

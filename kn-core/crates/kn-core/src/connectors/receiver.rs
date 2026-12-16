@@ -184,6 +184,15 @@ fn unauthenticated() -> (&'static str, Response) {
     ("refused", problem(StatusCode::UNAUTHORIZED, None))
 }
 
+/// R40: counts a refused delivery for the audit window, after the answer is decided: a task of its
+/// own, so the answer waits for no write.
+fn refused(state: &ConnectorsState, scope: &kn_db::TenantScope, connector: &str) {
+    let (runtime, scope, connector) = (state.runtime.clone(), scope.clone(), connector.to_owned());
+    tokio::spawn(async move {
+        let _ = super::refused::record(&runtime, &scope, &connector).await;
+    });
+}
+
 async fn deliver(state: &ConnectorsState, head: &RequestHead, connector: &str, body: Body) -> (&'static str, Response) {
     // The tenant is the assertion's `tid`; an assertion that does not verify is a `401`.
     let Ok((tenant, _assertion)) = state.auth.asserted_tenant(head) else {
@@ -254,7 +263,10 @@ async fn deliver(state: &ConnectorsState, head: &RequestHead, connector: &str, b
         .await
     {
         Ok(Verdict::Verified) => {}
-        Ok(Verdict::Signature) => return unauthenticated(),
+        Ok(Verdict::Signature) => {
+            refused(state, &scope, connector);
+            return unauthenticated();
+        }
         Ok(Verdict::Unavailable(reason)) => {
             tracing::warn!(reason, "an inbound connector's secret cannot verify deliveries");
             return unauthenticated();

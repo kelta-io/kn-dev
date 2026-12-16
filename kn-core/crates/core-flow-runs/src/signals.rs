@@ -326,3 +326,67 @@ impl EffectHook for Deliver {
         .boxed()
     }
 }
+
+/// Delivers `payload` as the signal `name` with `key` to the run tree of `run` (kn-dev spec p10/16
+/// R26, p3/08 C9) as the platform: no flow declares it. The first wait of the tree for that name
+/// and key takes it and its resume job is enqueued; with none the signal is held `PENDING` for a
+/// wait that starts later (the task parks after its call). A tree that ended takes nothing.
+///
+/// # Errors
+/// The statements', or the queue's.
+pub async fn deliver(
+    tx: &mut TenantTx<'_>,
+    queue: &JobQueue,
+    run: Uuid,
+    name: &str,
+    key: &str,
+    payload: &Value,
+) -> Result<bool, WriteError> {
+    let Some(root) = store::root_of(tx, run).await.map_err(internal("run"))? else {
+        return Ok(false);
+    };
+    let Some(root_run) = store::lock(tx, root).await.map_err(internal("run"))? else {
+        return Ok(false);
+    };
+    if root_run.is_final() {
+        return Ok(false);
+    }
+    let waiter = store::waiting_for(tx, root, name, Some(key))
+        .await
+        .map_err(internal("waiting run"))?;
+    let signal = Uuid::now_v7();
+    let (status, step) = match &waiter {
+        Some(w) => ("DELIVERED", w.step_id),
+        None => ("PENDING", None),
+    };
+    sqlx::query(
+        "INSERT INTO flow_signal (id, tenant_id, run_id, name, key, payload, status, delivered_to_id, delivered_at, \
+                org_node_id, updated_at) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, CASE WHEN $7 = 'DELIVERED' THEN now() END, $9, now())",
+    )
+    .bind(signal)
+    .bind(tx.tenant().as_uuid())
+    .bind(root)
+    .bind(name)
+    .bind(key)
+    .bind(payload)
+    .bind(status)
+    .bind(step)
+    .bind(root_run.org_node_id)
+    .execute(tx.conn())
+    .await
+    .map_err(internal("signal"))?;
+    if let Some(waiter) = waiter {
+        let Some(wait) = waiter.awaiting.as_ref().and_then(|a| a.get("id")).cloned() else {
+            return Err(WriteError::Internal("a waiting run without its wait".into()));
+        };
+        store::mark_delivered(tx, waiter.id, signal)
+            .await
+            .map_err(internal("waiting run"))?;
+        let payload = json!({"runId": waiter.id, "wait": wait, "signal": signal});
+        crate::engine::enqueue_for(queue, tx, &waiter, NewJob::new(STEP_KIND, payload))
+            .await
+            .map_err(|e| WriteError::Internal(format!("resume the waiting run: {e}")))?;
+    }
+    Ok(true)
+}

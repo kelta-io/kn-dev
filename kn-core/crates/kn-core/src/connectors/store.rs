@@ -401,6 +401,10 @@ impl Store for TenantStore {
                 .await?,
             );
         }
+        // R26: the run that waits for this request gets its result in the same transaction.
+        if terminal {
+            super::flow_tool::deliver(&mut tx, &self.queue, id).await?;
+        }
         self.commit(tx, pending).await?;
         Ok(true)
     }

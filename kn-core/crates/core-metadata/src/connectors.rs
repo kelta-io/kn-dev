@@ -14,6 +14,14 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use kn_outbox::PendingReceipt;
+use uuid::Uuid;
+
+use crate::actor::PlatformWriter;
+use crate::graph::NodeId;
+use crate::hooks::{DeleteGuard, EffectHook};
+use crate::pipeline::Request;
+
 use core_connectors::config::{Bounds, Connector, Facts, Kind, Operation};
 use core_model::Collection;
 use futures::FutureExt as _;
@@ -31,6 +39,20 @@ pub const COLLECTION: &str = "connectors";
 pub const NAME: &str = "connector-rules";
 /// The `flow-tools` kind of a connector operation's derived row (R25).
 pub const TOOL_KIND: &str = "connector-operation";
+/// The key prefix of every derived row, and of no other (R25).
+pub const TOOL_PREFIX: &str = "connector.";
+/// The derived row's member naming its connector.
+pub const TOOL_CONNECTOR: &str = "connector";
+/// The designer's group of connector tools.
+pub const TOOL_CATEGORY: &str = "connector";
+/// The audit hook's name in the binding snapshot.
+pub const AUDIT_NAME: &str = "connector-audit";
+/// R40: a connector enabled (a create with `enabled: true`, or a change to it).
+pub const ENABLED: &str = "connector.enabled";
+/// R40: a connector disabled, or deleted while enabled.
+pub const DISABLED: &str = "connector.disabled";
+/// R40: a connector's mode changed.
+pub const MODE_CHANGED: &str = "connector.mode-changed";
 /// `400`: enabling a connector that lacks a credential, a host or an inbound secret.
 pub const CONNECTOR_INCOMPLETE: &str = "connectorIncomplete";
 
@@ -109,6 +131,94 @@ pub fn parse(record: &Record) -> Result<Connector, String> {
     serde_json::from_value(value).map_err(|e| e.to_string())
 }
 
+/// The `flow-tools` row (item form) derived from `operation` of `connector` (R25): its input
+/// schema is the operation's, its output `{requestId, status, output?, externalReference?,
+/// replayed}`, its errors R16's, and `idempotent` and `retry` come from R14.
+pub fn derived_tool(connector: &str, operation: &Operation) -> Record {
+    let mut output = json!({
+        "type": "object",
+        "required": ["requestId", "status", "replayed"],
+        "properties": {
+            "requestId": {"type": "string"},
+            "status": {"type": "string"},
+            "externalReference": {"type": ["string", "null"]},
+            "replayed": {"type": "boolean"}
+        }
+    });
+    if !operation.output_schema.is_null()
+        && operation.output_schema.as_object().is_some_and(|o| !o.is_empty())
+        && let Some(properties) = output.get_mut("properties").and_then(Value::as_object_mut)
+    {
+        properties.insert("output".to_owned(), operation.output_schema.clone());
+    }
+    let errors: Vec<&str> = core_connectors::errors::ALL.iter().map(|e| e.as_str()).collect();
+    let repeat_safe = operation.repeat_safe();
+    let mut row = Map::from_iter([
+        ("key".to_owned(), json!(tool_key(connector, &operation.key))),
+        ("kind".to_owned(), json!(TOOL_KIND)),
+        ("owner".to_owned(), json!(crate::flows::CORE_OWNER)),
+        ("category".to_owned(), json!(TOOL_CATEGORY)),
+        ("displayName".to_owned(), json!(operation.key)),
+        (TOOL_CONNECTOR.to_owned(), json!(connector)),
+        (crate::apis::TOOL_OPERATION.to_owned(), json!(operation.key)),
+        (
+            "inputSchema".to_owned(),
+            if operation.input_schema.as_object().is_some_and(|o| !o.is_empty()) {
+                operation.input_schema.clone()
+            } else {
+                json!({"type": "object"})
+            },
+        ),
+        ("outputSchema".to_owned(), output),
+        ("errors".to_owned(), json!(errors)),
+        ("idempotent".to_owned(), Value::Bool(repeat_safe)),
+    ]);
+    if !operation.description.is_empty() {
+        row.insert("description".to_owned(), json!(operation.description));
+    }
+    if repeat_safe {
+        row.insert(
+            "retry".to_owned(),
+            json!([{
+                "errorEquals": [
+                    "Connector.ServerError", "Connector.RateLimited", "Connector.Unreachable",
+                    "Connector.Unavailable", "States.Timeout"
+                ],
+                "maxRetries": 2,
+                "intervalSeconds": 2,
+                "backoffRate": 2
+            }]),
+        );
+    }
+    row
+}
+
+/// The rows derived from `operations`, by key.
+pub fn derived_tools(connector: &str, operations: &[Operation]) -> BTreeMap<String, Record> {
+    operations
+        .iter()
+        .filter(|op| !op.key.is_empty())
+        .map(|op| (tool_key(connector, &op.key), derived_tool(connector, op)))
+        .collect()
+}
+
+/// The derived rows of `connector` stored now: key to id.
+async fn stored_tools(tx: &mut Tx<'_, '_>, connector: &str) -> Result<BTreeMap<String, Uuid>, WriteError> {
+    let Some(tenant) = tx.tenant() else {
+        return Ok(BTreeMap::new());
+    };
+    let connector = connector.to_owned();
+    let rows: Vec<(String, Uuid)> = on_conn!(tx, |conn| {
+        sqlx::query_as("SELECT key, id FROM flow_tool WHERE tenant_id = $1 AND kind = $2 AND connector = $3")
+            .bind(tenant.as_uuid())
+            .bind(TOOL_KIND)
+            .bind(&connector)
+            .fetch_all(conn)
+            .await?
+    });
+    Ok(rows.into_iter().collect())
+}
+
 /// What `credential`s say about a named credential: active, secret set, type, properties.
 struct Credential {
     kind: String,
@@ -177,7 +287,13 @@ impl std::fmt::Debug for Rules {
 impl Rules {
     /// Binds the rules on `connectors`.
     pub fn bind(builder: HooksBuilder, settings: &Settings) -> HooksBuilder {
-        builder.validator(COLLECTION, NAME, Arc::new(Self(settings.clone())))
+        let rules = Arc::new(Self(settings.clone()));
+        let audit = Arc::new(Audit);
+        builder
+            .validator(COLLECTION, NAME, rules.clone())
+            .effect(COLLECTION, NAME, rules)
+            .effect(COLLECTION, AUDIT_NAME, audit.clone())
+            .delete_guard(COLLECTION, AUDIT_NAME, audit)
     }
 
     async fn bounds(&self, tx: &Tx<'_, '_>) -> Result<Bounds, WriteError> {
@@ -306,6 +422,179 @@ impl ValidatorHook for Rules {
                 "timeoutSeconds",
             ],
         )
+    }
+}
+
+impl EffectHook for Rules {
+    fn after_write<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        _previous: Option<&'a Record>,
+        stored: &'a Record,
+    ) -> BoxFuture<'a, Result<Vec<PendingReceipt>, WriteError>> {
+        async move {
+            let connector = parse(stored).map_err(|e| WriteError::Internal(format!("a stored connector: {e}")))?;
+            let operations: Vec<Operation> = match (connector.kind, &connector.api) {
+                (Some(Kind::Api), Some(api)) => match api_item(tx, api).await? {
+                    Some((_, operations)) => {
+                        let items = operations.as_array().cloned().unwrap_or_default();
+                        resolve_api_operations(&connector, api, &items)
+                    }
+                    None => Vec::new(),
+                },
+                _ => connector.operations.clone(),
+            };
+            let wanted = derived_tools(&connector.name, &operations);
+            let mut have = stored_tools(tx, &connector.name).await?;
+            let tools = context
+                .registry
+                .get(crate::flows::FLOW_TOOLS)
+                .ok_or_else(|| WriteError::Internal("no flow-tools collection".into()))?;
+            let request = Request::platform(PlatformWriter::API_TOOLS, context.correlation_id, context.client);
+            let apply = context.pipeline.apply();
+            if let Some(apply) = apply {
+                let id = stored
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .and_then(|id| Uuid::parse_str(id).ok())
+                    .ok_or_else(|| WriteError::Internal("a connector without an id".into()))?;
+                apply.stored(NodeId::new(COLLECTION, &connector.name), id);
+            }
+            let mut pending = Vec::new();
+            let removed: Vec<(String, Uuid)> = have
+                .iter()
+                .filter(|(key, _)| !wanted.contains_key(*key))
+                .map(|(k, id)| (k.clone(), *id))
+                .collect();
+            for (key, id) in removed {
+                have.remove(&key);
+                let written = context.pipeline.delete(tx, &request, tools, id, true).await?;
+                if let Some(apply) = apply {
+                    apply.removed(crate::flows::FLOW_TOOLS, id);
+                }
+                pending.extend(written.pending);
+            }
+            for (key, mut row) in wanted {
+                let written = match have.get(&key) {
+                    Some(id) => {
+                        row.remove("key");
+                        row.remove("kind");
+                        for member in ["description", "retry"] {
+                            row.entry(member.to_owned()).or_insert(Value::Null);
+                        }
+                        context.pipeline.update(tx, &request, tools, *id, row).await?
+                    }
+                    None => context.pipeline.create(tx, &request, tools, row).await?,
+                };
+                if let (Some(apply), Some(id)) = (apply, written.record.get("id").and_then(Value::as_str))
+                    && let Ok(id) = Uuid::parse_str(id)
+                {
+                    apply.stored(NodeId::new(crate::flows::FLOW_TOOLS, &key), id);
+                }
+                pending.extend(written.pending);
+            }
+            Ok(pending)
+        }
+        .boxed()
+    }
+}
+
+fn flag(record: &Record, field: &str) -> bool {
+    record.get(field).and_then(Value::as_bool).unwrap_or(false)
+}
+
+fn mode_of(record: &Record) -> &str {
+    record.get("mode").and_then(Value::as_str).unwrap_or("live")
+}
+
+/// Enqueues `name` for `record` (target `connector`), with `details` besides its name.
+async fn audit(
+    context: &HookContext<'_>,
+    tx: &mut Tx<'_, '_>,
+    name: &str,
+    record: &Record,
+    extra: Value,
+) -> Result<PendingReceipt, WriteError> {
+    let id = record.get("id").and_then(Value::as_str).unwrap_or_default().to_owned();
+    let connector = record
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    let mut details = json!({"connector": connector});
+    if let (Some(map), Value::Object(more)) = (details.as_object_mut(), extra) {
+        map.extend(more);
+    }
+    let queue = crate::audit::queue(context)?;
+    let event = crate::audit::builder(name, context.actor, context.correlation_id, context.client)
+        .target(Some(kn_audit::Target::new("connector", id, Some(connector))))
+        .details(&details)
+        .build()
+        .map_err(crate::audit::refused)?;
+    crate::audit::record(queue, tx, event).await
+}
+
+/// R40's audit of enablement and mode: a security event in the write's transaction.
+#[derive(Debug, Default)]
+pub struct Audit;
+
+impl EffectHook for Audit {
+    fn after_write<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        previous: Option<&'a Record>,
+        stored: &'a Record,
+    ) -> BoxFuture<'a, Result<Vec<PendingReceipt>, WriteError>> {
+        async move {
+            let mut pending = Vec::new();
+            let (was, now) = (previous.is_some_and(|p| flag(p, "enabled")), flag(stored, "enabled"));
+            if was != now {
+                let name = if now { ENABLED } else { DISABLED };
+                pending.push(audit(&context, tx, name, stored, json!({})).await?);
+            }
+            if let Some(previous) = previous
+                && mode_of(previous) != mode_of(stored)
+            {
+                let change = json!({"from": mode_of(previous), "to": mode_of(stored)});
+                pending.push(audit(&context, tx, MODE_CHANGED, stored, change).await?);
+            }
+            Ok(pending)
+        }
+        .boxed()
+    }
+}
+
+impl DeleteGuard for Audit {
+    fn check<'a>(
+        &'a self,
+        _context: HookContext<'a>,
+        _tx: &'a mut Tx<'_, '_>,
+        _record: &'a Record,
+        _confirmed: bool,
+    ) -> BoxFuture<'a, Result<(), WriteError>> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+        StoredRead::each(&Trigger::Delete, COLLECTION, &["name", "enabled"])
+    }
+
+    fn prepare<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        record: &'a Record,
+    ) -> BoxFuture<'a, Result<Vec<PendingReceipt>, WriteError>> {
+        async move {
+            if flag(record, "enabled") {
+                Ok(vec![audit(&context, tx, DISABLED, record, json!({})).await?])
+            } else {
+                Ok(Vec::new())
+            }
+        }
+        .boxed()
     }
 }
 

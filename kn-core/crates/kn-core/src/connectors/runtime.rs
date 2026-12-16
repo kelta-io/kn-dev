@@ -153,6 +153,14 @@ impl Connectors {
         &self.emitter
     }
 
+    /// The settings view of `tenant`, the platform's when the tenant's does not read.
+    pub async fn settings_view(&self, tenant: &TenantScope) -> kn_settings::View {
+        self.settings
+            .tenant(tenant.id())
+            .await
+            .unwrap_or_else(|_| self.settings.platform())
+    }
+
     /// The minter, for the credential test and the self-test.
     pub fn minter(&self) -> &Minter {
         &self.minter
@@ -403,7 +411,7 @@ impl Connectors {
             max_bytes: usize::try_from(platform.u64_or("connectors.record.max-bytes", 16_384)).unwrap_or(16_384),
             max_orphans: i64::try_from(platform.u64_or("connectors.events.max-orphans", 1000)).unwrap_or(1000),
         };
-        inbound::receive(&self.db, tenant, &self.emitter, &delivery).await
+        inbound::receive(&self.db, tenant, &self.emitter, &self.queue, &delivery).await
     }
 
     /// The store of `tenant` with its settings, for the job handler.

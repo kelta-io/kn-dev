@@ -402,6 +402,21 @@ details! {
     "egress-host.approved" => EgressHostApproved { host: String, port: u16 }
     /// `egress-host.removed`: the host and port no longer approved.
     "egress-host.removed" => EgressHostRemoved { host: String, port: u16 }
+    /// `connector.enabled` (kn-dev spec p10/16 R40): the connector now enabled.
+    "connector.enabled" => ConnectorEnabled { connector: String }
+    /// `connector.disabled`: the connector disabled, or deleted while enabled.
+    "connector.disabled" => ConnectorDisabled { connector: String }
+    /// `connector.mode-changed`: the connector's mode, `live` or `double`, before and after.
+    "connector.mode-changed" => ConnectorModeChanged { connector: String, from: String, to: String }
+    /// `connector-webhook-secret.set`: the connector the credential's secret belongs to.
+    "connector-webhook-secret.set" => ConnectorWebhookSecretSet { connector: String }
+    /// `connector-inbound.refused` (R40): deliveries that did not verify, one entry per window
+    /// per connector, `repeats` the refusals inside it.
+    "connector-inbound.refused" => ConnectorInboundRefused {
+        connector: String,
+        #[serde(skip_serializing_if = "Option::is_none")] coalescing: Option<Coalescing>,
+        #[serde(skip_serializing_if = "Option::is_none")] repeats: Option<u64>,
+    }
     /// `record.seal-overridden` (kn-dev spec p2/47 R10): the collection, the rules overridden, the
     /// write (`update` or `delete`) and the fields it changed (none for a delete).
     "record.seal-overridden" => RecordSealOverridden { collection: String, rules: Vec<String>, operation: String, fields: Vec<String> }

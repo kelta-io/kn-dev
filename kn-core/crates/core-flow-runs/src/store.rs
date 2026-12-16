@@ -313,6 +313,30 @@ pub(crate) async fn stop_cancelled(tx: &mut TenantTx<'_>, run: Uuid) -> Result<(
     Ok(())
 }
 
+/// The ids of the requests `run` and the runs below it wait for as the signal `name` (kn-dev spec
+/// p10/16 R26): the keys of their open signal waits.
+pub(crate) async fn awaited_requests(tx: &mut TenantTx<'_>, run: Uuid, name: &str) -> Result<Vec<Uuid>, sqlx::Error> {
+    let keys: Vec<Option<String>> = sqlx::query_scalar(
+        "WITH RECURSIVE below AS ( \
+             SELECT id FROM flow_run WHERE tenant_id = $1 AND id = $2 \
+             UNION ALL \
+             SELECT r.id FROM flow_run r JOIN below b ON r.parent_run_id = b.id WHERE r.tenant_id = $1) \
+         SELECT awaiting->>'key' FROM flow_run \
+         WHERE tenant_id = $1 AND id IN (SELECT id FROM below) AND status = 'WAITING' \
+           AND awaiting->>'kind' = 'signal' AND awaiting->>'name' = $3 AND NOT (awaiting ? 'delivered')",
+    )
+    .bind(tx.tenant().as_uuid())
+    .bind(run)
+    .bind(name)
+    .fetch_all(tx.conn())
+    .await?;
+    Ok(keys
+        .into_iter()
+        .flatten()
+        .filter_map(|k| Uuid::parse_str(&k).ok())
+        .collect())
+}
+
 /// Cancels every run below `run` that is not final: children, their children, … (C10, C12).
 /// Their open steps are `CANCELLED` (spec p3/08 C5).
 pub(crate) async fn cancel_below(tx: &mut TenantTx<'_>, run: Uuid) -> Result<u64, sqlx::Error> {
@@ -866,13 +890,15 @@ pub(crate) struct ToolRow {
     /// Kind `api-operation` (kn-dev spec p6/10 C3): the `apis` item and its operation.
     pub(crate) api: Option<String>,
     pub(crate) operation: Option<String>,
+    /// Kind `connector-operation` (kn-dev spec p10/16 R25): the `connectors` item.
+    pub(crate) connector: Option<String>,
 }
 
 /// The tool `key`.
 pub(crate) async fn tool(tx: &mut TenantTx<'_>, key: &str) -> Result<Option<ToolRow>, sqlx::Error> {
     sqlx::query_as(
         "SELECT kind, owner, input_schema, output_schema, errors, timeout_seconds, max_timeout_seconds, retry, flow, \
-                api, operation \
+                api, operation, connector \
          FROM flow_tool \
          WHERE tenant_id = $1 AND key = $2",
     )

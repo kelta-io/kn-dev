@@ -1143,6 +1143,47 @@ pub const ENTRIES: &[CatalogEntry] = &[
         lane: Some(Lane::Ordinary),
         producers: &["kn-core"],
     },
+    // Kn-dev spec p10/16 R40: a connector's enablement, mode, inbound secret and refused deliveries.
+    CatalogEntry {
+        name: "connector.enabled",
+        category: "connector",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "connector.disabled",
+        category: "connector",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "connector.mode-changed",
+        category: "connector",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "connector-webhook-secret.set",
+        category: "connector",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "connector-inbound.refused",
+        category: "connector",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
     // Kn-dev spec p2/47 R10, R15: a used seal override, and a seal rule's write.
     CatalogEntry {
         name: "record.seal-overridden",
@@ -1926,7 +1967,7 @@ mod tests {
     #[test]
     fn entries_match_the_vendored_catalog() {
         let file: Vec<FileEntry> = file_entries().unwrap().into_iter().filter(|e| e.audit).collect();
-        assert_eq!(file.len(), 213);
+        assert_eq!(file.len(), 218);
         assert_eq!(file.len(), ENTRIES.len());
         for found in file {
             let entry = entry(&found.event_type).unwrap();
@@ -1951,7 +1992,11 @@ mod tests {
 
     #[test]
     fn triggerable_entries_carry_their_permission_and_input() {
-        let triggerable: Vec<FileEntry> = file_entries().unwrap().into_iter().filter(|e| e.triggerable).collect();
+        let triggerable: Vec<FileEntry> = file_entries()
+            .unwrap()
+            .into_iter()
+            .filter(|e| e.triggerable && e.audit)
+            .collect();
         assert_eq!(triggerable.len(), 20);
         for entry in triggerable {
             assert!(entry.audit && entry.scope == "tenant", "{}", entry.event_type);

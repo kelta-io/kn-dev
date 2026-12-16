@@ -757,7 +757,7 @@ pub struct DerivedTools;
 
 impl OwnershipCheck for DerivedTools {
     fn platform_owned(&self, record: &Record, _rows: &dyn Rows) -> bool {
-        record.get("kind").and_then(Value::as_str) == Some(TOOL_KIND)
+        crate::flows::is_derived(record.get("kind").and_then(Value::as_str))
     }
 }
 

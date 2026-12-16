@@ -403,6 +403,18 @@ impl Connector {
         }
         for (i, op) in ops.iter().enumerate() {
             let at = format!("/operations/{i}");
+            // R25: the key is the tool key's last part and the derived row's `operation`.
+            let well_formed = op.key.len() <= 50
+                && op.key.starts_with(|c: char| c.is_ascii_lowercase())
+                && op
+                    .key
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+            if !well_formed {
+                out.push(bad(format!("{at}/key"), "pattern"));
+            } else if ops[..i].iter().any(|o| o.key == op.key) {
+                out.push(bad(format!("{at}/key"), "unique"));
+            }
             if op
                 .timeout_seconds
                 .is_some_and(|t| !(1..=bounds.max_timeout).contains(&t))
@@ -533,7 +545,16 @@ mod tests {
                 .iter()
                 .any(|v| v.code == "retryNeedsIdempotency")
         );
-        assert!(c.check(&[Operation::default()], &Bounds::default()).is_empty());
+        assert!(
+            c.check(
+                &[Operation {
+                    key: "a".into(),
+                    ..Operation::default()
+                }],
+                &Bounds::default()
+            )
+            .is_empty()
+        );
     }
 
     /// R17: a pointer to a classified member is refused on save, with its place.

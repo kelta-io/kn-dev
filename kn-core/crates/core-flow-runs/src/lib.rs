@@ -34,11 +34,12 @@ use kn_settings::Settings;
 
 /// A tool's errors are flow errors (C6).
 pub use core_flows::errors::{self, FlowError};
-pub use engine::Engine;
+pub use engine::{CONNECTOR_RESULT, Engine};
 pub use job::FlowRunJob;
+pub use signals::deliver as deliver_signal;
 pub use tools::{
-    ApiAnswer, ApiCall, ApiEntry, ApiSlot, ApiTool, ModuleAnswer, ModuleEntry, ModuleSlot, ModuleTool, Prepared,
-    StepAnswer, StepTool, Tool, ToolCall, Tools,
+    ApiAnswer, ApiCall, ApiEntry, ApiSlot, ApiTool, ConnectorAnswer, ConnectorEntry, ConnectorSlot, ConnectorTool,
+    ModuleAnswer, ModuleEntry, ModuleSlot, ModuleTool, Prepared, StepAnswer, StepTool, Tool, ToolCall, Tools,
 };
 pub use webhook::{Started, WebhookStart};
 
