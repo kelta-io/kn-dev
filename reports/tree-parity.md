@@ -14,18 +14,18 @@ Owners that enforce the reach themselves: `core`, `kn-identity`, `module:kn-file
 
 | Owner | reach | self | subtree-admin | root-only | public | Total |
 |---|---:|---:|---:|---:|---:|---:|
-| core | 63 | 43 | 29 | 168 | 3 | 306 |
+| core | 64 | 43 | 29 | 168 | 3 | 307 |
 | kn-edge | 0 | 0 | 0 | 0 | 1 | 1 |
 | kn-identity | 0 | 7 | 13 | 8 | 29 | 57 |
 | kn-notify | 0 | 3 | 0 | 5 | 4 | 12 |
 | module:kn-files | 7 | 0 | 0 | 0 | 0 | 7 |
 | module:kn-mcp | 2 | 0 | 0 | 0 | 0 | 2 |
 | module:kn-observability | 0 | 0 | 0 | 8 | 0 | 8 |
-| **All** | **72** | **53** | **42** | **189** | **37** | **393** |
+| **All** | **73** | **53** | **42** | **189** | **37** | **394** |
 
 ## What a non-root binding reaches today
 
-72 `reach` operations (on collections whose `treeScope` is not `root`: 21 of 91 system collections, and every user collection), 53 `self` operations and 42 `subtree-admin` operations.
+73 `reach` operations (on collections whose `treeScope` is not `root`: 21 of 91 system collections, and every user collection), 53 `self` operations and 42 `subtree-admin` operations.
 
 ## Pending, by slice
 
@@ -104,6 +104,7 @@ The operations each slice is to open. A slice that opens none of them retags eac
 | POST | `/{slug}/api/calculation-runs` | createCalculationRun | reach |  |
 | GET | `/{slug}/api/calculation-runs/{id}` | getCalculationRun | reach |  |
 | PATCH | `/{slug}/api/calculation-runs/{id}` | patchCalculationRun | reach |  |
+| DELETE | `/{slug}/api/calculation-runs/{id}` | deleteCalculationRun | reach |  |
 | POST | `/{slug}/api/calculation-runs/{id}/subject-retries` | retryCalculationSubjects | reach |  |
 | GET | `/{slug}/api/calculation-runs/{id}/subjects` | listCalculationSubjects | reach |  |
 
