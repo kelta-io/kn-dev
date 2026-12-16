@@ -45,6 +45,7 @@ clap = {version = "4.6", default-features = false}
 core-api = {path = "kn-core/crates/core-api"}
 core-approvals = {path = "kn-core/crates/core-approvals"}
 core-authz = {path = "kn-core/crates/core-authz"}
+core-calendars = {path = "kn-core/crates/core-calendars"}
 core-catalogs = {path = "kn-core/crates/core-catalogs"}
 core-config = {path = "kn-core/crates/core-config"}
 core-config-git = {path = "kn-core/crates/core-config-git"}

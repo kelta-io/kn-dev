@@ -1123,6 +1123,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "core-calendars"
+version = "0.0.0"
+dependencies = [
+ "jiff",
+ "jiff-tzdb",
+ "kn-db",
+ "serde_json",
+ "sqlx",
+ "thiserror 2.0.21",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "core-catalogs"
 version = "0.0.0"
 dependencies = [

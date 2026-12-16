@@ -1,0 +1,27 @@
+[package]
+name = "core-calendars"
+license = "Apache-2.0"
+description = "Calendars and cutoffs (kn-dev spec p10/20): working days, holidays, periods and cutoff times read as effective-dated data, one evaluation core for the API, the flow tools, scheduled jobs and the formula functions."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# The zones and their rules, pinned like core-jobs' and core-formula's (spec p3/01 C5).
+jiff = { version = "=0.2.38", default-features = false, features = ["std"] }
+jiff-tzdb = "=0.1.9"
+kn-db.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+sqlx.features = ["macros", "migrate", "postgres", "runtime-tokio", "uuid"]
+thiserror.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+kn-db = { workspace = true, features = ["testing"] }
+tokio = { workspace = true, features = ["macros", "rt"] }
