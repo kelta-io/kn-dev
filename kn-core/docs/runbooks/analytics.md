@@ -43,7 +43,10 @@ else is `409 ANALYTICS_BREAKING_CHANGE` listing `meta.changes`: write version N+
 Deprecate the old version with a `sunsetAt` at least `analytics.deprecation.min-days` ahead; the
 `core.analytics.maintain` job (hourly, schedule `analytics-maintain`) retires it and drops its schema at
 sunset. A declaration that is `active` or `deprecated` is never deleted (`409 ANALYTICS_SCHEMA_KEPT`).
-The same job revokes a grant past its `expiresAt` (`analytics-grant.expired`) and prunes tombstones.
+The same job revokes a grant past its `expiresAt` (`analytics-grant.expired`). It prunes tombstones past
+`analytics.tombstone.retention-days` only when the scheduled job's `armed` parameter is true; until then it
+reports `matchedTombstones` with `dryRun: true`. Arm it in `scheduled-jobs` once the retention suits every
+extraction gap you accept.
 With `analytics.enabled` off a saved declaration is `blocked` and renders nothing; save it again once
 the role check passes.
 
@@ -53,8 +56,19 @@ Metrics (no tenant, view or column label): `kn_analytics_replica_lag_seconds`,
 `kn_analytics_freshness_seconds`, `kn_analytics_drift{kind}`, `kn_analytics_apply_total{outcome}`,
 `kn_analytics_tombstones_total`, `kn_analytics_role_check{outcome}`. The catalog self-check fails
 with `ANALYTICS_CATALOG_UNSAFE` when a published schema holds a table, a function, a view without its
-tenant literal or a view over two tables. A missing view is re-created at the next reconcile unless
-`analytics.drift.auto-repair` is false.
+tenant literal or a view over two tables. A missing view is re-created at the next reconcile
+(`kn migrate`) and by the health job unless `analytics.drift.auto-repair` is false; an object the
+declaration does not know (`ORPHAN_OBJECT`) is reported, never dropped.
+
+Jobs: `core.analytics.health` (every minute, gated by `analytics.health.interval-seconds`) repairs
+drift, sets `drift` and `lastChangeAt` on each declaration, publishes the gauges, runs the catalog
+self-check (a problem revokes the grants and sets `blocked`) and re-applies a `blocked` declaration
+whose schemas are clean. `core.analytics.index` (every 5 minutes) builds the cursor index of a table over
+`analytics.index.sync-rows` rows concurrently; the declaration stays `applying` until then.
+
+Replica lag: set `KN_ANALYTICS_REPLICA_URL` (a Postgres URL of the replica a replication tool reads,
+read-only; a secret) and `analytics.replica.max-lag-seconds`. The health job reads the replay lag with a
+5 second timeout and audits `analytics.replica-lag` on each crossing. A malformed URL refuses startup.
 
 ## 6. Reclassifying a field
 

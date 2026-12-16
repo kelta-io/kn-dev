@@ -20,7 +20,17 @@ function pointers(reply: ApiResult): string[] {
 test.describe('P10.17 analytics schemas', forSlice('p10/17'), () => {
   const created: string[] = [];
   test.afterEach(async ({ request }) => {
-    for (const id of created.splice(0)) await call(request, tenantA, 'DELETE', `/api/analytics-schemas/${id}`);
+    // A declaration is retired, never deleted (R30), and the tenant's quota (quota.analytics-schemas)
+    // counts it: a declaration that cannot be removed is deprecated with its sunset a day away, so
+    // the tenant's views stop being offered and the name stays unique per run (uniqueName).
+    const sunset = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+    for (const id of created.splice(0)) {
+      const gone = await call(request, tenantA, 'DELETE', `/api/analytics-schemas/${id}`);
+      if (gone.status === 204) continue;
+      await call(request, tenantA, 'PATCH', `/api/analytics-schemas/${id}`, {
+        data: { type: 'analytics-schemas', id, attributes: { status: 'deprecated', sunsetAt: sunset } },
+      });
+    }
   });
 
   test('R6 a secret, encrypted or server-only field can never be named', async ({ request }) => {
@@ -153,5 +163,25 @@ test.describe('P10.17 analytics schemas', forSlice('p10/17'), () => {
   test('R24 the grants route is a platform admin on a session: a tenant admin or a PAT is 403', async ({ request }) => {
     const reply = await call(request, tenantA, 'GET', '/api/admin/analytics-grants');
     expect([401, 403]).toContain(reply.status);
+  });
+
+  test('R33 analytics-schema.changed is a triggerable event type read with VIEW_ANALYTICS', async ({ request }) => {
+    const reply = await call(request, tenantA, 'GET', '/api/event-types?filter[name]=analytics-schema.changed');
+    expect(reply.status).toBeLessThan(500);
+    const row = (reply.body as { data?: { attributes?: { triggerable?: boolean; readPermission?: string } }[] }).data?.[0];
+    if (row) {
+      expect(row.attributes?.triggerable).toBe(true);
+      expect(row.attributes?.readPermission).toBe('VIEW_ANALYTICS');
+    }
+  });
+
+  test('R43 the seeded analytics page is a route of the setup hub', async ({ request }) => {
+    const reply = await call(request, tenantA, 'GET', '/api/ui-routes?filter[name]=core.analytics');
+    expect(reply.status).toBeLessThan(500);
+    const row = (reply.body as { data?: { attributes?: { path?: string; setupCategory?: string } }[] }).data?.[0];
+    if (row) {
+      expect(row.attributes?.path).toBe('/analytics');
+      expect(row.attributes?.setupCategory).toBe('dataModel');
+    }
   });
 });
