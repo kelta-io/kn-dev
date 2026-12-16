@@ -1,5 +1,20 @@
 {
   "$defs": {
+    "Behavior": {
+      "description": "The one behavior code recognises in a field type (kn-dev spec p10/11 C3): a closed enum, so\na tenant's choices stay data.",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "No behavior beyond the storage and the rules.",
+          "type": "string"
+        },
+        {
+          "const": "defined-values",
+          "description": "`DEFINED_VALUES`: the value is `{set, values}` judged against a definition set.",
+          "type": "string"
+        }
+      ]
+    },
     "Codec": {
       "description": "A value codec.",
       "oneOf": [
@@ -703,6 +718,34 @@
       },
       "search": "none",
       "storageType": "json"
+    },
+    {
+      "active": true,
+      "aliases": [
+        "defined_values"
+      ],
+      "behavior": "defined-values",
+      "description": "Values whose shape is a definition set chosen by the record's own fields (kn-dev spec p10/11): {set, values}, the set pinned by the server and each key validated as a field of its item's type.",
+      "displayName": "Defined values",
+      "key": "DEFINED_VALUES",
+      "renderer": "json",
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "set": {
+            "type": "string"
+          },
+          "values": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "values"
+        ],
+        "type": "object"
+      },
+      "search": "none",
+      "storageType": "json"
     }
   ],
   "if": {
@@ -732,6 +775,17 @@
         "array",
         "null"
       ]
+    },
+    "behavior": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Behavior"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The behavior code recognises (kn-dev spec p10/11 C3), `none` when absent."
     },
     "codec": {
       "anyOf": [

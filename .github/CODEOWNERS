@@ -813,3 +813,13 @@
 /kn-core/metadata/system/collections/org-assignment-nodes.json @cklinker
 # spec p10/10: who may define the relations that name approvers (R1, R2)
 /kn-core/metadata/system/collections/reach-relations.json @cklinker
+# spec p10/11: the definition tables' tenant and node policies and the published-set period constraint (R1, R7)
+/kn-core/crates/kn-core/migrations/0330_defined_fields.sql @cklinker
+# spec p10/11: who may author the sets a record's pin keeps its meaning from (R1, R29)
+/kn-core/metadata/system/collections/field-definition-sets.json @cklinker
+# spec p10/11: the per-key read and write permissions an item names (R2, R24)
+/kn-core/metadata/system/collections/field-definitions.json @cklinker
+# spec p10/11: the per-key read and write gate and the validation of defined values (R17-R26)
+/kn-core/crates/core-metadata/src/defined.rs @cklinker
+# spec p10/11: the seal of a published set and its items (R5, R6)
+/kn-core/crates/core-metadata/src/defined_sets.rs @cklinker

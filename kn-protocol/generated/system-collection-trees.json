@@ -171,6 +171,16 @@
       "treeScope": "root"
     },
     {
+      "name": "field-definition-sets",
+      "treeReads": "down",
+      "treeScope": "node"
+    },
+    {
+      "name": "field-definitions",
+      "treeReads": "down",
+      "treeScope": "node"
+    },
+    {
       "name": "field-types",
       "treeReads": null,
       "treeScope": "root"

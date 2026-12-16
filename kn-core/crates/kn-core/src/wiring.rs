@@ -290,6 +290,8 @@ fn bind_authorization(
     let builder = core_metadata::theme::Rules::bind(builder);
     // Kn-dev spec p2/42 C1: the shape and level order of `ui-hierarchies`.
     let builder = core_metadata::hierarchies::Rules::bind(builder);
+    // Kn-dev spec p10/11: the definition sets' and items' seal, publish and item rules.
+    let builder = core_metadata::defined_sets::Rules::bind(builder);
     // Kn-dev spec p9/01: the org tree's lock, root, checks, closure and audit, and its types.
     let builder = core_org_tree::bind(
         builder,

@@ -1,6 +1,6 @@
 # P10.11 — Schema-driven dynamic fields: fields defined as data, validated and rendered from a definition
 
-> **Status:** ⚪ Draft (2026-12-15). Security slice: it adds a per-key read and write gate to
+> **Status:** 🟡 Partly built (2026-12-16). Built: the pure rules (`core_metadata::defined`: R17-R20, R24-R26's functions, R11's order, R9's config check), the `DEFINED_VALUES` type with `behavior` (R9, C3), migration 0330, the two collections with the seal, the item types and publish (R1-R6; R7 as a partial exclusion constraint). Not built: the write stage (R11, R13-R15, R22), reads omitting keys (R25, R27), history (R32), search (R33), filter keys and the DDL op (R34), the resolution route (R35), the control (R36), seeds and `kn config seed pull` (R8, R38), re-validation (R39, R40), pin dependants (R16), the audit events (R29), the `defined-fields.*` settings (limits are constants in `defined_sets.rs`), the `RANGE_OVERLAP` mapping. Draft of 2026-12-15 otherwise. Security slice: it adds a per-key read and write gate to
 > record values and a validator in the write pipeline (`kn-core/crates/core-authz/`,
 > `core-query/src/{grammar,engine}.rs`, `core-metadata/src/store.rs`) and a DDL operation in
 > `kn-sdk-rust/crates/kn-db/src/ddl.rs` (`.github/security-paths.yaml`). Craig reviews the spec;
@@ -264,3 +264,12 @@ only, declared filter keys):
   `CURRENCY`). A missing required key answers the column validator's `nullable`, not `required`.
 - **`AUTO_NUMBER`** is refused as an item type by name (`defined::PLATFORM_ASSIGNED`): its value is
   platform-assigned.
+- **R2 attribute name.** An item's type attribute is `itemType`: `type` is a reserved attribute name.
+  Set `selectorHash` is a platform-maintained attribute; the natural key of a set is
+  `(field, selectorHash, version)`.
+- **R7 (deviation).** The period constraint is a partial exclusion constraint
+  `field_definition_set_period WHERE status <> 'draft'` in migration 0330, not a package range key:
+  a range key would refuse overlapping drafts, which R7 allows. Mapping its `23P01` to
+  `409 RANGE_OVERLAP` is not built.
+- **R6.** Publishing is a write of `status: published` (the validator runs the checks, a pre-store
+  hook takes the version and stamps); the `_publish` route is a thin caller, not built.

@@ -930,6 +930,14 @@ reach-relations on AnyUpdate: reach-relations.userField
 reach-relations on Delete: approval-processes.name
 reach-relations on Delete: approval-processes.steps
 reach-relations on Delete: reach-relations.name
+field-definition-sets on AnyUpdate: field-definition-sets.effectiveFrom
+field-definition-sets on AnyUpdate: field-definition-sets.effectiveTo
+field-definition-sets on AnyUpdate: field-definition-sets.field
+field-definition-sets on AnyUpdate: field-definition-sets.selector
+field-definition-sets on AnyUpdate: field-definition-sets.status
+field-definition-sets on AnyUpdate: field-definition-sets.version
+field-definitions on write set: field-definitions.set
+field-definitions on AnyUpdate: field-definitions.set
 lifecycles on write collection: collections.name
 lifecycles on write field: collections.name
 lifecycles on write field: fields.collectionId

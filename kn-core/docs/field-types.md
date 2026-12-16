@@ -13,6 +13,7 @@ Field-type catalog contract). A field's `type` is a key; code works per storage 
 | `BOOLEAN` | Boolean | `boolean` |  |  | boolean |  | checkbox |
 | `DATE` | Date | `date` |  |  | date |  | date |
 | `DATETIME` | Date and Time | `datetime` |  |  | datetime |  | datetime |
+| `DEFINED_VALUES` | Defined values | `json` |  |  | defined_values |  | json |
 | `DOUBLE` | Number | `float` |  |  | number |  | number |
 | `EMAIL` | Email | `string` |  | `{"maxLength":320,"pattern":"^([^@\\s]+@[^@\\s]+\\.[^@\\s]+)?$"}` | email |  | email |
 | `ENTITLEMENTS` | Entitlements | `json` |  |  |  |  | json |

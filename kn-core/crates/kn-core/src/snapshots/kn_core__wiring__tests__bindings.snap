@@ -107,6 +107,10 @@ egress-hosts delete-guard reference-guard
 egress-hosts delete-guard egress-host-audit
 event-types validator reference-guard
 event-types delete-guard reference-guard
+field-definition-sets validator field-definition-set-rules
+field-definition-sets pre-store field-definition-set-rules
+field-definitions validator field-definition-rules
+field-definitions pre-store field-definition-rules
 field-types validator tenant-field-types
 field-types validator reference-guard
 field-types effect field-type-search

@@ -50,6 +50,8 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`fx-rates`](#fx-rates) | `fx_rate` | core package | `data` |
 | [`decision-tables`](#decision-tables) | `decision_table` | core package | `config` |
 | [`reach-relations`](#reach-relations) | `reach_relation` | core package | `config` |
+| [`field-definition-sets`](#field-definition-sets) | `field_definition_set` | core package | `data` |
+| [`field-definitions`](#field-definitions) | `field_definition` | core package | `data` |
 | [`lifecycles`](#lifecycles) | `lifecycle` | core package | `config` |
 | [`record-transitions`](#record-transitions) | `record_transition` | core package | `log` |
 | [`seal-rules`](#seal-rules) | `seal_rule` | core package | `config` |
@@ -281,6 +283,7 @@ Field Types · table `field_type` · kernel · kind `config` · tenancy `tenant`
 | `formatter` | `STRING` | `formatter` | ≤ 100 chars | Formatter key. |
 | `masking` | `JSON` | `masking` |  | Masking default. |
 | `search` | `STRING` | `search` | one of none, fulltext, exact | Search behavior. |
+| `behavior` | `STRING` | `behavior` | one of none, defined-values | The one behavior code recognises in a type; none when absent. |
 | `active` | `BOOLEAN` | `active` | default `true` | Whether the record is active; inactive rows are ignored by the runtime. |
 
 ## `components`
@@ -1104,6 +1107,70 @@ Immutable: `name`.
 | `userField` | `STRING` | `user_field` | required, ≤ 63 chars | A single-valued LOOKUP to users on the relation collection: the user who looks after the subject. It cannot be deleted while a relation names it. |
 | `subjectField` | `STRING` | `subject_field` | required, ≤ 63 chars | A single-valued LOOKUP on the relation collection, to any collection and indexed: the subject the user looks after. It cannot be deleted while a relation names it. |
 | `activeWhen` | `TEXT` | `active_when` |  | An optional BOOLEAN formula over a relation row, with TODAY() and NOW() in the tenant's zone: a row counts only while it is true. Absent: every row counts. |
+
+## `field-definition-sets`
+
+A versioned set of field definitions for one DEFINED_VALUES field, chosen by a selector (a country, a category) and an effective period (kn-dev spec p10/11). A draft is editable with its items; publishing assigns the next version and seals the set and its items, except its end date and its retirement. Data, not config: written with CUSTOMIZE_APPLICATION, travels as seed records.
+
+Field definition sets · table `field_definition_set` · core package · kind `data` · tenancy `tenant` · natural key `field`, `selectorHash`, `version`
+
+Immutable: `field`, `selector`, `selectorHash`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` | system-maintained | Where the row sits. Set by the platform; an item sits at its set's node. |
+| `field` | `LOOKUP` → `fields` | `field_id` | required | The DEFINED_VALUES field the set serves. Never changes. |
+| `selector` | `JSON` | `selector` | required, default `{}` | The exact selector the set serves: an object of string values, {} the tenant default. Never changes. |
+| `selectorHash` | `STRING` | `selector_hash` | system-maintained | A hash of the selector, set by the platform: the key of the period constraint. |
+| `effectiveFrom` | `DATE` | `effective_from` | required | The first day the set applies. Immutable once published. |
+| `effectiveTo` | `DATE` | `effective_to` |  | The last day the set applies; set once on a published set, on or after effectiveFrom. |
+| `version` | `INTEGER` | `version` | system-maintained | Assigned on publish: one above the highest version of the same field and selector. |
+| `status` | `STRING` | `status` | required, default `"draft"`, one of draft, published, retired | draft is editable; published is sealed; retired never applies to a new record but stays what its pins say. |
+| `description` | `STRING` | `description` | ≤ 2000 chars | What the set is for. |
+| `publishedAt` | `DATETIME` | `published_at` | system-maintained | When the set was published. |
+| `publishedBy` | `LOOKUP` → `users` | `published_by` | system-maintained | Who published it. |
+
+## `field-definitions`
+
+One key of a field definition set: its type, rules, options, conditions and who may read and write it (kn-dev spec p10/11 R2). A MASTER_DETAIL child of its set; it follows the set's node and is sealed with it.
+
+Field definitions · table `field_definition` · core package · kind `data` · tenancy `tenant` · natural key `set`, `key`
+
+Immutable: `set`, `key`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` | system-maintained | Where the row sits. Set by the platform; an item sits at its set's node. |
+| `set` | `MASTER_DETAIL` → `field-definition-sets` | `set_id` | required | The set the item belongs to. Never changes. |
+| `key` | `STRING` | `key` | required, pattern `^[a-z][A-Za-z0-9_]{0,63}$` | The key in the record's values. Unique in the set; never changes. |
+| `label` | `STRING` | `label` | required, ≤ 200 chars | The label, or a $message key resolved by ui-messages. |
+| `itemType` | `STRING` | `type` | required | A field-types key a scalar value can take (STRING, INTEGER, DATE, PICKLIST, EMAIL, ...). |
+| `required` | `BOOLEAN` | `required` | default `false` | A value is always required. |
+| `order` | `INTEGER` | `item_order` |  | The position on the form. |
+| `group` | `STRING` | `item_group` | ≤ 100 chars | A heading on the form. |
+| `helpText` | `STRING` | `help_text` | ≤ 1000 chars | Help shown with the control. |
+| `defaultValue` | `JSON` | `default_value` |  | The value a create takes when the key is missing. |
+| `minLength` | `INTEGER` | `min_length` |  |  |
+| `maxLength` | `INTEGER` | `max_length` |  |  |
+| `minValue` | `DOUBLE` | `min_value` |  |  |
+| `maxValue` | `DOUBLE` | `max_value` |  |  |
+| `pattern` | `STRING` | `pattern` | ≤ 1000 chars | A pattern the whole string value must match. |
+| `options` | `JSON` | `options` |  | For a picklist type: 1 to 200 {value, label, active}. |
+| `picklist` | `STRING` | `picklist` |  | A global-picklists name instead of options. |
+| `visibleWhen` | `JSON` | `visible_when` |  | A condition over the other keys: {key, op, value} or an all/any list of up to 5. |
+| `requiredWhen` | `JSON` | `required_when` |  | As visibleWhen: the key is required while it holds. |
+| `readPermission` | `STRING` | `read_permission` |  | A permissions catalog name the caller needs to read this key. |
+| `writePermission` | `STRING` | `write_permission` |  | A permissions catalog name the caller needs to write this key. |
+| `searchable` | `BOOLEAN` | `searchable` | default `false` | The value's text joins the record's search document. |
+| `filterable` | `BOOLEAN` | `filterable` | default `false` | Documentation of intent: filtering is by the field's declared filterKeys. |
 
 ## `lifecycles`
 

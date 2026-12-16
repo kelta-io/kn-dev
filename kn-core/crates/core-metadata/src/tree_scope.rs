@@ -254,6 +254,11 @@ mod tests {
             "flow-runs",
             "flow-signals",
             "org-assignments",
+            // Spec p10/10, p10/06, p10/11: the extra nodes, the runs and the definitions sit at a node.
+            "org-assignment-nodes",
+            "calculation-runs",
+            "field-definition-sets",
+            "field-definitions",
             // Spec p10/01: a transition is written at the node of the record it moves.
             "record-transitions",
         ];

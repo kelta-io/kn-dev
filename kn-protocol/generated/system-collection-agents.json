@@ -479,6 +479,40 @@
     },
     {
       "agent": {
+        "detail": "A published set changes what records accept: an agent drafts plans a person approves.",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "data",
+      "name": "field-definition-sets",
+      "readOnly": false,
+      "readPermission": [
+        "VIEW_SETUP",
+        "CUSTOMIZE_APPLICATION",
+        "VIEW_ALL_DATA",
+        "MODIFY_ALL_DATA"
+      ],
+      "source": "collections/field-definition-sets.json"
+    },
+    {
+      "agent": {
+        "detail": "Items are sealed with their set: an agent drafts plans a person approves.",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "data",
+      "name": "field-definitions",
+      "readOnly": false,
+      "readPermission": [
+        "VIEW_SETUP",
+        "CUSTOMIZE_APPLICATION",
+        "VIEW_ALL_DATA",
+        "MODIFY_ALL_DATA"
+      ],
+      "source": "collections/field-definitions.json"
+    },
+    {
+      "agent": {
         "detail": "Tenant CUSTOM_ field types, through the config tools (spec p5/15).",
         "read": true,
         "write": "direct"

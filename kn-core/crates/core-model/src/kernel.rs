@@ -853,6 +853,9 @@ fn field_types() -> CollectionSpec {
                 field("search", "STRING")
                     .one_of(&["none", "fulltext", "exact"])
                     .describe("Search behavior."),
+                field("behavior", "STRING")
+                    .one_of(&["none", "defined-values"])
+                    .describe("The one behavior code recognises in a type; none when absent."),
                 field("active", "BOOLEAN").default_value(json!(true)).describe(ACTIVE),
             ],
         )

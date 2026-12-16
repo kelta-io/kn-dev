@@ -13,7 +13,7 @@ pub fn migrations() -> Migrations {
 
 /// The packaged `node` tables a migration makes (kn-dev spec p9/06 R9, R26, R30, R32).
 #[cfg(test)]
-const NODE_SYSTEM_TABLES: [&str; 15] = [
+const NODE_SYSTEM_TABLES: [&str; 17] = [
     "approval_assignment",
     "approval_request",
     "bulk_job",
@@ -25,6 +25,8 @@ const NODE_SYSTEM_TABLES: [&str; 15] = [
     "data_snapshot",
     "data_snapshot_item",
     "document",
+    "field_definition",
+    "field_definition_set",
     "flow_run",
     "flow_run_step",
     "flow_signal",
@@ -664,6 +666,8 @@ mod tests {
             "event_type",
             "federated_user_receipt",
             "field",
+            "field_definition",
+            "field_definition_set",
             "field_type",
             "flow",
             "flow_run",
@@ -967,6 +971,8 @@ mod tests {
             "event_type",
             "federated_user_receipt",
             "field",
+            "field_definition",
+            "field_definition_set",
             "field_type",
             "flow",
             "flow_run",

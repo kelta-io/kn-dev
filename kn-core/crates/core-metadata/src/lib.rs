@@ -21,6 +21,7 @@ pub mod currencies;
 pub mod decisions;
 pub mod define;
 pub mod defined;
+pub mod defined_sets;
 pub mod definitions;
 pub mod derive;
 pub mod egress_hosts;

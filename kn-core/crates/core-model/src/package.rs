@@ -503,6 +503,14 @@ pub const CORE_FILES: &[(&str, &str)] = &[
         include_str!("../../../metadata/system/collections/reach-relations.json"),
     ),
     (
+        "collections/field-definition-sets.json",
+        include_str!("../../../metadata/system/collections/field-definition-sets.json"),
+    ),
+    (
+        "collections/field-definitions.json",
+        include_str!("../../../metadata/system/collections/field-definitions.json"),
+    ),
+    (
         "collections/lifecycles.json",
         include_str!("../../../metadata/system/collections/lifecycles.json"),
     ),

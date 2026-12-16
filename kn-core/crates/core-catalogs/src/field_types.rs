@@ -169,6 +169,17 @@ pub enum SearchMode {
     Exact,
 }
 
+/// The one behavior code recognises in a field type (kn-dev spec p10/11 C3): a closed enum, so
+/// a tenant's choices stay data.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum Behavior {
+    /// No behavior beyond the storage and the rules.
+    None,
+    /// `DEFINED_VALUES`: the value is `{set, values}` judged against a definition set.
+    DefinedValues,
+}
+
 /// One `field-types` record (`kn-protocol/schemas/metadata/field-type.v1.schema.json`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -252,6 +263,9 @@ pub struct FieldTypeEntry {
     /// Inactive entries take no new fields.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active: Option<bool>,
+    /// The behavior code recognises (kn-dev spec p10/11 C3), `none` when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub behavior: Option<Behavior>,
 }
 
 impl FieldTypeEntry {
@@ -278,6 +292,11 @@ impl FieldTypeEntry {
     /// Whether every field of the type is unique.
     pub fn is_unique(&self) -> bool {
         self.unique == Some(true)
+    }
+
+    /// Whether the type holds defined values (kn-dev spec p10/11 R9).
+    pub fn is_defined_values(&self) -> bool {
+        self.behavior == Some(Behavior::DefinedValues)
     }
 
     /// Whether new fields may take the type.

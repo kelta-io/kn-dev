@@ -624,6 +624,8 @@ fn every_phase1_field_type_has_a_catalog_renderer() {
         // Kn-dev spec p4/13 C4.
         ("ENTITLEMENTS", "json"),
         ("GEOLOCATION", "geolocation"),
+        // Kn-dev spec p10/11 R9.
+        ("DEFINED_VALUES", "json"),
     ];
     let package = core().unwrap();
     let records = &package.records_of("field-types").unwrap().records;

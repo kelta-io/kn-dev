@@ -1221,3 +1221,18 @@ paths:
   - path: /kn-core/metadata/system/collections/reach-relations.json
     spec: p10/10
     reason: "who may define the relations that name approvers (R1, R2)"
+  - path: /kn-core/crates/kn-core/migrations/0330_defined_fields.sql
+    spec: p10/11
+    reason: "the definition tables' tenant and node policies and the published-set period constraint (R1, R7)"
+  - path: /kn-core/metadata/system/collections/field-definition-sets.json
+    spec: p10/11
+    reason: "who may author the sets a record's pin keeps its meaning from (R1, R29)"
+  - path: /kn-core/metadata/system/collections/field-definitions.json
+    spec: p10/11
+    reason: "the per-key read and write permissions an item names (R2, R24)"
+  - path: /kn-core/crates/core-metadata/src/defined.rs
+    spec: p10/11
+    reason: "the per-key read and write gate and the validation of defined values (R17-R26)"
+  - path: /kn-core/crates/core-metadata/src/defined_sets.rs
+    spec: p10/11
+    reason: "the seal of a published set and its items (R5, R6)"

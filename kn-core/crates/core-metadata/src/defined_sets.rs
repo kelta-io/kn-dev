@@ -1,0 +1,631 @@
+//! The definition collections of defined values (kn-dev spec p10/11 R1–R7): the hooks of
+//! `field-definition-sets` and `field-definitions`.
+//!
+//! - a **draft** set and its items are freely editable; **publishing** (`status: published`, by a
+//!   write of the set: the publish route is a thin caller) checks the set (R6), assigns the next
+//!   version of its `(field, selector)` and stamps who and when;
+//! - a **published** set, its selector and its items are sealed: `409 RECORD_SEALED`, except the
+//!   one `effectiveTo` and `published → retired` (R5);
+//! - an item takes only a scalar type (R3) and sits at its set's node (R2).
+//!
+//! **Security path** (spec p10/11): the seal is what lets a record's pin keep its meaning.
+
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use futures::FutureExt;
+use futures::future::BoxFuture;
+use serde_json::{Map, Value, json};
+use uuid::Uuid;
+
+use crate::defined::{self, Condition, Item};
+use crate::error::{FieldError, WriteError};
+use crate::hooks::{HookContext, HooksBuilder, PreStoreHook, StoredRead, Trigger, ValidatorHook};
+use crate::store::{Record, Tx};
+use core_model::Collection;
+use kn_outbox::PendingReceipt;
+
+/// The sets collection.
+pub const SETS: &str = "field-definition-sets";
+/// The items collection.
+pub const ITEMS: &str = "field-definitions";
+/// The sets' validator and pre-store hook.
+pub const SETS_HOOK: &str = "field-definition-set-rules";
+/// The items' validator and pre-store hook.
+pub const ITEMS_HOOK: &str = "field-definition-rules";
+/// `409`: the record is sealed (spec p2/47).
+const SEALED: &str = crate::seal::RECORD_SEALED;
+/// The most items a set holds until `defined-fields.max-items-per-set` is read from settings.
+pub const MAX_ITEMS: i64 = 200;
+/// The most sets a field holds until `defined-fields.max-sets-per-field` is read from settings.
+pub const MAX_SETS: i64 = 5000;
+/// The most options a picklist item holds (R2).
+pub const MAX_OPTIONS: usize = 200;
+
+/// The hooks of both collections.
+pub struct Rules;
+
+impl Rules {
+    /// Binds the hooks (R1–R7).
+    pub fn bind(builder: HooksBuilder) -> HooksBuilder {
+        let rules = Arc::new(Rules);
+        builder
+            .validator(SETS, SETS_HOOK, rules.clone())
+            .pre_store(SETS, SETS_HOOK, rules.clone())
+            .validator(ITEMS, ITEMS_HOOK, rules.clone())
+            .pre_store(ITEMS, ITEMS_HOOK, rules)
+    }
+}
+
+fn text<'a>(record: &'a Record, name: &str) -> Option<&'a str> {
+    record.get(name).and_then(Value::as_str).filter(|s| !s.is_empty())
+}
+
+fn uuid_of(record: &Record, name: &str) -> Option<Uuid> {
+    text(record, name).and_then(|s| Uuid::parse_str(s).ok())
+}
+
+fn failed(what: &'static str) -> impl Fn(sqlx::Error) -> WriteError {
+    move |e| WriteError::Internal(format!("field definitions {what}: {e}"))
+}
+
+fn sealed(collection: &str, detail: &str) -> WriteError {
+    WriteError::Conflict {
+        code: SEALED,
+        detail: detail.to_owned(),
+        meta: Map::from_iter([("collection".to_owned(), json!(collection))]),
+    }
+}
+
+/// A selector's stable hash (R7): its sorted `key=value` text, hashed.
+pub fn selector_hash(selector: &Map<String, Value>) -> String {
+    use std::hash::{Hash as _, Hasher as _};
+    let mut pairs: Vec<(&String, &str)> = selector
+        .iter()
+        .map(|(k, v)| (k, v.as_str().unwrap_or_default()))
+        .collect();
+    pairs.sort_unstable();
+    // A fixed-key hasher: the value is stored, so it must not change between builds.
+    let mut hasher = Fnv::default();
+    pairs.hash(&mut hasher);
+    format!("{:016x}", hasher.finish())
+}
+
+/// FNV-1a: a hash of fixed definition, the std hasher's is not.
+struct Fnv(u64);
+
+impl Default for Fnv {
+    fn default() -> Self {
+        Self(0xcbf2_9ce4_8422_2325)
+    }
+}
+
+impl std::hash::Hasher for Fnv {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        for byte in bytes {
+            self.0 ^= u64::from(*byte);
+            self.0 = self.0.wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+}
+
+/// What a stored set's change is, against a sealed (published or retired) set (R5): `Ok` when the
+/// change is one of the two allowed, the sealed fields it touches otherwise.
+pub fn sealed_change(before: &Record, after: &Record) -> Result<(), Vec<String>> {
+    let differs = |name: &str| before.get(name).unwrap_or(&Value::Null) != after.get(name).unwrap_or(&Value::Null);
+    let mut touched: Vec<String> = [
+        "field",
+        "selector",
+        "selectorHash",
+        "effectiveFrom",
+        "version",
+        "description",
+    ]
+    .into_iter()
+    .filter(|n| differs(n))
+    .map(str::to_owned)
+    .collect();
+    if differs("effectiveTo") {
+        let was_empty = before.get("effectiveTo").is_none_or(Value::is_null);
+        let from = text(after, "effectiveFrom").unwrap_or_default();
+        let to = text(after, "effectiveTo").unwrap_or_default();
+        if !was_empty || to < from {
+            touched.push("effectiveTo".to_owned());
+        }
+    }
+    if differs("status") {
+        let ok = text(before, "status") == Some("published") && text(after, "status") == Some("retired");
+        if !ok {
+            touched.push("status".to_owned());
+        }
+    }
+    if touched.is_empty() { Ok(()) } else { Err(touched) }
+}
+
+/// An item row (a `field_definition` JSON) in the attribute names [`Item::from_record`] reads.
+pub fn item_attributes(row: &Value) -> Record {
+    let rename = [
+        ("type", "itemType"),
+        ("item_order", "order"),
+        ("item_group", "group"),
+        ("help_text", "helpText"),
+        ("default_value", "defaultValue"),
+        ("min_length", "minLength"),
+        ("max_length", "maxLength"),
+        ("min_value", "minValue"),
+        ("max_value", "maxValue"),
+        ("visible_when", "visibleWhen"),
+        ("required_when", "requiredWhen"),
+        ("read_permission", "readPermission"),
+        ("write_permission", "writePermission"),
+    ];
+    row.as_object()
+        .map(|o| {
+            o.iter()
+                .map(|(k, v)| {
+                    let name = rename.iter().find(|(c, _)| c == k).map_or(k.as_str(), |(_, a)| *a);
+                    (name.to_owned(), v.clone())
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The problems of an item on its own (R3, R2): type, options, pattern, conditions.
+pub fn item_problems(
+    catalog: &core_catalogs::FieldTypeCatalog,
+    record: &Record,
+    backtrack_limit: usize,
+) -> Vec<FieldError> {
+    let mut errors = Vec::new();
+    let Some(type_key) = text(record, "itemType") else {
+        return errors;
+    };
+    match catalog.resolve(type_key) {
+        Some(entry) if defined::item_type_allowed(entry) => {}
+        _ => {
+            errors.push(FieldError::new(
+                "itemType",
+                defined::ITEM_TYPE,
+                format!("{type_key} cannot be the type of a defined value"),
+            ));
+            return errors;
+        }
+    }
+    let attributes: Map<String, Value> = record.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+    match Item::from_record(&attributes) {
+        Ok(item) => {
+            if let Err(message) = item.as_field("v", catalog, backtrack_limit) {
+                errors.push(FieldError::new("pattern", "invalid", message));
+            }
+        }
+        Err(message) => errors.push(FieldError::new("itemType", "invalid", message)),
+    }
+    if let Some(options) = record.get("options").filter(|v| !v.is_null()) {
+        match options.as_array() {
+            Some(list) if !list.is_empty() && list.len() <= MAX_OPTIONS => {}
+            _ => errors.push(FieldError::new(
+                "options",
+                "invalid",
+                format!("1 to {MAX_OPTIONS} options"),
+            )),
+        }
+    }
+    errors
+}
+
+async fn tenant_id(tx: &Tx<'_, '_>) -> Result<Uuid, WriteError> {
+    tx.tenant()
+        .map(|t| t.as_uuid())
+        .ok_or_else(|| WriteError::Internal("a definition write has a tenant".into()))
+}
+
+async fn set_row(tx: &mut Tx<'_, '_>, set: Uuid) -> Result<Option<(String, Uuid)>, WriteError> {
+    let tenant = tenant_id(tx).await?;
+    let query = sqlx::query_as::<_, (String, Uuid)>(
+        "SELECT status, org_node_id FROM field_definition_set WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tenant)
+    .bind(set);
+    match tx {
+        Tx::Tenant(t) => query.fetch_optional(t.conn()).await,
+        Tx::PlatformFor(t, _) | Tx::Platform(t) => query.fetch_optional(t.conn()).await,
+    }
+    .map_err(failed("set read"))
+}
+
+macro_rules! run {
+    ($tx:expr, $query:expr, $fetch:ident, $what:expr) => {
+        match $tx {
+            Tx::Tenant(t) => $query.$fetch(t.conn()).await,
+            Tx::PlatformFor(t, _) | Tx::Platform(t) => $query.$fetch(t.conn()).await,
+        }
+        .map_err(failed($what))?
+    };
+}
+
+/// The checks of a draft → published write (R6): items, their validity, conditions that name keys
+/// of the set, the field's filter keys. Each a `409` with a stable code or a `400`.
+async fn publish_checks(
+    context: &HookContext<'_>,
+    tx: &mut Tx<'_, '_>,
+    set: &Record,
+) -> Result<Vec<FieldError>, WriteError> {
+    let mut errors = Vec::new();
+    let Some(id) = uuid_of(set, "id") else {
+        return Ok(errors);
+    };
+    let tenant = tenant_id(tx).await?;
+    let query = sqlx::query_scalar::<_, Value>(
+        "SELECT to_jsonb(d) FROM field_definition d WHERE d.tenant_id = $1 AND d.set_id = $2 ORDER BY d.key",
+    )
+    .bind(tenant)
+    .bind(id);
+    let rows: Vec<Value> = run!(tx, query, fetch_all, "item read");
+    if rows.is_empty() {
+        return Err(WriteError::Conflict {
+            code: defined::SET_EMPTY,
+            detail: "A set with no item cannot be published".to_owned(),
+            meta: Map::new(),
+        });
+    }
+    let catalog = crate::fields::tenant_catalog(context.registry, tx).await?;
+    let keys: BTreeSet<String> = rows
+        .iter()
+        .filter_map(|r| r.get("key").and_then(Value::as_str).map(str::to_owned))
+        .collect();
+    let mut types = std::collections::BTreeMap::new();
+    for row in &rows {
+        let record = item_attributes(row);
+        let key = text(&record, "key").unwrap_or_default().to_owned();
+        errors.extend(item_problems(
+            &catalog,
+            &record,
+            core_model::registry::DEFAULT_REGEX_BACKTRACK_LIMIT,
+        ));
+        for name in ["visibleWhen", "requiredWhen"] {
+            let Some(condition) = record.get(name).filter(|v| !v.is_null()) else {
+                continue;
+            };
+            match Condition::parse(condition) {
+                Ok(parsed) => {
+                    let mut used = BTreeSet::new();
+                    parsed.keys(&mut used);
+                    if let Some(missing) = used.into_iter().find(|k| !keys.contains(*k)) {
+                        errors.push(FieldError::new(
+                            name,
+                            "reference",
+                            format!("{key}: the condition names '{missing}', which the set does not define"),
+                        ));
+                    }
+                }
+                Err(message) => errors.push(FieldError::new(name, "invalid", format!("{key}: {message}"))),
+            }
+        }
+        if let Some(t) = text(&record, "itemType") {
+            types.insert(key, t.to_owned());
+        }
+    }
+    // R34: an item of a declared filter key has the declared type.
+    let Some(field) = uuid_of(set, "field") else {
+        return Ok(errors);
+    };
+    let query =
+        sqlx::query_scalar::<_, Option<Value>>("SELECT field_type_config FROM field WHERE tenant_id = $1 AND id = $2")
+            .bind(tenant)
+            .bind(field);
+    let config: Option<Option<Value>> = run!(tx, query, fetch_optional, "field read");
+    if let Some(Some(config)) = config
+        && let Ok(parsed) = defined::parse_config(Some(&config))
+    {
+        for (key, declared) in &parsed.filter_keys {
+            if let Some(found) = types.get(key)
+                && found != declared
+            {
+                return Err(WriteError::Conflict {
+                    code: defined::KEY_TYPE_CONFLICT,
+                    detail: format!("Key '{key}' is declared {declared} on the field, the set has {found}"),
+                    meta: Map::from_iter([("key".to_owned(), json!(key))]),
+                });
+            }
+        }
+    }
+    Ok(errors)
+}
+
+impl ValidatorHook for Rules {
+    fn validate<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        before: Option<&'a Record>,
+        after: &'a Record,
+    ) -> BoxFuture<'a, Result<Vec<FieldError>, WriteError>> {
+        async move {
+            if context.collection.name() == SETS {
+                validate_set(&context, tx, before, after).await
+            } else {
+                validate_item(&context, tx, before, after).await
+            }
+        }
+        .boxed()
+    }
+
+    fn reads(&self, collection: &Collection) -> Vec<StoredRead> {
+        let fields: &[&str] = if collection.name() == SETS {
+            &["status", "field", "selector", "effectiveFrom", "effectiveTo", "version"]
+        } else {
+            &["set"]
+        };
+        StoredRead::each(&Trigger::AnyUpdate, collection.name(), fields)
+    }
+}
+
+async fn validate_set(
+    context: &HookContext<'_>,
+    tx: &mut Tx<'_, '_>,
+    before: Option<&Record>,
+    after: &Record,
+) -> Result<Vec<FieldError>, WriteError> {
+    let mut errors = Vec::new();
+    let status = text(after, "status").unwrap_or("draft");
+    match before {
+        None => {
+            if status != "draft" {
+                errors.push(FieldError::new(
+                    "status",
+                    "invalid",
+                    "A set is created as a draft and published by a write of its status",
+                ));
+            }
+            let selector = after.get("selector").and_then(Value::as_object);
+            if selector.is_some_and(|s| s.len() > defined::MAX_SELECT_KEYS || s.values().any(|v| !v.is_string())) {
+                errors.push(FieldError::new(
+                    "selector",
+                    "invalid",
+                    "A selector holds up to 4 keys with string values",
+                ));
+            }
+            if let Some(field) = uuid_of(after, "field") {
+                let tenant = tenant_id(tx).await?;
+                let query = sqlx::query_scalar::<_, String>("SELECT type FROM field WHERE tenant_id = $1 AND id = $2")
+                    .bind(tenant)
+                    .bind(field);
+                let found: Option<String> = run!(tx, query, fetch_optional, "field type read");
+                let catalog = crate::fields::tenant_catalog(context.registry, tx).await?;
+                if !found
+                    .as_deref()
+                    .and_then(|t| catalog.resolve(t))
+                    .is_some_and(core_catalogs::FieldTypeEntry::is_defined_values)
+                {
+                    errors.push(FieldError::new(
+                        "field",
+                        "reference",
+                        "The field is not a DEFINED_VALUES field",
+                    ));
+                }
+                let query = sqlx::query_scalar::<_, i64>(
+                    "SELECT count(*) FROM field_definition_set WHERE tenant_id = $1 AND field_id = $2",
+                )
+                .bind(tenant)
+                .bind(field);
+                if run!(tx, query, fetch_one, "set count") >= MAX_SETS {
+                    errors.push(FieldError::new(
+                        "field",
+                        "maxItems",
+                        format!("A field holds at most {MAX_SETS} sets"),
+                    ));
+                }
+            }
+        }
+        Some(before) => {
+            let was = text(before, "status").unwrap_or("draft");
+            if was == "draft" {
+                if status == "retired" {
+                    errors.push(FieldError::new(
+                        "status",
+                        "invalid",
+                        "A draft is published or deleted, not retired",
+                    ));
+                }
+                if status == "published" {
+                    errors.extend(publish_checks(context, tx, after).await?);
+                }
+            } else if let Err(touched) = sealed_change(before, after) {
+                return Err(WriteError::Conflict {
+                    code: SEALED,
+                    detail: "A published set is sealed: only its end date and its retirement change".to_owned(),
+                    meta: Map::from_iter([
+                        ("collection".to_owned(), json!(SETS)),
+                        ("fields".to_owned(), json!(touched)),
+                    ]),
+                });
+            }
+        }
+    }
+    let (from, to) = (text(after, "effectiveFrom"), text(after, "effectiveTo"));
+    if let (Some(from), Some(to)) = (from, to)
+        && to < from
+    {
+        errors.push(FieldError::new(
+            "effectiveTo",
+            "invalid",
+            "effectiveTo is before effectiveFrom",
+        ));
+    }
+    Ok(errors)
+}
+
+async fn validate_item(
+    context: &HookContext<'_>,
+    tx: &mut Tx<'_, '_>,
+    before: Option<&Record>,
+    after: &Record,
+) -> Result<Vec<FieldError>, WriteError> {
+    let Some(set) = uuid_of(after, "set") else {
+        return Ok(Vec::new());
+    };
+    let Some((status, _)) = set_row(tx, set).await? else {
+        return Ok(vec![FieldError::new("set", "reference", "The set does not exist")]);
+    };
+    if status != "draft" {
+        return Err(sealed(ITEMS, "The items of a published set are sealed"));
+    }
+    let catalog = crate::fields::tenant_catalog(context.registry, tx).await?;
+    let mut errors = item_problems(&catalog, after, core_model::registry::DEFAULT_REGEX_BACKTRACK_LIMIT);
+    if before.is_none() {
+        let tenant = tenant_id(tx).await?;
+        let query =
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM field_definition WHERE tenant_id = $1 AND set_id = $2")
+                .bind(tenant)
+                .bind(set);
+        if run!(tx, query, fetch_one, "item count") >= MAX_ITEMS {
+            errors.push(FieldError::new(
+                "set",
+                "maxItems",
+                format!("A set holds at most {MAX_ITEMS} items"),
+            ));
+        }
+    }
+    Ok(errors)
+}
+
+impl PreStoreHook for Rules {
+    fn before_store<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        before: Option<&'a Record>,
+        body: &'a mut Record,
+    ) -> BoxFuture<'a, Result<Vec<PendingReceipt>, WriteError>> {
+        async move {
+            if context.collection.name() == ITEMS {
+                if before.is_none()
+                    && let Some(set) = uuid_of(body, "set")
+                    && let Some((_, node)) = set_row(tx, set).await?
+                {
+                    body.insert("orgNode".to_owned(), json!(node));
+                }
+                return Ok(Vec::new());
+            }
+            // The selector's hash is set on create; it never changes (R7).
+            if before.is_none() {
+                let selector = body
+                    .get("selector")
+                    .and_then(Value::as_object)
+                    .cloned()
+                    .unwrap_or_default();
+                body.insert("selectorHash".to_owned(), json!(selector_hash(&selector)));
+                body.entry("selector".to_owned()).or_insert_with(|| json!({}));
+            }
+            // R6: draft → published takes the next version of its (field, selector).
+            let publishing =
+                text(body, "status") == Some("published") && before.is_some_and(|b| text(b, "status") == Some("draft"));
+            if publishing {
+                let tenant = tenant_id(tx).await?;
+                let stored = before.unwrap_or(body);
+                let (Some(field), Some(hash)) = (uuid_of(stored, "field"), text(stored, "selectorHash")) else {
+                    return Ok(Vec::new());
+                };
+                let query = sqlx::query_scalar::<_, Option<i32>>(
+                    "SELECT max(version) FROM field_definition_set \
+                     WHERE tenant_id = $1 AND field_id = $2 AND selector_hash = $3",
+                )
+                .bind(tenant)
+                .bind(field)
+                .bind(hash.to_owned());
+                let highest: Option<i32> = run!(tx, query, fetch_one, "version read");
+                body.insert(
+                    "version".to_owned(),
+                    json!(defined::next_version(highest.map(i64::from))),
+                );
+                body.insert("publishedAt".to_owned(), json!(jiff::Timestamp::now().to_string()));
+                if let crate::Actor::User { user_id, .. } = context.actor {
+                    body.insert("publishedBy".to_owned(), json!(user_id));
+                }
+            }
+            Ok(Vec::new())
+        }
+        .boxed()
+    }
+
+    fn reads(&self, collection: &Collection) -> Vec<StoredRead> {
+        let (trigger, field) = if collection.name() == SETS {
+            (Trigger::AnyUpdate, "status")
+        } else {
+            (Trigger::Field("set".into()), "set")
+        };
+        vec![StoredRead::new(trigger, collection.name(), field)]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn record(v: Value) -> Record {
+        v.as_object().unwrap().clone().into_iter().collect()
+    }
+
+    /// R5: a published set changes only its end date (once, not before its start) and its
+    /// retirement.
+    #[test]
+    fn published_sets_are_sealed_except_end_and_retire() {
+        let before = record(
+            json!({"status": "published", "effectiveFrom": "2026-01-01", "effectiveTo": null, "selector": {"c": "DE"}, "version": 1}),
+        );
+        let mut after = before.clone();
+        after.insert("effectiveTo".into(), json!("2026-12-31"));
+        assert!(sealed_change(&before, &after).is_ok());
+        after.insert("effectiveTo".into(), json!("2025-12-31"));
+        assert_eq!(sealed_change(&before, &after), Err(vec!["effectiveTo".to_owned()]));
+        let mut retire = before.clone();
+        retire.insert("status".into(), json!("retired"));
+        assert!(sealed_change(&before, &retire).is_ok());
+        let mut back = retire.clone();
+        back.insert("status".into(), json!("published"));
+        assert_eq!(sealed_change(&retire, &back), Err(vec!["status".to_owned()]));
+        let mut moved = before.clone();
+        moved.insert("effectiveFrom".into(), json!("2026-02-01"));
+        moved.insert("selector".into(), json!({"c": "FR"}));
+        assert_eq!(
+            sealed_change(&before, &moved),
+            Err(vec!["selector".to_owned(), "effectiveFrom".to_owned()])
+        );
+        let mut again = after.clone();
+        again.insert("effectiveTo".into(), json!("2027-01-31"));
+        let done = record(
+            json!({"status": "published", "effectiveFrom": "2026-01-01", "effectiveTo": "2026-12-31", "selector": {"c": "DE"}, "version": 1}),
+        );
+        assert_eq!(
+            sealed_change(&done, &again.clone()).err().map(|v| v.len()),
+            Some(1),
+            "an end date is set once"
+        );
+    }
+
+    #[test]
+    fn selector_hash_is_stable_and_order_free() {
+        let a = json!({"country": "DE", "state": "BY"});
+        let b = json!({"state": "BY", "country": "DE"});
+        assert_eq!(
+            selector_hash(a.as_object().unwrap()),
+            selector_hash(b.as_object().unwrap())
+        );
+        assert_ne!(selector_hash(a.as_object().unwrap()), selector_hash(&Map::new()));
+        assert_eq!(selector_hash(&Map::new()), "a8c7f832281a39c5");
+    }
+
+    #[test]
+    fn items_map_their_columns() {
+        let row = json!({"key": "tax", "type": "STRING", "min_length": 3, "visible_when": null, "item_order": 1});
+        let record = item_attributes(&row);
+        assert_eq!(record["itemType"], "STRING");
+        assert_eq!(record["minLength"], 3);
+        assert_eq!(record["order"], 1);
+    }
+}

@@ -1637,6 +1637,7 @@ fn resolve(
                         masking: None,
                         search: None,
                         active: None,
+                        behavior: None,
                     },
                     required: false,
                     rules: ValidationRules::default(),

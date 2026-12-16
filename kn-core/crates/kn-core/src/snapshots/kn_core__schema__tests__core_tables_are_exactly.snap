@@ -79,6 +79,8 @@ event_dead_letter
 event_type
 federated_user_receipt
 field
+field_definition
+field_definition_set
 field_type
 flow
 flow_run

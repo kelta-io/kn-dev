@@ -10007,3 +10007,46 @@
   notes: |
     spec: specs/p10/16-vendor-connectors.md. Built: the contracts, the vault types and capabilities, core-connectors (the call function and its rules), the request store and the inbound decision; the rest is listed in the spec's Status line.
     deferred: flow tool dispatch and the waiting task, the api-backed sender and OAuth 2.0 token mint, the public routes and the module port — slice p10/16 (spec p10/16 R25-R30)
+
+- id: core.metadata.defined-fields
+  name: "Schema-driven dynamic fields (DEFINED_VALUES, definition sets)"
+  area: core.metadata
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-16): slice p10/11"
+  target: { repo: kn-core, phase: 10 }
+  status: partial
+  owns:
+    - "system-collection:field-definition-sets"
+    - "system-collection:field-definitions"
+    - "table:field_definition_set"
+    - "table:field_definition"
+  docs:
+    - "kn-dev:specs/p10/11-dynamic-fields.md"
+  tests:
+    - "kn-core:defined::tests::defined_item_uses_the_column_validator"
+    - "kn-core:defined::tests::merge_back_unreadable_keys"
+    - "kn-core:defined::tests::resolution_order"
+    - "kn-core:defined_sets::tests::published_sets_are_sealed_except_end_and_retire"
+    - "kn-dev:acceptance/api/tests/defined-fields.spec.ts"
+  notes: |
+    Built: the pure rules (items, conditions, per-key gates, resolution order, the field config), the
+    `DEFINED_VALUES` type and `behavior`, migration 0330, the two collections with the seal, the item
+    types and publish (version, stamp). Not built: the write stage (resolution, pin, validation of a
+    record's values), reads omitting keys, history, search, filter keys and the DDL expression index,
+    the resolution route, the re-validation job, the audit events, the `defined-fields.*` settings,
+    the 409 RANGE_OVERLAP mapping of the period constraint. See specs/p10/11 Implementation outcomes.
+
+- id: core.ui.defined-values-control
+  name: "The kn.defined-values control"
+  area: core.ui
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-16): slice p10/11 R36"
+  target: { repo: kn-ui-core, phase: 10 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/11-dynamic-fields.md"
+  tests: []
+  notes: ""

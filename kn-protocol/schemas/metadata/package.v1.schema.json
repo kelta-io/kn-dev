@@ -35921,6 +35921,34 @@
           },
           "search": "none",
           "storageType": "json"
+        },
+        {
+          "active": true,
+          "aliases": [
+            "defined_values"
+          ],
+          "behavior": "defined-values",
+          "description": "Values whose shape is a definition set chosen by the record's own fields (kn-dev spec p10/11): {set, values}, the set pinned by the server and each key validated as a field of its item's type.",
+          "displayName": "Defined values",
+          "key": "DEFINED_VALUES",
+          "renderer": "json",
+          "schema": {
+            "additionalProperties": false,
+            "properties": {
+              "set": {
+                "type": "string"
+              },
+              "values": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "values"
+            ],
+            "type": "object"
+          },
+          "search": "none",
+          "storageType": "json"
         }
       ]
     },
@@ -60433,6 +60461,326 @@
       "table": "reach_relation",
       "writePermission": [
         "MANAGE_APPROVALS",
+        "CUSTOMIZE_APPLICATION"
+      ]
+    },
+    {
+      "agent": {
+        "detail": "A published set changes what records accept: an agent drafts plans a person approves.",
+        "read": true,
+        "write": "plan"
+      },
+      "description": "A versioned set of field definitions for one DEFINED_VALUES field, chosen by a selector (a country, a category) and an effective period (kn-dev spec p10/11). A draft is editable with its items; publishing assigns the next version and seals the set and its items, except its end date and its retirement. Data, not config: written with CUSTOMIZE_APPLICATION, travels as seed records.",
+      "displayName": "Field definition sets",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "column": "org_node_id",
+          "description": "Where the row sits. Set by the platform; an item sits at its set's node.",
+          "name": "orgNode",
+          "reference": {
+            "collection": "org-nodes",
+            "onDelete": "restrict"
+          },
+          "systemMaintained": true,
+          "type": "LOOKUP"
+        },
+        {
+          "column": "field_id",
+          "description": "The DEFINED_VALUES field the set serves. Never changes.",
+          "name": "field",
+          "reference": {
+            "collection": "fields",
+            "onDelete": "restrict"
+          },
+          "required": true,
+          "type": "LOOKUP"
+        },
+        {
+          "default": {},
+          "description": "The exact selector the set serves: an object of string values, {} the tenant default. Never changes.",
+          "name": "selector",
+          "required": true,
+          "type": "JSON"
+        },
+        {
+          "column": "selector_hash",
+          "description": "A hash of the selector, set by the platform: the key of the period constraint.",
+          "name": "selectorHash",
+          "systemMaintained": true,
+          "type": "STRING"
+        },
+        {
+          "column": "effective_from",
+          "description": "The first day the set applies. Immutable once published.",
+          "name": "effectiveFrom",
+          "required": true,
+          "type": "DATE"
+        },
+        {
+          "column": "effective_to",
+          "description": "The last day the set applies; set once on a published set, on or after effectiveFrom.",
+          "name": "effectiveTo",
+          "type": "DATE"
+        },
+        {
+          "description": "Assigned on publish: one above the highest version of the same field and selector.",
+          "name": "version",
+          "systemMaintained": true,
+          "type": "INTEGER"
+        },
+        {
+          "default": "draft",
+          "description": "draft is editable; published is sealed; retired never applies to a new record but stays what its pins say.",
+          "enum": [
+            "draft",
+            "published",
+            "retired"
+          ],
+          "name": "status",
+          "required": true,
+          "type": "STRING"
+        },
+        {
+          "description": "What the set is for.",
+          "name": "description",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 2000
+          }
+        },
+        {
+          "column": "published_at",
+          "description": "When the set was published.",
+          "name": "publishedAt",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        },
+        {
+          "column": "published_by",
+          "description": "Who published it.",
+          "name": "publishedBy",
+          "reference": {
+            "collection": "users"
+          },
+          "systemMaintained": true,
+          "type": "LOOKUP"
+        }
+      ],
+      "immutableFields": [
+        "field",
+        "selector",
+        "selectorHash"
+      ],
+      "kind": "data",
+      "name": "field-definition-sets",
+      "naturalKey": [
+        "field",
+        "selectorHash",
+        "version"
+      ],
+      "naturalKeySeparator": "/",
+      "readPermission": [
+        "VIEW_SETUP",
+        "CUSTOMIZE_APPLICATION",
+        "VIEW_ALL_DATA",
+        "MODIFY_ALL_DATA"
+      ],
+      "table": "field_definition_set",
+      "treeReads": "down",
+      "treeScope": "node",
+      "writePermission": [
+        "CUSTOMIZE_APPLICATION"
+      ]
+    },
+    {
+      "agent": {
+        "detail": "Items are sealed with their set: an agent drafts plans a person approves.",
+        "read": true,
+        "write": "plan"
+      },
+      "description": "One key of a field definition set: its type, rules, options, conditions and who may read and write it (kn-dev spec p10/11 R2). A MASTER_DETAIL child of its set; it follows the set's node and is sealed with it.",
+      "displayName": "Field definitions",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "column": "org_node_id",
+          "description": "Where the row sits. Set by the platform; an item sits at its set's node.",
+          "name": "orgNode",
+          "reference": {
+            "collection": "org-nodes",
+            "onDelete": "restrict"
+          },
+          "systemMaintained": true,
+          "type": "LOOKUP"
+        },
+        {
+          "column": "set_id",
+          "description": "The set the item belongs to. Never changes.",
+          "name": "set",
+          "reference": {
+            "collection": "field-definition-sets",
+            "onDelete": "cascade"
+          },
+          "required": true,
+          "type": "MASTER_DETAIL"
+        },
+        {
+          "description": "The key in the record's values. Unique in the set; never changes.",
+          "name": "key",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "pattern": "^[a-z][A-Za-z0-9_]{0,63}$"
+          }
+        },
+        {
+          "description": "The label, or a $message key resolved by ui-messages.",
+          "name": "label",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 200
+          }
+        },
+        {
+          "column": "type",
+          "description": "A field-types key a scalar value can take (STRING, INTEGER, DATE, PICKLIST, EMAIL, ...).",
+          "name": "itemType",
+          "required": true,
+          "type": "STRING"
+        },
+        {
+          "default": false,
+          "description": "A value is always required.",
+          "name": "required",
+          "type": "BOOLEAN"
+        },
+        {
+          "column": "item_order",
+          "description": "The position on the form.",
+          "name": "order",
+          "type": "INTEGER"
+        },
+        {
+          "column": "item_group",
+          "description": "A heading on the form.",
+          "name": "group",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "column": "help_text",
+          "description": "Help shown with the control.",
+          "name": "helpText",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 1000
+          }
+        },
+        {
+          "column": "default_value",
+          "description": "The value a create takes when the key is missing.",
+          "name": "defaultValue",
+          "type": "JSON"
+        },
+        {
+          "column": "min_length",
+          "name": "minLength",
+          "type": "INTEGER"
+        },
+        {
+          "column": "max_length",
+          "name": "maxLength",
+          "type": "INTEGER"
+        },
+        {
+          "column": "min_value",
+          "name": "minValue",
+          "type": "DOUBLE"
+        },
+        {
+          "column": "max_value",
+          "name": "maxValue",
+          "type": "DOUBLE"
+        },
+        {
+          "description": "A pattern the whole string value must match.",
+          "name": "pattern",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 1000
+          }
+        },
+        {
+          "description": "For a picklist type: 1 to 200 {value, label, active}.",
+          "name": "options",
+          "type": "JSON"
+        },
+        {
+          "description": "A global-picklists name instead of options.",
+          "name": "picklist",
+          "type": "STRING"
+        },
+        {
+          "column": "visible_when",
+          "description": "A condition over the other keys: {key, op, value} or an all/any list of up to 5.",
+          "name": "visibleWhen",
+          "type": "JSON"
+        },
+        {
+          "column": "required_when",
+          "description": "As visibleWhen: the key is required while it holds.",
+          "name": "requiredWhen",
+          "type": "JSON"
+        },
+        {
+          "column": "read_permission",
+          "description": "A permissions catalog name the caller needs to read this key.",
+          "name": "readPermission",
+          "type": "STRING"
+        },
+        {
+          "column": "write_permission",
+          "description": "A permissions catalog name the caller needs to write this key.",
+          "name": "writePermission",
+          "type": "STRING"
+        },
+        {
+          "default": false,
+          "description": "The value's text joins the record's search document.",
+          "name": "searchable",
+          "type": "BOOLEAN"
+        },
+        {
+          "default": false,
+          "description": "Documentation of intent: filtering is by the field's declared filterKeys.",
+          "name": "filterable",
+          "type": "BOOLEAN"
+        }
+      ],
+      "immutableFields": [
+        "set",
+        "key"
+      ],
+      "kind": "data",
+      "name": "field-definitions",
+      "naturalKey": [
+        "set",
+        "key"
+      ],
+      "readPermission": [
+        "VIEW_SETUP",
+        "CUSTOMIZE_APPLICATION",
+        "VIEW_ALL_DATA",
+        "MODIFY_ALL_DATA"
+      ],
+      "table": "field_definition",
+      "treeReads": "down",
+      "treeScope": "node",
+      "writePermission": [
         "CUSTOMIZE_APPLICATION"
       ]
     },

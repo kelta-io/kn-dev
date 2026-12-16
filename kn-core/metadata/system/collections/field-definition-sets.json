@@ -1,0 +1,129 @@
+{
+  "name": "field-definition-sets",
+  "displayName": "Field definition sets",
+  "description": "A versioned set of field definitions for one DEFINED_VALUES field, chosen by a selector (a country, a category) and an effective period (kn-dev spec p10/11). A draft is editable with its items; publishing assigns the next version and seals the set and its items, except its end date and its retirement. Data, not config: written with CUSTOMIZE_APPLICATION, travels as seed records.",
+  "table": "field_definition_set",
+  "kind": "data",
+  "fieldGrants": false,
+  "immutableFields": [
+    "field",
+    "selector",
+    "selectorHash"
+  ],
+  "readPermission": [
+    "VIEW_SETUP",
+    "CUSTOMIZE_APPLICATION",
+    "VIEW_ALL_DATA",
+    "MODIFY_ALL_DATA"
+  ],
+  "writePermission": [
+    "CUSTOMIZE_APPLICATION"
+  ],
+  "treeScope": "node",
+  "treeReads": "down",
+  "agent": {
+    "read": true,
+    "write": "plan",
+    "detail": "A published set changes what records accept: an agent drafts plans a person approves."
+  },
+  "fields": [
+    {
+      "name": "orgNode",
+      "type": "LOOKUP",
+      "column": "org_node_id",
+      "systemMaintained": true,
+      "reference": {
+        "collection": "org-nodes",
+        "onDelete": "restrict"
+      },
+      "description": "Where the row sits. Set by the platform; an item sits at its set's node."
+    },
+    {
+      "name": "field",
+      "type": "LOOKUP",
+      "column": "field_id",
+      "required": true,
+      "reference": {
+        "collection": "fields",
+        "onDelete": "restrict"
+      },
+      "description": "The DEFINED_VALUES field the set serves. Never changes."
+    },
+    {
+      "name": "selector",
+      "type": "JSON",
+      "required": true,
+      "default": {},
+      "description": "The exact selector the set serves: an object of string values, {} the tenant default. Never changes."
+    },
+    {
+      "name": "selectorHash",
+      "type": "STRING",
+      "column": "selector_hash",
+      "systemMaintained": true,
+      "description": "A hash of the selector, set by the platform: the key of the period constraint."
+    },
+    {
+      "name": "effectiveFrom",
+      "type": "DATE",
+      "column": "effective_from",
+      "required": true,
+      "description": "The first day the set applies. Immutable once published."
+    },
+    {
+      "name": "effectiveTo",
+      "type": "DATE",
+      "column": "effective_to",
+      "description": "The last day the set applies; set once on a published set, on or after effectiveFrom."
+    },
+    {
+      "name": "version",
+      "type": "INTEGER",
+      "systemMaintained": true,
+      "description": "Assigned on publish: one above the highest version of the same field and selector."
+    },
+    {
+      "name": "status",
+      "type": "STRING",
+      "required": true,
+      "default": "draft",
+      "enum": [
+        "draft",
+        "published",
+        "retired"
+      ],
+      "description": "draft is editable; published is sealed; retired never applies to a new record but stays what its pins say."
+    },
+    {
+      "name": "description",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 2000
+      },
+      "description": "What the set is for."
+    },
+    {
+      "name": "publishedAt",
+      "type": "DATETIME",
+      "column": "published_at",
+      "systemMaintained": true,
+      "description": "When the set was published."
+    },
+    {
+      "name": "publishedBy",
+      "type": "LOOKUP",
+      "column": "published_by",
+      "systemMaintained": true,
+      "reference": {
+        "collection": "users"
+      },
+      "description": "Who published it."
+    }
+  ],
+  "naturalKey": [
+    "field",
+    "selectorHash",
+    "version"
+  ],
+  "naturalKeySeparator": "/"
+}

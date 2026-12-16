@@ -1143,5 +1143,11 @@ pub(crate) fn row_problems(inputs: &RowInputs<'_>) -> Result<Vec<FieldError>, Wr
     // Spec p2/21 R9, R10, R13, R15.
     let entry = text(after, "fieldType").and_then(|key| catalog.get(key));
     errors.extend(protection::problems(entry, before, after));
+    // Kn-dev spec p10/11 R9: a `DEFINED_VALUES` field's config.
+    errors.extend(crate::defined::config_problems(
+        entry,
+        after.get("fieldTypeConfig").filter(|v| !v.is_null()),
+        inputs.siblings,
+    ));
     Ok(errors)
 }

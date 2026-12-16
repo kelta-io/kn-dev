@@ -1,0 +1,191 @@
+{
+  "name": "field-definitions",
+  "displayName": "Field definitions",
+  "description": "One key of a field definition set: its type, rules, options, conditions and who may read and write it (kn-dev spec p10/11 R2). A MASTER_DETAIL child of its set; it follows the set's node and is sealed with it.",
+  "table": "field_definition",
+  "kind": "data",
+  "fieldGrants": false,
+  "immutableFields": [
+    "set",
+    "key"
+  ],
+  "naturalKey": [
+    "set",
+    "key"
+  ],
+  "readPermission": [
+    "VIEW_SETUP",
+    "CUSTOMIZE_APPLICATION",
+    "VIEW_ALL_DATA",
+    "MODIFY_ALL_DATA"
+  ],
+  "writePermission": [
+    "CUSTOMIZE_APPLICATION"
+  ],
+  "treeScope": "node",
+  "treeReads": "down",
+  "agent": {
+    "read": true,
+    "write": "plan",
+    "detail": "Items are sealed with their set: an agent drafts plans a person approves."
+  },
+  "fields": [
+    {
+      "name": "orgNode",
+      "type": "LOOKUP",
+      "column": "org_node_id",
+      "systemMaintained": true,
+      "reference": {
+        "collection": "org-nodes",
+        "onDelete": "restrict"
+      },
+      "description": "Where the row sits. Set by the platform; an item sits at its set's node."
+    },
+    {
+      "name": "set",
+      "type": "MASTER_DETAIL",
+      "column": "set_id",
+      "required": true,
+      "reference": {
+        "collection": "field-definition-sets",
+        "onDelete": "cascade"
+      },
+      "description": "The set the item belongs to. Never changes."
+    },
+    {
+      "name": "key",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "pattern": "^[a-z][A-Za-z0-9_]{0,63}$"
+      },
+      "description": "The key in the record's values. Unique in the set; never changes."
+    },
+    {
+      "name": "label",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 200
+      },
+      "description": "The label, or a $message key resolved by ui-messages."
+    },
+    {
+      "name": "itemType",
+      "type": "STRING",
+      "required": true,
+      "description": "A field-types key a scalar value can take (STRING, INTEGER, DATE, PICKLIST, EMAIL, ...).",
+      "column": "type"
+    },
+    {
+      "name": "required",
+      "type": "BOOLEAN",
+      "default": false,
+      "description": "A value is always required."
+    },
+    {
+      "name": "order",
+      "type": "INTEGER",
+      "column": "item_order",
+      "description": "The position on the form."
+    },
+    {
+      "name": "group",
+      "type": "STRING",
+      "column": "item_group",
+      "validation": {
+        "maxLength": 100
+      },
+      "description": "A heading on the form."
+    },
+    {
+      "name": "helpText",
+      "type": "STRING",
+      "column": "help_text",
+      "validation": {
+        "maxLength": 1000
+      },
+      "description": "Help shown with the control."
+    },
+    {
+      "name": "defaultValue",
+      "type": "JSON",
+      "column": "default_value",
+      "description": "The value a create takes when the key is missing."
+    },
+    {
+      "name": "minLength",
+      "type": "INTEGER",
+      "column": "min_length"
+    },
+    {
+      "name": "maxLength",
+      "type": "INTEGER",
+      "column": "max_length"
+    },
+    {
+      "name": "minValue",
+      "type": "DOUBLE",
+      "column": "min_value"
+    },
+    {
+      "name": "maxValue",
+      "type": "DOUBLE",
+      "column": "max_value"
+    },
+    {
+      "name": "pattern",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 1000
+      },
+      "description": "A pattern the whole string value must match."
+    },
+    {
+      "name": "options",
+      "type": "JSON",
+      "description": "For a picklist type: 1 to 200 {value, label, active}."
+    },
+    {
+      "name": "picklist",
+      "type": "STRING",
+      "description": "A global-picklists name instead of options."
+    },
+    {
+      "name": "visibleWhen",
+      "type": "JSON",
+      "column": "visible_when",
+      "description": "A condition over the other keys: {key, op, value} or an all/any list of up to 5."
+    },
+    {
+      "name": "requiredWhen",
+      "type": "JSON",
+      "column": "required_when",
+      "description": "As visibleWhen: the key is required while it holds."
+    },
+    {
+      "name": "readPermission",
+      "type": "STRING",
+      "column": "read_permission",
+      "description": "A permissions catalog name the caller needs to read this key."
+    },
+    {
+      "name": "writePermission",
+      "type": "STRING",
+      "column": "write_permission",
+      "description": "A permissions catalog name the caller needs to write this key."
+    },
+    {
+      "name": "searchable",
+      "type": "BOOLEAN",
+      "default": false,
+      "description": "The value's text joins the record's search document."
+    },
+    {
+      "name": "filterable",
+      "type": "BOOLEAN",
+      "default": false,
+      "description": "Documentation of intent: filtering is by the field's declared filterKeys."
+    }
+  ]
+}

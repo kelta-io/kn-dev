@@ -198,7 +198,7 @@ impl Item {
     pub fn from_record(record: &Map<String, Value>) -> Result<Self, String> {
         let text = |name: &str| record.get(name).and_then(Value::as_str).map(str::to_owned);
         let key = text("key").ok_or("an item has a key")?;
-        let type_key = text("type").ok_or("an item has a type")?;
+        let type_key = text("itemType").ok_or("an item has a type")?;
         let mut spec = FieldSpec::new(&key, &type_key);
         let mut rules = Map::new();
         for name in ["minLength", "maxLength", "minValue", "maxValue", "pattern"] {
@@ -301,6 +301,132 @@ impl<F: Fn(&str) -> bool> Holds for F {
     fn holds(&self, name: &str) -> bool {
         self(name)
     }
+}
+
+/// The most selector keys, and the most filter keys, a field config holds (R9, R34).
+pub const MAX_SELECT_KEYS: usize = 4;
+/// The most `filterKeys` a field declares (R34).
+pub const MAX_FILTER_KEYS: usize = 8;
+
+/// A `DEFINED_VALUES` field's config (R9), read from its `fieldTypeConfig`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FieldConfig {
+    /// Selector key to the record's field that supplies it.
+    pub select: std::collections::BTreeMap<String, String>,
+    /// The `DATE` or `DATETIME` field the set is effective at; none: the write's date.
+    pub as_of: Option<String>,
+    /// Fall back to the tenant default set (selector `{}`).
+    pub fallback_default: bool,
+    /// Take the nearest ancestor node's set.
+    pub node_inheritance_nearest: bool,
+    /// The declared filter keys and their field-type keys.
+    pub filter_keys: Vec<(String, String)>,
+    /// Re-validate on publish.
+    pub revalidate_on_publish: bool,
+}
+
+/// Reads a field config; the problems (each `(path under fieldTypeConfig, message)`) when it is
+/// malformed (R9). Whether the named fields exist is [`config_problems`]'s.
+pub fn parse_config(config: Option<&Value>) -> Result<FieldConfig, Vec<(String, String)>> {
+    let mut problems = Vec::new();
+    let empty = Map::new();
+    let object = config.and_then(Value::as_object).unwrap_or(&empty);
+    let mut select = std::collections::BTreeMap::new();
+    match object.get("select").and_then(Value::as_object) {
+        Some(map) if !map.is_empty() && map.len() <= MAX_SELECT_KEYS => {
+            for (key, field) in map {
+                match field.as_str() {
+                    Some(f) => {
+                        select.insert(key.clone(), f.to_owned());
+                    }
+                    None => problems.push((format!("select/{key}"), "names a field of the collection".to_owned())),
+                }
+            }
+        }
+        _ => problems.push(("select".to_owned(), format!("1 to {MAX_SELECT_KEYS} selector keys"))),
+    }
+    let text = |name: &str| object.get(name).and_then(Value::as_str);
+    let choice = |name: &str, allowed: [&str; 2], problems: &mut Vec<(String, String)>| match text(name) {
+        None => allowed[0].to_owned(),
+        Some(v) if allowed.contains(&v) => v.to_owned(),
+        Some(_) => {
+            problems.push((name.to_owned(), format!("one of {}", allowed.join(", "))));
+            allowed[0].to_owned()
+        }
+    };
+    let fallback = choice("fallback", ["default", "none"], &mut problems);
+    let nodes = choice("nodeInheritance", ["none", "nearest"], &mut problems);
+    let revalidate = choice("revalidate", ["manual", "onPublish"], &mut problems);
+    let mut filter_keys = Vec::new();
+    if let Some(list) = object.get("filterKeys") {
+        match list.as_array() {
+            Some(list) if list.len() <= MAX_FILTER_KEYS => {
+                for (i, entry) in list.iter().enumerate() {
+                    match (
+                        entry.get("key").and_then(Value::as_str),
+                        entry.get("type").and_then(Value::as_str),
+                    ) {
+                        (Some(k), Some(t)) => filter_keys.push((k.to_owned(), t.to_owned())),
+                        _ => problems.push((format!("filterKeys/{i}"), "a key and a type".to_owned())),
+                    }
+                }
+            }
+            _ => problems.push(("filterKeys".to_owned(), format!("at most {MAX_FILTER_KEYS} keys"))),
+        }
+    }
+    if problems.is_empty() {
+        Ok(FieldConfig {
+            select,
+            as_of: text("asOf").map(str::to_owned),
+            fallback_default: fallback == "default",
+            node_inheritance_nearest: nodes == "nearest",
+            filter_keys,
+            revalidate_on_publish: revalidate == "onPublish",
+        })
+    } else {
+        Err(problems)
+    }
+}
+
+/// The problems of a `DEFINED_VALUES` field's `fieldTypeConfig` on save (R9), each at
+/// `fieldTypeConfig/<path>`: the shape, and (with `siblings`, the collection's other fields as
+/// `(name, column, type key)`) that every named field exists and `asOf` is a date.
+pub fn config_problems(
+    entry: Option<&FieldTypeEntry>,
+    config: Option<&Value>,
+    siblings: &[(String, Option<String>, String)],
+) -> Vec<FieldError> {
+    if !entry.is_some_and(FieldTypeEntry::is_defined_values) {
+        return Vec::new();
+    }
+    let at = |path: &str, message: String| FieldError::new(&format!("fieldTypeConfig/{path}"), "invalid", message);
+    let parsed = match parse_config(config) {
+        Ok(parsed) => parsed,
+        Err(problems) => return problems.into_iter().map(|(p, m)| at(&p, m)).collect(),
+    };
+    let mut errors = Vec::new();
+    if siblings.is_empty() {
+        return errors;
+    }
+    let find = |name: &str| siblings.iter().find(|(n, _, _)| n == name);
+    for (key, field) in &parsed.select {
+        if find(field).is_none() {
+            errors.push(at(
+                &format!("select/{key}"),
+                format!("no field '{field}' in the collection"),
+            ));
+        }
+    }
+    if let Some(as_of) = &parsed.as_of {
+        match find(as_of) {
+            Some((_, _, key)) if key == "DATE" || key == "DATETIME" => {}
+            _ => errors.push(at(
+                "asOf",
+                format!("'{as_of}' is not a DATE or DATETIME field of the collection"),
+            )),
+        }
+    }
+    errors
 }
 
 /// The value as written: `{set?, values}` (R10), split into the pin the client sent and `values`.
@@ -568,15 +694,15 @@ mod tests {
     fn items() -> Vec<Item> {
         vec![
             item(
-                json!({"key": "taxId", "type": "STRING", "required": true, "pattern": "[0-9]{3}", "readPermission": "VIEW_SETUP"}),
+                json!({"key": "taxId", "itemType": "STRING", "required": true, "pattern": "[0-9]{3}", "readPermission": "VIEW_SETUP"}),
             ),
-            item(json!({"key": "age", "type": "INTEGER", "minValue": 18})),
+            item(json!({"key": "age", "itemType": "INTEGER", "minValue": 18})),
             item(
-                json!({"key": "state", "type": "PICKLIST", "options": [{"value": "CA"}, {"value": "NY"}], "visibleWhen": {"key": "country", "op": "eq", "value": "US"}}),
+                json!({"key": "state", "itemType": "PICKLIST", "options": [{"value": "CA"}, {"value": "NY"}], "visibleWhen": {"key": "country", "op": "eq", "value": "US"}}),
             ),
-            item(json!({"key": "country", "type": "STRING", "defaultValue": "US"})),
+            item(json!({"key": "country", "itemType": "STRING", "defaultValue": "US"})),
             item(
-                json!({"key": "reason", "type": "TEXT", "requiredWhen": {"key": "age", "op": "notNull"}, "writePermission": "MANAGE_USERS"}),
+                json!({"key": "reason", "itemType": "TEXT", "requiredWhen": {"key": "age", "op": "notNull"}, "writePermission": "MANAGE_USERS"}),
             ),
         ]
     }
@@ -749,6 +875,37 @@ mod tests {
         assert_eq!(at("2025-06-01", true, &want), None, "before every period");
         assert_eq!(next_version([1, 3, 2]), 4);
         assert_eq!(next_version([]), 1);
+    }
+
+    /// R9: the config's shape and the names it uses are checked on save.
+    #[test]
+    fn field_config_is_checked() {
+        let catalog = catalog();
+        let entry = catalog.get(FIELD_TYPE);
+        let siblings = vec![
+            ("country".to_owned(), Some("country".to_owned()), "STRING".to_owned()),
+            ("hired".to_owned(), Some("hired".to_owned()), "DATE".to_owned()),
+            ("name".to_owned(), Some("name".to_owned()), "STRING".to_owned()),
+        ];
+        let ok = json!({"select": {"country": "country"}, "asOf": "hired", "nodeInheritance": "nearest", "filterKeys": [{"key": "taxId", "type": "STRING"}]});
+        assert!(config_problems(entry, Some(&ok), &siblings).is_empty());
+        let parsed = parse_config(Some(&ok)).unwrap();
+        assert!(parsed.fallback_default && parsed.node_inheritance_nearest && !parsed.revalidate_on_publish);
+        let bad = json!({"select": {"c": "nope"}, "asOf": "name", "fallback": "x"});
+        let found = config_problems(entry, Some(&bad), &[]);
+        assert_eq!(found.len(), 1, "the shape first: {found:?}");
+        let found = config_problems(
+            entry,
+            Some(&json!({"select": {"c": "nope"}, "asOf": "name"})),
+            &siblings,
+        );
+        assert_eq!(found.len(), 2);
+        assert_eq!(
+            config_problems(entry, Some(&json!({})), &siblings).len(),
+            1,
+            "select is required"
+        );
+        assert!(config_problems(catalog.get("STRING"), None, &siblings).is_empty());
     }
 
     #[test]
