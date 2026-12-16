@@ -66886,6 +66886,112 @@
           "timeoutSeconds": 10
         },
         {
+          "category": "calculations",
+          "description": "Creates a calculation run of a kind as the run's identity, with the checks of POST /api/calculation-runs (kn-dev spec p10/06 R33). The run and its plan job commit with the step, so a resumed step never makes a second run. The step does not wait: read the run's status with record.get on calculation-runs, or wait for it, then close it with calculation.close.",
+          "displayName": "Start a calculation run",
+          "errors": [
+            "Calculation.Invalid",
+            "Calculation.Forbidden",
+            "Calculation.NotFound",
+            "Calculation.Conflict",
+            "Record.ActorUnavailable"
+          ],
+          "idempotent": true,
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "asOf": {
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                "type": "string"
+              },
+              "failurePolicy": {
+                "type": "object"
+              },
+              "key": {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              "kind": {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              "params": {
+                "type": "object"
+              },
+              "reason": {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              "subjects": {}
+            },
+            "required": [
+              "kind",
+              "key"
+            ],
+            "type": "object"
+          },
+          "key": "calculation.run",
+          "kind": "core",
+          "maxTimeoutSeconds": 30,
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "run": {},
+              "status": {},
+              "subjectsFailed": {},
+              "subjectsSucceeded": {},
+              "subjectsTotal": {},
+              "version": {}
+            },
+            "type": "object"
+          },
+          "owner": "core",
+          "since": "p10/06",
+          "timeoutSeconds": 30
+        },
+        {
+          "category": "calculations",
+          "description": "Closes a CALCULATED calculation run whose failure policy is met, as the run's identity (kn-dev spec p10/06 R33). A separate step, so an approval can sit between the run and its close.",
+          "displayName": "Close a calculation run",
+          "errors": [
+            "Calculation.Invalid",
+            "Calculation.Forbidden",
+            "Calculation.NotFound",
+            "Calculation.Conflict",
+            "Record.ActorUnavailable"
+          ],
+          "idempotent": true,
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "run": {
+                "pattern": "^[0-9a-fA-F-]{36}$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "run"
+            ],
+            "type": "object"
+          },
+          "key": "calculation.close",
+          "kind": "core",
+          "maxTimeoutSeconds": 30,
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "run": {},
+              "status": {}
+            },
+            "type": "object"
+          },
+          "owner": "core",
+          "since": "p10/06",
+          "timeoutSeconds": 30
+        },
+        {
           "category": "snapshots",
           "description": "Captures a data snapshot of a spec as the run's identity, with the checks of POST /api/data-snapshots (kn-dev spec p10/07 R22). The snapshot commits with the step, so a retried or resumed step never makes a second one. As the first step of a flow it pins the run's inputs: later steps read them with snapshot.read.",
           "displayName": "Capture a data snapshot",

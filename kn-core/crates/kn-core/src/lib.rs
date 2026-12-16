@@ -15,6 +15,7 @@ pub mod audit;
 pub mod audit_chain;
 pub mod audit_writer;
 pub mod bulk_jobs;
+pub mod calculation_tools;
 pub mod calculations;
 pub mod calendar_tools;
 pub mod certificates;
@@ -624,6 +625,14 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
             .with_step(
                 snapshot_tools::READ,
                 snapshot_tools::tool(snapshot_tools::READ, snapshots_state.clone()),
+            )
+            .with_step(
+                calculation_tools::RUN,
+                calculation_tools::tool(calculation_tools::RUN, calculations_state.clone()),
+            )
+            .with_step(
+                calculation_tools::CLOSE,
+                calculation_tools::tool(calculation_tools::CLOSE, calculations_state.clone()),
             )
             .with_modules(module_actions.clone())
             .with_apis(api_slot.clone()),

@@ -2168,6 +2168,112 @@
       "since": "p10/03"
     },
     {
+      "key": "calculation.run",
+      "displayName": "Start a calculation run",
+      "category": "calculations",
+      "description": "Creates a calculation run of a kind as the run's identity, with the checks of POST /api/calculation-runs (kn-dev spec p10/06 R33). The run and its plan job commit with the step, so a resumed step never makes a second run. The step does not wait: read the run's status with record.get on calculation-runs, or wait for it, then close it with calculation.close.",
+      "kind": "core",
+      "owner": "core",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "key"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "asOf": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+          },
+          "params": {
+            "type": "object"
+          },
+          "subjects": {},
+          "failurePolicy": {
+            "type": "object"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 2000
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "run": {},
+          "version": {},
+          "status": {},
+          "subjectsTotal": {},
+          "subjectsSucceeded": {},
+          "subjectsFailed": {}
+        }
+      },
+      "errors": [
+        "Calculation.Invalid",
+        "Calculation.Forbidden",
+        "Calculation.NotFound",
+        "Calculation.Conflict",
+        "Record.ActorUnavailable"
+      ],
+      "timeoutSeconds": 30,
+      "maxTimeoutSeconds": 30,
+      "idempotent": true,
+      "since": "p10/06"
+    },
+    {
+      "key": "calculation.close",
+      "displayName": "Close a calculation run",
+      "category": "calculations",
+      "description": "Closes a CALCULATED calculation run whose failure policy is met, as the run's identity (kn-dev spec p10/06 R33). A separate step, so an approval can sit between the run and its close.",
+      "kind": "core",
+      "owner": "core",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "run"
+        ],
+        "properties": {
+          "run": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F-]{36}$"
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "run": {},
+          "status": {}
+        }
+      },
+      "errors": [
+        "Calculation.Invalid",
+        "Calculation.Forbidden",
+        "Calculation.NotFound",
+        "Calculation.Conflict",
+        "Record.ActorUnavailable"
+      ],
+      "timeoutSeconds": 30,
+      "maxTimeoutSeconds": 30,
+      "idempotent": true,
+      "since": "p10/06"
+    },
+    {
       "key": "snapshot.capture",
       "displayName": "Capture a data snapshot",
       "category": "snapshots",

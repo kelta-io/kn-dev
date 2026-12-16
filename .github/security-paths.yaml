@@ -1197,6 +1197,9 @@ paths:
   - path: /kn-core/crates/kn-core/src/calculations/
     spec: p10/06
     reason: "calculation runs: create, plan, chunk and routes act as the run's owner and write result rows in bulk"
+  - path: /kn-core/crates/kn-core/src/calculation_tools.rs
+    spec: p10/06
+    reason: "the flow tools calculation.run and calculation.close act as the flow run's identity"
   - path: /kn-protocol/openapi/core/calculation-runs.yaml
     spec: p10/06
     reason: "the calculation run contract: agent exposure refused, tree scope reach"

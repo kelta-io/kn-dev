@@ -797,6 +797,8 @@
 /kn-core/crates/kn-core/src/calculations.rs @cklinker
 # spec p10/06: calculation runs: create, plan, chunk and routes act as the run's owner and write result rows in bulk
 /kn-core/crates/kn-core/src/calculations/ @cklinker
+# spec p10/06: the flow tools calculation.run and calculation.close act as the flow run's identity
+/kn-core/crates/kn-core/src/calculation_tools.rs @cklinker
 # spec p10/06: the calculation run contract: agent exposure refused, tree scope reach
 /kn-protocol/openapi/core/calculation-runs.yaml @cklinker
 # spec p10/10: the widened reach policies of every node table and the org_assignment_node table (R9, R14)

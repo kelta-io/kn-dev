@@ -442,6 +442,52 @@ pub(crate) async fn get(
     })
 }
 
+/// R21, R25: closes `run` (locked, in `tx`): `CALCULATED` with nothing pending and the failure
+/// policy met, else `409`. The run route and the flow tool `calculation.close` share it.
+pub(crate) async fn close_in(
+    state: &Calculations,
+    tx: &mut TenantTx<'_>,
+    actor: &core_metadata::Actor,
+    correlation: &str,
+    run: &Run,
+) -> Result<kn_outbox::PendingReceipt, ApiError> {
+    if run.status == "CLOSED" {
+        return Err(error(
+            StatusCode::CONFLICT,
+            "CALCULATION_RUN_CLOSED",
+            "the run is already closed",
+            &[],
+        ));
+    }
+    let pending = store::pending_count(tx, run.id)
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    let policy = Failure::parse(&run.failure_policy).unwrap_or(Failure::Stop);
+    let failed = u64::try_from(run.subjects_failed).unwrap_or(0);
+    if run.mode != "CALCULATE" || run.status != "CALCULATED" || pending > 0 || !policy.closable(failed) {
+        return Err(error(
+            StatusCode::CONFLICT,
+            "CALCULATION_RUN_NOT_COMPLETE",
+            "the run is not complete",
+            &[("pending", json!(pending)), ("failed", json!(run.subjects_failed))],
+        ));
+    }
+    store::finish_run(tx, run.id, "CLOSED", None)
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    super::audit::record(
+        state,
+        tx,
+        actor,
+        correlation,
+        None,
+        "calculation-run.closed",
+        run,
+        &json!({"kind": run.kind, "key": run.key, "version": run.version, "subjects": run.subjects_total}),
+    )
+    .await
+}
+
 /// `GET /{slug}/api/calculation-runs/{id}/subjects` (R16).
 pub(crate) async fn subjects(
     State(state): State<Calculations>,
@@ -601,46 +647,7 @@ pub(crate) async fn patch(
                 }
             }
         } else {
-            if run.status == "CLOSED" {
-                return Err(error(
-                    StatusCode::CONFLICT,
-                    "CALCULATION_RUN_CLOSED",
-                    "the run is already closed",
-                    &[],
-                ));
-            }
-            let pending = store::pending_count(&mut opened.tx, run.id)
-                .await
-                .map_err(|e| ApiError::internal(&e))?;
-            let policy = Failure::parse(&run.failure_policy).unwrap_or(Failure::Stop);
-            let failed = u64::try_from(run.subjects_failed).unwrap_or(0);
-            if run.mode != "CALCULATE" || run.status != "CALCULATED" || pending > 0 || !policy.closable(failed) {
-                return Err(error(
-                    StatusCode::CONFLICT,
-                    "CALCULATION_RUN_NOT_COMPLETE",
-                    "the run is not complete",
-                    &[("pending", json!(pending)), ("failed", json!(run.subjects_failed))],
-                ));
-            }
-            store::finish_run(&mut opened.tx, run.id, "CLOSED", None)
-                .await
-                .map_err(|e| ApiError::internal(&e))?;
-            Some(
-                super::audit::record(
-                    &state,
-                    &mut opened.tx,
-                    &actor,
-                    request_id.as_str(),
-                    None,
-                    "calculation-run.closed",
-                    &run,
-                    &json!({
-                        "kind": run.kind, "key": run.key, "version": run.version,
-                        "subjects": run.subjects_total,
-                    }),
-                )
-                .await?,
-            )
+            Some(close_in(&state, &mut opened.tx, &actor, request_id.as_str(), &run).await?)
         };
         let after = store::get_run(&mut opened.tx, run.id)
             .await
