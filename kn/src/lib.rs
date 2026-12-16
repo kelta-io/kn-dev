@@ -119,6 +119,32 @@ mod tests {
 
     use super::*;
 
+    /// Spec p10/18 R14, R41: `compose/overlays/kms.yaml` sets the provider and declares the adapter's
+    /// endpoint (plain `http` only to loopback) and token under the names core reads, and the
+    /// stand-in runs beside `kn` so loopback reaches it.
+    #[test]
+    fn kms_overlay_declares_the_bootstrap_values() {
+        use kn_core::protection::keys::{ENDPOINT_VAR, PROVIDER_VAR, TOKEN_VAR};
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../compose/overlays/kms.yaml");
+        let text = std::fs::read_to_string(&path).unwrap();
+        let value = |name: &str| {
+            text.lines()
+                .filter_map(|line| line.trim().strip_prefix(&format!("{name}:")))
+                .map(|v| v.trim().trim_matches('"').to_owned())
+                .next()
+                .unwrap_or_else(|| panic!("the overlay declares {name}"))
+        };
+        assert_eq!(value(PROVIDER_VAR), "kms");
+        let endpoint = value(ENDPOINT_VAR);
+        assert!(
+            endpoint.starts_with("http://127.0.0.1:") || endpoint.starts_with("https://"),
+            "{endpoint}"
+        );
+        assert!(!value(TOKEN_VAR).is_empty());
+        assert!(text.contains("network_mode: \"service:kn\""), "the stand-in shares kn's network");
+        assert!(text.contains("kms-stand-in"));
+    }
+
     /// Spec p5/17 C32: kn-observability is a split binary of its own and a service of `kn`, its
     /// variables are declared, and its `seed-module` step runs after kn-notify's.
     #[tokio::test]

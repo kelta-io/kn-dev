@@ -335,3 +335,10 @@ then checks drift (spec `specs/ops/homelab-staging.md` §6 V11).
 - `kn audit redact --tenant <slug> --user <id> [--login <login>]`: removes the user's personal members
   from the tenant's stored audit rows through `audit_redact`; leaves every leaf and block valid. Needs
   the `DATABASE_*` values only. (Its audit entry `audit-row.redacted` is not written yet.)
+
+## Key provider overlay (kn-dev spec p10/18)
+
+`compose/overlays/kms.yaml` sets `KN_KEY_PROVIDER=kms`, `KN_KMS_ENDPOINT` (plain `http` only to
+loopback) and `KN_KMS_TOKEN` (test value) on `kn` and runs the stand-in (`compose/kms-stand-in`) in
+`kn`'s network namespace, publishing its control port 8200 to the host for the acceptance suite
+(`kn::tests::kms_overlay_declares_the_bootstrap_values`). `kn protection` has `rewrap-keys`.

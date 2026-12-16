@@ -95,6 +95,7 @@ pub async fn run(
             on_inval(&apply, &delivery);
             async { Ok::<(), std::convert::Infallible>(()) }
         });
+    directory.warn_local_wrapped().await;
     let tick = maintain(keys, directory, cancel.clone());
     tokio::join!(follow, tick);
     Ok(())

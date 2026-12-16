@@ -183,6 +183,10 @@
 /kn-core/crates/kn-core/migrations/0312_data_keys.sql @cklinker
 # spec p10/18: the KMS adapter protocol core calls (R13, R43)
 /kn-protocol/openapi/external/kms-adapter.v1.yaml @cklinker
+# spec p10/18: the KMS stand-in fixture: its CA and token decide what a test stack's core trusts as a KMS (R43, R44)
+/compose/kms-stand-in/ @cklinker
+# spec p10/18: the data-key admin contract: who may revoke, restore, rotate and destroy a tenant's keys (R27-R32)
+/kn-protocol/openapi/core/data-keys.yaml @cklinker
 # spec rule 10: kn-core security path (rule 10)
 /kn-core/crates/core-vault/ @cklinker
 # spec rule 10: kn-core security path (rule 10)

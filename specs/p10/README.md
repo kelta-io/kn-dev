@@ -21,7 +21,7 @@ Specs drafted 2026-12-15, each from [`../_template.md`](../_template.md), writte
 | p10/15 | [Headless customer apps](15-headless-customer-api.md) | yes |
 | p10/16 | [Vendor connectors](16-vendor-connectors.md) | yes |
 | p10/17 | [Analytics extraction](17-analytics-extraction.md) | yes |
-| p10/18 | [Envelope encryption with an external KMS](18-envelope-encryption-kms.md) | yes |
+| p10/18 | [Envelope encryption with an external KMS](18-envelope-encryption-kms.md) | yes (built) |
 | p10/19 | [The audit store and the touch SDK](19-audit-store-and-touch.md) | yes |
 | p10/20 | [Calendars and cutoffs](20-calendar-and-cutoffs.md) | yes (part 1) |
 

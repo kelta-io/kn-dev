@@ -789,3 +789,11 @@ copies) and `record_version.field_ids` (`jsonb`, attribute name to field id at w
 history follows a field's identity), in migration 0026. The migration refuses existing grants on a
 collection with `fieldGrants: false`; migration 0040 does the same for `ui-slot-assignments`,
 which joined that list after 0026 shipped.
+
+### Data keys (migration 0312, kn-dev spec p10/18)
+
+`data_key` (tenant table, forced RLS, one `ACTIVE` row per tenant and purpose), `platform_data_key`
+(no tenant column; platform purposes) and `data_key_action` (append-only log of revoke, restore,
+rotate, destroy and rewrap-keys with actor, outcome and reason). Wrapped key bytes never leave the
+key directory (`protection/keys.rs` is the only module that names the tables); no read answer holds
+them. States: `ACTIVE`, `DECRYPT_ONLY`, `REVOKED`, `DESTROYED`.

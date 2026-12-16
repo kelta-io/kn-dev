@@ -172,3 +172,12 @@ The relay runs in every `serve` process (`events.outbox.relay.*`). Runbook:
 `kn.outbox.oldest_age_seconds`, `kn.outbox.lag_seconds`, `kn.outbox.published`,
 `kn.outbox.duplicates`, `kn.outbox.transient_errors`, `kn.outbox.dead_letters`,
 `kn.outbox.dead_rows`, and the `kn.events.consumer.*` instruments.
+
+### Key events (kn-dev spec p10/18)
+
+Audit entries `data-key.created`, `.rotated`, `.revoked`, `.restored`, `.destroyed`, `.rewrapped`
+and `.provider-denied` (tenant stream) and the platform entries `key-provider.unavailable` and
+`.recovered` carry ids, purposes and KEK references only, never key bytes. A state change also
+broadcasts `kn.inval.data-key.<tenantId|platform>` on `KN_INVAL`
+(`CacheInvalidated {cache: "data-key", key: <owner>}`) so every pod drops the owner's cached keys.
+Emitted today: all but the provider-denied, unavailable and recovered entries (catalog only).

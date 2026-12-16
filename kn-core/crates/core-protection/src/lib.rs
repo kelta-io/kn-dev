@@ -109,6 +109,30 @@ mod tests {
 
     const SENTINEL: &str = "p221-sentinel-value";
 
+    /// Spec p10/18 R43: `.github/security-paths.yaml` lists this crate whole, the key module of
+    /// kn-core, the migration, the adapter contract, the data-key contract and the stand-in, each
+    /// with spec `p10/18`.
+    #[test]
+    fn security_paths_list_the_crate() {
+        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../.github/security-paths.yaml");
+        let text = std::fs::read_to_string(file).unwrap();
+        for path in [
+            "/kn-core/crates/core-protection/",
+            "/kn-core/crates/kn-core/src/protection/",
+            "/kn-core/crates/kn-core/migrations/0312_data_keys.sql",
+            "/kn-protocol/openapi/external/kms-adapter.v1.yaml",
+            "/kn-protocol/openapi/core/data-keys.yaml",
+            "/compose/kms-stand-in/",
+        ] {
+            let at = text
+                .find(&format!("- path: {path}\n"))
+                .unwrap_or_else(|| panic!("{path} is listed"));
+            let entry = &text[at..];
+            let entry = entry.split("\n  - path:").next().unwrap();
+            assert!(entry.contains("spec: p10/18"), "{path}: {entry}");
+        }
+    }
+
     /// Spec p2/21 R5. `Plain`'s `Serialize` refusal is the `compile_fail` doctest at the crate's
     /// top; this holds the name the test map gives it and checks the bound at run time too.
     #[test]

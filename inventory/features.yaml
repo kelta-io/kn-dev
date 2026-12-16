@@ -9535,11 +9535,14 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/18"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: green
   owns: []
   docs:
     - "kn-dev:specs/p10/18-envelope-encryption-kms.md"
-  tests: []
+  tests:
+    - "kn-core:crates/kn-core/src/protection/it.rs"
+    - "kn-dev:acceptance/platform/tests/data-keys.spec.ts"
+    - "kn-dev:acceptance/api/tests/field-protection.spec.ts"
   notes: ""
 
 - id: core.protection.data-key-rotation
@@ -9549,11 +9552,14 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/18"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: green
   owns: []
   docs:
     - "kn-dev:specs/p10/18-envelope-encryption-kms.md"
-  tests: []
+  tests:
+    - "kn-core:crates/kn-core/src/protection/it.rs"
+    - "kn-dev:acceptance/platform/tests/data-keys.spec.ts"
+    - "kn-dev:acceptance/api/tests/field-protection.spec.ts"
   notes: ""
 
 - id: core.protection.tenant-key-revoke
@@ -9563,11 +9569,14 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/18"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: green
   owns: []
   docs:
     - "kn-dev:specs/p10/18-envelope-encryption-kms.md"
-  tests: []
+  tests:
+    - "kn-core:crates/kn-core/src/protection/it.rs"
+    - "kn-dev:acceptance/platform/tests/data-keys.spec.ts"
+    - "kn-dev:acceptance/api/tests/field-protection.spec.ts"
   notes: ""
 
 - id: core.calendars.data

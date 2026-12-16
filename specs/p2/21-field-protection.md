@@ -1,6 +1,6 @@
 # P2.21 — Field protection
 
-> **Status:** 🟡 Built in kn-protocol (#119), kn-sdk-rust (#57, v0.21.0; kn-core pins every SDK crate to main `375986f`, which also holds `kn-rate`), kn-core (#130, migration `0032`) and kn-sdk-web (#56); the shell takes the form with its next `@kn/blocks` pin. Product decisions Q1–Q4 recorded 2026-11-06. Every internal test of §6 passes, and all 35 black-box cases passed on a local all-in-one test stack on 2026-11-07, with `kn` patched to the kn-core branch, SDK v0.21.0 and kn-edge `a9c7193`. The cohort bump (kn-dev, with p2/18: Core v0.29.1, SDK v0.22.0, Edge v0.6.3, identity v0.6.1) pins `kn` to this Core: `kn serve` builds the ring in `config_from` and `kn protection` is embedded (`kn::tests::protection_commands_are_declared`). Open: the split topology and a gate run. No gate run is implied.
+> **Status:** 🟡 Built (the key hierarchy under Annex C is now [p10/18](../p10/18-envelope-encryption-kms.md): per-owner data keys wrapped by the local ring or an external KMS, v2 envelopes) in kn-protocol (#119), kn-sdk-rust (#57, v0.21.0; kn-core pins every SDK crate to main `375986f`, which also holds `kn-rate`), kn-core (#130, migration `0032`) and kn-sdk-web (#56); the shell takes the form with its next `@kn/blocks` pin. Product decisions Q1–Q4 recorded 2026-11-06. Every internal test of §6 passes, and all 35 black-box cases passed on a local all-in-one test stack on 2026-11-07, with `kn` patched to the kn-core branch, SDK v0.21.0 and kn-edge `a9c7193`. The cohort bump (kn-dev, with p2/18: Core v0.29.1, SDK v0.22.0, Edge v0.6.3, identity v0.6.1) pins `kn` to this Core: `kn serve` builds the ring in `config_from` and `kn protection` is embedded (`kn::tests::protection_commands_are_declared`). Open: the split topology and a gate run. No gate run is implied.
 > **Repos:** kn-protocol, kn-core, kn-sdk-rust (`kn-db`), kn-dev (`kn`, acceptance); consumers kn-sdk-web, kn-shell.
 > **Extractor:** root, 2026-11-03; completed 2026-11-06. These sessions read reference Java or its spike: a distinct session implements this slice.
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505`. Vectors: spike g at `ef88109646df22b979fea913a0791732a4f6e0df`.
@@ -363,6 +363,8 @@ kn-notify and kn-identity read no record values, and kn-edge none at all: unchan
 after this slice applies these rules (Phase 2 README → Every read path).
 
 ## Annex C — Keys, rotation, rewrap
+
+> Superseded in part by [p10/18](../p10/18-envelope-encryption-kms.md): values are sealed by per-owner data keys (DEKs) wrapped by the ring or an external KMS; the ring below stays the `local` provider's KEK.
 
 **Ring.** `KELTA_ENCRYPTION_KEY` seals and opens. `KELTA_ENCRYPTION_KEY_PREVIOUS`, a new optional
 kn-core bootstrap value like `KELTA_AUTH_ISSUER_URI`, read by `kn_core::config` and declared in `kn` (comma-separated Base64 of 32 bytes each, at

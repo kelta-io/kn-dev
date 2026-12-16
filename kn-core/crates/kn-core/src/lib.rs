@@ -198,6 +198,7 @@ pub fn service(
     // names. A KMS that is down does not stop the pod: nothing calls it before the first use.
     let key_config =
         protection::keys::ProviderConfig::from(|name| std::env::var(name).ok()).map_err(|e| e.to_string())?;
+    protection::metrics::register(&field_keys);
     let key_directory = protection::keys::attach(&field_keys, db.clone(), Some(settings.clone()), key_config)
         .map_err(|e| e.to_string())?;
     let registry =

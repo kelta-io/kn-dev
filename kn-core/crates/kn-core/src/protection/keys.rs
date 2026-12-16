@@ -915,6 +915,51 @@ impl DbDirectory {
             .collect()
     }
 
+    /// R14: in `kms` mode, warns once when keys still wrapped by the `local` provider exist (a
+    /// tenant's or the platform's, any state but `DESTROYED`): the ring is still needed for them.
+    /// Counts only; it names no tenant, key or value. A store that does not answer says nothing.
+    pub async fn warn_local_wrapped(&self) {
+        if self.generator.name() != "kms" {
+            return;
+        }
+        let mut count: i64 = 0;
+        if let Ok(mut tx) = self.begin(Owner::Platform).await {
+            let query = sqlx::query_scalar::<_, i64>(
+                "SELECT count(*) FROM platform_data_key WHERE provider = 'local' AND state <> 'DESTROYED'",
+            );
+            if let Ok(n) = run!(&mut tx, query, fetch_one) {
+                count += n;
+            }
+            tx.rollback().await;
+        }
+        let tenants = {
+            let Ok(mut tx) = self.db.begin_platform(SCOPE_TX).await else {
+                return;
+            };
+            let all = registry::read_all(&mut tx).await.unwrap_or_default();
+            drop(tx.rollback().await);
+            all
+        };
+        for tenant in tenants {
+            let Ok(mut tx) = self.begin(Owner::Tenant(tenant.id.as_uuid())).await else {
+                continue;
+            };
+            let query = sqlx::query_scalar::<_, i64>(
+                "SELECT count(*) FROM data_key WHERE provider = 'local' AND state <> 'DESTROYED' AND tenant_id = $1",
+            )
+            .bind(tenant.id.as_uuid());
+            let found = run!(&mut tx, query, fetch_one);
+            tx.rollback().await;
+            count += found.unwrap_or(0);
+        }
+        if count > 0 {
+            tracing::warn!(
+                keys = count,
+                "data keys are still wrapped by the local provider: the field-key ring stays required until `protection rewrap-keys` has moved them"
+            );
+        }
+    }
+
     /// The seconds a revoke takes to reach every pod (R19): `protection.dek-cache.ttl-seconds`.
     pub fn cache_ttl_seconds(&self) -> u64 {
         self.number("protection.dek-cache.ttl-seconds", 300)

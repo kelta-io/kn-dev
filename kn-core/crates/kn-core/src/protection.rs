@@ -929,6 +929,7 @@ pub mod certificate_keys;
 pub mod jobs;
 pub mod keys;
 pub mod kms;
+pub mod metrics;
 pub mod module_keys;
 pub mod vault;
 

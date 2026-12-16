@@ -276,6 +276,12 @@ paths:
   - path: /kn-protocol/openapi/external/kms-adapter.v1.yaml
     spec: p10/18
     reason: "the KMS adapter protocol core calls (R13, R43)"
+  - path: /compose/kms-stand-in/
+    spec: p10/18
+    reason: "the KMS stand-in fixture: its CA and token decide what a test stack's core trusts as a KMS (R43, R44)"
+  - path: /kn-protocol/openapi/core/data-keys.yaml
+    spec: p10/18
+    reason: "the data-key admin contract: who may revoke, restore, rotate and destroy a tenant's keys (R27-R32)"
   - path: /kn-core/crates/core-vault/
     spec: rule 10
     reason: "kn-core security path (rule 10)"

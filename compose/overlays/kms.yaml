@@ -20,6 +20,10 @@ services:
       kn:
         condition: service_started
   kn:
+    # The stand-in shares kn's network namespace, so its control endpoints (the acceptance suite's
+    # KMS_CONTROL_URL) are published here.
+    ports:
+      - "127.0.0.1:8200:8200"
     environment:
       KN_KEY_PROVIDER: kms
       KN_KMS_ENDPOINT: http://127.0.0.1:8200

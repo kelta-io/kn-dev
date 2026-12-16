@@ -265,3 +265,15 @@ list setup-grade permissions alone.
 No secret is in a response other than the capability's, a log, a span, an event, an error, the
 tree, a version or a test row. `authz_it::vault::the_secret_reaches_no_stage_event_history_audit_or_log`
 sends canaries through create, update, test and delete and greps every place a value could land.
+
+## Envelope keys (kn-dev spec p10/18)
+
+Every vault credential is sealed with a per-tenant data key (DEK, purpose `vault`; the platform's own
+has owner `platform`), itself wrapped by a key-encryption key: the `local` ring (HKDF of
+`KELTA_ENCRYPTION_KEY`) or an external KMS through the adapter protocol
+(`kn-protocol/openapi/external/kms-adapter.v1.yaml`). A revoked tenant key makes the tenant's
+credentials unreadable (`KEY_REVOKED`) without touching other tenants. `protection status`,
+`rewrap` and `rewrap-keys` cover the key rows; the admin routes are `data-keys` and
+`data-key-actions` (`openapi/core/data-keys.yaml`, platform admin, session-only). Startup steps that
+seal read the key cache only, so the platform's vault key is warmed first. See
+`runbooks/field-keys.md`.

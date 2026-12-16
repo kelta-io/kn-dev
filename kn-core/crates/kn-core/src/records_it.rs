@@ -396,7 +396,7 @@ impl Parts {
         let emitter = crate::testing::emitter_on(db).await;
         let hooks = crate::wiring::hooks(&registry, &settings, &crate::testing::grants_on(db)).unwrap();
         let pipeline = Pipeline::new(registry.clone(), Arc::new(hooks), emitter.clone())
-            .with_field_keys(crate::testing::test_field_keys())
+            .with_field_keys(crate::testing::test_field_keys_on(db))
             .with_settings(settings.clone());
         let loader = Loader::new(registry, emitter.clone());
         let provisioner = Provisioner::new(
