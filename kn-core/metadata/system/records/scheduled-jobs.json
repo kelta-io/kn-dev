@@ -167,6 +167,19 @@
       "missedRuns": "once"
     },
     {
+      "name": "connectors-retention",
+      "description": "Deletes finished connector requests past their retention; a dry run until armed (kn-dev spec p10/16 R19).",
+      "jobType": "core.connectors.retention",
+      "parameters": {
+        "armed": false
+      },
+      "cron": "51 4 * * *",
+      "timeZone": "UTC",
+      "active": true,
+      "overlap": "skip",
+      "missedRuns": "once"
+    },
+    {
       "name": "calculations-retention",
       "description": "Deletes final calculation runs and stored inputs past their retention (kn-dev spec p10/06 R29).",
       "jobType": "core.calculations.retention",

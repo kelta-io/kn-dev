@@ -235,6 +235,11 @@ GET /{slug}/api/audit-custom-types/{id}
 DELETE /{slug}/api/audit-custom-types/{id}
 GET /{slug}/api/org-node-usage
 POST /{slug}/hooks/{*flow}
+POST /{slug}/connector-events/{*connector}
+POST /{slug}/api/connector-calls
+POST /{slug}/api/connector-inbound
+POST /{slug}/api/connector-tests
+POST /internal/connector-calls
 GET /{slug}/api/module-versions
 POST /{slug}/api/module-versions
 GET /{slug}/api/module-versions/{id}

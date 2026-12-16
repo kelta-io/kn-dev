@@ -144,7 +144,7 @@ CREATE TABLE connector_token (
     tenant_id uuid NOT NULL REFERENCES tenant (id) ON DELETE RESTRICT,
     credential_id uuid NOT NULL,
     envelope bytea NOT NULL,
-    kid bytea NOT NULL CHECK (octet_length(kid) = 8),
+    kid bytea NOT NULL CHECK (octet_length(kid) = 16),
     expires_at timestamptz NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (tenant_id, credential_id),

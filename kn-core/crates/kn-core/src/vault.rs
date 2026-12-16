@@ -26,6 +26,7 @@ pub mod api_operation;
 pub mod apns;
 pub mod capability;
 pub mod config_git;
+pub mod connector_inbound;
 pub mod credential_test;
 mod github;
 pub mod module_platform;

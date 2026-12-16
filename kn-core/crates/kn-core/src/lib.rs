@@ -496,6 +496,9 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         &realtime,
     );
     let dispatcher = webhook_registry.follow(dispatcher);
+    // Kn-dev spec p10/16 R21 (b): the inbound connectors, changed only by `ConfigChanged`.
+    let connector_registry = connectors::registry::Registry::new(db.clone(), tenants.clone());
+    let dispatcher = connectors::runtime::follow(dispatcher, connector_registry.clone());
     let dispatcher = host_data.follow(dispatcher);
     // Kn-dev spec p4/11 → Warm-up: after the user-collection registry applied a `tenant-modules`
     // change, the tenant's enabled bindings' code is compiled in the background.
@@ -731,16 +734,16 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
     );
     // Kn-dev spec p6/10 C6, C7: the api tools' caller, its own guarded client and the read
     // capability `flows.api-operation`.
-    api_slot.set(Arc::new(api_calls::caller::Caller::new(
-        db.clone(),
-        settings.clone(),
-        Arc::new(
-            kn_egress::Egress::new(&outbound.egress_roots)
-                .map_err(|e| format!("core's outbound TLS roots: {e}"))?
-                .with_lookup(api_lookup),
-        ),
-        vault::api_operation::Reader::new(db.clone(), settings.clone(), vault_emitter.clone(), field_keys.clone()),
-    )));
+    let api_egress = Arc::new(
+        kn_egress::Egress::new(&outbound.egress_roots)
+            .map_err(|e| format!("core's outbound TLS roots: {e}"))?
+            .with_lookup(api_lookup),
+    );
+    let api_reader =
+        vault::api_operation::Reader::new(db.clone(), settings.clone(), vault_emitter.clone(), field_keys.clone());
+    let api_caller =
+        api_calls::caller::Caller::new(db.clone(), settings.clone(), api_egress.clone(), api_reader.clone());
+    api_slot.set(Arc::new(api_caller.clone()));
     // Spec p3/15: the git connector, its queue kind and its drift job type.
     let config_git = config_git::ConfigGit::new(config_git::ConfigGitParts {
         db: db.clone(),
@@ -842,6 +845,30 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         core_modules::deliveries::Deliveries::new(modules_state.clone()),
     ));
     // Kn-dev spec p4/04 C30: the probe of an open breaker, one queue job per open breaker.
+    // Kn-dev spec p10/16: the connector runtime, its signed receiver and its attempt job.
+    let connectors_runtime = connectors::runtime::Connectors::new(
+        db.clone(),
+        settings.clone(),
+        tenants.clone(),
+        vault_emitter.clone(),
+        job_queue.clone(),
+        api_caller,
+        connectors::oauth2::Minter::new(
+            db.clone(),
+            settings.clone(),
+            api_egress,
+            api_reader,
+            field_keys.clone(),
+        ),
+        modules_state.clone(),
+    );
+    let connectors_state = connectors::receiver::ConnectorsState::new(
+        auth.clone(),
+        settings.clone(),
+        connector_registry,
+        vault::connector_inbound::Capability::new(db.clone(), field_keys.clone()),
+        connectors_runtime.clone(),
+    );
     let module_probes = core_modules::health::ProbeHandler(core_modules::health::Monitor::new(modules_state.clone()));
     // Kn-dev spec p4/04 C3: the flow engine's `module` tools run through the module host.
     module_actions.set(Arc::new(core_modules::actions::ActionCalls::new(modules_state.clone())));
@@ -952,6 +979,11 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
                             records.settings().clone(),
                         ),
                     ),
+                    // Kn-dev spec p10/16 R19: finished requests past their retention.
+                    (
+                        connectors::jobs::RETENTION_TYPE,
+                        connectors::jobs::Retention::new(db.clone()),
+                    ),
                     // Kn-dev spec p8/06 R14: lapsed plans, per tenant.
                     (
                         operation_plans::SWEEP_TYPE,
@@ -1015,6 +1047,11 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
                     Arc::new(audit_chain::export::Export::new(records.clone())),
                 ),
                 (config_git::PUSH_KIND, config_git.push_handler()),
+                // Kn-dev spec p10/16 R14, R15: attempts, polls, expiry and a double's callback.
+                (
+                    connectors::ATTEMPT_KIND,
+                    Arc::new(connectors::jobs::Attempts(connectors_runtime.clone())),
+                ),
                 (core_modules::installs::NOTICE_KIND, Arc::new(module_notices)),
                 (core_modules::health::PROBE_KIND, Arc::new(module_probes)),
                 (federation::DISCOVERY_KIND, federation.handler()),
@@ -1179,6 +1216,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
             token: internal_token.clone(),
         },
         certificates,
+        connectors_state,
     );
     let package_hash = registry.package().hash.clone();
     let body_limit = settings::body_limit(&settings, &tenants);
@@ -1216,6 +1254,10 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
                     // Spec p3/14 C11: the receiver answers its own problem document.
                     if webhooks::is_hook_path(head.uri.path()) {
                         return webhooks::too_large();
+                    }
+                    // Kn-dev spec p10/16 R21: so does the connectors' receiver.
+                    if connectors::receiver::is_event_path(head.uri.path()) {
+                        return connectors::receiver::too_large();
                     }
                     core_api::routes::payload_too_large(settings, id, head, too_large).await
                 }

@@ -10,7 +10,14 @@
 //! Every statement runs in a `TenantTx`; the labelled root bindings are listed in
 //! `core_connectors::scan::ROOT_BINDING_SITES` and in this crate's scan test (R39).
 
+pub mod doors;
 pub mod inbound;
+pub mod jobs;
+pub mod oauth2;
+pub mod receiver;
+pub mod registry;
+pub mod runtime;
+pub mod sender;
 pub mod store;
 
 /// The event types of R27 (`connector-request.*`), subjects `kn.connector.request.<kind>.<tenantId>`.
@@ -19,3 +26,6 @@ pub const REQUEST_CREATED: &str = "connector-request.created";
 pub const REQUEST_UPDATED: &str = "connector-request.updated";
 /// A terminal status.
 pub const REQUEST_COMPLETED: &str = "connector-request.completed";
+
+/// The queue kind of one attempt of an asynchronous call or one poll (R15).
+pub const ATTEMPT_KIND: &str = "connector.attempt";

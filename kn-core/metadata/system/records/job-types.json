@@ -787,6 +787,61 @@
       "since": "p10/07"
     },
     {
+      "key": "core.connectors.retention",
+      "displayName": "Connector request retention",
+      "description": "Deletes finished connector requests past their expiry (connectors.requests.retention-days). A request that is not finished is never deleted. A dry run until the scheduled job's armed parameter is true (kn-dev spec p10/16 R19).",
+      "owner": "core",
+      "scopes": [
+        "tenant"
+      ],
+      "runsAs": "system",
+      "parametersSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "armed": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "dryRun",
+          "cutoff",
+          "matched",
+          "deleted",
+          "remaining"
+        ],
+        "properties": {
+          "dryRun": {
+            "type": "boolean"
+          },
+          "cutoff": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "matched": {
+            "type": "integer"
+          },
+          "deleted": {
+            "type": "integer"
+          },
+          "remaining": {
+            "type": "boolean"
+          }
+        }
+      },
+      "timeoutSeconds": 600,
+      "retry": {
+        "maxAttempts": 3,
+        "backoffSeconds": 60
+      },
+      "since": "p10/16"
+    },
+    {
       "key": "core.calculations.retention",
       "displayName": "Calculation run retention",
       "description": "Deletes final CANCELLED, FAILED and VERIFY runs older than calc.retention.max-age-days (those that wrote no result rows) and, when calc.inputs.keep-days-after-close is set, the stored inputs of CLOSED runs older than that. A CLOSED run is never deleted. With both settings empty it does nothing (kn-dev spec p10/06 R29).",

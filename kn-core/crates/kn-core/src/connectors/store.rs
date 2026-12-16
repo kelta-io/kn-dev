@@ -43,6 +43,7 @@ pub struct TenantStore {
     tenant: TenantScope,
     emitter: Emitter,
     settings: StoreSettings,
+    queue: kn_jobs::JobQueue,
 }
 
 impl std::fmt::Debug for TenantStore {
@@ -58,13 +59,98 @@ fn store_error(error: impl std::fmt::Display) -> StoreError {
 
 impl TenantStore {
     /// A store of `tenant`.
-    pub fn new(db: Db, tenant: TenantScope, emitter: Emitter, settings: StoreSettings) -> Self {
+    pub fn new(
+        db: Db,
+        tenant: TenantScope,
+        emitter: Emitter,
+        settings: StoreSettings,
+        queue: kn_jobs::JobQueue,
+    ) -> Self {
         Self {
             db,
             tenant,
             emitter,
             settings,
+            queue,
         }
+    }
+
+    /// A request's status, external reference and creation time (Unix seconds); `None` when gone.
+    pub async fn peek(&self, id: Uuid) -> Result<Option<(Status, Option<String>, i64)>, StoreError> {
+        let mut tx = self.begin().await?;
+        let row: Option<(String, Option<String>, i64)> = sqlx::query_as(
+            "SELECT status, external_reference, EXTRACT(EPOCH FROM created_at)::bigint FROM connector_request \
+             WHERE tenant_id = $1 AND id = $2",
+        )
+        .bind(tx.tenant().as_uuid())
+        .bind(id)
+        .fetch_optional(tx.conn())
+        .await
+        .map_err(store_error)?;
+        tx.rollback().await.map_err(store_error)?;
+        Ok(row.and_then(|(status, reference, at)| Some((Status::parse(&status)?, reference, at))))
+    }
+
+    /// R31: one inbound delivery of `connector`, counted in its row under the lock; `Wait` is the
+    /// seconds to the next window. Called after authentication only.
+    pub async fn admit_inbound(&self, connector: &str, limits: &Limits, now: i64) -> Result<Admission, StoreError> {
+        let mut tx = self.begin().await?;
+        let tenant = tx.tenant().as_uuid();
+        sqlx::query("INSERT INTO connector_usage (tenant_id, connector) VALUES ($1, $2) ON CONFLICT DO NOTHING")
+            .bind(tenant)
+            .bind(connector)
+            .execute(tx.conn())
+            .await
+            .map_err(store_error)?;
+        let (started, count): (i64, i32) = sqlx::query_as(
+            "SELECT EXTRACT(EPOCH FROM inbound_started_at)::bigint, inbound_count FROM connector_usage \
+             WHERE tenant_id = $1 AND connector = $2 FOR UPDATE",
+        )
+        .bind(tenant)
+        .bind(connector)
+        .fetch_one(tx.conn())
+        .await
+        .map_err(store_error)?;
+        let mut usage = Usage {
+            inbound_started: started,
+            inbound_count: u32::try_from(count).unwrap_or(0),
+            ..Usage::default()
+        };
+        if let Err(seconds) = usage.admit_inbound(limits, now) {
+            return Ok(Admission::Wait(seconds));
+        }
+        sqlx::query(
+            "UPDATE connector_usage SET inbound_started_at = to_timestamp($3), inbound_count = $4 \
+             WHERE tenant_id = $1 AND connector = $2",
+        )
+        .bind(tenant)
+        .bind(connector)
+        .bind(usage.inbound_started)
+        .bind(i32::try_from(usage.inbound_count).unwrap_or(i32::MAX))
+        .execute(tx.conn())
+        .await
+        .map_err(store_error)?;
+        tx.commit().await.map_err(store_error)?;
+        Ok(Admission::Granted)
+    }
+
+    /// `QUEUED → SENDING`, attempts + 1, for a `connector.attempt` job (R15, R18); `false` when
+    /// the request is no longer queued (a cancel or another worker won).
+    pub async fn begin_attempt(&self, id: Uuid) -> Result<bool, StoreError> {
+        let mut tx = self.begin().await?;
+        let moved = sqlx::query(
+            "UPDATE connector_request SET status = 'SENDING', attempts = attempts + 1, next_attempt_at = NULL, \
+             updated_at = now() WHERE tenant_id = $1 AND id = $2 AND status = 'QUEUED'",
+        )
+        .bind(tx.tenant().as_uuid())
+        .bind(id)
+        .execute(tx.conn())
+        .await
+        .map_err(store_error)?
+        .rows_affected()
+            == 1;
+        tx.commit().await.map_err(store_error)?;
+        Ok(moved)
     }
 
     async fn begin(&self) -> Result<TenantTx<'_>, StoreError> {
@@ -221,6 +307,20 @@ impl Store for TenantStore {
                 )
                 .await?,
             );
+        }
+        if let Some(input) = &row.input {
+            // R15: the attempt's job exists if and only if the request row commits.
+            let payload = json!({
+                "requestId": id, "connector": row.connector, "operation": row.operation,
+                "idempotencyKey": row.idempotency_key, "input": input, "timeoutMs": row.timeout_ms,
+                "callerKind": row.caller_kind.as_str(), "caller": row.caller,
+                "correlation": row.correlation.as_ref().map(|c| json!({"kind": c.kind, "id": c.id})),
+            });
+            let context = kn_jobs::NodeContext::system(tx.tenant(), "core.connectors.attempt");
+            self.queue
+                .enqueue(&mut tx, &context, kn_jobs::NewJob::new(super::ATTEMPT_KIND, payload))
+                .await
+                .map_err(store_error)?;
         }
         self.commit(tx, pending).await?;
         Ok(Claim::Inserted(id))

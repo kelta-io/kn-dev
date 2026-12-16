@@ -58,6 +58,7 @@ impl Fixture {
             self.scope.clone(),
             self.emitter.clone(),
             StoreSettings::default(),
+            kn_jobs::JobQueue::core(),
         )
     }
 
@@ -88,6 +89,8 @@ fn new_row(key: &str) -> NewRow {
         request_bytes: 2,
         error: None,
         key_reaches_vendor: true,
+        input: None,
+        timeout_ms: None,
     }
 }
 
@@ -270,6 +273,7 @@ async fn two_pods_share_one_window(pool: PgPoolOptions, connect: PgConnectOption
             tenant_per_minute: 4,
             ..StoreSettings::default()
         },
+        kn_jobs::JobQueue::core(),
     );
     assert_eq!(
         tight.admit("other", &Limits::default(), 1_700_000_000).await.unwrap(),

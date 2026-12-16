@@ -1,0 +1,57 @@
+# kn-core's internal connector route (kn-dev spec p10/16 R23, R29). Never routed by the edge. Plain
+# JSON, like every internal route.
+openapi: 3.1.0
+info:
+  title: Kelta Next internal connectors
+  version: 1.0.0
+  description: |
+    Authenticated with `KN_INTERNAL_TOKEN` as `Authorization: Bearer <token>` (it only opens the
+    route and names no caller) and a signed system call `Kn-System-Call`
+    (`schemas/modules/system-call.v1.schema.json`, `aud` `kn-internal://kn-core/internal/connector-calls`).
+    The caller and the tenant come from the system call, never from the body. A call is allowed
+    only when the connector's `allowedCallers.system` lists the module **and** the platform
+    setting `connectors.system-callers` does.
+paths:
+  /internal/connector-calls:
+    post:
+      operationId: createSystemConnectorCall
+      summary: A system module calls a connector operation (caller kn-notify).
+      security:
+        - internalToken: []
+      parameters:
+        - name: Kn-System-Call
+          in: header
+          required: true
+          schema: { type: string, maxLength: 8192 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '../../schemas/connectors/connector-calls.v1.schema.json#/$defs/systemRequest' }
+      responses:
+        '200':
+          description: The call's outcome as a plain object.
+          headers:
+            Cache-Control: { schema: { const: no-store } }
+          content:
+            application/json:
+              schema: { $ref: '../../schemas/connectors/connector-calls.v1.schema.json#/$defs/result' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { description: 'A missing or wrong internal token, or a system call that fails its checks. No body.' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { description: 'The tenant is not active. No body.' }
+        '409': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        '503': { description: 'kn-identity keys unavailable. No body.' }
+components:
+  securitySchemes:
+    internalToken:
+      type: http
+      scheme: bearer
+      description: KN_INTERNAL_TOKEN.
+  responses:
+    Error:
+      description: The JSON:API error envelope (codes in errors.yaml).
+      content:
+        application/vnd.api+json:
+          schema: { $ref: '../../schemas/jsonapi/error-document.schema.json' }

@@ -54,6 +54,7 @@ pub struct CoreState {
     operation_plans: crate::operation_plans::OperationPlans,
     domains: crate::domains::api::DomainsState,
     certificates: crate::certificates::Certificates,
+    connectors: crate::connectors::receiver::ConnectorsState,
 }
 
 impl std::fmt::Debug for CoreState {
@@ -93,6 +94,7 @@ impl CoreState {
         operation_plans: crate::operation_plans::OperationPlans,
         domains: crate::domains::api::DomainsState,
         certificates: crate::certificates::Certificates,
+        connectors: crate::connectors::receiver::ConnectorsState,
     ) -> Self {
         Self {
             layers,
@@ -122,6 +124,7 @@ impl CoreState {
             operation_plans,
             domains,
             certificates,
+            connectors,
         }
     }
 }
@@ -208,6 +211,12 @@ impl FromRef<CoreState> for ModulesState {
 impl FromRef<CoreState> for crate::module_signing::ModuleSigningState {
     fn from_ref(state: &CoreState) -> Self {
         state.module_signing.clone()
+    }
+}
+
+impl FromRef<CoreState> for crate::connectors::receiver::ConnectorsState {
+    fn from_ref(state: &CoreState) -> Self {
+        state.connectors.clone()
     }
 }
 
@@ -331,6 +340,10 @@ fn table(routes: Routes<CoreState>) -> Routes<CoreState> {
     // Kn-dev spec p9/11 R23–R25: a node's usage.
     let routes = crate::node_usage::api::add::<CoreState, RecordGate>(routes);
     let routes = crate::webhooks::add(routes);
+    // Kn-dev spec p10/16 R20: the connectors' signed inbound receiver.
+    let routes = crate::connectors::receiver::add(routes);
+    let routes = crate::connectors::doors::add(routes);
+    let routes = crate::connectors::doors::add_internal(routes);
     let routes = core_modules::api::add(routes);
     let routes = core_modules::installs::api::add(routes);
     let routes = core_modules::health_api::add(routes);
@@ -542,6 +555,16 @@ mod tests {
                         "POST /hooks/{{flow}} is a public core entry"
                     );
                     assert_eq!(method, "POST", "the webhook catch-all is POST only");
+                    continue;
+                }
+                // (b) the connector receiver's catch-all takes `POST /connector-events/{connector}`.
+                "/connector-events/{*connector}" => {
+                    let entry = table.entry_of_shape("core", Method::Post, "/connector-events/{connector}");
+                    assert!(
+                        entry.is_some_and(|e| e.tree.scope == kn_routes::tree::Scope::Public),
+                        "POST /connector-events/{{connector}} is a public core entry"
+                    );
+                    assert_eq!(method, "POST", "the connector receiver is POST only");
                     continue;
                 }
                 _ => {}

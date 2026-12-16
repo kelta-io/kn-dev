@@ -126,6 +126,11 @@ pub struct NewRow {
     pub error: Option<Failure>,
     /// Whether the key reaches the vendor (R12).
     pub key_reaches_vendor: bool,
+    /// The raw input of an asynchronous call (`QUEUED`), for its `connector.attempt` job only: the
+    /// store enqueues the job in the claim's own transaction (R15). Never persisted in the row.
+    pub input: Option<Value>,
+    /// The caller's timeout, milliseconds, for the same job.
+    pub timeout_ms: Option<u64>,
 }
 
 /// A stored row, as far as a repeat needs it.
@@ -338,6 +343,8 @@ fn new_row(call: &Call<'_>, status: Status, hash: String, settings: &Settings, e
         request_bytes: call.input.to_string().len(),
         error,
         key_reaches_vendor: call.operation.idempotency_header.is_some(),
+        input: (status == Status::Queued).then(|| call.input.clone()),
+        timeout_ms: call.timeout_ms,
     }
 }
 

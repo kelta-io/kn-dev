@@ -121,6 +121,22 @@
       "responseHeaders": "api"
     },
     {
+      "id": "connectors.events",
+      "base": "root",
+      "tenant": true,
+      "path": "/connector-events/*",
+      "methods": [
+        "POST"
+      ],
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "public",
+      "maxBodyBytes": 1048576,
+      "cors": "edge",
+      "responseHeaders": "api"
+    },
+    {
       "id": "core.me.org-assignments",
       "base": "root",
       "tenant": true,
@@ -533,6 +549,51 @@
         "readMs": 35000
       },
       "maxBodyBytes": 4259840
+    },
+    {
+      "id": "core.connector-calls",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/connector-calls",
+      "methods": [
+        "POST"
+      ],
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "maxBodyBytes": 1048576
+    },
+    {
+      "id": "core.connector-inbound",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/connector-inbound",
+      "methods": [
+        "POST"
+      ],
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "maxBodyBytes": 1048576
+    },
+    {
+      "id": "core.connector-tests",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/connector-tests",
+      "methods": [
+        "POST"
+      ],
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "maxBodyBytes": 1048576
     },
     {
       "id": "core.module-quota-consumptions",

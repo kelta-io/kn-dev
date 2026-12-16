@@ -82,6 +82,22 @@ pub fn api_operation(api: &str, operation: &Value, settings: Option<&Value>) -> 
     parsed
 }
 
+/// An api-backed connector's operations (R3): the `apis` item's `items`, each with the connector's
+/// `operationSettings` for its key.
+pub fn resolve_api_operations(connector: &Connector, api: &str, items: &[Value]) -> Vec<Operation> {
+    items
+        .iter()
+        .map(|op| {
+            let key = op.get("key").and_then(Value::as_str).unwrap_or_default();
+            let extra = connector
+                .operation_settings
+                .get(key)
+                .and_then(|o| serde_json::to_value(OperationSettings::from(o)).ok());
+            api_operation(api, op, extra.as_ref())
+        })
+        .collect()
+}
+
 /// The item as `core_connectors` reads it.
 pub fn parse(record: &Record) -> Result<Connector, String> {
     let value = Value::Object(record.iter().map(|(k, v)| (k.clone(), v.clone())).collect());
@@ -220,17 +236,7 @@ impl ValidatorHook for Rules {
                                     ));
                                 }
                             }
-                            items
-                                .iter()
-                                .map(|op| {
-                                    let key = op.get("key").and_then(Value::as_str).unwrap_or_default();
-                                    let extra = connector
-                                        .operation_settings
-                                        .get(key)
-                                        .and_then(|o| serde_json::to_value(OperationSettings::from(o)).ok());
-                                    api_operation(api, op, extra.as_ref())
-                                })
-                                .collect()
+                            resolve_api_operations(&connector, api, &items)
                         }
                         None => Vec::new(),
                     },

@@ -225,6 +225,12 @@ pub const ROUTE_BODY_CAPS: &[RouteBodyCap] = &[
         setting: core_flows::webhooks::MAX_BODY_BYTES,
         derive: same,
     },
+    // Kn-dev spec p10/16 R20: a connector's inbound message.
+    RouteBodyCap {
+        path: "/connector-events/{connector}",
+        setting: crate::connectors::receiver::MAX_BODY_BYTES,
+        derive: same,
+    },
     // Kn-dev spec p6/09 C5: the file travels base64 in the create's body.
     RouteBodyCap {
         path: "/api/bulk-jobs",
