@@ -341,6 +341,8 @@ details! {
     "record.seal-overridden" => RecordSealOverridden { collection: String, rules: Vec<String>, operation: String, fields: Vec<String> }
     /// `seal-rule.changed` (kn-dev spec p2/47 R15): the rule's collection and name, and how it changed.
     "seal-rule.changed" => SealRuleChanged { collection_id: Uuid, rule: String, change: String }
+    /// `lifecycle.changed` (kn-dev spec p10/01 R32): the lifecycle's collection and name, and how it changed.
+    "lifecycle.changed" => LifecycleChanged { collection: String, lifecycle: String, change: String }
     /// `org-node.created` (kn-dev spec p9/01 R22): the new node's parent (`None` for the root) and
     /// type. Never its name or `externalKey`.
     "org-node.created" => OrgNodeCreated { parent_id: Option<Uuid>, node_type: String }

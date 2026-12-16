@@ -96,6 +96,84 @@ pub fn resource_object_value(body: Value, target: Target<'_>) -> Result<Map<Stri
     Ok(data)
 }
 
+/// `POST /api/record-transitions` (kn-dev spec p10/01 R14): the subject record's collection and
+/// id, and what the firing asks.
+///
+/// # Errors
+/// `400` at the member that is wrong.
+pub fn transition(bytes: &[u8]) -> Result<(String, String, core_metadata::lifecycles::Firing), ApiError> {
+    let mut data = resource_object(bytes, Target::Create("record-transitions"))?;
+    let attributes = match data.remove("attributes") {
+        Some(Value::Object(map)) => map,
+        None => Map::new(),
+        Some(_) => return Err(not_object("/data/attributes")),
+    };
+    let invalid = |pointer: &str, detail: &str| {
+        ApiError::new(StatusCode::BAD_REQUEST, "INVALID_PAYLOAD", detail)
+            .with_source(Source::Pointer(pointer.into()))
+    };
+    let required = |pointer: &str, detail: &str| {
+        ApiError::new(StatusCode::BAD_REQUEST, "required", detail).with_source(Source::Pointer(pointer.into()))
+    };
+    for name in attributes.keys() {
+        if !["transition", "lifecycle", "reason", "effectiveDate", "fields"].contains(&name.as_str()) {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "unknownAttribute",
+                format!("A record transition takes no attribute '{name}'"),
+            )
+            .with_source(Source::Pointer(format!("/data/attributes/{name}"))));
+        }
+    }
+    let text = |name: &str, max: usize| -> Result<Option<String>, ApiError> {
+        match attributes.get(name) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::String(s)) if s.chars().count() <= max => Ok(Some(s.clone())),
+            Some(_) => Err(invalid(
+                &format!("/data/attributes/{name}"),
+                &format!("{name} must be a string of at most {max} characters"),
+            )),
+        }
+    };
+    let transition = text("transition", 100)?
+        .filter(|t| !t.is_empty())
+        .ok_or_else(|| required("/data/attributes/transition", "transition is required"))?;
+    let effective_date = text("effectiveDate", 10)?;
+    if let Some(date) = &effective_date
+        && !(date.len() == 10
+            && date.as_bytes()[4] == b'-'
+            && date.as_bytes()[7] == b'-'
+            && date.chars().filter(|c| c.is_ascii_digit()).count() == 8)
+    {
+        return Err(invalid("/data/attributes/effectiveDate", "effectiveDate must be a date: YYYY-MM-DD"));
+    }
+    let fields = match attributes.get("fields") {
+        None | Some(Value::Null) => Record::new(),
+        Some(Value::Object(map)) => map.clone(),
+        Some(_) => return Err(not_object("/data/attributes/fields")),
+    };
+    let record = data
+        .get("relationships")
+        .and_then(|r| r.get("record"))
+        .and_then(|r| r.get("data"))
+        .and_then(Value::as_object)
+        .ok_or_else(|| required("/data/relationships/record", "the record is required"))?;
+    let (Some(Value::String(kind)), Some(Value::String(id))) = (record.get("type"), record.get("id")) else {
+        return Err(required("/data/relationships/record", "the record needs a type and an id"));
+    };
+    Ok((
+        kind.clone(),
+        id.clone(),
+        core_metadata::lifecycles::Firing {
+            lifecycle: text("lifecycle", 100)?,
+            transition,
+            reason: text("reason", 2000)?,
+            effective_date,
+            fields,
+        },
+    ))
+}
+
 /// What a write's body sends.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Sent {

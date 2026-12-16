@@ -703,6 +703,13 @@ mod tests {
             "admin",
             false,
         ),
+        // Kn-dev spec p10/01 C7.
+        ("lifecycles.max-per-collection", r#"5"#, "N", "admin", false),
+        ("lifecycles.max-states", r#"50"#, "N", "admin", false),
+        ("lifecycles.max-transitions", r#"200"#, "N", "admin", false),
+        ("lifecycles.in-use-count-cap", r#"10000"#, "N", "admin", false),
+        ("lifecycles.max-list-transitions", r#"100"#, "N", "admin", false),
+        ("lifecycles.transition-retention-days", r#"0"#, "N", "admin", false),
         // Kn-dev spec p2/48 R2.
         ("metadata.range-keys.max-per-collection", r#"4"#, "N", "admin", false),
         ("ui.menus.max-items", r#"100"#, "P T N", "admin", false),

@@ -444,17 +444,46 @@ pub(crate) async fn created(
     Ok(())
 }
 
-/// What a firing returns beside the written record (R14).
+/// The transition record a firing wrote, as the answer serves it (R14, R25).
+#[derive(Clone, Debug)]
+pub struct FiredRow {
+    /// The transition record's id.
+    pub id: Uuid,
+    /// The subject record's collection.
+    pub collection: String,
+    /// The subject record's id.
+    pub record_id: String,
+    /// The lifecycle's name.
+    pub lifecycle: String,
+    /// The transition's name.
+    pub transition: String,
+    /// The state left.
+    pub from_state: String,
+    /// The state entered.
+    pub to_state: String,
+    /// The statement.
+    pub reason: Option<String>,
+    /// The date the move takes effect.
+    pub effective_date: Option<String>,
+    /// The record version the write made.
+    pub record_version: Option<i64>,
+    /// How the write arrived.
+    pub change_source: &'static str,
+    /// The acting user.
+    pub actor: Option<Uuid>,
+    /// The flow run, when a flow fired it.
+    pub flow_run: Option<Uuid>,
+    /// The approval request, when its outcome fired it.
+    pub approval_request: Option<Uuid>,
+}
+
+/// What a firing returns: the record's write and the transition record.
 #[derive(Debug)]
 pub struct Fired {
     /// The record's write.
     pub written: Written,
-    /// The transition record's id.
-    pub id: Uuid,
-    /// The state left.
-    pub from: String,
-    /// The lifecycle's name.
-    pub lifecycle: String,
+    /// The transition record.
+    pub row: FiredRow,
 }
 
 /// Fires `firing` on record `id` (R14 to R17, R20): the record's write through every stage with the
@@ -557,12 +586,23 @@ pub async fn fire(
         .await
         .map_err(|e| WriteError::Internal(e.to_string()))?;
     written.pending.push(receipt);
-    Ok(Fired {
-        written,
+    let row = FiredRow {
         id: row_id,
-        from,
+        collection: collection.name().to_owned(),
+        record_id: written.record.get("id").and_then(Value::as_str).unwrap_or_default().to_owned(),
         lifecycle: lifecycle.name.clone(),
-    })
+        transition: transition.name.clone(),
+        from_state: from,
+        to_state: transition.to.clone(),
+        reason: firing.reason.clone(),
+        effective_date: firing.effective_date.clone(),
+        record_version: written.version,
+        change_source: firing_request.data_change_source().as_str(),
+        actor,
+        flow_run: firing_request.flow_run(),
+        approval_request: firing_request.approval_request(),
+    };
+    Ok(Fired { written, row })
 }
 
 // ---- Guards (stage 8a) ------------------------------------------------------------------------

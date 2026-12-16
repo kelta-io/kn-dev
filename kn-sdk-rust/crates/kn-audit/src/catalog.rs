@@ -1000,6 +1000,15 @@ pub const ENTRIES: &[CatalogEntry] = &[
         lane: Some(Lane::Ordinary),
         producers: &["kn-core"],
     },
+    // Kn-dev spec p10/01 R32: a lifecycle's write.
+    CatalogEntry {
+        name: "lifecycle.changed",
+        category: "config",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
     // Kn-dev spec p9/01 R22: a tenant's org tree, one event per changed facet.
     CatalogEntry {
         name: "org-node.created",

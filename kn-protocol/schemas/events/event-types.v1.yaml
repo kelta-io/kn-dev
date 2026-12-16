@@ -51,6 +51,18 @@ eventTypes:
     audit: false
     since: p1/05
     examples: [examples/record-changed.deleted.json]
+  - eventType: record.transitioned
+    displayName: "Record transitioned"
+    description: "A transition of a collection's lifecycle moved a record to another state (kn-dev spec p10/01 R20). It is enqueued in the firing's own transaction beside the record's own `record.updated` and the transition record. It holds the ids and states, never the reason, which can hold personal data."
+    category: record
+    payload: record-transitioned.v1.schema.json
+    subject: kelta.record.transitioned.<tenantId>.<collectionName>
+    stream: KELTA_RECORDS
+    scope: tenant
+    producers: ["kn-core"]
+    audit: false
+    since: p10/01
+    examples: [examples/record-transitioned.json]
   - eventType: kn.config.changed
     displayName: "Configuration changed"
     description: "A config row or platform resource changed; registries reload it."
@@ -1050,6 +1062,21 @@ eventTypes:
     detailsSchema: {"type": "object", "additionalProperties": false, "required": ["collectionId", "rule", "change"], "properties": {"collectionId": {"type": "string", "format": "uuid"}, "rule": {"type": "string", "minLength": 1, "maxLength": 100}, "change": {"enum": ["created", "updated", "deleted"]}}}
     since: p2/47
     examples: [examples/audit.seal-rule.changed.json]
+  - eventType: lifecycle.changed
+    displayName: "Lifecycle changed"
+    description: "A lifecycle was created, changed in who may move a record where (its field, states, transitions, guards, permissions or active flag) or deleted (kn-dev spec p10/01 R32). The target is the lifecycles row; details hold the collection name, the lifecycle name and how it changed."
+    category: config
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.lifecycle.changed
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: warning
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["collection", "lifecycle", "change"], "properties": {"collection": {"type": "string", "minLength": 1, "maxLength": 63}, "lifecycle": {"type": "string", "minLength": 1, "maxLength": 100}, "change": {"enum": ["created", "updated", "deleted"]}}}
+    since: p10/01
+    examples: [examples/audit.lifecycle.changed.json]
   - eventType: org-node.created
     displayName: "Org node created"
     description: "A node was created in the tenant's org tree, by a node write or, for the root, at provisioning (kn-dev spec p9/01 R7, R22). The target is the org-nodes row; details hold its parent (null for the root) and its type, never its name or externalKey."

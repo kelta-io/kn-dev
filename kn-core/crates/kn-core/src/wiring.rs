@@ -66,6 +66,9 @@ pub fn reserved_segments() -> Vec<String> {
     kernel.insert(crate::org_lifecycle::OFFBOARDINGS.to_owned());
     // `/api/org-node-email-domain-checks` (`POST`, kn-dev spec p9/09 R9): the same.
     kernel.insert(crate::email_domains::CHECKS.to_owned());
+    // `/api/record-transitions` (`POST`, kn-dev spec p10/01 R14): the same; its reads are the generic
+    // record routes.
+    kernel.insert(core_model::RECORD_TRANSITIONS.to_owned());
     let table = crate::routes::route_table();
     core_api::routes::reserved_names(
         table.iter().map(|route| route.path),

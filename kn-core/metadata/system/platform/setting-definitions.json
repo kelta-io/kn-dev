@@ -8846,6 +8846,102 @@
       ],
       "exposure": "platform",
       "protected": true
+    },
+    {
+      "key": "lifecycles.max-per-collection",
+      "label": "Lifecycles per collection",
+      "description": "How many active lifecycles one collection can hold, one per picklist field it binds (kn-dev spec p10/01 R1).",
+      "category": "lifecycles",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 50
+      },
+      "default": 5,
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "lifecycles.max-states",
+      "label": "States per lifecycle",
+      "description": "The most states one lifecycle can hold (kn-dev spec p10/01 R3).",
+      "category": "lifecycles",
+      "schema": {
+        "type": "integer",
+        "minimum": 2,
+        "maximum": 500
+      },
+      "default": 50,
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "lifecycles.max-transitions",
+      "label": "Transitions per lifecycle",
+      "description": "The most transitions one lifecycle can hold (kn-dev spec p10/01 R4).",
+      "category": "lifecycles",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 2000
+      },
+      "default": 200,
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "lifecycles.in-use-count-cap",
+      "label": "In-use count cap",
+      "description": "The most records counted when a state a lifecycle change removes is still in use; past it the answer says the count is capped (kn-dev spec p10/01 R10).",
+      "category": "lifecycles",
+      "schema": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 1000000
+      },
+      "default": 10000,
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "lifecycles.max-list-transitions",
+      "label": "Rows with next transitions",
+      "description": "The most rows of a list page that may carry meta.transitions with withTransitions=true (kn-dev spec p10/01 R19).",
+      "category": "lifecycles",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000
+      },
+      "default": 100,
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "lifecycles.transition-retention-days",
+      "label": "Transition record retention",
+      "description": "The age in days after which transition records are deleted; 0 keeps them (kn-dev spec p10/01 R27).",
+      "category": "lifecycles",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 36500
+      },
+      "default": 0,
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin"
     }
   ]
 }

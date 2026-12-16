@@ -715,6 +715,8 @@ enum Op {
     Get(String),
     Create(Bytes),
     Update(String, Bytes),
+    /// `POST /api/record-transitions` (kn-dev spec p10/01 R14): the subject record's id and the body.
+    Transition(String, Bytes),
     Delete(String),
     /// `_history` (spec p1/03 → History contract).
     History(String),
@@ -792,7 +794,7 @@ impl Op {
             | Op::Diff(_)
             | Op::Aggregate => Operation::Read,
             Op::Create(_) => Operation::Create,
-            Op::Update(..) | Op::Revert(..) => Operation::Update,
+            Op::Update(..) | Op::Transition(..) | Op::Revert(..) => Operation::Update,
             Op::Delete(_) => Operation::Delete,
         }
     }
@@ -1070,6 +1072,8 @@ enum Done {
     Read(Answer),
     /// A write, its events not yet committed.
     Write(core_metadata::Written),
+    /// A firing (kn-dev spec p10/01 R14): the record's write and the transition record it made.
+    Transition(Box<core_metadata::lifecycles::Fired>),
 }
 
 /// What steps 4 to 7 admitted.
@@ -1465,7 +1469,7 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
     }
     // 4.
     let resource = match op {
-        Op::Update(id, _) | Op::Delete(id) | Op::Revert(id, _) => Some(id.as_str()),
+        Op::Update(id, _) | Op::Transition(id, _) | Op::Delete(id) | Op::Revert(id, _) => Some(id.as_str()),
         _ => None,
     };
     if operation.is_write() {
@@ -1558,7 +1562,11 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
         return Ok(ctx.document(StatusCode::CREATED, &document.to_value()));
     }
     let created = matches!(op, Op::Create(_));
-    let status = if created { StatusCode::CREATED } else { StatusCode::OK };
+    let status = if created || matches!(op, Op::Transition(..)) {
+        StatusCode::CREATED
+    } else {
+        StatusCode::OK
+    };
     let location = data
         .pointer("/links/self")
         .and_then(Value::as_str)
@@ -1794,9 +1802,13 @@ async fn within<G: Gate>(
         Err(failure) => return Err(explain(state, tx, &resolved, failure).await),
     };
     state.engine.check_definition(tx, &resolved).await?;
-    let mut written = match done {
+    let (mut written, fired) = match done {
         Done::Read(answer) => return Ok(Entered::Read(answer)),
-        Done::Write(written) => written,
+        Done::Write(written) => (written, None),
+        Done::Transition(fired) => {
+            let core_metadata::lifecycles::Fired { written, row } = *fired;
+            (written, Some(row))
+        }
     };
     // Spec p2/24 R11: a write response is projected like a read, by the caller's read scope, and
     // never echoes the stored row. Without READ on the written row it is a receipt.
@@ -1861,6 +1873,16 @@ async fn within<G: Gate>(
     } else {
         Some(jsonapi::receipt(collection, &written.record, &ctx.links).map_err(document_error)?)
     };
+    // Kn-dev spec p10/01 R14: a firing answers with the transition record, and the record's new
+    // `ETag` in `meta.record`.
+    let mut record_tag = None;
+    if let Some(row) = &fired {
+        record_tag = read_scope
+            .as_ref()
+            .filter(|scope| scope.admits_field("updatedAt"))
+            .and_then(|_| etag::header_of(&written.record));
+        data = Some(transition_resource(row, &ctx.links, record_tag.as_ref()));
+    }
     state.engine.check_definition(tx, &resolved).await?;
     // Kn-dev spec p5/02 C3, p5/06: the lockout guard, once, after a write of a collection that can
     // change whether a method is usable and before the commit.
@@ -1939,6 +1961,7 @@ async fn within<G: Gate>(
     let tag = read_scope
         .as_ref()
         .filter(|scope| scope.admits_field("updatedAt"))
+        .filter(|_| fired.is_none())
         .and_then(|_| etag::header_of(&written.record));
     Ok(Entered::Write(Box::new(Wrote {
         written,
@@ -2486,6 +2509,17 @@ async fn perform<G: Gate>(
                 .await
                 .map_err(|e| redacted(e, entry().ok().as_deref()))
                 .map_err(|e| Failure::from(e).at_relationships(&relationships))?
+        }
+        Op::Transition(id, bytes) => {
+            let (_, _, firing) = body::transition(bytes)?;
+            definition(Some(id), None)?;
+            let if_match = etag::if_match(&head.headers);
+            let fired = state
+                .engine
+                .transition(tx, &request()?, collection, id, &firing, if_match.as_deref(), scope.conditions())
+                .await
+                .map_err(|e| redacted(e, entry().ok().as_deref()))?;
+            return Ok(Done::Transition(Box::new(fired)));
         }
         Op::Revert(id, bytes) => {
             // Spec p2/30 § 4: no restore of a record, answered before anything reads a version.
@@ -3241,6 +3275,70 @@ pub async fn create<G: Gate>(
     bytes: Bytes,
 ) -> Response {
     handle(&state, request_id, head, &collection, Op::Create(bytes)).await
+}
+
+/// `POST /{slug}/api/record-transitions` (kn-dev spec p10/01 R14): fires one transition on one
+/// record. The body names the record, so the write is the record collection's own entry.
+pub async fn record_transition<G: Gate>(
+    State(state): State<RecordsState<G>>,
+    request_id: RequestId,
+    head: RequestHead,
+    bytes: Bytes,
+) -> Response {
+    match body::transition(&bytes) {
+        Ok((collection, id, _)) => handle(&state, request_id, head, &collection, Op::Transition(id, bytes)).await,
+        Err(error) => context(request_id, &head, &state.settings).error(error),
+    }
+}
+
+/// `GET /{slug}/api/record-transitions`: the generic list of the collection (kn-dev spec p10/01
+/// R28); the create's own path would otherwise answer a `GET` `405`, since a static path wins
+/// over `/{slug}/api/{collection}` for every method.
+pub async fn record_transitions_list<G: Gate>(
+    state: State<RecordsState<G>>,
+    request_id: RequestId,
+    head: RequestHead,
+    Path(slug): Path<String>,
+) -> Response {
+    list(state, request_id, head, Path((slug, core_model::RECORD_TRANSITIONS.to_owned()))).await
+}
+
+/// The transition record a firing wrote, as a resource object (kn-dev spec p10/01 R14, R25).
+fn transition_resource(
+    row: &core_metadata::lifecycles::FiredRow,
+    links: &LinkBuilder,
+    record_tag: Option<&HeaderValue>,
+) -> Value {
+    let id = row.id.to_string();
+    let to_one = |kind: &str, id: Option<Uuid>| {
+        json!({ "data": id.map(|id| json!({ "type": kind, "id": id.to_string() })) })
+    };
+    let mut resource = json!({
+        "type": "record-transitions",
+        "id": id,
+        "attributes": {
+            "collection": row.collection,
+            "lifecycle": row.lifecycle,
+            "transition": row.transition,
+            "fromState": row.from_state,
+            "toState": row.to_state,
+            "reason": row.reason,
+            "effectiveDate": row.effective_date,
+            "recordVersion": row.record_version,
+            "changeSource": row.change_source,
+        },
+        "relationships": {
+            "record": { "data": { "type": row.collection, "id": row.record_id } },
+            "actor": to_one("users", row.actor),
+            "flowRun": to_one("flow-runs", row.flow_run),
+            "approvalRequest": to_one("approval-requests", row.approval_request),
+        },
+        "links": { "self": links.path(&["record-transitions", &id]) },
+    });
+    if let Some(tag) = record_tag {
+        resource["meta"] = json!({ "record": { "etag": String::from_utf8_lossy(tag.as_bytes()) } });
+    }
+    resource
 }
 
 /// `GET /{slug}/api/{collection}/{id}`.

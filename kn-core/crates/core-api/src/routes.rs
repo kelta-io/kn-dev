@@ -87,6 +87,9 @@ where
 {
     routes
         .post_api("/{slug}/api/formula-checks", &NONE, records::formula_check::<G>)
+        // Kn-dev spec p10/01 R14: the transition engine's one route.
+        .post_api("/{slug}/api/record-transitions", &NONE, records::record_transition::<G>)
+        .get_api("/{slug}/api/record-transitions", &LIST, records::record_transitions_list::<G>)
         // Kn-dev spec p10/02 R1: the Atomic Operations extension, on this route only.
         .post_api(
             crate::atomic::PATH,

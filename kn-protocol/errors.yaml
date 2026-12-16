@@ -1294,6 +1294,30 @@ codes:
     detail: "A collection can hold at most <n> seal rules"
     since: p2/47
     description: "A create in `seal-rules` over `metadata.seal-rules.max-per-collection` (kn-dev spec p2/47 R2). `meta.limit` is the limit; inactive rules count."
+  - code: TRANSITION_NOT_ALLOWED
+    status: 409
+    title: Conflict
+    detail: "Transition '<name>' does not leave state '<state>'"
+    since: p10/01
+    description: "A `POST /api/record-transitions` (or a flow's `record.transition`, or an approval outcome's transition) whose record is not in a `from` state of the named transition, or whose transition is `approvalOnly` and not fired by an approval outcome (kn-dev spec p10/01 R15, R18, R22, R23). It is answered after the seal, the approval lock and the stale-write check and before the permission and the inputs. `meta.state` is the record's state, `meta.transition` the requested name and `meta.allowedTransitions` the names the caller may fire now, never a guard reason. A concurrent firing that wins the row lock makes the second answer this."
+  - code: TRANSITION_GUARD_FAILED
+    status: 422
+    title: Unprocessable Entity
+    detail: "The guard's own message"
+    since: p10/01
+    description: "A transition's `guard` is false on the record as the firing would leave it (kn-dev spec p10/01 R5, R15). `detail` is the transition's `guardMessage` as written; `meta.lifecycle` and `meta.transition` name them, never a field value. Nothing is written."
+  - code: TRANSITION_GUARD_ERROR
+    status: 409
+    title: Conflict
+    detail: "The guard of transition '<name>' of lifecycle '<name>' could not be evaluated"
+    since: p10/01
+    description: "A transition's guard could not be evaluated, so the firing is refused rather than let through (kn-dev spec p10/01 R30). `meta.lifecycle` and `meta.transition` name them. No permission reaches it."
+  - code: LIFECYCLE_LIMIT
+    status: 409
+    title: Conflict
+    detail: "A collection can hold at most <n> active lifecycles"
+    since: p10/01
+    description: "A create or activation of a `lifecycles` item over `lifecycles.max-per-collection` (kn-dev spec p10/01 R1). `meta.limit` is the limit."
   - code: APPROVAL_PENDING
     status: 409
     title: Conflict
@@ -2467,7 +2491,19 @@ constraints:
     description: "An `egress-hosts` `port` that the platform setting `net.egress.allowed-ports` does not list (kn-dev spec p6/10 C2). Pointer `/data/attributes/port`."
   - code: systemCollection
     since: p2/47
-    description: "A `seal-rules` write whose `collectionId` names a system collection (kn-dev spec p2/47 R2): a seal belongs to a user collection. Pointer `/data/attributes/collectionId`."
+    description: "A `seal-rules` write whose `collectionId` names a system collection (kn-dev spec p2/47 R2): a seal belongs to a user collection. Pointer `/data/attributes/collectionId`. (kn-dev spec p10/01 R1) A `lifecycles` write whose `collection` names a system collection, pointer `/data/attributes/collection`."
+  - code: transitionManaged
+    since: p10/01
+    description: "A write that changes a field an active lifecycle binds, by any caller but the transition engine (kn-dev spec p10/01 R11, R12): a `PATCH`, a flow's `record.update`, a bulk row, an import, a cascade clear, or a create naming a state outside the lifecycle's `createStates`. An approval process's `fieldUpdates` entry that names such a field is refused on save with it (R13). Pointer `/data/attributes/<field>`; a write that supplies the stored value is no change and is not refused."
+  - code: lifecycleField
+    since: p10/01
+    description: "A `lifecycles` item whose `field` is not a single-valued, restricted `PICKLIST` that is writable, not computed, not encrypted, not immutable and not system-maintained (kn-dev spec p10/01 R2). Pointer `/data/attributes/field`."
+  - code: lifecycleState
+    since: p10/01
+    description: "A `lifecycles` item whose states do not match its picklist or whose graph has a state no path reaches (kn-dev spec p10/01 R3, R9): a state that is not an option, an active option that is not a state, an `initialState` or `createStates` entry that is not a state, a transition naming a state outside `states`, or an unreachable state (`meta.unreachable`). Pointer under `/data/attributes/states` or `/transitions/<i>/from`."
+  - code: lifecycleTransition
+    since: p10/01
+    description: "A `lifecycles` transition that is not a stage change or leaves a final state (kn-dev spec p10/01 R4): `to` is in `from`, or a final state is in `from`. Pointer `/data/attributes/transitions/<i>/to` or `/from`."
   - code: headerNotAllowed
     since: p6/10
     description: "A header name an outside call may not set (kn-dev spec p6/10 C5, C6): an `apis` operation's `parameters.headers` property on the deny list (`Authorization`, `Proxy-Authorization`, `Cookie`, `Host`, `Content-Length`, `Content-Type`, `Content-Encoding`, `Accept-Encoding`, `Transfer-Encoding`, `Connection`, `Keep-Alive`, `TE`, `Trailer`, `Upgrade`, `Idempotency-Key`, `Forwarded`, `Proxy-*`, `Sec-*`, `X-Forwarded-*`, any case) or equal to the API key credential's header `name`, pointer at the property in `/data/attributes/operations/<n>/parameters/headers/properties`; or an `api-key` credential whose `properties.name` is on the deny list while `properties.in` is `header`, pointer `/data/attributes/properties/name`."
@@ -2829,6 +2865,21 @@ meta:
   - key: collection
     since: p8/06
     description: "The system collection whose `agent.write` is `plan`, on a delegated records write refused `OPERATION_NEEDS_APPROVAL` (kn-dev spec p8/06 R8). (kn-dev spec p2/47 R6) The collection a `RECORD_SEALED` or `SEAL_RULE_ERROR` write was refused in."
+  - key: allowedTransitions
+    since: p10/01
+    description: "The names of the transitions the caller may fire on the record now, on `TRANSITION_NOT_ALLOWED` (kn-dev spec p10/01 R18)."
+  - key: transition
+    since: p10/01
+    description: "The transition a `TRANSITION_NOT_ALLOWED`, `TRANSITION_GUARD_FAILED` or `TRANSITION_GUARD_ERROR` is about."
+  - key: lifecycle
+    since: p10/01
+    description: "The lifecycle a `TRANSITION_GUARD_FAILED` or `TRANSITION_GUARD_ERROR` is about."
+  - key: state
+    since: p10/01
+    description: "The record's state on `TRANSITION_NOT_ALLOWED` (kn-dev spec p10/01 R18)."
+  - key: unreachable
+    since: p10/01
+    description: "The states of a `lifecycles` item no path reaches, on `lifecycleState` (kn-dev spec p10/01 R9)."
   - key: lid
     since: p10/02
     description: "The client's `lid` of the operation an error of a `POST /api/operations` belongs to, when the operation has one (kn-dev spec p10/02 R13)."

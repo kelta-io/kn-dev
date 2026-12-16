@@ -1130,6 +1130,38 @@ impl Engine {
         Ok(written)
     }
 
+    /// Fires a transition on record `raw` (kn-dev spec p10/01 R14 to R17): the record's update
+    /// through every stage with the transition as its one writer of the bound field, and the
+    /// transition record. `if_match` and `conditions` are an update's.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn transition(
+        &self,
+        tx: &mut TenantTx<'_>,
+        request: &Request<'_>,
+        collection: &Collection,
+        raw: &str,
+        firing: &core_metadata::lifecycles::Firing,
+        if_match: Option<&str>,
+        conditions: &[Condition],
+    ) -> Result<core_metadata::lifecycles::Fired, EngineError> {
+        let id = record_id(collection, raw)?;
+        let precondition = |stored: &Record| scoped_etag(stored, conditions, if_match);
+        let mut fired = core_metadata::lifecycles::fire(
+            &self.pipeline,
+            &mut Tx::Tenant(tx),
+            request,
+            collection,
+            id,
+            firing,
+            false,
+            &precondition,
+        )
+        .await
+        .map_err(|e| write_error(collection, Write::Update, &firing.fields, Some(raw), e))?;
+        fired.written.record = served(collection, fired.written.record);
+        Ok(fired)
+    }
+
     /// The admission of a `PATCH` of `raw` with no body and no write: what [`Engine::update`]
     /// runs before its stages (the locked record, in `conditions` or a missing one, then the
     /// caller's admission and stage 1a; `Pipeline::admit_update`). The stored record.
