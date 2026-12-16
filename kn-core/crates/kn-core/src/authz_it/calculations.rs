@@ -337,3 +337,26 @@ async fn a_cancelled_run_is_purged_with_its_rows(pool: PgPoolOptions, connect: P
     }
     panic!("the run was never purged");
 }
+
+/// R28: planning more subjects than the month's quota fails the run `QUOTA_EXCEEDED`.
+#[sqlx::test(migrations = false)]
+async fn a_run_over_the_subject_quota_fails(pool: PgPoolOptions, connect: PgConnectOptions) {
+    *TEST_ENGINES.lock().unwrap() = Some(Arc::new(Fake));
+    let h = Harness::with_settings(pool, connect, &[("quota.calculation-subjects-per-month", "2")]).await;
+    setup(&h, 5).await;
+    let (status, body) = create_run(&h, "q", json!({})).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let row = {
+        let id = resource_id(&body);
+        for _ in 0..600 {
+            let row = run_row(&h, &id).await;
+            if row["status"] == json!("FAILED") {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        run_row(&h, &id).await
+    };
+    assert_eq!(row["status"], json!("FAILED"), "{row}");
+    assert_eq!(row["errorCode"], json!("QUOTA_EXCEEDED"), "{row}");
+}
