@@ -1,0 +1,27 @@
+{
+  "description": "Shared decision-table vectors (kn-dev spec p10/05 R25): the same inputs and definition give the same answer on every pod, in every runtime that evaluates a table.",
+  "table": {
+    "name": "approval-level",
+    "inputs": [
+      {"name": "amount", "type": "NUMBER", "required": true},
+      {"name": "region", "type": "TEXT"}
+    ],
+    "outputs": [
+      {"name": "level", "type": "NUMBER"},
+      {"name": "rate", "type": "NUMBER"}
+    ],
+    "hitPolicy": "first",
+    "noMatch": "empty",
+    "rows": [
+      {"name": "big-eu", "when": "amount > 10000 && region == 'EU'", "then": {"level": 2, "rate": "0.07"}},
+      {"name": "big", "when": "amount > 10000", "then": {"level": 2, "rate": "0.05"}},
+      {"name": "mid", "when": "amount > 1000", "then": {"level": 1, "rate": 0.05}}
+    ]
+  },
+  "cases": [
+    {"inputs": {"amount": 20000, "region": "EU"}, "expect": {"matched": true, "row": {"index": 0, "name": "big-eu"}, "outputs": {"level": 2, "rate": "0.07"}}},
+    {"inputs": {"amount": "20000", "region": "US"}, "expect": {"matched": true, "row": {"index": 1, "name": "big"}, "outputs": {"level": 2, "rate": "0.05"}}},
+    {"inputs": {"amount": 1500}, "expect": {"matched": true, "row": {"index": 2, "name": "mid"}, "outputs": {"level": 1, "rate": 0.05}}},
+    {"inputs": {"amount": 5}, "expect": {"matched": false, "row": null, "outputs": {"level": null, "rate": null}}}
+  ]
+}

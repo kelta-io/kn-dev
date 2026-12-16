@@ -1214,6 +1214,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "core-decisions"
+version = "0.0.0"
+dependencies = [
+ "core-catalogs",
+ "core-formula",
+ "jiff",
+ "rust_decimal",
+ "serde_json",
+]
+
+[[package]]
 name = "core-documents"
 version = "0.0.0"
 dependencies = [
