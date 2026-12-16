@@ -56,7 +56,7 @@ suites:                                # in run order
   - { id: kn-campaigns, group: campaigns, dir: acceptance/tenant-modules, testDir: ".", fixture: kn-tenant-modules, grep: "@p6-08", cases: 26, timeout: 3600 }
   - { id: kn-conformance-campaigns, group: campaigns, dir: acceptance/modules, env: { TARGETS: kn-campaigns }, probes: { conformance.sh: 41 } }
   # Bulk record jobs (spec p6/09; joined by spec p6/11 C9): acceptance/automation's bulk-jobs.spec.ts.
-  - { id: kn-bulk-jobs, group: bulk-jobs, dir: acceptance/automation, fixture: kn-automation, grep: "@p6-09", cases: 36, timeout: 1800 }
+  - { id: kn-bulk-jobs, group: bulk-jobs, dir: acceptance/automation, fixture: kn-automation, grep: "@p6-09", cases: 37, timeout: 1800 }
 exclude:
   - case: "acceptance/modules/conformance-files.sh › *"
     topologies: [all-in-one]
