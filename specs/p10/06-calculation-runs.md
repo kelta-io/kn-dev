@@ -1,6 +1,6 @@
 # P10.06 — Calculation runs: deterministic fan-out over a set of subjects, versioned and replayable
 
-> **Status:** ⚪ Draft (2026-12-15). Security slice: it adds a platform writer (`PlatformWriter::CALCULATIONS`,
+> **Status:** 🟡 Partly built (2026-12-16): the wasm calculator world (R2 wasm half, R3) and the pure crate `core-calculations` (R8 stages, R24 policy, R32 hashing) are built and tested; the run engine, collections, migration, settings, routes, flow tools, audit events and acceptance are **not built** (see Implementation outcomes). Originally ⚪ Draft (2026-12-15). Security slice: it adds a platform writer (`PlatformWriter::CALCULATIONS`,
 > `core-metadata/src/actor.rs`), a capability kind in the wasm sandbox (`core-wasm`, `kn:extension`) and a
 > run that writes records as a user who is not on the request (as spec p6/09). Craig reviews the spec; the
 > reviewer bot reviews it too.
@@ -253,3 +253,13 @@ chunk, reading a lineage), `kn-sdk-rust/CLAUDE.md` (the calculator guest), `kn-d
 chunk jobs run in their tenant's `TenantTx`, `inventory/features.yaml` (three rows), `specs/p10/README.md`
 index, this status line. A **security PR**: it changes `core-metadata/src/actor.rs`, `core-wasm/` and
 `core-modules/`, so it waits for Craig's review.
+
+## 9. Implementation outcomes (2026-12-16)
+
+Built, in `feature/p10-all`:
+
+- **R3, C2, wasm half of R2.** `kn-protocol/wit/kn-extension/calculator.wit` (`calculate: func(input: string) -> calculation-verdict`, `ok(string)` or `refused(refusal{code, cause})`) and `calculation.wit` (world `calculation`: imports `log`, exports `calculator`). `core_wasm::check::CALCULATION_WORLD` (`kn:extension/calculation@1.0.0`) is a second world in `WORLDS`: the export must be `calculator`, and only `kn:extension/log` and `types` may be imported, so a guest that links WASI (clocks, random, files, environment, sockets) or `records` is `WASM_IMPORT_NOT_ALLOWED`. `Sandbox::compile_calculator` and `Sandbox::calculate` (new `calculate.rs`) run a call with fuel, memory and deadline limits and a frozen clock, and check the verdict against R10's output-size cap and the refusal's code grammar. A float or other shape check of the result document is the engine's job (`core_calculations::hash::floats`).
+- **Guest fixture.** `core-wasm/tests/calculator-guest` (`build.sh`) builds `calculator-probe.wasm` (a core module for `wasm32-unknown-unknown`, made a component in the tests as the render probe is) and `calculator-std.wasm` (the same source for `wasm32-wasip2`, whose WASI imports the check refuses). Both are committed with their `.sha256`; the test `the_calculator_probes_are_the_vendored_builds` pins them.
+- **R8, R24, R32** as pure code in `core-calculations` (`stages`, `policy`, `hash`) and the shared vectors `kn-protocol/schemas/calculations/hash-vectors.json`.
+
+Not built (each is a follow-up slice; nothing below is half-wired): the `calculation-kinds` and `calculation-runs` collections and their migration (`calculation_subject`, `calculation_subject_input`), `PlatformWriter::CALCULATIONS` and change source `CALCULATION`, the queue kinds `core.calculation.*`, create/plan/chunk/cancel/close/retry/verify (R6, R7, R9 to R21, R25, R27 to R31), the `calc.*` settings and quota (R26, R28), `RUN_CALCULATIONS` (R22), the flow tools (R33), audit events (R34), error codes (C9), the OpenAPI file, the `action` engine and R31's sampled check, the kn-sdk-rust calculator SDK (`kn_module::calculator::tests::hash_vectors`), `capabilities.calculators` in the manifest, the acceptance spec, and the runbook. The open questions of section 5 keep their recommendations.

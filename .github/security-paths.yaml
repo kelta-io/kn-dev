@@ -747,6 +747,9 @@ paths:
   - path: /kn-core/crates/core-jobs/
     spec: p9/06
     reason: "schedules at the root, fan-out over a node type, runAs at the root (R21–R25)"
+  - path: /kn-core/crates/core-calculations/
+    spec: p10/06
+    reason: "canonical hashes of a run's inputs and results, its stages and failure policy: what replay and close rest on (R8, R24, R32)"
   - path: /kn-core/crates/core-calendars/
     spec: p10/20
     reason: "decides when scheduled jobs run, whether a day is a working day and when a period's cutoff passes (R10–R14, R21–R24)"
