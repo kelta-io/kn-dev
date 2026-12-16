@@ -114,6 +114,17 @@ fn every_collection_is_served_at_api_name() {
             "bulk-job-results",
             "document-templates",
             "document-assets",
+            "org-assignment-nodes",
+            "connector-events",
+            "connector-requests",
+            "connectors",
+            "calculation-kinds",
+            "calculation-runs",
+            "analytics-schemas",
+            "reach-relations",
+            "decision-tables",
+            "field-definition-sets",
+            "field-definitions",
         ]
         .contains(&collection.name())
         {

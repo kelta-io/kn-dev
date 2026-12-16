@@ -472,6 +472,11 @@ fn raw_sql_reads_are_the_checked_list() {
             // org-node closure; `audit.record` reads a tenant's `audit_custom_type` row; neither
             // serves a record field.
             "core-metadata/src/touch.rs",
+            // Kn-dev spec p10/11 R11, R17: the definition sets and items a write resolves.
+            "core-metadata/src/defined_write.rs",
+            "core-metadata/src/defined_sets.rs",
+            "core-metadata/src/tombstone.rs",
+            "kn-core/src/protection/keys.rs",
             "kn-core/src/record_tools/audit_record.rs",
             // Kn-dev spec p10/01 R17: the lifecycle engine appends the `record_transition` row of a
             // firing and looks a collection's id up by name; it serves no record field (the rows
@@ -538,6 +543,8 @@ fn raw_sql_reads_are_the_checked_list() {
             "core-authz/src/audit_log.rs",
             "core-authz/src/author.rs",
             "core-authz/src/caller.rs",
+            // Kn-dev spec p10/11 R25: the definition rows' read permissions, never a record's field.
+            "core-authz/src/defined_read.rs",
             "core-authz/src/config_export.rs",
             "core-authz/src/config_plan.rs",
             // Kn-dev spec p8/19 R7, R12, R14: a launch's flow row (under `FOR SHARE`) and the

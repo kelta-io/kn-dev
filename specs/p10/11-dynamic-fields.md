@@ -1,6 +1,6 @@
 # P10.11 — Schema-driven dynamic fields: fields defined as data, validated and rendered from a definition
 
-> **Status:** 🟡 Partly built (2026-12-16). Built: the pure rules (`core_metadata::defined`: R17-R20, R24-R26's functions, R11's order, R9's config check), the `DEFINED_VALUES` type with `behavior` (R9, C3), migration 0330, the two collections with the seal, the item types and publish (R1-R6; R7 as a partial exclusion constraint). Not built: the write stage (R11, R13-R15, R22), reads omitting keys (R25, R27), history (R32), search (R33), filter keys and the DDL op (R34), the resolution route (R35), the control (R36), seeds and `kn config seed pull` (R8, R38), re-validation (R39, R40), pin dependants (R16), the audit events (R29), the `defined-fields.*` settings (limits are constants in `defined_sets.rs`), the `RANGE_OVERLAP` mapping. Draft of 2026-12-15 otherwise. Security slice: it adds a per-key read and write gate to
+> **Status:** 🟡 Partly built (2026-12-16). Built: the pure rules (`core_metadata::defined`), the `DEFINED_VALUES` type with `behavior` (R9, C3), migration 0330, the two collections with the seal and the publish version/stamp (R1-R7), the write stage (R11, R13-R15, R17-R20, R22, R26: `core_metadata::defined_write`), reads omitting unreadable keys on get, list, include, `_history`, `_diff` (R25, R32: `core_authz::defined_read`), the `defined-fields.*` settings (R4, R39), the `RANGE_OVERLAP` mapping of the period constraint. Not built: the `_publish` and `_defined-fields` routes (R6 route, R35), search text (R33), filter and sort on declared keys and the kn-db expression-index op (R34), the control (R36), seeds and `kn config seed pull` (R8, R38), re-validation and onPublish (R39, R40), pin dependants (R16), the audit events (R29), key omission in realtime frames and search hits (R25). Draft of 2026-12-15 otherwise. Security slice: it adds a per-key read and write gate to
 > record values and a validator in the write pipeline (`kn-core/crates/core-authz/`,
 > `core-query/src/{grammar,engine}.rs`, `core-metadata/src/store.rs`) and a DDL operation in
 > `kn-sdk-rust/crates/kn-db/src/ddl.rs` (`.github/security-paths.yaml`). Craig reviews the spec;
@@ -273,3 +273,26 @@ only, declared filter keys):
   `409 RANGE_OVERLAP` is not built.
 - **R6.** Publishing is a write of `status: published` (the validator runs the checks, a pre-store
   hook takes the version and stamps); the `_publish` route is a thin caller, not built.
+- **Write stage (R11, R13-R15).** `core_metadata::defined_write::stage` runs as stage 7b, after the column
+  checks, for every writer (it is the pipeline's). The set is the exact `(field, selector-hash)`, then the
+  tenant default; the nearest node under `nodeInheritance: nearest`, else only the root's sets; `asOf` is the
+  field named by the config, else the write's date in UTC (the tenant zone of p2/16 C5 is not read here).
+  The candidates are read in the writer's own `TenantTx`: `treeReads: down` already lets a record at a node
+  read the sets of its ancestors, so no root-labelled read was needed. A client `set` that is not the resolved
+  one is `400 definedSetMismatch` at `/<f>/set`. A write that changes no selector input keeps the pin; one that
+  changes an input judges the stored `values` when the body has none.
+- **R26 refusal.** A key the caller may not write is `403 FORBIDDEN` with `meta.pointer` at the key (the
+  `WriteError::Denied` shape), atomic; an update merges the unreadable stored keys back before judging.
+- **R25 (read omission).** The access stage (`core_authz::defined_read::with_denials`) adds to the caller's
+  `ReadScope` the keys any definition of the field gates by a read permission the caller lacks (an upper
+  bound across the field's sets: a key a set gates is never served; a same-named key of another set is
+  hidden from a caller who lacks the permission there). `Projection::resource_with_formula_scope` and the
+  engine's `history`, `version`, `diff` apply it. Realtime frames and search hits do not yet.
+- **R4 (limits).** `defined-fields.max-items-per-set`, `max-sets-per-field`, `max-value-bytes` and
+  `revalidate.batch` are seeded settings (namespace `defined-fields`); the constants in `defined_sets.rs` are
+  the fallback when no settings are wired.
+- **R5 (deletes).** A published or retired set, and the items of one, are refused `409 RECORD_SEALED` on
+  delete (`DeleteGuard`). The `409 IN_USE` with `meta.dependants` for a pinned set (R16) needs the records
+  scan of a user collection by `(<f> ->> 'set')`, which is not built.
+- **R7 (error).** `23P01` of `field_definition_set_period` maps to `409 RANGE_OVERLAP` at `effectiveFrom`
+  (and `effectiveTo` when sent), in `core_query::engine`.

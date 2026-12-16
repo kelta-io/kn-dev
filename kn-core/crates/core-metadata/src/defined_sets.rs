@@ -20,7 +20,7 @@ use uuid::Uuid;
 
 use crate::defined::{self, Condition, Item};
 use crate::error::{FieldError, WriteError};
-use crate::hooks::{HookContext, HooksBuilder, PreStoreHook, StoredRead, Trigger, ValidatorHook};
+use crate::hooks::{DeleteGuard, HookContext, HooksBuilder, PreStoreHook, StoredRead, Trigger, ValidatorHook};
 use crate::store::{Record, Tx};
 use core_model::Collection;
 use kn_outbox::PendingReceipt;
@@ -53,7 +53,9 @@ impl Rules {
             .validator(SETS, SETS_HOOK, rules.clone())
             .pre_store(SETS, SETS_HOOK, rules.clone())
             .validator(ITEMS, ITEMS_HOOK, rules.clone())
-            .pre_store(ITEMS, ITEMS_HOOK, rules)
+            .pre_store(ITEMS, ITEMS_HOOK, rules.clone())
+            .delete_guard(SETS, SETS_HOOK, rules.clone())
+            .delete_guard(ITEMS, ITEMS_HOOK, rules)
     }
 }
 
@@ -574,6 +576,40 @@ impl PreStoreHook for Rules {
             (Trigger::Field("set".into()), "set")
         };
         vec![StoredRead::new(trigger, collection.name(), field)]
+    }
+}
+
+impl DeleteGuard for Rules {
+    /// R5, R16: a published or retired set, and the items of one, are never deleted (a record may
+    /// pin the set; whatever pins it, its definition must keep saying what it said).
+    fn check<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        record: &'a Record,
+        _confirmed: bool,
+    ) -> BoxFuture<'a, Result<(), WriteError>> {
+        async move {
+            if context.collection.name() == SETS {
+                if text(record, "status").is_some_and(|s| s != "draft") {
+                    return Err(sealed(SETS, "A published set is never deleted"));
+                }
+                return Ok(());
+            }
+            if let Some(set) = uuid_of(record, "set")
+                && let Some((status, _)) = set_row(tx, set).await?
+                && status != "draft"
+            {
+                return Err(sealed(ITEMS, "The items of a published set are sealed"));
+            }
+            Ok(())
+        }
+        .boxed()
+    }
+
+    fn reads(&self, collection: &Collection) -> Vec<StoredRead> {
+        let field = if collection.name() == SETS { "status" } else { "set" };
+        vec![StoredRead::new(Trigger::Delete, collection.name(), field)]
     }
 }
 

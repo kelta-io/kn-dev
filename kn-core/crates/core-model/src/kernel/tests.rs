@@ -141,6 +141,8 @@ fn kernel_matches_reference() {
                     "delegatedReadOnlySystem",
                     // Kn-dev spec p9/07 R5: the node admin's ceiling.
                     "assignableProfiles",
+                    // Kn-dev spec p10/19: whether the audit log records touches.
+                    "touchMode",
                 ] {
                     let flag = profiles["fields"]
                         .as_array()

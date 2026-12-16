@@ -355,6 +355,19 @@ pub(crate) fn write_error(
                 to: key.to.clone(),
                 to_sent: body.get(&key.to).is_some_and(|v| !v.is_null()),
             },
+            // Kn-dev spec p10/11 R7: published sets of one (field, selector) never overlap in time.
+            None if collection.name() == "field-definition-sets" && name == "field_definition_set_period" => {
+                EngineError::RangeOverlap {
+                    collection: collection.name().to_owned(),
+                    fields: ["field", "selector", "effectiveFrom", "effectiveTo"]
+                        .into_iter()
+                        .map(str::to_owned)
+                        .collect(),
+                    from: "effectiveFrom".to_owned(),
+                    to: "effectiveTo".to_owned(),
+                    to_sent: body.get("effectiveTo").is_some_and(|v| !v.is_null()),
+                }
+            }
             None => defect(collection, &format!("unmapped exclusion constraint {name}")),
         },
         Kind::ForeignKey(_) if write == Write::Delete => EngineError::ReferencedRecord {

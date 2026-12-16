@@ -19,6 +19,8 @@ fn only_the_record_tools_build_it() {
         set(&[
             "core-authz/src/records.rs",
             "kn-core/src/bulk_jobs/batch.rs",
+            // Kn-dev spec p10/06: a calculation run acts as the run's requester.
+            "kn-core/src/calculations/acting.rs",
             "kn-core/src/org_lifecycle/tools.rs",
             "kn-core/src/record_tools.rs",
             // Kn-dev spec p10/02 R25: `record.transaction` is a record tool and acts as the run's
@@ -54,6 +56,7 @@ fn actor_columns_are_written_only_by_the_engine() {
         users_of(&[concat!("actor_id ", "= $"), concat!("actor_source ", "= $")]),
         // Kn-dev spec p8/19 R12: a read, never a write. The member launch counts the caller's
         // active runs in a `WHERE`.
-        set(&["core-authz/src/flow_launch.rs"])
+        // Kn-dev spec p10/19: the audit redaction's `WHERE`, a read of the audit rows, not a run.
+        set(&["core-authz/src/flow_launch.rs", "kn-core/src/audit_chain/cli.rs"])
     );
 }
