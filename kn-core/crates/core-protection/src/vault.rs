@@ -1,28 +1,25 @@
-//! The vault's key domain (spec p3/05 C5): AES-256-GCM under a key HKDF derives from the ring's
-//! master, salt `kn-core/vault/v1`, info `aes-256-gcm` ‖ `00` ‖ tenant UUID for a tenant row or
-//! `aes-256-gcm` ‖ `01` for a platform row. The key id is spec p2/21's ([`KeyId::of`]), so one id
-//! names one master everywhere.
+//! The vault's AEAD (spec p3/05 C5, spec p10/18 R37): AES-256-GCM under the owner's `vault` DEK.
+//! A tenant row's owner is the tenant, a platform row's the platform (the module signing keys,
+//! the certificate keys and the audit signing key seal under the platform's `vault` DEK, R38).
 //!
-//! This module only derives the key and runs the AEAD; the envelope bytes and the AAD are
-//! `core_vault::seal`'s. The masters stay inside [`FieldKeys`]: a caller gets ciphertext, a key id
-//! and a nonce, or plaintext bytes in a [`Secret`].
+//! This module only runs the AEAD; the envelope bytes and the AAD are `core_vault::seal`'s. The
+//! DEKs stay inside [`FieldKeys`]: a caller gets ciphertext, a DEK id and a nonce, or plaintext
+//! bytes in a [`Secret`].
 
 use aws_lc_rs::aead::{AES_256_GCM, Aad, LessSafeKey, NONCE_LEN, Nonce, UnboundKey};
 use aws_lc_rs::rand;
 use kn_config::Secret;
 use uuid::Uuid;
 
-use crate::keys::{FieldKeys, KeyId};
+use crate::dek::{DekId, Owner, PURPOSE_VAULT};
+use crate::field_keys::FieldKeys;
 use crate::{OpenFailure, SealFailure};
-
-const SALT: &[u8] = b"kn-core/vault/v1";
-const INFO: &[u8] = b"aes-256-gcm";
 
 /// The AEAD tag's length.
 pub const TAG_LEN: usize = 16;
 
 /// Whose secret a vault row holds: a tenant's (`credential_secret`) or the platform's
-/// (`platform_credential_secret`). Each scope has its own key.
+/// (`platform_credential_secret`). Each scope has its own DEK.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum VaultScope {
     /// A tenant row: the tenant of the transaction.
@@ -32,7 +29,7 @@ pub enum VaultScope {
 }
 
 impl VaultScope {
-    /// The scope byte of the AAD and of the HKDF info: `0` tenant, `1` platform.
+    /// The scope byte of the AAD: `0` tenant, `1` platform.
     pub fn code(self) -> u8 {
         match self {
             Self::Tenant(_) => 0,
@@ -47,12 +44,20 @@ impl VaultScope {
             Self::Platform => [0; 16],
         }
     }
+
+    /// The owner of this scope's DEKs.
+    pub fn owner(self) -> Owner {
+        match self {
+            Self::Tenant(tenant) => Owner::Tenant(tenant),
+            Self::Platform => Owner::Platform,
+        }
+    }
 }
 
-/// A sealed vault value: the key id that sealed it, the nonce, and the ciphertext with its tag.
+/// A sealed vault value: the DEK that sealed it, the nonce, and the ciphertext with its tag.
 pub struct VaultSealed {
-    /// The ring key that sealed it.
-    pub kid: KeyId,
+    /// The DEK that sealed it.
+    pub dek: DekId,
     /// The fresh nonce.
     pub nonce: [u8; NONCE_LEN],
     /// The ciphertext followed by the 16-byte tag.
@@ -60,12 +65,12 @@ pub struct VaultSealed {
 }
 
 impl FieldKeys {
-    /// `plaintext` sealed with the current key's vault key of `scope` and a fresh CSPRNG nonce.
-    /// `aad` builds the additional data from the key id that seals, so the AAD always names it.
+    /// `plaintext` sealed under the scope's `ACTIVE` vault DEK and a fresh CSPRNG nonce. `aad`
+    /// builds the additional data from the DEK id that seals, so the AAD always names it.
     pub fn vault_seal(
         &self,
         scope: VaultScope,
-        aad: impl FnOnce(KeyId) -> Vec<u8>,
+        aad: impl FnOnce(DekId) -> Vec<u8>,
         plaintext: &[u8],
     ) -> Result<VaultSealed, SealFailure> {
         let mut nonce = [0_u8; NONCE_LEN];
@@ -79,7 +84,7 @@ impl FieldKeys {
     pub fn vault_seal_with_nonce(
         &self,
         scope: VaultScope,
-        aad: impl FnOnce(KeyId) -> Vec<u8>,
+        aad: impl FnOnce(DekId) -> Vec<u8>,
         plaintext: &[u8],
         nonce: [u8; NONCE_LEN],
     ) -> Result<VaultSealed, SealFailure> {
@@ -89,30 +94,35 @@ impl FieldKeys {
     fn vault_seal_nonce(
         &self,
         scope: VaultScope,
-        aad: impl FnOnce(KeyId) -> Vec<u8>,
+        aad: impl FnOnce(DekId) -> Vec<u8>,
         plaintext: &[u8],
         nonce: [u8; NONCE_LEN],
     ) -> Result<VaultSealed, SealFailure> {
-        let kid = self.current();
-        let key = vault_key(self, kid, scope).ok_or(SealFailure::Cipher)?;
+        let dek = self.active_dek(scope.owner(), PURPOSE_VAULT)?;
+        let key = cipher(dek.key.expose()).ok_or(SealFailure::Cipher)?;
         let mut sealed = plaintext.to_vec();
-        key.seal_in_place_append_tag(Nonce::assume_unique_for_key(nonce), Aad::from(aad(kid)), &mut sealed)
+        key.seal_in_place_append_tag(Nonce::assume_unique_for_key(nonce), Aad::from(aad(dek.id)), &mut sealed)
             .map_err(|_| SealFailure::Cipher)?;
-        Ok(VaultSealed { kid, nonce, sealed })
+        Self::count_seal(&dek);
+        Ok(VaultSealed {
+            dek: dek.id,
+            nonce,
+            sealed,
+        })
     }
 
-    /// The plaintext of `sealed` (ciphertext and tag) under the vault key of `scope` and the
-    /// master `kid` names. A key id outside the ring is [`OpenFailure::UnknownKey`]; a wrong scope,
+    /// The plaintext of `sealed` (ciphertext and tag) under the DEK `dek` of `scope`. A DEK that
+    /// is not held is [`OpenFailure::UnknownKey`] (or the reason it does not open); a wrong scope,
     /// AAD, nonce or byte is [`OpenFailure::Tag`].
     pub fn vault_open(
         &self,
         scope: VaultScope,
-        kid: KeyId,
+        dek: DekId,
         nonce: &[u8],
         aad: &[u8],
         sealed: &[u8],
     ) -> Result<Secret<Vec<u8>>, OpenFailure> {
-        self.vault_open_zeroizing(scope, kid, nonce, aad, sealed)
+        self.vault_open_zeroizing(scope, dek, nonce, aad, sealed)
             .map(|plaintext| Secret::new(plaintext.expose().to_vec()))
     }
 
@@ -123,18 +133,16 @@ impl FieldKeys {
     pub fn vault_open_zeroizing(
         &self,
         scope: VaultScope,
-        kid: KeyId,
+        dek: DekId,
         nonce: &[u8],
         aad: &[u8],
         sealed: &[u8],
     ) -> Result<Secret<zeroize::Zeroizing<Vec<u8>>>, OpenFailure> {
-        if !self.knows(kid) {
-            return Err(OpenFailure::UnknownKey);
-        }
         if sealed.len() < TAG_LEN {
             return Err(OpenFailure::Malformed);
         }
-        let key = vault_key(self, kid, scope).ok_or(OpenFailure::Tag)?;
+        let held = self.open_dek(scope.owner(), dek)?;
+        let key = cipher(held.key.expose()).ok_or(OpenFailure::Tag)?;
         let nonce = Nonce::try_assume_unique_for_key(nonce).map_err(|_| OpenFailure::Malformed)?;
         let mut buffer = zeroize::Zeroizing::new(sealed.to_vec());
         let length = key
@@ -146,17 +154,8 @@ impl FieldKeys {
     }
 }
 
-/// The derived key bytes of `scope` under the master `kid` names.
-fn vault_key_bytes(keys: &FieldKeys, kid: KeyId, scope: VaultScope) -> Option<Secret<[u8; 32]>> {
-    match scope {
-        VaultScope::Tenant(tenant) => keys.domain_key(kid, SALT, &[INFO, &[0], tenant.as_bytes()]),
-        VaultScope::Platform => keys.domain_key(kid, SALT, &[INFO, &[1]]),
-    }
-}
-
-fn vault_key(keys: &FieldKeys, kid: KeyId, scope: VaultScope) -> Option<LessSafeKey> {
-    let bytes = vault_key_bytes(keys, kid, scope)?;
-    UnboundKey::new(&AES_256_GCM, bytes.expose()).ok().map(LessSafeKey::new)
+fn cipher(key: &[u8; 32]) -> Option<LessSafeKey> {
+    UnboundKey::new(&AES_256_GCM, key).ok().map(LessSafeKey::new)
 }
 
 #[cfg(test)]

@@ -58,14 +58,14 @@ struct WebhookSecret<'a> {
 /// credential of type `webhook-secret`), decodes its key and checks `delivery`'s `v1` entries
 /// against `body`. The caller checked the credential row: its type, `active`, and that its
 /// normalized `flow` is the flow's name, which `slot`'s binding digest also seals.
-pub fn flows_webhook(
+pub async fn flows_webhook(
     keys: &FieldKeys,
     slot: &Slot<'_>,
     envelope: &[u8],
     delivery: &Delivery,
     body: &[u8],
 ) -> Verification {
-    let plaintext = match seal::open_zeroizing(keys, slot, envelope) {
+    let plaintext = match seal::open_zeroizing(keys, slot, envelope).await {
         Ok(plaintext) => plaintext,
         Err(failure) => return Verification::Refused(Refusal::Unavailable(failure.reason())),
     };
@@ -165,7 +165,7 @@ mod tests {
     const SIGNATURE: &str = "v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=";
 
     fn keys() -> FieldKeys {
-        FieldKeys::new([3; 32], Vec::new()).unwrap()
+        FieldKeys::ephemeral([3; 32], Vec::new()).unwrap()
     }
 
     fn binding(flow: &str) -> BindingDigest {
@@ -192,25 +192,26 @@ mod tests {
         .unwrap()
     }
 
-    fn sealed(slot: &Slot<'_>, key: &str) -> Vec<u8> {
-        seal::seal(&keys(), slot, &Secret::new(json!({ "key": key })), 4096)
+    async fn sealed(keys: &FieldKeys, slot: &Slot<'_>, key: &str) -> Vec<u8> {
+        seal::seal(keys, slot, &Secret::new(json!({ "key": key })), 4096)
+            .await
             .unwrap()
             .envelope
     }
 
-    #[test]
-    fn flows_webhook_verifies_only_with_the_flows_own_bound_secret() {
+    #[tokio::test]
+    async fn flows_webhook_verifies_only_with_the_flows_own_bound_secret() {
         let (tenant, credential) = (Uuid::now_v7(), Uuid::now_v7());
         let own = slot(tenant, credential, "webhook-secret", "orders");
-        let envelope = sealed(&own, SECRET);
         let keys = keys();
+        let envelope = sealed(&keys, &own, SECRET).await;
         assert_eq!(
-            flows_webhook(&keys, &own, &envelope, &delivery(SIGNATURE), BODY),
+            flows_webhook(&keys, &own, &envelope, &delivery(SIGNATURE), BODY).await,
             Verification::Verified
         );
         // The signature of another body, or none that matches.
         assert_eq!(
-            flows_webhook(&keys, &own, &envelope, &delivery(SIGNATURE), b"{}"),
+            flows_webhook(&keys, &own, &envelope, &delivery(SIGNATURE), b"{}").await,
             Verification::Refused(Refusal::Signature)
         );
         // The secret bound to another flow, another credential, another type, another tenant:
@@ -220,26 +221,38 @@ mod tests {
             slot(tenant, credential, "webhook-secret", "invoices"),
             slot(tenant, Uuid::now_v7(), "webhook-secret", "orders"),
             slot(tenant, credential, "github-token", "orders"),
-            slot(Uuid::now_v7(), credential, "webhook-secret", "orders"),
         ] {
             assert_eq!(
-                flows_webhook(&keys, &other, &envelope, &delivery(SIGNATURE), BODY),
+                flows_webhook(&keys, &other, &envelope, &delivery(SIGNATURE), BODY).await,
                 unavailable
             );
         }
+        // Another tenant holds no DEK with this id.
+        assert_eq!(
+            flows_webhook(
+                &keys,
+                &slot(Uuid::now_v7(), credential, "webhook-secret", "orders"),
+                &envelope,
+                &delivery(SIGNATURE),
+                BODY
+            )
+            .await,
+            Verification::Refused(Refusal::Unavailable("unknown-key"))
+        );
         // A stored value that is not a webhook key never verifies.
         for bad in ["MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw", "whsec_AAAA", "whsec_not base64!"] {
-            let envelope = sealed(&own, bad);
+            let envelope = sealed(&keys, &own, bad).await;
             assert!(matches!(
-                flows_webhook(&keys, &own, &envelope, &delivery(SIGNATURE), BODY),
+                flows_webhook(&keys, &own, &envelope, &delivery(SIGNATURE), BODY).await,
                 Verification::Refused(Refusal::Unavailable(_))
             ));
         }
         let envelope = seal::seal(&keys, &own, &Secret::new(json!({"token": SECRET})), 4096)
+            .await
             .unwrap()
             .envelope;
         assert!(matches!(
-            flows_webhook(&keys, &own, &envelope, &delivery(SIGNATURE), BODY),
+            flows_webhook(&keys, &own, &envelope, &delivery(SIGNATURE), BODY).await,
             Verification::Refused(Refusal::Unavailable(_))
         ));
     }
@@ -330,7 +343,10 @@ mod tests {
         let mut public = 0;
         // A signature runs from `pub fn ` to its body's `{`, over as many lines as rustfmt
         // wraps it to.
-        for start in production.match_indices("\npub fn ").map(|(at, _)| at + 1) {
+        for start in production
+            .match_indices("\npub fn ")
+            .chain(production.match_indices("\npub async fn "))
+            .map(|(at, _)| at + 1) {
             public += 1;
             let rest = &production[start..];
             let signature = rest[..rest.find('{').expect("a body")].trim_end();
@@ -343,8 +359,8 @@ mod tests {
         }
         assert_eq!(public, 3);
         let seal_source = include_str!("seal.rs");
-        assert!(seal_source.contains("pub(crate) fn open_zeroizing("));
-        assert!(!seal_source.contains("pub fn open_zeroizing("));
+        assert!(seal_source.contains("pub(crate) async fn open_zeroizing("));
+        assert!(!seal_source.contains("pub async fn open_zeroizing("));
         // The answer types are field-free enums of static reasons.
         assert!(
             production

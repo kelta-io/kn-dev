@@ -31,3 +31,5 @@ zeroize.workspace = true
 [dev-dependencies]
 core-flows = { workspace = true, features = ["testing"] }
 core-protection = { workspace = true, features = ["testing"] }
+tokio.workspace = true
+tokio.features = ["macros", "rt"]

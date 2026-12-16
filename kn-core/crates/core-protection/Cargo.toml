@@ -12,10 +12,12 @@ publish.workspace = true
 workspace = true
 
 [features]
+# Ephemeral in-memory keys and fixed-nonce seals, for tests and the published vectors only.
 # The vault's fixed-nonce seal, for the published vectors only (spec p3/05 C5).
 testing = []
 
 [dependencies]
+async-trait.workspace = true
 aws-lc-rs.workspace = true
 base64.workspace = true
 core-catalogs.workspace = true
@@ -23,9 +25,14 @@ kn-config.workspace = true
 jiff.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+tokio.workspace = true
+tokio.features = ["sync", "time"]
 uuid.workspace = true
 uuid.features = ["v5", "v7"]
 zeroize.workspace = true
 
 [dev-dependencies]
+futures.workspace = true
 sha2.workspace = true
+tokio.workspace = true
+tokio.features = ["rt-multi-thread", "macros", "time", "sync"]
