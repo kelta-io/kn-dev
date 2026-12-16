@@ -56,6 +56,8 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`calendar-days`](#calendar-days) | `calendar_day` | core package | `data` |
 | [`period-schedules`](#period-schedules) | `period_schedule` | core package | `data` |
 | [`cutoff-rules`](#cutoff-rules) | `cutoff_rule` | core package | `data` |
+| [`snapshot-specs`](#snapshot-specs) | `snapshot_spec` | core package | `config` |
+| [`data-snapshots`](#data-snapshots) | `data_snapshot` | core package | `log` |
 | [`validation-rules`](#validation-rules) | `validation_rule` | core package | `config` |
 | [`job-types`](#job-types) | `job_type` | core package | `config` |
 | [`scheduled-jobs`](#scheduled-jobs) | `scheduled_job` | core package | `config` |
@@ -1235,6 +1237,57 @@ Immutable: `calendar`, `key`.
 | `roll` | `STRING` | `roll` | required, default `"following"`, ≤ 18 chars, pattern `^(following\|preceding\|modified-following)$` | How a non-working anchor moves to a working day. |
 | `localTime` | `STRING` | `local_time` | required, default `"23:59:59"`, ≤ 8 chars, pattern `^([01][0-9]\|2[0-3]):[0-5][0-9](:[0-5][0-9])?$` | HH:MM[:SS], a wall-clock time in the calendar's zone. A time a DST change skips is the first instant after the gap; one it repeats is its first occurrence. |
 | `description` | `STRING` | `description` | ≤ 500 chars | What the cutoff is for. |
+
+## `snapshot-specs`
+
+A named recipe for a data snapshot (kn-dev spec p10/07 R1): the settings, config items and records a capture pins, with parameters in place of values. Config: a capture reads the spec and the caller's own access; the spec grants no read.
+
+Snapshot specs · table `snapshot_spec` · core package · kind `config` · tenancy `tenant` · natural key `name`
+
+Immutable: `name`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `name` | `STRING` | `name` | required, unique, ≤ 100 chars, pattern `^[a-z0-9][a-z0-9._-]{0,99}$` | Unique per tenant. Immutable. Lowercase letters, digits, dots, dashes and underscores. |
+| `description` | `STRING` | `description` | ≤ 500 chars | What the spec pins and for whom. |
+| `params` | `JSON` | `params` | default `[]` | The declared parameters: [{name, type (string\|integer\|boolean\|date\|uuid), required, default}]. A selector's value may be {"param": name}. |
+| `settings` | `JSON` | `settings` | default `[]` | Setting selectors: [{key}] or [{prefix}]. |
+| `config` | `JSON` | `config` | default `[]` | Config selectors: [{type, name}]. |
+| `records` | `JSON` | `records` | default `[]` | Record selectors: [{collection, id \| filter + limit, sort, fields}]. A filter selector needs a limit. |
+| `permission` | `STRING` | `permission` | ≤ 100 chars | A permission the capturer must hold besides API_ACCESS; empty is none. |
+| `retainDays` | `INTEGER` | `retain_days` |  | Days a snapshot of this spec is kept; empty uses snapshots.default-retain-days; 0 keeps it forever. |
+| `active` | `BOOLEAN` | `active` | required, default `true` | An inactive spec is refused at capture. |
+
+## `data-snapshots`
+
+An immutable capture of settings, config items and records, with a digest (kn-dev spec p10/07 R8). Written only by POST /api/data-snapshots and the flow tool snapshot.capture; items live in data_snapshot_item and are read through /items.
+
+Data snapshots · table `data_snapshot` · core package · kind `log` · tenancy `tenant` · read-only
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `spec` | `STRING` | `spec` | required, system-maintained, ≤ 100 chars | The spec's name at capture. |
+| `specVersion` | `INTEGER` | `spec_version` | system-maintained | The spec's config version at capture. |
+| `label` | `STRING` | `label` | system-maintained, ≤ 200 chars | The capturer's note. |
+| `parameters` | `JSON` | `parameters` | system-maintained | The parameter values the capture bound. |
+| `algorithm` | `STRING` | `algorithm` | required, system-maintained, ≤ 50 chars | The digest algorithm. |
+| `digest` | `STRING` | `digest` | required, system-maintained, ≤ 80 chars | sha256 over the items' digests and the spec name; who and when are not in it. |
+| `itemCount` | `INTEGER` | `item_count` | required, system-maintained | How many items. |
+| `byteSize` | `INTEGER` | `byte_size` | required, system-maintained | Stored size of the items' values. |
+| `capturedAt` | `DATETIME` | `captured_at` | required, system-maintained | When the capture read its data. |
+| `capturedBy` | `LOOKUP` → `users` | `captured_by_id` | system-maintained | The capturer. |
+| `subjectCollection` | `STRING` | `subject_collection` | system-maintained, ≤ 63 chars | The subject record's collection, by name. |
+| `subject` | `LOOKUP` | `subject_id` | system-maintained | The record the snapshot is about, when the capture named one: polymorphic, its type is subjectCollection. |
+| `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` |  | The org node the capture was made at. |
+| `retainUntil` | `DATETIME` | `retain_until` | system-maintained | The retention job deletes the snapshot after this; empty keeps it. |
 
 ## `validation-rules`
 
