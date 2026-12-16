@@ -202,3 +202,144 @@ async fn visibility_and_tampering(pool: PgPoolOptions, connect: PgConnectOptions
     assert_eq!(status, StatusCode::OK, "{verified}");
     assert_eq!(verified["data"]["attributes"]["matches"], false, "{verified}");
 }
+
+async fn audited(h: &Harness, event_type: &str, expected: usize) -> Vec<Value> {
+    let mut last = Vec::new();
+    for _ in 0..100 {
+        let mut admin = h.tdb.admin().await;
+        last = sqlx::query_scalar(
+            "SELECT details FROM audit_event WHERE tenant_id = $1 AND event_type = $2 ORDER BY occurred_at, id",
+        )
+        .bind(h.b.uuid())
+        .bind(event_type)
+        .fetch_all(&mut admin)
+        .await
+        .unwrap();
+        if last.len() >= expected {
+            return last;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("{event_type}: {} of {expected}: {last:?}", last.len());
+}
+
+/// R6, R7: a bad spec fails the save at its member; a good one is audited without a selector.
+#[sqlx::test(migrations = false)]
+async fn a_spec_is_checked_and_audited(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let (status, body) = h
+        .post(
+            &h.b,
+            h.b.admin,
+            SPECS,
+            json!({"name": "bad", "records": [{"collection": "invoices", "id": {"param": "missing"}}]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(code(&body), "snapshotSpec");
+    spec(&h, "good", json!({"settings": [{"key": "snapshots.max-items"}]})).await;
+    let details = audited(&h, "snapshot-spec.changed", 1).await;
+    assert_eq!(details[0]["spec"], "good");
+    assert_eq!(details[0]["change"], "created");
+}
+
+/// R24: a capture is audited with the digest and counts, no values.
+#[sqlx::test(migrations = false)]
+async fn a_capture_is_audited_without_values(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let record = invoice(&h).await;
+    let first = pinned(&h, "inputs", &record).await;
+    let details = audited(&h, "data-snapshot.captured", 1).await;
+    assert_eq!(details[0]["digest"], first["meta"]["digest"]);
+    assert_eq!(details[0]["records"], 1);
+    assert!(!details[0].to_string().contains("2026-1"));
+}
+
+/// R17: content is judged by current policy; a record the viewer can no longer read withdraws it.
+#[sqlx::test(migrations = false)]
+async fn content_is_withheld_when_a_record_is_gone(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let record = invoice(&h).await;
+    let first = pinned(&h, "inputs", &record).await;
+    let id = first["data"]["id"].as_str().unwrap().to_owned();
+    let (status, body) = h.delete(&h.b, h.b.admin, "invoices", &record).await;
+    assert!(status.is_success(), "{status} {body}");
+    let (status, one) = h.get(&path(&h, &format!("/{id}")), &h.b, h.b.admin).await;
+    assert_eq!(status, StatusCode::OK, "{one}");
+    assert_eq!(one["meta"]["contentWithheld"], true);
+    assert!(one["data"]["attributes"].get("items").is_none());
+    for tail in ["/items", "/_verify", "/_diff"] {
+        let (status, body) = h.get(&path(&h, &format!("/{id}{tail}")), &h.b, h.b.admin).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{tail} {body}");
+        assert_eq!(code(&body), "SNAPSHOT_CONTENT_WITHHELD");
+    }
+}
+
+/// R20, R21: retention deletes an expired snapshot that nothing references and leaves a held one.
+#[sqlx::test(migrations = false)]
+async fn retention_is_bounded_and_respects_a_hold(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let record = invoice(&h).await;
+    let first = pinned(&h, "inputs", &record).await;
+    let (_, second) = capture(&h, h.b.admin, "inputs", json!({"invoice": record})).await;
+    let kept = first["data"]["id"].as_str().unwrap().to_owned();
+    let gone = second["data"]["id"].as_str().unwrap().to_owned();
+    let mut admin = h.tdb.admin().await;
+    sqlx::query("UPDATE data_snapshot SET retain_until = now() - interval '1 day' WHERE tenant_id = $1")
+        .bind(h.b.uuid())
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    // A user collection with a LOOKUP to snapshots holds the first one (R21, R26).
+    let fields = json!([{"name": "title", "type": "STRING"}, {"name": "inputs", "type": "LOOKUP", "reference": {"collection": "data-snapshots"}}]);
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &definitions_path(&h.b, None),
+            &h.b,
+            Some(h.b.admin),
+            Some(definition("runs", fields)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let row = json!({"data": {"type": "runs", "attributes": {},
+        "relationships": {"inputs": {"data": {"type": "data-snapshots", "id": kept}}}}});
+    let (status, body) = h
+        .call(Method::POST, &api_path(&h.b, "runs"), &h.b, Some(h.b.admin), Some(row))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let handler = crate::data_snapshots::retention::SnapshotsRetention::new(
+        h.db.clone(),
+        crate::settings::over(&h.db, &TenantRegistry::new(h.db.clone())),
+        h.emitter.clone(),
+    );
+    let scope = h.scope(&h.b).await;
+    let out = handler.sweep(&scope).await.unwrap();
+    assert_eq!(out.output["deleted"], 1, "{}", out.output);
+    let (status, _) = h.get(&path(&h, &format!("/{gone}")), &h.b, h.b.admin).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = h.get(&path(&h, &format!("/{kept}")), &h.b, h.b.admin).await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+/// R27: redaction takes the value out and keeps the key and digest; `_verify` still agrees.
+#[sqlx::test(migrations = false)]
+async fn a_redacted_item_keeps_its_key_and_digest(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let record = invoice(&h).await;
+    let first = pinned(&h, "inputs", &record).await;
+    let id = first["data"]["id"].as_str().unwrap().to_owned();
+    let scope = h.scope(&h.b).await;
+    let mut tx =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test:redact"))
+            .await
+            .unwrap();
+    let n = crate::data_snapshots::redact(&mut tx, "invoices", record.parse().unwrap())
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(n, 1);
+    let (_, verified) = h.get(&path(&h, &format!("/{id}/_verify")), &h.b, h.b.admin).await;
+    assert_eq!(verified["data"]["attributes"]["matches"], true, "{verified}");
+    assert_eq!(verified["data"]["attributes"]["redacted"], 1);
+}
