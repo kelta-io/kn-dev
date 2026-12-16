@@ -131,6 +131,34 @@
     },
     {
       "agent": {
+        "detail": "A catalog the core package and the module host seed; no tenant caller writes it.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "kind": "config",
+      "name": "calculation-kinds",
+      "readOnly": true,
+      "readPermission": null,
+      "source": "collections/calculation-kinds.json"
+    },
+    {
+      "agent": {
+        "detail": "A run starts through POST /api/calculation-runs and the flow tool calculation.run; the engine writes its progress (kn-dev spec p10/06 R6).",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "kind": "log",
+      "name": "calculation-runs",
+      "readOnly": true,
+      "readPermission": [
+        "RUN_CALCULATIONS"
+      ],
+      "source": "collections/calculation-runs.json"
+    },
+    {
+      "agent": {
         "detail": "Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves (kn-dev spec p10/20 R4).",
         "read": true,
         "write": "plan"

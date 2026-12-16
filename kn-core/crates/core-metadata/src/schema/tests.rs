@@ -45,6 +45,7 @@ fn phase1_types_snapshot() {
             "apis",
             "approval-processes",
             "auth-methods",
+            "calculation-kinds",
             "collections",
             "components",
             "connected-apps",

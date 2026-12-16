@@ -13,12 +13,15 @@ pub fn migrations() -> Migrations {
 
 /// The packaged `node` tables a migration makes (kn-dev spec p9/06 R9, R26, R30, R32).
 #[cfg(test)]
-const NODE_SYSTEM_TABLES: [&str; 12] = [
+const NODE_SYSTEM_TABLES: [&str; 15] = [
     "approval_assignment",
     "approval_request",
     "bulk_job",
     "bulk_job_result",
     "bulk_job_row",
+    "calculation_run",
+    "calculation_subject",
+    "calculation_subject_input",
     "data_snapshot",
     "data_snapshot_item",
     "document",
@@ -665,6 +668,10 @@ mod tests {
             "data_snapshot",
             "data_snapshot_item",
             "snapshot_spec",
+            "calculation_kind",
+            "calculation_run",
+            "calculation_subject",
+            "calculation_subject_input",
             "member_quota",
             "member_quota_usage",
             "message_template",
@@ -947,6 +954,10 @@ mod tests {
             "data_snapshot",
             "data_snapshot_item",
             "snapshot_spec",
+            "calculation_kind",
+            "calculation_run",
+            "calculation_subject",
+            "calculation_subject_input",
             "member_quota",
             "member_quota_usage",
             "message_template",

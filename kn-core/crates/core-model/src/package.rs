@@ -531,6 +531,14 @@ pub const CORE_FILES: &[(&str, &str)] = &[
         include_str!("../../../metadata/system/collections/snapshot-specs.json"),
     ),
     (
+        "collections/calculation-runs.json",
+        include_str!("../../../metadata/system/collections/calculation-runs.json"),
+    ),
+    (
+        "collections/calculation-kinds.json",
+        include_str!("../../../metadata/system/collections/calculation-kinds.json"),
+    ),
+    (
         "collections/data-snapshots.json",
         include_str!("../../../metadata/system/collections/data-snapshots.json"),
     ),

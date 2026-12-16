@@ -1428,6 +1428,42 @@ codes:
     detail: "The caller may not read everything the snapshot holds"
     since: p10/07
     description: "A read of a snapshot's items, a `_verify` or a `_diff` by a viewer who cannot read every record, config item, setting and field the snapshot holds, under the current policy (kn-dev spec p10/07 R17). The row itself is served with `meta.contentWithheld`. No item and no count beyond `itemCount` is revealed."
+  - code: CALCULATION_RUN_ACTIVE
+    status: 409
+    title: Conflict
+    detail: "A run of this key is already active"
+    since: p10/06
+    description: "(kn-dev spec p10/06 R13) A create of a `(kind, key)` while a version of it is QUEUED, PLANNING or CALCULATING. `meta.runId` names it."
+  - code: CALCULATION_RUN_CLOSED
+    status: 409
+    title: Conflict
+    detail: "The run is closed"
+    since: p10/06
+    description: "(kn-dev spec p10/06 R25) A retry, cancel or write on a CLOSED run: closing makes the run and its outputs final. A correction is a new version."
+  - code: CALCULATION_RUN_FINAL
+    status: 409
+    title: Conflict
+    detail: "The run has ended"
+    since: p10/06
+    description: "(kn-dev spec p10/06 R21) A cancel or retry of a run that is FAILED or CANCELLED."
+  - code: CALCULATION_RUN_NOT_COMPLETE
+    status: 409
+    title: Conflict
+    detail: "The run cannot be closed yet"
+    since: p10/06
+    description: "(kn-dev spec p10/06 R25) A close while a subject is PENDING or more subjects failed than the policy allows. `meta.pending` and `meta.failed`."
+  - code: CALCULATION_ENGINE_UNAVAILABLE
+    status: 409
+    title: Conflict
+    detail: "The calculation engine is not available"
+    since: p10/06
+    description: "(kn-dev spec p10/06 R14) The kind's engine (a wasm capability or a module action) is not installed or not enabled, or a VERIFY names an engine digest that is gone."
+  - code: CALCULATION_INPUTS_PURGED
+    status: 409
+    title: Conflict
+    detail: "The run's stored inputs were purged"
+    since: p10/06
+    description: "(kn-dev spec p10/06 R30) A VERIFY of a run whose inputs retention removed (R29)."
   - code: APPROVAL_PENDING
     status: 409
     title: Conflict
@@ -2413,6 +2449,15 @@ constraints:
   - code: snapshotSpec
     since: p10/07
     description: "A `snapshot-specs` row whose parameters, selectors or markers are wrong, pointer at the member (kn-dev spec p10/07 R2, R5, R6): an undeclared parameter, a marker of a type its position does not take, a filter selector without a `limit`, an unknown collection, setting, config type or field, or more selectors than `snapshots.max-selectors`; and a capture's parameter value of the wrong type, pointer `/data/attributes/params/<name>`."
+  - code: maxSubjects
+    since: p10/06
+    description: "A run whose subjects exceed `calc.max-subjects` or `calc.max-explicit-subjects`, pointer `/data/attributes/subjects` (kn-dev spec p10/06 R7)."
+  - code: outputNotUnique
+    since: p10/06
+    description: "A calculation kind whose output collection has no unique key over the run and the subject's keys, so a rerun could not tell its rows (kn-dev spec p10/06 R4)."
+  - code: lifecycleEngineStage
+    since: p10/06
+    description: "A lifecycle of `calculation-runs` that removes or renames an engine stage or adds a transition out of a terminal one (kn-dev spec p10/06 R8)."
   - code: calendarNotSpecified
     since: p10/20
     description: "An evaluation that names no `calendar` while `calendar.default` resolves to nothing at the caller's node, pointer `/data/attributes/calendar` (kn-dev spec p10/20 R2)."

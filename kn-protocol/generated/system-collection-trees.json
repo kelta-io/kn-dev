@@ -46,6 +46,16 @@
       "treeScope": "node"
     },
     {
+      "name": "calculation-kinds",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "calculation-runs",
+      "treeReads": "down",
+      "treeScope": "node"
+    },
+    {
       "name": "calendar-days",
       "treeReads": null,
       "treeScope": "root-write"

@@ -57,6 +57,8 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`period-schedules`](#period-schedules) | `period_schedule` | core package | `data` |
 | [`cutoff-rules`](#cutoff-rules) | `cutoff_rule` | core package | `data` |
 | [`snapshot-specs`](#snapshot-specs) | `snapshot_spec` | core package | `config` |
+| [`calculation-runs`](#calculation-runs) | `calculation_run` | core package | `log` |
+| [`calculation-kinds`](#calculation-kinds) | `calculation_kind` | core package | `config` |
 | [`data-snapshots`](#data-snapshots) | `data_snapshot` | core package | `log` |
 | [`validation-rules`](#validation-rules) | `validation_rule` | core package | `config` |
 | [`job-types`](#job-types) | `job_type` | core package | `config` |
@@ -1261,6 +1263,81 @@ Immutable: `name`.
 | `permission` | `STRING` | `permission` | ≤ 100 chars | A permission the capturer must hold besides API_ACCESS; empty is none. |
 | `retainDays` | `INTEGER` | `retain_days` |  | Days a snapshot of this spec is kept; empty uses snapshots.default-retain-days; 0 keeps it forever. |
 | `active` | `BOOLEAN` | `active` | required, default `true` | An inactive spec is refused at capture. |
+
+## `calculation-runs`
+
+One run of a calculation kind over a set of subjects (kn-dev spec p10/06 R6): versioned per (kind, key), computed in chunks, closed to become final. Written by POST /api/calculation-runs, the engine and PATCH status (cancel, close); never by the generic write.
+
+Calculation runs · table `calculation_run` · core package · kind `log` · tenancy `tenant` · read-only
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `kind` | `STRING` | `kind` | required, system-maintained, ≤ 100 chars | The calculation kind's key. |
+| `key` | `STRING` | `key` | required, system-maintained, ≤ 100 chars | The run's business key, e.g. a period. |
+| `version` | `INTEGER` | `version` | required, system-maintained | Server-assigned, 1 for the first run of a key. |
+| `mode` | `STRING` | `mode` | required, system-maintained, ≤ 10 chars | CALCULATE or VERIFY. |
+| `asOf` | `DATE` | `as_of` | system-maintained | The date the pins and inputs are read as of. |
+| `params` | `JSON` | `params` | system-maintained | The kind's params. |
+| `subjects` | `JSON` | `subjects` | system-maintained | {filter} or {ids}. |
+| `failurePolicy` | `JSON` | `failure_policy` | system-maintained | {mode: stop} or {mode: tolerate, count}. |
+| `status` | `STRING` | `status` | required, system-maintained, ≤ 50 chars | QUEUED, PLANNING, CALCULATING, CALCULATED, CLOSED, FAILED or CANCELLED. |
+| `snapshot` | `LOOKUP` → `data-snapshots` | `snapshot_id` | system-maintained | The configuration pin: a data snapshot (R11). |
+| `engine` | `JSON` | `engine` | system-maintained | The engine and its digest at planning (R14). |
+| `subjectsTotal` | `INTEGER` | `subjects_total` | system-maintained | Subjects planned. |
+| `subjectsSkipped` | `INTEGER` | `subjects_skipped` | system-maintained | Explicit ids the owner could not read. |
+| `subjectsSucceeded` | `INTEGER` | `subjects_succeeded` | system-maintained | Subjects done. |
+| `subjectsFailed` | `INTEGER` | `subjects_failed` | system-maintained | Subjects that failed. |
+| `subjectsMatched` | `INTEGER` | `subjects_matched` | system-maintained | VERIFY: hashes that matched. |
+| `subjectsDiffer` | `INTEGER` | `subjects_differ` | system-maintained | VERIFY: hashes that differ. |
+| `subjectsMissing` | `INTEGER` | `subjects_missing` | system-maintained | VERIFY: subjects with no stored result. |
+| `chunksTotal` | `INTEGER` | `chunks_total` | system-maintained | Chunk jobs the run makes. |
+| `chunksDone` | `INTEGER` | `chunks_done` | system-maintained | Chunk jobs finished. |
+| `resultRecords` | `INTEGER` | `result_records` | system-maintained | Output records written. |
+| `queuedAt` | `DATETIME` | `queued_at` | system-maintained | When created. |
+| `plannedAt` | `DATETIME` | `planned_at` | system-maintained | When planning ended. |
+| `startedAt` | `DATETIME` | `started_at` | system-maintained | When the first chunk started. |
+| `calculatedAt` | `DATETIME` | `calculated_at` | system-maintained | When the last subject finished. |
+| `closedAt` | `DATETIME` | `closed_at` | system-maintained | When closed. |
+| `finishedAt` | `DATETIME` | `finished_at` | system-maintained | When the run became final. |
+| `errorCode` | `STRING` | `error_code` | system-maintained, ≤ 100 chars | Why the run failed. |
+| `reason` | `STRING` | `reason` | system-maintained, ≤ 500 chars | Required text from version 2 on. |
+| `owner` | `LOOKUP` → `users` | `owner_id` | system-maintained | The user the run acts as. |
+| `supersedes` | `LOOKUP` → `calculation-runs` | `supersedes_id` | system-maintained | The previous version of the key. |
+| `verifies` | `LOOKUP` → `calculation-runs` | `verifies_id` | system-maintained | VERIFY only: the run being replayed. |
+| `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` |  | The org node the run was created at. |
+
+## `calculation-kinds`
+
+What a calculation run can compute (kn-dev spec p10/06 R1): key, engine, subject collection, params schema, inputs, pins, outputs and permission. Only packages write it: core's and an installed module's (a catalog, as job-types).
+
+Calculation kinds · table `calculation_kind` · core package · kind `config` · tenancy `tenant` · read-only · natural key `key`
+
+Immutable: `key`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `key` | `STRING` | `key` | required, unique, ≤ 100 chars, pattern `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$` | The kind's key: a run's kind. |
+| `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The label. |
+| `description` | `STRING` | `description` | required, ≤ 500 chars | What a run computes. |
+| `owner` | `STRING` | `owner` | required, ≤ 100 chars, pattern `^(core\|module:[a-z][a-z0-9-]*)$` | core, or module:<id>. |
+| `engine` | `JSON` | `engine` | required | {type:'wasm',capability} or {type:'action',tool} (R2). |
+| `subjectCollection` | `STRING` | `subject_collection` | required, ≤ 63 chars | The collection a run's subjects are records of. |
+| `params` | `JSON` | `params` | required | JSON Schema of a run's params. |
+| `asOfRequired` | `BOOLEAN` | `as_of_required` | default `true` | Whether a run needs asOf. |
+| `inputs` | `JSON` | `inputs` | required | Input assembly: [{name, collection, filter, limit?, fields?}] (R9). |
+| `pins` | `STRING` | `pins` | ≤ 100 chars | The snapshot-specs item captured at planning (R11). |
+| `outputs` | `JSON` | `outputs` | required | Output collections: [{key, collection, runField, subjectField, lineField?, events?, trace?}] (R10). |
+| `permission` | `STRING` | `permission` | required, default `"RUN_CALCULATIONS"`, ≤ 100 chars | The permission that starts a run of this kind (R22). |
+| `timeoutSeconds` | `INTEGER` | `timeout_seconds` |  | A chunk's deadline for this kind; empty takes calc.chunk-timeout-seconds. |
+| `since` | `STRING` | `since` | ≤ 50 chars | The package version that added the kind. |
 
 ## `data-snapshots`
 

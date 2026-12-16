@@ -32,6 +32,8 @@ bulk-jobs validator bulk-job-cancel-only
 bulk-jobs pre-store bulk-job-stamp
 bulk-jobs effect bulk-job-start-or-cancel
 bulk-jobs delete-guard bulk-job-final-only
+calculation-kinds validator reference-guard
+calculation-kinds delete-guard reference-guard
 calendar-days effect rescan
 calendar-rules validator work-days
 calendar-rules effect rescan

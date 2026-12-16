@@ -415,6 +415,16 @@ details! {
     "data-snapshot.deleted" => DataSnapshotDeleted { spec: String, reason: String }
     /// `data-snapshot.verify-failed` (kn-dev spec p10/07 R18): the spec and how many items fail.
     "data-snapshot.verify-failed" => DataSnapshotVerifyFailed { spec: String, failing: i64 }
+    /// `calculation-run.created` (kn-dev spec p10/06 R34).
+    "calculation-run.created" => CalculationRunCreated { kind: String, key: String, version: i64, mode: String }
+    /// `calculation-run.closed` (kn-dev spec p10/06 R34).
+    "calculation-run.closed" => CalculationRunClosed { kind: String, key: String, version: i64, subjects: i64 }
+    /// `calculation-run.cancelled` (kn-dev spec p10/06 R34).
+    "calculation-run.cancelled" => CalculationRunCancelled { kind: String, key: String, version: i64, reason: String }
+    /// `calculation-run.failed` (kn-dev spec p10/06 R34).
+    "calculation-run.failed" => CalculationRunFailed { kind: String, key: String, version: i64, error_code: String, failed: i64 }
+    /// `calculation-run.verified` (kn-dev spec p10/06 R34).
+    "calculation-run.verified" => CalculationRunVerified { kind: String, key: String, version: i64, matched: i64, differ: i64, missing: i64 }
     /// `snapshot-spec.changed` (kn-dev spec p10/07 R7): the spec's name and how it changed.
     "snapshot-spec.changed" => SnapshotSpecChanged { spec: String, change: String }
     /// `org-node.created` (kn-dev spec p9/01 R22): the new node's parent (`None` for the root) and

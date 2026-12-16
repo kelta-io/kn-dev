@@ -35191,6 +35191,7 @@
         "sandboxes",
         "scripts",
         "search",
+        "calc",
         "security",
         "service",
         "settings",
@@ -36020,6 +36021,18 @@
           "sortOrder": 31
         },
         {
+          "category": "Automation & Workflows",
+          "dataActions": [],
+          "delegationGrantable": true,
+          "description": "Start, retry, cancel and close calculation runs and read their subjects. Admin-grade: a run writes result records as its owner for subjects the owner can read (kn-dev spec p10/06 R22)",
+          "displayName": "Run Calculations",
+          "name": "RUN_CALCULATIONS",
+          "platformOnly": false,
+          "serviceGrantable": false,
+          "setupGrade": true,
+          "sortOrder": 32
+        },
+        {
           "category": "Data & Reporting",
           "dataActions": [],
           "delegationGrantable": true,
@@ -36327,6 +36340,10 @@
         },
         {
           "permissionName": "MANAGE_CALENDARS",
+          "profileId": "System Administrator"
+        },
+        {
+          "permissionName": "RUN_CALCULATIONS",
           "profileId": "System Administrator"
         },
         {
@@ -60938,6 +60955,401 @@
     },
     {
       "agent": {
+        "detail": "A run starts through POST /api/calculation-runs and the flow tool calculation.run; the engine writes its progress (kn-dev spec p10/06 R6).",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "description": "One run of a calculation kind over a set of subjects (kn-dev spec p10/06 R6): versioned per (kind, key), computed in chunks, closed to become final. Written by POST /api/calculation-runs, the engine and PATCH status (cancel, close); never by the generic write.",
+      "displayName": "Calculation runs",
+      "fields": [
+        {
+          "description": "The calculation kind's key.",
+          "name": "kind",
+          "required": true,
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "description": "The run's business key, e.g. a period.",
+          "name": "key",
+          "required": true,
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100,
+            "minLength": 1
+          }
+        },
+        {
+          "description": "Server-assigned, 1 for the first run of a key.",
+          "name": "version",
+          "required": true,
+          "systemMaintained": true,
+          "type": "INTEGER"
+        },
+        {
+          "description": "CALCULATE or VERIFY.",
+          "name": "mode",
+          "required": true,
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 10
+          }
+        },
+        {
+          "description": "The date the pins and inputs are read as of.",
+          "name": "asOf",
+          "systemMaintained": true,
+          "type": "DATE"
+        },
+        {
+          "description": "The kind's params.",
+          "name": "params",
+          "systemMaintained": true,
+          "type": "JSON"
+        },
+        {
+          "description": "{filter} or {ids}.",
+          "name": "subjects",
+          "systemMaintained": true,
+          "type": "JSON"
+        },
+        {
+          "description": "{mode: stop} or {mode: tolerate, count}.",
+          "name": "failurePolicy",
+          "systemMaintained": true,
+          "type": "JSON"
+        },
+        {
+          "description": "QUEUED, PLANNING, CALCULATING, CALCULATED, CLOSED, FAILED or CANCELLED.",
+          "name": "status",
+          "required": true,
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 50
+          }
+        },
+        {
+          "column": "snapshot_id",
+          "description": "The configuration pin: a data snapshot (R11).",
+          "name": "snapshot",
+          "reference": {
+            "collection": "data-snapshots"
+          },
+          "systemMaintained": true,
+          "type": "LOOKUP"
+        },
+        {
+          "description": "The engine and its digest at planning (R14).",
+          "name": "engine",
+          "systemMaintained": true,
+          "type": "JSON"
+        },
+        {
+          "description": "Subjects planned.",
+          "name": "subjectsTotal",
+          "systemMaintained": true,
+          "type": "INTEGER"
+        },
+        {
+          "description": "Explicit ids the owner could not read.",
+          "name": "subjectsSkipped",
+          "systemMaintained": true,
+          "type": "INTEGER"
+        },
+        {
+          "description": "Subjects done.",
+          "name": "subjectsSucceeded",
+          "systemMaintained": true,
+          "type": "INTEGER"
+        },
+        {
+          "description": "Subjects that failed.",
+          "name": "subjectsFailed",
+          "systemMaintained": true,
+          "type": "INTEGER"
+        },
+        {
+          "description": "VERIFY: hashes that matched.",
+          "name": "subjectsMatched",
+          "systemMaintained": true,
+          "type": "INTEGER"
+        },
+        {
+          "description": "VERIFY: hashes that differ.",
+          "name": "subjectsDiffer",
+          "systemMaintained": true,
+          "type": "INTEGER"
+        },
+        {
+          "description": "VERIFY: subjects with no stored result.",
+          "name": "subjectsMissing",
+          "systemMaintained": true,
+          "type": "INTEGER"
+        },
+        {
+          "description": "Chunk jobs the run makes.",
+          "name": "chunksTotal",
+          "systemMaintained": true,
+          "type": "INTEGER"
+        },
+        {
+          "description": "Chunk jobs finished.",
+          "name": "chunksDone",
+          "systemMaintained": true,
+          "type": "INTEGER"
+        },
+        {
+          "description": "Output records written.",
+          "name": "resultRecords",
+          "systemMaintained": true,
+          "type": "INTEGER"
+        },
+        {
+          "description": "When created.",
+          "name": "queuedAt",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        },
+        {
+          "description": "When planning ended.",
+          "name": "plannedAt",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        },
+        {
+          "description": "When the first chunk started.",
+          "name": "startedAt",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        },
+        {
+          "description": "When the last subject finished.",
+          "name": "calculatedAt",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        },
+        {
+          "description": "When closed.",
+          "name": "closedAt",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        },
+        {
+          "description": "When the run became final.",
+          "name": "finishedAt",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        },
+        {
+          "description": "Why the run failed.",
+          "name": "errorCode",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "description": "Required text from version 2 on.",
+          "name": "reason",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 500
+          }
+        },
+        {
+          "column": "owner_id",
+          "description": "The user the run acts as.",
+          "name": "owner",
+          "reference": {
+            "collection": "users"
+          },
+          "systemMaintained": true,
+          "type": "LOOKUP"
+        },
+        {
+          "column": "supersedes_id",
+          "description": "The previous version of the key.",
+          "name": "supersedes",
+          "reference": {
+            "collection": "calculation-runs"
+          },
+          "systemMaintained": true,
+          "type": "LOOKUP"
+        },
+        {
+          "column": "verifies_id",
+          "description": "VERIFY only: the run being replayed.",
+          "name": "verifies",
+          "reference": {
+            "collection": "calculation-runs"
+          },
+          "systemMaintained": true,
+          "type": "LOOKUP"
+        },
+        {
+          "column": "org_node_id",
+          "description": "The org node the run was created at.",
+          "name": "orgNode",
+          "reference": {
+            "collection": "org-nodes",
+            "relationshipName": "Org Node"
+          },
+          "type": "LOOKUP"
+        }
+      ],
+      "kind": "log",
+      "name": "calculation-runs",
+      "readOnly": true,
+      "readPermission": [
+        "RUN_CALCULATIONS"
+      ],
+      "table": "calculation_run",
+      "treeReads": "down",
+      "treeScope": "node"
+    },
+    {
+      "agent": {
+        "detail": "A catalog the core package and the module host seed; no tenant caller writes it.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "description": "What a calculation run can compute (kn-dev spec p10/06 R1): key, engine, subject collection, params schema, inputs, pins, outputs and permission. Only packages write it: core's and an installed module's (a catalog, as job-types).",
+      "displayField": "displayName",
+      "displayName": "Calculation kinds",
+      "fields": [
+        {
+          "description": "The kind's key: a run's kind.",
+          "name": "key",
+          "required": true,
+          "type": "STRING",
+          "unique": true,
+          "validation": {
+            "maxLength": 100,
+            "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$"
+          }
+        },
+        {
+          "description": "The label.",
+          "name": "displayName",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "description": "What a run computes.",
+          "name": "description",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 500
+          }
+        },
+        {
+          "description": "core, or module:<id>.",
+          "name": "owner",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100,
+            "pattern": "^(core|module:[a-z][a-z0-9-]*)$"
+          }
+        },
+        {
+          "description": "{type:'wasm',capability} or {type:'action',tool} (R2).",
+          "name": "engine",
+          "required": true,
+          "type": "JSON"
+        },
+        {
+          "description": "The collection a run's subjects are records of.",
+          "name": "subjectCollection",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 63
+          }
+        },
+        {
+          "description": "JSON Schema of a run's params.",
+          "name": "params",
+          "required": true,
+          "type": "JSON"
+        },
+        {
+          "default": true,
+          "description": "Whether a run needs asOf.",
+          "name": "asOfRequired",
+          "type": "BOOLEAN"
+        },
+        {
+          "description": "Input assembly: [{name, collection, filter, limit?, fields?}] (R9).",
+          "name": "inputs",
+          "required": true,
+          "type": "JSON"
+        },
+        {
+          "description": "The snapshot-specs item captured at planning (R11).",
+          "name": "pins",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "description": "Output collections: [{key, collection, runField, subjectField, lineField?, events?, trace?}] (R10).",
+          "name": "outputs",
+          "required": true,
+          "type": "JSON"
+        },
+        {
+          "default": "RUN_CALCULATIONS",
+          "description": "The permission that starts a run of this kind (R22).",
+          "name": "permission",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "description": "A chunk's deadline for this kind; empty takes calc.chunk-timeout-seconds.",
+          "name": "timeoutSeconds",
+          "type": "INTEGER"
+        },
+        {
+          "description": "The package version that added the kind.",
+          "name": "since",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 50
+          }
+        }
+      ],
+      "immutableFields": [
+        "key"
+      ],
+      "moduleWrite": "host",
+      "name": "calculation-kinds",
+      "naturalKey": [
+        "key"
+      ],
+      "readOnly": true,
+      "table": "calculation_kind"
+    },
+    {
+      "agent": {
         "detail": "The capture route and the flow tool snapshot.capture write a snapshot in the capture's own transaction; POST /api/data-snapshots captures one (kn-dev spec p10/07 R8).",
         "read": true,
         "reason": "platform",
@@ -79718,6 +80130,345 @@
             "maximum": 1099511627776,
             "minimum": 1048576,
             "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "calc",
+          "default": 500000,
+          "description": "The most subjects one run takes (R7, R26). (kn-dev spec p10/06) A tenant or tier value may only lower the inherited one.",
+          "exposure": "admin",
+          "key": "calc.max-subjects",
+          "label": "Calculation subjects",
+          "schema": {
+            "maximum": 2000000,
+            "minimum": 1,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "calc",
+          "default": 200,
+          "description": "Subjects one chunk job computes (R17). (kn-dev spec p10/06) A tenant or tier value may only lower the inherited one.",
+          "exposure": "admin",
+          "key": "calc.chunk-size",
+          "label": "Calculation chunk size",
+          "schema": {
+            "maximum": 5000,
+            "minimum": 1,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "calc",
+          "default": 4,
+          "description": "Chunk jobs of one run on the queue at once (R17). (kn-dev spec p10/06) A tenant or tier value may only lower the inherited one.",
+          "exposure": "admin",
+          "key": "calc.max-parallel-chunks",
+          "label": "Parallel chunks",
+          "schema": {
+            "maximum": 64,
+            "minimum": 1,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "calc",
+          "default": 2,
+          "description": "Runs a tenant computes at once; the rest stay QUEUED (R26). (kn-dev spec p10/06) A tenant or tier value may only lower the inherited one.",
+          "exposure": "admin",
+          "key": "calc.max-active-runs",
+          "label": "Active runs",
+          "schema": {
+            "maximum": 50,
+            "minimum": 1,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "calc",
+          "default": 5000,
+          "description": "One calculator call, in milliseconds (R18). (kn-dev spec p10/06) A tenant or tier value may only lower the inherited one.",
+          "exposure": "admin",
+          "key": "calc.subject-timeout-ms",
+          "label": "Subject timeout",
+          "schema": {
+            "maximum": 60000,
+            "minimum": 10,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "calc",
+          "default": 120,
+          "description": "One chunk job, in seconds (R18). (kn-dev spec p10/06) A tenant or tier value may only lower the inherited one.",
+          "exposure": "admin",
+          "key": "calc.chunk-timeout-seconds",
+          "label": "Chunk timeout",
+          "schema": {
+            "maximum": 900,
+            "minimum": 10,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "calc",
+          "default": 5,
+          "description": "Queue attempts of one chunk job (R19). (kn-dev spec p10/06)",
+          "exposure": "platform",
+          "key": "calc.chunk-max-attempts",
+          "label": "Chunk attempts",
+          "schema": {
+            "maximum": 10,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "calc",
+          "default": 262144,
+          "description": "The most bytes of one subject's input document (R16). (kn-dev spec p10/06) A tenant or tier value may only lower the inherited one.",
+          "exposure": "admin",
+          "key": "calc.max-input-bytes",
+          "label": "Subject input bytes",
+          "schema": {
+            "maximum": 8388608,
+            "minimum": 1024,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "calc",
+          "default": 4294967296,
+          "description": "The most bytes of every stored input of one run (R16). (kn-dev spec p10/06) A tenant or tier value may only lower the inherited one.",
+          "exposure": "admin",
+          "key": "calc.max-run-input-bytes",
+          "label": "Run input bytes",
+          "schema": {
+            "maximum": 68719476736,
+            "minimum": 1048576,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "calc",
+          "default": 1048576,
+          "description": "The most bytes of one subject's result document (R18). (kn-dev spec p10/06) A tenant or tier value may only lower the inherited one.",
+          "exposure": "admin",
+          "key": "calc.max-output-bytes",
+          "label": "Subject output bytes",
+          "schema": {
+            "maximum": 8388608,
+            "minimum": 1024,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "calc",
+          "default": 2000,
+          "description": "Result rows written in one transaction (R18). (kn-dev spec p10/06)",
+          "exposure": "platform",
+          "key": "calc.max-rows-per-commit",
+          "label": "Rows per commit",
+          "schema": {
+            "maximum": 5000,
+            "minimum": 10,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "calc",
+          "default": 65536,
+          "description": "The most bytes of one subject's trace (R12). (kn-dev spec p10/06) A tenant or tier value may only lower the inherited one.",
+          "exposure": "admin",
+          "key": "calc.max-trace-bytes",
+          "label": "Trace bytes",
+          "schema": {
+            "maximum": 1048576,
+            "minimum": 1024,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "calc",
+          "default": 2000,
+          "description": "Subjects assembled per planning transaction (R16). (kn-dev spec p10/06)",
+          "exposure": "platform",
+          "key": "calc.plan-batch-size",
+          "label": "Plan batch",
+          "schema": {
+            "maximum": 10000,
+            "minimum": 100,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "calc",
+          "default": 10000,
+          "description": "The most ids a run's subjects member lists (R7). (kn-dev spec p10/06) A tenant or tier value may only lower the inherited one.",
+          "exposure": "admin",
+          "key": "calc.max-explicit-subjects",
+          "label": "Explicit subjects",
+          "schema": {
+            "maximum": 100000,
+            "minimum": 1,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "calc",
+          "default": 1440,
+          "description": "Minutes a run may stay QUEUED before it fails QUEUE_TIMEOUT (R26). (kn-dev spec p10/06) A tenant or tier value may only lower the inherited one.",
+          "exposure": "admin",
+          "key": "calc.queue-timeout-minutes",
+          "label": "Queue timeout",
+          "schema": {
+            "maximum": 43200,
+            "minimum": 1,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "calc",
+          "default": 50,
+          "description": "The differing subjects a VERIFY run lists (R30). (kn-dev spec p10/06) A tenant or tier value may only lower the inherited one.",
+          "exposure": "admin",
+          "key": "calc.verify.max-differences",
+          "label": "Verify differences",
+          "schema": {
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "calc",
+          "default": 1,
+          "description": "Percent of an action engine's subjects recomputed in the chunk (R31). (kn-dev spec p10/06) A tenant or tier value may only lower the inherited one.",
+          "exposure": "admin",
+          "key": "calc.verify.sample-percent",
+          "label": "Verify sample",
+          "schema": {
+            "maximum": 100,
+            "minimum": 0,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "quota",
+          "default": null,
+          "description": "Subjects planned by calculation runs per UTC month (kn-dev spec p10/06 R28). Empty (null) is no limit.",
+          "exposure": "admin",
+          "key": "quota.calculation-subjects-per-month",
+          "label": "Calculation subjects per month",
+          "protected": true,
+          "quota": {
+            "counter": "period",
+            "period": "month"
+          },
+          "schema": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         }
       ],

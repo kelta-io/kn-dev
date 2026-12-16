@@ -22,6 +22,10 @@ auto_number_counter
 bulk_job
 bulk_job_result
 bulk_job_row
+calculation_kind
+calculation_run
+calculation_subject
+calculation_subject_input
 calendar
 calendar_day
 calendar_rule
