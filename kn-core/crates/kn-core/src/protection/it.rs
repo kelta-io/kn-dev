@@ -1,6 +1,6 @@
 //! Spec p2/21 Annex C: the operator commands against a database. Rows are written with the
 //! ring's own `seal`, so a test can place a value under any key, or an altered one.
-
+#![allow(dead_code)] // shared fixtures: not every test of the module uses each helper
 #![allow(clippy::unwrap_used)]
 
 use std::sync::Arc;

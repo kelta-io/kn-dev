@@ -231,6 +231,39 @@
       "active": true,
       "overlap": "skip",
       "missedRuns": "once"
+    },
+    {
+      "name": "data-key-rewrap",
+      "description": "Moves data key rows onto the configured key-encryption key (spec p10/18 R25).",
+      "jobType": "core.protection.rewrap-keys",
+      "parameters": {},
+      "cron": "11 4 * * *",
+      "timeZone": "UTC",
+      "active": true,
+      "overlap": "skip",
+      "missedRuns": "once"
+    },
+    {
+      "name": "data-key-rotate",
+      "description": "Rotates aged or heavily used data keys (spec p10/18 R22).",
+      "jobType": "core.protection.rotate-keys",
+      "parameters": {},
+      "cron": "17 4 * * *",
+      "timeZone": "UTC",
+      "active": true,
+      "overlap": "skip",
+      "missedRuns": "once"
+    },
+    {
+      "name": "data-key-rewrap-values",
+      "description": "Seals protected values under the active data key (spec p10/18 R24).",
+      "jobType": "core.protection.rewrap-values",
+      "parameters": {},
+      "cron": "23 4 * * *",
+      "timeZone": "UTC",
+      "active": true,
+      "overlap": "skip",
+      "missedRuns": "once"
     }
   ]
 }

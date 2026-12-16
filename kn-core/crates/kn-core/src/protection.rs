@@ -66,6 +66,62 @@ pub enum ProtectionCommand {
         #[arg(long, default_value_t = 500)]
         batch_size: i64,
     },
+    /// List a tenant's (or, with `--platform`, the platform's) data keys: id, purpose, state,
+    /// provider and KEK. Never a key byte (spec p10/18 R32).
+    Keys {
+        /// The tenant's slug.
+        #[arg(long, required_unless_present = "platform", conflicts_with = "platform")]
+        tenant: Option<String>,
+        /// The platform's keys.
+        #[arg(long)]
+        platform: bool,
+        /// One JSON object per line.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Revoke every data key of a tenant (R27): no value of it seals or opens past the cache's
+    /// bound. Deletes nothing; `restore` undoes it.
+    Revoke {
+        /// The tenant's slug.
+        #[arg(long)]
+        tenant: String,
+    },
+    /// Restore a tenant's revoked data keys (R28), after the provider says the KEK is usable.
+    Restore {
+        /// The tenant's slug.
+        #[arg(long)]
+        tenant: String,
+    },
+    /// Rotate a tenant's (or, with `--platform`, the platform's) data keys now (R22): a new
+    /// active key per purpose; run `rewrap` to seal the values under it.
+    Rotate {
+        /// The tenant's slug.
+        #[arg(long, required_unless_present = "platform", conflicts_with = "platform")]
+        tenant: Option<String>,
+        /// The platform's keys.
+        #[arg(long)]
+        platform: bool,
+        /// Only this purpose (`field` or `vault`).
+        #[arg(long)]
+        purpose: Option<String>,
+    },
+    /// Destroy a tenant's revoked data keys (R30): crypto-shredding, IRREVERSIBLE. Needs every
+    /// revoked key's id, listed exactly, revoked at least `protection.destroy.min-revoked-days`
+    /// ago, with no value still sealed under it.
+    Destroy {
+        /// The tenant's slug.
+        #[arg(long)]
+        tenant: String,
+        /// One revoked key's id; repeat for each.
+        #[arg(long = "confirm-dek-id", required = true)]
+        confirm_dek_ids: Vec<Uuid>,
+    },
+    /// Move a tenant's key rows onto the configured KEK now (R25).
+    RewrapKeys {
+        /// The tenant's slug.
+        #[arg(long)]
+        tenant: String,
+    },
     /// Empty one column of one record whose value is lost, remove one vault secret that does
     /// not open (`--credential`, with `--tenant` or `--platform`), or remove one module signing
     /// key that does not open and fill its ring (`--module-signing-key`).
@@ -151,8 +207,77 @@ pub fn protection_with(command: ProtectionCommand, declared: &[ServiceVars]) -> 
     let out = &mut std::io::stdout().lock();
     run_refusable(async move {
         let db = Db::connect(&database.database, DbOptions::default())?;
+        let provider = keys::ProviderConfig::from(|name| std::env::var(name).ok()).map_err(|e| e.to_string())?;
+        let directory = keys::attach(&keys, db.clone(), None, provider).map_err(|e| e.to_string())?;
+        if matches!(
+            command,
+            ProtectionCommand::Revoke { .. }
+                | ProtectionCommand::Restore { .. }
+                | ProtectionCommand::Rotate { .. }
+                | ProtectionCommand::Destroy { .. }
+                | ProtectionCommand::RewrapKeys { .. }
+        ) {
+            // R19: the broadcast is enqueued with the state change; the relay publishes it.
+            let outbox = crate::audit::outbox();
+            outbox.load(&db).await?;
+            directory.set_emitter(
+                core_outbox::Emitter::new(kn_outbox::Outbox::connect(&db).await?, || None)
+                    .with_audit(crate::audit::queue(outbox)),
+            );
+        }
         let outcome = match command {
             ProtectionCommand::KeyId => Ok(Outcome::Done),
+            ProtectionCommand::Keys { tenant, platform, json } => {
+                let owner = if platform {
+                    Owner::Platform
+                } else {
+                    match one_tenant(&db, tenant.as_deref()).await? {
+                        Some(id) => Owner::Tenant(id),
+                        None => return Ok(Outcome::Refused),
+                    }
+                };
+                actions::list(&directory, owner, json, out).await
+            }
+            ProtectionCommand::Revoke { tenant } => match one_tenant(&db, Some(&tenant)).await? {
+                Some(id) => actions::revoke(&directory, id, out).await,
+                None => Ok(Outcome::Refused),
+            },
+            ProtectionCommand::Restore { tenant } => match one_tenant(&db, Some(&tenant)).await? {
+                Some(id) => actions::restore(&directory, id, out).await,
+                None => Ok(Outcome::Refused),
+            },
+            ProtectionCommand::Rotate {
+                tenant,
+                platform,
+                purpose,
+            } => {
+                let id = if platform {
+                    None
+                } else {
+                    match one_tenant(&db, tenant.as_deref()).await? {
+                        Some(id) => Some(id),
+                        None => return Ok(Outcome::Refused),
+                    }
+                };
+                actions::rotate(&directory, id, purpose.as_deref(), out).await
+            }
+            ProtectionCommand::Destroy {
+                tenant,
+                confirm_dek_ids,
+            } => match one_tenant(&db, Some(&tenant)).await? {
+                Some(id) => {
+                    // R26: a key with a row still sealed under it is in use.
+                    let ids: Vec<core_protection::DekId> =
+                        confirm_dek_ids.iter().copied().map(core_protection::DekId).collect();
+                    let in_use = keys_in_use(&db, &catalog, &keys, id, &ids).await?;
+                    actions::destroy(&directory, id, &ids, &in_use, out).await
+                }
+                None => Ok(Outcome::Refused),
+            },
+            ProtectionCommand::RewrapKeys { tenant } => match one_tenant(&db, Some(&tenant)).await? {
+                Some(id) => actions::rewrap_keys(&directory, id, out).await,
+                None => Ok(Outcome::Refused),
+            },
             ProtectionCommand::Status { tenant, json } => {
                 status(&db, &catalog, &keys, tenant.as_deref(), json, out).await
             }
@@ -211,6 +336,52 @@ pub fn protection_with(command: ProtectionCommand, declared: &[ServiceVars]) -> 
         db.close().await;
         outcome
     })
+}
+
+/// The id of the tenant `slug` names; `None` (and a message) when there is none.
+async fn one_tenant(db: &Db, slug: Option<&str>) -> Result<Option<Uuid>, BoxError> {
+    let Some(slug) = slug else { return Ok(None) };
+    match tenants(db, Some(slug)).await?.into_iter().next() {
+        Some(tenant) => Ok(Some(tenant.id.as_uuid())),
+        None => {
+            eprintln!("no such tenant");
+            Ok(None)
+        }
+    }
+}
+
+/// The DEK ids among `ids` that still have a row sealed under them in `tenant`'s columns or vault
+/// (R26): the counts `status` prints.
+async fn keys_in_use(
+    db: &Db,
+    base: &FieldTypeCatalog,
+    keys: &FieldKeys,
+    tenant: Uuid,
+    ids: &[core_protection::DekId],
+) -> Result<Vec<core_protection::DekId>, BoxError> {
+    let Some(found) = tenant_by_id(db, tenant).await? else {
+        return Ok(Vec::new());
+    };
+    let slug = found.slug.clone();
+    let lines = status_lines(db, base, keys, Some(&slug)).await?;
+    let vault = vault::status_lines(db, keys, Some(&slug)).await?;
+    let used = |key_id: Option<&str>, rows: i64| {
+        rows > 0 && key_id.and_then(vault::parse_dek).is_some_and(|id| ids.contains(&id))
+    };
+    let mut in_use: Vec<core_protection::DekId> = lines
+        .iter()
+        .filter(|line| used(line.key_id.as_deref(), line.rows))
+        .filter_map(|line| line.key_id.as_deref().and_then(vault::parse_dek))
+        .chain(
+            vault
+                .iter()
+                .filter(|line| used(Some(&line.key_id), line.rows))
+                .filter_map(|line| vault::parse_dek(&line.key_id)),
+        )
+        .collect();
+    in_use.sort();
+    in_use.dedup();
+    Ok(in_use)
 }
 
 /// How a command ended.
@@ -332,6 +503,14 @@ fn columns_of(user: &UserCollection, base: &FieldTypeCatalog) -> Result<Vec<Colu
         }
     }
     Ok(columns)
+}
+
+/// The tenant `id`, if there is one.
+async fn tenant_by_id(db: &Db, id: Uuid) -> Result<Option<Tenant>, BoxError> {
+    let mut tx = db.begin_platform(REGISTRY_TX).await?;
+    let all = registry::read_all(&mut tx).await?;
+    tx.commit().await?;
+    Ok(all.into_iter().find(|tenant| tenant.id.as_uuid() == id))
 }
 
 async fn tenants(db: &Db, slug: Option<&str>) -> Result<Vec<Tenant>, BoxError> {
@@ -580,9 +759,38 @@ pub async fn rewrap(
     batch_size: i64,
     out: &mut impl Write,
 ) -> Result<Outcome, BoxError> {
+    rewrap_of(db, base, keys, tenants(db, slug).await?, slug, batch_size, out).await
+}
+
+/// [`rewrap`] for the one tenant `id`: the columns and the vault of that tenant only (the
+/// scheduled job `core.protection.rewrap-values`, spec p10/18 R24).
+pub async fn rewrap_tenant(
+    db: &Db,
+    base: &FieldTypeCatalog,
+    keys: &FieldKeys,
+    id: Uuid,
+    batch_size: i64,
+    out: &mut impl Write,
+) -> Result<Outcome, BoxError> {
+    let Some(tenant) = tenant_by_id(db, id).await? else {
+        return Ok(Outcome::Done);
+    };
+    let slug = tenant.slug.clone();
+    rewrap_of(db, base, keys, vec![tenant], Some(&slug), batch_size, out).await
+}
+
+async fn rewrap_of(
+    db: &Db,
+    base: &FieldTypeCatalog,
+    keys: &FieldKeys,
+    selected: Vec<Tenant>,
+    slug: Option<&str>,
+    batch_size: i64,
+    out: &mut impl Write,
+) -> Result<Outcome, BoxError> {
     let limit = batch_size.max(1);
     let mut remaining = 0_i64;
-    for tenant in tenants(db, slug).await? {
+    for tenant in selected {
         let columns = tenant_columns(db, &tenant, base).await?;
         for column in &columns {
             let mut after = Uuid::nil();
@@ -714,8 +922,10 @@ pub async fn clear(
     Ok(Outcome::Done)
 }
 
+pub mod actions;
 pub mod background;
 pub mod certificate_keys;
+pub mod jobs;
 pub mod keys;
 pub mod kms;
 pub mod module_keys;

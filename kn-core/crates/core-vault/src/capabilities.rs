@@ -206,14 +206,14 @@ mod tests {
         let (tenant, credential) = (Uuid::now_v7(), Uuid::now_v7());
         let own = slot(tenant, credential, "webhook-secret", "orders");
         let keys = keys();
-        let envelope = sealed(&keys, &own, SECRET).await;
+        let envelope = sealed(keys, &own, SECRET).await;
         assert_eq!(
-            flows_webhook(&keys, &own, &envelope, &delivery(SIGNATURE), BODY).await,
+            flows_webhook(keys, &own, &envelope, &delivery(SIGNATURE), BODY).await,
             Verification::Verified
         );
         // The signature of another body, or none that matches.
         assert_eq!(
-            flows_webhook(&keys, &own, &envelope, &delivery(SIGNATURE), b"{}").await,
+            flows_webhook(keys, &own, &envelope, &delivery(SIGNATURE), b"{}").await,
             Verification::Refused(Refusal::Signature)
         );
         // The secret bound to another flow, another credential, another type, another tenant:
@@ -225,14 +225,14 @@ mod tests {
             slot(tenant, credential, "github-token", "orders"),
         ] {
             assert_eq!(
-                flows_webhook(&keys, &other, &envelope, &delivery(SIGNATURE), BODY).await,
+                flows_webhook(keys, &other, &envelope, &delivery(SIGNATURE), BODY).await,
                 unavailable
             );
         }
         // Another tenant holds no DEK with this id.
         assert_eq!(
             flows_webhook(
-                &keys,
+                keys,
                 &slot(Uuid::now_v7(), credential, "webhook-secret", "orders"),
                 &envelope,
                 &delivery(SIGNATURE),
@@ -243,18 +243,18 @@ mod tests {
         );
         // A stored value that is not a webhook key never verifies.
         for bad in ["MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw", "whsec_AAAA", "whsec_not base64!"] {
-            let envelope = sealed(&keys, &own, bad).await;
+            let envelope = sealed(keys, &own, bad).await;
             assert!(matches!(
-                flows_webhook(&keys, &own, &envelope, &delivery(SIGNATURE), BODY).await,
+                flows_webhook(keys, &own, &envelope, &delivery(SIGNATURE), BODY).await,
                 Verification::Refused(Refusal::Unavailable(_))
             ));
         }
-        let envelope = seal::seal(&keys, &own, &Secret::new(json!({"token": SECRET})), 4096)
+        let envelope = seal::seal(keys, &own, &Secret::new(json!({"token": SECRET})), 4096)
             .await
             .unwrap()
             .envelope;
         assert!(matches!(
-            flows_webhook(&keys, &own, &envelope, &delivery(SIGNATURE), BODY).await,
+            flows_webhook(keys, &own, &envelope, &delivery(SIGNATURE), BODY).await,
             Verification::Refused(Refusal::Unavailable(_))
         ));
     }
@@ -437,7 +437,7 @@ mod tests {
             let ts = [&stamp[..]];
             assert_eq!(
                 connectors_inbound(
-                    &keys,
+                    keys,
                     &slot,
                     &envelope,
                     &input(Scheme::HmacSha256Header, &sig, &ts, body)
@@ -450,7 +450,7 @@ mod tests {
         let ts = [&stamp[..]];
         assert_eq!(
             connectors_inbound(
-                &keys,
+                keys,
                 &slot,
                 &envelope,
                 &input(Scheme::HmacSha256Header, &sig, &ts, body)
@@ -464,7 +464,7 @@ mod tests {
         let sig = [good.as_bytes()];
         stale.signature = &sig;
         assert_eq!(
-            connectors_inbound(&keys, &slot, &envelope, &stale).await,
+            connectors_inbound(keys, &slot, &envelope, &stale).await,
             Verification::Refused(Refusal::Signature)
         );
         // The body signed alone, base64.
@@ -481,14 +481,14 @@ mod tests {
         let sig = [tag.as_bytes()];
         plain.signature = &sig;
         assert_eq!(
-            connectors_inbound(&keys, &slot, &envelope, &plain).await,
+            connectors_inbound(keys, &slot, &envelope, &plain).await,
             Verification::Verified
         );
         // The shared secret header.
         let shared = [&b"current-key-0001"[..]];
         assert_eq!(
             connectors_inbound(
-                &keys,
+                keys,
                 &slot,
                 &envelope,
                 &input(Scheme::SharedSecretHeader, &shared, &[], body)
@@ -499,7 +499,7 @@ mod tests {
         let bad = [&b"current-key-0002"[..]];
         assert_eq!(
             connectors_inbound(
-                &keys,
+                keys,
                 &slot,
                 &envelope,
                 &input(Scheme::SharedSecretHeader, &bad, &[], body)
@@ -511,7 +511,7 @@ mod tests {
         let twice = [&b"current-key-0001"[..], &b"current-key-0001"[..]];
         assert_eq!(
             connectors_inbound(
-                &keys,
+                keys,
                 &slot,
                 &envelope,
                 &input(Scheme::SharedSecretHeader, &twice, &[], body)
@@ -531,12 +531,12 @@ mod tests {
         message.id = &id;
         message.now = 1_614_265_330;
         assert_eq!(
-            connectors_inbound(&keys(), &slot, &envelope, &message).await,
+            connectors_inbound(keys(), &slot, &envelope, &message).await,
             Verification::Verified
         );
         message.body = b"{}";
         assert_eq!(
-            connectors_inbound(&keys(), &slot, &envelope, &message).await,
+            connectors_inbound(keys(), &slot, &envelope, &message).await,
             Verification::Refused(Refusal::Signature)
         );
     }
@@ -550,7 +550,7 @@ mod tests {
         let shared = [&b"current-key-0001"[..]];
         let message = input(Scheme::SharedSecretHeader, &shared, &[], b"{}");
         assert_eq!(
-            connectors_inbound(&keys(), &own, &envelope, &message).await,
+            connectors_inbound(keys(), &own, &envelope, &message).await,
             Verification::Verified
         );
         let unavailable = Verification::Refused(Refusal::Unavailable("tag"));
@@ -601,7 +601,7 @@ mod tests {
             timestamp: Some("x-timestamp"),
         };
         let signed = connectors_inbound_selftest(
-            &keys(),
+            keys(),
             &slot,
             &envelope,
             Format {
@@ -620,7 +620,7 @@ mod tests {
         let ts = [signed.headers[1].1.as_bytes()];
         assert_eq!(
             connectors_inbound(
-                &keys(),
+                keys(),
                 &slot,
                 &envelope,
                 &input(Scheme::HmacSha256Header, &sig, &ts, b"{}")

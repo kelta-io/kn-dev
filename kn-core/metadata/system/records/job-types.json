@@ -1162,6 +1162,96 @@
         "backoffSeconds": 60
       },
       "since": "p10/19"
+    },
+    {
+      "key": "core.protection.rewrap-keys",
+      "displayName": "Data key re-wrap",
+      "description": "Moves this tenant's and the platform's data key rows off the configured key-encryption key (protection.kek-ref, or the key ring's current master) onto it, through the key provider; no value changes (spec p10/18 R25). Idempotent.",
+      "owner": "core",
+      "scopes": [
+        "tenant"
+      ],
+      "runsAs": "system",
+      "parametersSchema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "changed"
+        ],
+        "properties": {
+          "changed": {"type": "integer", "minimum": 0}
+        }
+      },
+      "timeoutSeconds": 600,
+      "retry": {
+        "maxAttempts": 3,
+        "backoffSeconds": 60
+      },
+      "since": "p10/18"
+    },
+    {
+      "key": "core.protection.rotate-keys",
+      "displayName": "Data key rotation",
+      "description": "Gives this tenant's and the platform's data keys that are older than protection.dek.max-age-days, or sealed more than protection.dek.max-seals times, a new active key; the old one keeps decrypting (spec p10/18 R22).",
+      "owner": "core",
+      "scopes": [
+        "tenant"
+      ],
+      "runsAs": "system",
+      "parametersSchema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "rotated"
+        ],
+        "properties": {
+          "rotated": {"type": "array", "items": {"type": "string"}}
+        }
+      },
+      "timeoutSeconds": 600,
+      "retry": {
+        "maxAttempts": 3,
+        "backoffSeconds": 60
+      },
+      "since": "p10/18"
+    },
+    {
+      "key": "core.protection.rewrap-values",
+      "displayName": "Protected value re-seal",
+      "description": "Seals every protected field value and vault secret of this tenant that is off its owner's active data key under it, without changing updatedAt, versions or events (spec p10/18 R24).",
+      "owner": "core",
+      "scopes": [
+        "tenant"
+      ],
+      "runsAs": "system",
+      "parametersSchema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "complete"
+        ],
+        "properties": {
+          "complete": {"type": "boolean"}
+        }
+      },
+      "timeoutSeconds": 3600,
+      "retry": {
+        "maxAttempts": 3,
+        "backoffSeconds": 60
+      },
+      "since": "p10/18"
     }
   ]
 }

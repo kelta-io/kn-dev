@@ -122,6 +122,7 @@ pub struct DbDirectory {
     /// The `kms` provider, when configured: it unwraps `kms` rows whatever generates new keys.
     kms: Option<Arc<dyn KeyProvider>>,
     scopes: Mutex<HashMap<Uuid, TenantScope>>,
+    emitter: std::sync::OnceLock<core_outbox::Emitter>,
     owners: Mutex<HashMap<DekId, Owner>>,
 }
 
@@ -142,8 +143,46 @@ impl DbDirectory {
             generator,
             kms,
             scopes: Mutex::new(HashMap::new()),
+            emitter: std::sync::OnceLock::new(),
             owners: Mutex::new(HashMap::new()),
         }
+    }
+
+    /// The emitter the state changes enqueue their `kn.inval.data-key` broadcast with (R19), once.
+    pub fn set_emitter(&self, emitter: core_outbox::Emitter) {
+        let _ = self.emitter.set(emitter);
+    }
+
+    /// Commits `tx`, with R19's broadcast of `owner` in it when an emitter is set: the event is
+    /// enqueued in the same transaction as the state change (rule 8).
+    async fn finish(&self, tx: Tx<'_>, owner: Owner) -> Result<(), KeyError> {
+        let Some(emitter) = self.emitter.get() else {
+            return tx.commit().await;
+        };
+        let context = kn_nats::EventContext {
+            correlation_id: None,
+            user_id: None,
+            org_node: None,
+        };
+        let event = super::background::inval(owner).map_err(|_| KeyError::Invalid)?;
+        match tx {
+            Tx::Tenant(mut tenant, _) => {
+                let pending = emitter.emit(&mut tenant, &context, event).await.map_err(db)?;
+                emitter.outbox().commit(tenant, vec![pending]).await.map_err(db)?;
+            }
+            Tx::Platform(mut platform) => {
+                let pending = emitter
+                    .emit_platform(&mut platform, kn_outbox::EventScope::Platform, &context, event)
+                    .await
+                    .map_err(db)?;
+                emitter
+                    .outbox()
+                    .commit_platform(platform, vec![pending])
+                    .await
+                    .map_err(db)?;
+            }
+        }
+        Ok(())
     }
 
     /// The database.
@@ -564,7 +603,7 @@ impl DbDirectory {
             .bind(&kek_ref)
             .bind(&generated.wrapped);
         run!(&mut tx, query, execute).map_err(db)?;
-        tx.commit().await?;
+        self.finish(tx, owner).await?;
         Ok(id)
     }
 
@@ -587,7 +626,7 @@ impl DbDirectory {
             .iter()
             .filter_map(|row| row.try_get::<Uuid, _>("id").ok().map(DekId))
             .collect();
-        tx.commit().await?;
+        self.finish(tx, owner).await?;
         Ok(ids)
     }
 
@@ -610,7 +649,7 @@ impl DbDirectory {
             .iter()
             .filter_map(|row| row.try_get::<Uuid, _>("id").ok().map(DekId))
             .collect();
-        tx.commit().await?;
+        self.finish(tx, owner).await?;
         Ok(ids)
     }
 
@@ -705,7 +744,7 @@ impl DbDirectory {
             execute
         )
         .map_err(db)?;
-        tx.commit().await?;
+        self.finish(tx, owner).await?;
         Ok(named)
     }
 
@@ -777,6 +816,7 @@ impl DbDirectory {
     }
 
     /// Appends the actions log row of `action` (R28) in its own transaction.
+    #[allow(clippy::too_many_arguments)]
     pub async fn log_action(
         &self,
         tenant: Uuid,
@@ -802,75 +842,6 @@ impl DbDirectory {
         .bind(actor);
         run!(&mut tx, query, execute).map_err(db)?;
         tx.commit().await
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// R2: only this module names the key tables.
-    #[test]
-    fn only_this_module_names_the_key_tables() {
-        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-        let mut hits = Vec::new();
-        let mut stack = vec![src];
-        while let Some(dir) = stack.pop() {
-            for entry in std::fs::read_dir(&dir).unwrap() {
-                let path = entry.unwrap().path();
-                if path.is_dir() {
-                    stack.push(path);
-                } else if path.extension().is_some_and(|e| e == "rs") {
-                    let text = std::fs::read_to_string(&path).unwrap();
-                    let code: String = text
-                        .lines()
-                        .filter(|line| !line.trim_start().starts_with("//"))
-                        .collect::<Vec<_>>()
-                        .join("\n");
-                    if [
-                        "FROM data_key",
-                        "INTO data_key",
-                        "UPDATE data_key",
-                        "FROM platform_data_key",
-                        "INTO platform_data_key",
-                        "UPDATE platform_data_key",
-                    ]
-                    .iter()
-                    .any(|needle| code.contains(needle))
-                    {
-                        hits.push(path.strip_prefix(env!("CARGO_MANIFEST_DIR")).unwrap().to_owned());
-                    }
-                }
-            }
-        }
-        hits.sort();
-        // The module itself, and its database test (which back-dates a row).
-        let expected = ["src/protection/it.rs", "src/protection/keys.rs"].map(std::path::PathBuf::from);
-        assert_eq!(hits, expected, "{hits:?}");
-    }
-
-    #[test]
-    fn verdict_reads_a_keyset() {
-        let row = |state| DekRecord {
-            id: DekId::new(),
-            owner: Owner::Platform,
-            purpose: "field".into(),
-            state,
-            provider: "local".into(),
-            kek_ref: "default".into(),
-            wrapped: vec![],
-        };
-        assert!(verdict(vec![]).unwrap().is_none());
-        assert_eq!(verdict(vec![row(DekState::Revoked)]).unwrap_err(), KeyError::Revoked);
-        assert_eq!(
-            verdict(vec![row(DekState::Destroyed)]).unwrap_err(),
-            KeyError::Destroyed
-        );
-        assert!(
-            verdict(vec![row(DekState::DecryptOnly), row(DekState::Active)])
-                .unwrap()
-                .is_some()
-        );
     }
 }
 
@@ -958,4 +929,73 @@ pub fn attach(
     let directory = Arc::new(DbDirectory::new(db, settings, local, generator, kms));
     keys.attach_directory(directory.clone());
     Ok(directory)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// R2: only this module names the key tables.
+    #[test]
+    fn only_this_module_names_the_key_tables() {
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut hits = Vec::new();
+        let mut stack = vec![src];
+        while let Some(dir) = stack.pop() {
+            for entry in std::fs::read_dir(&dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    stack.push(path);
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    let text = std::fs::read_to_string(&path).unwrap();
+                    let code: String = text
+                        .lines()
+                        .filter(|line| !line.trim_start().starts_with("//"))
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    if [
+                        "FROM data_key",
+                        "INTO data_key",
+                        "UPDATE data_key",
+                        "FROM platform_data_key",
+                        "INTO platform_data_key",
+                        "UPDATE platform_data_key",
+                    ]
+                    .iter()
+                    .any(|needle| code.contains(needle))
+                    {
+                        hits.push(path.strip_prefix(env!("CARGO_MANIFEST_DIR")).unwrap().to_owned());
+                    }
+                }
+            }
+        }
+        hits.sort();
+        // The module itself, and its database test (which back-dates a row).
+        let expected = ["src/protection/it.rs", "src/protection/keys.rs"].map(std::path::PathBuf::from);
+        assert_eq!(hits, expected, "{hits:?}");
+    }
+
+    #[test]
+    fn verdict_reads_a_keyset() {
+        let row = |state| DekRecord {
+            id: DekId::new(),
+            owner: Owner::Platform,
+            purpose: "field".into(),
+            state,
+            provider: "local".into(),
+            kek_ref: "default".into(),
+            wrapped: vec![],
+        };
+        assert!(verdict(vec![]).unwrap().is_none());
+        assert_eq!(verdict(vec![row(DekState::Revoked)]).unwrap_err(), KeyError::Revoked);
+        assert_eq!(
+            verdict(vec![row(DekState::Destroyed)]).unwrap_err(),
+            KeyError::Destroyed
+        );
+        assert!(
+            verdict(vec![row(DekState::DecryptOnly), row(DekState::Active)])
+                .unwrap()
+                .is_some()
+        );
+    }
 }

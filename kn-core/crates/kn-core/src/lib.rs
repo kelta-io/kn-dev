@@ -326,6 +326,9 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
     let audit_details = audit::DetailsSchemas::load()?;
     let emitter = settings::emitter(outbox.clone(), &nats, &settings).with_audit(audit_queue.clone());
     let vault_emitter = emitter.clone();
+    if let Some(directory) = &key_directory {
+        directory.set_emitter(emitter.clone());
+    }
     let documents_emitter = emitter.clone();
     let plans_emitter = emitter.clone();
     let grants = Grants::new(db.clone(), tenants.clone(), emitter.clone());
@@ -844,6 +847,24 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         tenants.clone(),
         internal_token.clone(),
     );
+    // Kn-dev spec p10/18 R22, R24, R25: the key hierarchy's jobs, where a key directory is wired.
+    let key_types: Vec<(&'static str, Arc<dyn core_jobs::run::TypeHandler>)> = match key_directory.clone() {
+        Some(directory) => vec![
+            (
+                protection::jobs::REWRAP_KEYS,
+                protection::jobs::RewrapKeys::new(directory.clone()),
+            ),
+            (
+                protection::jobs::ROTATE_KEYS,
+                protection::jobs::RotateKeys::new(directory),
+            ),
+            (
+                protection::jobs::REWRAP_VALUES,
+                protection::jobs::RewrapValues::new(db.clone(), field_keys.clone(), registry.catalog().clone()),
+            ),
+        ],
+        None => Vec::new(),
+    };
     let job_workers = core_jobs::engine::workers_with(
         db.clone(),
         tenants.clone(),
@@ -858,78 +879,87 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
             ],
             monthly_quotas: core_settings::quota::monthly_keys(),
             module_jobs: Some(Arc::new(core_modules::jobs::JobCalls::new(modules_state.clone()))),
-            types: vec![
-                (core_flow_runs::JOB_TYPE, Arc::new(flow_run_job)),
-                // Kn-dev spec p10/19 R26, R27, R29: the sealer, the key rotation, whole-block retention.
-                (
-                    audit_chain::seal::TYPE,
-                    audit_chain::seal::Sealer::new(db.clone(), settings.clone(), field_keys.clone(), outbox.clone()),
-                ),
-                (
-                    audit_chain::keys::ROTATE_TYPE,
-                    audit_chain::keys::Rotation::new(db.clone(), settings.clone(), field_keys.clone()),
-                ),
-                (
-                    audit_chain::retention::KEY,
-                    audit_chain::retention::AuditRetention::new(db.clone(), settings.clone(), audit_queue.clone()),
-                ),
-                (config_git::DRIFT_TYPE, config_git.drift_handler()),
-                // Kn-dev spec p6/09 C15: orphans first, then the sweep.
-                (
-                    bulk_jobs::RETENTION_TYPE,
-                    bulk_jobs::retention::BulkRetention::new(records.clone()),
-                ),
-                // Kn-dev spec p6/12 C28: old documents and unpruned attempts.
-                (
-                    documents::retention::RETENTION_TYPE,
-                    documents::retention::DocumentsRetention::new(
-                        records.db().clone(),
-                        records.settings().clone(),
-                        documents_emitter.clone(),
+            types: {
+                let mut types: Vec<(&'static str, Arc<dyn core_jobs::run::TypeHandler>)> = vec![
+                    (core_flow_runs::JOB_TYPE, Arc::new(flow_run_job)),
+                    // Kn-dev spec p10/19 R26, R27, R29: the sealer, the key rotation, whole-block retention.
+                    (
+                        audit_chain::seal::TYPE,
+                        audit_chain::seal::Sealer::new(
+                            db.clone(),
+                            settings.clone(),
+                            field_keys.clone(),
+                            outbox.clone(),
+                        ),
                     ),
-                ),
-                // Kn-dev spec p10/07 R20: snapshots past retainUntil that nothing references.
-                (
-                    data_snapshots::retention::RETENTION_TYPE,
-                    data_snapshots::retention::SnapshotsRetention::new(
-                        records.db().clone(),
-                        records.settings().clone(),
-                        documents_emitter.clone(),
+                    (
+                        audit_chain::keys::ROTATE_TYPE,
+                        audit_chain::keys::Rotation::new(db.clone(), settings.clone(), field_keys.clone()),
                     ),
-                ),
-                // Kn-dev spec p10/06 R29: final runs past their retention, and expired inputs.
-                (
-                    calculations::retention::RETENTION_TYPE,
-                    calculations::retention::CalculationsRetention::new(
-                        records.db().clone(),
-                        records.settings().clone(),
+                    (
+                        audit_chain::retention::KEY,
+                        audit_chain::retention::AuditRetention::new(db.clone(), settings.clone(), audit_queue.clone()),
                     ),
-                ),
-                // Kn-dev spec p8/06 R14: lapsed plans, per tenant.
-                (
-                    operation_plans::SWEEP_TYPE,
-                    operation_plans::sweep::Sweep::new(operation_plans.clone()),
-                ),
-                // Kn-dev spec p9/12 R37: unconfirmed exports cancelled, expired ones erased.
-                (
-                    org_lifecycle::erase::EXPIRY_TYPE,
-                    org_lifecycle::erase::ExportExpiry::new(records.clone()),
-                ),
-                // Kn-dev spec p9/10 R12–R14: due checks, expiry and reconcile, per tenant.
-                (
-                    domains::jobs::CHECKS_TYPE,
-                    domains::jobs::DomainChecks::new(domains.clone(), domains_emitter.clone()),
-                ),
-                // Kn-dev spec p9/10 R15, R16: issue and renew, per tenant; R6: revocations.
-                (
-                    certificates::CERTIFICATES_TYPE,
-                    Arc::new(certificates::jobs::Issue(certificates.clone())),
-                ),
-                (
-                    certificates::REVOCATION_TYPE,
-                    Arc::new(certificates::jobs::Revoke(certificates.clone())),
-                ),
-            ],
+                    (config_git::DRIFT_TYPE, config_git.drift_handler()),
+                    // Kn-dev spec p6/09 C15: orphans first, then the sweep.
+                    (
+                        bulk_jobs::RETENTION_TYPE,
+                        bulk_jobs::retention::BulkRetention::new(records.clone()),
+                    ),
+                    // Kn-dev spec p6/12 C28: old documents and unpruned attempts.
+                    (
+                        documents::retention::RETENTION_TYPE,
+                        documents::retention::DocumentsRetention::new(
+                            records.db().clone(),
+                            records.settings().clone(),
+                            documents_emitter.clone(),
+                        ),
+                    ),
+                    // Kn-dev spec p10/07 R20: snapshots past retainUntil that nothing references.
+                    (
+                        data_snapshots::retention::RETENTION_TYPE,
+                        data_snapshots::retention::SnapshotsRetention::new(
+                            records.db().clone(),
+                            records.settings().clone(),
+                            documents_emitter.clone(),
+                        ),
+                    ),
+                    // Kn-dev spec p10/06 R29: final runs past their retention, and expired inputs.
+                    (
+                        calculations::retention::RETENTION_TYPE,
+                        calculations::retention::CalculationsRetention::new(
+                            records.db().clone(),
+                            records.settings().clone(),
+                        ),
+                    ),
+                    // Kn-dev spec p8/06 R14: lapsed plans, per tenant.
+                    (
+                        operation_plans::SWEEP_TYPE,
+                        operation_plans::sweep::Sweep::new(operation_plans.clone()),
+                    ),
+                    // Kn-dev spec p9/12 R37: unconfirmed exports cancelled, expired ones erased.
+                    (
+                        org_lifecycle::erase::EXPIRY_TYPE,
+                        org_lifecycle::erase::ExportExpiry::new(records.clone()),
+                    ),
+                    // Kn-dev spec p9/10 R12–R14: due checks, expiry and reconcile, per tenant.
+                    (
+                        domains::jobs::CHECKS_TYPE,
+                        domains::jobs::DomainChecks::new(domains.clone(), domains_emitter.clone()),
+                    ),
+                    // Kn-dev spec p9/10 R15, R16: issue and renew, per tenant; R6: revocations.
+                    (
+                        certificates::CERTIFICATES_TYPE,
+                        Arc::new(certificates::jobs::Issue(certificates.clone())),
+                    ),
+                    (
+                        certificates::REVOCATION_TYPE,
+                        Arc::new(certificates::jobs::Revoke(certificates.clone())),
+                    ),
+                ];
+                types.extend(key_types);
+                types
+            },
             handlers: vec![
                 (core_flow_runs::STEP_KIND, Arc::new(flow_engine.clone())),
                 // Kn-dev spec p10/20 R24: a calendar edit moves the schedules that follow it.
