@@ -766,7 +766,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         settings.clone(),
         api_egress.clone(),
         api_reader.clone(),
-        llm::calls::Calls::new(db.clone(), records.clone(), outbox.clone()),
+        llm::calls::Calls::new(db.clone(), records.clone(), outbox.clone(), vault_emitter.clone()),
         QuotaMeter::new(quotas.clone()),
     ));
     // Spec p3/15: the git connector, its queue kind and its drift job type.

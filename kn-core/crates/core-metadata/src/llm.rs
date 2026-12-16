@@ -21,7 +21,7 @@ use crate::apis::{CREDENTIAL_BINDING_MISMATCH, EGRESS_HOST_NOT_APPROVED, host_po
 use crate::error::{FieldError, WriteError};
 use crate::guards::references::IN_USE;
 use crate::hooks::{
-    DefaultsHook, DeleteGuard, HookContext, HooksBuilder, NormalizeHook, StoredRead, Trigger, ValidatorHook,
+    DefaultsHook, DeleteGuard, EffectHook, HookContext, HooksBuilder, NormalizeHook, StoredRead, Trigger, ValidatorHook,
 };
 use crate::store::{Record, Tx, on_conn};
 
@@ -33,6 +33,20 @@ pub const PROMPTS: &str = "llm-prompts";
 pub const MODEL_RULES: &str = "llm-model-rules";
 /// The prompt hook's name in the binding snapshot.
 pub const PROMPT_RULES: &str = "llm-prompt-rules";
+/// The hook name of `llm-model.changed` (R21).
+pub const MODEL_AUDIT: &str = "llm-model-audit";
+/// The attributes whose change is an `updated` model.
+const MODEL_ATTRIBUTES: [&str; 9] = [
+    "protocol",
+    "baseUrl",
+    "model",
+    "credential",
+    "defaults",
+    "limits",
+    "pricing",
+    "timeoutSeconds",
+    "active",
+];
 /// The credential types a model accepts (R1, `flows.llm`).
 pub const CREDENTIAL_TYPES: [&str; 2] = ["api-key", "bearer-token"];
 
@@ -171,6 +185,8 @@ impl Rules {
             .defaults(PROMPTS, PROMPT_RULES, rules.clone())
             .validator(PROMPTS, PROMPT_RULES, rules.clone())
             .delete_guard(PROMPTS, PROMPT_RULES, rules)
+            .effect(MODELS, MODEL_AUDIT, Arc::new(ModelAudit))
+            .delete_guard(MODELS, MODEL_AUDIT, Arc::new(ModelAudit))
     }
 }
 
@@ -516,5 +532,76 @@ mod tests {
             ))
             .is_empty()
         );
+    }
+}
+
+/// `llm-model.changed` (kn-dev spec p10/12 R21): the model's name and how it changed, in the
+/// write's own transaction. No attribute value, no credential name.
+struct ModelAudit;
+
+async fn model_changed(
+    context: &HookContext<'_>,
+    tx: &mut Tx<'_, '_>,
+    record: &Record,
+    change: &str,
+) -> Result<kn_outbox::PendingReceipt, WriteError> {
+    let id = record.get("id").and_then(Value::as_str).unwrap_or_default().to_owned();
+    let name = record.get("name").and_then(Value::as_str).map(str::to_owned);
+    let queue = crate::audit::queue(context)?;
+    let event = crate::audit::builder(
+        "llm-model.changed",
+        context.actor,
+        context.correlation_id,
+        context.client,
+    )
+    .target(Some(kn_audit::Target::new("llm-model", id, name.clone())))
+    .details(&json!({"model": name.unwrap_or_default(), "change": change}))
+    .build()
+    .map_err(crate::audit::refused)?;
+    crate::audit::record(queue, tx, event).await
+}
+
+impl EffectHook for ModelAudit {
+    fn after_write<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        previous: Option<&'a Record>,
+        stored: &'a Record,
+    ) -> BoxFuture<'a, Result<Vec<kn_outbox::PendingReceipt>, WriteError>> {
+        async move {
+            let change = match previous {
+                None => "created",
+                Some(previous) if MODEL_ATTRIBUTES.iter().any(|a| previous.get(*a) != stored.get(*a)) => "updated",
+                Some(_) => return Ok(Vec::new()),
+            };
+            Ok(vec![model_changed(&context, tx, stored, change).await?])
+        }
+        .boxed()
+    }
+}
+
+impl DeleteGuard for ModelAudit {
+    fn check<'a>(
+        &'a self,
+        _context: HookContext<'a>,
+        _tx: &'a mut Tx<'_, '_>,
+        _record: &'a Record,
+        _confirmed: bool,
+    ) -> BoxFuture<'a, Result<(), WriteError>> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn reads(&self, _collection: &Collection) -> Vec<crate::hooks::StoredRead> {
+        Vec::new()
+    }
+
+    fn prepare<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        record: &'a Record,
+    ) -> BoxFuture<'a, Result<Vec<kn_outbox::PendingReceipt>, WriteError>> {
+        async move { Ok(vec![model_changed(&context, tx, record, "deleted").await?]) }.boxed()
     }
 }

@@ -498,6 +498,10 @@ details! {
     "field-definition.updated" => FieldDefinitionUpdated { field: Option<Uuid>, selector: serde_json::Value, version: Option<i64>, set: Option<Uuid>, key: String }
     /// `field-definition.deleted` (kn-dev spec p10/11 R29): the set's field, selector and version, the set and the key.
     "field-definition.deleted" => FieldDefinitionDeleted { field: Option<Uuid>, selector: serde_json::Value, version: Option<i64>, set: Option<Uuid>, key: String }
+    /// `llm.call` (kn-dev spec p10/12 R21): the model, the prompt, the outcome, tokens and cost; never content.
+    "llm.call" => LlmCall { model: String, prompt_name: Option<String>, prompt_version: Option<i64>, status: String, input_tokens: Option<i64>, output_tokens: Option<i64>, cost: Option<String>, currency: Option<String>, replayed: Option<bool>, error_name: Option<String> }
+    /// `llm-model.changed` (kn-dev spec p10/12 R21): the model's name and how it changed.
+    "llm-model.changed" => LlmModelChanged { model: String, change: String }
     /// `snapshot-spec.changed` (kn-dev spec p10/07 R7): the spec's name and how it changed.
     "snapshot-spec.changed" => SnapshotSpecChanged { spec: String, change: String }
     /// `org-node.created` (kn-dev spec p9/01 R22): the new node's parent (`None` for the root) and

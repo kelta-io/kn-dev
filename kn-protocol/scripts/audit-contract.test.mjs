@@ -57,6 +57,7 @@ test('the catalog names the spec\'s lanes', () => {
   // Kn-dev spec p10/19 R10, R22a, R27, R29, R36, R38, R41: touch.record-written, .record-read, .flow-step (ordinary, retention class touch),
   // audit-export.created, .downloaded, .erased, audit-verification.completed, audit-chain.truncated, audit-row.redacted (ordinary)
   // and the platform entry audit-signing-key.rotated.
+  // Kn-dev spec p10/12 R21: llm.call and llm-model.changed (ordinary).
   // Kn-dev spec p10/06 R34: calculation-run.created, .closed, .cancelled, .failed, .verified (ordinary).
   // Kn-dev spec p10/10 R19: org-assignment-node.created, .updated, .deleted (ordinary).
   // Kn-dev spec p10/18 R34: data-key.created, .rotated, .revoked, .restored, .destroyed, .rewrapped, .provider-denied
@@ -66,10 +67,10 @@ test('the catalog names the spec\'s lanes', () => {
   // retention.applied (all ordinary).
   // Kn-dev spec p10/16 and p10/17: the connector and analytics-schema entries (connector.*, connector-webhook-secret.set,
   // connector-inbound.refused, analytics-schema.*, analytics-grant.*, analytics-role.unsafe, analytics.replica-lag).
-  assert.equal(audit.length, 237)
+  assert.equal(audit.length, 239)
   const lane = (name) => audit.filter((entry) => entry.lane === name).map((entry) => entry.eventType).sort()
   assert.deepEqual(lane('containment'), ['claim-link.revoked', 'connected-app-principal.retired', 'connected-app-principal.suspended', 'connected-app.grant-revoked', 'connected-app.grants-revoked', 'connected-app.secret-deleted', 'consent.withdrawn', 'federated-identity.unlinked', 'module-principal.retired', 'module-principal.suspended', 'password.changed', 'pat.revoked', 'tenant-module.disabled', 'tenant-module.failed', 'tenant-module.uninstalled', 'token.dpop-mismatch', 'token.reuse-detected', 'user.status-changed'])
   assert.deepEqual(lane('intake'), ['access.denied'])
-  assert.equal(lane('ordinary').length, 195)
+  assert.equal(lane('ordinary').length, 197)
   assert.ok(audit.filter((entry) => entry.scope === 'platform').every((entry) => !entry.lane))
 })

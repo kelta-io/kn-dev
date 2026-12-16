@@ -38509,6 +38509,113 @@
         },
         {
           "audit": true,
+          "category": "config",
+          "description": "(kn-dev spec p10/12 R21) An llm-models item was created, changed or deleted. The target is the llm-models row; no credential value is ever in it.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "change": {
+                "enum": [
+                  "created",
+                  "updated",
+                  "deleted"
+                ]
+              },
+              "model": {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "model",
+              "change"
+            ],
+            "type": "object"
+          },
+          "displayName": "LLM model changed",
+          "lane": "ordinary",
+          "name": "llm-model.changed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p10/12",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.llm-model.changed"
+        },
+        {
+          "audit": true,
+          "category": "ai",
+          "description": "(kn-dev spec p10/12 R21) A model call finished. The target is the llm-calls row; details hold the model, the prompt, the status, the tokens and the cost, never the prompt or the answer.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "cost": {
+                "maxLength": 40,
+                "type": "string"
+              },
+              "currency": {
+                "maxLength": 10,
+                "type": "string"
+              },
+              "errorName": {
+                "maxLength": 100,
+                "type": "string"
+              },
+              "inputTokens": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "model": {
+                "maxLength": 100,
+                "type": "string"
+              },
+              "outputTokens": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "promptName": {
+                "maxLength": 100,
+                "type": "string"
+              },
+              "promptVersion": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "replayed": {
+                "type": "boolean"
+              },
+              "status": {
+                "enum": [
+                  "SUCCEEDED",
+                  "FAILED"
+                ]
+              }
+            },
+            "required": [
+              "model",
+              "status"
+            ],
+            "type": "object"
+          },
+          "displayName": "LLM call",
+          "lane": "ordinary",
+          "name": "llm.call",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p10/12",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.llm.call"
+        },
+        {
+          "audit": true,
           "category": "record",
           "description": "(kn-dev spec p10/06 R34) A calculation run was created. The target is the calculation-runs row; details hold the kind, key, version and mode.",
           "detailsSchema": {

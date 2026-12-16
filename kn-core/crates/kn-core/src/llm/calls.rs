@@ -22,6 +22,7 @@ pub struct Calls {
     db: Db,
     records: RecordsState<RecordGate>,
     outbox: Outbox,
+    emitter: core_outbox::Emitter,
 }
 
 /// What identifies a call row: the run, the step and the prompt.
@@ -43,8 +44,13 @@ fn write_failed(error: WriteError) -> String {
 
 impl Calls {
     /// The writer over the record pipeline.
-    pub fn new(db: Db, records: RecordsState<RecordGate>, outbox: Outbox) -> Self {
-        Self { db, records, outbox }
+    pub fn new(db: Db, records: RecordsState<RecordGate>, outbox: Outbox, emitter: core_outbox::Emitter) -> Self {
+        Self {
+            db,
+            records,
+            outbox,
+            emitter,
+        }
     }
 
     async fn collection(&self, name: &str) -> Result<core_model::Collection, String> {
@@ -123,10 +129,51 @@ impl Calls {
             .update(&mut Tx::Tenant(&mut tx), &request, &collection, id, body)
             .await
             .map_err(write_failed)?;
-        self.outbox
-            .commit(tx, written.pending)
-            .await
-            .map_err(|e| e.to_string())?;
+        let mut pending = written.pending;
+        // R21: the audit event of a finished call, in the settling transaction.
+        if let Some(status) = written.record.get("status").and_then(Value::as_str)
+            && status != "STARTED"
+            && let Some(queue) = self.emitter.audit()
+        {
+            let mut details = Map::new();
+            for key in [
+                "model",
+                "promptName",
+                "promptVersion",
+                "status",
+                "inputTokens",
+                "outputTokens",
+                "cost",
+                "currency",
+                "replayed",
+                "errorName",
+            ] {
+                if let Some(v) = written.record.get(key).filter(|v| !v.is_null()) {
+                    details.insert(key.to_owned(), v.clone());
+                }
+            }
+            details.entry("model").or_insert_with(|| json!(""));
+            let actor = match who.actor {
+                Some(user) => core_metadata::Actor::User {
+                    tenant_id: tx.tenant(),
+                    user_id: user,
+                    via: None,
+                    credential: None,
+                },
+                None => request.actor.clone(),
+            };
+            let event = core_metadata::audit::builder("llm.call", &actor, Some(&correlation), None)
+                .target(Some(kn_audit::Target::new("llm-call", id.to_string(), None)))
+                .details(&Value::Object(details))
+                .build()
+                .map_err(|e| e.to_string())?;
+            pending.push(
+                kn_audit::enqueue(queue, &mut tx, event)
+                    .await
+                    .map_err(|e| e.to_string())?,
+            );
+        }
+        self.outbox.commit(tx, pending).await.map_err(|e| e.to_string())?;
         Ok(())
     }
 

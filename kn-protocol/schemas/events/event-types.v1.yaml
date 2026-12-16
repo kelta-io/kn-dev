@@ -3814,3 +3814,33 @@ eventTypes:
     detailsSchema: {"type": "object", "additionalProperties": false, "required": ["field", "selector", "set", "key"], "properties": {"field": {"type": ["string", "null"], "format": "uuid"}, "selector": {"type": "object", "description": "The set's selector, string values only."}, "version": {"type": ["integer", "null"], "minimum": 1}, "set": {"type": ["string", "null"], "format": "uuid"}, "key": {"type": "string", "maxLength": 64}}}
     since: p10/11
     examples: [examples/audit.field-definition.deleted.json]
+  - eventType: llm.call
+    displayName: "LLM call"
+    description: "(kn-dev spec p10/12 R21) A model call finished. The target is the llm-calls row; details hold the model, the prompt, the status, the tokens and the cost, never the prompt or the answer."
+    category: ai
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.llm.call
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: info
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["model", "status"], "properties": {"model": {"type": "string", "maxLength": 100}, "promptName": {"type": "string", "maxLength": 100}, "promptVersion": {"type": "integer", "minimum": 1}, "status": {"enum": ["SUCCEEDED", "FAILED"]}, "inputTokens": {"type": "integer", "minimum": 0}, "outputTokens": {"type": "integer", "minimum": 0}, "cost": {"type": "string", "maxLength": 40}, "currency": {"type": "string", "maxLength": 10}, "replayed": {"type": "boolean"}, "errorName": {"type": "string", "maxLength": 100}}}
+    since: p10/12
+    examples: [examples/audit.llm.call.json]
+  - eventType: llm-model.changed
+    displayName: "LLM model changed"
+    description: "(kn-dev spec p10/12 R21) An llm-models item was created, changed or deleted. The target is the llm-models row; no credential value is ever in it."
+    category: config
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.llm-model.changed
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: warning
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["model", "change"], "properties": {"model": {"type": "string", "minLength": 1, "maxLength": 100}, "change": {"enum": ["created", "updated", "deleted"]}}}
+    since: p10/12
+    examples: [examples/audit.llm-model.changed.json]
