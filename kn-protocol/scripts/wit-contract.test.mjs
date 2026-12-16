@@ -34,9 +34,9 @@ test('every WIT file is in the package kn:extension@1.0.0', () => {
   for (const file of files) assert.match(readFileSync(join(WIT_DIR, file), 'utf8'), /^package kn:extension@1\.0\.0;\n/, file)
 })
 
-test('the manifest schema offers exactly this world', () => {
+test('the manifest schema offers exactly this world and the calculation world (kn-dev spec p10/06 R3)', () => {
   const schema = JSON.parse(readFileSync(new URL('schemas/module/manifest.v2.schema.json', root), 'utf8'))
-  assert.deepEqual(schema.$defs.wasmComponent.properties.world.enum, [WORLD])
+  assert.deepEqual(schema.$defs.wasmComponent.properties.world.enum, [WORLD, 'kn:extension/calculation@1.0.0'])
   assert.equal(index.world, WORLD)
 })
 

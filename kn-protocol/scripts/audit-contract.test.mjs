@@ -64,10 +64,12 @@ test('the catalog names the spec\'s lanes', () => {
   // Kn-dev spec p10/11 R29: field-definition-set.created, .published, .retired and field-definition.created, .updated, .deleted (ordinary).
   // Kn-dev spec p10/08 R38: erasure-request.* (seven), legal-hold.* (three), retention-policy.changed, erasure-rule.changed and
   // retention.applied (all ordinary).
-  assert.equal(audit.length, 233)
+  // Kn-dev spec p10/16 and p10/17: the connector and analytics-schema entries (connector.*, connector-webhook-secret.set,
+  // connector-inbound.refused, analytics-schema.*, analytics-grant.*, analytics-role.unsafe, analytics.replica-lag).
+  assert.equal(audit.length, 237)
   const lane = (name) => audit.filter((entry) => entry.lane === name).map((entry) => entry.eventType).sort()
   assert.deepEqual(lane('containment'), ['claim-link.revoked', 'connected-app-principal.retired', 'connected-app-principal.suspended', 'connected-app.grant-revoked', 'connected-app.grants-revoked', 'connected-app.secret-deleted', 'consent.withdrawn', 'federated-identity.unlinked', 'module-principal.retired', 'module-principal.suspended', 'password.changed', 'pat.revoked', 'tenant-module.disabled', 'tenant-module.failed', 'tenant-module.uninstalled', 'token.dpop-mismatch', 'token.reuse-detected', 'user.status-changed'])
   assert.deepEqual(lane('intake'), ['access.denied'])
-  assert.equal(lane('ordinary').length, 191)
+  assert.equal(lane('ordinary').length, 195)
   assert.ok(audit.filter((entry) => entry.scope === 'platform').every((entry) => !entry.lane))
 })
