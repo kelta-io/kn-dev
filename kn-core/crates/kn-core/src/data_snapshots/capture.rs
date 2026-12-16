@@ -373,6 +373,7 @@ fn timeout() -> ApiError {
 }
 
 /// The audit event of a capture or a delete on `snap` (R24, R20, R18).
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn audit(
     state: &Snapshots,
     tx: &mut TenantTx<'_>,
@@ -414,6 +415,7 @@ pub(crate) struct Prepared {
 }
 
 /// R9 steps 1-6 for an already parsed body, in a read-only transaction at snapshot isolation.
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn prepare(
     state: &Snapshots,
     identity: &Identity,
