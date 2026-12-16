@@ -9651,76 +9651,6 @@
   tests: []
   notes: ""
 
-- id: core.audit.tamper-evidence
-  name: "The audit store and the touch SDK (tamper-evidence)"
-  area: core.audit
-  decision: change
-  decisionSource: reviewed
-  why: "Kelta Next only (2026-12-15): slice p10/19"
-  target: { repo: kn-core, phase: 10 }
-  status: planned
-  owns: []
-  docs:
-    - "kn-dev:specs/p10/19-audit-store-and-touch.md"
-  tests: []
-  notes: ""
-
-- id: core.audit.actor-kinds
-  name: "The audit store and the touch SDK (actor-kinds)"
-  area: core.audit
-  decision: change
-  decisionSource: reviewed
-  why: "Kelta Next only (2026-12-15): slice p10/19"
-  target: { repo: kn-core, phase: 10 }
-  status: planned
-  owns: []
-  docs:
-    - "kn-dev:specs/p10/19-audit-store-and-touch.md"
-  tests: []
-  notes: ""
-
-- id: core.audit.touch
-  name: "The audit store and the touch SDK (touch)"
-  area: core.audit
-  decision: change
-  decisionSource: reviewed
-  why: "Kelta Next only (2026-12-15): slice p10/19"
-  target: { repo: kn-core, phase: 10 }
-  status: planned
-  owns: []
-  docs:
-    - "kn-dev:specs/p10/19-audit-store-and-touch.md"
-  tests: []
-  notes: ""
-
-- id: core.audit.record-api
-  name: "The audit store and the touch SDK (record-api)"
-  area: core.audit
-  decision: change
-  decisionSource: reviewed
-  why: "Kelta Next only (2026-12-15): slice p10/19"
-  target: { repo: kn-core, phase: 10 }
-  status: planned
-  owns: []
-  docs:
-    - "kn-dev:specs/p10/19-audit-store-and-touch.md"
-  tests: []
-  notes: ""
-
-- id: core.audit.verifiable-export
-  name: "The audit store and the touch SDK (verifiable-export)"
-  area: core.audit
-  decision: change
-  decisionSource: reviewed
-  why: "Kelta Next only (2026-12-15): slice p10/19"
-  target: { repo: kn-core, phase: 10 }
-  status: planned
-  owns: []
-  docs:
-    - "kn-dev:specs/p10/19-audit-store-and-touch.md"
-  tests: []
-  notes: ""
-
 - id: core.calendars.data
   name: "Calendars and cutoffs (data)"
   area: core.calendars
@@ -9926,8 +9856,9 @@
     - "kn-core:audit_chain::it::update_and_delete_fail_with_42501_and_column_privileges_are_exact"
     - "kn-core:audit::retention_it::retention_deletes_whole_blocks_and_writes_an_anchor"
     - "kn-db:tests::migrate::mirror_does_not_widen_audit_privileges"
+    - "kn-dev:acceptance/api/tests/audit-chain.spec.ts"
   notes: |
-    Built so far: the migration (columns, blocks, anchors, signing keys, the SECURITY DEFINER retention and redaction functions), the writer's leaf, the sealer, the key ring and rotation, whole-block retention, the online verifier and `kn audit verify|redact`. Not built: the verification and export resources, the signing-keys route, the platform chain's seal job.
+    Built so far: the migration (columns, blocks, anchors, signing keys, the SECURITY DEFINER retention and redaction functions), the writer's leaf, the sealer, the key ring and rotation, whole-block retention, the online verifier and `kn audit verify|redact`. The verification and export resources and the signing-keys route are built (tenant scope; `audit-chain.spec.ts` is written, not run). The platform chain's seal and verify are built (`audit_chain::platform`); its `/{slug}/api/admin/audit-*` routes and export are not (R40).
 
 - id: core.audit.actor-kinds
   name: "Audit actor kinds"
@@ -9995,5 +9926,9 @@
   tests:
     - "kn-core:audit_chain::cli::tests::audit_verify_command_exit_codes"
     - "kn-audit:verify::tests::verifies_an_export_with_no_database"
+    - "kn-core:audit_chain::it::export_parts_are_digested_and_verify_offline"
+    - "kn-core:audit_chain::it::export_is_bounded_and_the_range_expands_to_blocks"
+    - "kn-core:scans::audit_export_parts_are_read_only_by_their_routes"
+    - "kn-dev:acceptance/api/tests/audit-chain.spec.ts"
   notes: |
-    The offline verifier and the command are built; the export builder and its route are not.
+    The offline verifier, the command, the export builder, `POST /api/audit-exports` with its part fetch and erasure, and the online verification are built for the tenant chain; the platform scope (R40) is not.

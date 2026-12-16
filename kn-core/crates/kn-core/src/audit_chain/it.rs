@@ -223,3 +223,110 @@ async fn update_and_delete_fail_with_42501_and_column_privileges_are_exact(
         assert_eq!(columns, expected, "{table}");
     }
 }
+
+/// R36, R37: an export's parts are digested, its manifest lists the signer's public key, and the
+/// bundle verifies with no database; an edited part fails with `part-digest`.
+#[sqlx::test(migrations = false)]
+async fn export_parts_are_digested_and_verify_offline(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use std::collections::BTreeMap;
+    let f = Fixture::new(pool, connect).await;
+    sealed(&f, &f.a, 3).await;
+    let export = Uuid::now_v7();
+    let mut admin = f.tdb.admin().await;
+    sqlx::query(
+        "INSERT INTO audit_export (id, tenant_id, class, format, status, requested_by) \
+         VALUES ($1, $2, 'default', 'kn-audit-export.v1', 'PENDING', $3)",
+    )
+    .bind(export)
+    .bind(f.a.uuid())
+    .bind(f.a.admin)
+    .execute(&mut admin)
+    .await
+    .unwrap();
+    let mut tx =
+        f.db.begin_tenant(&f.a.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
+    let (blocks, rows) = super::export::write_bundle(&f.db, &mut tx, export, "default", None, None, u64::MAX)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!((blocks, rows), (1, 3));
+    let parts: Vec<(i32, String, Vec<u8>, String)> =
+        sqlx::query_as("SELECT n, name, bytes, sha256 FROM audit_export_part WHERE export_id = $1 ORDER BY n")
+            .bind(export)
+            .fetch_all(&mut admin)
+            .await
+            .unwrap();
+    assert_eq!(parts.first().map(|p| p.1.as_str()), Some("manifest.json"));
+    assert_eq!(parts.last().map(|p| p.1.as_str()), Some("README.txt"));
+    for (_, _, bytes, sha) in &parts {
+        assert_eq!(
+            &kn_audit::leaf::hex(&<sha2::Sha256 as sha2::Digest>::digest(bytes)),
+            sha
+        );
+    }
+    let mut files: BTreeMap<String, Vec<u8>> = parts.iter().map(|p| (p.1.clone(), p.2.clone())).collect();
+    let manifest = files.remove("manifest.json").unwrap();
+    let verdict = kn_audit::verify::verify_export(&manifest, &files).unwrap();
+    assert!(verdict.ok(), "{verdict:?}");
+    assert_eq!((verdict.checked_blocks, verdict.checked_rows), (1, 3));
+    let events = files.keys().find(|k| k.starts_with("events-")).cloned().unwrap();
+    files.get_mut(&events).unwrap().push(0);
+    let bad = kn_audit::verify::verify_export(&manifest, &files).unwrap();
+    assert_eq!(bad.first_failure.map(|f| f.kind), Some(FailureKind::PartDigest));
+}
+
+/// R36: an export past the tenant's byte budget is refused, and a range with no block is empty.
+#[sqlx::test(migrations = false)]
+async fn export_is_bounded_and_the_range_expands_to_blocks(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    sealed(&f, &f.a, 2).await;
+    let mut tx =
+        f.db.begin_tenant(&f.a.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
+    let future = jiff::Timestamp::now()
+        .checked_add(jiff::SignedDuration::from_hours(48))
+        .unwrap();
+    assert_eq!(
+        super::export::range(&mut tx, "default", Some(future), None)
+            .await
+            .unwrap(),
+        (0, 0, 0)
+    );
+    assert_eq!(
+        super::export::range(&mut tx, "default", None, None).await.unwrap(),
+        (1, 1, 2)
+    );
+    tx.rollback().await.unwrap();
+}
+
+/// R40: the platform chain seals under the same keys, verifies, and an edit of a sealed platform
+/// row fails with `leaf-mismatch`.
+#[sqlx::test(migrations = false)]
+async fn the_platform_chain_seals_and_verifies(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    // Provisioning the fixture's two tenants wrote `tenant.created` on the platform queue.
+    for message in f.platform_messages().await {
+        f.writer.handle(&message).await.unwrap();
+    }
+    let mut admin = f.tdb.admin().await;
+    sqlx::query("UPDATE platform_audit_event SET created_at = now() - interval '1 hour'")
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    let field_keys = core_protection::FieldKeys::new([7; 32], Vec::new()).unwrap();
+    let sealed = super::platform::seal(&f.db, &f.settings, &field_keys).await.unwrap();
+    assert_eq!((sealed.blocks, sealed.rows), (1, 2));
+    let request = request();
+    let verdict = super::platform::verify(&f.db, &request).await.unwrap();
+    assert!(verdict.ok(), "{verdict:?}");
+    assert_eq!((verdict.checked_blocks, verdict.checked_rows), (1, 2));
+    sqlx::query("UPDATE platform_audit_event SET event_type = 'tenant.status-changed' WHERE id = (SELECT id FROM platform_audit_event LIMIT 1)")
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    let bad = super::platform::verify(&f.db, &request).await.unwrap();
+    assert_eq!(bad.first_failure.map(|f| f.kind), Some(FailureKind::LeafMismatch));
+}

@@ -68,9 +68,31 @@ detects it. (d) Rows inserted and deleted inside one seal interval are not cover
 - **Redact a user's personal members**: `kn audit redact --tenant <slug> --user <id> [--login <login>]`.
   Leaves every leaf and block valid.
 
+## Verify and export online (R27, R34, R36)
+
+All routes are `root-only`, need `VIEW_AUDIT`, and the verification and export routes need a
+signed-in session (`403 AUDIT_NEEDS_SESSION` otherwise) and are never an agent's act.
+
+- `POST /api/audit-verifications` (`class`, `fromBlock`, `toBlock`, `sampleRows`) answers `201`
+  `PENDING`; the queue job `core.audit.verify` (`audit_chain/verify_job.rs`) walks the chain with
+  the same `kn_audit::verify::Walker` as `kn audit verify` and moves the row to `OK` or `FAILED`
+  (`firstFailure`), writing `audit-verification.completed`. `audit.verify.max-concurrent` runs at
+  once (`409 AUDIT_VERIFICATION_BUSY`). `sampleRows` is accepted and bounded by
+  `audit.verify.max-sample-rows`; a run always recomputes every row's leaf of the range.
+- `POST /api/audit-exports` (`class` default `default`, `from`, `to`, `format`) answers `201`
+  `PENDING`; the queue job `core.audit.export` (`audit_chain/export.rs`) writes the bundle as
+  `audit_export_part` rows in one transaction: part 1 `manifest.json`, then `blocks-1.ndjson.gz`,
+  `events-<k>.ndjson.gz` and a last `README.txt`. The requester alone reads `GET
+  /api/audit-exports/{id}`, `GET .../parts/{n}` (audited `audit-export.downloaded`) and `DELETE`
+  (audited `audit-export.erased`); the sweep of `core.audit.retention` erases exports past
+  `audit.export.keep-days` (`expired`). A range over `audit.export.max-rows` is `409
+  EXPORT_TOO_LARGE`; a bundle past `audit.export.max-bytes` ends `FAILED` `EXPORT_TOO_LARGE`.
+- `GET /api/audit-signing-keys`: the public JWKs; the private half has no `Serialize`.
+
+Run the downloaded parts through `kn audit verify <dir>` after saving them under their names.
+
 ## Not built yet
 
-The online verification and export resources (`POST /api/audit-verifications`, `/api/audit-exports`),
-`GET /api/audit-signing-keys`, the platform chain's seal job, touch events, the recording surface
-(`POST /api/audit-records`, the `kn-core.audit` port, the `audit.record` tool) and the
-`audit-events` reading attributes and filters: see spec p10/19, Implementation outcomes.
+Touch events (R10-R14), the recording surface (`POST /api/audit-records`, the `kn-core.audit` port,
+the `audit.record` tool, `custom.*` types), the platform chain's `/{slug}/api/admin/audit-*` routes and export (R40; `audit_chain::platform` seals and verifies it), the `ERASURE` write source, and the `audit-events`
+`redacted` attribute and a record's trail: see spec p10/19, Implementation outcomes.

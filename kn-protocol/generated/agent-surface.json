@@ -124,6 +124,88 @@
       "reason": "platform"
     },
     {
+      "area": "core/audit-chain",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/audit-exports",
+      "operationId": "listAuditExports",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Verifying and exporting the audit log are a person's acts, in a signed-in session (kn-dev spec p10/19 R21)."
+    },
+    {
+      "area": "core/audit-chain",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/audit-exports",
+      "operationId": "startAuditExport",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Verifying and exporting the audit log are a person's acts, in a signed-in session (kn-dev spec p10/19 R21)."
+    },
+    {
+      "area": "core/audit-chain",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/audit-exports/{id}",
+      "operationId": "getAuditExport",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Verifying and exporting the audit log are a person's acts, in a signed-in session (kn-dev spec p10/19 R21)."
+    },
+    {
+      "area": "core/audit-chain",
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/audit-exports/{id}",
+      "operationId": "eraseAuditExport",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Verifying and exporting the audit log are a person's acts, in a signed-in session (kn-dev spec p10/19 R21)."
+    },
+    {
+      "area": "core/audit-chain",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/audit-signing-keys",
+      "operationId": "listAuditSigningKeys",
+      "expose": "tool",
+      "tier": "read",
+      "gate": {
+        "system": "VIEW_AUDIT"
+      }
+    },
+    {
+      "area": "core/audit-chain",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/audit-verifications",
+      "operationId": "listAuditVerifications",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Verifying and exporting the audit log are a person's acts, in a signed-in session (kn-dev spec p10/19 R21)."
+    },
+    {
+      "area": "core/audit-chain",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/audit-verifications",
+      "operationId": "startAuditVerification",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Verifying and exporting the audit log are a person's acts, in a signed-in session (kn-dev spec p10/19 R21)."
+    },
+    {
+      "area": "core/audit-chain",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/audit-verifications/{id}",
+      "operationId": "getAuditVerification",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Verifying and exporting the audit log are a person's acts, in a signed-in session (kn-dev spec p10/19 R21)."
+    },
+    {
       "area": "core/bulk-jobs",
       "server": "/{tenantSlug}",
       "method": "GET",

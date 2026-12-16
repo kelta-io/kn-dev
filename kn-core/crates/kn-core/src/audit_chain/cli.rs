@@ -143,7 +143,18 @@ pub async fn redact(
             .await?;
         changed += i64::from(n);
     }
-    tx.commit().await?;
+    // R42: the redaction is audited (member names and a count, never a value), in the same
+    // transaction, so a redaction without its entry cannot commit.
+    let queue = crate::audit::queue(crate::audit::outbox());
+    let event = kn_audit::AuditEvent::builder("audit-row.redacted")
+        .actor(kn_audit::Actor::operator())
+        .details(&kn_audit::details::AuditRowRedacted {
+            rows: u64::try_from(changed).unwrap_or(0),
+            members: members.clone(),
+        })
+        .build()?;
+    let pending = kn_audit::enqueue(&queue, &mut tx, event).await?;
+    queue.outbox().commit(tx, vec![pending]).await?;
     writeln!(
         out,
         "redacted {changed} of {} audit rows of user {user} in tenant {slug}",

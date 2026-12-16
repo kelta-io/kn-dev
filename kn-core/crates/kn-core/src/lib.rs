@@ -924,6 +924,15 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
                     org_lifecycle::offboardings::EXPORT_KIND,
                     Arc::new(org_lifecycle::export::Export::new(records.clone())),
                 ),
+                // Kn-dev spec p10/19 R34, R36: the audit chain's verification and export.
+                (
+                    audit_chain::verify_job::KIND,
+                    Arc::new(audit_chain::verify_job::Verification::new(records.clone())),
+                ),
+                (
+                    audit_chain::export::KIND,
+                    Arc::new(audit_chain::export::Export::new(records.clone())),
+                ),
                 (config_git::PUSH_KIND, config_git.push_handler()),
                 (core_modules::installs::NOTICE_KIND, Arc::new(module_notices)),
                 (core_modules::health::PROBE_KIND, Arc::new(module_probes)),

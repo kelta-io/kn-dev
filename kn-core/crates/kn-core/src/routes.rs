@@ -325,6 +325,8 @@ fn table(routes: Routes<CoreState>) -> Routes<CoreState> {
     let routes = crate::metric_definitions::add::<CoreState, RecordGate>(routes);
     // Kn-dev spec p9/12 R35, R37: an offboarding's export files and its erasure.
     let routes = crate::org_lifecycle::add(routes);
+    // Kn-dev spec p10/19 R27, R34, R36: the audit chain's verifications, exports and public keys.
+    let routes = crate::audit_chain::add(routes);
     // Kn-dev spec p9/11 R23–R25: a node's usage.
     let routes = crate::node_usage::api::add::<CoreState, RecordGate>(routes);
     let routes = crate::webhooks::add(routes);

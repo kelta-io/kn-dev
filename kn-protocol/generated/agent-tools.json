@@ -1889,6 +1889,50 @@
       "successMediaType": "application/vnd.api+json"
     },
     {
+      "name": "list_audit_signing_keys",
+      "operationId": "listAuditSigningKeys",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/audit-signing-keys",
+      "file": "openapi/core/audit-chain.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_AUDIT"
+        }
+      },
+      "summary": "The public audit signing keys (`VIEW_AUDIT`).",
+      "description": "R27. The private half is never served; a retired key stays so an old export verifies.",
+      "parameters": [
+        {
+          "name": "page[number]",
+          "in": "query",
+          "required": false,
+          "family": "page",
+          "description": "From 1. Below 1 or unparsable is the default, 1.",
+          "schema": {
+            "type": "string",
+            "default": "1"
+          }
+        },
+        {
+          "name": "page[size]",
+          "in": "query",
+          "required": false,
+          "family": "page",
+          "description": "Default: the setting `query.page-size.default` (20), itself clamped to `max-http`.\nClamped to 1 – `query.page-size.max-http` (200). Unparsable is the default. Only a size\nabove the maximum adds `meta.page.requestedSize` and `meta.page.clamped: true`.\n",
+          "schema": {
+            "type": "string",
+            "default": "20"
+          }
+        }
+      ],
+      "body": null,
+      "success": 200,
+      "successMediaType": "application/vnd.api+json"
+    },
+    {
       "name": "create_calendar_evaluation",
       "operationId": "createCalendarEvaluation",
       "server": "/{tenantSlug}",

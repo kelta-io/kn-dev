@@ -13,12 +13,16 @@ use kn_audit::{AuditEnvelope, CatalogEntry};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+pub mod api;
 pub mod cli;
+pub mod export;
 pub mod keys;
+pub mod platform;
 pub mod retention;
 pub mod rows;
 pub mod seal;
 pub mod verify;
+pub mod verify_job;
 
 #[cfg(test)]
 mod it;
@@ -151,4 +155,24 @@ impl Stored {
             commitments: json!(leaf.commitments),
         }
     }
+}
+
+/// Adds the chain's routes (R27, R34, R36): the verifications, the exports and the public keys.
+pub fn add<S>(routes: kn_service::Routes<S>) -> kn_service::Routes<S>
+where
+    S: Clone + Send + Sync + 'static,
+    core_api::RecordsState<core_authz::RecordGate>: axum::extract::FromRef<S>,
+    core_authz::AuthzState: axum::extract::FromRef<S>,
+{
+    use core_api::routes::{GET, LIST, NONE};
+    routes
+        .post_api(api::VERIFICATIONS_PATH, &NONE, api::start_verification)
+        .get_api(api::VERIFICATIONS_PATH, &LIST, api::list_verifications)
+        .get_api(api::VERIFICATION_PATH, &GET, api::one_verification)
+        .post_api(api::EXPORTS_PATH, &NONE, api::start_export)
+        .get_api(api::EXPORTS_PATH, &LIST, api::list_exports)
+        .get_api(api::EXPORT_PATH, &GET, api::one_export)
+        .get(api::PART_PATH, api::part)
+        .delete(api::EXPORT_PATH, api::delete_export)
+        .get_api(api::KEYS_PATH, &LIST, api::list_keys)
 }

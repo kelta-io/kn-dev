@@ -1152,6 +1152,9 @@ paths:
   - path: /kn-core/crates/kn-core/src/audit_chain/
     spec: p10/19
     reason: "the audit seal, retention, verify and signing-key modules: the leaf, the block signature, whole-block deletion and the anchor (R22-R29, R34)"
+  - path: /kn-protocol/openapi/core/audit-chain.yaml
+    spec: p10/19
+    reason: "the contract of the audit verification, export and public-key routes (R27, R34, R36)"
   - path: /kn-core/crates/kn-core/migrations/0310_audit_store.sql
     spec: p10/19
     reason: "the audit tables' column privileges (append-only by privilege, R28) and the SECURITY DEFINER retention and redaction functions"

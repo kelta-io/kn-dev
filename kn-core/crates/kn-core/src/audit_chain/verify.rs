@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use super::{keys, rows};
 
-const BLOCKS: &str = "SELECT block_no, prev_hash, leaf_count, root, \
+pub(super) const BLOCKS: &str = "SELECT block_no, prev_hash, leaf_count, root, \
      to_char(sealed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), signer_kid, block_hash, signature \
      FROM audit_block WHERE tenant_id = $1 AND class = $2 AND block_no >= $3 AND block_no <= $4 ORDER BY block_no";
 const ANCHOR: &str = "SELECT through_block_no, through_block_hash, deleted_rows FROM audit_chain_anchor \
@@ -57,7 +57,7 @@ pub async fn key_entries(db: &Db) -> Result<Vec<KeyEntry>, VerifyError> {
         .collect())
 }
 
-fn block_of(row: &sqlx::postgres::PgRow, class: &str) -> Result<BlockRecord, sqlx::Error> {
+pub(super) fn block_of(row: &sqlx::postgres::PgRow, class: &str) -> Result<BlockRecord, sqlx::Error> {
     Ok(BlockRecord {
         class: class.to_owned(),
         block_no: u64::try_from(row.try_get::<i64, _>(0)?).unwrap_or(0),
@@ -106,11 +106,13 @@ pub async fn verify_tenant(db: &Db, tenant: &TenantScope, request: &Request) -> 
         to_block: u64::try_from(to).unwrap_or(0),
         block_count: 0,
         row_count: 0,
-        anchor: anchor.map(|(no, hash, deleted)| Anchor {
-            through_block_no: u64::try_from(no).unwrap_or(0),
-            through_block_hash: hex(&hash),
-            deleted_rows: u64::try_from(deleted).unwrap_or(0),
-        }),
+        anchor: anchor
+            .filter(|(no, _, _)| *no + 1 == from)
+            .map(|(no, hash, deleted)| Anchor {
+                through_block_no: u64::try_from(no).unwrap_or(0),
+                through_block_hash: hex(&hash),
+                deleted_rows: u64::try_from(deleted).unwrap_or(0),
+            }),
         keys: key_entries,
         parts: Vec::new(),
         statement: STATEMENT.to_owned(),

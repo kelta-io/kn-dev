@@ -1109,6 +1109,114 @@
       "owner": "core",
       "base": "root",
       "tenant": true,
+      "pattern": "/api/audit-exports",
+      "method": "GET",
+      "operationId": "listAuditExports",
+      "file": "openapi/core/audit-chain.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/audit-exports",
+      "method": "POST",
+      "operationId": "startAuditExport",
+      "file": "openapi/core/audit-chain.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/audit-exports/{id}",
+      "method": "GET",
+      "operationId": "getAuditExport",
+      "file": "openapi/core/audit-chain.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/audit-exports/{id}",
+      "method": "DELETE",
+      "operationId": "eraseAuditExport",
+      "file": "openapi/core/audit-chain.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/audit-exports/{id}/parts/{n}",
+      "method": "GET",
+      "operationId": "downloadAuditExportPart",
+      "file": "openapi/core/audit-chain.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/audit-signing-keys",
+      "method": "GET",
+      "operationId": "listAuditSigningKeys",
+      "file": "openapi/core/audit-chain.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/audit-verifications",
+      "method": "GET",
+      "operationId": "listAuditVerifications",
+      "file": "openapi/core/audit-chain.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/audit-verifications",
+      "method": "POST",
+      "operationId": "startAuditVerification",
+      "file": "openapi/core/audit-chain.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/audit-verifications/{id}",
+      "method": "GET",
+      "operationId": "getAuditVerification",
+      "file": "openapi/core/audit-chain.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
       "pattern": "/api/bulk-jobs",
       "method": "GET",
       "operationId": "listBulkJobs",

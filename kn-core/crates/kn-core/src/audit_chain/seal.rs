@@ -264,9 +264,19 @@ impl Sealer {
 impl TypeHandler for Sealer {
     fn run<'a>(&'a self, run: TypeRun<'a>) -> BoxFuture<'a, Result<TypeOutput, TypeFailure>> {
         async move {
+            // R40: the platform chain seals from the same run, under its own lock.
+            let platform = super::platform::seal(&self.db, &self.settings, &self.keys).await;
+            let platform = match platform {
+                Ok(sealed) => sealed,
+                Err(SealError::Key(e)) => return Err(TypeFailure::Failed(e.to_string())),
+                Err(e) => return Err(TypeFailure::Transient(e.to_string())),
+            };
             match self.seal_tenant(run.tenant).await {
                 Ok(sealed) => Ok(TypeOutput {
-                    output: json!({"blocks": sealed.blocks, "rows": sealed.rows}),
+                    output: json!({
+                        "blocks": sealed.blocks, "rows": sealed.rows,
+                        "platformBlocks": platform.blocks, "platformRows": platform.rows,
+                    }),
                     dry_run: Some(false),
                 }),
                 Err(SealError::Key(e)) => Err(TypeFailure::Failed(e.to_string())),

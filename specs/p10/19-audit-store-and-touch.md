@@ -1,6 +1,6 @@
 # P10.19 — The audit store and the touch SDK: tamper-evident audit, actor kinds, one way to record and read
 
-> **Status:** 🟡 Partly built (2026-12-16, second piece): the contracts, the actor kind, the leaf, Merkle, block and verifier library, the store migration (`0310`), the writer's leaf, the sealer, the signing-key ring and its rotation, whole-block retention with the anchor, the online verifier, `kn audit verify` and `kn audit redact`, the settings, job types, schedules, permissions and `audit-events` attributes are in (see Implementation outcomes). Not built: the `audit-verifications`, `audit-exports` and `audit-signing-keys` routes and the export builder, the platform chain's seal job, the `audit-events` filters and a record's trail, touch (R10-R14), the recording surface (R15-R19: `POST /api/audit-records`, the `kn-core.audit` port, the `audit.record` tool, `custom.*` types), the `ERASURE` write source and `erasureDeleteAllowed`, and the acceptance specs. Draft of 2026-12-15. Security slice: it changes the audit writer, the audit table's
+> **Status:** 🟡 Partly built (2026-12-16, third piece): everything of the second piece, plus the tenant chain's online verification (`POST /api/audit-verifications`), the export (`POST /api/audit-exports`, its parts, erasure and expiry), the public signing keys (`GET /api/audit-signing-keys`) and the `audit-row.redacted` and `audit-chain.truncated` entries (see Implementation outcomes). Not built: the platform chain's admin routes and export (R40; its seal and verify are built), the `audit-events` `redacted` attribute and a record's trail (R20), touch (R10-R14), the recording surface (R15-R19: `POST /api/audit-records`, the `kn-core.audit` port, the `audit.record` tool, `custom.*` types), the `ERASURE` write source and `erasureDeleteAllowed`, the `kn_audit_*` metrics, and a run of the acceptance specs. Draft of 2026-12-15. Security slice: it changes the audit writer, the audit table's
 > privileges, the audit event contract and what is signed, and adds a signing key. Craig reviews
 > the spec; the reviewer bot reviews it too.
 > **Repos:** kn-core (`kn-core` `audit_writer`, `core-jobs`, `core-metadata`, `core-authz`),
@@ -346,3 +346,51 @@ Decisions and spec changes:
 - `kn audit redact` redacts the user's rows through `audit_redact` but does not yet write its
   `audit-row.redacted` entry.
 
+
+## Implementation outcomes (third piece, 2026-12-16)
+
+Built: `kn_core::audit_chain::{api, export, verify_job}`; the routes `POST|GET /api/audit-verifications`,
+`GET /api/audit-verifications/{id}`, `POST|GET /api/audit-exports`, `GET|DELETE /api/audit-exports/{id}`,
+`GET /api/audit-exports/{id}/parts/{n}` and `GET /api/audit-signing-keys` (contract
+`kn-protocol/openapi/core/audit-chain.yaml`, resource schemas `audit-verification`, `audit-export` and
+`audit-signing-key`, error codes `AUDIT_NEEDS_SESSION`, `AUDIT_VERIFICATION_BUSY`, `EXPORT_TOO_LARGE`); the
+queue kinds `core.audit.verify` and `core.audit.export`; the retention sweep's export expiry; `audit-row.redacted`
+from `kn audit redact` and `audit-chain.truncated` from retention; the scan
+`audit_export_parts_are_read_only_by_their_routes`; DB tests `export_parts_are_digested_and_verify_offline` and
+`export_is_bounded_and_the_range_expands_to_blocks`; the acceptance spec `audit-chain.spec.ts` (written, not run).
+
+Decisions and spec changes:
+
+- **Verify and export are queue kinds, not `job-types` rows.** The routes enqueue an ordinary one-shot queue job
+  (as p9/12's export does) carrying the resource id; `core.audit.verify` and `core.audit.export` are the queue
+  kinds, not seeded `job-types` entries (a job type is a scheduled, parameter-less run: `core.audit.seal`,
+  `core.audit.retention`, `core.audit.rotate-signing-key`). R26/R34/R36 read accordingly.
+- **The read side is custom, not a generic collection.** `audit-verifications`, `audit-exports` and
+  `audit-signing-keys` are served by the chain's own handlers (list with `page[size]` only, at most 100, newest
+  first; one by id), because the platform key table has no tenant policy and an export is the requester's alone.
+  They are not `system collections`; the generic record API does not serve them.
+- **An export's parts**: part 1 is `manifest.json` (it lists the data parts, not itself or the README), then
+  `blocks-1.ndjson.gz`, `events-<k>.ndjson.gz` and a last `README.txt`. `class` defaults to `default` (an export is
+  one chain). The range is expanded to the blocks that hold a row with `occurredAt` in `[from, to)`. The anchor is in
+  the manifest only when the range starts at the chain's first stored block; otherwise a verifier trusts the first
+  block's `prev_hash` as given and checks the links after it.
+- **`EXPORT_TOO_LARGE`** is `409` at the request for a range over `audit.export.max-rows`; a bundle past
+  `audit.export.max-bytes` (tenant total of held parts) ends `FAILED` `EXPORT_TOO_LARGE`.
+- **`sampleRows`** is accepted and bounded by `audit.verify.max-sample-rows` but not yet applied: a verification
+  always recomputes every row's leaf of the range.
+- **Fixed**: the online verifier passed the anchor to the walker even for a range starting after the chain's first
+  stored block, which failed `missing-block`; it passes it only when the range starts right after the anchor.
+- **Fixed**: `inventory/features.yaml` carried the five `core.audit.*` rows twice (the first piece appended instead
+  of replacing); the planned duplicates are gone.
+- **Built (R40, part)**: `audit_chain::platform` seals the platform chain from every `core.audit.seal` run under an
+  advisory lock (the job engine has no platform-only schedule) and verifies it with the same walker (test
+  `the_platform_chain_seals_and_verifies`). **To build (R40)**: its routes, which are `/{slug}/api/admin/audit-*`, and its
+  verification and export rows take the platform admin's home tenant as `tenant_id` with `scope = 'platform'`.
+- **To build (R10-R14, touch)**: `touchMode` is a profile attribute read by an every-collection effect hook in
+  `core-metadata`'s `finish` stage (post-write, in the write's own transaction), from the compiled profile bundle
+  the actor's authorization already carries; `audit_touch_window` rows coalesce reads (R12).
+- **To build (R18, the static catalog)**: `kn_audit::catalog` and `DetailsSchemas` are vendored constants of the
+  release (rule 3 has no registry here). A tenant's `custom.*` types cannot join that table at run time, so the
+  recommended design is a separate tenant table `audit_custom_type` read in the write's own transaction (a
+  `custom.*` name never reaches the static catalog; `audit-records` resolves the entry by `(tenant, name)` and
+  validates `details` against the row's schema), with a `ConfigChanged` handler for any cache.

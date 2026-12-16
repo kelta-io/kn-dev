@@ -213,6 +213,15 @@ GET /{slug}/api/org-node-offboardings/{id}
 GET /{slug}/api/org-node-offboardings/{id}/export/manifest
 GET /{slug}/api/org-node-offboardings/{id}/export/parts/{n}
 DELETE /{slug}/api/org-node-offboardings/{id}/export
+POST /{slug}/api/audit-verifications
+GET /{slug}/api/audit-verifications
+GET /{slug}/api/audit-verifications/{id}
+POST /{slug}/api/audit-exports
+GET /{slug}/api/audit-exports
+GET /{slug}/api/audit-exports/{id}
+GET /{slug}/api/audit-exports/{id}/parts/{n}
+DELETE /{slug}/api/audit-exports/{id}
+GET /{slug}/api/audit-signing-keys
 GET /{slug}/api/org-node-usage
 POST /{slug}/hooks/{*flow}
 GET /{slug}/api/module-versions

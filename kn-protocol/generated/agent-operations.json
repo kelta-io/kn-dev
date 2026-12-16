@@ -1270,6 +1270,112 @@
     {
       "server": "/{tenantSlug}",
       "method": "GET",
+      "path": "/api/audit-exports",
+      "operationId": "listAuditExports",
+      "caller": "admin",
+      "file": "openapi/core/audit-chain.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Verifying and exporting the audit log are a person's acts, in a signed-in session (kn-dev spec p10/19 R21)."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/audit-exports",
+      "operationId": "startAuditExport",
+      "caller": "admin",
+      "file": "openapi/core/audit-chain.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Verifying and exporting the audit log are a person's acts, in a signed-in session (kn-dev spec p10/19 R21)."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/audit-exports/{id}",
+      "operationId": "getAuditExport",
+      "caller": "admin",
+      "file": "openapi/core/audit-chain.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Verifying and exporting the audit log are a person's acts, in a signed-in session (kn-dev spec p10/19 R21)."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/audit-exports/{id}",
+      "operationId": "eraseAuditExport",
+      "caller": "admin",
+      "file": "openapi/core/audit-chain.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Verifying and exporting the audit log are a person's acts, in a signed-in session (kn-dev spec p10/19 R21)."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/audit-signing-keys",
+      "operationId": "listAuditSigningKeys",
+      "caller": "admin",
+      "file": "openapi/core/audit-chain.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_AUDIT"
+        }
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/audit-verifications",
+      "operationId": "listAuditVerifications",
+      "caller": "admin",
+      "file": "openapi/core/audit-chain.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Verifying and exporting the audit log are a person's acts, in a signed-in session (kn-dev spec p10/19 R21)."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/audit-verifications",
+      "operationId": "startAuditVerification",
+      "caller": "admin",
+      "file": "openapi/core/audit-chain.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Verifying and exporting the audit log are a person's acts, in a signed-in session (kn-dev spec p10/19 R21)."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/audit-verifications/{id}",
+      "operationId": "getAuditVerification",
+      "caller": "admin",
+      "file": "openapi/core/audit-chain.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Verifying and exporting the audit log are a person's acts, in a signed-in session (kn-dev spec p10/19 R21)."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
       "path": "/api/bulk-jobs",
       "operationId": "listBulkJobs",
       "caller": "member",

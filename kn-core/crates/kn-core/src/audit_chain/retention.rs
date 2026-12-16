@@ -12,7 +12,7 @@ use core_jobs::run::{TypeFailure, TypeHandler, TypeOutput, TypeRun};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use jiff::Timestamp;
-use kn_audit::details::AuditRetentionApplied;
+use kn_audit::details::{AuditChainTruncated, AuditRetentionApplied};
 use kn_audit::{AuditEvent, AuditQueue};
 use kn_db::{Db, TenantScope};
 use kn_settings::Settings;
@@ -173,12 +173,29 @@ impl AuditRetention {
             let pending = kn_audit::enqueue(&self.queue, &mut tx, event)
                 .await
                 .map_err(|e| e.to_string())?;
+            // R38: one `audit-chain.truncated` per retention run per class.
+            let truncated = AuditEvent::builder("audit-chain.truncated")
+                .details(&AuditChainTruncated {
+                    class: class.clone(),
+                    from_block: u64::try_from(first).unwrap_or(0),
+                    through_block: u64::try_from(through).unwrap_or(0),
+                    deleted_rows: u64::try_from(rows).unwrap_or(0),
+                })
+                .build()
+                .map_err(|e| e.to_string())?;
+            let second = kn_audit::enqueue(&self.queue, &mut tx, truncated)
+                .await
+                .map_err(|e| e.to_string())?;
             self.queue
                 .outbox()
-                .commit(tx, vec![pending])
+                .commit(tx, vec![pending, second])
                 .await
                 .map(drop)
                 .map_err(|e| e.to_string())?;
+        }
+        // R36: exports past their keep days are erased with the sweep.
+        if let Err(error) = super::export::expire(&self.db, tenant, &self.queue).await {
+            tracing::warn!(error = %error, "audit export expiry failed");
         }
         Ok(TypeOutput {
             output: json!({

@@ -1080,6 +1080,24 @@ codes:
     detail: "Handing out or erasing a customer's data needs a signed-in session"
     since: p9/12
     description: "A fetch of an offboarding's export file, its early erasure, a purge confirm or a resume (kn-dev spec p9/12 R58) by a caller whose `amr` is not `oidc`: a personal access token, a delegated, service or connected app's token. A start and a cancel take a token."
+  - code: AUDIT_NEEDS_SESSION
+    status: 403
+    title: Forbidden
+    detail: "Verifying, exporting and fetching the audit log need a signed-in session"
+    since: p10/19
+    description: "A verification or export request, a part fetch or an export erasure (kn-dev spec p10/19 R34, R36) by a caller whose `amr` is not `oidc`: a personal access token, a delegated, service or connected app's token."
+  - code: AUDIT_VERIFICATION_BUSY
+    status: 409
+    title: Conflict
+    detail: "A verification is already running"
+    since: p10/19
+    description: "`POST /api/audit-verifications` while `audit.verify.max-concurrent` verifications of the tenant are `PENDING` (kn-dev spec p10/19 R34)."
+  - code: EXPORT_TOO_LARGE
+    status: 409
+    title: Conflict
+    detail: "The range holds more rows than one export takes; ask for a shorter range"
+    since: p10/19
+    description: "`POST /api/audit-exports` for a range of whole blocks holding more than `audit.export.max-rows` rows (kn-dev spec p10/19 R36)."
   - code: ORG_NODE_HAS_CHILDREN
     status: 409
     title: Conflict

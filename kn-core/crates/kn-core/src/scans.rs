@@ -285,7 +285,6 @@ const ROOT_BINDINGS: &[(&str, &str)] = &[
     ("core-flow-runs:webhook", FLOW),
     ("core-jobs:calendar-rescan", BACKGROUND),
     ("core-jobs:retention", BACKGROUND),
-    ("core-jobs:retention/audit", BACKGROUND),
     ("core-jobs:run", BACKGROUND),
     ("core-jobs:scheduler", BACKGROUND),
     ("core-modules:actions", FLOW),
@@ -319,9 +318,15 @@ const ROOT_BINDINGS: &[(&str, &str)] = &[
     ("kn-core:api_calls/caller", FLOW),
     ("kn-core:audit/intake", BACKGROUND),
     ("kn-core:audit/receipts", BACKGROUND),
+    ("kn-core:audit_chain/export-expiry", BACKGROUND),
+    ("kn-core:audit_chain/retention", BACKGROUND),
+    ("kn-core:audit_chain/seal", BACKGROUND),
+    ("kn-core:audit_chain/verify", BACKGROUND),
     ("kn-core:audit_writer", BACKGROUND),
     ("kn-core:audit_writer/dead", BACKGROUND),
     ("kn-core:bulk_jobs/retention", BACKGROUND),
+    ("kn-core:decision-tables", BACKGROUND),
+    ("kn:audit-redact", OPERATOR),
     ("kn-core:cli", OPERATOR),
     ("kn-core:collections", OPERATOR),
     ("kn-core:config_git/drift", BACKGROUND),
@@ -480,6 +485,25 @@ fn export_parts_are_read_only_by_their_routes() {
         .collect();
     found.sort();
     assert_eq!(found, READERS, "the export parts' readers (kn-dev spec p9/12 R38)");
+}
+
+/// Kn-dev spec p10/19 R36: an audit export's parts are read only by its routes and its job (which
+/// sums the tenant's held bytes); the erasure only deletes them.
+#[test]
+fn audit_export_parts_are_read_only_by_their_routes() {
+    const READERS: &[&str] = &["kn-core/src/audit_chain/api.rs", "kn-core/src/audit_chain/export.rs"];
+    let needle = ["FROM ", "audit_export_part"].concat();
+    let delete = ["DELETE FROM ", "audit_export_part"].concat();
+    let mut found: Vec<String> = sources()
+        .into_iter()
+        .filter(|(_, text)| text.replace(delete.as_str(), "").contains(needle.as_str()))
+        .map(|(path, _)| path)
+        .collect();
+    found.sort();
+    assert_eq!(
+        found, READERS,
+        "the audit export parts' readers (kn-dev spec p10/19 R36)"
+    );
 }
 
 /// Kn-dev spec p9/08 R11: every SQL reader of `ui_message` names the set it reads, and the

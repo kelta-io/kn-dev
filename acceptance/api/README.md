@@ -56,6 +56,7 @@ failures are stack findings:
 | `tests/components.spec.ts` | Playwright `request` spec, from Phase 2 (kn-dev spec p2/09: the `components` catalog, read-only; every case `forSlice('p2/09')`; "the setup bundle exposes only catalogued keys" also needs p2/09a). No inventory row: slice p2/09 has none | p2/09 R1–R5, C1–C5 |
 | `tests/quota-enforcement.spec.ts` | Playwright `request` spec, slice p2/06 (`@p2-06`); every case needs `PLATFORM_TOKEN` and `ALLOW_MUTATION=1` (the platform admin sets tenant A's limit to its usage, then puts it back) | p2/06 R6–R8, R15, C2–C4, C6, C10 |
 | `tests/audit-events.spec.ts` | Playwright `request` spec, from Phase 2 (kn-dev spec p2/11; see Security audit log below) | p2/11 R1–R6, C1, C2, C5, C6, C8, C11, C14–C16, Q4 |
+| `tests/audit-chain.spec.ts` | Playwright `request` spec (kn-dev spec p10/19): the public keys, an online verification and an export | p10/19 R27, R34, R36 |
 | `tests/validation-rules.spec.ts` | Playwright `request` spec, kn-dev spec p2/26 (every case `forSlice('p2/26')`; `MEMBER_TOKEN` and tenant B cases) | p2/26 R1–R11, R13, C1–C4, C7, C8 |
 | `tests/seal-rules.spec.ts` | Playwright `request` spec, kn-dev spec p2/47 (every case `forSlice('p2/47')`; the override case uses `MEMBER_TOKEN` when set) | p2/47 R1–R10, R13, R15 |
 | `tests/lifecycles.spec.ts` | Playwright `request` spec, kn-dev spec p10/01 (every case `forSlice('p10/01')`) | p10/01 R1–R5, R9, R11, R12 |
@@ -122,6 +123,7 @@ The ported former `@contract` cases map to the rows of the files they joined.
 | `tests/jsonapi-conformance.spec.ts` | `core.query.record-crud`, `core.query.list-query`, `core.query.error-envelope` |
 | `tests/quota-enforcement.spec.ts` | `core.tenancy.governor-limits` |
 | `tests/audit-events.spec.ts` | `core.audit.security-audit-log`, `core.audit.login-history` |
+| `tests/audit-chain.spec.ts` | `core.audit.tamper-evidence`, `core.audit.verifiable-export` |
 | `tests/search.spec.ts` | `core.search.full-text`, `core.search.search-settings` |
 | `tests/push-devices.spec.ts` | `notify.push` |
 
