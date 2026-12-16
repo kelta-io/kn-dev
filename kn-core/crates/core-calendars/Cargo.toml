@@ -15,7 +15,11 @@ workspace = true
 # The zones and their rules, pinned like core-jobs' and core-formula's (spec p3/01 C5).
 jiff = { version = "=0.2.38", default-features = false, features = ["std"] }
 jiff-tzdb = "=0.1.9"
+core-metadata.workspace = true
+core-model.workspace = true
+futures.workspace = true
 kn-db.workspace = true
+kn-settings.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true
 sqlx.features = ["macros", "migrate", "postgres", "runtime-tokio", "uuid"]

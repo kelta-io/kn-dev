@@ -14,9 +14,12 @@
 pub mod error;
 mod eval;
 pub mod evaluate;
+pub mod hooks;
 pub mod model;
-// pg: below
+pub mod pg;
 pub mod periods;
+pub mod settings;
+pub mod slots;
 pub mod tz;
 
 pub use error::CalendarError;

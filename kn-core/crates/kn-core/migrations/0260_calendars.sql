@@ -133,3 +133,12 @@ BEGIN
     END LOOP;
 END
 $$;
+
+-- R21: a scheduled job's calendar (a key, like `fan_out`'s node type: the `calendars` delete guard
+-- refuses a delete while a job names it, `409 IN_USE`) and what a slot on a non-working day does.
+ALTER TABLE scheduled_job ADD COLUMN calendar text CHECK (calendar ~ '^[a-z][a-z0-9-]{0,62}$');
+ALTER TABLE scheduled_job ADD COLUMN on_non_working_day text NOT NULL DEFAULT 'run'
+    CHECK (on_non_working_day IN ('run', 'skip', 'next', 'previous'));
+ALTER TABLE scheduled_job ADD CONSTRAINT scheduled_job_calendar_required
+    CHECK (on_non_working_day = 'run' OR calendar IS NOT NULL);
+CREATE INDEX ix_scheduled_job_calendar ON scheduled_job (tenant_id, calendar) WHERE calendar IS NOT NULL;
