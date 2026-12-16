@@ -182,6 +182,15 @@ pub async fn problems(
                 errors.push(invalid(&pointer, format!("Field '{field}' is listed twice")));
                 continue;
             }
+            if fields.get(field).is_some_and(|f| f.storage == Some(StorageType::Money)) {
+                // Kn-dev spec p10/03 R8: no known job needs a unique amount.
+                errors.push(FieldError::new(
+                    &pointer,
+                    "moneyKey",
+                    format!("Field '{field}' of '{name}' is a MONEY field, which a unique constraint cannot name"),
+                ));
+                continue;
+            }
             let usable = fields.get(field).is_some_and(|f| {
                 f.column.is_some()
                     && !f.protected

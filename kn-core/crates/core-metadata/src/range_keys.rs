@@ -193,6 +193,18 @@ pub async fn problems(
                 errors.push(invalid(&pointer, format!("Field '{field}' is listed twice")));
                 continue;
             }
+            if fields
+                .get(field)
+                .is_some_and(|f| f.storage == Some(core_catalogs::StorageType::Money))
+            {
+                // Kn-dev spec p10/03 R8: no known job needs a ranged or unique amount.
+                errors.push(FieldError::new(
+                    &pointer,
+                    "moneyKey",
+                    format!("Field '{field}' of '{name}' is a MONEY field, which a range key cannot name"),
+                ));
+                continue;
+            }
             let usable = fields.get(field).filter(|f| f.column.is_some() && !f.protected);
             match usable.and_then(|f| f.column_type) {
                 Some(column_type) if comparable(column_type) => {

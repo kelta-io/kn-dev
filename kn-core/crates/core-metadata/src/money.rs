@@ -264,6 +264,13 @@ pub(crate) fn attribute_problems(before: Option<&Record>, after: &Record) -> Vec
         Err(error) => return vec![error],
     };
     let mut errors = Vec::new();
+    if entry && after.get("unique").and_then(Value::as_bool) == Some(true) {
+        errors.push(FieldError::new(
+            "unique",
+            "moneyKey",
+            "A MONEY field cannot be unique: no known job needs a unique amount",
+        ));
+    }
     match &spec {
         Some(_) if !entry => errors.push(attribute_error(
             "moneyKey",
