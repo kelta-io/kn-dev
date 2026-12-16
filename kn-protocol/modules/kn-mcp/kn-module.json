@@ -250,6 +250,18 @@
           ]
         },
         {
+          "collection": "erasure-reasons",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "erasure-rules",
+          "actions": [
+            "read"
+          ]
+        },
+        {
           "collection": "event-types",
           "actions": [
             "read"
@@ -515,6 +527,12 @@
         },
         {
           "collection": "record-transitions",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "retention-policies",
           "actions": [
             "read"
           ]
