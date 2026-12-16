@@ -17,10 +17,13 @@
         "CUSTOMIZE_APPLICATION",
         "MANAGE_WORKFLOWS",
         "GENERATE_DOCUMENTS",
+        "VIEW_ANALYTICS",
         "RUN_CALCULATIONS",
+        "VIEW_CONNECTOR_LOG",
         "VIEW_CREDENTIALS",
         "VIEW_ALL_DATA",
         "VIEW_NODE_USAGE",
+        "VIEW_NOTIFICATION_LOG",
         "VIEW_EMAIL_LOG",
         "SEND_EMAIL",
         "KN_FILES__USE",
@@ -57,6 +60,12 @@
       "objects": [
         {
           "collection": "activity-sources",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "analytics-schemas",
           "actions": [
             "read"
           ]
@@ -128,6 +137,12 @@
           ]
         },
         {
+          "collection": "channel-providers",
+          "actions": [
+            "read"
+          ]
+        },
+        {
           "collection": "collections",
           "actions": [
             "read"
@@ -153,6 +168,24 @@
         },
         {
           "collection": "connected-apps",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "connector-events",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "connector-requests",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "connectors",
           "actions": [
             "read"
           ]
@@ -224,7 +257,31 @@
           ]
         },
         {
+          "collection": "erasure-reasons",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "erasure-rules",
+          "actions": [
+            "read"
+          ]
+        },
+        {
           "collection": "event-types",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "field-definition-sets",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "field-definitions",
           "actions": [
             "read"
           ]
@@ -308,6 +365,36 @@
           ]
         },
         {
+          "collection": "llm-calls",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "llm-models",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "llm-prompts",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "llm-protocols",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "llm-recordings",
+          "actions": [
+            "read"
+          ]
+        },
+        {
           "collection": "member-quotas",
           "actions": [
             "read"
@@ -339,6 +426,30 @@
         },
         {
           "collection": "node-quotas",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "notification-categories",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "notification-channels",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "notification-preferences",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "notifications",
           "actions": [
             "read"
           ]
@@ -447,6 +558,12 @@
         },
         {
           "collection": "record-transitions",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "retention-policies",
           "actions": [
             "read"
           ]
