@@ -232,6 +232,25 @@ impl WriteError {
         }
     }
 
+    /// `409 RECORD_ON_HOLD` (kn-dev spec p10/08 R31, R32): `meta.hold` is the first matching hold's
+    /// name, never its reason.
+    pub fn record_on_hold(hold: &str) -> Self {
+        WriteError::Conflict {
+            code: crate::erasure::RECORD_ON_HOLD,
+            detail: "The record is on legal hold".to_owned(),
+            meta: Map::from_iter([("hold".to_owned(), Value::String(hold.to_owned()))]),
+        }
+    }
+
+    /// `409 RECORD_ERASED` (kn-dev spec p10/08 R37): `meta.fields` names the refused fields.
+    pub fn record_erased(fields: Vec<String>) -> Self {
+        WriteError::Conflict {
+            code: crate::erasure::RECORD_ERASED,
+            detail: "The personal data of this record was erased; new data is a new record".to_owned(),
+            meta: Map::from_iter([("fields".to_owned(), Value::from(fields))]),
+        }
+    }
+
     /// `409 LEDGER_APPEND_ONLY` for `collection` (`meta.collection`, no record values); an empty
     /// name when a trigger refused a statement the caller never named.
     pub fn ledger_append_only(collection: &str) -> Self {

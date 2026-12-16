@@ -1436,7 +1436,7 @@ fn resolve(
     // Kn-dev spec p9/03 R16: every record of a user collection serves `orgNode`. A packaged
     // `node` collection declares its own (kn-dev spec p9/06 R9, p9/07 R14; check below).
     let org_node: Vec<FieldSpec> = if origin == Origin::User {
-        vec![crate::tree::org_node_field()]
+        vec![crate::tree::org_node_field(), crate::tree::erased_at_field()]
     } else {
         Vec::new()
     };

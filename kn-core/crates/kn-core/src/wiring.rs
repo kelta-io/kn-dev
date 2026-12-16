@@ -269,6 +269,7 @@ fn bind_authorization(
     let builder = core_metadata::formulas::bind(builder, settings);
     let builder = core_metadata::rules::bind(builder, settings);
     let builder = core_metadata::seal::bind(builder, settings);
+    let builder = core_metadata::erasure::hooks::bind(builder, settings);
     let builder = core_metadata::currencies::bind(builder);
     let builder = core_metadata::money::bind(builder);
     let builder = core_metadata::lifecycles::bind(builder, settings);

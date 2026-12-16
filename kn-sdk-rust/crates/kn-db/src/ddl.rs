@@ -426,17 +426,21 @@ pub enum SystemColumn {
     UpdatedAt,
     /// `updated_by uuid`, no foreign key.
     UpdatedBy,
+    /// `erased_at timestamptz`, null until an erasure anonymizes the record (kn-dev spec p10/08
+    /// R36).
+    ErasedAt,
 }
 
 impl SystemColumn {
     /// The template's columns, in table order.
-    pub const ALL: [SystemColumn; 6] = [
+    pub const ALL: [SystemColumn; 7] = [
         SystemColumn::Id,
         SystemColumn::TenantId,
         SystemColumn::CreatedAt,
         SystemColumn::CreatedBy,
         SystemColumn::UpdatedAt,
         SystemColumn::UpdatedBy,
+        SystemColumn::ErasedAt,
     ];
 
     /// The column name.
@@ -448,20 +452,24 @@ impl SystemColumn {
             SystemColumn::CreatedBy => "created_by",
             SystemColumn::UpdatedAt => "updated_at",
             SystemColumn::UpdatedBy => "updated_by",
+            SystemColumn::ErasedAt => "erased_at",
         }
     }
 
     /// The column type.
     pub fn column_type(self) -> ColumnType {
         match self {
-            SystemColumn::CreatedAt | SystemColumn::UpdatedAt => ColumnType::Timestamptz,
+            SystemColumn::CreatedAt | SystemColumn::UpdatedAt | SystemColumn::ErasedAt => ColumnType::Timestamptz,
             _ => ColumnType::Uuid,
         }
     }
 
     /// Whether the column is `NOT NULL`.
     pub fn not_null(self) -> bool {
-        !matches!(self, SystemColumn::CreatedBy | SystemColumn::UpdatedBy)
+        !matches!(
+            self,
+            SystemColumn::CreatedBy | SystemColumn::UpdatedBy | SystemColumn::ErasedAt
+        )
     }
 
     /// The default expression as the catalog shows it, if any.

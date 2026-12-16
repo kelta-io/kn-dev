@@ -562,7 +562,7 @@ paths:
           in: query
           required: false
           description: One change type.
-          schema: { enum: [CREATED, UPDATED, DELETED] }
+          schema: { enum: [CREATED, UPDATED, DELETED, ERASED] }
       responses:
         '200':
           description: The `record-versions` resources, paged.

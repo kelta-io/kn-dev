@@ -431,7 +431,7 @@ pub fn runs_bindings(actor: &Actor, source: ChangeSource) -> bool {
         | ChangeSource::Approval
         | ChangeSource::Bulk
         | ChangeSource::Calculation => true,
-        ChangeSource::System | ChangeSource::Import | ChangeSource::Apply => false,
+        ChangeSource::System | ChangeSource::Import | ChangeSource::Apply | ChangeSource::Erasure => false,
     };
     let by_actor = match actor {
         Actor::User { .. } | Actor::Guest { .. } | Actor::PlatformAdmin { .. } => true,

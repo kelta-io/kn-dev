@@ -3,7 +3,7 @@
   "displayName": "Erasure requests",
   "description": "A subject's erasure: plan, confirm, run, report (kn-dev spec p10/08 R21-R27). Needs ERASE_PERSONAL_DATA in a signed-in session; read at a root binding. The row is the regulator's report: it holds no field value and is never deleted.",
   "table": "erasure_request",
-  "kind": "data",
+  "kind": "log",
   "fieldGrants": false,
   "readPermission": [
     "ERASE_PERSONAL_DATA",

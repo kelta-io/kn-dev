@@ -51,7 +51,7 @@ use std::sync::Arc;
 
 use core_catalogs::Relationship;
 use core_events::{ConfigChange, ConfigChanged, emit_config_changed, emit_platform_config_changed};
-use core_model::{Collection, Kind, SystemCollectionRegistry, Tenancy};
+use core_model::{Collection, Kind, Origin, SystemCollectionRegistry, Tenancy};
 use core_outbox::{Emitter, Event, RecordChange, RecordWrite, record_key, record_subject};
 use core_protection::FieldKeys;
 use futures::FutureExt as _;
@@ -1099,6 +1099,33 @@ impl Pipeline {
             );
         }
         Ok(receipts)
+    }
+
+    /// The legal hold admission (kn-dev spec p10/08 R31, R32): a held record is not deleted, and is
+    /// not updated while its hold freezes updates, but by a caller holding `MANAGE_LEGAL_HOLDS`.
+    /// A platform writer is exempt (R31), as it is from a seal; so is an erasure, which checks the
+    /// hold itself and reports `held`. One probe of the `legal_hold` rows, no cache.
+    async fn hold(
+        &self,
+        tx: &mut Tx<'_, '_>,
+        request: &Request<'_>,
+        collection: &Collection,
+        before: &Record,
+        delete: bool,
+    ) -> Result<(), WriteError> {
+        if collection.origin != Origin::User || matches!(request.actor, Actor::Platform(_)) {
+            return Ok(());
+        }
+        let Some(settings) = self.settings.as_ref() else {
+            return Ok(());
+        };
+        let Some(hold) = crate::erasure::matching(tx, collection, before, settings).await? else {
+            return Ok(());
+        };
+        if delete || (hold.freeze && !request.holds(collection.name(), crate::erasure::MANAGE_LEGAL_HOLDS)) {
+            return Err(WriteError::record_on_hold(&hold.name));
+        }
+        Ok(())
     }
 
     /// The guard of the transition `request` fires (kn-dev spec p10/01 R5, R16): judged on the
@@ -2202,6 +2229,18 @@ impl Pipeline {
         check_pre_locked(&before, &pre_locked)?;
         personal::check_reach(collection, &before, self.personal_owner)?;
         let checked = precondition(&before);
+        // Kn-dev spec p10/08 R31, R32, R37: a held record, an erased one.
+        if !matches!(checked, Err(WriteError::NotFound)) {
+            self.hold(tx, request, collection, &before, false).await?;
+            if let Some(body) = body
+                && !matches!(request.actor, Actor::Platform(_))
+            {
+                let refused = crate::erasure::refused_on_erased(collection, &before, body);
+                if !refused.is_empty() {
+                    return Err(WriteError::record_erased(refused));
+                }
+            }
+        }
         // Kn-dev spec p2/47 R13: after the owner scope's `404`, the personal reach and the
         // placement, before the stale write and the approval lock. An admission with no body can
         // not be audited as an override, so it overrides nothing.
@@ -2478,6 +2517,10 @@ impl Pipeline {
         // Kn-dev spec p9/12 R25: a record at a frozen node is not deleted (but by the purge).
         crate::placement::stored_frozen(tx, collection, &before, true).await?;
         let checked = precondition(&before);
+        // Kn-dev spec p10/08 R31: a held record is not deleted.
+        if !matches!(checked, Err(WriteError::NotFound)) {
+            self.hold(tx, request, collection, &before, true).await?;
+        }
         // Kn-dev spec p2/47 R13: before the stale write and the approval lock.
         let overrides = match checked {
             Err(WriteError::NotFound) => Vec::new(),

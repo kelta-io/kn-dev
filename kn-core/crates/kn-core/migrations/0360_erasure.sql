@@ -173,3 +173,11 @@ BEGIN
     RAISE EXCEPTION 'kn.ledger.append_only' USING ERRCODE = 'P0001';
 END
 $$;
+
+-- R12, R14: an erasure's write is `ERASURE` and leaves one `ERASED` version.
+ALTER TABLE data_record_version DROP CONSTRAINT data_record_version_change_source_check;
+ALTER TABLE data_record_version ADD CONSTRAINT data_record_version_change_source_check
+    CHECK (change_source IN ('API', 'WORKFLOW', 'SYSTEM', 'IMPORT', 'APPROVAL', 'BULK', 'CALCULATION', 'ERASURE'));
+ALTER TABLE data_record_version DROP CONSTRAINT data_record_version_change_type_check;
+ALTER TABLE data_record_version ADD CONSTRAINT data_record_version_change_type_check
+    CHECK (change_type IN ('CREATED', 'UPDATED', 'DELETED', 'ERASED'));

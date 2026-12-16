@@ -216,7 +216,13 @@ mod tests {
         ("query.metrics.drivers-top", r#"5"#, "P T N", "platform", false),
         ("calendar.week-start", r#"1"#, "P T N", "client", false),
         // Kn-dev spec p10/08 C10: retention, erasure and legal hold.
-        ("retention.max-policies-per-collection", r#"10"#, "P T N", "admin", false),
+        (
+            "retention.max-policies-per-collection",
+            r#"10"#,
+            "P T N",
+            "admin",
+            false,
+        ),
         ("retention.policies.dry-run", r#"true"#, "P N", "admin", false),
         ("retention.batch-size", r#"200"#, "P T N", "admin", false),
         ("retention.max-batches", r#"50"#, "P T N", "admin", false),

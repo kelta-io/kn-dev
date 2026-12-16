@@ -28,6 +28,7 @@ pub mod definitions;
 pub mod derive;
 pub mod egress_hosts;
 pub mod entitlements;
+pub mod erasure;
 pub mod error;
 pub mod export;
 pub mod extensions;
