@@ -42,7 +42,12 @@ impl Fake {
             .iter()
             .map(|c| (c["key"].as_str().expect("key").to_owned(), Uuid::now_v7()))
             .collect();
-        let id_of = |key: &str| ids.iter().find(|(k, _)| k == key).map(|(_, id)| *id).expect("known calendar");
+        let id_of = |key: &str| {
+            ids.iter()
+                .find(|(k, _)| k == key)
+                .map(|(_, id)| *id)
+                .expect("known calendar")
+        };
         for calendar in &list {
             let key = calendar["key"].as_str().expect("key");
             let id = id_of(key);
@@ -61,7 +66,11 @@ impl Fake {
                     from: date(&rule["from"]),
                     to: opt_date(rule.get("to")),
                     work_days: WorkRule::bits(
-                        rule["workDays"].as_array().expect("days").iter().map(|d| d.as_u64().expect("day") as u8),
+                        rule["workDays"]
+                            .as_array()
+                            .expect("days")
+                            .iter()
+                            .map(|d| d.as_u64().expect("day") as u8),
                     ),
                 });
             }
@@ -69,10 +78,19 @@ impl Fake {
                 fake.days.push(Exception {
                     calendar: id,
                     date: date(&day["date"]),
-                    kind: if day["kind"] == "HOLIDAY" { DayKind::Holiday } else { DayKind::Working },
+                    kind: if day["kind"] == "HOLIDAY" {
+                        DayKind::Holiday
+                    } else {
+                        DayKind::Working
+                    },
                 });
             }
-            for s in calendar.get("schedules").and_then(Value::as_array).into_iter().flatten() {
+            for s in calendar
+                .get("schedules")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+            {
                 fake.schedules.push(Schedule {
                     calendar: id,
                     key: s["key"].as_str().expect("key").to_owned(),
@@ -88,7 +106,12 @@ impl Fake {
                         .unwrap_or_default(),
                 });
             }
-            for c in calendar.get("cutoffRules").and_then(Value::as_array).into_iter().flatten() {
+            for c in calendar
+                .get("cutoffRules")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+            {
                 fake.cutoffs.push(CutoffRule {
                     calendar: id,
                     key: c["key"].as_str().expect("key").to_owned(),
@@ -97,7 +120,11 @@ impl Fake {
                     schedule: c.get("schedule").and_then(Value::as_str).map(str::to_owned),
                     anchor: Anchor::parse(c["anchor"].as_str().expect("anchor")).expect("anchor"),
                     offset: i32::try_from(c["offsetWorkingDays"].as_i64().expect("offset")).expect("offset"),
-                    roll: c.get("roll").and_then(Value::as_str).and_then(Roll::parse).unwrap_or_default(),
+                    roll: c
+                        .get("roll")
+                        .and_then(Value::as_str)
+                        .and_then(Roll::parse)
+                        .unwrap_or_default(),
                     local_time: tz::parse_time(c.get("localTime").and_then(Value::as_str).unwrap_or("23:59:59"))
                         .expect("time"),
                 });
@@ -122,9 +149,21 @@ impl Store for Fake {
     ) -> Result<(Vec<WorkRule>, Vec<Schedule>, Vec<CutoffRule>), StoreError> {
         self.row_queries += 1;
         Ok((
-            self.rules.iter().filter(|r| calendars.contains(&r.calendar)).cloned().collect(),
-            self.schedules.iter().filter(|r| calendars.contains(&r.calendar)).cloned().collect(),
-            self.cutoffs.iter().filter(|r| calendars.contains(&r.calendar)).cloned().collect(),
+            self.rules
+                .iter()
+                .filter(|r| calendars.contains(&r.calendar))
+                .cloned()
+                .collect(),
+            self.schedules
+                .iter()
+                .filter(|r| calendars.contains(&r.calendar))
+                .cloned()
+                .collect(),
+            self.cutoffs
+                .iter()
+                .filter(|r| calendars.contains(&r.calendar))
+                .cloned()
+                .collect(),
         ))
     }
 

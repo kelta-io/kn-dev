@@ -511,6 +511,246 @@
       "exposure": "client"
     },
     {
+      "key": "calendar.default",
+      "label": "Default calendar",
+      "description": "The key of the calendar every surface that takes a `calendar` and gets none uses (kn-dev spec p10/20 R2): the nearest org node's value wins. Null: such a call is `400 calendarNotSpecified`. A calendar a value names cannot be deleted.",
+      "category": "calendar",
+      "schema": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "maxLength": 63,
+        "pattern": "^[a-z][a-z0-9-]{0,62}$"
+      },
+      "default": null,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant",
+        "org-node"
+      ],
+      "exposure": "client"
+    },
+    {
+      "key": "calendar.max-depth",
+      "label": "Calendar chain depth",
+      "description": "The longest chain of a calendar and its parents (kn-dev spec p10/20 R3).",
+      "category": "calendar",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10
+      },
+      "default": 5,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "calendar.max-range-days",
+      "label": "Calendar range",
+      "description": "The most days one evaluation walks from its start (kn-dev spec p10/20 R11): past it `400 calendarRangeTooLarge`. A tenant or tier value may only lower the inherited one.",
+      "category": "calendar",
+      "schema": {
+        "type": "integer",
+        "minimum": 31,
+        "maximum": 36600,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 3660,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "calendar.max-shift-days",
+      "label": "Calendar shift",
+      "description": "The most consecutive non-working days one step of a search crosses before `422 CALENDAR_NO_WORKING_DAY` (kn-dev spec p10/20 R11).",
+      "category": "calendar",
+      "schema": {
+        "type": "integer",
+        "minimum": 7,
+        "maximum": 366
+      },
+      "default": 31,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "calendar.max-list",
+      "label": "Calendar list size",
+      "description": "The most periods one `periods` evaluation returns (kn-dev spec p10/20 R10).",
+      "category": "calendar",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000
+      },
+      "default": 366,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "calendar.max-batch",
+      "label": "Calendar batch size",
+      "description": "The most dates one evaluation request that lists answers (kn-dev spec p10/20 R28).",
+      "category": "calendar",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000
+      },
+      "default": 200,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "quota.calendars",
+      "label": "Calendars",
+      "description": "Calendars the tenant keeps (kn-dev spec p10/20 R28). Empty (null) is no limit.",
+      "category": "quota",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "default": 200,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true,
+      "quota": {
+        "counter": "count",
+        "collection": "calendars"
+      }
+    },
+    {
+      "key": "quota.calendar-rules-per-calendar",
+      "label": "Calendar rules per calendar",
+      "description": "Work-week rules one calendar keeps (kn-dev spec p10/20 R28). Empty (null) is no limit.",
+      "category": "quota",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "default": 500,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true,
+      "quota": {
+        "counter": "count",
+        "collection": "calendar-rules",
+        "per": "calendar"
+      }
+    },
+    {
+      "key": "quota.calendar-days-per-calendar",
+      "label": "Calendar days per calendar",
+      "description": "Holiday and extra-working-day rows one calendar keeps (kn-dev spec p10/20 R6, R28). Empty (null) is no limit.",
+      "category": "quota",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "default": 5000,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true,
+      "quota": {
+        "counter": "count",
+        "collection": "calendar-days",
+        "per": "calendar"
+      }
+    },
+    {
+      "key": "quota.period-schedules-per-calendar",
+      "label": "Period schedules per calendar",
+      "description": "Period schedules one calendar keeps (kn-dev spec p10/20 R28). Empty (null) is no limit.",
+      "category": "quota",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "default": 50,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true,
+      "quota": {
+        "counter": "count",
+        "collection": "period-schedules",
+        "per": "calendar"
+      }
+    },
+    {
+      "key": "quota.cutoff-rules-per-calendar",
+      "label": "Cutoff rules per calendar",
+      "description": "Cutoff rules one calendar keeps (kn-dev spec p10/20 R28). Empty (null) is no limit.",
+      "category": "quota",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "default": 100,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true,
+      "quota": {
+        "counter": "count",
+        "collection": "cutoff-rules",
+        "per": "calendar"
+      }
+    },
+    {
       "key": "query.aggregate.avg-scale",
       "label": "Average digits",
       "description": "The fractional digits an aggregate's average is rounded to, half to even.",

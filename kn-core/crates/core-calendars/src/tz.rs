@@ -5,9 +5,9 @@
 //! resolves to its first occurrence. (A scheduled job may miss a run in a gap, spec p3/01 C5; a
 //! cutoff must still exist.)
 
+use jiff::Timestamp;
 use jiff::civil::{Date, Time};
 use jiff::tz::{AmbiguousOffset, TimeZone};
-use jiff::Timestamp;
 
 use crate::CalendarError;
 
@@ -58,14 +58,14 @@ pub fn parse_instant(field: &'static str, text: &str) -> Result<Timestamp, Calen
     if !has_offset || !text.contains('T') && !text.contains('t') {
         return Err(CalendarError::argument(
             field,
-            "invalidInstant",
+            "format",
             "an instant is RFC 3339 with an offset, such as 2026-03-27T17:00:00Z",
         ));
     }
     text.parse::<Timestamp>().map_err(|_| {
         CalendarError::argument(
             field,
-            "invalidInstant",
+            "format",
             "an instant is RFC 3339 with an offset, such as 2026-03-27T17:00:00Z",
         )
     })
@@ -111,16 +111,43 @@ mod tests {
     #[test]
     fn gap_and_overlap() {
         // New York: 2026-03-08 02:00 -> 03:00, 2026-11-01 02:00 -> 01:00.
-        assert_eq!(at("America/New_York", "2026-03-08", "02:30"), "2026-03-08T03:00:00-04:00 = 2026-03-08T07:00:00Z");
-        assert_eq!(at("America/New_York", "2026-03-08", "03:30"), "2026-03-08T03:30:00-04:00 = 2026-03-08T07:30:00Z");
-        assert_eq!(at("America/New_York", "2026-03-08", "01:59:59"), "2026-03-08T01:59:59-05:00 = 2026-03-08T06:59:59Z");
-        assert_eq!(at("America/New_York", "2026-11-01", "01:30"), "2026-11-01T01:30:00-04:00 = 2026-11-01T05:30:00Z");
-        assert_eq!(at("America/New_York", "2026-11-01", "02:30"), "2026-11-01T02:30:00-05:00 = 2026-11-01T07:30:00Z");
+        assert_eq!(
+            at("America/New_York", "2026-03-08", "02:30"),
+            "2026-03-08T03:00:00-04:00 = 2026-03-08T07:00:00Z"
+        );
+        assert_eq!(
+            at("America/New_York", "2026-03-08", "03:30"),
+            "2026-03-08T03:30:00-04:00 = 2026-03-08T07:30:00Z"
+        );
+        assert_eq!(
+            at("America/New_York", "2026-03-08", "01:59:59"),
+            "2026-03-08T01:59:59-05:00 = 2026-03-08T06:59:59Z"
+        );
+        assert_eq!(
+            at("America/New_York", "2026-11-01", "01:30"),
+            "2026-11-01T01:30:00-04:00 = 2026-11-01T05:30:00Z"
+        );
+        assert_eq!(
+            at("America/New_York", "2026-11-01", "02:30"),
+            "2026-11-01T02:30:00-05:00 = 2026-11-01T07:30:00Z"
+        );
         // Amsterdam: 2026-03-29 02:00 -> 03:00, 2026-10-25 03:00 -> 02:00.
-        assert_eq!(at("Europe/Amsterdam", "2026-03-29", "02:30"), "2026-03-29T03:00:00+02:00 = 2026-03-29T01:00:00Z");
-        assert_eq!(at("Europe/Amsterdam", "2026-10-25", "02:30"), "2026-10-25T02:30:00+02:00 = 2026-10-25T00:30:00Z");
-        assert_eq!(at("Europe/Amsterdam", "2026-10-25", "23:59:59"), "2026-10-25T23:59:59+01:00 = 2026-10-25T22:59:59Z");
-        assert_eq!(at("UTC", "2026-06-01", "23:59:59"), "2026-06-01T23:59:59+00:00 = 2026-06-01T23:59:59Z");
+        assert_eq!(
+            at("Europe/Amsterdam", "2026-03-29", "02:30"),
+            "2026-03-29T03:00:00+02:00 = 2026-03-29T01:00:00Z"
+        );
+        assert_eq!(
+            at("Europe/Amsterdam", "2026-10-25", "02:30"),
+            "2026-10-25T02:30:00+02:00 = 2026-10-25T00:30:00Z"
+        );
+        assert_eq!(
+            at("Europe/Amsterdam", "2026-10-25", "23:59:59"),
+            "2026-10-25T23:59:59+01:00 = 2026-10-25T22:59:59Z"
+        );
+        assert_eq!(
+            at("UTC", "2026-06-01", "23:59:59"),
+            "2026-06-01T23:59:59+00:00 = 2026-06-01T23:59:59Z"
+        );
     }
 
     /// Spec p10/20 R12: an instant is read as a date in the calendar's zone.
@@ -128,8 +155,14 @@ mod tests {
     fn instant_to_date_in_the_calendars_zone() {
         let ts = parse_instant("at", "2026-03-27T23:30:00Z").expect("instant");
         assert_eq!(date_of(&zone("UTC").expect("utc"), ts).to_string(), "2026-03-27");
-        assert_eq!(date_of(&zone("Europe/Amsterdam").expect("zone"), ts).to_string(), "2026-03-28");
-        assert_eq!(date_of(&zone("America/New_York").expect("zone"), ts).to_string(), "2026-03-27");
+        assert_eq!(
+            date_of(&zone("Europe/Amsterdam").expect("zone"), ts).to_string(),
+            "2026-03-28"
+        );
+        assert_eq!(
+            date_of(&zone("America/New_York").expect("zone"), ts).to_string(),
+            "2026-03-27"
+        );
         let offset = parse_instant("at", "2026-03-27T23:30:00-07:00").expect("offset");
         assert_eq!(offset.to_string(), "2026-03-28T06:30:00Z");
     }
@@ -137,7 +170,13 @@ mod tests {
     /// Spec p10/20 R12: an instant without an offset is refused.
     #[test]
     fn instant_without_offset_is_refused() {
-        for bad in ["2026-03-27T23:30:00", "2026-03-27", "tomorrow", "2026-03-27 23:30:00", ""] {
+        for bad in [
+            "2026-03-27T23:30:00",
+            "2026-03-27",
+            "tomorrow",
+            "2026-03-27 23:30:00",
+            "",
+        ] {
             assert!(parse_instant("at", bad).is_err(), "{bad}");
         }
         assert!(zone("Not/AZone").is_none());

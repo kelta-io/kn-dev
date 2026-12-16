@@ -1318,6 +1318,24 @@ codes:
     detail: "A collection can hold at most <n> active lifecycles"
     since: p10/01
     description: "A create or activation of a `lifecycles` item over `lifecycles.max-per-collection` (kn-dev spec p10/01 R1). `meta.limit` is the limit."
+  - code: CALENDAR_CYCLE
+    status: 409
+    title: Conflict
+    detail: "Calendar '<key>' cannot have '<parent>' as its parent: the chain would loop"
+    since: p10/20
+    description: "A write of `calendars.parent` that makes a calendar its own ancestor (kn-dev spec p10/20 R3). Checked in the write's transaction under the tenant's calendar lock, so two concurrent writes cannot close a loop. `meta.fields` is `[parent]`; no other calendar's key is named."
+  - code: CALENDAR_NOT_DEFINED
+    status: 422
+    title: Unprocessable Entity
+    detail: "Calendar '<calendar>' has no work week covering <date>"
+    since: p10/20
+    description: "A calendar evaluation of a date that no `calendar-rules` row of the calendar's chain covers, and no `calendar-days` row of the chain names (kn-dev spec p10/20 R7, C4): never a guess. `meta.calendar` is the calendar's key, `meta.date` the civil date. A scheduled job's slot on such a date is a run `FAILED` with this `errorCode` (R22); a seal rule's or validation rule's formula error that comes from it follows the rule's own failure (R27)."
+  - code: CALENDAR_NO_WORKING_DAY
+    status: 422
+    title: Unprocessable Entity
+    detail: "Calendar '<calendar>' has no working day within <n> days of <date>"
+    since: p10/20
+    description: "An `add-working-days`, `roll` or cutoff search that found no working day within `calendar.max-shift-days` of a step (kn-dev spec p10/20 R11): a calendar of all holidays cannot loop. `meta.calendar` and `meta.date` (where the search started)."
   - code: APPROVAL_PENDING
     status: 409
     title: Conflict
@@ -2273,6 +2291,21 @@ constraints:
   - code: moneyRange
     since: p10/03
     description: "A `MONEY` amount whose minor units do not fit `bigint` or the field's `min` and `max`, pointer `/data/attributes/<field>/amount` (kn-dev spec p10/03 R6)."
+  - code: calendarNotSpecified
+    since: p10/20
+    description: "An evaluation that names no `calendar` while `calendar.default` resolves to nothing at the caller's node, pointer `/data/attributes/calendar` (kn-dev spec p10/20 R2)."
+  - code: calendarRangeTooLarge
+    since: p10/20
+    description: "An evaluation that would look at more than `calendar.max-range-days` days from its start (kn-dev spec p10/20 R11), pointer on the request's range attribute, `meta.limit` the setting. A flow's error is `Calendar.RangeTooLarge`."
+  - code: calendarRequired
+    since: p10/20
+    description: "A `scheduled-jobs` write whose `onNonWorkingDay` is not `run` while `calendar` is empty, pointer `/data/attributes/onNonWorkingDay` (kn-dev spec p10/20 R21)."
+  - code: anchorInvalid
+    since: p10/20
+    description: "A `period-schedules` row whose `anchorDate` is not a start the pattern generates, pointer `/data/attributes/anchorDate`; or a `cutoff-rules` row whose `anchor` is `reference-date` with a `schedule`, or `period-start` or `period-end` without one, pointer `/data/attributes/anchor` (kn-dev spec p10/20 R8, R9)."
+  - code: calendarDepth
+    since: p10/20
+    description: "A `calendars.parent` that makes the chain longer than `calendar.max-depth`, pointer `/data/attributes/parent` (kn-dev spec p10/20 R3)."
   - code: unknownKey
     since: p4/04
     description: "A `PATCH /api/tenant-modules/{id}` whose `settings` holds a key the installed version's `module-settings.json` does not define, pointer `/data/attributes/settings/<key>` (kn-dev spec p4/04 C20)."
@@ -2880,6 +2913,12 @@ meta:
   - key: unreachable
     since: p10/01
     description: "The states of a `lifecycles` item no path reaches, on `lifecycleState` (kn-dev spec p10/01 R9)."
+  - key: calendar
+    since: p10/20
+    description: "The key of the calendar a `CALENDAR_NOT_DEFINED` or `CALENDAR_NO_WORKING_DAY` answer is about (kn-dev spec p10/20 R7, R11)."
+  - key: date
+    since: p10/20
+    description: "The civil date (`YYYY-MM-DD`) a `CALENDAR_NOT_DEFINED` answer is about, or where a `CALENDAR_NO_WORKING_DAY` search started (kn-dev spec p10/20 R7, R11)."
   - key: lid
     since: p10/02
     description: "The client's `lid` of the operation an error of a `POST /api/operations` belongs to, when the operation has one (kn-dev spec p10/02 R13)."

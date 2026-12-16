@@ -74,7 +74,9 @@ fn plus_months(anchor: Date, months: i64) -> Option<Date> {
 }
 
 fn days_between(from: Date, to: Date) -> Option<i64> {
-    from.until((JiffUnit::Day, to)).ok().map(|span| i64::from(span.get_days()))
+    from.until((JiffUnit::Day, to))
+        .ok()
+        .map(|span| i64::from(span.get_days()))
 }
 
 /// The period of `schedule` that contains `date`, or `None` when the dates run out of the

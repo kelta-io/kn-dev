@@ -958,6 +958,7 @@ impl SystemCollectionRegistry {
                 tree_scope: None,
                 range_keys: Vec::new(),
                 tree_reads: None,
+                range_keys: Vec::new(),
                 name: resource.name.clone(),
                 display_name: resource.name.clone(),
                 description: None,

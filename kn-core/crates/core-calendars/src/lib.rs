@@ -12,8 +12,8 @@
 //! - `pg`: the Postgres [`Store`] and the writes' own checks (chain, cycle, anchors).
 
 pub mod error;
-pub mod evaluate;
 mod eval;
+pub mod evaluate;
 pub mod model;
 // pg: below
 pub mod periods;
@@ -21,6 +21,4 @@ pub mod tz;
 
 pub use error::CalendarError;
 pub use eval::{Cutoff, Evaluator, Limits, Store, StoreError};
-pub use model::{
-    Anchor, Calendar, Chain, DayKind, Exception, Period, Roll, Schedule, Unit, WorkRule, CutoffRule,
-};
+pub use model::{Anchor, Calendar, Chain, CutoffRule, DayKind, Exception, Period, Roll, Schedule, Unit, WorkRule};

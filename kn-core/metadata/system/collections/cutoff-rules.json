@@ -1,0 +1,137 @@
+{
+  "name": "cutoff-rules",
+  "displayName": "Cutoff rules",
+  "description": "When a period's cutoff is, effective-dated (kn-dev spec p10/20 R9): a number of working days from a period boundary, at a local time of the calendar's zone.",
+  "table": "cutoff_rule",
+  "kind": "data",
+  "moduleWrite": "user",
+  "naturalKey": [
+    "calendar",
+    "key",
+    "effectiveFrom"
+  ],
+  "naturalKeySeparator": ":",
+  "displayField": "key",
+  "immutableFields": [
+    "calendar",
+    "key"
+  ],
+  "writePermission": [
+    "MANAGE_CALENDARS"
+  ],
+  "agent": {
+    "read": true,
+    "write": "plan",
+    "detail": "Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves (kn-dev spec p10/20 R4)."
+  },
+  "treeScope": "root-write",
+  "rangeKeys": [
+    {
+      "key": [
+        "calendar",
+        "key"
+      ],
+      "from": "effectiveFrom",
+      "to": "effectiveTo"
+    }
+  ],
+  "fields": [
+    {
+      "name": "calendar",
+      "type": "LOOKUP",
+      "column": "calendar_id",
+      "required": true,
+      "reference": {
+        "collection": "calendars",
+        "relationshipName": "Cutoff Rules",
+        "onDelete": "restrict"
+      },
+      "description": "The calendar the row belongs to. Immutable."
+    },
+    {
+      "name": "key",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 63,
+        "pattern": "^[a-z][a-z0-9-]{0,62}$"
+      },
+      "description": "The name `cutoff`, `calendar.cutoff` and `CUTOFFREACHED` take. Unique per calendar and effective range."
+    },
+    {
+      "name": "effectiveFrom",
+      "type": "DATE",
+      "description": "The first reference date the rule covers.",
+      "required": true,
+      "column": "effective_from"
+    },
+    {
+      "name": "effectiveTo",
+      "type": "DATE",
+      "description": "The last reference date the rule covers; empty is open-ended.",
+      "column": "effective_to"
+    },
+    {
+      "name": "schedule",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 63,
+        "pattern": "^[a-z][a-z0-9-]{0,62}$"
+      },
+      "description": "A period schedule key of the same calendar or its chain. Without one the anchor is the reference date."
+    },
+    {
+      "name": "anchor",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 14,
+        "pattern": "^(period-start|period-end|reference-date)$"
+      },
+      "description": "period-start or period-end with a schedule; reference-date without one (`400 anchorInvalid` otherwise)."
+    },
+    {
+      "name": "offsetWorkingDays",
+      "type": "INTEGER",
+      "required": true,
+      "default": 0,
+      "column": "offset_working_days",
+      "validation": {
+        "minValue": -370.0,
+        "maxValue": 370.0
+      },
+      "description": "Working days from the rolled anchor; negative is before it."
+    },
+    {
+      "name": "roll",
+      "type": "STRING",
+      "required": true,
+      "default": "following",
+      "validation": {
+        "maxLength": 18,
+        "pattern": "^(following|preceding|modified-following)$"
+      },
+      "description": "How a non-working anchor moves to a working day."
+    },
+    {
+      "name": "localTime",
+      "type": "STRING",
+      "required": true,
+      "default": "23:59:59",
+      "column": "local_time",
+      "validation": {
+        "maxLength": 8,
+        "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9])?$"
+      },
+      "description": "HH:MM[:SS], a wall-clock time in the calendar's zone. A time a DST change skips is the first instant after the gap; one it repeats is its first occurrence."
+    },
+    {
+      "name": "description",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 500
+      },
+      "description": "What the cutoff is for."
+    }
+  ]
+}

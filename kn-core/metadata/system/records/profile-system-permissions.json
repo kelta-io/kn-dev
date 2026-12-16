@@ -4,6 +4,7 @@
     {"profileId": "System Administrator", "permissionName": "API_ACCESS"},
     {"profileId": "System Administrator", "permissionName": "CUSTOMIZE_APPLICATION"},
     {"profileId": "System Administrator", "permissionName": "MANAGE_APPROVALS"},
+    {"profileId": "System Administrator", "permissionName": "MANAGE_CALENDARS"},
     {"profileId": "System Administrator", "permissionName": "MANAGE_CONNECTED_APPS"},
     {"profileId": "System Administrator", "permissionName": "MANAGE_CREDENTIALS"},
     {"profileId": "System Administrator", "permissionName": "MANAGE_DELEGATED_ADMINS"},

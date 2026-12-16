@@ -121,7 +121,7 @@ fn text<'a>(attributes: &'a Map<String, Value>, name: &'static str) -> Result<&'
 
 fn date(attributes: &Map<String, Value>, name: &'static str) -> Result<Date, CalendarError> {
     let value = text(attributes, name)?;
-    let invalid = || CalendarError::argument(name, "invalidDate", format!("{name} is a civil date, YYYY-MM-DD"));
+    let invalid = || CalendarError::argument(name, "format", format!("{name} is a civil date, YYYY-MM-DD"));
     if value.len() != 10 {
         return Err(invalid());
     }
@@ -255,9 +255,7 @@ pub async fn run<S: Store>(
                     u32::try_from(limit)
                         .ok()
                         .filter(|l| (1..=max).contains(l))
-                        .ok_or_else(|| {
-                            CalendarError::argument("limit", "range", format!("limit is 1 to {max}"))
-                        })?
+                        .ok_or_else(|| CalendarError::argument("limit", "maxValue", format!("limit is 1 to {max}")))?
                 }
             };
             let chain = evaluator.chain(calendar).await?;

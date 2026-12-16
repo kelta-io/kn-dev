@@ -1,0 +1,110 @@
+{
+  "name": "period-schedules",
+  "displayName": "Period schedules",
+  "description": "How periods repeat, effective-dated (kn-dev spec p10/20 R8): a unit, a multiple, an anchor date and, for months, the days periods start on.",
+  "table": "period_schedule",
+  "kind": "data",
+  "moduleWrite": "user",
+  "naturalKey": [
+    "calendar",
+    "key",
+    "effectiveFrom"
+  ],
+  "naturalKeySeparator": ":",
+  "displayField": "key",
+  "immutableFields": [
+    "calendar",
+    "key"
+  ],
+  "writePermission": [
+    "MANAGE_CALENDARS"
+  ],
+  "agent": {
+    "read": true,
+    "write": "plan",
+    "detail": "Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves (kn-dev spec p10/20 R4)."
+  },
+  "treeScope": "root-write",
+  "rangeKeys": [
+    {
+      "key": [
+        "calendar",
+        "key"
+      ],
+      "from": "effectiveFrom",
+      "to": "effectiveTo"
+    }
+  ],
+  "fields": [
+    {
+      "name": "calendar",
+      "type": "LOOKUP",
+      "column": "calendar_id",
+      "required": true,
+      "reference": {
+        "collection": "calendars",
+        "relationshipName": "Period Schedules",
+        "onDelete": "restrict"
+      },
+      "description": "The calendar the row belongs to. Immutable."
+    },
+    {
+      "name": "key",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 63,
+        "pattern": "^[a-z][a-z0-9-]{0,62}$"
+      },
+      "description": "The name a cutoff rule and `period` name. Unique per calendar and effective range."
+    },
+    {
+      "name": "effectiveFrom",
+      "type": "DATE",
+      "description": "The first date the schedule covers.",
+      "required": true,
+      "column": "effective_from"
+    },
+    {
+      "name": "effectiveTo",
+      "type": "DATE",
+      "description": "The last date the schedule covers; empty is open-ended.",
+      "column": "effective_to"
+    },
+    {
+      "name": "unit",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 5,
+        "pattern": "^(day|week|month|year)$"
+      },
+      "description": "day, week, month or year. A fortnight is week/2, a quarter month/3."
+    },
+    {
+      "name": "every",
+      "type": "INTEGER",
+      "required": true,
+      "default": 1,
+      "validation": {
+        "minValue": 1.0,
+        "maxValue": 3660.0
+      },
+      "description": "The multiple of the unit."
+    },
+    {
+      "name": "anchorDate",
+      "type": "DATE",
+      "description": "The first day of one period: it fixes the phase. `400 anchorInvalid` when the pattern cannot generate it.",
+      "required": true,
+      "column": "anchor_date"
+    },
+    {
+      "name": "daysOfMonth",
+      "type": "JSON",
+      "column": "days_of_month",
+      "default": [],
+      "description": "With unit month: the days periods start on, 1 to 31 ascending (`[1, 16]` is two a month); 31 and 30 mean the last day when the month is shorter."
+    }
+  ]
+}

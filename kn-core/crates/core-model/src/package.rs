@@ -503,6 +503,26 @@ pub const CORE_FILES: &[(&str, &str)] = &[
         include_str!("../../../metadata/system/collections/seal-rules.json"),
     ),
     (
+        "collections/calendars.json",
+        include_str!("../../../metadata/system/collections/calendars.json"),
+    ),
+    (
+        "collections/calendar-rules.json",
+        include_str!("../../../metadata/system/collections/calendar-rules.json"),
+    ),
+    (
+        "collections/calendar-days.json",
+        include_str!("../../../metadata/system/collections/calendar-days.json"),
+    ),
+    (
+        "collections/period-schedules.json",
+        include_str!("../../../metadata/system/collections/period-schedules.json"),
+    ),
+    (
+        "collections/cutoff-rules.json",
+        include_str!("../../../metadata/system/collections/cutoff-rules.json"),
+    ),
+    (
         "collections/validation-rules.json",
         include_str!("../../../metadata/system/collections/validation-rules.json"),
     ),

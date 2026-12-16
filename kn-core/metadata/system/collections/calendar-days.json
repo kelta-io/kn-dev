@@ -1,0 +1,73 @@
+{
+  "name": "calendar-days",
+  "displayName": "Calendar days",
+  "description": "An exception to the work week, one per date (kn-dev spec p10/20 R6): a holiday, or an extra working day. A correction is an edit or a delete of the row.",
+  "table": "calendar_day",
+  "kind": "data",
+  "moduleWrite": "user",
+  "naturalKey": [
+    "calendar",
+    "date"
+  ],
+  "naturalKeySeparator": ":",
+  "displayField": "name",
+  "immutableFields": [
+    "calendar"
+  ],
+  "writePermission": [
+    "MANAGE_CALENDARS"
+  ],
+  "agent": {
+    "read": true,
+    "write": "plan",
+    "detail": "Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves (kn-dev spec p10/20 R4)."
+  },
+  "treeScope": "root-write",
+  "fields": [
+    {
+      "name": "calendar",
+      "type": "LOOKUP",
+      "column": "calendar_id",
+      "required": true,
+      "reference": {
+        "collection": "calendars",
+        "relationshipName": "Days",
+        "onDelete": "restrict"
+      },
+      "description": "The calendar the row belongs to. Immutable."
+    },
+    {
+      "name": "date",
+      "type": "DATE",
+      "description": "The civil date the exception is for.",
+      "required": true,
+      "column": "calendar_date"
+    },
+    {
+      "name": "kind",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 7,
+        "pattern": "^(HOLIDAY|WORKING)$"
+      },
+      "description": "HOLIDAY: not a working day. WORKING: a working day even if the work week says no."
+    },
+    {
+      "name": "name",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 100
+      },
+      "description": "What the day is called."
+    },
+    {
+      "name": "note",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 500
+      },
+      "description": "Free text."
+    }
+  ]
+}

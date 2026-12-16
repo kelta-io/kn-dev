@@ -1,0 +1,77 @@
+{
+  "name": "calendar-rules",
+  "displayName": "Calendar rules",
+  "description": "The work week of a calendar, effective-dated (kn-dev spec p10/20 R5). Two rules of one calendar never overlap: a range key the database enforces (`409 RANGE_OVERLAP`).",
+  "table": "calendar_rule",
+  "kind": "data",
+  "moduleWrite": "user",
+  "naturalKey": [
+    "calendar",
+    "effectiveFrom"
+  ],
+  "naturalKeySeparator": ":",
+  "displayField": "effectiveFrom",
+  "immutableFields": [
+    "calendar"
+  ],
+  "writePermission": [
+    "MANAGE_CALENDARS"
+  ],
+  "agent": {
+    "read": true,
+    "write": "plan",
+    "detail": "Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves (kn-dev spec p10/20 R4)."
+  },
+  "treeScope": "root-write",
+  "rangeKeys": [
+    {
+      "key": [
+        "calendar"
+      ],
+      "from": "effectiveFrom",
+      "to": "effectiveTo"
+    }
+  ],
+  "fields": [
+    {
+      "name": "calendar",
+      "type": "LOOKUP",
+      "column": "calendar_id",
+      "required": true,
+      "reference": {
+        "collection": "calendars",
+        "relationshipName": "Rules",
+        "onDelete": "restrict"
+      },
+      "description": "The calendar the row belongs to. Immutable."
+    },
+    {
+      "name": "effectiveFrom",
+      "type": "DATE",
+      "description": "The first date the rule covers.",
+      "required": true,
+      "column": "effective_from"
+    },
+    {
+      "name": "effectiveTo",
+      "type": "DATE",
+      "description": "The last date the rule covers; empty is open-ended.",
+      "column": "effective_to"
+    },
+    {
+      "name": "workDays",
+      "type": "JSON",
+      "required": true,
+      "column": "work_days",
+      "description": "ISO weekdays that are working days, 1 (Monday) to 7 (Sunday): `[1,2,3,4,5]`, or `[7,1,2,3,4]` where the week is Sunday to Thursday. Non-empty, no repeats."
+    },
+    {
+      "name": "note",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 500
+      },
+      "description": "Why the rule changed."
+    }
+  ]
+}

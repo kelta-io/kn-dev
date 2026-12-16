@@ -78,7 +78,9 @@ impl WorkRule {
 
     /// The bit set of a list of ISO weekdays.
     pub fn bits(days: impl IntoIterator<Item = u8>) -> u8 {
-        days.into_iter().filter(|d| (1..=7).contains(d)).fold(0, |bits, d| bits | (1 << d))
+        days.into_iter()
+            .filter(|d| (1..=7).contains(d))
+            .fold(0, |bits, d| bits | (1 << d))
     }
 }
 

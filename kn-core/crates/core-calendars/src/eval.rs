@@ -459,7 +459,8 @@ impl<S: Store> Evaluator<S> {
         let date = if row.offset == 0 {
             rolled
         } else {
-            self.add_working_days(chain, rolled, i64::from(row.offset), None).await?
+            self.add_working_days(chain, rolled, i64::from(row.offset), None)
+                .await?
         };
         // (5) Combine with the local time in the calendar's zone.
         let zone = chain.head().zone.clone();

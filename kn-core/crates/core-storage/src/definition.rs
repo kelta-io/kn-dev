@@ -344,6 +344,7 @@ impl UserCollection {
             tree_scope: None,
             range_keys: Vec::new(),
             tree_reads: None,
+            range_keys: Vec::new(),
             name: self.name.clone(),
             display_name: self.display_name.clone().unwrap_or_else(|| self.name.clone()),
             description: None,

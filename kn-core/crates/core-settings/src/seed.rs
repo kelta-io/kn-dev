@@ -215,6 +215,18 @@ mod tests {
         ),
         ("query.metrics.drivers-top", r#"5"#, "P T N", "platform", false),
         ("calendar.week-start", r#"1"#, "P T N", "client", false),
+        // Kn-dev spec p10/20 R28.
+        ("calendar.default", r#"null"#, "P T N O", "client", false),
+        ("calendar.max-depth", r#"5"#, "P", "platform", false),
+        ("calendar.max-range-days", r#"3660"#, "P T N", "admin", false),
+        ("calendar.max-shift-days", r#"31"#, "P T N", "admin", false),
+        ("calendar.max-list", r#"366"#, "P T N", "admin", false),
+        ("calendar.max-batch", r#"200"#, "P T N", "admin", false),
+        ("quota.calendars", r#"200"#, "P T N", "admin", true),
+        ("quota.calendar-rules-per-calendar", r#"500"#, "P T N", "admin", true),
+        ("quota.calendar-days-per-calendar", r#"5000"#, "P T N", "admin", true),
+        ("quota.period-schedules-per-calendar", r#"50"#, "P T N", "admin", true),
+        ("quota.cutoff-rules-per-calendar", r#"100"#, "P T N", "admin", true),
         ("api.request-timeout-seconds", r#"25"#, "P", "platform", false),
         ("api.retry-after-seconds", r#"1"#, "P", "platform", false),
         ("api.authz-refresh-wait-ms", r#"5000"#, "P", "platform", false),
@@ -1163,6 +1175,7 @@ mod tests {
         assert_eq!(
             keys,
             [
+                "calendar.default",
                 "rate.node-share",
                 "ui.brand.name",
                 "ui.home.choices",
@@ -1251,6 +1264,79 @@ mod tests {
         // The shell's file field reads the effective limit before it reads a file (C18).
         assert_eq!(find(&defs, "bulk.max-file-bytes").unwrap().exposure, Exposure::Client);
         assert_eq!(find(&defs, "bulk.retention.dry-run").unwrap().default, json!(true));
+    }
+
+    /// Kn-dev spec p10/20 R2, R28: the calendar knobs have their ranges and defaults, only
+    /// `calendar.default` takes the `org-node` scope, and the five count quotas name their
+    /// collection (and the calendar each row of a calendar's own is counted per).
+    #[test]
+    fn calendar_settings_and_quotas() {
+        let defs = embedded();
+        for (key, low, high, default) in [
+            ("calendar.max-depth", 1, 10, 5),
+            ("calendar.max-range-days", 31, 36_600, 3660),
+            ("calendar.max-shift-days", 7, 366, 31),
+            ("calendar.max-list", 1, 10_000, 366),
+            ("calendar.max-batch", 1, 1000, 200),
+        ] {
+            let d = find(&defs, key).unwrap_or_else(|| panic!("{key} is not seeded"));
+            assert_eq!(
+                (d.schema["minimum"].as_u64(), d.schema["maximum"].as_u64()),
+                (Some(low), Some(high)),
+                "{key}"
+            );
+            assert_eq!(d.default, json!(default), "{key} default");
+            assert!(!violations(d, json!(low - 1)).is_empty(), "{key} below");
+            assert!(!violations(d, json!(high + 1)).is_empty(), "{key} above");
+            assert!(violations(d, json!(default)).is_empty(), "{key} default is valid");
+        }
+        assert_eq!(sorted(find(&defs, "calendar.max-depth").unwrap()), [Scope::Platform]);
+        let range = find(&defs, "calendar.max-range-days").unwrap();
+        assert_eq!(range.schema["x-kn-check"], json!("at-most-inherited"));
+        let default = find(&defs, "calendar.default").unwrap();
+        assert_eq!(default.default, Value::Null);
+        assert!(default.allows(Scope::OrgNode) && default.allows(Scope::Tenant) && default.allows(Scope::Tier));
+        assert!(violations(default, json!("payroll-nl")).is_empty());
+        assert!(!violations(default, json!("Not A Key")).is_empty());
+        assert!(violations(default, Value::Null).is_empty());
+        for (key, collection, per, default) in [
+            ("quota.calendars", "calendars", None, 200),
+            (
+                "quota.calendar-rules-per-calendar",
+                "calendar-rules",
+                Some("calendar"),
+                500,
+            ),
+            (
+                "quota.calendar-days-per-calendar",
+                "calendar-days",
+                Some("calendar"),
+                5000,
+            ),
+            (
+                "quota.period-schedules-per-calendar",
+                "period-schedules",
+                Some("calendar"),
+                50,
+            ),
+            ("quota.cutoff-rules-per-calendar", "cutoff-rules", Some("calendar"), 100),
+        ] {
+            let d = find(&defs, key).unwrap_or_else(|| panic!("{key} is not seeded"));
+            assert_eq!(d.default, json!(default), "{key} default");
+            assert!(d.protected, "{key} is protected");
+            // The `quota` member is the raw record's: `Definition` does not carry it.
+            let raw: Value = serde_json::from_str(include_str!(
+                "../../../metadata/system/platform/setting-definitions.json"
+            ))
+            .expect("definitions parse");
+            let record = raw["records"]
+                .as_array()
+                .and_then(|all| all.iter().find(|r| r["key"] == key))
+                .unwrap_or_else(|| panic!("{key} is a record"));
+            assert_eq!(record["quota"]["counter"], "count", "{key}");
+            assert_eq!(record["quota"]["collection"], collection, "{key}");
+            assert_eq!(record["quota"].get("per").and_then(Value::as_str), per, "{key}");
+        }
     }
 
     /// Kn-dev spec p9/01 R23, C3, C8, §5 Q1: the org tree's two quotas and its lock wait. The
