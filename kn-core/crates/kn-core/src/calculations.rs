@@ -19,6 +19,7 @@ pub(crate) mod purge;
 pub mod retention;
 pub(crate) mod routes;
 pub(crate) mod store;
+pub mod wasm_engine;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -62,6 +63,11 @@ pub enum Verdict {
 pub trait Engine: Send + Sync {
     /// The digest recorded on the run and on every subject (R14).
     fn digest(&self) -> String;
+
+    /// The owning module's version the engine runs, recorded beside the digest (R14).
+    fn module_version(&self) -> Option<String> {
+        None
+    }
 
     /// Calls the function with `input` (the document's JSON text), within `timeout`.
     fn calculate<'a>(&'a self, input: &'a str, timeout: Duration) -> BoxFuture<'a, Verdict>;
@@ -250,12 +256,33 @@ where
 pub(crate) const LIST: kn_jsonapi::Policy = kn_jsonapi::Policy::new().filter().cursor();
 
 /// The engines this process runs: none until a module's capability lands (a test names its own).
-pub(crate) fn process_engines() -> Arc<dyn Engines> {
+pub(crate) fn process_engines(real: Arc<dyn Engines>) -> Arc<dyn Engines> {
     #[cfg(test)]
     if let Some(engines) = TEST_ENGINES.lock().ok().and_then(|g| g.clone()) {
         return engines;
     }
-    Arc::new(NoEngines)
+    real
+}
+
+/// The first of several engine sources that has the engine (a wasm calculator, a pure action).
+pub struct FirstOf(pub Vec<Arc<dyn Engines>>);
+
+impl Engines for FirstOf {
+    fn engine<'a>(
+        &'a self,
+        tenant: kn_db::TenantId,
+        engine: &'a Value,
+        recorded: Option<&'a str>,
+    ) -> BoxFuture<'a, Option<Arc<dyn Engine>>> {
+        Box::pin(async move {
+            for source in &self.0 {
+                if let Some(found) = source.engine(tenant, engine, recorded).await {
+                    return Some(found);
+                }
+            }
+            None
+        })
+    }
 }
 
 /// A test's engines, set before the service starts (one process per test under nextest).

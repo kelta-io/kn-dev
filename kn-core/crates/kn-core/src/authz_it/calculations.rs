@@ -8,7 +8,7 @@ use std::pin::Pin;
 use super::*;
 use crate::calculations::{Engine, Engines, TEST_ENGINES, Verdict};
 
-const RUNS: &str = "calculation-runs";
+pub(crate) const RUNS: &str = "calculation-runs";
 
 static FLIP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -48,7 +48,7 @@ impl Engines for Fake {
     }
 }
 
-async fn define(h: &Harness, name: &str, fields: Value) {
+pub(crate) async fn define(h: &Harness, name: &str, fields: Value) {
     let (status, body) = h
         .call(
             Method::POST,
@@ -106,13 +106,13 @@ async fn setup(h: &Harness, people: usize) {
     .unwrap();
 }
 
-async fn run_row(h: &Harness, id: &str) -> Value {
+pub(crate) async fn run_row(h: &Harness, id: &str) -> Value {
     let (status, body) = h.get(&api_path(&h.b, &format!("{RUNS}/{id}")), &h.b, h.b.admin).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     attributes(&body).clone()
 }
 
-async fn settled(h: &Harness, id: &str, want: &str) -> Value {
+pub(crate) async fn settled(h: &Harness, id: &str, want: &str) -> Value {
     for _ in 0..600 {
         let row = run_row(h, id).await;
         if row["status"] == json!(want) {
@@ -171,7 +171,7 @@ async fn a_run_calculates_every_subject_and_closes(pool: PgPoolOptions, connect:
     assert_eq!(attributes(&closed)["status"], json!("CLOSED"));
 }
 
-async fn create_run(h: &Harness, key: &str, extra: Value) -> (StatusCode, Value) {
+pub(crate) async fn create_run(h: &Harness, key: &str, extra: Value) -> (StatusCode, Value) {
     let mut attributes = json!({"kind": "doubling", "key": key, "subjects": {"filter": {}}});
     attributes
         .as_object_mut()

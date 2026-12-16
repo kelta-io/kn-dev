@@ -268,6 +268,9 @@ impl PlanHandler {
         }
         let mut engine_doc = kind.engine.as_object().cloned().unwrap_or_default();
         engine_doc.insert("digest".to_owned(), json!(engine.digest()));
+        if let Some(version) = engine.module_version() {
+            engine_doc.insert("moduleVersion".to_owned(), json!(version));
+        }
         if let Some(verified) = verified.filter(|_| run.mode == "VERIFY") {
             // R30: the verified run's pin, engine digest and stored inputs; nothing is assembled.
             let copied = {

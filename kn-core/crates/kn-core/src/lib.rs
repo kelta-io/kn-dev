@@ -611,7 +611,15 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         records.clone(),
         documents_emitter.clone(),
         core_jobs::engine::queue(),
-        calculations::process_engines(),
+        calculations::process_engines(Arc::new(calculations::FirstOf(vec![
+            calculations::wasm_engine::WasmEngines::new(
+                db.clone(),
+                Arc::new(core_modules::store::PgBlobs),
+                tenants.clone(),
+                Arc::clone(module_bindings.code().sandbox()),
+                settings.clone(),
+            ),
+        ]))),
         QuotaMeter::new(quotas.clone()),
     );
     let documents_state = documents::Documents::new(records.clone(), documents_emitter.clone(), Arc::clone(&renderers));

@@ -100,7 +100,7 @@ fn run(row: &sqlx::postgres::PgRow) -> Result<Run, sqlx::Error> {
 /// The kind `key`.
 pub(crate) async fn kind(tx: &mut TenantTx<'_>, key: &str) -> Result<Option<Kind>, sqlx::Error> {
     let row = sqlx::query(
-        "SELECT engine, subject_collection, params, as_of_required, inputs, pins, outputs, permission \
+        "SELECT engine, owner, subject_collection, params, as_of_required, inputs, pins, outputs, permission \
          FROM calculation_kind WHERE tenant_id = $1 AND key = $2",
     )
     .bind(tx.tenant().as_uuid())
@@ -109,7 +109,14 @@ pub(crate) async fn kind(tx: &mut TenantTx<'_>, key: &str) -> Result<Option<Kind
     .await?;
     row.map(|row| {
         Ok(Kind {
-            engine: row.try_get("engine")?,
+            // The owner joins the engine's value: it names the module that supplies the engine.
+            engine: {
+                let mut engine: Value = row.try_get("engine")?;
+                if let Some(map) = engine.as_object_mut() {
+                    map.insert("owner".to_owned(), Value::String(row.try_get("owner")?));
+                }
+                engine
+            },
             subject_collection: row.try_get("subject_collection")?,
             params: row.try_get("params")?,
             as_of_required: row.try_get("as_of_required")?,
