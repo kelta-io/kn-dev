@@ -140,11 +140,9 @@ export function ConnectorTestDialog({ record, close }: RecordActionProps): React
                 <p className="flex items-center gap-2">
                   <strong>{t(`core.connectorTest.part.${part}`)}</strong>
                   <Badge tone={value === 'PASSED' ? 'success' : NEUTRAL.includes(value) ? 'neutral' : 'danger'}>
-                    {t(
-                      NEUTRAL.includes(value)
-                        ? `core.connectorTest.value.${segment(value)}`
-                        : 'core.connectorTest.failed',
-                    )}
+                    {NEUTRAL.includes(value)
+                      ? t(`core.connectorTest.value.${segment(value)}`)
+                      : t('core.connectorTest.failed')}
                   </Badge>
                   {NEUTRAL.includes(value) ? null : <code>{value}</code>}
                 </p>
