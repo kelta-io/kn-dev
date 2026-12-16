@@ -732,6 +732,15 @@ paths:
   - path: /kn-core/crates/core-jobs/
     spec: p9/06
     reason: "schedules at the root, fan-out over a node type, runAs at the root (R21–R25)"
+  - path: /kn-core/crates/core-calendars/
+    spec: p10/20
+    reason: "decides when scheduled jobs run, whether a day is a working day and when a period's cutoff passes (R10–R14, R21–R24)"
+  - path: /kn-core/crates/core-api/src/calendars.rs
+    spec: p10/20
+    reason: "the calendar evaluation route's read gate (R18)"
+  - path: /kn-core/crates/kn-core/src/calendar_tools.rs
+    spec: p10/20
+    reason: "the calendar flow tools read as the run's node (R19)"
   - path: /kn-core/crates/core-approvals/
     spec: p9/06
     reason: "approvals at the record's node, the move lock and approver filtering by node (R26–R29)"

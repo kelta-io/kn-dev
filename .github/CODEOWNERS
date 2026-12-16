@@ -487,6 +487,12 @@
 /kn-core/crates/core-flow-runs/ @cklinker
 # spec p9/06: schedules at the root, fan-out over a node type, runAs at the root (R21–R25)
 /kn-core/crates/core-jobs/ @cklinker
+# spec p10/20: decides when scheduled jobs run, whether a day is a working day and when a period's cutoff passes (R10–R14, R21–R24)
+/kn-core/crates/core-calendars/ @cklinker
+# spec p10/20: the calendar evaluation route's read gate (R18)
+/kn-core/crates/core-api/src/calendars.rs @cklinker
+# spec p10/20: the calendar flow tools read as the run's node (R19)
+/kn-core/crates/kn-core/src/calendar_tools.rs @cklinker
 # spec p9/06: approvals at the record's node, the move lock and approver filtering by node (R26–R29)
 /kn-core/crates/core-approvals/ @cklinker
 # spec p9/06: the Emitter's reach check of an event's node (R38)
