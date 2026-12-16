@@ -946,20 +946,29 @@
 - id: core.query.atomic-operations
   name: "Atomic operations (all-or-nothing batch)"
   area: core.query
-  decision: later
+  decision: change
   decisionSource: reviewed
-  why: "19 requests in 30 days; not part of the CRUD contract"
-  target: { repo: kn-core, phase: null }
+  why: "Kelta Next (2026-12-15): all-or-nothing writes as JSON:API 1.1 Atomic Operations with local ids, dryRun and an idempotency key (slice p10/02)"
+  target: { repo: kn-core, phase: 10 }
   status: complete
   owns:
     - "endpoint:worker:POST /api/operations"
     - "route:gateway:operations"
-  docs: []
+  docs:
+    - "kn-dev:specs/p10/02-atomic-writes.md"
   tests:
+    - "kn-core:core_api::atomic::tests::runs_in_order_and_never_reorders"
+    - "kn-core:core_api::atomic::tests::skips_dependants_of_a_failed_add"
+    - "kn-core:core_api::atomic::tests::error_cap_truncates"
+    - "kn-core:records_it::atomic::a_group_commits_in_order_with_lids"
+    - "kn-core:records_it::atomic::a_failed_operation_rolls_everything_back"
+    - "kn-core:records_it::atomic::a_group_check_runs_once_and_can_refuse"
+    - "kn-core:records_it::atomic::atomic_request_events_share_a_correlation_id"
     - "kn-acc:api/tests/endpoints/config-operations.spec.ts › Endpoint index: atomic operations › POST /api/operations"
+    - "kn-dev:acceptance/api/tests/atomic-operations.spec.ts"
   notes: |
     Per-collection Cerbos check, stamps createdBy/updatedBy, no geo stamping; max 100 ops (TOO_MANY_OPERATIONS). Reached by `kelta records bulk` and MCP `bulk_apply`, neither of which has a test.
-    planned: api/ — atomic operations commit all or nothing
+    spec: specs/p10/02-atomic-writes.md. `POST /api/operations` with `ext="https://jsonapi.org/ext/atomic"`, `lid`, per-operation savepoints, every error at once, `dryRun`, group checks; `kn-module`, `@kn/sdk` helpers and the `record.transaction` flow tool. Not compatible with the reference: each operation is the single write as the caller, and the limits are settings.
 
 - id: core.query.changes-feed
   name: "Change feed (`_changes` cursor + tombstones)"
@@ -8900,11 +8909,18 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/02"
   target: { repo: kn-core, phase: 10 }
-  status: planned
-  owns: []
+  status: complete
+  owns:
+    - "table:idempotency_key"
   docs:
     - "kn-dev:specs/p10/02-atomic-writes.md"
-  tests: []
+  tests:
+    - "kn-core:records_it::atomic::the_key_row_commits_with_the_writes"
+    - "kn-core:records_it::atomic::an_oversize_answer_replays_compact"
+    - "kn-core:records_it::retention::idempotency_keys_go_after_their_window_in_hours"
+    - "kn-core:core_api::atomic::tests::the_digest_is_canonical"
+    - "kn-sdk-rust:kn_module::client::tests::transaction_helper_sets_the_key_from_the_call_id"
+    - "kn-dev:acceptance/api/tests/atomic-operations.spec.ts"
   notes: ""
 
 - id: core.flows.record-transaction
@@ -8914,11 +8930,14 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/02"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: complete
   owns: []
   docs:
     - "kn-dev:specs/p10/02-atomic-writes.md"
-  tests: []
+  tests:
+    - "kn-core:authz_it::record_tools::a_transaction_step_is_all_or_nothing"
+    - "kn-core:record_tools::tests::details_hold_every_error"
+    - "kn-dev:acceptance/automation/tests/record-transaction.spec.ts"
   notes: ""
 
 - id: core.metadata.money-type

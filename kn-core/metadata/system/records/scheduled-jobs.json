@@ -68,6 +68,17 @@
       "missedRuns": "once"
     },
     {
+      "name": "atomic-idempotency-retention",
+      "description": "Removes expired atomic-request idempotency keys (kn-dev spec p10/02 R19).",
+      "jobType": "core.atomic.idempotency.retention",
+      "parameters": {},
+      "cron": "23 * * * *",
+      "timeZone": "UTC",
+      "active": true,
+      "overlap": "skip",
+      "missedRuns": "once"
+    },
+    {
       "name": "org-node-export-expiry",
       "description": "Cancels unconfirmed offboarding exports and erases expired ones (kn-dev spec p9/12 R37).",
       "jobType": "core.org-node.export-expiry",

@@ -2087,7 +2087,26 @@ codes:
     detail: "The idempotency key was used for another request"
     source: pointer
     since: p6/12
-    description: "A generation whose `idempotencyKey` this generator already used for a document of another template or record (kn-dev spec p6/12 C16, Generate step 5). Pointer `/data/attributes/idempotencyKey`. Nothing is written."
+    description: "A generation whose `idempotencyKey` this generator already used for a document of another template or record (kn-dev spec p6/12 C16, Generate step 5). Pointer `/data/attributes/idempotencyKey`. Nothing is written. (kn-dev spec p10/02 R18) A `POST /api/operations` whose `Idempotency-Key` the caller already used with another request body (another JCS digest of the body, the `ext` and the route): `source.header` `Idempotency-Key`, nothing is written."
+  - code: ATOMIC_TOO_LARGE
+    status: 422
+    title: Unprocessable Content
+    detail: "The request would write more records than one atomic request may"
+    since: p10/02
+    description: "(kn-dev spec p10/02 R20) A `POST /api/operations` (or a flow's `record.transaction`) whose operations would write more records than `atomic.max-written-rows`, cascade deletes, clears and derived writes counted. `meta.limit` is the limit. Nothing is written and no event is enqueued. A single operation's cascade past `query.cascade.max-records` is `CASCADE_TOO_LARGE` as on the single route."
+  - code: ATOMIC_DDL_MIXED
+    status: 422
+    title: Unprocessable Content
+    detail: "A collection definition change cannot join a data transaction"
+    source: pointer
+    since: p10/02
+    description: "(kn-dev spec p10/02 R24) A `POST /api/operations` that writes a collection's definition (DDL, kn-dev spec p1/07 Q4) together with any other operation: the DDL session cannot join the data transaction. Pointer `/atomic:operations/<i>`. Nothing is written."
+  - code: ATOMIC_TIMEOUT
+    status: 504
+    title: Gateway Timeout
+    detail: "The request took longer than the atomic deadline"
+    since: p10/02
+    description: "(kn-dev spec p10/02 R20) A `POST /api/operations` still running at `atomic.deadline-ms`: the transaction is dropped, so nothing is written and no key row is stored. A retry with the same `Idempotency-Key` runs again."
   - code: OPERATION_NEEDS_APPROVAL
     status: 403
     title: Forbidden
@@ -2146,6 +2165,15 @@ constraints:
   - code: uniqueItems
     since: p1/04
     description: An array repeats an item while `uniqueItems` is true.
+  - code: lidDuplicate
+    since: p10/02
+    description: "(kn-dev spec p10/02 R4) A `lid` that an earlier operation of the same `POST /api/operations` already declared: pointer `/atomic:operations/<i>/data/lid` of the second."
+  - code: lidUnresolved
+    since: p10/02
+    description: "(kn-dev spec p10/02 R4) A `lid` used by an operation (`ref.lid`, `data.lid`, a relationship linkage `lid`) before, or without, the `add` that declares it: pointer at the use. Operations are never reordered."
+  - code: unsupportedOperation
+    since: p10/02
+    description: "(kn-dev spec p10/02 R3) An atomic operation that addresses a relationship (`ref.relationship`) or carries an `href`: pointer `/atomic:operations/<i>/ref` or `/atomic:operations/<i>/href`. Resource bodies set relationships."
   - code: notApplicable
     since: p8/13
     description: "A field whose `applicableWhen` is false or blank on the record about to be stored holds a value: `Field does not apply to this record`, pointer `/data/attributes/<field>` (kn-dev spec p8/13 R7). A write that sets the field to `null` in the same body passes; an encrypted field is judged by whether its column holds a value (R12). (kn-dev spec p9/03 R14) A `treeReads` value on a `treeScope: tenant` or `root` collection, pointer `/data/attributes/treeReads`: it applies to `node` collections only, and is `null` elsewhere. (kn-dev spec p9/07 R28) A setting definition's `nodeAdminEditable` that is true on a definition whose `allowedScopes` lack `org-node`, that is `protected`, or that is a quota (category `quota` or a `quota` member), and a `nodeAdminChoices` without `nodeAdminEditable` or that names no array setting of the same package allowing `org-node`: a package check problem at `/nodeAdminEditable` or `/nodeAdminChoices`. (kn-dev spec p9/11 R1) A `node-quotas` `collection` or `where` on a quota whose `meter` is not `records`, pointer `/data/attributes/collection` or `/data/attributes/where`."
@@ -2770,10 +2798,13 @@ meta:
     description: "The operation a port call names that the provider does not offer (`PORT_OPERATION_UNKNOWN`, kn-dev spec p4/07 C10)."
   - key: operation
     since: p8/06
-    description: "The `operationId` a delegated request may not perform without a person's approval (`OPERATION_NEEDS_APPROVAL`, kn-dev spec p8/06 R8)."
+    description: "The `operationId` a delegated request may not perform without a person's approval (`OPERATION_NEEDS_APPROVAL`, kn-dev spec p8/06 R8). (kn-dev spec p10/02 R13) On an error of a `POST /api/operations`, the index of the operation in `atomic:operations` the error belongs to (an integer), except `OPERATION_NEEDS_APPROVAL` of such a request (R8), whose `meta.operation` is the string `atomic-operations` and whose pointer names the operation."
   - key: collection
     since: p8/06
     description: "The system collection whose `agent.write` is `plan`, on a delegated records write refused `OPERATION_NEEDS_APPROVAL` (kn-dev spec p8/06 R8). (kn-dev spec p2/47 R6) The collection a `RECORD_SEALED` or `SEAL_RULE_ERROR` write was refused in."
+  - key: lid
+    since: p10/02
+    description: "The client's `lid` of the operation an error of a `POST /api/operations` belongs to, when the operation has one (kn-dev spec p10/02 R13)."
   - key: offboarding
     since: p9/12
     description: "The id of the offboarding that froze an overlapping subtree (`ORG_NODE_OFFBOARDING` on an offboarding start, kn-dev spec p9/12 R23)."

@@ -179,6 +179,32 @@ reference (`409 IN_USE`). Stage 8a′ errors answer after stage 7 and 8 errors a
 A caller who may not read a source of the condition, or the conditional field itself, gets the field
 gate's `403 FORBIDDEN` for the other side (`core_authz::field_access::condition_refused`).
 
+## Atomic operations (kn-dev spec p10/02)
+
+`POST /api/operations` (`ext="https://jsonapi.org/ext/atomic"`). Each operation is the single write
+as the caller, so its errors are the single route's, with `source.pointer` prefixed
+`/atomic:operations/<i>` and `meta.operation` `<i>` (`meta.lid` when it names one); the status is the
+first error's. `meta.operation` of `OPERATION_NEEDS_APPROVAL` is the string `atomic-operations`.
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `required`, `enum`, `minItems`, `maxItems` (`meta.limit`), `pattern`, `type` | The document's shape (R2, R3), at `/atomic:operations[/<i>/…]` |
+| 400 | `lidDuplicate`, `lidUnresolved`, `unsupportedOperation` | A `lid` declared twice or used before its `add`; a relationship operation or an `href` (R3, R4) |
+| 400 | `pattern` (`source.header` `Idempotency-Key`), `INVALID_QUERY` (`dryRun`) | A malformed key; `dryRun` other than `true` or `false`; a key with `dryRun` (R15, R16) |
+| 403 | `CLIENT_ID_UNSUPPORTED` | A client `id` on an `add` |
+| 403 | `FORBIDDEN` | A collection that needs its own transaction preparation (users, profiles, UI input), at its operation (R9) |
+| 409 | `TYPE_CONFLICT` | A `lid` used with another type |
+| 409 | `IDEMPOTENCY_KEY_REUSED` | The key was used with another body (R18) |
+| 413 | `PAYLOAD_TOO_LARGE` (`meta.limit`) | Over `atomic.max-body-bytes` |
+| 415 | `UNSUPPORTED_MEDIA_TYPE` | The `Content-Type` does not carry the extension (R1) |
+| 422 | `ATOMIC_TOO_LARGE` (`meta.limit`) | More records written than `atomic.max-written-rows` (R20) |
+| 422 | `ATOMIC_DDL_MIXED` | A `collections` or `fields` operation next to any other (R24) |
+| 503 | `DATABASE_BUSY` (`Retry-After`) | A deadlock or lock timeout; nothing is written, retry with the same key (R21) |
+| 504 | `ATOMIC_TIMEOUT` (`meta.limit`) | Past `atomic.deadline-ms`; nothing is written (R20) |
+
+Top-level `meta` of an error answer: `skipped` (operations not run because a `lid` they use was
+declared by a failed `add`) and `errorsTruncated` (the pass stopped at `atomic.max-errors`).
+
 ## Derived values (kn-dev spec p8/16)
 
 | Code | Status | Meaning |

@@ -1,5 +1,21 @@
 export type * from '@kn/protocol';
 export {
+  ATOMIC_EXT,
+  ATOMIC_MEDIA_TYPE,
+  type AtomicError,
+  type AtomicOperation,
+  type AtomicWrite,
+  add as atomicAdd,
+  atomicErrors,
+  atomicRequest,
+  atomicResults,
+  type Lid,
+  type Linkage,
+  remove as atomicRemove,
+  type Target as AtomicTarget,
+  update as atomicUpdate,
+} from './atomic.ts';
+export {
   BUNDLE_MAX_FILES,
   BUNDLE_MAX_UNPACKED_BYTES,
   BundleError,

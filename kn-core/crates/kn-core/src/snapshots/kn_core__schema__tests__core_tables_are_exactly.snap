@@ -67,6 +67,7 @@ flow_run_step
 flow_signal
 flow_tool
 global_picklist
+idempotency_key
 identity_creation_receipt
 identity_profile_security
 identity_tenant_security

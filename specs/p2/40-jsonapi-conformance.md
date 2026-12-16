@@ -249,8 +249,8 @@ Every API route, every answer:
   (A2) and never absolute with a host: the edge's public origin is not known to core, and a
   path-absolute reference resolves correctly on both topologies. Built only by `kn-jsonapi`'s
   link builder (percent-encoding RFC 3986 `query` characters, brackets included).
-- **D9. Atomic Operations later, by extension.** When `core.query.atomic-operations` (`later`)
-  is built, it is `POST /api/operations` with the official extension
+- **D9. Atomic Operations by extension.** Built in spec p10/02 (`core.query.atomic-operations`):
+  it is `POST /api/operations` with the official extension
   `ext="https://jsonapi.org/ext/atomic"`; the layer's per-route `ext` allowlist admits it there
   and only there (`415`/`406` elsewhere), and responses carry the `ext` parameter. No profile is
   defined in Phase 2; a client's `profile` parameter is ignored, as the spec allows.

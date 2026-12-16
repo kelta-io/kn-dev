@@ -793,8 +793,8 @@ pub(crate) fn tree_scope_exceptions() -> Vec<kn_db::testing::Exception> {
             &["authz_revision", "ui_input_tenant_head"],
         ),
         (
-            "a principal's credential or sign-in state: scoped by its user and assignment (spec \
-             p9/02), never by a record's node",
+            "a principal's credential, sign-in state or idempotency key (kn-dev spec p10/02 R16): \
+             scoped by its user and assignment (spec p9/02), never by a record's node",
             &[
                 "audit_intake_key",
                 "credential_read_window",
@@ -802,6 +802,7 @@ pub(crate) fn tree_scope_exceptions() -> Vec<kn_db::testing::Exception> {
                 "credential_state",
                 "federated_user_receipt",
                 "identity_creation_receipt",
+                "idempotency_key",
                 "identity_profile_security",
                 "identity_tenant_security",
                 "identity_user_security",

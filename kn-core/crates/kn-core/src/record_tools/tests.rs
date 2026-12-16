@@ -185,7 +185,7 @@ fn a_resource_has_no_links() {
     assert_eq!(resource(&bare), json!({"type": "orders", "id": "1", "attributes": {}}));
 }
 
-/// C1: kn-core's five catalog entries carry kn-protocol's schemas, errors, timeouts and retry.
+/// C1: kn-core's six catalog entries carry kn-protocol's schemas, errors, timeouts and retry.
 #[test]
 fn the_catalog_entries_are_the_protocols() {
     let package: Value =
@@ -210,6 +210,10 @@ fn the_catalog_entries_are_the_protocols() {
         (
             AGGREGATE,
             include_str!("../../../../schemas/flows/tools/record.aggregate.v1.schema.json"),
+        ),
+        (
+            TRANSACTION,
+            include_str!("../../../../schemas/flows/tools/record.transaction.v1.schema.json"),
         ),
     ];
     for (key, schema) in vendored {
@@ -237,4 +241,51 @@ fn the_catalog_entries_are_the_protocols() {
             assert!(NAMES.contains(&name.as_str().unwrap()), "{key}: {name}");
         }
     }
+}
+
+/// Kn-dev spec p10/02 R25: a failed group is the first failure's flow error, and its `details`
+/// hold every failed operation, pointed into the tool's own `operations`.
+#[test]
+fn details_hold_every_error() {
+    use core_api::atomic::{self, Failed, Style};
+    let operations = atomic::parse_tool(
+        &json!({"operations": [
+            {"op": "add", "collection": "orders", "attributes": {"name": "a"}},
+            {"op": "add", "collection": "orders", "attributes": {"name": ""}},
+            {"op": "update", "collection": "orders", "id": "7", "attributes": {"qty": "x"}},
+        ]}),
+        100,
+    )
+    .unwrap();
+    let invalid = |pointer: &str| {
+        ApiError::from_objects(
+            axum::http::StatusCode::BAD_REQUEST,
+            vec![
+                kn_jsonapi::ErrorObject::new(axum::http::StatusCode::BAD_REQUEST, "required", "x")
+                    .with_source(kn_jsonapi::Source::Pointer(pointer.to_owned())),
+            ],
+        )
+    };
+    let failed = vec![
+        Failed {
+            index: 1,
+            error: invalid("/data/attributes/name"),
+        },
+        Failed {
+            index: 2,
+            error: invalid("/data/attributes/qty"),
+        },
+    ];
+    let error = atomic::failure(&operations, failed, Style::Tool).unwrap();
+    let flow = refusal(&error);
+    assert_eq!(flow.name, INVALID);
+    let pointers: Vec<_> = flow
+        .details
+        .iter()
+        .map(|detail| detail.pointer.clone().unwrap())
+        .collect();
+    assert_eq!(
+        pointers,
+        ["/operations/1/attributes/name", "/operations/2/attributes/qty"]
+    );
 }

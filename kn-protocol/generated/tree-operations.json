@@ -2193,6 +2193,18 @@
       "owner": "core",
       "base": "root",
       "tenant": true,
+      "pattern": "/api/operations",
+      "method": "POST",
+      "operationId": "createAtomicOperations",
+      "file": "openapi/core/operations.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
       "pattern": "/api/org-assignments",
       "method": "GET",
       "operationId": "listOrgAssignmentsAsNodeAdmin",

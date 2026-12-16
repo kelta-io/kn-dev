@@ -8,6 +8,7 @@
 use core_jobs::retention::audit::Audit;
 use core_jobs::retention::flow_runs::FlowRuns;
 use core_jobs::retention::history::History;
+use core_jobs::retention::idempotency::Idempotency;
 use core_jobs::retention::invitations::Invitations;
 use core_jobs::retention::job_runs::JobRuns;
 use core_jobs::retention::pats::Pats;
@@ -21,7 +22,7 @@ use super::*;
 /// Every core retention type and its seeded job row (spec p3/04 §1, C2; kn-dev spec p6/09 C15's
 /// bulk jobs, kn-dev spec p6/12's documents), and kn-identity's, which the platform package
 /// installs in every tenant (kn-dev spec p5/08 C24).
-const SEEDED_ROWS: [(&str, &str); 10] = [
+const SEEDED_ROWS: [(&str, &str); 11] = [
     ("job-runs-retention", "core.job-runs.retention"),
     ("flow-runs-retention", "core.flow-runs.retention"),
     ("history-retention", "core.history.retention"),
@@ -31,6 +32,7 @@ const SEEDED_ROWS: [(&str, &str); 10] = [
     ("org-node-invitations-retention", "core.org-node-invitations.retention"),
     ("bulk-jobs-retention", "core.bulk-jobs.retention"),
     ("documents-retention", "core.documents.retention"),
+    ("atomic-idempotency-retention", "core.atomic.idempotency.retention"),
     ("authorization-retention", "kn-identity.authorization.retention"),
 ];
 
@@ -210,6 +212,7 @@ async fn every_type(h: &Harness) -> Vec<(&'static str, Vec<&'static str>, Vec<&'
         of(h, Pats).await,
         of(h, QuotaUsage::new(Vec::new())).await,
         of(h, Invitations).await,
+        of(h, Idempotency).await,
     ]
 }
 
@@ -241,6 +244,7 @@ fn index_of(table: &str) -> &'static str {
         "quota_usage" => "quota_usage_period",
         "org_node_period_usage" => "org_node_period_usage_period",
         "org_node_invitation" => "org_node_invitation_created",
+        "idempotency_key" => "idempotency_key_created",
         other => panic!("no index named for {other}"),
     }
 }
@@ -271,6 +275,7 @@ async fn each_predicate_uses_its_index(pool: PgPoolOptions, connect: PgConnectOp
             Extra::Texts(vec!["records".to_owned()]),
         ),
         (Invitations.tables().to_vec(), Extra::None),
+        (Idempotency.tables().to_vec(), Extra::None),
     ];
     for (tables, extra) in logs {
         for table in tables {
@@ -1017,5 +1022,53 @@ async fn migrate_seeds_rows_for_existing_tenants(pool: PgPoolOptions, connect: P
     .await
     .unwrap();
     assert_eq!(seeded_rows(&h, &h.scope).await, expected_rows());
+    h.stop().await;
+}
+
+/// An idempotency key row of the harness admin, created `hours` hours ago.
+async fn key_row(h: &Harness, key: &str, hours: i32) {
+    h.tdb
+        .run_as_platform(&format!(
+            "INSERT INTO idempotency_key (id, tenant_id, principal, key, request_digest, request_id, created_at) \
+             VALUES (gen_random_uuid(), '{tenant}', '{user}', '{key}', repeat('a', 64), 'r', \
+                     now() - make_interval(hours => {hours}))",
+            tenant = h.scope.id().as_uuid(),
+            user = h.admin,
+        ))
+        .await;
+}
+
+/// Kn-dev spec p10/02 R19: a key goes once it is older than `atomic.idempotency-ttl-hours`, counted
+/// in hours (a day's window does not keep a key for days); a younger one stays.
+#[sqlx::test(migrations = false)]
+async fn idempotency_keys_go_after_their_window_in_hours(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    key_row(&h, "old-a", 30).await;
+    key_row(&h, "old-b", 25).await;
+    key_row(&h, "young-a", 23).await;
+    key_row(&h, "young-b", 1).await;
+    let sweep = sweep_of(&h, Idempotency).await;
+    let (read, _) = sweep.bounds(&h.scope).await;
+    assert_eq!((read.max_age_days, read.dry_run), (24, false));
+    let out = sweep
+        .sweep(
+            &h.scope,
+            Bounds {
+                max_age_days: 24,
+                ..armed()
+            },
+            &Extra::None,
+        )
+        .await
+        .unwrap();
+    assert_eq!(out.deleted, 2);
+    let keys: Vec<String> = {
+        let mut admin = h.tdb.admin().await;
+        sqlx::query_scalar("SELECT key FROM idempotency_key ORDER BY key")
+            .fetch_all(&mut admin)
+            .await
+            .unwrap()
+    };
+    assert_eq!(keys, ["young-a", "young-b"]);
     h.stop().await;
 }

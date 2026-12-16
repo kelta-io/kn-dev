@@ -435,6 +435,33 @@ impl ApiError {
         self.status
     }
 
+    /// The error objects, as the answer renders them.
+    pub fn error_objects(&self) -> &[ErrorObject] {
+        &self.errors
+    }
+
+    /// `errors` as one answer with `status` (an atomic request's: kn-dev spec p10/02 R14).
+    pub fn from_objects(status: StatusCode, errors: Vec<ErrorObject>) -> Self {
+        Self {
+            status,
+            errors,
+            retry_after: false,
+            retry_after_exact: None,
+        }
+    }
+
+    /// The same error with `Retry-After` set as every retryable `503` has.
+    #[must_use]
+    pub fn retryable(mut self) -> Self {
+        self.retry_after = true;
+        self
+    }
+
+    /// Whether the answer carries `Retry-After`.
+    pub fn is_retryable(&self) -> bool {
+        self.retry_after
+    }
+
     /// The first error's code.
     pub fn code(&self) -> &str {
         self.errors.first().map_or("", ErrorObject::code)
@@ -731,6 +758,28 @@ impl Context {
             path: Some(&self.path),
         };
         let mut response = kn_jsonapi::errors(error.status, &error.errors, &meta).into_response();
+        if error.retry_after {
+            response.headers_mut().insert(
+                header::RETRY_AFTER,
+                HeaderValue::from(error.retry_after_exact.map_or(self.retry_after_secs, u64::from)),
+            );
+        }
+        response
+    }
+
+    /// [`Self::error`] with the top-level `meta` members `top` (an atomic request's `skipped` and
+    /// `errorsTruncated`, kn-dev spec p10/02 R12).
+    pub fn error_with_meta(&self, error: ApiError, top: Map<String, Value>) -> Response {
+        let meta = ErrorMeta {
+            request_id: Some(self.request_id.as_str()),
+            path: Some(&self.path),
+        };
+        let errors: Vec<Value> = error.errors.iter().map(|e| e.to_value(&meta)).collect();
+        let mut document = json!({ "errors": errors });
+        if !top.is_empty() {
+            document["meta"] = Value::Object(top);
+        }
+        let mut response = kn_jsonapi::render_owned(error.status, document).into_response();
         if error.retry_after {
             response.headers_mut().insert(
                 header::RETRY_AFTER,

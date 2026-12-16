@@ -71,6 +71,8 @@ mod tree_scope;
 mod unique;
 // Kn-dev spec p9/11.
 mod node_quotas;
+// Kn-dev spec p10/02.
+mod atomic;
 
 const PROVISIONING: Actor = Actor::Platform(core_metadata::PlatformWriter::TESTING);
 const SLUG: &str = "tenant-a";
@@ -477,8 +479,19 @@ impl Harness {
     }
 
     async fn on(tdb: TestDatabase) -> Self {
+        Self::on_checked(tdb, core_metadata::GroupChecks::default()).await
+    }
+
+    /// With the group checks `checks` registered (kn-dev spec p10/02 R22), on [`provisioned`]'s
+    /// template.
+    async fn with_checks(pool: PgPoolOptions, connect: PgConnectOptions, checks: core_metadata::GroupChecks) -> Self {
+        Self::on_checked(provisioned(pool, connect).await, checks).await
+    }
+
+    async fn on_checked(tdb: TestDatabase, checks: core_metadata::GroupChecks) -> Self {
         let db = tdb.db();
         let (tenants, settings, emitter, pipeline, provisioner) = Parts::on(&db).await;
+        let pipeline = pipeline.with_group_checks(checks);
         let (tenant, admin) = provisioned_tenant(&tdb).await;
         let scope = tenants.scope(tenant).await.unwrap().unwrap();
         let users = UserCollections::new(db.clone(), Arc::new(Scopes(tenants.clone())));

@@ -17,10 +17,13 @@
 //! - [`quota`]: `core.quota-usage.retention`, ended quota periods (C13).
 //! - [`invitations`]: `core.org-node-invitations.retention`, old org node invitations (kn-dev spec
 //!   p9/07 R23).
+//! - [`idempotency`]: `core.atomic.idempotency.retention`, expired atomic-request keys and their
+//!   stored answers (kn-dev spec p10/02 R19); its window is in hours ([`Unit`]).
 
 pub mod audit;
 pub mod flow_runs;
 pub mod history;
+pub mod idempotency;
 pub mod invitations;
 pub mod job_runs;
 pub mod pats;
@@ -48,8 +51,32 @@ pub const MAX_BATCHES_KEY: &str = "retention.max-batches";
 /// The cutoff: the database's now less the window, in microseconds.
 const CUTOFF: &str = "SELECT (extract(epoch FROM now() - make_interval(days => $1)) * 1000000)::bigint";
 
+/// [`CUTOFF`] for a window in hours.
+const CUTOFF_HOURS: &str = "SELECT (extract(epoch FROM now() - make_interval(hours => $1)) * 1000000)::bigint";
+
 /// Before every row: the epoch less a millennium, in microseconds.
 const BEFORE_EVERY_ROW: i64 = -31_556_952_000_000_000;
+
+/// The unit of a type's window ([`Keys::max_age`]): the audit-style logs count days, a type with a
+/// shorter life (the atomic-request idempotency keys, spec p10/02 R19) counts hours.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Unit {
+    /// Days: every type but the idempotency keys.
+    #[default]
+    Days,
+    /// Hours.
+    Hours,
+}
+
+impl Unit {
+    /// The statement that reads the cutoff: the database's now less the window.
+    fn cutoff(self) -> &'static str {
+        match self {
+            Unit::Days => CUTOFF,
+            Unit::Hours => CUTOFF_HOURS,
+        }
+    }
+}
 
 /// One log table a type sweeps.
 #[derive(Clone, Copy, Debug)]
@@ -96,7 +123,7 @@ pub struct Keys {
 /// What one run decided at its start.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Bounds {
-    /// The window, in days.
+    /// The window, in the type's [`Unit`] (days unless the type counts hours).
     pub max_age_days: u64,
     /// Select only.
     pub dry_run: bool,
@@ -163,6 +190,10 @@ pub trait Log: Send + Sync + 'static {
     fn key(&self) -> &'static str;
     /// Its settings.
     fn keys(&self) -> Keys;
+    /// The unit of its window; days unless the type says otherwise.
+    fn unit(&self) -> Unit {
+        Unit::Days
+    }
     /// Its tables, swept in order.
     fn tables(&self) -> &[Table];
     /// Its `$6`, read from the tenant's settings at the run's start.
@@ -201,7 +232,7 @@ impl<L: Log> Retention<L> {
     /// Every statement a run issues besides the type's own step: the cutoff, then each table's
     /// selects and delete.
     pub fn statements(&self) -> Vec<&'static str> {
-        let mut statements = vec![CUTOFF];
+        let mut statements = vec![self.log.unit().cutoff()];
         for table in self.log.tables() {
             statements.extend([table.select, table.select_locked, table.delete]);
         }
@@ -233,7 +264,7 @@ impl<L: Log> Retention<L> {
                 .db
                 .begin_tenant(tenant, kn_db::NodeBinding::root("core-jobs:retention"))
                 .await?;
-            let cutoff = sqlx::query_scalar(CUTOFF)
+            let cutoff = sqlx::query_scalar(self.log.unit().cutoff())
                 .bind(i32::try_from(bounds.max_age_days).unwrap_or(i32::MAX))
                 .fetch_one(tx.conn())
                 .await?;
@@ -382,5 +413,6 @@ pub fn handlers(
         of(db, settings, pats::Pats),
         of(db, settings, quota::QuotaUsage::new(monthly_quotas)),
         of(db, settings, invitations::Invitations),
+        of(db, settings, idempotency::Idempotency),
     ]
 }

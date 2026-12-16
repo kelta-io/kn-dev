@@ -38,6 +38,9 @@ kn-service.workspace = true
 kn-settings.workspace = true
 opentelemetry.workspace = true
 serde.workspace = true
+sha2.workspace = true
+sqlx.workspace = true
+sqlx.features = ["postgres", "runtime-tokio", "uuid", "json"]
 serde_json.workspace = true
 tokio = { workspace = true, features = ["time", "macros", "rt"] }
 tracing.workspace = true

@@ -1044,3 +1044,18 @@ paths:
   - path: /compose/overlays/p8.gate.yaml
     spec: p9/14
     reason: "it keeps the checkout-reading client document host out of every gate stack from Phase 8 on (C5)"
+  - path: /kn-core/crates/core-api/src/atomic.rs
+    spec: p10/02
+    reason: "the atomic route: runs each operation as the caller through the record entry, resolves local ids, scopes the idempotency key to the calling principal and commits the group with its events"
+  - path: /kn-core/crates/core-api/src/atomic/
+    spec: p10/02
+    reason: "the atomic route's idempotency key store: the key's principal scope, the request digest and the replay of a stored answer"
+  - path: /kn-core/crates/core-metadata/src/group_check.rs
+    spec: p10/02
+    reason: "the group checks: invariants over one request's writes, run before the commit, which a single write is not allowed to skip"
+  - path: /kn-protocol/openapi/core/operations.yaml
+    spec: p10/02
+    reason: "the atomic operations contract: the extension media type admitted on one route, the idempotency key and the limits"
+  - path: /kn-protocol/schemas/core/atomic-operations.v1.schema.json
+    spec: p10/02
+    reason: "the atomic operations document shapes"

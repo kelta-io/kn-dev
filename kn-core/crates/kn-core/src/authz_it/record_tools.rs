@@ -973,3 +973,73 @@ async fn literals_past_the_state_cap_are_not_read(pool: PgPoolOptions, connect: 
         .collect();
     assert!(!codes.contains(&"FLOW_PARAMETERS_INVALID"), "{body}");
 }
+
+/// Kn-dev spec p10/02 R25: `record.transaction` writes a group in the step's transaction, a later
+/// operation resolving the lid of an earlier add; one failure fails the task with the first
+/// failure's name and every failed operation in `details`, and nothing of the group stays.
+#[sqlx::test(migrations = false)]
+async fn a_transaction_step_is_all_or_nothing(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let fields = json!([
+        {"name": "title", "type": "STRING"},
+        {"name": "must", "type": "STRING", "required": true},
+        {"name": "amount", "type": "INTEGER"},
+    ]);
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &definitions_path(&h.b, None),
+            &h.b,
+            Some(h.b.admin),
+            Some(definition("widgets", fields)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (_, _, _, user) = author(&h, crud()).await;
+    let good = flow(
+        &h,
+        "transaction-good",
+        task(
+            "record.transaction",
+            json!({"operations": [
+                {"op": "add", "collection": "widgets", "lid": "a", "attributes": {"title": "a", "must": "m"}},
+                {"op": "add", "collection": "widgets", "lid": "b", "attributes": {"title": "b", "must": "m"}},
+                {"op": "update", "collection": "widgets", "lid": "a", "attributes": {"amount": 4}},
+            ]}),
+        ),
+    )
+    .await;
+    let run = ended(&h, &launch(&h, &good, user, json!({})).await).await;
+    assert_eq!(run["status"], "SUCCEEDED", "{run}");
+    let results = run["output"]["result"]["results"].as_array().unwrap();
+    assert_eq!(results.len(), 3, "{run}");
+    assert_eq!(results[2]["id"], results[0]["id"], "{run}");
+    assert_eq!(results[2]["attributes"]["amount"], 4, "{run}");
+    assert_eq!(widget_count(&h).await, 2);
+
+    let bad = flow(
+        &h,
+        "transaction-bad",
+        task(
+            "record.transaction",
+            json!({"operations": [
+                {"op": "add", "collection": "widgets", "attributes": {"title": "kept?", "must": "m"}},
+                {"op": "add", "collection": "widgets", "attributes": {"title": "no must"}},
+                {"op": "add", "collection": "widgets", "attributes": {"amount": "x", "must": "m"}},
+            ]}),
+        ),
+    )
+    .await;
+    let run = ended(&h, &launch(&h, &bad, user, json!({})).await).await;
+    assert_eq!(error_name(&run), record_tools::INVALID, "{run}");
+    let pointers: Vec<&str> = run["error"]["details"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|d| d["pointer"].as_str())
+        .collect();
+    assert_eq!(pointers.len(), 2, "{run}");
+    assert!(pointers[0].starts_with("/operations/1/"), "{run}");
+    assert!(pointers[1].starts_with("/operations/2/"), "{run}");
+    assert_eq!(widget_count(&h).await, 2, "the first add of the failed group is gone");
+}

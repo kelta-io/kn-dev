@@ -318,7 +318,12 @@ installs `kn_db`'s policy text): a caller bound at node N lists and reads the ru
 A flow reads and writes records only through the record entry the API uses, as the run's actor.
 The five tools are `record.create`, `.update`, `.delete`, `.query` and `.aggregate`: kn-core's
 `record_tools`, `flow-tools` rows of kind `core` (category `records`), step tools of the engine
-of spec p3/03. The documents tool `document.generate` (kn-dev spec p6/12 C29,
+of spec p3/03. `record.transaction` (kn-dev spec p10/02 R25, `record_tools/transaction.rs`) writes up to
+`atomic.max-operations` records in the step's own transaction through the engine of
+`POST /api/operations` (`core_api::atomic`): operations `{op: add | update | remove, collection, id?, lid?,
+attributes?, references?}` run in order, a `lid` resolves in a later operation, the registered group checks
+run once after the last, and a failure is the first error's `Record.*` name with every failed operation in
+`details` (pointers `/operations/<i>/…`); nothing of the group stays. The documents tool `document.generate` (kn-dev spec p6/12 C29,
 `record_tools/documents.rs`, `docs/documents.md`) is a step tool of the same module.
 
 - **The run identity** (C2): `RecordGate::run_identity(tenant, actor)` is the one constructor of a

@@ -34935,6 +34935,7 @@
         "api",
         "apis",
         "approvals",
+        "atomic",
         "audit",
         "bulk",
         "bundle",
@@ -59140,6 +59141,57 @@
           "timeoutSeconds": 600
         },
         {
+          "description": "Deletes atomic-request idempotency keys, with their stored answers, older than atomic.idempotency-ttl-hours; a newer key stays. Dry-run counts only (atomic.idempotency-retention.dry-run).",
+          "displayName": "Idempotency key retention",
+          "key": "core.atomic.idempotency.retention",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "cutoff": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "deleted": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "dryRun": {
+                "type": "boolean"
+              },
+              "matched": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "remaining": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "dryRun",
+              "cutoff",
+              "matched",
+              "deleted",
+              "remaining"
+            ],
+            "type": "object"
+          },
+          "owner": "core",
+          "parametersSchema": {
+            "additionalProperties": false,
+            "type": "object"
+          },
+          "retry": {
+            "backoffSeconds": 60,
+            "maxAttempts": 3
+          },
+          "runsAs": "system",
+          "scopes": [
+            "tenant"
+          ],
+          "since": "p10/02",
+          "timeoutSeconds": 600
+        },
+        {
           "description": "Cancels offboardings whose export stayed unconfirmed past org-tree.offboarding.unconfirmed-days (errorCode UNCONFIRMED), erases purged nodes' exports past exportExpiresAt, and drains erased exports' purged-record ledgers with records.erased events. No dry-run: an erasure the customer was promised is not optional (kn-dev spec p9/12 R37).",
           "displayName": "Offboarding export expiry",
           "key": "core.org-node.export-expiry",
@@ -59905,6 +59957,17 @@
           "jobType": "core.pats.retention",
           "missedRuns": "once",
           "name": "pats-retention",
+          "overlap": "skip",
+          "parameters": {},
+          "timeZone": "UTC"
+        },
+        {
+          "active": true,
+          "cron": "23 * * * *",
+          "description": "Removes expired atomic-request idempotency keys (kn-dev spec p10/02 R19).",
+          "jobType": "core.atomic.idempotency.retention",
+          "missedRuns": "once",
+          "name": "atomic-idempotency-retention",
           "overlap": "skip",
           "parameters": {},
           "timeZone": "UTC"
@@ -61565,6 +61628,142 @@
             }
           ],
           "since": "p3/06",
+          "timeoutSeconds": 30
+        },
+        {
+          "category": "records",
+          "description": "Writes several records as the run's actor in one all-or-nothing step: each operation (add, update, remove) runs the whole record entry as record.create, record.update and record.delete do, in order, each seeing the earlier writes, with local ids (lid). Any failure rolls the step back and reports every error with its pointer; the step's writes, events and the run's state commit together (spec p10/02 R25).",
+          "displayName": "Write records together",
+          "errors": [
+            "Record.NotFound",
+            "Record.Forbidden",
+            "Record.Invalid",
+            "Record.RuleFailed",
+            "Record.Conflict",
+            "Record.QuotaExceeded",
+            "Record.Busy",
+            "Record.ActorUnavailable"
+          ],
+          "idempotent": true,
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "operations": {
+                "description": "The operations, run in order in this step's own transaction: each sees the writes of the ones before it, and any failure rolls all of them back. At most `atomic.max-operations` (a literal list is checked when the flow is saved; a longer one at run time is `Record.Invalid`).",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "attributes": {
+                      "description": "The attributes to set, as `record.create`'s and `record.update`'s `attributes`. A system-maintained field of a user collection may be written only when named literally here (spec p3/06 C5).",
+                      "type": "object",
+                      "x-kn-collection-from": "collection",
+                      "x-kn-widget": "field-map"
+                    },
+                    "collection": {
+                      "description": "The collection's name, as in `record.create`. A literal is a reference of the flow (`x-kn-ref`): it must name a collection whose `flowAccess` the tool needs. A dynamic `collection.$` is checked when the step runs.",
+                      "maxLength": 63,
+                      "pattern": "^[a-z][a-z0-9_-]*$",
+                      "type": "string",
+                      "x-kn-ref": {
+                        "by": "key",
+                        "onDelete": "restrict",
+                        "scope": "tenant",
+                        "type": "collections"
+                      }
+                    },
+                    "id": {
+                      "description": "The record's id: required by `update` and `remove` unless `lid` names a record an earlier `add` created. A client-chosen id on an `add` is not taken (`Record.Forbidden`).",
+                      "maxLength": 64,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "lid": {
+                      "description": "On an `add`, a local id that names the record it creates; on an `update` or `remove`, the `lid` of an earlier `add` instead of `id`. A reference may use it too: `{\"type\": \"orders\", \"lid\": \"o1\"}`.",
+                      "pattern": "^[A-Za-z0-9._-]{1,64}$",
+                      "type": "string"
+                    },
+                    "op": {
+                      "description": "`add` creates a record (as `record.create`), `update` changes one (as `record.update`), `remove` deletes one (as `record.delete`).",
+                      "enum": [
+                        "add",
+                        "update",
+                        "remove"
+                      ]
+                    },
+                    "references": {
+                      "description": "To-one references by field name, each the target's resource identifier `{type, id}`, a `{type, lid}` naming a record an earlier operation of this call adds, or `null` to clear it.",
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "op",
+                    "collection"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 1000,
+                "minItems": 1,
+                "type": "array"
+              }
+            },
+            "required": [
+              "operations"
+            ],
+            "type": "object"
+          },
+          "key": "record.transaction",
+          "kind": "core",
+          "maxTimeoutSeconds": 60,
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "results": {
+                "description": "One entry per operation, in order: the record as `record.create` and `record.update` answer it (`{type, id, attributes, references?, meta?}`), or `{type, id, deleted: true}` for a `remove`.",
+                "items": {
+                  "properties": {
+                    "attributes": {
+                      "type": "object"
+                    },
+                    "deleted": {
+                      "const": true
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "meta": {
+                      "type": "object"
+                    },
+                    "references": {
+                      "type": "object"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "id"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "results"
+            ],
+            "type": "object"
+          },
+          "owner": "core",
+          "retry": [
+            {
+              "errorEquals": [
+                "Record.Busy"
+              ],
+              "maxRetries": 2
+            }
+          ],
+          "since": "p10/02",
           "timeoutSeconds": 30
         },
         {
@@ -74136,6 +74335,140 @@
               "integer",
               "null"
             ]
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "atomic",
+          "default": 100,
+          "description": "The most operations one POST /api/operations request or record.transaction step may hold; more is 400 at /atomic:operations (kn-dev spec p10/02 R2). A tenant may only lower it.",
+          "exposure": "admin",
+          "key": "atomic.max-operations",
+          "label": "Atomic operations",
+          "schema": {
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "atomic",
+          "default": 1048576,
+          "description": "The largest body of a POST /api/operations request, in bytes; more is 413 PAYLOAD_TOO_LARGE with meta.limit (kn-dev spec p10/02 R2).",
+          "exposure": "platform",
+          "key": "atomic.max-body-bytes",
+          "label": "Atomic request size",
+          "schema": {
+            "maximum": 16777216,
+            "minimum": 1024,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "atomic",
+          "default": 1000,
+          "description": "The most records one atomic request may write, cascade deletes, clears and derived writes counted; more is 422 ATOMIC_TOO_LARGE and nothing is written (kn-dev spec p10/02 R20). A tenant may only lower it.",
+          "exposure": "admin",
+          "key": "atomic.max-written-rows",
+          "label": "Atomic written rows",
+          "schema": {
+            "maximum": 10000,
+            "minimum": 1,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "atomic",
+          "default": 20000,
+          "description": "The longest one POST /api/operations request may run; past it the transaction is dropped, nothing is written and the answer is 504 ATOMIC_TIMEOUT. Clamped to service.shutdown.deadline-ms less 2000 ms (kn-dev spec p10/02 R20).",
+          "exposure": "platform",
+          "key": "atomic.deadline-ms",
+          "label": "Atomic request deadline",
+          "schema": {
+            "maximum": 28000,
+            "minimum": 1000,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "atomic",
+          "default": 50,
+          "description": "The most errors one failed atomic request collects before it stops and answers with meta.errorsTruncated (kn-dev spec p10/02 R12).",
+          "exposure": "platform",
+          "key": "atomic.max-errors",
+          "label": "Atomic errors reported",
+          "schema": {
+            "maximum": 500,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "atomic",
+          "default": 24,
+          "description": "How long a POST /api/operations Idempotency-Key and its stored answer are kept; core.atomic.idempotency.retention deletes older rows and a key reused after the window is a new request (kn-dev spec p10/02 R19).",
+          "exposure": "admin",
+          "key": "atomic.idempotency-ttl-hours",
+          "label": "Idempotency key lifetime",
+          "schema": {
+            "maximum": 168,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "retention",
+          "default": false,
+          "description": "core.atomic.idempotency.retention counts what it would delete and deletes nothing. A row past its window is never replayed either way (kn-dev spec p10/02 R19).",
+          "exposure": "admin",
+          "key": "atomic.idempotency-retention.dry-run",
+          "label": "Idempotency retention dry run",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "atomic",
+          "default": 262144,
+          "description": "The largest answer stored with an idempotency key; a larger one is stored as its status and the record ids only and replays with meta.replayedCompact (kn-dev spec p10/02 R19).",
+          "exposure": "platform",
+          "key": "atomic.max-stored-response-bytes",
+          "label": "Stored answer size",
+          "schema": {
+            "maximum": 4194304,
+            "minimum": 1024,
+            "type": "integer"
           }
         },
         {

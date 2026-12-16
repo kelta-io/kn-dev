@@ -589,6 +589,7 @@ pub struct Pipeline {
     input_only: Option<Arc<InputOnly>>,
     record_lock: Option<Arc<dyn RecordLock>>,
     judged_cycles: Option<Arc<BTreeSet<NodeId>>>,
+    group_checks: crate::group_check::GroupChecks,
 }
 
 impl std::fmt::Debug for Pipeline {
@@ -733,7 +734,21 @@ impl Pipeline {
             input_only: None,
             record_lock: None,
             judged_cycles: None,
+            group_checks: crate::group_check::GroupChecks::default(),
         }
+    }
+
+    /// The group checks every write runs once before its commit (kn-dev spec p10/02 R22); wired
+    /// once, in `main()`. None by default.
+    #[must_use]
+    pub fn with_group_checks(mut self, checks: crate::group_check::GroupChecks) -> Self {
+        self.group_checks = checks;
+        self
+    }
+
+    /// The registered group checks.
+    pub fn group_checks(&self) -> &crate::group_check::GroupChecks {
+        &self.group_checks
     }
 
     /// Checks every update and delete of a user collection's record against `lock` (kn-dev spec

@@ -452,6 +452,10 @@ fn raw_sql_reads_are_the_checked_list() {
             // id, submitter and step (which the record's readers read anyway, p3/11 C13) and the
             // caller's own assignment id; nothing else of either row.
             "core-approvals/src/meta.rs",
+            // Kn-dev spec p10/02 R16: the idempotency key row (claim, replay, complete). It holds
+            // the principal's stored answer, which is the answer that principal already got; it is
+            // read only under the caller's own key and serves no collection.
+            "core-api/src/atomic/keys.rs",
             "core-authz/src/access.rs",
             // Kn-dev spec p8/10 R8: the component versions of the default record page.
             "core-authz/src/agent_views.rs",

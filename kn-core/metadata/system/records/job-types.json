@@ -344,6 +344,57 @@
       "since": "p3/04"
     },
     {
+      "key": "core.atomic.idempotency.retention",
+      "displayName": "Idempotency key retention",
+      "description": "Deletes atomic-request idempotency keys, with their stored answers, older than atomic.idempotency-ttl-hours; a newer key stays. Dry-run counts only (atomic.idempotency-retention.dry-run).",
+      "owner": "core",
+      "scopes": [
+        "tenant"
+      ],
+      "runsAs": "system",
+      "parametersSchema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "dryRun",
+          "cutoff",
+          "matched",
+          "deleted",
+          "remaining"
+        ],
+        "properties": {
+          "dryRun": {
+            "type": "boolean"
+          },
+          "cutoff": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "matched": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "deleted": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "remaining": {
+            "type": "boolean"
+          }
+        }
+      },
+      "timeoutSeconds": 600,
+      "retry": {
+        "maxAttempts": 3,
+        "backoffSeconds": 60
+      },
+      "since": "p10/02"
+    },
+    {
       "key": "core.org-node.export-expiry",
       "displayName": "Offboarding export expiry",
       "description": "Cancels offboardings whose export stayed unconfirmed past org-tree.offboarding.unconfirmed-days (errorCode UNCONFIRMED), erases purged nodes' exports past exportExpiresAt, and drains erased exports' purged-record ledgers with records.erased events. No dry-run: an erasure the customer was promised is not optional (kn-dev spec p9/12 R37).",

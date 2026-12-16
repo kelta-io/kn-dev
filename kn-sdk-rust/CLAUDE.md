@@ -969,3 +969,14 @@ names the nearest contributing node; a definition without `combine` keeps p9/08'
 `kn-audit`'s catalog gains `org-node-email-domain.{added, verified, lapsed, expired, moved,
 removed}` and their typed details, and `federated-user.provisioned` / `.remapped` gain
 `orgNode` and `assignment`. A new field changes public types: the next SDK release is a minor bump.
+
+## P10/02 atomic writes
+
+kn-dev spec p10/02 R26. `kn-module` gains `PlatformClient::transaction(&[Value])`
+(`POST /{slug}/api/operations`, `ATOMIC_MEDIA`'s `ext="https://jsonapi.org/ext/atomic"` as `Content-Type`
+and `Accept`): the operations of the JSON:API Atomic Operations extension in one transaction, the
+call's `Idempotency-Key` as the request's, so a retried call replays the stored answer. It answers each
+`atomic:results` entry in order; a refusal is `ClientError::Api` with every error object, and
+`AtomicRefusal::of(&error)` maps them to their operation index, in-operation pointer and `lid`. The
+`kn-jsonapi` negotiation needs no change (`Policy::ext` is per route already). Test:
+`kn_module::client::tests::transaction_helper_sets_the_key_from_the_call_id`.

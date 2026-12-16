@@ -58,6 +58,7 @@ failures are stack findings:
 | `tests/audit-events.spec.ts` | Playwright `request` spec, from Phase 2 (kn-dev spec p2/11; see Security audit log below) | p2/11 R1–R6, C1, C2, C5, C6, C8, C11, C14–C16, Q4 |
 | `tests/validation-rules.spec.ts` | Playwright `request` spec, kn-dev spec p2/26 (every case `forSlice('p2/26')`; `MEMBER_TOKEN` and tenant B cases) | p2/26 R1–R11, R13, C1–C4, C7, C8 |
 | `tests/seal-rules.spec.ts` | Playwright `request` spec, kn-dev spec p2/47 (every case `forSlice('p2/47')`; the override case uses `MEMBER_TOKEN` when set) | p2/47 R1–R10, R13, R15 |
+| `tests/atomic-operations.spec.ts` | Playwright `request` spec, kn-dev spec p10/02 (every case `forSlice('p10/02')`; the principal case uses `MEMBER_TOKEN` when set); written with the slice, not run on a stack yet | p10/02 R1–R10, R12–R20, R23, R24 |
 | `tests/rollups.spec.ts`, `tests/auto-number.spec.ts` | Playwright `request` specs, kn-dev spec p2/27 (every case `forSlice('p2/27')`; `MEMBER_TOKEN` and tenant B cases) | p2/27 R1–R12, C1–C10, C12, C14, the config graph edges (§9) |
 
 Spec 03's Kelta Next cases on the system collections join `tests/system-collections.spec.ts` when
@@ -78,6 +79,7 @@ The ported former `@contract` cases map to the rows of the files they joined.
 | `tests/picklists.spec.ts` | `core.metadata.picklists`, `core.metadata.extended-field-types` |
 | `tests/validation-rules.spec.ts` | `core.metadata.validation-rules`, `core.formula.prior-value` |
 | `tests/seal-rules.spec.ts` | `core.metadata.seal-rules` |
+| `tests/atomic-operations.spec.ts` | `core.query.atomic-operations`, `core.api.idempotency-key` |
 | `tests/rollups.spec.ts` | `core.formula.rollup-summary`, `core.metadata.extended-field-types`, `core.metadata.derived-values` (the p8/16 C6 case) |
 | `tests/auto-number.spec.ts` | `core.formula.auto-number`, `core.metadata.extended-field-types` |
 | `tests/tenants.spec.ts` | `core.tenancy.tenants` |

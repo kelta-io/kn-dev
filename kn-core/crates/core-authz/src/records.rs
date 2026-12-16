@@ -1070,6 +1070,42 @@ impl Gate for RecordGate {
         !prepares(collection) && !ui_input(collection) && !guards_metadata(collection)
     }
 
+    fn group_write_refused(
+        &self,
+        identity: &Identity,
+        collection: &str,
+        operation: core_api::records::Operation,
+    ) -> Result<(), ApiError> {
+        // Kn-dev spec p10/02 R8: the refusals `begin_write` makes before it takes a transaction,
+        // for a write that runs in the request's own.
+        if identity.run {
+            return Err(ApiError::forbidden(operation.action(), collection));
+        }
+        if identity.is_delegated() && crate::agent_tier::plan_collection(collection) {
+            let planned = match operation {
+                core_api::records::Operation::Create => Some("createRecord"),
+                core_api::records::Operation::Update => Some("patchRecord"),
+                core_api::records::Operation::Delete => Some("deleteRecord"),
+                core_api::records::Operation::Read => None,
+            };
+            return Err(crate::agent_tier::collection_needs_approval(collection, planned));
+        }
+        if identity.is_delegated() && (prepares(collection) || crate::delegated::record_route_refuses(collection)) {
+            return Err(ApiError::forbidden(operation.action(), collection));
+        }
+        Ok(())
+    }
+
+    fn principal(&self, identity: &Identity) -> Option<String> {
+        // Kn-dev spec p10/02 R16: an idempotency key belongs to the user and the install a
+        // delegated request acts through.
+        let user = identity.user?.id;
+        Some(match identity.via() {
+            Some(via) => format!("{user}:{via}"),
+            None => user.to_string(),
+        })
+    }
+
     fn current(&self, identity: &Identity, collection: &Collection) -> bool {
         self.authorization.as_ref().is_none_or(|authorization| {
             identity.user.is_some() && authorization.current(identity.tenant.id, collection)

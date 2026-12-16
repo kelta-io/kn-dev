@@ -7593,6 +7593,140 @@
       }
     },
     {
+      "key": "atomic.max-operations",
+      "label": "Atomic operations",
+      "description": "The most operations one POST /api/operations request or record.transaction step may hold; more is 400 at /atomic:operations (kn-dev spec p10/02 R2). A tenant may only lower it.",
+      "category": "atomic",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 100,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "atomic.max-body-bytes",
+      "label": "Atomic request size",
+      "description": "The largest body of a POST /api/operations request, in bytes; more is 413 PAYLOAD_TOO_LARGE with meta.limit (kn-dev spec p10/02 R2).",
+      "category": "atomic",
+      "schema": {
+        "type": "integer",
+        "minimum": 1024,
+        "maximum": 16777216
+      },
+      "default": 1048576,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "atomic.max-written-rows",
+      "label": "Atomic written rows",
+      "description": "The most records one atomic request may write, cascade deletes, clears and derived writes counted; more is 422 ATOMIC_TOO_LARGE and nothing is written (kn-dev spec p10/02 R20). A tenant may only lower it.",
+      "category": "atomic",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 1000,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "atomic.deadline-ms",
+      "label": "Atomic request deadline",
+      "description": "The longest one POST /api/operations request may run; past it the transaction is dropped, nothing is written and the answer is 504 ATOMIC_TIMEOUT. Clamped to service.shutdown.deadline-ms less 2000 ms (kn-dev spec p10/02 R20).",
+      "category": "atomic",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 28000
+      },
+      "default": 20000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "atomic.max-errors",
+      "label": "Atomic errors reported",
+      "description": "The most errors one failed atomic request collects before it stops and answers with meta.errorsTruncated (kn-dev spec p10/02 R12).",
+      "category": "atomic",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 500
+      },
+      "default": 50,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "atomic.idempotency-ttl-hours",
+      "label": "Idempotency key lifetime",
+      "description": "How long a POST /api/operations Idempotency-Key and its stored answer are kept; core.atomic.idempotency.retention deletes older rows and a key reused after the window is a new request (kn-dev spec p10/02 R19).",
+      "category": "atomic",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 168
+      },
+      "default": 24,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "atomic.idempotency-retention.dry-run",
+      "label": "Idempotency retention dry run",
+      "description": "core.atomic.idempotency.retention counts what it would delete and deletes nothing. A row past its window is never replayed either way (kn-dev spec p10/02 R19).",
+      "category": "retention",
+      "schema": {
+        "type": "boolean"
+      },
+      "default": false,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "atomic.max-stored-response-bytes",
+      "label": "Stored answer size",
+      "description": "The largest answer stored with an idempotency key; a larger one is stored as its status and the record ids only and replays with meta.replayedCompact (kn-dev spec p10/02 R19).",
+      "category": "atomic",
+      "schema": {
+        "type": "integer",
+        "minimum": 1024,
+        "maximum": 4194304
+      },
+      "default": 262144,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
       "key": "bulk.max-rows",
       "label": "Bulk job rows",
       "description": "The most data rows one bulk record job's file may hold; more is 422 BULK_TOO_MANY_ROWS (Kn-dev spec p6/09 C13). A tenant may only lower it.",

@@ -87,6 +87,12 @@ where
 {
     routes
         .post_api("/{slug}/api/formula-checks", &NONE, records::formula_check::<G>)
+        // Kn-dev spec p10/02 R1: the Atomic Operations extension, on this route only.
+        .post_api(
+            crate::atomic::PATH,
+            &crate::atomic::POLICY,
+            crate::atomic::operations::<G>,
+        )
         .get_api("/{slug}/api/{collection}", &LIST, records::list::<G>)
         .post_api("/{slug}/api/{collection}", &NONE, records::create::<G>)
         .get_api(

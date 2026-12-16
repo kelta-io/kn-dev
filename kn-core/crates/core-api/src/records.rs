@@ -212,6 +212,28 @@ pub trait Gate: Send + Sync + 'static {
         true
     }
 
+    /// The refusals [`Self::begin_write`] makes before it takes a transaction, for a write of
+    /// `collection` that runs in a transaction somebody else opened (kn-dev spec p10/02 R8: an
+    /// atomic request's operations): a delegated caller's plan-tier collections and the ones that
+    /// need a preparation the borrowed transaction cannot give. The default refuses nothing.
+    ///
+    /// # Errors
+    /// The refusal the single route would answer.
+    fn group_write_refused(
+        &self,
+        _identity: &Self::Identity,
+        _collection: &str,
+        _operation: Operation,
+    ) -> Result<(), ApiError> {
+        Ok(())
+    }
+
+    /// The calling principal, as an idempotency key is scoped to it (kn-dev spec p10/02 R16): the
+    /// user, and the install a delegated request acts through. The default is the subject.
+    fn principal(&self, identity: &Self::Identity) -> Option<String> {
+        self.subject(identity).map(|subject| subject.to_string())
+    }
+
     /// The view runtime's admission for a verified socket identity (spec p2/29 annex §2). A gate
     /// without one proves nothing.
     fn admit_view<'a>(&'a self, _identity: &'a Self::Identity, _view: &'a str) -> BoxFuture<'a, ViewDecision> {
@@ -535,11 +557,11 @@ struct Metrics {
 
 /// The record routes' state.
 pub struct RecordsState<G> {
-    gate: Arc<G>,
-    engine: Engine,
-    db: Db,
-    settings: Settings,
-    dispatcher: ConfigDispatcher,
+    pub(crate) gate: Arc<G>,
+    pub(crate) engine: Engine,
+    pub(crate) db: Db,
+    pub(crate) settings: Settings,
+    pub(crate) dispatcher: ConfigDispatcher,
     metrics: Metrics,
     extensions: Arc<BTreeMap<String, Arc<dyn RecordExtension>>>,
     metas: Arc<Vec<Arc<dyn crate::record_meta::RecordMeta>>>,
@@ -883,7 +905,7 @@ fn document_error(error: kn_jsonapi::DocumentError) -> ApiError {
     ApiError::internal(&error)
 }
 
-fn db_error(error: DbError) -> ApiError {
+pub(crate) fn db_error(error: DbError) -> ApiError {
     match error {
         DbError::OrgNodeOffboarding { offboarding } => WriteError::frozen(&offboarding, None).into(),
         DbError::StatementTimeout => ApiError::timeout(),
@@ -992,7 +1014,7 @@ impl<G: Gate> Call<'_, G> {
         tenant: Uuid,
     ) -> crate::formulas::Projection<'k> {
         match self.origin {
-            Origin::Http | Origin::Export => projection.opening(keys.map(AsRef::as_ref), tenant),
+            Origin::Http | Origin::Export | Origin::Atomic => projection.opening(keys.map(AsRef::as_ref), tenant),
             Origin::Tool(_) | Origin::Bulk(_) | Origin::Documents | Origin::Composed(_) => projection.withholding(),
         }
     }
@@ -1019,6 +1041,10 @@ enum Origin<'a> {
     /// savepoint of the page's transaction, as its HTTP read serves the rows (sealed values
     /// opened), with the internal page limits and no include.
     Export,
+    /// One operation of an atomic request (kn-dev spec p10/02 R7): a request's write as its caller,
+    /// every stage of the single route, in a savepoint of the request's transaction, its answer
+    /// served as the single route serves it (sealed values opened).
+    Atomic,
 }
 
 /// The collection gate a non-HTTP origin adds before the access stage (kn-dev spec p3/06 C12,
@@ -1033,6 +1059,9 @@ enum Borrow {
     /// A bulk job's row: only where [`Gate::borrows`] admits it, a read or a write; `flowAccess`
     /// is about flows and is not consulted.
     Bulk,
+    /// An atomic request's operation: only where [`Gate::borrows`] admits it; `flowAccess` is not
+    /// consulted.
+    Group,
 }
 
 /// What step 10 produced, before the commit.
@@ -1084,7 +1113,7 @@ async fn admit<G: Gate>(
     let caller = gate.caller(identity, tx).await?;
     if matches!(
         origin,
-        Origin::Tool(_) | Origin::Bulk(_) | Origin::Documents | Origin::Composed(_)
+        Origin::Tool(_) | Origin::Bulk(_) | Origin::Documents | Origin::Composed(_) | Origin::Atomic
     ) && !gate.permission_result(&caller, API_ACCESS)?
     {
         return Err(ApiError::unauthorized().into());
@@ -1092,6 +1121,7 @@ async fn admit<G: Gate>(
     let borrow = match origin {
         Origin::Tool(call) if !call.module_read => Borrow::Flow,
         Origin::Bulk(_) => Borrow::Bulk,
+        Origin::Atomic => Borrow::Group,
         Origin::Http | Origin::Tool(_) | Origin::Documents | Origin::Composed(_) | Origin::Export => Borrow::None,
     };
     let admitted = match admit_collection(gate, engine, tx, &caller, name, fresh, operation, borrow).await {
@@ -1221,7 +1251,7 @@ async fn admit_collection<G: Gate>(
     }
     // Kn-dev spec p3/06 C3, C12: before any preparation, and never a collection whose write takes
     // a lock or a preparation of its own transaction.
-    if borrow == Borrow::Bulk && !gate.borrows(collection.name()) {
+    if matches!(borrow, Borrow::Bulk | Borrow::Group) && !gate.borrows(collection.name()) {
         // Kn-dev spec p6/09 C3 (review S6): a collection whose write takes a lock or a
         // preparation of its own transaction is never a bulk job's.
         return Err(ApiError::forbidden(operation.action(), collection.name()).into());
@@ -1484,6 +1514,8 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
         tag,
         input,
     } = wrote;
+    // Kn-dev spec p10/02 R22: the registered group checks over this one write, before the commit.
+    single_write_checks(state, &mut tx, op, call.name, &written).await?;
     let receipts = state
         .engine
         .pipeline()
@@ -2026,36 +2058,35 @@ async fn perform<G: Gate>(
         caller,
     };
     // A write needs an actor; a read does not. A record tool's is the run's (kn-dev spec p3/06 C5).
-    let request = || match (actor, admissions, call.origin) {
-        (Some(actor), Some(admissions), Origin::Http | Origin::Composed(_)) => {
-            Ok(
+    let request =
+        || match (actor, admissions, call.origin) {
+            (Some(actor), Some(admissions), Origin::Http | Origin::Composed(_) | Origin::Atomic) => Ok(
                 Request::caller(actor, admissions, Some(ctx.request_id.as_str()), client.as_ref())
                     .within(call.session)
                     .with_lookups(&lookups)
                     .with_cascade_max(view.u64_or(CASCADE_MAX_RECORDS, 10_000)),
+            ),
+            (Some(actor), Some(admissions), Origin::Bulk(bulk)) => {
+                Ok(
+                    Request::bulk(actor, admissions, Some(ctx.request_id.as_str()), bulk.job)
+                        .within(call.session)
+                        .with_lookups(&lookups)
+                        .with_cascade_max(view.u64_or(CASCADE_MAX_RECORDS, 10_000)),
+                )
+            }
+            (Some(actor), Some(admissions), Origin::Tool(tool)) => Ok(Request::workflow(
+                actor,
+                admissions,
+                Some(ctx.request_id.as_str()),
+                tool.run,
+                collection.name(),
+                tool.literal,
             )
-        }
-        (Some(actor), Some(admissions), Origin::Bulk(bulk)) => {
-            Ok(
-                Request::bulk(actor, admissions, Some(ctx.request_id.as_str()), bulk.job)
-                    .within(call.session)
-                    .with_lookups(&lookups)
-                    .with_cascade_max(view.u64_or(CASCADE_MAX_RECORDS, 10_000)),
-            )
-        }
-        (Some(actor), Some(admissions), Origin::Tool(tool)) => Ok(Request::workflow(
-            actor,
-            admissions,
-            Some(ctx.request_id.as_str()),
-            tool.run,
-            collection.name(),
-            tool.literal,
-        )
-        .within(call.session)
-        .with_lookups(&lookups)
-        .with_cascade_max(view.u64_or(CASCADE_MAX_RECORDS, 10_000))),
-        _ => Err(ApiError::unauthorized()),
-    };
+            .within(call.session)
+            .with_lookups(&lookups)
+            .with_cascade_max(view.u64_or(CASCADE_MAX_RECORDS, 10_000))),
+            _ => Err(ApiError::unauthorized()),
+        };
     // The caller's entry for this collection: a write has one, or fails closed.
     let entry = || {
         admissions
@@ -2101,9 +2132,12 @@ async fn perform<G: Gate>(
             let included = scanned(call, tx, collection, caller, scope, params, &["sort"]).await?;
             let related = match call.origin {
                 Origin::Http => related_sorts(call, tx, collection, caller, scope, params).await?,
-                Origin::Tool(_) | Origin::Bulk(_) | Origin::Documents | Origin::Composed(_) | Origin::Export => {
-                    std::collections::BTreeMap::new()
-                }
+                Origin::Tool(_)
+                | Origin::Bulk(_)
+                | Origin::Documents
+                | Origin::Composed(_)
+                | Origin::Export
+                | Origin::Atomic => std::collections::BTreeMap::new(),
             };
             let mut query =
                 grammar::parse_with_related_sorts(params, collection, in_max, &related).map_err(ApiError::from)?;
@@ -2117,12 +2151,15 @@ async fn perform<G: Gate>(
                     default_size: view.u64_or(PAGE_SIZE_DEFAULT, 20),
                     max_size: view.u64_or(PAGE_SIZE_MAX_HTTP, 200),
                 },
-                Origin::Tool(_) | Origin::Bulk(_) | Origin::Documents | Origin::Composed(_) | Origin::Export => {
-                    PageLimits {
-                        default_size: view.u64_or(FLOWS_PAGE_SIZE, 200),
-                        max_size: view.u64_or(PAGE_SIZE_MAX_INTERNAL, 1000),
-                    }
-                }
+                Origin::Tool(_)
+                | Origin::Bulk(_)
+                | Origin::Documents
+                | Origin::Composed(_)
+                | Origin::Export
+                | Origin::Atomic => PageLimits {
+                    default_size: view.u64_or(FLOWS_PAGE_SIZE, 200),
+                    max_size: view.u64_or(PAGE_SIZE_MAX_INTERNAL, 1000),
+                },
             };
             if let Some(after) = query.page_after.as_deref() {
                 // Kn-dev spec ops/db-query-load C1–C4: a cursor page, HTTP only.
@@ -3502,6 +3539,13 @@ pub enum ToolOperation {
     Get(String),
 }
 
+impl ToolOperation {
+    /// Whether the operation writes.
+    pub fn is_write(&self) -> bool {
+        matches!(self, Self::Create(_) | Self::Update(..) | Self::Delete(_))
+    }
+}
+
 /// One record tool call of the record entry.
 #[derive(Debug)]
 pub struct ToolCall<'a> {
@@ -3572,6 +3616,45 @@ pub async fn tool_call<G: Gate>(
     tx: &mut TenantTx<'_>,
     call: &ToolCall<'_>,
 ) -> Result<ToolAnswer, ApiError> {
+    tool_call_in(state, identity, ready, tx, call, true).await
+}
+
+/// [`tool_call`] for one write of a group (kn-dev spec p10/02 R25: a flow's `record.transaction`):
+/// the registered group checks are not run over this write alone; the caller runs them once over
+/// the whole group ([`run_group_checks`]).
+///
+/// # Errors
+/// The route's answer: the status and code it would serve.
+pub async fn grouped_tool_call<G: Gate>(
+    state: &RecordsState<G>,
+    identity: &G::Identity,
+    ready: &ToolReady,
+    tx: &mut TenantTx<'_>,
+    call: &ToolCall<'_>,
+) -> Result<ToolAnswer, ApiError> {
+    tool_call_in(state, identity, ready, tx, call, false).await
+}
+
+/// The registered group checks (kn-dev spec p10/02 R22) once over `touched`, in `tx`.
+///
+/// # Errors
+/// The first check's refusal: its error and the operation it names.
+pub async fn run_group_checks<G: Gate>(
+    state: &RecordsState<G>,
+    tx: &mut TenantTx<'_>,
+    touched: &[core_metadata::Touched],
+) -> Result<(), core_metadata::Refusal> {
+    state.engine.pipeline().group_checks().run(tx, touched).await
+}
+
+async fn tool_call_in<G: Gate>(
+    state: &RecordsState<G>,
+    identity: &G::Identity,
+    ready: &ToolReady,
+    tx: &mut TenantTx<'_>,
+    call: &ToolCall<'_>,
+    checks: bool,
+) -> Result<ToolAnswer, ApiError> {
     if call.module_read && !matches!(call.operation, ToolOperation::List(_) | ToolOperation::Get(_)) {
         let action = match call.operation {
             ToolOperation::Create(_) => Operation::Create,
@@ -3590,10 +3673,72 @@ pub async fn tool_call<G: Gate>(
         call.slug,
         call.collection,
         &call.operation,
-        call.correlation_id,
+        request_id_of(call.correlation_id),
         origin,
+        EntryExtra {
+            checks: checks && call.operation.is_write(),
+            ..EntryExtra::default()
+        },
     )
     .await
+}
+
+/// The request id a run's, job's or command's id names (kn-dev spec p3/06 C11).
+fn request_id_of(id: Uuid) -> RequestId {
+    RequestId::parse(&id.to_string()).unwrap_or_else(RequestId::generate)
+}
+
+/// What a non-HTTP caller adds to the synthetic request of [`entry_call`].
+#[derive(Clone, Copy, Default)]
+struct EntryExtra<'a> {
+    /// The write's `If-Match`.
+    if_match: Option<&'a str>,
+    /// The request's `User-Agent`, for the audit client.
+    user_agent: Option<&'a HeaderValue>,
+    /// The request's one session (kn-dev spec p10/02 R8, R11), else the call has its own.
+    session: Option<&'a core_metadata::extensions::WriteSession>,
+    /// Whether the call runs the group checks over its one write (kn-dev spec p10/02 R22).
+    checks: bool,
+}
+
+/// What a write of `op` did to its record, as the group checks name it (kn-dev spec p10/02 R22).
+fn touched_by(op: &Op, collection: &str, written: &core_metadata::Written) -> Option<core_metadata::Touched> {
+    use core_metadata::group_check::Change;
+    let (change, id) = match op {
+        Op::Create(_) => (Change::Add, None),
+        Op::Update(id, _) | Op::Revert(id, _) => (Change::Update, Some(id.clone())),
+        Op::Delete(id) => (Change::Remove, Some(id.clone())),
+        _ => return None,
+    };
+    let id = id.or_else(|| written.record.get("id").and_then(Value::as_str).map(str::to_owned))?;
+    Some(core_metadata::Touched {
+        operation: 0,
+        collection: collection.to_owned(),
+        id,
+        change,
+    })
+}
+
+/// The registered group checks over one write (kn-dev spec p10/02 R22: none is skipped on the
+/// single route); a refusal is the write's own refusal, answered.
+async fn single_write_checks<G: Gate>(
+    state: &RecordsState<G>,
+    tx: &mut TenantTx<'_>,
+    op: &Op,
+    collection: &str,
+    written: &core_metadata::Written,
+) -> Result<(), ApiError> {
+    let checks = state.engine.pipeline().group_checks();
+    if checks.is_empty() {
+        return Ok(());
+    }
+    let Some(touched) = touched_by(op, collection, written) else {
+        return Ok(());
+    };
+    checks
+        .run(tx, &[touched])
+        .await
+        .map_err(|refusal| ApiError::from(*refusal.error))
 }
 
 /// The record entry for a record tool's or a bulk row's `operation` on `collection`, with
@@ -3607,8 +3752,9 @@ async fn entry_call<G: Gate>(
     slug: &str,
     collection: &str,
     operation: &ToolOperation,
-    correlation_id: Uuid,
+    request_id: RequestId,
     origin: Origin<'_>,
+    extra: EntryExtra<'_>,
 ) -> Result<ToolAnswer, ApiError> {
     let (method, path, op, params) = match operation {
         ToolOperation::Create(bytes) => (
@@ -3681,16 +3827,25 @@ async fn entry_call<G: Gate>(
         );
     }
     // The route's own query parameters and an empty header set: no `If-Match`, no client.
+    let mut headers = axum::http::HeaderMap::new();
+    // Kn-dev spec p10/02 R7: an atomic operation's `meta.ifMatch` is its `If-Match`; the request's
+    // `User-Agent` is the audit client's.
+    if let Some(tag) = extra.if_match.and_then(|tag| HeaderValue::from_str(tag).ok()) {
+        headers.insert(header::IF_MATCH, tag);
+    }
+    if let Some(agent) = extra.user_agent {
+        headers.insert(header::USER_AGENT, agent.clone());
+    }
     let head = RequestHead {
         method,
         uri: target
             .parse()
             .map_err(|_| ApiError::from(EngineError::CollectionNotFound(collection.to_owned())))?,
-        headers: axum::http::HeaderMap::new(),
+        headers,
     };
-    let request_id = RequestId::parse(&correlation_id.to_string()).unwrap_or_else(RequestId::generate);
     let ctx = context(request_id, &head, &state.settings);
-    let session = core_metadata::extensions::WriteSession::new();
+    let own_session = core_metadata::extensions::WriteSession::new();
+    let session = extra.session.unwrap_or(&own_session);
     let entry = Call {
         state,
         ctx: &ctx,
@@ -3702,13 +3857,22 @@ async fn entry_call<G: Gate>(
         op: &op,
         params,
         origin,
-        session: &session,
+        session,
     };
     let mut fresh = Fresh::Registry;
     loop {
         let savepoint = tx.savepoint().await.map_err(db_error)?;
         let failure = match within(&entry, tx, None, fresh).await {
             Ok(entered) => {
+                // Kn-dev spec p10/02 R22: a single write hands the group checks one entry; a group's
+                // caller runs them once over the whole group.
+                if extra.checks
+                    && let Entered::Write(wrote) = &entered
+                    && let Err(error) = single_write_checks(state, tx, &op, collection, &wrote.written).await
+                {
+                    tx.rollback_to_savepoint(savepoint).await.map_err(db_error)?;
+                    return Err(error);
+                }
                 tx.release_savepoint(savepoint).await.map_err(db_error)?;
                 return Ok(match entered {
                     Entered::Read(answer) => ToolAnswer {
@@ -3782,8 +3946,12 @@ pub async fn bulk_call<G: Gate>(
         call.slug,
         call.collection,
         &call.operation,
-        call.job,
+        request_id_of(call.job),
         origin,
+        EntryExtra {
+            checks: call.operation.is_write(),
+            ..EntryExtra::default()
+        },
     )
     .await
 }
@@ -3830,8 +3998,12 @@ pub async fn composed_call<G: Gate>(
         call.slug,
         call.collection,
         &ToolOperation::Create(call.body.clone()),
-        call.request,
+        request_id_of(call.request),
         Origin::Composed(call.id),
+        EntryExtra {
+            checks: true,
+            ..EntryExtra::default()
+        },
     )
     .await
 }
@@ -3858,8 +4030,78 @@ pub async fn composed_update<G: Gate>(
         call.slug,
         call.collection,
         &ToolOperation::Update(id.to_owned(), call.body.clone()),
-        call.request,
+        request_id_of(call.request),
         Origin::Composed(None),
+        EntryExtra {
+            checks: true,
+            ..EntryExtra::default()
+        },
+    )
+    .await
+}
+
+// ---- Atomic requests (kn-dev spec p10/02) --------------------------------------------------
+
+/// One operation of an atomic request at the record entry (kn-dev spec p10/02 R7).
+#[derive(Debug)]
+pub struct AtomicCall<'a> {
+    /// The tenant's slug: the base of the answer's links.
+    pub slug: &'a str,
+    /// The collection.
+    pub collection: &'a str,
+    /// What the operation asks: a create, an update or a delete.
+    pub operation: ToolOperation,
+    /// The write's `If-Match` (`meta.ifMatch`).
+    pub if_match: Option<&'a str>,
+    /// The request's id: every write's `correlationId` (R8, R23).
+    pub request_id: RequestId,
+    /// The request's `User-Agent`, for the audit client.
+    pub user_agent: Option<&'a HeaderValue>,
+    /// The request's one instant and module-call budget (R8, R11).
+    pub session: &'a core_metadata::extensions::WriteSession,
+}
+
+/// **One operation of an atomic request** (kn-dev spec p10/02 R7, R10): `POST`, `PATCH` or
+/// `DELETE /{collection}[/{id}]` as `identity` in `tx` (the request's transaction, which the
+/// caller commits), through every stage of the single route, with the request's one
+/// [`core_metadata::extensions::WriteSession`]. The answer is the stored record as `GET` serves
+/// it. Nothing is committed; each attempt runs in a nested savepoint, so a failed operation leaves
+/// the transaction as it was before it. The group checks are not run: the caller runs them once.
+///
+/// # Errors
+/// The route's answer: the status and code it would serve.
+pub async fn atomic_call<G: Gate>(
+    state: &RecordsState<G>,
+    identity: &G::Identity,
+    ready: &ToolReady,
+    tx: &mut TenantTx<'_>,
+    call: &AtomicCall<'_>,
+) -> Result<ToolAnswer, ApiError> {
+    let operation = match &call.operation {
+        ToolOperation::Create(_) => Operation::Create,
+        ToolOperation::Update(..) => Operation::Update,
+        ToolOperation::Delete(_) => Operation::Delete,
+        ToolOperation::List(_) | ToolOperation::Aggregate(_) | ToolOperation::Get(_) => {
+            return Err(ApiError::forbidden(Operation::Read.action(), call.collection));
+        }
+    };
+    state.gate.group_write_refused(identity, call.collection, operation)?;
+    entry_call(
+        state,
+        identity,
+        ready,
+        tx,
+        call.slug,
+        call.collection,
+        &call.operation,
+        call.request_id.clone(),
+        Origin::Atomic,
+        EntryExtra {
+            if_match: call.if_match,
+            user_agent: call.user_agent,
+            session: Some(call.session),
+            checks: false,
+        },
     )
     .await
 }

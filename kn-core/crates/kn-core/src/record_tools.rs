@@ -42,9 +42,12 @@ use crate::admission::ledger::{self, Spend};
 
 pub mod documents;
 pub mod literals;
+pub mod transaction;
 
-/// The five keys, each a `flow-tools` core entry of kn-core's package (C1).
-pub const KEYS: [&str; 5] = [CREATE, UPDATE, DELETE, QUERY, AGGREGATE];
+/// The six keys, each a `flow-tools` core entry of kn-core's package (C1).
+pub const KEYS: [&str; 6] = [CREATE, UPDATE, DELETE, QUERY, AGGREGATE, TRANSACTION];
+/// `record.transaction` (kn-dev spec p10/02 R25).
+pub const TRANSACTION: &str = transaction::KEY;
 /// `record.create`.
 pub const CREATE: &str = "record.create";
 /// `record.update`.
@@ -411,6 +414,10 @@ pub fn tools(records: RecordsState<RecordGate>) -> Tools {
         });
         tools.with_step(key, tool)
     })
+    .with_step(
+        TRANSACTION,
+        Arc::new(transaction::Transaction { records: shared }) as Arc<dyn StepTool>,
+    )
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

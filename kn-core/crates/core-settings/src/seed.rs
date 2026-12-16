@@ -528,6 +528,21 @@ mod tests {
         ("apis.call.max-deferrals", r#"10"#, "P T", "platform", false),
         ("quota.apis", r#"50"#, "P T N", "admin", true),
         ("quota.egress-hosts", r#"20"#, "P T N", "admin", true),
+        // Kn-dev spec p10/02 R2, R12, R19, R20: atomic requests.
+        ("atomic.max-operations", r#"100"#, "P T N", "admin", false),
+        ("atomic.max-body-bytes", r#"1048576"#, "P", "platform", false),
+        ("atomic.max-written-rows", r#"1000"#, "P T N", "admin", false),
+        ("atomic.deadline-ms", r#"20000"#, "P", "platform", false),
+        ("atomic.max-errors", r#"50"#, "P", "platform", false),
+        ("atomic.idempotency-ttl-hours", r#"24"#, "P N", "admin", false),
+        (
+            "atomic.idempotency-retention.dry-run",
+            r#"false"#,
+            "P N",
+            "admin",
+            false,
+        ),
+        ("atomic.max-stored-response-bytes", r#"262144"#, "P", "platform", false),
         // Kn-dev spec p6/09 C13, C15.
         ("bulk.max-rows", r#"10000"#, "P T N", "admin", false),
         ("bulk.max-columns", r#"200"#, "P T N", "admin", false),
