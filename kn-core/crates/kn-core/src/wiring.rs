@@ -346,7 +346,7 @@ fn bind_authorization(
     let builder = core_metadata::apis::Rules::bind(builder, settings);
     let builder = core_metadata::llm::Rules::bind(builder);
     // Kn-dev spec p10/16 R1, R2: the connector rules.
-    let builder = core_metadata::connectors::Rules::bind(builder, settings);
+    let builder = core_metadata::connectors::Rules::bind(builder, settings, Arc::new(crate::vault::store::Credentials));
     // Spec p3/06 C12: the record tools' literal names, after the definition rules.
     let builder = crate::record_tools::literals::Literals::bind(builder, settings);
     let builder = core_metadata::ui_messages::Rules::bind(builder);

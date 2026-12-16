@@ -679,6 +679,24 @@ impl Written {
     }
 }
 
+/// What a seal check guards: a delete, and whether the write is an erasure (kn-dev spec p10/08).
+#[derive(Clone, Copy)]
+struct SealMode {
+    delete: bool,
+    erasure: bool,
+}
+
+impl SealMode {
+    const WRITE: Self = Self {
+        delete: false,
+        erasure: false,
+    };
+    const DELETE: Self = Self {
+        delete: true,
+        erasure: false,
+    };
+}
+
 /// The write pipeline, shared by every write path.
 #[derive(Clone)]
 pub struct Pipeline {
@@ -1112,9 +1130,9 @@ impl Pipeline {
         collection: &Collection,
         before: &Record,
         body: Option<&Record>,
-        delete: bool,
-        erasure: bool,
+        mode: SealMode,
     ) -> Result<Vec<PendingReceipt>, WriteError> {
+        let SealMode { delete, erasure } = mode;
         let platform =
             !erasure && matches!(request.actor, Actor::Platform(writer) if *writer != PlatformWriter::APPROVALS);
         if collection.seals.is_empty() || platform {
@@ -2286,7 +2304,9 @@ impl Pipeline {
         // not be audited as an override, so it overrides nothing.
         let mut overrides = Vec::new();
         if !matches!(checked, Err(WriteError::NotFound)) {
-            overrides = self.seal(tx, request, collection, &before, body, false, false).await?;
+            overrides = self
+                .seal(tx, request, collection, &before, body, SealMode::WRITE)
+                .await?;
             if body.is_none() && !overrides.is_empty() {
                 return Err(crate::seal::refuse_unbodied(collection, &before));
             }
@@ -2564,7 +2584,10 @@ impl Pipeline {
         // Kn-dev spec p2/47 R13: before the stale write and the approval lock.
         let overrides = match checked {
             Err(WriteError::NotFound) => Vec::new(),
-            _ => self.seal(tx, request, collection, &before, None, true, false).await?,
+            _ => {
+                self.seal(tx, request, collection, &before, None, SealMode::DELETE)
+                    .await?
+            }
         };
         let locked = match checked {
             Err(WriteError::NotFound) => false,
@@ -2692,8 +2715,7 @@ impl Pipeline {
                 collection,
                 &before,
                 (!delete).then_some(&body),
-                delete,
-                true,
+                SealMode { delete, erasure: true },
             )
             .await
         {

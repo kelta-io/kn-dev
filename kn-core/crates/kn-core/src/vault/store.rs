@@ -876,6 +876,29 @@ pub(crate) async fn api_credential(tx: &mut TenantTx<'_>, name: &str) -> Result<
     ))
 }
 
+/// The vault's reader of a credential's state for the connector rules (kn-dev spec p10/16 R2).
+pub(crate) struct Credentials;
+
+impl core_metadata::connectors::CredentialReader for Credentials {
+    fn read<'a>(
+        &'a self,
+        tx: &'a mut Tx<'_, '_>,
+        name: &'a str,
+    ) -> futures::future::BoxFuture<'a, Result<Option<core_metadata::connectors::Credential>, WriteError>> {
+        Box::pin(async move {
+            let Tx::Tenant(tx) = tx else { return Ok(None) };
+            Ok(api_credential(tx, name)
+                .await?
+                .map(|row| core_metadata::connectors::Credential {
+                    kind: row.credential_type,
+                    active: row.active,
+                    secret_set: row.secret_set,
+                    properties: row.properties,
+                }))
+        })
+    }
+}
+
 /// A credential row an api tool reads (kn-dev spec p6/10 C6): no secret.
 #[derive(Clone, Debug)]
 pub(crate) struct ApiCredentialRow {

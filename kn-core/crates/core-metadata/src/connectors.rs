@@ -219,36 +219,36 @@ async fn stored_tools(tx: &mut Tx<'_, '_>, connector: &str) -> Result<BTreeMap<S
     Ok(rows.into_iter().collect())
 }
 
-/// What `credential`s say about a named credential: active, secret set, type, properties.
-struct Credential {
-    kind: String,
-    active: bool,
-    secret_set: bool,
-    properties: Value,
+/// What a credential says about itself: active, secret set, type, properties.
+#[derive(Clone, Debug)]
+pub struct Credential {
+    /// Its type key.
+    pub kind: String,
+    /// `active`.
+    pub active: bool,
+    /// Whether the vault holds a secret for it.
+    pub secret_set: bool,
+    /// Its non-secret properties.
+    pub properties: Value,
 }
 
-async fn credential(tx: &mut Tx<'_, '_>, name: &str) -> Result<Option<Credential>, WriteError> {
-    let Some(tenant) = tx.tenant() else {
-        return Ok(None);
-    };
-    let name = name.to_owned();
-    let found: Option<(String, bool, Value, bool)> = on_conn!(tx, |conn| {
-        sqlx::query_as(
-            "SELECT c.credential_type, c.active, c.properties, \
-                    EXISTS (SELECT 1 FROM credential_secret s WHERE s.tenant_id = c.tenant_id AND s.credential_id = c.id) \
-             FROM credential c WHERE c.tenant_id = $1 AND c.name = $2",
-        )
-        .bind(tenant.as_uuid())
-        .bind(&name)
-        .fetch_optional(conn)
-        .await?
-    });
-    Ok(found.map(|(kind, active, properties, secret_set)| Credential {
-        kind,
-        active,
-        secret_set,
-        properties,
-    }))
+/// Reads a named credential with the state of its secret. The vault owns the secret table, so the
+/// reader is the vault's (kn-dev spec p3/05: no generic read selects a secret table).
+pub trait CredentialReader: Send + Sync {
+    /// The credential `name` of the transaction's tenant, `None` without one.
+    fn read<'a>(
+        &'a self,
+        tx: &'a mut Tx<'_, '_>,
+        name: &'a str,
+    ) -> BoxFuture<'a, Result<Option<Credential>, WriteError>>;
+}
+
+async fn credential(
+    reader: &dyn CredentialReader,
+    tx: &mut Tx<'_, '_>,
+    name: &str,
+) -> Result<Option<Credential>, WriteError> {
+    reader.read(tx, name).await
 }
 
 async fn api_item(tx: &mut Tx<'_, '_>, name: &str) -> Result<Option<(Option<String>, Value)>, WriteError> {
@@ -276,7 +276,7 @@ fn field_of(pointer: &str) -> String {
 }
 
 /// The validator and its binding.
-pub struct Rules(Settings);
+pub struct Rules(Settings, Arc<dyn CredentialReader>);
 
 impl std::fmt::Debug for Rules {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -286,8 +286,8 @@ impl std::fmt::Debug for Rules {
 
 impl Rules {
     /// Binds the rules on `connectors`.
-    pub fn bind(builder: HooksBuilder, settings: &Settings) -> HooksBuilder {
-        let rules = Arc::new(Self(settings.clone()));
+    pub fn bind(builder: HooksBuilder, settings: &Settings, credentials: Arc<dyn CredentialReader>) -> HooksBuilder {
+        let rules = Arc::new(Self(settings.clone(), credentials));
         let audit = Arc::new(Audit);
         builder
             .validator(COLLECTION, NAME, rules.clone())
@@ -369,7 +369,7 @@ impl ValidatorHook for Rules {
                     facts.host_approved = api_found;
                     if let Some(name) = &api_credential {
                         facts.credential_ready = matches!(
-                            credential(tx, name).await?,
+                            credential(self.1.as_ref(), tx, name).await?,
                             Some(c) if c.active && c.secret_set
                         );
                     }
@@ -377,7 +377,7 @@ impl ValidatorHook for Rules {
                 if let Some(inbound) = connector.inbound.as_ref().filter(|i| i.enabled) {
                     facts.inbound_secret_ready = match &inbound.secret {
                         Some(name) => matches!(
-                            credential(tx, name).await?,
+                            credential(self.1.as_ref(), tx, name).await?,
                             Some(c) if c.kind == core_vault::capabilities::WEBHOOK_SECRET_TYPE
                                 && c.active
                                 && c.secret_set
