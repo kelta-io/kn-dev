@@ -347,6 +347,9 @@ pub struct Collection {
     pub range_keys: Vec<RangeKey>,
     /// A user collection's `ledger` attribute (kn-dev spec p10/04 R1): append-only entries in balanced groups.
     pub ledger: Option<crate::Ledger>,
+    /// Whether an erasure may delete this collection's records (kn-dev spec p10/08 R13): `false`
+    /// anonymizes them instead. Forced `false` on a ledger (R44).
+    pub erasure_delete_allowed: bool,
     /// Its tree settings (kn-dev spec p9/03 R13, R14): a system collection's are
     /// [`crate::Tree::ROOT`], a user collection's its `treeScope` and `treeReads`.
     pub tree: crate::Tree,
@@ -535,6 +538,9 @@ pub struct SealRule {
     pub override_by: Option<String>,
     /// `errorMessage`, served as written.
     pub message: String,
+    /// `allowErasure` (kn-dev spec p10/08 R43): an erasure's anonymizing write passes this seal
+    /// for the fields it clears.
+    pub allow_erasure: bool,
 }
 
 /// Whether a transition asks for a statement or a date (kn-dev spec p10/01 R7).
@@ -1691,6 +1697,7 @@ fn resolve(
         unique_keys: Vec::new(),
         range_keys: package_range_keys(spec, &fields_by_name),
         ledger: None,
+        erasure_delete_allowed: true,
         // A user collection's settings replace it when it is resolved from its row.
         tree: if origin == Origin::User {
             crate::Tree::default()

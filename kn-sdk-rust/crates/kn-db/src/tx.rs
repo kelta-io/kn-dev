@@ -668,6 +668,20 @@ impl<'db> TenantTx<'db> {
         self.scope.data_schema()
     }
 
+    /// Flags the rest of this transaction as an erasure's write (kn-dev spec p10/08 R44): the
+    /// ledger's append-only guard lets an `UPDATE` through while it is set, nothing else. It is
+    /// transaction-local, so it never outlives the erasure's `TenantTx`.
+    pub async fn erasure_write(&mut self) -> Result<()> {
+        if self.poisoned.failed() {
+            self.poisoned.failed = true;
+            return Err(DbError::SecurityBoundary("transaction is unusable"));
+        }
+        sqlx::query("SELECT set_config('kn.erasure_write', 'on', true)")
+            .execute(&mut *self.tx)
+            .await?;
+        Ok(())
+    }
+
     /// The executor for statements in this transaction. Static SQL through it must carry
     /// [`TenantTx::tenant_predicate`] (spec p1/02, R9).
     pub fn conn(&mut self) -> TenantConn<'_> {

@@ -1,0 +1,64 @@
+{
+  "name": "erasure-rules",
+  "displayName": "Erasure rules",
+  "description": "Which referencing records an erasure of a subject pulls in or keeps out (kn-dev spec p10/08 R24). A security-grade config change.",
+  "table": "erasure_rule",
+  "moduleWrite": "user",
+  "naturalKey": [
+    "collectionId",
+    "referenceField"
+  ],
+  "naturalKeySeparator": ":",
+  "displayField": "referenceField",
+  "immutableFields": [
+    "collectionId",
+    "referenceField"
+  ],
+  "readPermission": [
+    "CUSTOMIZE_APPLICATION"
+  ],
+  "writePermission": [
+    "CUSTOMIZE_APPLICATION"
+  ],
+  "agent": {
+    "read": true,
+    "write": "plan",
+    "detail": "A rule widens or narrows what an erasure destroys: an agent drafts plans a person approves (kn-dev spec p10/08 R24)."
+  },
+  "fields": [
+    {
+      "name": "collectionId",
+      "type": "MASTER_DETAIL",
+      "required": true,
+      "reference": {
+        "collection": "collections",
+        "relationshipName": "Erasure Rules",
+        "inverseName": "erasureRules"
+      },
+      "description": "The collection whose reference field the rule names. Immutable."
+    },
+    {
+      "name": "referenceField",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 100
+      },
+      "description": "A LOOKUP or MASTER_DETAIL field of the collection."
+    },
+    {
+      "name": "action",
+      "type": "STRING",
+      "required": true,
+      "enum": [
+        "include",
+        "exclude"
+      ],
+      "validation": {
+        "maxLength": 7
+      },
+      "access": true,
+      "description": "include pulls the referencing record into the erasure set; exclude keeps a master-detail child out."
+    }
+  ]
+}

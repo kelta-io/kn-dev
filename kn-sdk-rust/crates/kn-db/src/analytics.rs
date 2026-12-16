@@ -511,7 +511,8 @@ fn data_view_sql(scope_schema: &SchemaName, tenant: TenantId, view: &DataView) -
     dead.push(format!("true AS {}", quote_identifier(DELETED_COLUMN)));
     dead.push(format!("'D'::text AS {}", quote_identifier(CHANGE_KIND_COLUMN)));
     let mut dead_sql = format!(
-        "SELECT {} FROM public.record_tombstone AS k WHERE k.tenant_id = '{tenant}'::uuid AND k.collection = {tombstone_collection}",
+        "SELECT {} FROM public.record_tombstone AS k WHERE k.tenant_id = '{tenant}'::uuid AND k.collection = {tombstone_collection} \
+         AND k.erasure_mode IS DISTINCT FROM 'anonymize'",
         dead.join(", ")
     );
     if let Some(node) = view.subtree {

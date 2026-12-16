@@ -1,0 +1,122 @@
+{
+  "name": "retention-policies",
+  "displayName": "Retention policies",
+  "description": "Per collection, which records expire, when, and whether they are anonymized or deleted (kn-dev spec p10/08 R5-R10). Inert until activated; the job core.retention.apply runs them, as a dry run first (retention.policies.dry-run). Changing one is a security-grade config change.",
+  "table": "retention_policy",
+  "moduleWrite": "user",
+  "naturalKey": [
+    "collectionId",
+    "name"
+  ],
+  "naturalKeySeparator": ":",
+  "displayField": "name",
+  "immutableFields": [
+    "collectionId"
+  ],
+  "readPermission": [
+    "CUSTOMIZE_APPLICATION"
+  ],
+  "writePermission": [
+    "CUSTOMIZE_APPLICATION"
+  ],
+  "agent": {
+    "read": true,
+    "write": "plan",
+    "detail": "A policy destroys data for good: an agent drafts plans a person approves (kn-dev spec p10/08 R10)."
+  },
+  "fields": [
+    {
+      "name": "collectionId",
+      "type": "MASTER_DETAIL",
+      "required": true,
+      "reference": {
+        "collection": "collections",
+        "relationshipName": "Retention Policies",
+        "inverseName": "retentionPolicies"
+      },
+      "description": "The user collection the policy belongs to. Immutable."
+    },
+    {
+      "name": "name",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 100
+      },
+      "description": "Unique in the collection."
+    },
+    {
+      "name": "description",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 500
+      },
+      "description": "What the policy is for."
+    },
+    {
+      "name": "active",
+      "type": "BOOLEAN",
+      "required": true,
+      "default": false,
+      "access": true,
+      "description": "A new policy is inert until activated."
+    },
+    {
+      "name": "basisField",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 100
+      },
+      "access": true,
+      "description": "A date or datetime field of the collection, or createdAt or updatedAt."
+    },
+    {
+      "name": "retainDays",
+      "type": "INTEGER",
+      "required": true,
+      "validation": {
+        "min": 1,
+        "max": 36500
+      },
+      "access": true,
+      "description": "The record expires when basisField plus retainDays is in the past (1-36500)."
+    },
+    {
+      "name": "condition",
+      "type": "TEXT",
+      "widget": "formula.boolean",
+      "access": true,
+      "description": "An optional boolean formula over the collection's own fields; a null result does not apply."
+    },
+    {
+      "name": "action",
+      "type": "STRING",
+      "required": true,
+      "enum": [
+        "anonymize",
+        "delete"
+      ],
+      "validation": {
+        "maxLength": 10
+      },
+      "access": true,
+      "description": "anonymize or delete."
+    },
+    {
+      "name": "attachments",
+      "type": "STRING",
+      "required": true,
+      "default": "delete",
+      "enum": [
+        "delete",
+        "keep"
+      ],
+      "validation": {
+        "maxLength": 6
+      },
+      "access": true,
+      "description": "delete or keep the record's attachments when it is erased."
+    }
+  ]
+}

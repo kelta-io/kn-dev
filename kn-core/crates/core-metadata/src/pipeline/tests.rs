@@ -1072,6 +1072,7 @@ async fn seal_check_order(pool: PgPoolOptions, connect: PgConnectOptions) {
         allowed_fields: Vec::new(),
         override_by: None,
         message: "sealed".to_owned(),
+        allow_erasure: true,
     }];
     let user = f.user();
     let stale: &(dyn Fn(&Record) -> Result<(), WriteError> + Send + Sync) =

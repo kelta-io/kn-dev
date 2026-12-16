@@ -1361,6 +1361,201 @@ eventTypes:
     detailsSchema: {"type": "object", "additionalProperties": false, "required": ["collection", "lifecycle", "change"], "properties": {"collection": {"type": "string", "minLength": 1, "maxLength": 63}, "lifecycle": {"type": "string", "minLength": 1, "maxLength": 100}, "change": {"enum": ["created", "updated", "deleted"]}}}
     since: p10/01
     examples: [examples/audit.lifecycle.changed.json]
+  - eventType: erasure-request.created
+    displayName: "Erasure request created"
+    description: "An erasure request was filed (kn-dev spec p10/08 R38). The target is the erasure-requests row; details name the subject's collection, the mode and the reason key; never a value or the note."
+    category: erasure
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.erasure-request.created
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: info
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["subjectCollection", "mode", "reasonKey"], "properties": {"subjectCollection": {"type": "string", "maxLength": 63}, "mode": {"enum": ["anonymize", "delete"]}, "reasonKey": {"type": "string", "maxLength": 100}}}
+    since: p10/08
+    examples: [examples/audit.erasure-request.created.json]
+  - eventType: erasure-request.planned
+    displayName: "Erasure request planned"
+    description: "The plan of an erasure request finished (kn-dev spec p10/08 R38). Details hold the total and the status."
+    category: erasure
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.erasure-request.planned
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: info
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["total"], "properties": {"total": {"type": "integer", "minimum": 0}}}
+    since: p10/08
+    examples: [examples/audit.erasure-request.planned.json]
+  - eventType: erasure-request.confirmed
+    displayName: "Erasure request confirmed"
+    description: "An erasure request was confirmed and will run at notBefore (kn-dev spec p10/08 R38)."
+    category: erasure
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.erasure-request.confirmed
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: warning
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["total"], "properties": {"total": {"type": "integer", "minimum": 0}}}
+    since: p10/08
+    examples: [examples/audit.erasure-request.confirmed.json]
+  - eventType: erasure-request.cancelled
+    displayName: "Erasure request cancelled"
+    description: "An erasure request was cancelled before it ran (kn-dev spec p10/08 R38)."
+    category: erasure
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.erasure-request.cancelled
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: info
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["from"], "properties": {"from": {"type": "string", "maxLength": 20}}}
+    since: p10/08
+    examples: [examples/audit.erasure-request.cancelled.json]
+  - eventType: erasure-request.completed
+    displayName: "Erasure request completed"
+    description: "An erasure request ended COMPLETED (kn-dev spec p10/08 R38). Details hold the counts of erased records."
+    category: erasure
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.erasure-request.completed
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: warning
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["erased"], "properties": {"erased": {"type": "integer", "minimum": 0}}}
+    since: p10/08
+    examples: [examples/audit.erasure-request.completed.json]
+  - eventType: erasure-request.partial
+    displayName: "Erasure request partial"
+    description: "An erasure request ended PARTIAL: some records were held, sealed, locked, outside reach or blocked (kn-dev spec p10/08 R38)."
+    category: erasure
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.erasure-request.partial
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: warning
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["erased", "kept"], "properties": {"erased": {"type": "integer", "minimum": 0}, "kept": {"type": "integer", "minimum": 0}}}
+    since: p10/08
+    examples: [examples/audit.erasure-request.partial.json]
+  - eventType: erasure-request.failed
+    displayName: "Erasure request failed"
+    description: "An erasure request ended FAILED after the job's retries (kn-dev spec p10/08 R38)."
+    category: erasure
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.erasure-request.failed
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: warning
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["erased"], "properties": {"erased": {"type": "integer", "minimum": 0}}}
+    since: p10/08
+    examples: [examples/audit.erasure-request.failed.json]
+  - eventType: legal-hold.placed
+    displayName: "Legal hold placed"
+    description: "A legal hold was placed (kn-dev spec p10/08 R38). The target is the legal-holds row; details hold the scope type, the collection name and the flags, never the reason."
+    category: erasure
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.legal-hold.placed
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: warning
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["scopeType", "freezeUpdates", "suspendAuditRetention"], "properties": {"scopeType": {"enum": ["subject", "collection"]}, "collection": {"type": ["string", "null"], "maxLength": 63}, "freezeUpdates": {"type": "boolean"}, "suspendAuditRetention": {"type": "boolean"}}}
+    since: p10/08
+    examples: [examples/audit.legal-hold.placed.json]
+  - eventType: legal-hold.changed
+    displayName: "Legal hold changed"
+    description: "A legal hold was changed (kn-dev spec p10/08 R38). Details as legal-hold.placed; never the reason."
+    category: erasure
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.legal-hold.changed
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: warning
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["scopeType", "freezeUpdates", "suspendAuditRetention"], "properties": {"scopeType": {"enum": ["subject", "collection"]}, "collection": {"type": ["string", "null"], "maxLength": 63}, "freezeUpdates": {"type": "boolean"}, "suspendAuditRetention": {"type": "boolean"}}}
+    since: p10/08
+    examples: [examples/audit.legal-hold.changed.json]
+  - eventType: legal-hold.released
+    displayName: "Legal hold released"
+    description: "A legal hold was released by a person or at its expiry (kn-dev spec p10/08 R29, R38)."
+    category: erasure
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.legal-hold.released
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: info
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["by"], "properties": {"by": {"enum": ["user", "system"]}}}
+    since: p10/08
+    examples: [examples/audit.legal-hold.released.json]
+  - eventType: retention-policy.changed
+    displayName: "Retention policy changed"
+    description: "A retention policy was created, changed or deleted (kn-dev spec p10/08 R10, R38)."
+    category: config
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.retention-policy.changed
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: warning
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["collection", "policy", "change"], "properties": {"collection": {"type": "string", "minLength": 1, "maxLength": 63}, "policy": {"type": "string", "minLength": 1, "maxLength": 100}, "change": {"enum": ["created", "updated", "deleted"]}}}
+    since: p10/08
+    examples: [examples/audit.retention-policy.changed.json]
+  - eventType: erasure-rule.changed
+    displayName: "Erasure rule changed"
+    description: "An erasure rule was created, changed or deleted (kn-dev spec p10/08 R24, R38)."
+    category: config
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.erasure-rule.changed
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: warning
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["collection", "referenceField", "change"], "properties": {"collection": {"type": "string", "minLength": 1, "maxLength": 63}, "referenceField": {"type": "string", "minLength": 1, "maxLength": 100}, "change": {"enum": ["created", "updated", "deleted"]}}}
+    since: p10/08
+    examples: [examples/audit.erasure-rule.changed.json]
+  - eventType: retention.applied
+    displayName: "Retention applied"
+    description: "core.retention.apply erased records under one policy in one run (kn-dev spec p10/08 R8, R38). Details hold counts."
+    category: erasure
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.retention.applied
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: info
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["collection", "policy", "erased", "deleted", "anonymized", "held"], "properties": {"collection": {"type": "string", "maxLength": 63}, "policy": {"type": "string", "maxLength": 100}, "erased": {"type": "integer", "minimum": 0}, "deleted": {"type": "integer", "minimum": 0}, "anonymized": {"type": "integer", "minimum": 0}, "held": {"type": "integer", "minimum": 0}}}
+    since: p10/08
+    examples: [examples/audit.retention.applied.json]
   - eventType: data-snapshot.captured
     displayName: "Data snapshot captured"
     description: "A capture pinned settings, config items and records (kn-dev spec p10/07 R24). The target is the data-snapshots row; details hold the spec, the digest and the item counts by kind, never a value. The digest is the independent anchor of `_verify`."

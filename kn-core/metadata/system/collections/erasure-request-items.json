@@ -1,0 +1,74 @@
+{
+  "name": "erasure-request-items",
+  "displayName": "Erasure request items",
+  "description": "One record of a request's erasure set and its outcome (kn-dev spec p10/08 R25): ids, never a value. Read at a root binding.",
+  "table": "erasure_request_item",
+  "kind": "log",
+  "readOnly": true,
+  "fieldGrants": false,
+  "readPermission": [
+    "ERASE_PERSONAL_DATA",
+    "VIEW_SETUP"
+  ],
+  "agent": {
+    "read": false,
+    "write": "never",
+    "reason": "refused",
+    "detail": "An erasure is a person's act (kn-dev spec p10/08 R27)."
+  },
+  "fields": [
+    {
+      "name": "request",
+      "type": "LOOKUP",
+      "column": "request_id",
+      "required": true,
+      "systemMaintained": true,
+      "reference": {
+        "collection": "erasure-requests"
+      },
+      "description": "The request."
+    },
+    {
+      "name": "collection",
+      "type": "STRING",
+      "required": true,
+      "systemMaintained": true,
+      "validation": {
+        "maxLength": 63
+      },
+      "description": "The record's collection name."
+    },
+    {
+      "name": "record",
+      "type": "LOOKUP",
+      "column": "record_id",
+      "required": true,
+      "systemMaintained": true,
+      "reference": {
+        "typeField": "collection"
+      },
+      "description": "The record: polymorphic, its type is collection."
+    },
+    {
+      "name": "depth",
+      "type": "INTEGER",
+      "systemMaintained": true,
+      "description": "Its distance from the subject."
+    },
+    {
+      "name": "outcome",
+      "type": "STRING",
+      "systemMaintained": true,
+      "validation": {
+        "maxLength": 20
+      },
+      "description": "erased, anonymized-instead, skipped-already, held, sealed, locked, blocked-in-use, outside-reach or failed; null until it runs."
+    },
+    {
+      "name": "at",
+      "type": "DATETIME",
+      "systemMaintained": true,
+      "description": "When it ran."
+    }
+  ]
+}

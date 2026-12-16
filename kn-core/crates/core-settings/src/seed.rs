@@ -215,6 +215,18 @@ mod tests {
         ),
         ("query.metrics.drivers-top", r#"5"#, "P T N", "platform", false),
         ("calendar.week-start", r#"1"#, "P T N", "client", false),
+        // Kn-dev spec p10/08 C10: retention, erasure and legal hold.
+        ("retention.max-policies-per-collection", r#"10"#, "P T N", "admin", false),
+        ("retention.policies.dry-run", r#"true"#, "P N", "admin", false),
+        ("retention.batch-size", r#"200"#, "P T N", "admin", false),
+        ("retention.max-batches", r#"50"#, "P T N", "admin", false),
+        ("erasure.grace-days", r#"0"#, "P T N", "admin", false),
+        ("erasure.max-set-size", r#"100000"#, "P T N", "admin", false),
+        ("erasure.max-depth", r#"5"#, "P T N", "admin", false),
+        ("erasure.max-open-requests", r#"5"#, "P T N", "admin", false),
+        ("erasure.batch-size", r#"100"#, "P T N", "admin", false),
+        ("legal-hold.max-active", r#"100"#, "P T N", "admin", false),
+        ("legal-hold.max-depth", r#"5"#, "P T N", "admin", false),
         // Kn-dev spec p10/17 C9.
         ("analytics.enabled", r#"false"#, "P", "platform", false),
         ("analytics.pii.allowed", r#"false"#, "P T N", "admin", true),
@@ -2053,6 +2065,7 @@ mod tests {
             "audit.retention.dry-run",
             "pat.retention.max-age-days",
             "pat.retention.dry-run",
+            "retention.policies.dry-run",
         ] {
             let d = find(&defs, key).unwrap_or_else(|| panic!("{key} is not defined"));
             assert!(d.guard, "{key} is a guard setting");

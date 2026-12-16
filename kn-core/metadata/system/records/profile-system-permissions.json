@@ -26,6 +26,8 @@
     {"profileId": "System Administrator", "permissionName": "MANAGE_ORG_TREE"},
     {"profileId": "System Administrator", "permissionName": "OFFBOARD_ORG_NODES"},
     {"profileId": "System Administrator", "permissionName": "OVERRIDE_SEAL"},
+    {"profileId": "System Administrator", "permissionName": "ERASE_PERSONAL_DATA"},
+    {"profileId": "System Administrator", "permissionName": "MANAGE_LEGAL_HOLDS"},
     {"profileId": "System Administrator", "permissionName": "MANAGE_DOMAINS"},
     {"profileId": "System Administrator", "permissionName": "MANAGE_SHARING"},
     {"profileId": "System Administrator", "permissionName": "MANAGE_USERS"},

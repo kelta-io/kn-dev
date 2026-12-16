@@ -1512,6 +1512,48 @@ codes:
     detail: "A published analytics schema failed its catalog check"
     since: p10/17
     description: "The catalog self-check of kn-dev spec p10/17 R38 found a published object that is not a tenant-literal view owned by `kn_platform`. The schema's grants are revoked at once and the declaration is `blocked`. `meta.problem` names the object."
+  - code: RECORD_ON_HOLD
+    status: 409
+    title: Conflict
+    detail: "The record is on legal hold"
+    since: p10/08
+    description: "(kn-dev spec p10/08 R31, R32) A delete of a record that an active legal hold matches, by a user, a flow, a bulk delete or a cascade (one refused write, rolled back), and an update of a held record whose hold has `freezeUpdates`, unless the caller holds `MANAGE_LEGAL_HOLDS`. Answered after the owner scope's `404` and before the stale-write `412`. `meta.hold` is the first matching hold's `name`, never its reason."
+  - code: RECORD_ERASED
+    status: 409
+    title: Conflict
+    detail: "The record's personal data was erased"
+    since: p10/08
+    description: "(kn-dev spec p10/08 R37) An update of an erased record that sets a field the erasure cleared or replaced to anything but its current value. Updates of other fields are unaffected; a create for the same person is a new record. `meta.fields` names the refused fields."
+  - code: ERASURE_SET_TOO_LARGE
+    status: 409
+    title: Conflict
+    detail: "The erasure set is larger than erasure.max-set-size"
+    since: p10/08
+    description: "(kn-dev spec p10/08 R20) An erasure request whose set, following the erasure rules to `erasure.max-depth`, passes `erasure.max-set-size`. `meta.setting` and `meta.limit`. Narrow the set with erasure rules or run it in parts."
+  - code: ERASURE_PLAN_STALE
+    status: 409
+    title: Conflict
+    detail: "The plan changed since it was read"
+    since: p10/08
+    description: "(kn-dev spec p10/08 R23) A confirm whose `confirmCounts` differs from the plan's total because the set changed. A fresh plan is queued; read it and confirm again."
+  - code: ERASURE_USER_ACTIVE
+    status: 409
+    title: Conflict
+    detail: "This user cannot be erased"
+    since: p10/08
+    description: "(kn-dev spec p10/08 R18) An erasure of a `users` record who holds a platform-admin grant, is a `SERVICE` user or is the requester. Deleting a user is not offered."
+  - code: ERASURE_REQUIRED_FIELD
+    status: 400
+    title: Bad Request
+    detail: "A required field cannot be cleared"
+    since: p10/08
+    description: "(kn-dev spec p10/08 R3) A `fields` write whose effective erasure is `clear` (explicit, or by its classification) on a `required` field with no replacement, at the field's `erasureAction`. `meta.field`. Pick `replace`, or drop `required`."
+  - code: ERASURE_NEEDS_SESSION
+    status: 403
+    title: Forbidden
+    detail: "Erasing data and managing legal holds need a signed-in session"
+    since: p10/08
+    description: "(kn-dev spec p10/08 R21, R29) A write of an `erasure-requests` or `legal-holds` row by a caller whose `amr` is not `oidc`: a personal access token, a delegated, service or connected app's token."
   - code: APPROVAL_PENDING
     status: 409
     title: Conflict
@@ -2549,6 +2591,18 @@ constraints:
   - code: lifecycleEngineStage
     since: p10/06
     description: "A lifecycle of `calculation-runs` that removes or renames an engine stage or adds a transition out of a terminal one (kn-dev spec p10/06 R8)."
+  - code: retentionPolicy
+    since: p10/08
+    description: "A `retention-policies` row whose `basisField` is not a date, datetime, `createdAt` or `updatedAt` field of its collection, whose `condition` does not compile or reads a protected field, or whose collection is a system collection or already holds `retention.max-policies-per-collection` policies, pointer at the member (kn-dev spec p10/08 R5, R6)."
+  - code: erasureRule
+    since: p10/08
+    description: "An `erasure-rules` row whose `referenceField` is not a LOOKUP or MASTER_DETAIL field of its collection, pointer `/data/attributes/referenceField` (kn-dev spec p10/08 R24)."
+  - code: erasureAttribute
+    since: p10/08
+    description: "A `fields` write with `erasureReplacement` and no `replace`, `replace` on a field type that is not string-storage, a replacement that fails the field's own checks, or `keep` on a `secret` field, pointer at the member (kn-dev spec p10/08 R2)."
+  - code: legalHold
+    since: p10/08
+    description: "A `legal-holds` row whose scope members do not fit its `scopeType`, whose subject or collection does not exist, or whose `condition` does not compile, pointer at the member (kn-dev spec p10/08 R28)."
   - code: calendarNotSpecified
     since: p10/20
     description: "An evaluation that names no `calendar` while `calendar.default` resolves to nothing at the caller's node, pointer `/data/attributes/calendar` (kn-dev spec p10/20 R2)."

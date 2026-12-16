@@ -552,6 +552,11 @@ fn collections_collection() -> CollectionSpec {
                         "Ledger: {\"account\", \"amount\", \"effectiveDate\", \"dimensions\"} names the fields of an \
                          append-only ledger of entries posted in balanced groups; empty when the collection is not a ledger.",
                     ),
+                // Kn-dev spec p10/08 R13.
+                field("erasureDeleteAllowed", "BOOLEAN").default_value(json!(true)).describe(
+                    "Whether an erasure may delete the collection's records; false anonymizes them instead. A ledger \
+                     is always false.",
+                ),
                 field("ownerField", "STRING").max(100).access().describe(
                     "Field holding the owning user's id (a lookup to users, or createdBy); empty when records are \
                      not owned.",
@@ -777,6 +782,14 @@ fn fields() -> CollectionSpec {
                     .describe(
                         "pii, sensitive or secret. A secret is encrypted and never served; it is fixed at creation.",
                     ),
+                // Kn-dev spec p10/08 R1, R4: read when an erasure runs, so they change after creation.
+                field("erasureAction", "STRING").one_of(&["clear", "replace", "keep"]).describe(
+                    "What an erasure does to the value: clear, replace or keep. Blank: clear for a classified field, keep \
+                     for any other.",
+                ),
+                field("erasureReplacement", "STRING").max(200).describe(
+                    "The value replace writes; {id} is the record id. Only with erasureAction replace.",
+                ),
             ],
         )
     }

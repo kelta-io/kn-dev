@@ -519,6 +519,38 @@ pub const CORE_FILES: &[(&str, &str)] = &[
         include_str!("../../../metadata/system/collections/record-transitions.json"),
     ),
     (
+        "collections/retention-policies.json",
+        include_str!("../../../metadata/system/collections/retention-policies.json"),
+    ),
+    (
+        "collections/erasure-rules.json",
+        include_str!("../../../metadata/system/collections/erasure-rules.json"),
+    ),
+    (
+        "collections/erasure-reasons.json",
+        include_str!("../../../metadata/system/collections/erasure-reasons.json"),
+    ),
+    (
+        "collections/legal-holds.json",
+        include_str!("../../../metadata/system/collections/legal-holds.json"),
+    ),
+    (
+        "collections/erasure-requests.json",
+        include_str!("../../../metadata/system/collections/erasure-requests.json"),
+    ),
+    (
+        "collections/erasure-request-items.json",
+        include_str!("../../../metadata/system/collections/erasure-request-items.json"),
+    ),
+    (
+        "collections/erasure-tombstones.json",
+        include_str!("../../../metadata/system/collections/erasure-tombstones.json"),
+    ),
+    (
+        "records/erasure-reasons.json",
+        include_str!("../../../metadata/system/records/erasure-reasons.json"),
+    ),
+    (
         "collections/seal-rules.json",
         include_str!("../../../metadata/system/collections/seal-rules.json"),
     ),

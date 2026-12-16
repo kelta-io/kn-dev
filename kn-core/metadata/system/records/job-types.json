@@ -1281,7 +1281,10 @@
           "changed"
         ],
         "properties": {
-          "changed": {"type": "integer", "minimum": 0}
+          "changed": {
+            "type": "integer",
+            "minimum": 0
+          }
         }
       },
       "timeoutSeconds": 600,
@@ -1311,7 +1314,12 @@
           "rotated"
         ],
         "properties": {
-          "rotated": {"type": "array", "items": {"type": "string"}}
+          "rotated": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
         }
       },
       "timeoutSeconds": 600,
@@ -1341,7 +1349,9 @@
           "complete"
         ],
         "properties": {
-          "complete": {"type": "boolean"}
+          "complete": {
+            "type": "boolean"
+          }
         }
       },
       "timeoutSeconds": 3600,
@@ -1350,6 +1360,205 @@
         "backoffSeconds": 60
       },
       "since": "p10/18"
+    },
+    {
+      "key": "core.retention.apply",
+      "displayName": "Retention apply",
+      "description": "Erases the records every active retention policy has expired: anonymize or delete, each through the erasure operation, held records skipped and counted (kn-dev spec p10/08 R8). Dry-run counts only (retention.policies.dry-run).",
+      "owner": "core",
+      "scopes": [
+        "tenant"
+      ],
+      "runsAs": "system",
+      "parametersSchema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "dryRun",
+          "cutoff",
+          "policies",
+          "remaining"
+        ],
+        "properties": {
+          "dryRun": {
+            "type": "boolean"
+          },
+          "cutoff": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "policies": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "collection",
+                "policy",
+                "matched",
+                "erased",
+                "deleted",
+                "anonymized",
+                "held",
+                "sealed",
+                "locked",
+                "failed"
+              ],
+              "properties": {
+                "collection": {
+                  "type": "string"
+                },
+                "policy": {
+                  "type": "string"
+                },
+                "matched": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "erased": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "deleted": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "anonymized": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "held": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "sealed": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "locked": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "failed": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "remaining": {
+            "type": "boolean"
+          }
+        }
+      },
+      "timeoutSeconds": 3600,
+      "retry": {
+        "maxAttempts": 3,
+        "backoffSeconds": 60
+      },
+      "since": "p10/08"
+    },
+    {
+      "key": "core.erasure.plan",
+      "displayName": "Erasure plan",
+      "description": "Computes an erasure request's set and counts and moves it from PLANNING to PLANNED (kn-dev spec p10/08 R21).",
+      "owner": "core",
+      "scopes": [
+        "tenant"
+      ],
+      "runsAs": "system",
+      "parametersSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "requestId"
+        ],
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "erased": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "timeoutSeconds": 600,
+      "retry": {
+        "maxAttempts": 3,
+        "backoffSeconds": 60
+      },
+      "since": "p10/08"
+    },
+    {
+      "key": "core.erasure.execute",
+      "displayName": "Erasure execute",
+      "description": "Erases a confirmed request's set in dependency order, in pages, resumable from its cursor, and writes its report (kn-dev spec p10/08 R25).",
+      "owner": "core",
+      "scopes": [
+        "tenant"
+      ],
+      "runsAs": "system",
+      "parametersSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "requestId"
+        ],
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "erased": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "timeoutSeconds": 3600,
+      "retry": {
+        "maxAttempts": 3,
+        "backoffSeconds": 60
+      },
+      "since": "p10/08"
     }
   ]
 }

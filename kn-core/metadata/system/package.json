@@ -62,6 +62,8 @@
     "vault",
     "wasm",
     "protection",
-    "kms"
+    "kms",
+    "erasure",
+    "legal-hold"
   ]
 }

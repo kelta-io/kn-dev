@@ -1,0 +1,85 @@
+{
+  "name": "erasure-tombstones",
+  "displayName": "Erasure tombstones",
+  "description": "One row per erased record (kn-dev spec p10/08 R16): its id and the erased field names, never a value. It is the p10/17 deletion tombstone's table, so a hard delete also leaves a row with no mode. Rows are never deleted; `kn erasure reapply` replays them after a restore.",
+  "table": "record_tombstone",
+  "kind": "log",
+  "readOnly": true,
+  "fieldGrants": false,
+  "readPermission": [
+    "ERASE_PERSONAL_DATA",
+    "VIEW_SETUP"
+  ],
+  "agent": {
+    "read": false,
+    "write": "never",
+    "reason": "refused",
+    "detail": "An erasure is a person's act (kn-dev spec p10/08 R27)."
+  },
+  "fields": [
+    {
+      "name": "collection",
+      "type": "STRING",
+      "required": true,
+      "systemMaintained": true,
+      "validation": {
+        "maxLength": 63
+      },
+      "description": "The erased record's collection name."
+    },
+    {
+      "name": "record",
+      "type": "LOOKUP",
+      "column": "record_id",
+      "required": true,
+      "systemMaintained": true,
+      "reference": {
+        "typeField": "collection"
+      },
+      "description": "The record: polymorphic, its type is collection."
+    },
+    {
+      "name": "mode",
+      "type": "STRING",
+      "column": "erasure_mode",
+      "systemMaintained": true,
+      "validation": {
+        "maxLength": 20
+      },
+      "description": "anonymize, delete or anonymized-instead; null for a plain delete."
+    },
+    {
+      "name": "fields",
+      "type": "JSON",
+      "column": "erased_fields",
+      "systemMaintained": true,
+      "description": "The erased field names."
+    },
+    {
+      "name": "request",
+      "type": "LOOKUP",
+      "column": "request_id",
+      "systemMaintained": true,
+      "reference": {
+        "collection": "erasure-requests"
+      },
+      "description": "The erasure request, when one erased it."
+    },
+    {
+      "name": "policy",
+      "type": "STRING",
+      "systemMaintained": true,
+      "validation": {
+        "maxLength": 100
+      },
+      "description": "The retention policy, when one erased it."
+    },
+    {
+      "name": "erasedAt",
+      "type": "DATETIME",
+      "column": "deleted_at",
+      "systemMaintained": true,
+      "description": "When."
+    }
+  ]
+}

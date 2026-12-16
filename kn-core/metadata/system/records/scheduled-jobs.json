@@ -288,6 +288,17 @@
       "active": true,
       "overlap": "skip",
       "missedRuns": "once"
+    },
+    {
+      "name": "retention-apply",
+      "description": "Applies the active retention policies (kn-dev spec p10/08 R8).",
+      "jobType": "core.retention.apply",
+      "parameters": {},
+      "cron": "35 3 * * *",
+      "timeZone": "UTC",
+      "active": true,
+      "overlap": "skip",
+      "missedRuns": "once"
     }
   ]
 }

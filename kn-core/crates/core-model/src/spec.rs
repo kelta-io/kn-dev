@@ -431,6 +431,39 @@ pub struct FormulaSpec {
     pub return_type: FormulaReturnType,
 }
 
+/// What an erasure does to a field's value (kn-dev spec p10/08 R1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ErasureAction {
+    /// The value, and its companion columns, become null.
+    Clear,
+    /// The value becomes the field's `erasureReplacement`, `{id}` replaced by the record id.
+    Replace,
+    /// The value stays.
+    Keep,
+}
+
+impl ErasureAction {
+    /// The action as stored and served.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Clear => "clear",
+            Self::Replace => "replace",
+            Self::Keep => "keep",
+        }
+    }
+
+    /// The action `text` names.
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "clear" => Some(Self::Clear),
+            "replace" => Some(Self::Replace),
+            "keep" => Some(Self::Keep),
+            _ => None,
+        }
+    }
+}
+
 /// A field's classification (spec p2/21 R15): a closed vocabulary, each value naming enforcement
 /// in code.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -744,6 +777,13 @@ pub struct FieldSpec {
     /// How sensitive the value is (spec p2/21). `secret` is refused in a package.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub classification: Option<Classification>,
+    /// What an erasure does to the value (kn-dev spec p10/08 R1): null is `clear` for a classified
+    /// field and `keep` for any other.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub erasure_action: Option<ErasureAction>,
+    /// The value an erasure's `replace` writes, `{id}` standing for the record id (R2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub erasure_replacement: Option<String>,
     /// Only platform writers set or change it (R6).
     #[serde(default, skip_serializing_if = "is_false")]
     pub system_maintained: bool,
@@ -901,6 +941,8 @@ impl FieldSpec {
             server_only: false,
             encrypted: false,
             classification: None,
+            erasure_action: None,
+            erasure_replacement: None,
             system_maintained: false,
             type_config: None,
             schema: None,

@@ -14,6 +14,7 @@ fn rule(name: &str, condition: &str) -> SealRule {
         allowed_fields: Vec::new(),
         override_by: None,
         message: format!("{name} seals"),
+        allow_erasure: true,
     }
 }
 

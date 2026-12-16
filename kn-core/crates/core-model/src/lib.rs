@@ -53,7 +53,7 @@ pub const RECORD_TRANSITIONS: &str = "record-transitions";
 /// The name of the `seal-rules` collection (kn-dev spec p2/47).
 pub const SEAL_RULES: &str = "seal-rules";
 pub use spec::{
-    Access, AccessWhen, AgentAccess, AgentReason, AgentWrite, AutoNumberScope, AutoNumberSpec, Classification,
+    Access, AccessWhen, AgentAccess, AgentReason, AgentWrite, AutoNumberScope, AutoNumberSpec, Classification, ErasureAction,
     CollectionSpec, DeriveLookup, DeriveSpec, FieldSpec, FlowAccess, FormulaReturnType, FormulaSpec, Kind, ModuleWrite,
     MoneyCurrency, MoneySpec, NativeWrite, OnDelete, OwnerScope, OwnerSpec, ReferenceSpec, RollupCondition,
     RollupFunction, RollupSpec, SchemaFromSpec, SidecarSpec, SystemTreeScope, Tenancy, Within, WritableBy,

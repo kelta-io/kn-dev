@@ -1,0 +1,181 @@
+{
+  "name": "erasure-requests",
+  "displayName": "Erasure requests",
+  "description": "A subject's erasure: plan, confirm, run, report (kn-dev spec p10/08 R21-R27). Needs ERASE_PERSONAL_DATA in a signed-in session; read at a root binding. The row is the regulator's report: it holds no field value and is never deleted.",
+  "table": "erasure_request",
+  "kind": "data",
+  "fieldGrants": false,
+  "readPermission": [
+    "ERASE_PERSONAL_DATA",
+    "VIEW_SETUP"
+  ],
+  "writePermission": [
+    "ERASE_PERSONAL_DATA"
+  ],
+  "agent": {
+    "read": false,
+    "write": "never",
+    "reason": "refused",
+    "detail": "An erasure is a person's act (kn-dev spec p10/08 R27, p8/04 R4)."
+  },
+  "immutableFields": [
+    "subjectCollection",
+    "subjectId",
+    "mode",
+    "reasonKey",
+    "attachments",
+    "note"
+  ],
+  "fields": [
+    {
+      "name": "subjectCollection",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 63
+      },
+      "description": "The subject's collection name."
+    },
+    {
+      "name": "subjectId",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 36,
+        "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+      },
+      "description": "The subject's record id."
+    },
+    {
+      "name": "mode",
+      "type": "STRING",
+      "required": true,
+      "enum": [
+        "anonymize",
+        "delete"
+      ],
+      "validation": {
+        "maxLength": 10
+      },
+      "description": "anonymize or delete."
+    },
+    {
+      "name": "reasonKey",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 100
+      },
+      "description": "A key of the erasure-reasons catalog."
+    },
+    {
+      "name": "attachments",
+      "type": "STRING",
+      "required": true,
+      "default": "delete",
+      "enum": [
+        "delete",
+        "keep"
+      ],
+      "validation": {
+        "maxLength": 6
+      },
+      "description": "delete or keep the attachments of erased records."
+    },
+    {
+      "name": "note",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 500
+      },
+      "description": "At most 500 characters. It must hold no personal data; it is stored in clear."
+    },
+    {
+      "name": "status",
+      "type": "STRING",
+      "required": true,
+      "default": "PLANNING",
+      "enum": [
+        "PLANNING",
+        "PLANNED",
+        "CONFIRMED",
+        "RUNNING",
+        "COMPLETED",
+        "PARTIAL",
+        "FAILED",
+        "CANCELLED"
+      ],
+      "validation": {
+        "maxLength": 10
+      },
+      "description": "PLANNING, PLANNED, CONFIRMED, RUNNING, COMPLETED, PARTIAL, FAILED or CANCELLED."
+    },
+    {
+      "name": "counts",
+      "type": "JSON",
+      "systemMaintained": true,
+      "description": "The plan's and the run's counts per collection; ids never."
+    },
+    {
+      "name": "surfaces",
+      "type": "JSON",
+      "systemMaintained": true,
+      "description": "What the platform erased, announced or retained, per surface (R26)."
+    },
+    {
+      "name": "confirmCounts",
+      "type": "INTEGER",
+      "description": "With status CONFIRMED: the plan's total, so a stale plan is refused."
+    },
+    {
+      "name": "notBefore",
+      "type": "DATETIME",
+      "systemMaintained": true,
+      "description": "The earliest the run starts: confirmation plus erasure.grace-days."
+    },
+    {
+      "name": "requestedBy",
+      "type": "LOOKUP",
+      "column": "requested_by",
+      "systemMaintained": true,
+      "reference": {
+        "collection": "users"
+      },
+      "description": "The requester."
+    },
+    {
+      "name": "confirmedBy",
+      "type": "LOOKUP",
+      "column": "confirmed_by",
+      "systemMaintained": true,
+      "reference": {
+        "collection": "users"
+      },
+      "description": "Who confirmed."
+    },
+    {
+      "name": "plannedAt",
+      "type": "DATETIME",
+      "systemMaintained": true,
+      "description": "When the plan finished."
+    },
+    {
+      "name": "confirmedAt",
+      "type": "DATETIME",
+      "systemMaintained": true,
+      "description": "When it was confirmed."
+    },
+    {
+      "name": "startedAt",
+      "type": "DATETIME",
+      "systemMaintained": true,
+      "description": "When the run started."
+    },
+    {
+      "name": "finishedAt",
+      "type": "DATETIME",
+      "systemMaintained": true,
+      "description": "When it ended."
+    }
+  ]
+}

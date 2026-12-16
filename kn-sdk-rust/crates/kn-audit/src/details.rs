@@ -444,6 +444,32 @@ details! {
     "analytics.replica-lag" => AnalyticsReplicaLag { lag_seconds: i64, max_seconds: i64 }
     /// `lifecycle.changed` (kn-dev spec p10/01 R32): the lifecycle's collection and name, and how it changed.
     "lifecycle.changed" => LifecycleChanged { collection: String, lifecycle: String, change: String }
+    /// `erasure-request.created` (kn-dev spec p10/08 R38): ids, names and counts, never a value.
+    "erasure-request.created" => ErasureRequestCreated { subject_collection: String, mode: String, reason_key: String }
+    /// `erasure-request.planned` (kn-dev spec p10/08 R38): ids, names and counts, never a value.
+    "erasure-request.planned" => ErasureRequestPlanned { total: i64 }
+    /// `erasure-request.confirmed` (kn-dev spec p10/08 R38): ids, names and counts, never a value.
+    "erasure-request.confirmed" => ErasureRequestConfirmed { total: i64 }
+    /// `erasure-request.cancelled` (kn-dev spec p10/08 R38): ids, names and counts, never a value.
+    "erasure-request.cancelled" => ErasureRequestCancelled { from: String }
+    /// `erasure-request.completed` (kn-dev spec p10/08 R38): ids, names and counts, never a value.
+    "erasure-request.completed" => ErasureRequestCompleted { erased: i64 }
+    /// `erasure-request.partial` (kn-dev spec p10/08 R38): ids, names and counts, never a value.
+    "erasure-request.partial" => ErasureRequestPartial { erased: i64, kept: i64 }
+    /// `erasure-request.failed` (kn-dev spec p10/08 R38): ids, names and counts, never a value.
+    "erasure-request.failed" => ErasureRequestFailed { erased: i64 }
+    /// `legal-hold.placed` (kn-dev spec p10/08 R38): ids, names and counts, never a value.
+    "legal-hold.placed" => LegalHoldPlaced { scope_type: String, collection: Option<String>, freeze_updates: bool, suspend_audit_retention: bool }
+    /// `legal-hold.changed` (kn-dev spec p10/08 R38): ids, names and counts, never a value.
+    "legal-hold.changed" => LegalHoldChanged { scope_type: String, collection: Option<String>, freeze_updates: bool, suspend_audit_retention: bool }
+    /// `legal-hold.released` (kn-dev spec p10/08 R38): ids, names and counts, never a value.
+    "legal-hold.released" => LegalHoldReleased { by: String }
+    /// `retention-policy.changed` (kn-dev spec p10/08 R38): ids, names and counts, never a value.
+    "retention-policy.changed" => RetentionPolicyChanged { collection: String, policy: String, change: String }
+    /// `erasure-rule.changed` (kn-dev spec p10/08 R38): ids, names and counts, never a value.
+    "erasure-rule.changed" => ErasureRuleChanged { collection: String, reference_field: String, change: String }
+    /// `retention.applied` (kn-dev spec p10/08 R38): ids, names and counts, never a value.
+    "retention.applied" => RetentionApplied { collection: String, policy: String, erased: i64, deleted: i64, anonymized: i64, held: i64 }
     /// `data-snapshot.captured` (kn-dev spec p10/07 R24): the spec, the digest and the item counts by kind; never a value.
     "data-snapshot.captured" => DataSnapshotCaptured { spec: String, digest: String, settings: i64, config: i64, records: i64, subject_collection: Option<String>, subject_id: Option<Uuid> }
     /// `data-snapshot.deleted` (kn-dev spec p10/07 R14, R20): the spec and `retention` or `manual`.
