@@ -37,6 +37,7 @@
  * scheduled-jobs: b8e3a54e58fe9be5155f4ba40f1f60e006bc6edf15a56d149bcd92ddee1d9d33
  * seal-rules: 0bfbf8d644414f4f0dfd248dfbe52e0f31b5ded9d553fbd7cb8368fdc423f2ca
  * setting-values: 917034cd7c0154591839ce56c7c834cf0c4dd102da06a874c1fa766f13f4a094
+ * snapshot-specs: 1c7b242d4c158536d70fb9329f080e9f402cf5798ae04fdfadad5e32e859b4c2
  * trigger-types: 389373f7e8c5d469378c8b481b64a9661ad3162e01b8cd336f785b5b68dcee6c
  * ui-hierarchies: 213405785759a297a17f6424f1bda76698375ca2b2cf5fad5cce76c6ad52b9bf
  * ui-menus: 5176acbd3cdda4738be860af2423bfff87df72f50e45a2961e518761fca81e6d
@@ -6873,6 +6874,191 @@ export interface SettingValuesUpdate {
   readonly relationships?: Readonly<Record<string, never>>;
 }
 
+export interface SnapshotSpecsAttributes {
+  /**
+   * name
+   * Unique per tenant. Immutable. Lowercase letters, digits, dots, dashes and underscores.
+   * @x-kn-immutable true
+   * @maxLength 100
+   */
+  readonly name: string;
+  /**
+   * description
+   * What the spec pins and for whom.
+   * @maxLength 500
+   */
+  readonly description: string | null;
+  /**
+   * params
+   * The declared parameters: [{name, type (string|integer|boolean|date|uuid), required, default}]. A selector's value may be {"param": name}.
+   * @default []
+   */
+  readonly params: NonNullable<JsonValue> | null;
+  /**
+   * settings
+   * Setting selectors: [{key}] or [{prefix}].
+   * @default []
+   */
+  readonly settings: NonNullable<JsonValue> | null;
+  /**
+   * config
+   * Config selectors: [{type, name}].
+   * @default []
+   */
+  readonly config: NonNullable<JsonValue> | null;
+  /**
+   * records
+   * Record selectors: [{collection, id | filter + limit, sort, fields}]. A filter selector needs a limit.
+   * @default []
+   */
+  readonly records: NonNullable<JsonValue> | null;
+  /**
+   * permission
+   * A permission the capturer must hold besides API_ACCESS; empty is none.
+   * @maxLength 100
+   */
+  readonly permission: string | null;
+  /**
+   * retainDays
+   * Days a snapshot of this spec is kept; empty uses snapshots.default-retain-days; 0 keeps it forever.
+   * @minimum -2147483648
+   * @maximum 2147483647
+   */
+  readonly retainDays: number | null;
+  /**
+   * active
+   * An inactive spec is refused at capture.
+   * @default true
+   */
+  readonly active: boolean | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+export interface SnapshotSpecsRelationships {
+  readonly createdBy: ToOne<'users'>;
+  readonly updatedBy: ToOne<'users'>;
+}
+
+export type SnapshotSpecsRecord = ResourceObject<"snapshot-specs", SnapshotSpecsAttributes, SnapshotSpecsRelationships>;
+
+export interface SnapshotSpecsCreate {
+  readonly attributes: {
+  /**
+   * name
+   * Unique per tenant. Immutable. Lowercase letters, digits, dots, dashes and underscores.
+   * @x-kn-immutable true
+   * @maxLength 100
+   */
+    readonly name: string;
+  /**
+   * description
+   * What the spec pins and for whom.
+   * @maxLength 500
+   */
+    readonly description?: string | null;
+  /**
+   * params
+   * The declared parameters: [{name, type (string|integer|boolean|date|uuid), required, default}]. A selector's value may be {"param": name}.
+   * @default []
+   */
+    readonly params?: NonNullable<JsonValue> | null;
+  /**
+   * settings
+   * Setting selectors: [{key}] or [{prefix}].
+   * @default []
+   */
+    readonly settings?: NonNullable<JsonValue> | null;
+  /**
+   * config
+   * Config selectors: [{type, name}].
+   * @default []
+   */
+    readonly config?: NonNullable<JsonValue> | null;
+  /**
+   * records
+   * Record selectors: [{collection, id | filter + limit, sort, fields}]. A filter selector needs a limit.
+   * @default []
+   */
+    readonly records?: NonNullable<JsonValue> | null;
+  /**
+   * permission
+   * A permission the capturer must hold besides API_ACCESS; empty is none.
+   * @maxLength 100
+   */
+    readonly permission?: string | null;
+  /**
+   * retainDays
+   * Days a snapshot of this spec is kept; empty uses snapshots.default-retain-days; 0 keeps it forever.
+   * @minimum -2147483648
+   * @maximum 2147483647
+   */
+    readonly retainDays?: number | null;
+  /**
+   * active
+   * An inactive spec is refused at capture.
+   * @default true
+   */
+    readonly active?: boolean | null;
+  };
+  readonly relationships?: Readonly<Record<string, never>>;
+}
+
+export interface SnapshotSpecsUpdate {
+  readonly attributes?: {
+  /**
+   * description
+   * What the spec pins and for whom.
+   * @maxLength 500
+   */
+    readonly description?: string | null;
+  /**
+   * params
+   * The declared parameters: [{name, type (string|integer|boolean|date|uuid), required, default}]. A selector's value may be {"param": name}.
+   * @default []
+   */
+    readonly params?: NonNullable<JsonValue> | null;
+  /**
+   * settings
+   * Setting selectors: [{key}] or [{prefix}].
+   * @default []
+   */
+    readonly settings?: NonNullable<JsonValue> | null;
+  /**
+   * config
+   * Config selectors: [{type, name}].
+   * @default []
+   */
+    readonly config?: NonNullable<JsonValue> | null;
+  /**
+   * records
+   * Record selectors: [{collection, id | filter + limit, sort, fields}]. A filter selector needs a limit.
+   * @default []
+   */
+    readonly records?: NonNullable<JsonValue> | null;
+  /**
+   * permission
+   * A permission the capturer must hold besides API_ACCESS; empty is none.
+   * @maxLength 100
+   */
+    readonly permission?: string | null;
+  /**
+   * retainDays
+   * Days a snapshot of this spec is kept; empty uses snapshots.default-retain-days; 0 keeps it forever.
+   * @minimum -2147483648
+   * @maximum 2147483647
+   */
+    readonly retainDays?: number | null;
+  /**
+   * active
+   * An inactive spec is refused at capture.
+   * @default true
+   */
+    readonly active?: boolean | null;
+  };
+  readonly relationships?: Readonly<Record<string, never>>;
+}
+
 export interface TriggerTypesAttributes {
   /**
    * key
@@ -8469,6 +8655,7 @@ declare module '@kn/sdk' {
     "scheduled-jobs": { record: ScheduledJobsRecord; create: ScheduledJobsCreate; update: ScheduledJobsUpdate };
     "seal-rules": { record: SealRulesRecord; create: SealRulesCreate; update: SealRulesUpdate };
     "setting-values": { record: SettingValuesRecord; create: SettingValuesCreate; update: SettingValuesUpdate };
+    "snapshot-specs": { record: SnapshotSpecsRecord; create: SnapshotSpecsCreate; update: SnapshotSpecsUpdate };
     "trigger-types": { record: TriggerTypesRecord; create: TriggerTypesCreate; update: TriggerTypesUpdate };
     "ui-hierarchies": { record: UiHierarchiesRecord; create: UiHierarchiesCreate; update: UiHierarchiesUpdate };
     "ui-menus": { record: UiMenusRecord; create: UiMenusCreate; update: UiMenusUpdate };
@@ -8482,4 +8669,4 @@ declare module '@kn/sdk' {
   }
 }
 
-export const CORE_SCHEMA_IDS: readonly string[] = ["https://schemas.kelta.io/kn-protocol/schemas/config/types/activity-sources.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/apis.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/approval-processes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/auth-methods.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/collections.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/components.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/connected-apps.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/credential-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/credentials.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/currencies.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/document-assets.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/document-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/egress-hosts.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/event-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/field-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/fields.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/flow-tools.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/flows.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/global-picklists.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/job-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/lifecycles.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/list-views.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/member-quotas.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/message-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/metrics.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/node-quotas.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/oidc-providers.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/org-node-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/org-node-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-field-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-object-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-system-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profiles.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/scheduled-jobs.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/seal-rules.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/setting-values.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/trigger-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-hierarchies.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-menus.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-messages.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-routes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-setup-categories.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-slot-assignments.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-themes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-views.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/validation-rules.v1.schema.json"];
+export const CORE_SCHEMA_IDS: readonly string[] = ["https://schemas.kelta.io/kn-protocol/schemas/config/types/activity-sources.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/apis.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/approval-processes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/auth-methods.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/collections.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/components.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/connected-apps.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/credential-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/credentials.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/currencies.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/document-assets.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/document-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/egress-hosts.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/event-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/field-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/fields.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/flow-tools.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/flows.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/global-picklists.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/job-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/lifecycles.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/list-views.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/member-quotas.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/message-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/metrics.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/node-quotas.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/oidc-providers.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/org-node-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/org-node-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-field-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-object-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-system-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profiles.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/scheduled-jobs.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/seal-rules.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/setting-values.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/snapshot-specs.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/trigger-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-hierarchies.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-menus.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-messages.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-routes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-setup-categories.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-slot-assignments.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-themes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-views.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/validation-rules.v1.schema.json"];
