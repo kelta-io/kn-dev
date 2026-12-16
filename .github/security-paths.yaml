@@ -264,6 +264,18 @@ paths:
   - path: /kn-core/crates/core-metadata/src/connectors/
     spec: p10/16
     reason: "the connector save rules: what a connector may name, its record allowlist and when it may be enabled (spec p10/16 R2, R17)."
+  - path: /kn-core/crates/core-protection/
+    spec: p10/18
+    reason: "the key hierarchy: the envelope, the DEK cache, the provider trait and the local KEK (R43)"
+  - path: /kn-core/crates/kn-core/src/protection/
+    spec: p10/18
+    reason: "the key directory, the KMS adapter client, the key actions and the operator commands (R43)"
+  - path: /kn-core/crates/kn-core/migrations/0311_data_keys.sql
+    spec: p10/18
+    reason: "the key tables and their isolation (R2, R43)"
+  - path: /kn-protocol/openapi/external/kms-adapter.v1.yaml
+    spec: p10/18
+    reason: "the KMS adapter protocol core calls (R13, R43)"
   - path: /kn-core/crates/core-vault/
     spec: rule 10
     reason: "kn-core security path (rule 10)"

@@ -165,6 +165,11 @@ impl LocalProvider {
         })
     }
 
+    /// The master new wraps use.
+    pub fn current_master(&self) -> KeyId {
+        self.ring.current()
+    }
+
     /// The id of the master that wrapped `wrapped`, for status output.
     pub fn master_of(wrapped: &[u8]) -> Option<KeyId> {
         (wrapped.len() >= 9 && wrapped[0] == LOCAL_VERSION)

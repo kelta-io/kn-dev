@@ -59,6 +59,8 @@
     "ui",
     "users",
     "vault",
-    "wasm"
+    "wasm",
+    "protection",
+    "kms"
   ]
 }

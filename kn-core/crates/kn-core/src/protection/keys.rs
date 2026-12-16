@@ -630,7 +630,9 @@ impl DbDirectory {
         let target = self.kek_ref();
         let mut changed = 0;
         for row in self.rows(owner).await? {
-            if !row.state.opens() || (row.kek_ref == target && row.provider == self.generator.name()) {
+            let on_current = row.kek_ref == target
+                && (row.provider != "local" || LocalProvider::master_of(&row.wrapped) == Some(self.local.current_master()));
+            if !row.state.opens() || (on_current && row.provider == self.generator.name()) {
                 continue;
             }
             // A row never moves between providers here: only within the one that wrapped it.
@@ -749,7 +751,9 @@ mod tests {
             }
         }
         hits.sort();
-        assert_eq!(hits, vec![std::path::PathBuf::from("src/protection/keys.rs")], "{hits:?}");
+        // The module itself, and its database test (which back-dates a row).
+        let expected = ["src/protection/it.rs", "src/protection/keys.rs"].map(std::path::PathBuf::from);
+        assert_eq!(hits, expected, "{hits:?}");
     }
 
     #[test]
