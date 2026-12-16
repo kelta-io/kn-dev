@@ -191,7 +191,7 @@ pub fn seal(
     pkcs8: &Secret<Vec<u8>>,
 ) -> Result<Vec<u8>, KeyError> {
     let secret: SecretValue = Secret::new(json!({ MEMBER: URL_SAFE_NO_PAD.encode(pkcs8.expose()) }));
-    core_vault::seal(keys, &slot(id, purpose, kid), &secret, MAX_SECRET_BYTES)
+    core_vault::seal_cached(keys, &slot(id, purpose, kid), &secret, MAX_SECRET_BYTES)
         .map(|sealed| sealed.envelope)
         .map_err(|_| KeyError::Seal)
 }
@@ -213,7 +213,7 @@ pub struct Stored<'a> {
 
 /// The PKCS#8 sealed in `stored`, opened under its own slot (rewrap reseals it).
 pub fn open_secret(keys: &FieldKeys, stored: Stored<'_>) -> Result<Secret<Vec<u8>>, KeyError> {
-    let secret = core_vault::open(keys, &slot(stored.id, stored.purpose, stored.kid), stored.envelope)
+    let secret = core_vault::open_cached(keys, &slot(stored.id, stored.purpose, stored.kid), stored.envelope)
         .map_err(KeyError::Open)?;
     let encoded = secret
         .expose()

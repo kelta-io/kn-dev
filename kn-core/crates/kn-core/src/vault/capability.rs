@@ -369,7 +369,7 @@ async fn notify_smtp(state: &VaultState) -> Result<Result<Value, Refusal>, kn_se
         credential_type: SMTP_LOGIN,
         binding,
     };
-    let Ok(secret) = core_vault::open(&state.keys, &slot, &envelope) else {
+    let Ok(secret) = core_vault::open(&state.keys, &slot, &envelope).await else {
         return Ok(Err(refused(UNAVAILABLE, "the credential's envelope does not open")));
     };
     store::mark_used(&mut owner, row.id).await?;

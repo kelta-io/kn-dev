@@ -22,7 +22,7 @@ use core_events::ConfigChange;
 use core_modules::keys::{self as signing_keys, KeyRow};
 use core_modules::ring::{self, KeyError, Purpose};
 use core_outbox::Emitter;
-use core_protection::{FieldKeys, KeyId, OpenFailure};
+use core_protection::{FieldKeys, OpenFailure, Owner, PURPOSE_VAULT};
 use kn_audit::details::PlatformCredentialSecretCleared;
 use kn_audit::{AuditEvent, Target};
 use kn_db::Db;
@@ -49,17 +49,22 @@ pub async fn status_lines(db: &Db, keys: &FieldKeys) -> Result<Vec<VaultStatusLi
     let mut tx = db.begin_platform(TX).await?;
     let counts = signing_keys::envelope_kid_counts(&mut tx).await?;
     tx.commit().await?;
-    Ok(counts
-        .into_iter()
-        .map(|(key_id, rows)| VaultStatusLine {
+    let mut lines = Vec::new();
+    for (key_id, rows) in counts {
+        let known = match super::vault::parse_dek(&key_id) {
+            Some(id) => keys.is_known(Owner::Platform, id).await,
+            None => false,
+        };
+        lines.push(VaultStatusLine {
             scope: "vault",
             tenant_id: None,
             purpose: Some(PURPOSE),
-            known: KeyId::parse(&key_id).is_some_and(|kid| keys.knows(kid)),
+            known,
             key_id,
             rows,
-        })
-        .collect())
+        });
+    }
+    Ok(lines)
 }
 
 fn unreadable(out: &mut impl Write, row: &KeyRow, error: &KeyError) -> std::io::Result<()> {
@@ -75,14 +80,18 @@ fn unreadable(out: &mut impl Write, row: &KeyRow, error: &KeyError) -> std::io::
 
 /// `rewrap`'s module signing keys: the keys still off the current field key afterwards.
 pub async fn rewrap(db: &Db, keys: &FieldKeys, out: &mut impl Write) -> Result<i64, BoxError> {
-    let current = keys.current();
+    let current = keys
+        .current_dek(Owner::Platform, PURPOSE_VAULT)
+        .await
+        .map_err(|e| BoxError::from(format!("no platform vault key: {e:?}")))?;
+    keys.ensure_owner(Owner::Platform).await.map_err(|e| BoxError::from(format!("{e:?}")))?;
     let mut remaining = 0_i64;
     for purpose in Purpose::ALL {
         let mut tx = db.begin_platform(TX).await?;
         // A rotation of this ring waits: it never deletes a row this walk reseals.
         signing_keys::lock(&mut tx, purpose).await?;
         for row in signing_keys::ring(&mut tx, purpose).await? {
-            if core_vault::claimed_kid(&row.envelope) == Some(current) {
+            if core_vault::claimed_dek(&row.envelope) == Some(current) {
                 continue;
             }
             match ring::open_secret(keys, row.stored()) {
@@ -109,9 +118,12 @@ fn refusal(keys: &FieldKeys, row: &KeyRow, unmatched_kid: Option<&str>) -> Optio
     match ring::open(keys, row.stored()) {
         Ok(_) => Some("the key opens"),
         Err(KeyError::Open(OpenFailure::UnknownKey)) => {
-            let named = unmatched_kid.and_then(KeyId::parse);
-            (named.is_none() || named != core_vault::claimed_kid(&row.envelope))
-                .then_some("the key's field key is outside the ring")
+            let named = unmatched_kid.and_then(super::vault::parse_dek);
+            (named.is_none() || named != core_vault::claimed_dek(&row.envelope))
+                .then_some("the key's vault key is outside the key hierarchy")
+        }
+        Err(KeyError::Open(OpenFailure::KeyUnavailable | OpenFailure::KeyRevoked)) => {
+            Some("the key is not available now")
         }
         Err(_) => None,
     }
@@ -130,6 +142,11 @@ pub async fn clear(
     let queue = emitter
         .audit()
         .ok_or_else(|| BoxError::from("clear needs the audit queue"))?;
+    // The platform's keys are cached before the transaction (spec p10/18 R16).
+    keys.current_dek(Owner::Platform, PURPOSE_VAULT)
+        .await
+        .map_err(|e| BoxError::from(format!("no platform vault key: {e:?}")))?;
+    keys.ensure_owner(Owner::Platform).await.map_err(|e| BoxError::from(format!("{e:?}")))?;
     let mut tx = db.begin_platform(TX).await?;
     let Some(purpose) = signing_keys::by_id(&mut tx, id).await?.map(|row| row.purpose) else {
         tx.rollback().await?;

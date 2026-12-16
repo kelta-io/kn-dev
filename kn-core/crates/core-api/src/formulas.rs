@@ -56,6 +56,8 @@ struct Opened {
     values: BTreeMap<String, Value>,
     /// The fields that did not (spec p2/21 R3).
     failed: BTreeSet<String>,
+    /// Why each one did not (spec p10/18 R9).
+    reasons: BTreeMap<String, &'static str>,
     /// The fields a keyless projection left sealed (kn-dev spec p3/06 C8).
     withheld: BTreeSet<String>,
 }
@@ -198,6 +200,30 @@ impl<'a> Projection<'a> {
         self
     }
 
+    /// Makes the DEKs of `sealed` available to the synchronous open (spec p10/18 R8, R16): one
+    /// unwrap per DEK id, single-flight, from the cache or the provider. A key that cannot be had
+    /// is left to the open, which reports its reason and leaves that value out (R9).
+    pub async fn unseal<'s>(self, sealed: impl IntoIterator<Item = &'s Sealed>) -> Self {
+        if let Some((keys, tenant)) = self.keys {
+            for row in sealed {
+                for envelope in row.envelopes() {
+                    // The outcome is cached or absent; the open reads it.
+                    let _ = keys.ensure_envelope(core_protection::Owner::Tenant(tenant), envelope).await;
+                }
+            }
+        }
+        self
+    }
+
+    /// [`Self::unseal`] for one row, by reference.
+    pub async fn ensure_row(&self, sealed: &Sealed) {
+        if let Some((keys, tenant)) = self.keys {
+            for envelope in sealed.envelopes() {
+                let _ = keys.ensure_envelope(core_protection::Owner::Tenant(tenant), envelope).await;
+            }
+        }
+    }
+
     /// Opens what this response serves of `sealed`: the served attributes and the dependency
     /// closure of the served formulas, and nothing else (spec p2/21 R6). A value that does not
     /// open fails alone (R3).
@@ -277,6 +303,7 @@ impl<'a> Projection<'a> {
                 }
                 Err(failure) => {
                     count_failure(self.collection, id, &name, slot.part, failure);
+                    opened.reasons.insert(name.clone(), failure.reason());
                     opened.failed.insert(name);
                 }
             }
@@ -402,6 +429,14 @@ impl<'a> Projection<'a> {
         }
         if !unavailable.is_empty() {
             meta.insert("unavailableFields".to_owned(), json!(unavailable));
+            // Spec p10/18 R9: why, for the reasons a client or an admin can act on.
+            let reasons: Map<String, Value> = unavailable
+                .iter()
+                .filter_map(|name| opened.reasons.get(name).map(|reason| (name.clone(), json!(reason))))
+                .collect();
+            if reasons.values().any(|reason| reason.as_str().is_some_and(|r| r.starts_with("key-"))) {
+                meta.insert("unavailableReasons".to_owned(), Value::Object(reasons));
+            }
         }
         if !protected.is_empty() {
             meta.insert("protectedFields".to_owned(), json!(protected));

@@ -190,6 +190,26 @@ pub const PLATFORM_CREDENTIAL_TESTS_PATH: &str = "/{slug}/api/admin/platform-cre
 pub const PLATFORM_CREDENTIAL_TEST_PATH: &str = "/{slug}/api/admin/platform-credential-tests/{id}";
 
 /// The platform lists' parameters: pages and their one filter.
+/// A failed seal as a write error: a key the provider cannot give is `503 KEY_UNAVAILABLE`, a
+/// revoked or destroyed key `409 TENANT_KEY_REVOKED` (spec p10/18 R10, R27); the rest is internal
+/// and names no value.
+pub(crate) fn seal_error(error: core_vault::seal::SealError) -> WriteError {
+    use core_vault::seal::SealError;
+    match error {
+        SealError::KeyUnavailable => WriteError::Unavailable {
+            code: "KEY_UNAVAILABLE",
+            detail: "The encryption key service did not answer; nothing was written".to_owned(),
+            retry_after_secs: 5,
+        },
+        SealError::KeyRevoked => WriteError::Conflict {
+            code: "TENANT_KEY_REVOKED",
+            detail: "This tenant's encryption keys are revoked; secrets cannot be written".to_owned(),
+            meta: serde_json::Map::new(),
+        },
+        other => WriteError::Internal(format!("sealing a credential secret failed: {other}")),
+    }
+}
+
 const PLATFORM_LIST: kn_jsonapi::Policy = kn_jsonapi::Policy::new().page().filter();
 
 /// Adds the vault's routes (stage C).
@@ -668,8 +688,7 @@ impl Store {
         };
         let max = max_bytes(&self.0, tx).await?;
         // Validated at stage 8; a failure here names no value.
-        let sealed = core_vault::seal(keys, &slot, secret, max)
-            .map_err(|e| WriteError::Internal(format!("sealing a credential secret failed: {e}")))?;
+        let sealed = core_vault::seal(keys, &slot, secret, max).await.map_err(seal_error)?;
         store::put(tx, tenant.as_uuid(), credential, &sealed, context.actor.stamp(tenant)).await
     }
 

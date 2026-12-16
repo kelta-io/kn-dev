@@ -806,6 +806,20 @@ mod tests {
         ("audit.capacity.refresh-ms", r#"1000"#, "P", "platform", false),
         ("audit.pending.republish-seconds", r#"600"#, "P", "platform", false),
         ("audit.event.charge-bytes", r#"1024"#, "P", "platform", false),
+        // Kn-dev spec p10/18 C6: the key hierarchy.
+        ("protection.kek-ref", r#""default""#, "P T N", "platform", true),
+        ("protection.dek.max-age-days", r#"365"#, "P T N", "admin", false),
+        ("protection.dek.max-seals", r#"1073741824"#, "P T N", "platform", false),
+        ("protection.dek.count-flush-seconds", r#"30"#, "P", "platform", false),
+        ("protection.dek-cache.max-entries", r#"10000"#, "P", "platform", false),
+        ("protection.dek-cache.ttl-seconds", r#"300"#, "P", "platform", false),
+        ("protection.dek-cache.stale-seconds", r#"900"#, "P", "platform", false),
+        ("protection.dek-cache.verify-state", r#"false"#, "P T N", "admin", false),
+        ("protection.destroy.min-revoked-days", r#"7"#, "P", "platform", true),
+        ("kms.timeout-ms", r#"2000"#, "P", "platform", false),
+        ("kms.max-concurrent-calls", r#"16"#, "P", "platform", false),
+        ("kms.breaker.failures", r#"5"#, "P", "platform", false),
+        ("kms.breaker.open-seconds", r#"15"#, "P", "platform", false),
         // Kn-dev spec p9/06 R59: the ancestor-read audit, tenant scope only.
         ("audit.ancestor-reads", r#""on""#, "N", "admin", true),
         ("audit.ancestor-reads.max-nodes", r#"20"#, "P", "platform", false),
@@ -1993,6 +2007,35 @@ mod tests {
         ] {
             let d = find(&defs, key).unwrap_or_else(|| panic!("{key} is not defined"));
             assert_eq!(d.default, serde_json::from_str::<Value>(default).unwrap(), "{key}");
+        }
+    }
+
+    /// Spec p10/18 R35: every setting of the key hierarchy is defined with its seeded default, its
+    /// bounds and its scope; the key reference and the destroy delay are protected.
+    #[test]
+    fn protection_and_kms_settings_have_seeded_defaults() {
+        let defs = embedded();
+        for (key, default) in [
+            ("protection.kek-ref", r#""default""#),
+            ("protection.dek.max-age-days", "365"),
+            ("protection.dek.max-seals", "1073741824"),
+            ("protection.dek.count-flush-seconds", "30"),
+            ("protection.dek-cache.max-entries", "10000"),
+            ("protection.dek-cache.ttl-seconds", "300"),
+            ("protection.dek-cache.stale-seconds", "900"),
+            ("protection.dek-cache.verify-state", "false"),
+            ("protection.destroy.min-revoked-days", "7"),
+            ("kms.timeout-ms", "2000"),
+            ("kms.max-concurrent-calls", "16"),
+            ("kms.breaker.failures", "5"),
+            ("kms.breaker.open-seconds", "15"),
+        ] {
+            let d = find(&defs, key).unwrap_or_else(|| panic!("{key} is not defined"));
+            assert_eq!(d.default, serde_json::from_str::<Value>(default).unwrap(), "{key}");
+            assert_eq!(d.category, "protection", "{key}");
+        }
+        for key in ["protection.kek-ref", "protection.destroy.min-revoked-days"] {
+            assert!(find(&defs, key).unwrap().protected, "{key} is protected");
         }
     }
 

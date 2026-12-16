@@ -192,6 +192,10 @@ pub fn service(
     // Kn-dev spec p4/07 C28, D7: the distribution set, read once before the registry is built.
     module_seed::load_distribution(&bootstrap.database)?;
     let (db, settings, tenants, preparation) = settings::connect_security(&bootstrap.database, DbOptions::default())?;
+    // Spec p10/18 R4, R13, R14: the key directory over the pool, and the provider `KN_KEY_PROVIDER`
+    // names. A KMS that is down does not stop the pod: nothing calls it before the first use.
+    let key_config = protection::keys::ProviderConfig::from(|name| std::env::var(name).ok()).map_err(|e| e.to_string())?;
+    protection::keys::attach(&field_keys, db.clone(), Some(settings.clone()), key_config).map_err(|e| e.to_string())?;
     let registry =
         wiring::registry_with(settings::regex_backtrack_limit(&settings)).map_err(|problems| problems.join("; "))?;
     let keys = AssertionKeys::from_pems(&bootstrap.assertion_public_keys)?;

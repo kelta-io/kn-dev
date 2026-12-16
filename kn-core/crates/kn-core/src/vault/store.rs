@@ -79,7 +79,7 @@ pub(crate) async fn put(
         .bind(tenant)
         .bind(credential)
         .bind(sealed.envelope.as_slice())
-        .bind(sealed.kid.0.as_slice())
+        .bind(sealed.dek.bytes().as_slice())
         .bind(by);
     match tx {
         Tx::Tenant(tx) => query.execute(tx.conn()).await?,
@@ -164,7 +164,7 @@ pub(crate) async fn put_platform(
     sqlx::query(PUT_P)
         .bind(credential)
         .bind(sealed.envelope.as_slice())
-        .bind(sealed.kid.0.as_slice())
+        .bind(sealed.dek.bytes().as_slice())
         .bind(by)
         .execute(tx.conn())
         .await?;
@@ -733,7 +733,7 @@ pub(crate) async fn reseal(tx: &mut Tx<'_, '_>, credential: Uuid, sealed: &Seale
     let query = owned!(tx, query, RESEAL_T, RESEAL_P)
         .bind(credential)
         .bind(sealed.envelope.as_slice())
-        .bind(sealed.kid.0.as_slice());
+        .bind(sealed.dek.bytes().as_slice());
     on!(tx, query, execute)?;
     Ok(())
 }

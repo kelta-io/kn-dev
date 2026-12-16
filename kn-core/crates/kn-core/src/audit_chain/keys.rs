@@ -101,7 +101,7 @@ fn slot(kid: &str) -> Slot<'static> {
 fn generate(keys: &FieldKeys) -> Result<(String, Value, Vec<u8>), KeyError> {
     let (key, pkcs8) = SigningKey::generate().map_err(|_| KeyError::Generate)?;
     let secret: SecretValue = Secret::new(json!({ MEMBER: URL_SAFE_NO_PAD.encode(pkcs8.expose()) }));
-    let envelope = core_vault::seal(keys, &slot(key.kid()), &secret, MAX_SECRET_BYTES)
+    let envelope = core_vault::seal_cached(keys, &slot(key.kid()), &secret, MAX_SECRET_BYTES)
         .map(|sealed| sealed.envelope)
         .map_err(|_| KeyError::Seal)?;
     let jwk = serde_json::to_value(key.public_key().jwk()).unwrap_or(Value::Null);
@@ -109,7 +109,7 @@ fn generate(keys: &FieldKeys) -> Result<(String, Value, Vec<u8>), KeyError> {
 }
 
 fn open(keys: &FieldKeys, kid: &str, envelope: &[u8]) -> Result<SigningKey, KeyError> {
-    let secret = core_vault::open(keys, &slot(kid), envelope).map_err(|_| KeyError::Open(kid.to_owned()))?;
+    let secret = core_vault::open_cached(keys, &slot(kid), envelope).map_err(|_| KeyError::Open(kid.to_owned()))?;
     let encoded = secret
         .expose()
         .get(MEMBER)

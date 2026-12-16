@@ -46,7 +46,44 @@ pub const VARS: ServiceVars = ServiceVars {
         PREVIEW_SLOTS_VAR,
         RENDER_MEMORY_MIB_VAR,
         ACME_CA_FILE_VAR,
+        KEY_PROVIDER_VAR,
+        KMS_ENDPOINT_VAR,
+        KMS_TOKEN_VAR,
+        KMS_CA_FILE_VAR,
     ],
+};
+
+/// `KN_KEY_PROVIDER` (spec p10/18 R14): `local` (the key ring wraps data keys) or `kms`.
+pub const KEY_PROVIDER_VAR: kn_config::VarSpec = kn_config::VarSpec {
+    name: "KN_KEY_PROVIDER",
+    required: false,
+    secret: false,
+    default: Some("local"),
+    format: "local or kms: the key provider that wraps data keys",
+};
+/// `KN_KMS_ENDPOINT`: the KMS adapter's URL.
+pub const KMS_ENDPOINT_VAR: kn_config::VarSpec = kn_config::VarSpec {
+    name: "KN_KMS_ENDPOINT",
+    required: false,
+    secret: false,
+    default: None,
+    format: "https URL (http only to a loopback host) of the KMS adapter; required with kms",
+};
+/// `KN_KMS_TOKEN`: the adapter's bearer token.
+pub const KMS_TOKEN_VAR: kn_config::VarSpec = kn_config::VarSpec {
+    name: "KN_KMS_TOKEN",
+    required: false,
+    secret: true,
+    default: None,
+    format: "bearer token for the KMS adapter; required with kms",
+};
+/// `KN_KMS_CA_FILE`: extra CA certificates for the adapter's TLS.
+pub const KMS_CA_FILE_VAR: kn_config::VarSpec = kn_config::VarSpec {
+    name: "KN_KMS_CA_FILE",
+    required: false,
+    secret: false,
+    default: None,
+    format: "PEM file of extra CA certificates for the KMS adapter's TLS",
 };
 
 /// `KN_WASM_POOL_SLOTS` (kn-dev spec p4/11 → Limits, Bootstrap): instances one process runs at

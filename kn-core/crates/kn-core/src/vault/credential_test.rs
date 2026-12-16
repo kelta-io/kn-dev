@@ -192,10 +192,10 @@ pub(crate) enum Prepared {
 }
 
 /// Opens `envelope` (none: `SECRET_MISSING`) for `slot`'s credential.
-pub(crate) fn prepare(keys: &core_protection::FieldKeys, slot: &Slot<'_>, envelope: Option<Vec<u8>>) -> Prepared {
+pub(crate) async fn prepare(keys: &core_protection::FieldKeys, slot: &Slot<'_>, envelope: Option<Vec<u8>>) -> Prepared {
     match envelope {
         None => Prepared::Done(Outcome::of("SECRET_MISSING")),
-        Some(envelope) => match core_vault::open(keys, slot, &envelope) {
+        Some(envelope) => match core_vault::open(keys, slot, &envelope).await {
             Ok(secret) => Prepared::Call(secret),
             Err(_) => Prepared::Done(Outcome::of("SECRET_UNAVAILABLE")),
         },
@@ -391,7 +391,7 @@ pub(crate) async fn tenant(
                 credential_type: kind.key(),
                 binding,
             };
-            prepare(&state.keys, &slot, envelope)
+            prepare(&state.keys, &slot, envelope).await
         }
         None => Prepared::Done(Outcome::of(if envelope.is_some() {
             "SECRET_UNAVAILABLE"

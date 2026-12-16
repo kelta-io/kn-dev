@@ -513,7 +513,7 @@ impl Capability {
             credential_type: SECRET_TYPE,
             binding,
         };
-        match capabilities::flows_webhook(&self.keys, &slot, &envelope, delivery, body) {
+        match capabilities::flows_webhook(&self.keys, &slot, &envelope, delivery, body).await {
             Verification::Verified => {}
             Verification::Refused(refusal) => {
                 // Nothing is written: the transaction only read.

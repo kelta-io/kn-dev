@@ -75,6 +75,10 @@ pub trait DekDirectory: Send + Sync {
     /// is `ACTIVE` (R10).
     async fn active(&self, owner: Owner, purpose: &str) -> Result<Option<DekRecord>, KeyError>;
 
+    /// Every row of `owner` that opens a value (`ACTIVE` or `DECRYPT_ONLY`): a path that reads
+    /// platform keys inside a transaction makes them all available first.
+    async fn openable(&self, owner: Owner) -> Result<Vec<DekRecord>, KeyError>;
+
     /// Creates the first `ACTIVE` DEK of `owner` and `purpose` (R5): generates outside any
     /// transaction, inserts under the advisory lock, and returns the winner's row.
     async fn create(&self, owner: Owner, purpose: &str) -> Result<Created, KeyError>;
@@ -208,6 +212,15 @@ impl DekDirectory for MemoryDirectory {
             return Err(KeyError::Destroyed);
         }
         Ok(None)
+    }
+
+    async fn openable(&self, owner: Owner) -> Result<Vec<DekRecord>, KeyError> {
+        Ok(self
+            .rows()
+            .iter()
+            .filter(|row| row.owner == owner && row.state.opens())
+            .cloned()
+            .collect())
     }
 
     async fn create(&self, owner: Owner, purpose: &str) -> Result<Created, KeyError> {

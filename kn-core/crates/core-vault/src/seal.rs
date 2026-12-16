@@ -216,19 +216,27 @@ pub async fn seal(
     secret: &SecretValue,
     max_bytes: usize,
 ) -> Result<Sealed, SealError> {
-    let plaintext = encode(secret, max_bytes)?;
     if u8::try_from(slot.credential_type.len()).is_err() {
         return Err(SealError::TypeKey);
     }
     keys.ensure_seal(slot.scope.owner(), core_protection::PURPOSE_VAULT)
         .await
         .map_err(SealError::of_key)?;
-    seal_cached(keys, slot, &plaintext)
+    seal_cached(keys, slot, secret, max_bytes)
 }
 
 /// [`seal`] with the scope's DEK already in the cache (a caller that ran
 /// [`FieldKeys::ensure_seal`] before opening its transaction, spec p10/18 R16).
-pub fn seal_cached(keys: &FieldKeys, slot: &Slot<'_>, plaintext: &Secret<Vec<u8>>) -> Result<Sealed, SealError> {
+pub fn seal_cached(
+    keys: &FieldKeys,
+    slot: &Slot<'_>,
+    secret: &SecretValue,
+    max_bytes: usize,
+) -> Result<Sealed, SealError> {
+    let plaintext = encode(secret, max_bytes)?;
+    if u8::try_from(slot.credential_type.len()).is_err() {
+        return Err(SealError::TypeKey);
+    }
     let sealed = keys
         .vault_seal(slot.scope, |dek| slot.aad(dek).unwrap_or_default(), plaintext.expose())
         .map_err(|failure| match failure {

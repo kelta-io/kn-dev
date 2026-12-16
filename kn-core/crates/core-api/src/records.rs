@@ -2370,6 +2370,8 @@ async fn perform<G: Gate>(
                         tx.tenant().as_uuid(),
                     )
                     .warm(tx, found.records.iter())
+                    .await
+                    .unseal(&found.sealed)
                     .await;
                 let mut resources = found
                     .records
@@ -2436,6 +2438,8 @@ async fn perform<G: Gate>(
                         tx.tenant().as_uuid(),
                     )
                     .warm(tx, ahead.records.iter())
+                    .await
+                    .unseal(&ahead.sealed)
                     .await;
                 let mut resources = ahead
                     .records
@@ -2467,6 +2471,8 @@ async fn perform<G: Gate>(
                     tx.tenant().as_uuid(),
                 )
                 .warm(tx, listed.records.iter())
+                .await
+                .unseal(&listed.sealed)
                 .await;
             let mut resources = listed
                 .records
@@ -2543,6 +2549,8 @@ async fn perform<G: Gate>(
                     tx.tenant().as_uuid(),
                 )
                 .warm(tx, std::iter::once(&record))
+                .await
+                .unseal(std::iter::once(&sealed))
                 .await
                 .resource_sealed(&record, &sealed, fields.as_ref(), scope, &ctx.links)?;
             let mut data = data;
@@ -3229,6 +3237,7 @@ impl Includes {
                 .get(&(target.name().to_owned(), id.to_owned()))
                 .cloned()
                 .unwrap_or_default();
+            projection.ensure_row(&sealed).await;
             let mut value = projection.resource_sealed(record, &sealed, fields.as_ref(), target_scope, links)?;
             jsonapi::link_to_many(&mut value, &found.to_many);
             // A sparse fieldset of the type names fields only: no computed attribute (C5).

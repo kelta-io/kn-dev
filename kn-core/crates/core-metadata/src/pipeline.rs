@@ -1923,6 +1923,11 @@ impl Pipeline {
         fixed: Option<Uuid>,
     ) -> Result<Written, WriteError> {
         refuse_protected(collection, &body)?;
+        // The key is made available first (spec p10/18 R8, R10, R16): a cache hit is the common
+        // case, and no row is read or locked yet when a cold one asks the provider.
+        protected
+            .ensure_key(self.field_keys.as_deref(), tx.tenant().map(|t| t.as_uuid()))
+            .await?;
         self.check_security_footprint(collection, None)?;
         self.fence(tx, collection).await?;
         let own_session;
@@ -2214,6 +2219,11 @@ impl Pipeline {
         precondition: Precondition<'_>,
     ) -> Result<Written, WriteError> {
         refuse_protected(collection, &body)?;
+        // The key is made available first (spec p10/18 R8, R10, R16): a cache hit is the common
+        // case, and no row is read or locked yet when a cold one asks the provider.
+        protected
+            .ensure_key(self.field_keys.as_deref(), tx.tenant().map(|t| t.as_uuid()))
+            .await?;
         let own_session;
         let session = match request.session {
             Some(session) => session,

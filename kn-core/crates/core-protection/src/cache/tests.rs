@@ -92,6 +92,9 @@ impl DekDirectory for Counting {
     async fn active(&self, owner: Owner, purpose: &str) -> Result<Option<DekRecord>, KeyError> {
         self.inner.active(owner, purpose).await
     }
+    async fn openable(&self, owner: Owner) -> Result<Vec<DekRecord>, KeyError> {
+        self.inner.openable(owner).await
+    }
     async fn create(&self, owner: Owner, purpose: &str) -> Result<Created, KeyError> {
         self.inner.create(owner, purpose).await
     }

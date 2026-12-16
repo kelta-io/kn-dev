@@ -18,7 +18,7 @@
 
 use std::io::Write;
 
-use core_protection::{FieldKeys, KeyId};
+use core_protection::{FieldKeys, Owner, PURPOSE_VAULT};
 use kn_db::Db;
 use kn_service::BoxError;
 
@@ -33,25 +33,36 @@ pub async fn status_lines(db: &Db, keys: &FieldKeys) -> Result<Vec<VaultStatusLi
     let mut tx = db.begin_platform(TX).await?;
     let counts = store::kid_counts(&mut tx).await?;
     tx.commit().await?;
-    Ok(counts
-        .into_iter()
-        .map(|(purpose, key_id, rows)| VaultStatusLine {
+    let mut lines = Vec::new();
+    for (purpose, key_id, rows) in counts {
+        let known = match super::vault::parse_dek(&key_id) {
+            Some(id) => keys.is_known(Owner::Platform, id).await,
+            None => false,
+        };
+        lines.push(VaultStatusLine {
             scope: "vault",
             tenant_id: None,
             purpose: Some(purpose),
-            known: KeyId::parse(&key_id).is_some_and(|kid| keys.knows(kid)),
+            known,
             key_id,
             rows,
-        })
-        .collect())
+        });
+    }
+    Ok(lines)
 }
 
 /// `rewrap`'s custom-host keys: the keys still off the current field key afterwards.
 pub async fn rewrap(db: &Db, keys: &FieldKeys, out: &mut impl Write) -> Result<i64, BoxError> {
-    let current = keys.current();
+    // The platform's vault DEK and every key that opens are in the cache before the transaction
+    // (spec p10/18 R16): the seals below are synchronous.
+    let current = keys
+        .current_dek(Owner::Platform, PURPOSE_VAULT)
+        .await
+        .map_err(|e| BoxError::from(format!("no platform vault key: {e:?}")))?;
+    keys.ensure_owner(Owner::Platform).await.map_err(|e| BoxError::from(format!("{e:?}")))?;
     let mut remaining = 0_i64;
     let mut tx = db.begin_platform(TX).await?;
-    for key in store::off_current(&mut tx, &current.0).await? {
+    for key in store::off_current(&mut tx, &current.bytes()).await? {
         match key.open(keys) {
             Ok(secret) => {
                 let envelope = key.seal(keys, &secret).map_err(|e| BoxError::from(e.to_string()))?;

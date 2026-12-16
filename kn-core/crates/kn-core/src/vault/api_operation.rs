@@ -197,7 +197,7 @@ impl Reader {
             credential_type: &row.credential_type,
             binding,
         };
-        let Ok(secret) = core_vault::open(&self.keys, &slot, &envelope) else {
+        let Ok(secret) = core_vault::open(&self.keys, &slot, &envelope).await else {
             return self.refused(tx, "cannot-open").await;
         };
         let Some(material) = material(&row.credential_type, &row.properties, secret.expose()) else {

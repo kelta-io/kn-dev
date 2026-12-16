@@ -94,6 +94,7 @@ const LOCAL_HEADER: usize = 1 + 8 + NONCE_LEN;
 
 /// The `local` provider: the ring's masters are the KEKs (R12). The KEK of `kek_ref` is
 /// `HKDF-SHA256(master, salt "kn-core/kek/v1", info kek_ref)`, so one master gives many refs.
+#[derive(Clone)]
 pub struct LocalProvider {
     ring: Arc<Ring>,
 }

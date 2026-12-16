@@ -15,7 +15,7 @@ use std::process::ExitCode;
 
 use clap::Subcommand;
 use core_catalogs::{FieldTypeCatalog, StorageType};
-use core_protection::{FieldKeys, KeyId, OpenFailure, RewrapFailure, Slot, StorageTag, claimed_kid, parse_key};
+use core_protection::{FieldKeys, KeyId, OpenFailure, Owner, PURPOSE_FIELD, RewrapFailure, Slot, StorageTag, claimed_dek, parse_key};
 use core_storage::definition::{self, UserCollection};
 use core_storage::plan;
 use core_tenancy::registry::{self, Tenant};
@@ -35,17 +35,17 @@ const ENCRYPTION_KEY: &str = "KELTA_ENCRYPTION_KEY";
 const REGISTRY_TX: &str = "protection";
 
 /// The byte range of an envelope's key id, as SQL's one-based `substring` reads it.
-const KID_SQL: &str = "from 4 for 8";
+const KID_SQL: &str = "from 4 for 16";
 
 /// The shortest value that carries a key id.
-const KID_END: i32 = 11;
+const KID_END: i32 = 19;
 
 /// `kn-core protection …`.
 #[derive(Debug, Clone, PartialEq, Eq, Subcommand)]
 pub enum ProtectionCommand {
     /// Print the key id of a Base64 key read from stdin. Touches nothing else.
     KeyId,
-    /// Rows per key id of every protected column. Exit 0 when every row is on the current key.
+    /// Rows per DEK id of every protected column. Exit 0 when every row is on its owner's active DEK.
     Status {
         /// Only this tenant.
         #[arg(long)]
@@ -54,12 +54,9 @@ pub enum ProtectionCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Seal every row off the current key under it, without touching `updatedAt`, versions or
-    /// events.
+    /// Seal every row off its owner's active DEK under it (spec p10/18 R24), without touching
+    /// `updatedAt`, versions or events.
     Rewrap {
-        /// The current key's id, as `key-id` printed it where the key was generated.
-        #[arg(long)]
-        to_kid: String,
         /// Only this tenant.
         #[arg(long)]
         tenant: Option<String>,
@@ -157,11 +154,9 @@ pub fn protection_with(command: ProtectionCommand, declared: &[ServiceVars]) -> 
             ProtectionCommand::Status { tenant, json } => {
                 status(&db, &catalog, &keys, tenant.as_deref(), json, out).await
             }
-            ProtectionCommand::Rewrap {
-                to_kid,
-                tenant,
-                batch_size,
-            } => rewrap(&db, &catalog, &keys, &to_kid, tenant.as_deref(), batch_size, out).await,
+            ProtectionCommand::Rewrap { tenant, batch_size } => {
+                rewrap(&db, &catalog, &keys, tenant.as_deref(), batch_size, out).await
+            }
             ProtectionCommand::Clear {
                 module_signing_key: Some(key),
                 unmatched_kid,
@@ -416,10 +411,10 @@ async fn status_lines(
             query.push(format!(" AND t.{c} IS NOT NULL GROUP BY 1 ORDER BY 1"));
             let counts: Vec<(Option<String>, i64)> = query.build_query_as().fetch_all(tx.conn()).await?;
             for (key_id, rows) in counts {
-                let known = key_id
-                    .as_deref()
-                    .and_then(KeyId::parse)
-                    .is_some_and(|kid| keys.knows(kid));
+                let known = match key_id.as_deref().and_then(vault::parse_dek) {
+                    Some(id) => keys.is_known(Owner::Tenant(tenant.id.as_uuid()), id).await,
+                    None => false,
+                };
                 lines.push(StatusLine {
                     tenant_id: tenant.id.as_uuid(),
                     collection_id: column.collection,
@@ -447,7 +442,21 @@ pub async fn status(
 ) -> Result<Outcome, BoxError> {
     let lines = status_lines(db, base, keys, slug).await?;
     let vault_lines = vault::status_lines(db, keys, slug).await?;
-    let current = keys.current().to_string();
+    // Each owner's active DEK (made when it has none): a row is current when it names it.
+    let mut current: BTreeMap<Uuid, String> = BTreeMap::new();
+    for tenant in tenants(db, slug).await? {
+        let owner = Owner::Tenant(tenant.id.as_uuid());
+        let field = keys.current_dek(owner, PURPOSE_FIELD).await.map_err(|e| format!("{e:?}"))?;
+        current.insert(tenant.id.as_uuid(), field.0.simple().to_string());
+    }
+    let mut vault_current: BTreeMap<Option<Uuid>, String> = BTreeMap::new();
+    for owner in vault::owners(db, slug).await? {
+        let dek = keys
+            .current_dek(owner.key_owner(), core_protection::PURPOSE_VAULT)
+            .await
+            .map_err(|e| format!("{e:?}"))?;
+        vault_current.insert(owner.tenant_id_public(), dek.0.simple().to_string());
+    }
     for line in &lines {
         if json {
             writeln!(out, "{}", serde_json::to_string(line)?)?;
@@ -475,8 +484,10 @@ pub async fn status(
     Ok(
         if lines
             .iter()
-            .all(|line| line.key_id.as_deref() == Some(current.as_str()))
-            && vault_lines.iter().all(|line| line.key_id == current)
+            .all(|line| line.key_id.as_deref() == current.get(&line.tenant_id).map(String::as_str))
+            && vault_lines
+                .iter()
+                .all(|line| vault_current.get(&line.tenant_id) == Some(&line.key_id))
         {
             Outcome::Done
         } else {
@@ -505,11 +516,13 @@ async fn rewrap_batch(
 ) -> Result<Option<Uuid>, BoxError> {
     let c = column.quoted();
     let tenant = tx.tenant().as_uuid();
-    let current = keys.current();
+    let current = keys.current_dek(Owner::Tenant(tenant), PURPOSE_FIELD).await.map_err(|e| format!("{e:?}"))?;
+    // Every key that opens a value of this tenant is in the cache before the rows are read.
+    keys.ensure_owner(Owner::Tenant(tenant)).await.map_err(|e| format!("{e:?}"))?;
     let mut query = from_table(tx, format!("SELECT t.id, t.{c}"), column)?;
     query.push(" AND t.id > ");
     query.push_bind(after);
-    off_current(&c, &mut query, &current.0);
+    off_current(&c, &mut query, &current.bytes());
     query.push(" ORDER BY t.id LIMIT ");
     query.push_bind(limit);
     query.push(" FOR UPDATE SKIP LOCKED");
@@ -546,23 +559,17 @@ async fn rewrap_batch(
     Ok(last.filter(|_| full))
 }
 
-/// `rewrap`: [`Outcome::Refused`] before any row unless `to_kid` is the current key's, else
-/// [`Outcome::Remaining`] unless the walk ends with no row off the current key. A locked row is
-/// hidden from the walk, so the count is taken without `SKIP LOCKED`.
+/// `rewrap`: seals every row off its owner's active DEK under it; [`Outcome::Remaining`] unless
+/// the walk ends with no row off the active DEK. A locked row is hidden from the walk, so the
+/// count is taken without `SKIP LOCKED`.
 pub async fn rewrap(
     db: &Db,
     base: &FieldTypeCatalog,
     keys: &FieldKeys,
-    to_kid: &str,
     slug: Option<&str>,
     batch_size: i64,
     out: &mut impl Write,
 ) -> Result<Outcome, BoxError> {
-    if KeyId::parse(to_kid) != Some(keys.current()) {
-        // Never the current key's id: a wrong key in this shell must not disclose it.
-        eprintln!("--to-kid is not the current key's id");
-        return Ok(Outcome::Refused);
-    }
     let limit = batch_size.max(1);
     let mut remaining = 0_i64;
     for tenant in tenants(db, slug).await? {
@@ -585,7 +592,11 @@ pub async fn rewrap(
                 .await?;
             let c = column.quoted();
             let mut query = from_table(&tx, "SELECT count(*)".to_owned(), column)?;
-            off_current(&c, &mut query, &keys.current().0);
+            let current = keys
+                .current_dek(Owner::Tenant(tenant.id.as_uuid()), PURPOSE_FIELD)
+                .await
+                .map_err(|e| format!("{e:?}"))?;
+            off_current(&c, &mut query, &current.bytes());
             let left: i64 = query.build_query_scalar().fetch_one(tx.conn()).await?;
             tx.commit().await?;
             remaining += left;
@@ -652,13 +663,18 @@ pub async fn clear(
         eprintln!("no value in that record");
         return Ok(Outcome::Remaining);
     };
-    let refusal = match keys.open(&column.slot(id, target.record), &envelope) {
-        Ok(_) => Some("the value opens"),
-        Err(OpenFailure::UnknownKey) => {
-            let named = target.unmatched_kid.and_then(KeyId::parse);
-            (named.is_none() || named != claimed_kid(&envelope)).then_some("the value's key is outside the ring")
-        }
-        Err(OpenFailure::Malformed | OpenFailure::Tag) => None,
+    let refusal = match keys.ensure_envelope(Owner::Tenant(id), &envelope).await {
+        Err(OpenFailure::KeyUnavailable | OpenFailure::KeyRevoked) => Some("the key is not available now"),
+        _ => match keys.open(&column.slot(id, target.record), &envelope) {
+            Ok(_) => Some("the value opens"),
+            Err(OpenFailure::UnknownKey) => {
+                let named = target.unmatched_kid.and_then(vault::parse_dek);
+                (named.is_none() || named != claimed_dek(&envelope))
+                    .then_some("the value's key is outside the key hierarchy")
+            }
+            Err(OpenFailure::KeyUnavailable | OpenFailure::KeyRevoked) => Some("the key is not available now"),
+            Err(OpenFailure::Malformed | OpenFailure::Tag | OpenFailure::KeyDestroyed) => None,
+        },
     };
     if let Some(refusal) = refusal {
         tx.rollback().await?;
@@ -689,6 +705,8 @@ pub async fn clear(
 }
 
 pub mod certificate_keys;
+pub mod keys;
+pub mod kms;
 pub mod module_keys;
 pub mod vault;
 

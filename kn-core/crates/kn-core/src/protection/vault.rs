@@ -14,7 +14,7 @@ use std::io::Write;
 
 use core_metadata::store::Tx;
 use core_protection::vault::VaultScope;
-use core_protection::{FieldKeys, KeyId, OpenFailure};
+use core_protection::{DekId, FieldKeys, OpenFailure, PURPOSE_VAULT};
 use core_tenancy::registry::Tenant;
 use core_vault::{CredentialTypes, Slot};
 use kn_audit::details::{PlatformCredentialSecretCleared, VaultCredentialSecretCleared};
@@ -26,6 +26,11 @@ use uuid::Uuid;
 
 use super::Outcome;
 use crate::vault::store::{self, SealedRow};
+
+/// A DEK id as `status` prints it (32 hex, or hyphenated).
+pub(crate) fn parse_dek(text: &str) -> Option<DekId> {
+    Uuid::parse_str(text).ok().map(DekId)
+}
 
 /// The platform transaction's label.
 const PLATFORM_TX: &str = "protection: vault";
@@ -46,9 +51,9 @@ pub struct VaultStatusLine {
     /// credential secrets.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub purpose: Option<&'static str>,
-    /// The key id the rows were sealed under.
+    /// The DEK id the rows were sealed under.
     pub key_id: String,
-    /// Whether this ring holds the key id.
+    /// Whether the key hierarchy holds that DEK and it opens.
     pub known: bool,
     /// The rows.
     pub rows: i64,
@@ -80,10 +85,21 @@ pub enum Owner {
 }
 
 impl Owner {
+    pub(crate) fn tenant_id_public(&self) -> Option<Uuid> {
+        self.tenant_id()
+    }
+
     fn tenant_id(&self) -> Option<Uuid> {
         match self {
             Self::Tenant(tenant) => Some(tenant.id.as_uuid()),
             Self::Platform => None,
+        }
+    }
+
+    pub(crate) fn key_owner(&self) -> core_protection::Owner {
+        match self {
+            Self::Tenant(tenant) => core_protection::Owner::Tenant(tenant.id.as_uuid()),
+            Self::Platform => core_protection::Owner::Platform,
         }
     }
 
@@ -139,7 +155,10 @@ pub async fn status_lines(db: &Db, keys: &FieldKeys, slug: Option<&str>) -> Resu
     for owner in owners(db, slug).await? {
         let counts = within!(db, &owner, |tx| store::kid_counts(tx).await?);
         for (key_id, rows) in counts {
-            let known = KeyId::parse(&key_id).is_some_and(|kid| keys.knows(kid));
+            let known = match parse_dek(&key_id) {
+                Some(id) => keys.is_known(owner.key_owner(), id).await,
+                None => false,
+            };
             lines.push(VaultStatusLine {
                 scope: "vault",
                 tenant_id: owner.tenant_id(),
@@ -189,13 +208,17 @@ pub async fn rewrap(
     out: &mut impl Write,
 ) -> Result<i64, BoxError> {
     let types = crate::vault::embedded_types();
-    let current = keys.current();
     let mut remaining = 0_i64;
     for owner in owners(db, slug).await? {
+        let current = keys
+            .current_dek(owner.key_owner(), PURPOSE_VAULT)
+            .await
+            .map_err(|e| BoxError::from(format!("no vault key: {e:?}")))?
+            .bytes();
         let mut after = Uuid::nil();
         loop {
             let next = within!(db, &owner, |tx| {
-                let rows = store::off_current(tx, after, &current.0, limit).await?;
+                let rows = store::off_current(tx, after, &current, limit).await?;
                 let full = i64::try_from(rows.len()).is_ok_and(|n| n >= limit);
                 let mut last = None;
                 for row in &rows {
@@ -204,9 +227,10 @@ pub async fn rewrap(
                         unreadable(out, &owner, row, "unknown-type")?;
                         continue;
                     };
-                    match core_vault::open(keys, &slot, &row.envelope) {
+                    match core_vault::open(keys, &slot, &row.envelope).await {
                         Ok(secret) => {
                             let sealed = core_vault::seal(keys, &slot, &secret, core_vault::seal::MAX_PLAINTEXT)
+                                .await
                                 .map_err(|e| BoxError::from(e.to_string()))?;
                             drop(secret);
                             store::reseal(tx, row.credential, &sealed).await?;
@@ -221,7 +245,7 @@ pub async fn rewrap(
                 None => break,
             }
         }
-        remaining += within!(db, &owner, |tx| store::count_off_current(tx, &current.0).await?);
+        remaining += within!(db, &owner, |tx| store::count_off_current(tx, &current).await?);
     }
     if slug.is_none() {
         remaining += super::module_keys::rewrap(db, keys, out).await?;
@@ -262,19 +286,21 @@ pub async fn clear(
         None => Owner::Platform,
     };
     let types = crate::vault::embedded_types();
-    let judge = |row: &SealedRow| -> Option<&'static str> {
+    let judge = async |row: &SealedRow| -> Option<&'static str> {
         let Some(slot) = slot(types, &owner, row) else {
             // A type no catalog holds: its secret cannot open anywhere.
             return None;
         };
-        match core_vault::open(keys, &slot, &row.envelope) {
+        match core_vault::open(keys, &slot, &row.envelope).await {
             Ok(_) => Some("the secret opens"),
             Err(OpenFailure::UnknownKey) => {
-                let named = target.unmatched_kid.and_then(KeyId::parse);
-                (named.is_none() || named != core_vault::claimed_kid(&row.envelope))
-                    .then_some("the secret's key is outside the ring")
+                let named = target.unmatched_kid.and_then(parse_dek);
+                (named.is_none() || named != core_vault::claimed_dek(&row.envelope))
+                    .then_some("the secret's key is outside the key hierarchy")
             }
-            Err(OpenFailure::Malformed | OpenFailure::Tag) => None,
+            // A key the provider cannot give, or a revoked one, is not proof the value is lost.
+            Err(OpenFailure::KeyUnavailable | OpenFailure::KeyRevoked) => Some("the key is not available now"),
+            Err(OpenFailure::Malformed | OpenFailure::Tag | OpenFailure::KeyDestroyed) => None,
         }
     };
     let target_of =
@@ -289,7 +315,7 @@ pub async fn clear(
                 eprintln!("no secret in that credential");
                 return Ok(Outcome::Remaining);
             };
-            if let Some(refusal) = judge(&row) {
+            if let Some(refusal) = judge(&row).await {
                 tx.rollback().await?;
                 eprintln!("{refusal}: nothing cleared");
                 return Ok(Outcome::Remaining);
@@ -313,7 +339,7 @@ pub async fn clear(
                 eprintln!("no secret in that credential");
                 return Ok(Outcome::Remaining);
             };
-            if let Some(refusal) = judge(&row) {
+            if let Some(refusal) = judge(&row).await {
                 tx.rollback().await?;
                 eprintln!("{refusal}: nothing cleared");
                 return Ok(Outcome::Remaining);
