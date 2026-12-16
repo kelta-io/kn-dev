@@ -14,14 +14,14 @@ Owners that enforce the reach themselves: `core`, `kn-identity`, `module:kn-file
 
 | Owner | reach | self | subtree-admin | root-only | public | Total |
 |---|---:|---:|---:|---:|---:|---:|
-| core | 63 | 43 | 29 | 159 | 3 | 297 |
+| core | 63 | 43 | 29 | 168 | 3 | 306 |
 | kn-edge | 0 | 0 | 0 | 0 | 1 | 1 |
 | kn-identity | 0 | 7 | 13 | 8 | 29 | 57 |
 | kn-notify | 0 | 3 | 0 | 5 | 4 | 12 |
 | module:kn-files | 7 | 0 | 0 | 0 | 0 | 7 |
 | module:kn-mcp | 2 | 0 | 0 | 0 | 0 | 2 |
 | module:kn-observability | 0 | 0 | 0 | 8 | 0 | 8 |
-| **All** | **72** | **53** | **42** | **180** | **37** | **384** |
+| **All** | **72** | **53** | **42** | **189** | **37** | **393** |
 
 ## What a non-root binding reaches today
 
@@ -66,6 +66,20 @@ The operations each slice is to open. A slice that opens none of them retags eac
 | POST | `/{slug}/api/approval-requests` | createApprovalRequest | reach |  |
 | GET | `/{slug}/api/approval-requests/{id}` | getApprovalRequest | reach |  |
 | PATCH | `/{slug}/api/approval-requests/{id}` | updateApprovalRequest | reach |  |
+
+#### `openapi/core/audit-chain.yaml`
+
+| Method | Path | Operation | Scope | Until |
+|---|---|---|---|---|
+| GET | `/{slug}/api/audit-exports` | listAuditExports | root-only |  |
+| POST | `/{slug}/api/audit-exports` | startAuditExport | root-only |  |
+| GET | `/{slug}/api/audit-exports/{id}` | getAuditExport | root-only |  |
+| DELETE | `/{slug}/api/audit-exports/{id}` | eraseAuditExport | root-only |  |
+| GET | `/{slug}/api/audit-exports/{id}/parts/{n}` | downloadAuditExportPart | root-only |  |
+| GET | `/{slug}/api/audit-signing-keys` | listAuditSigningKeys | root-only |  |
+| GET | `/{slug}/api/audit-verifications` | listAuditVerifications | root-only |  |
+| POST | `/{slug}/api/audit-verifications` | startAuditVerification | root-only |  |
+| GET | `/{slug}/api/audit-verifications/{id}` | getAuditVerification | root-only |  |
 
 #### `openapi/core/audit.yaml`
 

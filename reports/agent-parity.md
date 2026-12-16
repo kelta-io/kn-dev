@@ -10,12 +10,12 @@ where kn-mcp generates the operation's tool (spec [p8/05](../specs/p8/05-mcp-ope
 C7); a `tool`, `records` or `config` operation with none is not generated, unless a hand-written
 tool serves it.
 
-344 operations, 91 system collections.
+352 operations, 91 system collections.
 
 | Agent path | Operations |
 |---|---|
-| tool read | 96 |
-| never (refused) | 64 |
+| tool read | 97 |
+| never (refused) | 71 |
 | never (platform) | 41 |
 | tool plan | 34 |
 | never (caller-credential) | 24 |
@@ -58,6 +58,19 @@ tool serves it.
 |---|---|---|---|---|---|
 | GET | `/api/admin/audit-events` | listPlatformAuditEvents | never (platform) |  |  |
 | GET | `/api/admin/audit-events/{id}` | getPlatformAuditEvent | never (platform) |  |  |
+
+### core/audit-chain
+
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/api/audit-exports` | listAuditExports | never (refused) |  | Verifying and exporting the audit log are a person's acts, in a signed-in session (kn-dev spec p10/19 R21). |
+| POST | `/api/audit-exports` | startAuditExport | never (refused) |  | Verifying and exporting the audit log are a person's acts, in a signed-in session (kn-dev spec p10/19 R21). |
+| GET | `/api/audit-exports/{id}` | getAuditExport | never (refused) |  | Verifying and exporting the audit log are a person's acts, in a signed-in session (kn-dev spec p10/19 R21). |
+| DELETE | `/api/audit-exports/{id}` | eraseAuditExport | never (refused) |  | Verifying and exporting the audit log are a person's acts, in a signed-in session (kn-dev spec p10/19 R21). |
+| GET | `/api/audit-signing-keys` | listAuditSigningKeys | tool read |  |  |
+| GET | `/api/audit-verifications` | listAuditVerifications | never (refused) |  | Verifying and exporting the audit log are a person's acts, in a signed-in session (kn-dev spec p10/19 R21). |
+| POST | `/api/audit-verifications` | startAuditVerification | never (refused) |  | Verifying and exporting the audit log are a person's acts, in a signed-in session (kn-dev spec p10/19 R21). |
+| GET | `/api/audit-verifications/{id}` | getAuditVerification | never (refused) |  | Verifying and exporting the audit log are a person's acts, in a signed-in session (kn-dev spec p10/19 R21). |
 
 ### core/bulk-jobs
 
