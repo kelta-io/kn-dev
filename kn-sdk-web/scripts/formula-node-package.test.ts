@@ -61,7 +61,7 @@ const expected = ${JSON.stringify(manifest)};
 for (const [name, hash] of Object.entries(expected.files)) assert.equal(createHash('sha256').update(await readFile(join(directory, 'wasm', name))).digest('hex'), hash);
 const report = await runFormulaDiagnostics();
 assert.equal(report.passed, true, JSON.stringify(report));
-assert.equal(report.files.reduce((sum, file) => sum + file.passed, 0), 365);
+assert.equal(report.files.reduce((sum, file) => sum + file.passed, 0), 457);
 const engine = await initializeFormula();
 const environment = {now:'2026-11-03T00:30:00.123Z',tz:'America/New_York'};
 const compiled = engine.compile('Amount + 1', {Amount:{type:'NUMBER',nullable:false}});

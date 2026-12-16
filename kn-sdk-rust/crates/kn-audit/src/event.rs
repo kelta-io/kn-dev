@@ -1114,8 +1114,8 @@ mod tests {
     /// reach a producer without one.
     #[test]
     fn every_amr_value_has_a_kind() {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../kn-protocol/schemas/internal/kn-assertion.v1.schema.json");
+        // Read in place through the crate's `catalog/` link, so the exported SDK finds it too.
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("catalog/kn-assertion.v1.schema.json");
         let schema: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         let amrs = schema["properties"]["amr"]["enum"].as_array().unwrap();
         assert!(amrs.len() >= 5);
