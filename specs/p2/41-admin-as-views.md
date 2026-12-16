@@ -143,6 +143,17 @@ never as constants, so the seeded row says where a link goes.
 as p2/34 R4 does for a record, because p2/29's typed `state` is not a form store. Nothing in a draft
 is bindable.
 
+### The views list hides system views
+
+`core.views` lists tenant views first. The `ui-views` collection has a system-maintained boolean
+`systemView`, default false: the package loader sets it on every view the platform package ships, and
+a view a tenant or another package makes stays false. The list's `kn.record-list` carries a `toggle`
+filter on it, "Show system views", off by default (`whenOff: false`), the same control as "Show
+system collections" on `core.collections`. A tenant that wants the shipped views turns it on. Rows
+already loaded are marked by the migration from their package provenance, so the list hides them at
+once. Nothing in the list is hardcoded by name: a tenant's own copy
+of a shipped view is `systemView: false` and shows by default.
+
 ### The setup chrome
 
 `ui-routes.chrome` keeps its values. The bundle's `setup` expose shrinks to a host: it reads the view

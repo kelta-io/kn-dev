@@ -50,13 +50,23 @@
               "rowActions": [
                 "edit",
                 "delete"
+              ],
+              "filters": [
+                {
+                  "field": "systemView",
+                  "control": "toggle",
+                  "op": "eq",
+                  "label": "Show system views",
+                  "whenOff": false
+                }
               ]
             },
             "slots": {},
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.views.new",
@@ -96,7 +106,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.views.edit",
@@ -166,7 +177,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.routes",
@@ -311,7 +323,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.routes.new",
@@ -350,7 +363,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.routes.edit",
@@ -386,7 +400,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.menus.edit",
@@ -415,7 +430,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.config-editor",
@@ -457,7 +473,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.setup-audit",
@@ -612,7 +629,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.config-dictionary",
@@ -639,7 +657,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.settings",
@@ -693,7 +712,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.password-policy",
@@ -746,7 +766,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.quotas",
@@ -891,7 +912,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.tenants",
@@ -916,7 +938,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.platform-credentials",
@@ -941,7 +964,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.collections",
@@ -1032,7 +1056,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.collections.edit",
@@ -1075,7 +1100,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.resources.records",
@@ -1114,7 +1140,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.resources.record-new",
@@ -1149,7 +1176,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.resources.record",
@@ -1187,7 +1215,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.resources.record-edit",
@@ -1225,7 +1254,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.users",
@@ -1298,7 +1328,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.users.new",
@@ -1329,7 +1360,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.users.new-portal",
@@ -1370,7 +1402,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.users.detail",
@@ -1414,7 +1447,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.credentials",
@@ -1471,7 +1505,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.credentials.new",
@@ -1503,7 +1538,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.credentials.detail",
@@ -1535,7 +1571,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.profiles",
@@ -1586,7 +1623,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.profiles.new",
@@ -1617,7 +1655,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.components",
@@ -1670,7 +1709,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.slot-assignments",
@@ -1740,7 +1780,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.security-audit",
@@ -1912,7 +1953,8 @@
         "actions": {},
         "sources": {},
         "schemaVersion": 1
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.login-history",
@@ -2048,7 +2090,8 @@
         "actions": {},
         "sources": {},
         "schemaVersion": 1
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.auth-methods",
@@ -2100,7 +2143,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.auth-methods.new",
@@ -2134,7 +2178,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.auth-methods.edit",
@@ -2170,7 +2215,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.oidc-providers",
@@ -2222,7 +2268,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.oidc-providers.new",
@@ -2253,7 +2300,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.oidc-providers.edit",
@@ -2286,7 +2334,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.email-domains",
@@ -2346,7 +2395,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.email-domains.new",
@@ -2377,7 +2427,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.email-domains.detail",
@@ -2411,7 +2462,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.connected-apps",
@@ -2463,7 +2515,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.connected-apps.new",
@@ -2494,7 +2547,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.connected-apps.edit",
@@ -2535,7 +2589,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.security-audit.event",
@@ -2569,7 +2624,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.email-suppressions",
@@ -2656,7 +2712,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.email-suppressions.entry",
@@ -2690,7 +2747,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.setup",
@@ -2748,7 +2806,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.collections.new",
@@ -2900,7 +2959,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.collections.detail",
@@ -2980,7 +3040,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.collections.record-page",
@@ -3010,7 +3071,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.collections.record-form",
@@ -3041,7 +3103,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.resources",
@@ -3081,7 +3144,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.search-settings",
@@ -3106,7 +3170,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.packages",
@@ -3131,7 +3196,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.config-git",
@@ -3158,7 +3224,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.sandboxes",
@@ -3183,7 +3250,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.profiles.detail",
@@ -3286,7 +3354,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.components.detail",
@@ -3431,7 +3500,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.recovery",
@@ -3514,7 +3584,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.themes.new",
@@ -3561,7 +3632,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.themes.edit",
@@ -3595,7 +3667,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.themes",
@@ -3635,7 +3708,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.chrome.setup",
@@ -3756,7 +3830,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.flows",
@@ -3813,7 +3888,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.flows.new",
@@ -3845,7 +3921,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.flows.detail",
@@ -3879,7 +3956,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.document-templates",
@@ -3925,7 +4003,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.document-templates.new",
@@ -3956,7 +4035,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.document-templates.edit",
@@ -3986,7 +4066,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.flow-runs",
@@ -4108,7 +4189,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.flow-runs.detail",
@@ -4139,7 +4221,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.scheduled-jobs",
@@ -4194,7 +4277,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.scheduled-jobs.new",
@@ -4225,7 +4309,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.scheduled-jobs.detail",
@@ -4272,7 +4357,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.approvals",
@@ -4321,7 +4407,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.approvals.new",
@@ -4352,7 +4439,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.approvals.detail",
@@ -4385,7 +4473,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.portal.home",
@@ -4414,7 +4503,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.approvals.inbox",
@@ -4527,7 +4617,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.bulk-jobs.list",
@@ -4638,7 +4729,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.bulk-jobs.detail",
@@ -4744,7 +4836,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.bulk-jobs.new",
@@ -4875,7 +4968,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.modules",
@@ -5060,7 +5154,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.modules.plan",
@@ -5112,7 +5207,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.modules.detail",
@@ -5477,7 +5573,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.modules.apply",
@@ -5510,7 +5607,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.modules.dead-letter",
@@ -5547,7 +5645,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.module-registry",
@@ -5590,7 +5689,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.module-registry.version",
@@ -5739,7 +5839,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.apis",
@@ -5856,7 +5957,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.apis.new",
@@ -5887,7 +5989,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.apis.edit",
@@ -5920,7 +6023,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.egress-hosts.new",
@@ -5951,7 +6055,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.egress-hosts.edit",
@@ -5984,7 +6089,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.org.people",
@@ -6050,7 +6156,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.org.people.invite",
@@ -6088,7 +6195,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.org.people.detail",
@@ -6193,7 +6301,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.org.nodes",
@@ -6241,7 +6350,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.org.nodes.detail",
@@ -6549,7 +6659,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.org.nodes.edit",
@@ -6583,7 +6694,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.org.assignments.new",
@@ -6629,7 +6741,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     },
     {
       "name": "core.org.assignments.edit",
@@ -6668,7 +6781,8 @@
             "events": {}
           }
         ]
-      }
+      },
+      "systemView": true
     }
   ]
 }

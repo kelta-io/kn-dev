@@ -39111,6 +39111,14 @@
           "type": "BOOLEAN"
         },
         {
+          "default": false,
+          "description": "True for a view the platform's package ships; false for a view a tenant or another package made. Setup's view list hides the true rows until its \"Show system views\" toggle is on. Only the package loader sets it.",
+          "name": "systemView",
+          "required": true,
+          "systemMaintained": true,
+          "type": "BOOLEAN"
+        },
+        {
           "description": "The view: kn-protocol ui/view.v1, embedded here so a reader of this type reads the language (kn-dev spec p8/17 R1). Descriptive only: a hook validates it, so a diagnostic names the exact JSON pointer.",
           "name": "definition",
           "required": true,
@@ -51567,6 +51575,15 @@
                       "field": "updatedAt"
                     }
                   ],
+                  "filters": [
+                    {
+                      "control": "toggle",
+                      "field": "systemView",
+                      "label": "Show system views",
+                      "op": "eq",
+                      "whenOff": false
+                    }
+                  ],
                   "routes": {
                     "detail": "core.views.edit",
                     "edit": "core.views.edit",
@@ -51592,7 +51609,8 @@
           "description": "The list of views; opens the builder.",
           "displayName": "Views",
           "name": "core.views",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -51632,7 +51650,8 @@
           "description": "Asks a name and creates an unpublished view.",
           "displayName": "New view",
           "name": "core.views.new",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -51702,7 +51721,8 @@
           "description": "The builder's blocks. An admin may rearrange them.",
           "displayName": "View builder",
           "name": "core.views.edit",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -51847,7 +51867,8 @@
           "description": "The tenant's routes and menus.",
           "displayName": "Routes & Navigation",
           "name": "core.routes",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -51886,7 +51907,8 @@
           "description": "Adds a route.",
           "displayName": "New route",
           "name": "core.routes.new",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -51922,7 +51944,8 @@
           "description": "Edits one route, with its provenance and history.",
           "displayName": "Edit route",
           "name": "core.routes.edit",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -51951,7 +51974,8 @@
           "description": "Edits one menu's items.",
           "displayName": "Edit menu",
           "name": "core.menus.edit",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -51993,7 +52017,8 @@
           "description": "One config type's items, form and history. Every config route shows it.",
           "displayName": "Config editor",
           "name": "core.config-editor",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -52148,7 +52173,8 @@
           "description": "Every change to the configuration, newest first.",
           "displayName": "Setup audit trail",
           "name": "core.setup-audit",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -52175,7 +52201,8 @@
           "description": "Config types and their dependencies.",
           "displayName": "Data dictionary",
           "name": "core.config-dictionary",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -52229,7 +52256,8 @@
           "description": "Settings in effect here and this workspace's own values.",
           "displayName": "Settings",
           "name": "core.settings",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -52282,7 +52310,8 @@
           "description": "Password rules, history, expiry and lockout.",
           "displayName": "Password policy",
           "name": "core.password-policy",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -52427,7 +52456,8 @@
           "description": "Usage against each limit.",
           "displayName": "Quotas",
           "name": "core.quotas",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -52452,7 +52482,8 @@
           "description": "Every tenant of the platform.",
           "displayName": "Tenants",
           "name": "core.tenants",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -52477,7 +52508,8 @@
           "description": "The platform's credentials, such as the mail relay's login.",
           "displayName": "Platform credentials",
           "name": "core.platform-credentials",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -52568,7 +52600,8 @@
           "description": "Define collections, their fields and how records are shown",
           "displayName": "Collections",
           "name": "core.collections",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -52611,7 +52644,8 @@
           "description": "The edit collection screen.",
           "displayName": "Edit collection",
           "name": "core.collections.edit",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -52650,7 +52684,8 @@
           "description": "The records screen.",
           "displayName": "Records",
           "name": "core.resources.records",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -52685,7 +52720,8 @@
           "description": "The new record screen.",
           "displayName": "New record",
           "name": "core.resources.record-new",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -52723,7 +52759,8 @@
           "description": "The record screen.",
           "displayName": "Record",
           "name": "core.resources.record",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -52761,7 +52798,8 @@
           "description": "The edit record screen.",
           "displayName": "Edit record",
           "name": "core.resources.record-edit",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -52834,7 +52872,8 @@
           "description": "Add people, choose their profile and send a first-password invitation",
           "displayName": "Users",
           "name": "core.users",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -52865,7 +52904,8 @@
           "description": "The new user screen.",
           "displayName": "New user",
           "name": "core.users.new",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -52906,7 +52946,8 @@
           "description": "The new portal user screen: a PORTAL user of the Portal User profile (kn-dev spec p5/10 C14).",
           "displayName": "New portal user",
           "name": "core.users.new-portal",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -52950,7 +52991,8 @@
           "description": "The user screen.",
           "displayName": "User",
           "name": "core.users.detail",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -53007,7 +53049,8 @@
           "description": "Stored credentials: name, type, last test and active; secrets are never shown.",
           "displayName": "Credentials",
           "name": "core.credentials",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -53039,7 +53082,8 @@
           "description": "The new credential screen: the type's properties and a write-only secret.",
           "displayName": "New credential",
           "name": "core.credentials.new",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -53071,7 +53115,8 @@
           "description": "The credential screen: its properties, its write-only secret (blank keeps it) and its last test; Test posts credential-tests.",
           "displayName": "Credential",
           "name": "core.credentials.detail",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -53122,7 +53167,8 @@
           "description": "Decide what each profile may see and do",
           "displayName": "Profiles",
           "name": "core.profiles",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -53153,7 +53199,8 @@
           "description": "The new profile screen.",
           "displayName": "New profile",
           "name": "core.profiles.new",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -53206,7 +53253,8 @@
           "description": "Every component a page or record action can use, with its props, events and test ids",
           "displayName": "Components",
           "name": "core.components",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -53276,7 +53324,8 @@
           "description": "Which view or component renders in each slot, per collection and profile.",
           "displayName": "Slot assignments",
           "name": "core.slot-assignments",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -53448,7 +53497,8 @@
           "description": "Who did what, when and from where",
           "displayName": "Security audit log",
           "name": "core.security-audit",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -53584,7 +53634,8 @@
           "description": "Every sign-in and failed attempt",
           "displayName": "Sign-in history",
           "name": "core.login-history",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -53636,7 +53687,8 @@
           "description": "How people sign in to this workspace, in the order the sign-in page shows them.",
           "displayName": "Sign-in methods",
           "name": "core.auth-methods",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -53670,7 +53722,8 @@
           "description": "The sign-in method form.",
           "displayName": "New sign-in method",
           "name": "core.auth-methods.new",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -53706,7 +53759,8 @@
           "description": "One sign-in method: its form and history.",
           "displayName": "Sign-in method",
           "name": "core.auth-methods.edit",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -53758,7 +53812,8 @@
           "description": "The external OpenID Connect providers of this workspace and whether each is ready.",
           "displayName": "OIDC providers",
           "name": "core.oidc-providers",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -53789,7 +53844,8 @@
           "description": "The OIDC provider form.",
           "displayName": "New OIDC provider",
           "name": "core.oidc-providers.new",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -53822,7 +53878,8 @@
           "description": "One OIDC provider: its form, its redirect URI, its discovery status and its history.",
           "displayName": "OIDC provider",
           "name": "core.oidc-providers.edit",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -53882,7 +53939,8 @@
           "description": "The workspace's email domains, the org node each belongs to, its sign-in method and its proof status.",
           "displayName": "Email domains",
           "name": "core.email-domains",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -53913,7 +53971,8 @@
           "description": "The email domain form: the domain, its org node and an optional sign-in method.",
           "displayName": "New email domain",
           "name": "core.email-domains.new",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -53947,7 +54006,8 @@
           "description": "One email domain: its DNS proof record, its status and its checks.",
           "displayName": "Email domain",
           "name": "core.email-domains.detail",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -53999,7 +54059,8 @@
           "description": "The OAuth clients of this workspace: their type, client id and whether they are active.",
           "displayName": "Connected apps",
           "name": "core.connected-apps",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -54030,7 +54091,8 @@
           "description": "The connected app form.",
           "displayName": "New connected app",
           "name": "core.connected-apps.new",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -54071,7 +54133,8 @@
           "description": "One connected app: its client id, form, secrets, grants and history.",
           "displayName": "Connected app",
           "name": "core.connected-apps.edit",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -54105,7 +54168,8 @@
           "description": "The audit event screen.",
           "displayName": "Audit event",
           "name": "core.security-audit.event",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -54192,7 +54256,8 @@
           "description": "Addresses mail is no longer sent to, and why",
           "displayName": "Email suppressions",
           "name": "core.email-suppressions",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -54226,7 +54291,8 @@
           "description": "The email suppression screen.",
           "displayName": "Email suppression",
           "name": "core.email-suppressions.entry",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -54284,7 +54350,8 @@
           "description": "The setup home: counts and every setup page by category.",
           "displayName": "Setup",
           "name": "core.setup",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -54436,7 +54503,8 @@
           "description": "The new collection wizard.",
           "displayName": "New collection",
           "name": "core.collections.new",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -54516,7 +54584,8 @@
           "description": "A collection's header, its record page and record form links and its fields.",
           "displayName": "Collection",
           "name": "core.collections.detail",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -54546,7 +54615,8 @@
           "description": "Opens the builder on the collection's record page, starting one from the generated page.",
           "displayName": "Record page",
           "name": "core.collections.record-page",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -54577,7 +54647,8 @@
           "description": "Opens the builder on the collection's record form, starting one from the detail page.",
           "displayName": "Record form",
           "name": "core.collections.record-form",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -54617,7 +54688,8 @@
           "description": "Every collection as a card that opens its records.",
           "displayName": "Resource browser",
           "name": "core.resources",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -54642,7 +54714,8 @@
           "description": "What the search index holds for each collection, and reindexing.",
           "displayName": "Search settings",
           "name": "core.search-settings",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -54667,7 +54740,8 @@
           "description": "Install a bundle, export one, and see past applies.",
           "displayName": "Packages",
           "name": "core.packages",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -54694,7 +54768,8 @@
           "description": "The git connection, Save to git, the saves and, for MANAGE_WORKFLOWS readers, the latest drift run (spec p3/15 C15).",
           "displayName": "Git",
           "name": "core.config-git",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -54719,7 +54794,8 @@
           "description": "The tenant's sandboxes (kn-dev spec p6/03): the list with each one's status and failure, New sandbox, Refresh for the owner (the plan before the apply) and Archive.",
           "displayName": "Sandboxes",
           "name": "core.sandboxes",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -54822,7 +54898,8 @@
           "description": "A profile's header and its system, object and field permissions.",
           "displayName": "Profile",
           "name": "core.profiles.detail",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -54967,7 +55044,8 @@
           "description": "A component's reference: summary, props, events, slots, test ids, accessibility and use.",
           "displayName": "Component",
           "name": "core.components.detail",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -55050,7 +55128,8 @@
           "description": "Setup items that differ from their package, each with a reset.",
           "displayName": "Recovery",
           "name": "core.recovery",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -55097,7 +55176,8 @@
           "description": "Create a theme.",
           "displayName": "New theme",
           "name": "core.themes.new",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -55131,7 +55211,8 @@
           "description": "Edit a theme's colors.",
           "displayName": "Theme",
           "name": "core.themes.edit",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -55171,7 +55252,8 @@
           "description": "Every theme, with the active one marked.",
           "displayName": "Themes",
           "name": "core.themes",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -55292,7 +55374,8 @@
           "description": "The setup area's header, sidebar and page outlet, around every setup screen.",
           "displayName": "Setup chrome",
           "name": "core.chrome.setup",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -55349,7 +55432,8 @@
           "description": "The tenant's flows: name, whether active, last change; opens the designer.",
           "displayName": "Flows",
           "name": "core.flows",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -55381,7 +55465,8 @@
           "description": "Creates an inactive flow from a name, a display name and a trigger type, then opens it in the designer.",
           "displayName": "New flow",
           "name": "core.flows.new",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -55415,7 +55500,8 @@
           "description": "One flow: its canvas, settings, JSON, runs and history.",
           "displayName": "Flow designer",
           "name": "core.flows.detail",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -55461,7 +55547,8 @@
           "description": "The PDF templates of this workspace: their collection and whether they generate.",
           "displayName": "Document templates",
           "name": "core.document-templates",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -55492,7 +55579,8 @@
           "description": "The template form: key, label and collection; the editor opens after create.",
           "displayName": "New document template",
           "name": "core.document-templates.new",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -55522,7 +55610,8 @@
           "description": "One document template: its page, regions, blocks, live preview, settings and history.",
           "displayName": "Document template editor",
           "name": "core.document-templates.edit",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -55644,7 +55733,8 @@
           "description": "The run monitor: every flow run, filtered by status, live or test and flow name; opens the run screen.",
           "displayName": "Flow runs",
           "name": "core.flow-runs",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -55675,7 +55765,8 @@
           "description": "One run: its version's canvas with each state's status, every step's snapshots, cancel and retry.",
           "displayName": "Flow run",
           "name": "core.flow-runs.detail",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -55730,7 +55821,8 @@
           "description": "Every scheduled job: type, schedule, whether active, next run and last status.",
           "displayName": "Scheduled jobs",
           "name": "core.scheduled-jobs",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -55761,7 +55853,8 @@
           "description": "The scheduled job form.",
           "displayName": "New scheduled job",
           "name": "core.scheduled-jobs.new",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -55808,7 +55901,8 @@
           "description": "One scheduled job: its form and history, then its runs with Run now.",
           "displayName": "Scheduled job",
           "name": "core.scheduled-jobs.detail",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -55857,7 +55951,8 @@
           "description": "Every approval process: its collection, whether active, and its order among the collection's processes.",
           "displayName": "Approval processes",
           "name": "core.approvals",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -55888,7 +55983,8 @@
           "description": "The approval process form: collection, condition, steps and their approvers, and each outcome's field updates.",
           "displayName": "New approval process",
           "name": "core.approvals.new",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -55921,7 +56017,8 @@
           "description": "One approval process: its form and history.",
           "displayName": "Approval process",
           "name": "core.approvals.detail",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -55950,7 +56047,8 @@
           "description": "Where a PORTAL user lands after sign-in (kn-dev spec p5/10 C15). A tenant edits it or retargets core.portal.",
           "displayName": "Portal home",
           "name": "core.portal.home",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -56063,7 +56161,8 @@
           "description": "What waits on the caller's decision and what they submitted (kn-dev spec p3/12 C12).",
           "displayName": "Approvals",
           "name": "core.approvals.inbox",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -56174,7 +56273,8 @@
           "description": "Every bulk record job the caller may read, newest first, live as each batch runs (kn-dev spec p6/09 C17).",
           "displayName": "Bulk jobs",
           "name": "core.bulk-jobs.list",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -56280,7 +56380,8 @@
           "description": "One bulk record job: its fields and counts, Cancel while it runs, Download of its results as CSV, and its row results filtered by outcome (kn-dev spec p6/09 C17).",
           "displayName": "Bulk job",
           "name": "core.bulk-jobs.detail",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -56411,7 +56512,8 @@
           "description": "The bulk job form: operation, collection, match field, CSV delimiter, dry run and the file (kn-dev spec p6/09 C17, C18).",
           "displayName": "New bulk job",
           "name": "core.bulk-jobs.new",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -56596,7 +56698,8 @@
           "description": "The tenant's modules: the installs, the versions it may install and the history of changes.",
           "displayName": "Modules",
           "name": "core.modules",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -56648,7 +56751,8 @@
           "description": "The plan of an install, an upgrade or an uninstall, and the consent to it.",
           "displayName": "Module plan",
           "name": "core.modules.plan",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -57013,7 +57117,8 @@
           "description": "One installed module: its status and lifecycle, what it declares, its settings, its rows and its activity.",
           "displayName": "Module",
           "name": "core.modules.detail",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -57046,7 +57151,8 @@
           "description": "One consent record: what was applied to an install, by whom, and what was consented to.",
           "displayName": "Module change",
           "name": "core.modules.apply",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -57083,7 +57189,8 @@
           "description": "One event a module did not take, with replay and discard.",
           "displayName": "Dead letter",
           "name": "core.modules.dead-letter",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -57126,7 +57233,8 @@
           "description": "The platform registry: the module versions every tenant may install.",
           "displayName": "Module registry",
           "name": "core.module-registry",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -57275,7 +57383,8 @@
           "description": "One registry version: its files and what it declares.",
           "displayName": "Registry version",
           "name": "core.module-registry.version",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -57392,7 +57501,8 @@
           "description": "The outside APIs this tenant's flows call, their operations, and the hosts they may reach (kn-dev spec p6/10 C16).",
           "displayName": "APIs",
           "name": "core.apis",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -57423,7 +57533,8 @@
           "description": "The API form: its base URL, credential and operations.",
           "displayName": "New API",
           "name": "core.apis.new",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -57456,7 +57567,8 @@
           "description": "One API: its form, its operations and its history.",
           "displayName": "API",
           "name": "core.apis.edit",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -57487,7 +57599,8 @@
           "description": "The approved host form: a host name and a port.",
           "displayName": "New approved host",
           "name": "core.egress-hosts.new",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -57520,7 +57633,8 @@
           "description": "One approved host and its history.",
           "displayName": "Approved host",
           "name": "core.egress-hosts.edit",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -57586,7 +57700,8 @@
           "description": "The people with an assignment at your node or below, and the invitation of a new one (kn-dev spec p9/07 R16, R20, R34).",
           "displayName": "People",
           "name": "core.org.people",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -57624,7 +57739,8 @@
           "description": "Invites a person by email to a node at or below yours, with a profile you may grant (kn-dev spec p9/07 R20, R34).",
           "displayName": "Invite someone",
           "name": "core.org.people.invite",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -57729,7 +57845,8 @@
           "description": "A person in your organization: their attributes, their assignments at your node or below, and the account actions on a user you own (kn-dev spec p9/07 R34).",
           "displayName": "Person",
           "name": "core.org.people.detail",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -57777,7 +57894,8 @@
           "description": "Your node and the nodes below it, as a tree (kn-dev spec p9/07 R10, R34; p9/13 R6).",
           "displayName": "Nodes",
           "name": "core.org.nodes",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -58085,7 +58203,8 @@
           "description": "A node at or below yours: its attributes, health, usage, the nodes below it, its people, and a new node below it (kn-dev spec p9/13 R9, R13, R16).",
           "displayName": "Node",
           "name": "core.org.nodes.detail",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -58119,7 +58238,8 @@
           "description": "Rename, suspend, resume or override a node below yours (kn-dev spec p9/13 R9).",
           "displayName": "Edit node",
           "name": "core.org.nodes.edit",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -58165,7 +58285,8 @@
           "description": "Assigns a person a profile at a node; from a node's page the node, from a person's page the person (kn-dev spec p9/13 R15, p9/07 R34).",
           "displayName": "New assignment",
           "name": "core.org.assignments.new",
-          "published": true
+          "published": true,
+          "systemView": true
         },
         {
           "active": true,
@@ -58204,7 +58325,8 @@
           "description": "Changes an assignment's profile or status (kn-dev spec p9/13 R15).",
           "displayName": "Edit assignment",
           "name": "core.org.assignments.edit",
-          "published": true
+          "published": true,
+          "systemView": true
         }
       ]
     },

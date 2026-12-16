@@ -110,6 +110,14 @@
       "description": "Agents may show this view (kn-dev spec p8/10 R1): kn-mcp's show_view lists it by name to a caller the view admits. Only a view of area app or portal and form factor standard may be offered (422 VIEW_NOT_OFFERABLE)."
     },
     {
+      "name": "systemView",
+      "type": "BOOLEAN",
+      "default": false,
+      "required": true,
+      "systemMaintained": true,
+      "description": "True for a view the platform's package ships; false for a view a tenant or another package made. Setup's view list hides the true rows until its \"Show system views\" toggle is on. Only the package loader sets it."
+    },
+    {
       "name": "definition",
       "type": "JSON",
       "required": true,
