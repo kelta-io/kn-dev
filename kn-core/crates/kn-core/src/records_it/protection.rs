@@ -91,10 +91,15 @@ async fn sealed_by_a_stranger(h: &Harness, id: &str, value: &str) -> Vec<u8> {
         field,
     )
     .unwrap();
-    FieldKeys::new([9; 32], Vec::new())
-        .unwrap()
-        .seal(&slot, &json!(value))
-        .unwrap()
+    // A key outside the directory: the envelope of a real DEK with its id changed.
+    let keys = h.engine.field_keys().unwrap();
+    keys.ensure_seal(
+        core_protection::Owner::Tenant(h.scope.id().as_uuid()),
+        core_protection::PURPOSE_FIELD,
+    )
+    .await
+    .unwrap();
+    altered_kid(keys.seal(&slot, &json!(value)).unwrap())
 }
 
 fn unavailable(resource: &Value) -> &Value {
@@ -413,6 +418,12 @@ async fn a_ciphertext_copied_to_another_record_field_or_tenant_does_not_open(
     let field = resolved.collection.field("note").unwrap();
     let id = Uuid::parse_str(&source).unwrap();
     let keys = h.engine.field_keys().unwrap();
+    keys.ensure_seal(
+        core_protection::Owner::Tenant(other.id().as_uuid()),
+        core_protection::PURPOSE_FIELD,
+    )
+    .await
+    .unwrap();
     let theirs = slot(other.id().as_uuid(), &resolved.collection, id, field).unwrap();
     let foreign = keys.seal(&theirs, &json!(SENTINEL)).unwrap();
     store(&h, "vault", "note", &source, Some(&foreign)).await;
