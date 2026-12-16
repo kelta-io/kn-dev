@@ -16,6 +16,7 @@ pub(crate) mod audit;
 pub(crate) mod chunk;
 pub(crate) mod create;
 pub(crate) mod derived;
+pub(crate) mod kinds;
 pub(crate) mod plan;
 pub(crate) mod purge;
 pub mod retention;

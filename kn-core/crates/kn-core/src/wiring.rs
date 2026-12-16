@@ -215,6 +215,8 @@ fn bind_authorization(
             None => Arc::new(core_authz::CollectionPermission),
         },
     );
+    // Kn-dev spec p10/06 R4: a kind's collections and fields, its unique key and its references.
+    let builder = crate::calculations::kinds::bind(builder);
     // Kn-dev spec p10/06 R5: an output collection's rows change only through a calculation run.
     let builder = builder.access_every(
         crate::calculations::derived::NAME,

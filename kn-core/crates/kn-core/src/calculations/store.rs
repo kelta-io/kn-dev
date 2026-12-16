@@ -874,3 +874,39 @@ pub(crate) async fn is_output(tx: &mut TenantTx<'_>, collection: &str) -> Result
     .fetch_one(tx.conn())
     .await
 }
+
+/// The keys of the kinds that name `collection` as their subject or an output, and, with
+/// `field`, name that field as an output's `runField`, `subjectField` or `lineField` (R4's
+/// restricting references).
+pub(crate) async fn kinds_naming(
+    tx: &mut TenantTx<'_>,
+    collection: &str,
+    field: Option<&str>,
+) -> Result<Vec<String>, sqlx::Error> {
+    let rows = match field {
+        None => {
+            sqlx::query_scalar(
+                "SELECT key FROM calculation_kind WHERE tenant_id = $1 AND (subject_collection = $2 \
+                 OR EXISTS (SELECT 1 FROM jsonb_array_elements(outputs) o WHERE o->>'collection' = $2)) \
+                 ORDER BY key",
+            )
+            .bind(tx.tenant().as_uuid())
+            .bind(collection)
+            .fetch_all(tx.conn())
+            .await?
+        }
+        Some(field) => {
+            sqlx::query_scalar(
+                "SELECT key FROM calculation_kind WHERE tenant_id = $1 AND EXISTS (SELECT 1 \
+                 FROM jsonb_array_elements(outputs) o WHERE o->>'collection' = $2 \
+                 AND $3 IN (o->>'runField', o->>'subjectField', o->>'lineField')) ORDER BY key",
+            )
+            .bind(tx.tenant().as_uuid())
+            .bind(collection)
+            .bind(field)
+            .fetch_all(tx.conn())
+            .await?
+        }
+    };
+    Ok(rows)
+}

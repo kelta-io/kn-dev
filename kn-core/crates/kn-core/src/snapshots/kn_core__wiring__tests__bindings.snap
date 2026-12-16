@@ -40,6 +40,7 @@ bulk-jobs validator bulk-job-cancel-only
 bulk-jobs pre-store bulk-job-stamp
 bulk-jobs effect bulk-job-start-or-cancel
 bulk-jobs delete-guard bulk-job-final-only
+calculation-kinds validator calculation-kind-rules
 calculation-kinds validator reference-guard
 calculation-kinds delete-guard reference-guard
 calendar-days effect rescan
@@ -60,6 +61,7 @@ collections validator node-quota-counted
 collections validator icon-check
 collections validator reference-guard
 collections effect user-definitions
+collections delete-guard calculation-kind-rules
 collections delete-guard system-definition-guard
 collections delete-guard reference-guard
 collections delete-guard grants-follow-their-target
@@ -153,6 +155,7 @@ fields validator reference-guard
 fields effect user-definitions
 fields effect rollups
 fields effect auto-number
+fields delete-guard calculation-kind-rules
 fields delete-guard system-definition-guard
 fields delete-guard reference-guard
 fields delete-guard grants-follow-their-target
