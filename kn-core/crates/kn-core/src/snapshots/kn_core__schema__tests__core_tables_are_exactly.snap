@@ -46,6 +46,8 @@ custom_host_key
 custom_host_revocation
 cutoff_rule
 data_record_version
+data_snapshot
+data_snapshot_item
 document
 document_asset
 document_attempt
@@ -170,6 +172,7 @@ search_retry
 setting_definition
 setting_platform_value
 setting_value
+snapshot_spec
 tenant
 tenant_db_role
 tenant_module
