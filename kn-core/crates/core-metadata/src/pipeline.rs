@@ -1614,6 +1614,22 @@ impl Pipeline {
                     refused.push(FieldError::new(&name, "immutable", render("immutable", &[])));
                 }
             }
+            // Kn-dev spec p10/04 R25: a scope field is immutable on a record that holds a number
+            // of its series: moving it would put the document in two series.
+            for series in &collection.fields {
+                let Some(scope) = series.spec.auto_number.as_ref().and_then(|a| a.scope.as_ref()) else {
+                    continue;
+                };
+                let (Some(name), true) = (&scope.field, stored.get(series.name()).is_some_and(|v| !v.is_null())) else {
+                    continue;
+                };
+                if let Some(value) = body.get(name)
+                    && normalized(name, value) != *stored.get(name).unwrap_or(&Value::Null)
+                    && !refused.iter().any(|e| e.field.as_deref() == Some(name.as_str()))
+                {
+                    refused.push(FieldError::new(name, "immutable", render("immutable", &[])));
+                }
+            }
             if !refused.is_empty() {
                 refused.sort_by(|a, b| a.field.cmp(&b.field));
                 return Err(WriteError::Validation(refused));
@@ -2305,6 +2321,14 @@ impl Pipeline {
             .await?
             .ok_or(WriteError::NotFound)?;
         check_pre_locked(&before, &pre_locked)?;
+        // Kn-dev spec p10/04 R27: a record that holds a gapless number is never deleted.
+        for field in &collection.fields {
+            if field.spec.auto_number.as_ref().is_some_and(|a| a.gapless)
+                && before.get(field.name()).is_some_and(|v| !v.is_null())
+            {
+                return Err(WriteError::number_retained(field.name()));
+            }
+        }
         personal::check_reach(collection, &before, self.personal_owner)?;
         // Kn-dev spec p9/12 R25: a record at a frozen node is not deleted (but by the purge).
         crate::placement::stored_frozen(tx, collection, &before, true).await?;

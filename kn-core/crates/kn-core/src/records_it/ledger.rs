@@ -179,3 +179,30 @@ async fn raw_sql_update_delete_truncate_are_refused_for_every_role(pool: PgPoolO
     assert_eq!(count(&h).await, 2);
     h.stop().await;
 }
+
+/// R23: a seal rule on a ledger is `400 ledgerSealRule`, never a seal that answers `RECORD_SEALED`.
+#[sqlx::test(migrations = false)]
+async fn a_seal_rule_on_a_ledger_is_refused(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = books(pool, connect).await;
+    let mut tx =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
+    let id = h
+        .engine
+        .resolve(&mut tx, "books", Fresh::Registry)
+        .await
+        .unwrap()
+        .collection
+        .id
+        .unwrap();
+    drop(tx);
+    let doc = json!({"data": {"type": "seal-rules",
+        "attributes": {"name": "frozen", "condition": "true", "operations": ["update"], "allowedFields": [],
+                       "errorMessage": "sealed"},
+        "relationships": {"collectionId": {"data": {"type": "collections", "id": id.to_string()}}}}});
+    let (status, body) = h.call(Method::POST, "seal-rules", Some(doc)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(code(&body), "ledgerSealRule");
+    h.stop().await;
+}

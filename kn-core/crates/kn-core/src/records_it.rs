@@ -76,6 +76,7 @@ mod node_quotas;
 // Kn-dev spec p10/02.
 mod atomic;
 mod ledger;
+mod number_series;
 
 const PROVISIONING: Actor = Actor::Platform(core_metadata::PlatformWriter::TESTING);
 const SLUG: &str = "tenant-a";

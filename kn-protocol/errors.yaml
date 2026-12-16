@@ -515,6 +515,12 @@ codes:
     detail: "Collection '<collection>' holds records and cannot become a ledger"
     since: p10/04
     description: "A write that sets `ledger` on a collection that holds records (kn-dev spec p10/04 R1); a ledger is declared at creation. Nothing is written."
+  - code: NUMBER_RETAINED
+    status: 409
+    title: Conflict
+    detail: "A record that holds a gapless number is never deleted: void it by status"
+    since: p10/04
+    description: "A delete, by the API or a cascade, of a record that holds a number of a field whose `autoNumber.gapless` is true (kn-dev spec p10/04 R27). `meta.field` names the field. Nothing is deleted."
   - code: REFERENCED_RECORD
     status: 409
     title: Conflict
@@ -2365,6 +2371,9 @@ constraints:
   - code: ledgerRunningTooLarge
     since: p10/04
     description: "A `runningBalance` window over more than `ledger.running-balance.max-rows` rows (kn-dev spec p10/04 R21); `meta.limit` the setting."
+  - code: seriesScopeRequired
+    since: p10/04
+    description: "A write whose number series' scope value (`autoNumber.scope`) is missing or empty, pointer `/data/attributes/<scope field>` (kn-dev spec p10/04 R25); `meta.field` names the numbered field. No number is taken."
   - code: calendarNotSpecified
     since: p10/20
     description: "An evaluation that names no `calendar` while `calendar.default` resolves to nothing at the caller's node, pointer `/data/attributes/calendar` (kn-dev spec p10/20 R2)."
@@ -2845,7 +2854,7 @@ meta:
     description: The setting key a settings error is about, or the setting that holds the limit of a `FLOW_LIMIT_EXCEEDED` (kn-dev spec p3/02 C12) or `FLOW_SIGNAL_BUFFER_FULL` (spec p3/08 C8) error.
   - key: field
     since: p1/03
-    description: The field a `reference` error is about (spec p1/03 R16), or the field a query error names (`INVALID_QUERY`, spec p2/40 C15). (kn-dev spec p9/03 R28) The reference field a `referenceNotInReach` error is about.
+    description: The field a `reference` error is about (spec p1/03 R16), or the field a query error names (`INVALID_QUERY`, spec p2/40 C15). (kn-dev spec p9/03 R28) The reference field a `referenceNotInReach` error is about. (kn-dev spec p10/04 R25, R27) The numbered field of `seriesScopeRequired` and `NUMBER_RETAINED`.
   - key: value
     since: p1/03
     description: The reference value that names no record (`reference`, spec p1/03 R16).

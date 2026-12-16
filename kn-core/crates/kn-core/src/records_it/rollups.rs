@@ -37,7 +37,7 @@ async fn add_rollup(h: &Harness, parent: Uuid, name: &str, function: &str, field
 }
 
 /// A field through the pipeline, committed; without `echo` this process keeps the old definition.
-async fn add_field(h: &Harness, body: Value, echo: bool) {
+pub(super) async fn add_field(h: &Harness, body: Value, echo: bool) {
     let actor = h.actor();
     let request = Request::testing(&actor, None, None);
     let fields = h.pipeline.registry().get("fields").unwrap();

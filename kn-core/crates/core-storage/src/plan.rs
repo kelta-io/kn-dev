@@ -122,7 +122,14 @@ pub fn column_plans(
         column: field.column.clone(),
         column_type,
         reference,
-        unique: (field.unique || entry.is_unique()) && !encrypted,
+        unique: (field.unique
+            || (entry.is_unique()
+                && !field
+                    .attributes
+                    .auto_number
+                    .as_ref()
+                    .is_some_and(|spec| spec.scope.is_some())))
+            && !encrypted,
     }];
     for companion in entry.companions() {
         let column_type = ColumnType::from_catalog(&companion.storage_type.column_type(&companion.config()))

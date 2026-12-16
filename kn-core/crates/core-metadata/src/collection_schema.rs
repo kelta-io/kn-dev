@@ -786,7 +786,8 @@ fn build(
             .get("fieldType")
             .and_then(Value::as_str)
             .and_then(|key| catalog.get(key))
-            .is_some_and(|entry| entry.is_unique());
+            .is_some_and(|entry| entry.is_unique())
+            && !crate::auto_number::scoped(row);
         field.insert(
             "unique".into(),
             json!(entry_unique || row.get("uniqueConstraint").and_then(Value::as_bool).unwrap_or(false)),

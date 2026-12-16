@@ -213,6 +213,16 @@ async fn collect(
                         .into_iter()
                         .filter(|child| seen.insert((user.name().to_owned(), *child)))
                         .collect();
+                    // Kn-dev spec p10/04 R27: a record that holds a gapless number is never
+                    // deleted, a cascade included.
+                    if !new.is_empty()
+                        && let Some(retained) = user
+                            .fields
+                            .iter()
+                            .find(|f| f.spec.auto_number.as_ref().is_some_and(|a| a.gapless))
+                    {
+                        return Err(EngineError::Write(WriteError::number_retained(retained.name())));
+                    }
                     plan.deleted
                         .extend(new.iter().map(|child| (user.name().to_owned(), *child)));
                     if !new.is_empty() {

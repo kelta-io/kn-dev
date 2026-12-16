@@ -9013,7 +9013,7 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/04"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: in-progress
   owns: []
   docs:
     - "kn-dev:specs/p10/04-ledger.md"

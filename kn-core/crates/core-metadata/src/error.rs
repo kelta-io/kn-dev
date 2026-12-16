@@ -222,6 +222,16 @@ pub const LEDGER_APPEND_ONLY: &str = "LEDGER_APPEND_ONLY";
 pub const LEDGER_UNBALANCED: &str = "LEDGER_UNBALANCED";
 
 impl WriteError {
+    /// `409 NUMBER_RETAINED` (kn-dev spec p10/04 R27): a record that holds a number of a gapless
+    /// series is not deleted; `meta.field` names the series' field.
+    pub fn number_retained(field: &str) -> Self {
+        WriteError::Conflict {
+            code: crate::auto_number::NUMBER_RETAINED,
+            detail: "A record that holds a gapless number is never deleted: void it by status".to_owned(),
+            meta: Map::from_iter([("field".to_owned(), Value::String(field.to_owned()))]),
+        }
+    }
+
     /// `409 LEDGER_APPEND_ONLY` for `collection` (`meta.collection`, no record values); an empty
     /// name when a trigger refused a statement the caller never named.
     pub fn ledger_append_only(collection: &str) -> Self {

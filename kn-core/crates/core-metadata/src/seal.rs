@@ -420,6 +420,14 @@ impl ValidatorHook for Rules {
                     "Seal rules apply to user collections only",
                 )]);
             };
+            // Kn-dev spec p10/04 R23: a ledger is sealed by its append-only guarantee, never by a rule.
+            if user.ledger.is_some() {
+                return Ok(vec![FieldError::new(
+                    "collectionId",
+                    crate::ledger::SEAL_RULE,
+                    "A ledger collection takes no seal rule: its entries are never changed",
+                )]);
+            }
             if before.is_none() {
                 check_limit(&self.settings, tx, parent).await?;
             }

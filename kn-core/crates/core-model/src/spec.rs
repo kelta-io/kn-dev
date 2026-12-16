@@ -584,6 +584,24 @@ pub struct AutoNumberSpec {
     #[serde(default = "default_start")]
     #[schemars(range(min = 0))]
     pub start_value: i64,
+    /// One counter per scope value (kn-dev spec p10/04 R25).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<AutoNumberScope>,
+    /// A numbered record cannot be deleted; `start_value` and `scope` are immutable (R27).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub gapless: bool,
+}
+
+/// The scope of a number series (kn-dev spec p10/04 R25): exactly one of the two members.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AutoNumberScope {
+    /// The single-valued `STRING`, `PICKLIST` or `LOOKUP` field whose value is the scope.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field: Option<String>,
+    /// `true`: the record's org node is the scope.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node: Option<bool>,
 }
 
 impl AutoNumberSpec {

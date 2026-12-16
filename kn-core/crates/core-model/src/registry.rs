@@ -307,7 +307,9 @@ impl Field {
     /// Whether the field has a unique index: its `uniqueConstraint`, or its entry's `unique`
     /// (spec p2/05 → Storage contract additions).
     pub fn has_unique_index(&self) -> bool {
-        self.companion_of.is_none() && (self.spec.unique || self.entry.is_unique())
+        self.companion_of.is_none()
+            && (self.spec.unique
+                || (self.entry.is_unique() && !self.spec.auto_number.as_ref().is_some_and(|spec| spec.scope.is_some())))
     }
 }
 

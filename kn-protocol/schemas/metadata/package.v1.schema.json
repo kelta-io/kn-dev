@@ -157,10 +157,35 @@
         }
       ]
     },
+    "AutoNumberScope": {
+      "additionalProperties": false,
+      "description": "The scope of a number series (kn-dev spec p10/04 R25): exactly one of the two members.",
+      "properties": {
+        "field": {
+          "description": "The single-valued `STRING`, `PICKLIST` or `LOOKUP` field whose value is the scope.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "node": {
+          "description": "`true`: the record's org node is the scope.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "AutoNumberSpec": {
       "additionalProperties": false,
       "description": "Closed auto-number configuration (spec p2/27). `prefix` and `padding` apply to later numbers\nonly; `start_value` is immutable.",
       "properties": {
+        "gapless": {
+          "description": "A numbered record cannot be deleted; `start_value` and `scope` are immutable (R27).",
+          "type": "boolean"
+        },
         "padding": {
           "default": 6,
           "description": "The number's zero-padded width; a wider number keeps all its digits.",
@@ -175,6 +200,17 @@
             "string",
             "null"
           ]
+        },
+        "scope": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AutoNumberScope"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "One counter per scope value (kn-dev spec p10/04 R25)."
         },
         "startValue": {
           "default": 1,

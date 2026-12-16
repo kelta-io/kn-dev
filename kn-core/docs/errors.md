@@ -96,6 +96,8 @@ the edge).
 | 409 | `LEDGER_KEY_CONFLICT` | `The posting key was used for a posting with other content`, `/data/attributes/postingKey`; the same content replays `200` | p10/04 R14 |
 | 409 | `LEDGER_ALREADY_REVERSED` | `The group was reversed already`, `meta.group` the reversing group | p10/04 R17 |
 | 409 | `LEDGER_NOT_EMPTY` | `Collection '<collection>' holds records and cannot become a ledger` | p10/04 R1 |
+| 409 | `NUMBER_RETAINED` | `A record that holds a gapless number is never deleted: void it by status`, `meta.field`; a delete or a cascade | p10/04 R27 |
+| 400 | `seriesScopeRequired` | a number series' scope value is missing, at the scope field's pointer | p10/04 R25 |
 | 400 | `ledgerZeroAmount`, `ledgerGroupNode`, `ledgerField`, `ledgerSealRule`, `ledgerPii`, `reservedField`, `ledgerRunningScope`, `ledgerRunningTooLarge` | a ledger's validation codes | p10/04 R1, R4, R9, R11, R21, R23 |
 | 409 | `UNIQUE_VIOLATION` | `Unique constraint violation: field '<field>' in collection '<name>' already has value '<value>'`, `source.pointer` at the field | R26 (a race past the validator) |
 | 409 | `REFERENCED_RECORD` | `Record '<id>' in collection '<name>' is still referenced by other records and cannot be deleted` | R27 |

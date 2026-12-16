@@ -189,6 +189,8 @@ fn user_field(record: &Record) -> UserField {
         reference_target: text(record, "referenceTarget").map(str::to_owned),
         attributes: core_storage::definition::FieldAttributes {
             encrypted: flag(record, protection::ENCRYPTED),
+            // Kn-dev spec p10/04 R25: a scoped series repeats its numbers across scope values.
+            auto_number: crate::auto_number::attribute(record),
             ..Default::default()
         },
     }
@@ -507,7 +509,8 @@ impl DefaultsHook for FieldRules {
                     api,
                     &mut errors,
                 );
-                let unique = flag(record, "uniqueConstraint") || entry.is_unique();
+                let unique =
+                    flag(record, "uniqueConstraint") || (entry.is_unique() && !crate::auto_number::scoped(record));
                 derived(
                     record,
                     "indexed",
@@ -623,7 +626,7 @@ impl NormalizeHook for FieldRules {
         let entry_unique = text(before, "fieldType")
             .and_then(|key| context.registry.catalog().get(key))
             .is_some_and(FieldTypeEntry::is_unique);
-        let unique = entry_unique
+        let unique = (entry_unique && !crate::auto_number::scoped(before))
             || match body.get("uniqueConstraint") {
                 Some(Value::Bool(unique)) => *unique,
                 _ => flag(before, "uniqueConstraint"),
@@ -875,7 +878,12 @@ impl EffectHook for FieldRules {
                 }
                 Some(previous) => {
                     // Spec p2/05: an entry's `unique` keeps the index whatever the field says.
-                    let entry_unique = catalog.get(&field.type_key).is_some_and(FieldTypeEntry::is_unique);
+                    let entry_unique = catalog.get(&field.type_key).is_some_and(FieldTypeEntry::is_unique)
+                        && !field
+                            .attributes
+                            .auto_number
+                            .as_ref()
+                            .is_some_and(|spec| spec.scope.is_some());
                     if flag(previous, "uniqueConstraint") != field.unique && !field.is_audit() && !entry_unique {
                         engine::apply(
                             tenant,
