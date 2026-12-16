@@ -761,6 +761,7 @@ fn raw_sql_reads_are_the_checked_list() {
             "kn-core/src/audit_chain/export.rs",
             "kn-core/src/audit_chain/keys.rs",
             "kn-core/src/audit_chain/platform.rs",
+            "kn-core/src/audit_chain/record.rs",
             "kn-core/src/audit_chain/retention.rs",
             "kn-core/src/audit_chain/seal.rs",
             "kn-core/src/audit_chain/verify.rs",
