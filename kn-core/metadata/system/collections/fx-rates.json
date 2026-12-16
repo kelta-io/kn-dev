@@ -1,0 +1,80 @@
+{
+  "name": "fx-rates",
+  "displayName": "Exchange rates",
+  "description": "A rate of one currency in another, from a named source, valid for a period (kn-dev spec p10/03 R13). `rate` reads: one unit of `base` is `rate` units of `quote`. No two rates of a pair and source cover a day twice (a range key). A module with MANAGE_FX_RATES fills it; every member reads it.",
+  "table": "fx_rate",
+  "kind": "data",
+  "fieldGrants": false,
+  "treeScope": "root-write",
+  "writePermission": [
+    "MANAGE_FX_RATES"
+  ],
+  "rangeKeys": [
+    {
+      "key": [
+        "base",
+        "quote",
+        "source"
+      ],
+      "from": "validFrom",
+      "to": "validTo",
+      "scope": "tenant"
+    }
+  ],
+  "agent": {
+    "read": true,
+    "write": "plan",
+    "detail": "A rate moves money: an agent drafts plans a person approves."
+  },
+  "fields": [
+    {
+      "name": "base",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "pattern": "^[A-Z]{3}$"
+      }
+    },
+    {
+      "name": "quote",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "pattern": "^[A-Z]{3}$"
+      }
+    },
+    {
+      "name": "rate",
+      "type": "RATE",
+      "required": true,
+      "description": "One unit of base is this many units of quote. Greater than zero."
+    },
+    {
+      "name": "source",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 50
+      },
+      "description": "The publisher's name, free text."
+    },
+    {
+      "name": "validFrom",
+      "type": "DATE",
+      "required": true
+    },
+    {
+      "name": "validTo",
+      "type": "DATE",
+      "description": "Empty means open-ended."
+    }
+  ],
+  "naturalKey": [
+    "base",
+    "quote",
+    "source",
+    "validFrom"
+  ],
+  "naturalKeySeparator": ":",
+  "displayField": "rate"
+}

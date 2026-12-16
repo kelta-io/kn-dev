@@ -28,6 +28,7 @@ fn phase1_types() {
             "connected-apps",
             "credential-types",
             "credentials",
+            "currencies",
             "document-assets",
             "document-templates",
             "egress-hosts",

@@ -460,9 +460,9 @@ fn unknown_permission_name_is_refused() {
     assert!(known.contains("VIEW_SETUP") && known.contains("MANAGE_USERS") && known.contains("MANAGE_TENANTS"));
     assert_eq!(
         known.len(),
-        27,
-        "core's catalog: 26 grantable entries (spec p9/01 C9: MANAGE_ORG_TREE; p9/10 R4: MANAGE_DOMAINS; \
-         p9/11 R25: VIEW_NODE_USAGE; p9/12 R22: OFFBOARD_ORG_NODES; p2/47 R9: OVERRIDE_SEAL) and MANAGE_TENANTS"
+        28,
+        "core's catalog: 27 grantable entries (spec p9/01 C9: MANAGE_ORG_TREE; p9/10 R4: MANAGE_DOMAINS; \
+         p9/11 R25: VIEW_NODE_USAGE; p9/12 R22: OFFBOARD_ORG_NODES; p2/47 R9: OVERRIDE_SEAL; p10/03 R13: MANAGE_FX_RATES) and MANAGE_TENANTS"
     );
 }
 
@@ -528,6 +528,7 @@ fn no_ordinary_profile_holds_a_setup_grade_permission() {
         "BULK_RECORD_JOBS",
         "DELETE_DOCUMENTS",
         "GENERATE_DOCUMENTS",
+        "MANAGE_FX_RATES",
         "MANAGE_LISTVIEWS",
         "VIEW_CREDENTIALS",
         "VIEW_NODE_USAGE",
@@ -537,7 +538,7 @@ fn no_ordinary_profile_holds_a_setup_grade_permission() {
     assert_eq!(
         grade,
         &known - &ordinary,
-        "every catalog entry but the seven is setup-grade"
+        "every catalog entry but the eight is setup-grade"
     );
     assert!(crate::registry::no_ordinary_profile_holds_a_setup_grade_permission(&core).is_empty());
 

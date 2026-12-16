@@ -591,6 +591,27 @@ impl AutoNumberSpec {
     }
 }
 
+/// One range key of a packaged collection (kn-dev spec p2/48, relaxed by p10/03 C6: a package may
+/// declare them, as it may declare unique constraints). The table's migration creates the
+/// exclusion constraint, named as kn-db's `names::range_key` computes it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RangeKeySpec {
+    /// The fields that must be equal for two records to compete.
+    pub key: Vec<String>,
+    /// The field that starts the period.
+    pub from: String,
+    /// The field that ends the period; absent is open-ended.
+    pub to: String,
+    /// `node` or `tenant`.
+    #[serde(default = "tenant_scope")]
+    pub scope: String,
+}
+
+fn tenant_scope() -> String {
+    "tenant".to_owned()
+}
+
 /// The currency rule of a `MONEY` field (spec p10/03 R2).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "mode", rename_all = "camelCase", deny_unknown_fields)]
@@ -928,6 +949,9 @@ pub struct CollectionSpec {
     /// `treeReads`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tree_scope: Option<SystemTreeScope>,
+    /// Range keys of a packaged collection (kn-dev spec p10/03 C6).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub range_keys: Vec<RangeKeySpec>,
     /// The native distribution module that writes the records through core's internal
     /// module-record routes, and the fields it may write (kn-dev spec p5/13 C24). Core's own
     /// package only. Absent: the routes refuse the collection.

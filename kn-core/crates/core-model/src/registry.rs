@@ -859,6 +859,7 @@ impl SystemCollectionRegistry {
             }
             let spec = CollectionSpec {
                 tree_scope: None,
+                range_keys: Vec::new(),
                 tree_reads: None,
                 name: resource.name.clone(),
                 display_name: resource.name.clone(),
@@ -1526,6 +1527,11 @@ fn resolve(
         fields.extend(companions);
     }
 
+    let fields_by_name: BTreeMap<String, (String, StorageType)> = fields
+        .iter()
+        .filter(|f| f.companion_of.is_none())
+        .filter_map(|f| Some((f.name().to_owned(), (f.column.clone(), f.entry.storage_type?))))
+        .collect();
     let collection = Collection {
         id: None,
         authorization_version: None,
@@ -1533,7 +1539,7 @@ fn resolve(
         fields,
         origin,
         unique_keys: Vec::new(),
-        range_keys: Vec::new(),
+        range_keys: package_range_keys(spec, &fields_by_name),
         // A user collection's settings replace it when it is resolved from its row.
         tree: if origin == Origin::User {
             crate::Tree::default()
@@ -1999,3 +2005,32 @@ pub fn record_key(collection: &Collection, record: &Map<String, Value>) -> Optio
 
 #[cfg(test)]
 mod tests;
+
+/// A packaged collection's range keys, resolved against its fields (kn-dev spec p10/03 C6); an
+/// item naming an unknown field is left out and the package check reports it.
+fn package_range_keys(spec: &CollectionSpec, fields: &BTreeMap<String, (String, StorageType)>) -> Vec<RangeKey> {
+    spec.range_keys
+        .iter()
+        .filter_map(|item| {
+            let column = |name: &str| fields.get(name).map(|(column, _)| column.clone());
+            let kind = match fields.get(&item.from)?.1 {
+                StorageType::Datetime => RangeKind::DateTime,
+                _ => RangeKind::Date,
+            };
+            Some(RangeKey {
+                key: item.key.clone(),
+                key_columns: item.key.iter().map(|n| column(n)).collect::<Option<_>>()?,
+                from: item.from.clone(),
+                from_column: column(&item.from)?,
+                to: item.to.clone(),
+                to_column: column(&item.to)?,
+                kind,
+                scope: if item.scope == "node" {
+                    crate::UniqueScope::Node
+                } else {
+                    crate::UniqueScope::Tenant
+                },
+            })
+        })
+        .collect()
+}

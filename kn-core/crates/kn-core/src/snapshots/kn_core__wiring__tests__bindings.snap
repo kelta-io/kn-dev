@@ -73,6 +73,8 @@ credentials delete-guard reference-guard
 credentials delete-guard vault-connected
 credentials delete-guard vault-deleted
 credentials delete-guard webhook-secret-in-use
+currencies validator reference-guard
+currencies delete-guard reference-guard
 document-assets validator document-asset
 document-assets validator reference-guard
 document-assets delete-guard reference-guard

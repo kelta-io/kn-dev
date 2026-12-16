@@ -62,6 +62,8 @@ fn every_collection_is_served_at_api_name() {
             "list-views",
             "validation-rules",
             "seal-rules",
+            "currencies",
+            "fx-rates",
             "credential-types",
             "credentials",
             "credential-tests",

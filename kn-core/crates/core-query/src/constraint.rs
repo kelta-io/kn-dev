@@ -102,9 +102,8 @@ pub fn unique_key<'c>(collection: &'c Collection, constraint: &str) -> Option<Ve
 /// The range key whose exclusion constraint is named `constraint` (kn-dev spec p2/48 R9, R11):
 /// every key's name is computed from the definition, never parsed.
 pub fn range_key<'c>(collection: &'c Collection, constraint: &str) -> Option<&'c core_model::RangeKey> {
-    if collection.origin != Origin::User {
-        return None;
-    }
+    // A packaged collection's keys too (kn-dev spec p10/03 C6): its migration names the constraint
+    // as kn-db computes it.
     collection.range_keys.iter().find(|k| {
         names::range_key(
             collection.table(),

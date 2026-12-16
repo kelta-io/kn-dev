@@ -479,6 +479,18 @@ pub const CORE_FILES: &[(&str, &str)] = &[
         include_str!("../../../metadata/system/records/ui-views.json"),
     ),
     (
+        "collections/currencies.json",
+        include_str!("../../../metadata/system/collections/currencies.json"),
+    ),
+    (
+        "records/currencies.json",
+        include_str!("../../../metadata/system/records/currencies.json"),
+    ),
+    (
+        "collections/fx-rates.json",
+        include_str!("../../../metadata/system/collections/fx-rates.json"),
+    ),
+    (
         "collections/seal-rules.json",
         include_str!("../../../metadata/system/collections/seal-rules.json"),
     ),

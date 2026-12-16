@@ -1,0 +1,75 @@
+{
+  "name": "currencies",
+  "displayName": "Currencies",
+  "description": "The currencies a MONEY value may name (kn-dev spec p10/03 R10, R11): code, ISO 4217 exponent, name, symbol and whether new values may use it. Core's package seeds ISO 4217; a tenant edits a packaged row's name, symbol and active, and adds its own three-letter code. A currency is deactivated, never deleted, and its code and exponent never change: a stored amount cannot be read without its exponent.",
+  "table": "currency",
+  "fieldGrants": false,
+  "naturalKey": [
+    "code"
+  ],
+  "displayField": "name",
+  "immutableFields": [
+    "code",
+    "exponent"
+  ],
+  "treeScope": "root-write",
+  "writePermission": [
+    "CUSTOMIZE_APPLICATION"
+  ],
+  "agent": {
+    "read": true,
+    "write": "plan",
+    "detail": "A currency decides what every stored amount means: an agent drafts plans a person approves (spec p10/03 R10)."
+  },
+  "fields": [
+    {
+      "name": "code",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "pattern": "^[A-Z]{3}$"
+      },
+      "description": "Three capitals; the natural key. Immutable."
+    },
+    {
+      "name": "numericCode",
+      "type": "STRING",
+      "validation": {
+        "pattern": "^[0-9]{3}$"
+      },
+      "description": "The ISO 4217 numeric code, if any."
+    },
+    {
+      "name": "name",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 200
+      }
+    },
+    {
+      "name": "symbol",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 10
+      }
+    },
+    {
+      "name": "exponent",
+      "type": "INTEGER",
+      "required": true,
+      "validation": {
+        "minValue": 0.0,
+        "maxValue": 8.0
+      },
+      "description": "Digits after the point. Immutable."
+    },
+    {
+      "name": "active",
+      "type": "BOOLEAN",
+      "required": true,
+      "default": true,
+      "description": "An inactive currency is refused on new values and still served for stored ones."
+    }
+  ]
+}

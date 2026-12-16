@@ -2251,6 +2251,37 @@
       "exposure": "admin"
     },
     {
+      "key": "money.fx.default-source",
+      "label": "Default exchange-rate source",
+      "description": "The `source` of fx-rates a CONVERT or money.convert uses when the call names none (kn-dev spec p10/03 R15). Empty: a call must name one.",
+      "category": "money",
+      "schema": {
+        "type": ["string", "null"],
+        "maxLength": 50
+      },
+      "default": null,
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "query.aggregate.money-rounding",
+      "label": "Average of money: rounding mode",
+      "description": "How `avgOf` over a MONEY field rounds its exact quotient to the currency's exponent, once (kn-dev spec p10/03 R28).",
+      "category": "query",
+      "schema": {
+        "type": "string",
+        "enum": ["HALF_EVEN", "HALF_UP", "HALF_DOWN", "UP", "DOWN", "CEILING", "FLOOR"]
+      },
+      "default": "HALF_EVEN",
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
       "key": "metadata.range-keys.max-per-collection",
       "label": "Range keys per collection",
       "description": "How many range keys one collection can hold. Each is an exclusion constraint every write of the collection checks.",

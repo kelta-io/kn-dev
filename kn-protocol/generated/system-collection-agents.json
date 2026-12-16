@@ -245,6 +245,18 @@
     },
     {
       "agent": {
+        "detail": "A currency decides what every stored amount means: an agent drafts plans a person approves (spec p10/03 R10).",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "config",
+      "name": "currencies",
+      "readOnly": false,
+      "readPermission": null,
+      "source": "collections/currencies.json"
+    },
+    {
+      "agent": {
         "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
         "read": true,
         "write": "direct"
@@ -407,6 +419,18 @@
         "MANAGE_WORKFLOWS"
       ],
       "source": "collections/flows.json"
+    },
+    {
+      "agent": {
+        "detail": "A rate moves money: an agent drafts plans a person approves.",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "data",
+      "name": "fx-rates",
+      "readOnly": false,
+      "readPermission": null,
+      "source": "collections/fx-rates.json"
     },
     {
       "agent": {

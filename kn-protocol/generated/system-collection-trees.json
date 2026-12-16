@@ -86,6 +86,11 @@
       "treeScope": "root"
     },
     {
+      "name": "currencies",
+      "treeReads": null,
+      "treeScope": "root-write"
+    },
+    {
       "name": "document-assets",
       "treeReads": null,
       "treeScope": "root"
@@ -144,6 +149,11 @@
       "name": "flows",
       "treeReads": null,
       "treeScope": "root"
+    },
+    {
+      "name": "fx-rates",
+      "treeReads": null,
+      "treeScope": "root-write"
     },
     {
       "name": "global-picklists",

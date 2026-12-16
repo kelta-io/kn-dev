@@ -834,6 +834,8 @@ ui-slot-assignments on AnyUpdate: ui-views.definition
 ui-slot-assignments on AnyUpdate: ui-views.name
 ui-slot-assignments on AnyUpdate: ui-views.published
 ui-slot-assignments on Delete: ui-slot-assignments.name
+currencies on write code: currencies.code
+currencies on Delete: currencies.code
 seal-rules on write collectionId: collections.name
 seal-rules on write collectionId: seal-rules.collectionId
 seal-rules on write collectionId: seal-rules.name

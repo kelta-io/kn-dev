@@ -45,6 +45,8 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`org-node-email-domain-checks`](#org-node-email-domain-checks) | `org_node_email_domain_check` | core package | `log` |
 | [`ui-messages`](#ui-messages) | `ui_message` | core package | `config` |
 | [`ui-slot-assignments`](#ui-slot-assignments) | `ui_slot_assignment` | core package | `config` |
+| [`currencies`](#currencies) | `currency` | core package | `config` |
+| [`fx-rates`](#fx-rates) | `fx_rate` | core package | `data` |
 | [`seal-rules`](#seal-rules) | `seal_rule` | core package | `config` |
 | [`validation-rules`](#validation-rules) | `validation_rule` | core package | `config` |
 | [`job-types`](#job-types) | `job_type` | core package | `config` |
@@ -971,6 +973,46 @@ Immutable: `name`.
 | `title` | `STRING` | `title` | ≤ 100 chars | The tab's label; `detail.tab` needs one. |
 | `sortOrder` | `INTEGER` | `sort_order` | required, default `0` | The order within a slot, then name. |
 | `active` | `BOOLEAN` | `active` | required, default `true` | False keeps the row without applying it. |
+
+## `currencies`
+
+The currencies a MONEY value may name (kn-dev spec p10/03 R10, R11): code, ISO 4217 exponent, name, symbol and whether new values may use it. Core's package seeds ISO 4217; a tenant edits a packaged row's name, symbol and active, and adds its own three-letter code. A currency is deactivated, never deleted, and its code and exponent never change: a stored amount cannot be read without its exponent.
+
+Currencies · table `currency` · core package · kind `config` · tenancy `tenant` · natural key `code`
+
+Immutable: `code`, `exponent`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `code` | `STRING` | `code` | required, pattern `^[A-Z]{3}$` | Three capitals; the natural key. Immutable. |
+| `numericCode` | `STRING` | `numeric_code` | pattern `^[0-9]{3}$` | The ISO 4217 numeric code, if any. |
+| `name` | `STRING` | `name` | required, ≤ 200 chars |  |
+| `symbol` | `STRING` | `symbol` | ≤ 10 chars |  |
+| `exponent` | `INTEGER` | `exponent` | required | Digits after the point. Immutable. |
+| `active` | `BOOLEAN` | `active` | required, default `true` | An inactive currency is refused on new values and still served for stored ones. |
+
+## `fx-rates`
+
+A rate of one currency in another, from a named source, valid for a period (kn-dev spec p10/03 R13). `rate` reads: one unit of `base` is `rate` units of `quote`. No two rates of a pair and source cover a day twice (a range key). A module with MANAGE_FX_RATES fills it; every member reads it.
+
+Exchange rates · table `fx_rate` · core package · kind `data` · tenancy `tenant` · natural key `base`, `quote`, `source`, `validFrom`
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `base` | `STRING` | `base` | required, pattern `^[A-Z]{3}$` |  |
+| `quote` | `STRING` | `quote` | required, pattern `^[A-Z]{3}$` |  |
+| `rate` | `RATE` | `rate` | required | One unit of base is this many units of quote. Greater than zero. |
+| `source` | `STRING` | `source` | required, ≤ 50 chars | The publisher's name, free text. |
+| `validFrom` | `DATE` | `valid_from` | required |  |
+| `validTo` | `DATE` | `valid_to` |  | Empty means open-ended. |
 
 ## `seal-rules`
 

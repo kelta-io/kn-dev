@@ -358,6 +358,13 @@
             "null"
           ]
         },
+        "rangeKeys": {
+          "description": "Range keys of a packaged collection (kn-dev spec p10/03 C6).",
+          "items": {
+            "$ref": "#/$defs/RangeKeySpec"
+          },
+          "type": "array"
+        },
         "readOnly": {
           "description": "Every API write is refused (R4); platform writers still write.",
           "type": "boolean"
@@ -1028,6 +1035,38 @@
         "records"
       ],
       "title": "Package platform file (platform/<resource>.json)",
+      "type": "object"
+    },
+    "RangeKeySpec": {
+      "additionalProperties": false,
+      "description": "One range key of a packaged collection (kn-dev spec p2/48, relaxed by p10/03 C6: a package may\ndeclare them, as it may declare unique constraints). The table's migration creates the\nexclusion constraint, named as kn-db's `names::range_key` computes it.",
+      "properties": {
+        "from": {
+          "description": "The field that starts the period.",
+          "type": "string"
+        },
+        "key": {
+          "description": "The fields that must be equal for two records to compete.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "scope": {
+          "default": "tenant",
+          "description": "`node` or `tenant`.",
+          "type": "string"
+        },
+        "to": {
+          "description": "The field that ends the period; absent is open-ended.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "from",
+        "to"
+      ],
       "type": "object"
     },
     "RecordFile": {
@@ -22759,7 +22798,9 @@
                       "org-assignment",
                       "org-node-domain",
                       "org-node-email-domain",
-                      "org-node-offboarding"
+                      "org-node-offboarding",
+                      "record",
+                      "seal-rule"
                     ]
                   }
                 },
@@ -23062,7 +23103,9 @@
                       "org-assignment",
                       "org-node-domain",
                       "org-node-email-domain",
-                      "org-node-offboarding"
+                      "org-node-offboarding",
+                      "record",
+                      "seal-rule"
                     ]
                   }
                 },
@@ -23293,7 +23336,9 @@
                       "org-assignment",
                       "org-node-domain",
                       "org-node-email-domain",
-                      "org-node-offboarding"
+                      "org-node-offboarding",
+                      "record",
+                      "seal-rule"
                     ]
                   }
                 },
@@ -23536,7 +23581,9 @@
                       "org-assignment",
                       "org-node-domain",
                       "org-node-email-domain",
-                      "org-node-offboarding"
+                      "org-node-offboarding",
+                      "record",
+                      "seal-rule"
                     ]
                   }
                 },
@@ -23844,7 +23891,9 @@
                       "org-assignment",
                       "org-node-domain",
                       "org-node-email-domain",
-                      "org-node-offboarding"
+                      "org-node-offboarding",
+                      "record",
+                      "seal-rule"
                     ]
                   }
                 },
@@ -24128,7 +24177,9 @@
                       "org-assignment",
                       "org-node-domain",
                       "org-node-email-domain",
-                      "org-node-offboarding"
+                      "org-node-offboarding",
+                      "record",
+                      "seal-rule"
                     ]
                   }
                 },
@@ -24377,7 +24428,9 @@
                       "org-assignment",
                       "org-node-domain",
                       "org-node-email-domain",
-                      "org-node-offboarding"
+                      "org-node-offboarding",
+                      "record",
+                      "seal-rule"
                     ]
                   }
                 },
@@ -24626,7 +24679,9 @@
                       "org-assignment",
                       "org-node-domain",
                       "org-node-email-domain",
-                      "org-node-offboarding"
+                      "org-node-offboarding",
+                      "record",
+                      "seal-rule"
                     ]
                   }
                 },
@@ -24859,7 +24914,9 @@
                       "org-assignment",
                       "org-node-domain",
                       "org-node-email-domain",
-                      "org-node-offboarding"
+                      "org-node-offboarding",
+                      "record",
+                      "seal-rule"
                     ]
                   }
                 },
@@ -25092,7 +25149,9 @@
                       "org-assignment",
                       "org-node-domain",
                       "org-node-email-domain",
-                      "org-node-offboarding"
+                      "org-node-offboarding",
+                      "record",
+                      "seal-rule"
                     ]
                   }
                 },
@@ -26013,7 +26072,9 @@
                       "org-assignment",
                       "org-node-domain",
                       "org-node-email-domain",
-                      "org-node-offboarding"
+                      "org-node-offboarding",
+                      "record",
+                      "seal-rule"
                     ]
                   }
                 },
@@ -26258,7 +26319,9 @@
                       "org-assignment",
                       "org-node-domain",
                       "org-node-email-domain",
-                      "org-node-offboarding"
+                      "org-node-offboarding",
+                      "record",
+                      "seal-rule"
                     ]
                   }
                 },
@@ -26511,7 +26574,9 @@
                       "org-assignment",
                       "org-node-domain",
                       "org-node-email-domain",
-                      "org-node-offboarding"
+                      "org-node-offboarding",
+                      "record",
+                      "seal-rule"
                     ]
                   }
                 },
@@ -26752,7 +26817,9 @@
                       "org-assignment",
                       "org-node-domain",
                       "org-node-email-domain",
-                      "org-node-offboarding"
+                      "org-node-offboarding",
+                      "record",
+                      "seal-rule"
                     ]
                   }
                 },
@@ -27120,7 +27187,9 @@
                       "org-assignment",
                       "org-node-domain",
                       "org-node-email-domain",
-                      "org-node-offboarding"
+                      "org-node-offboarding",
+                      "record",
+                      "seal-rule"
                     ]
                   }
                 },
@@ -27449,7 +27518,9 @@
                       "org-assignment",
                       "org-node-domain",
                       "org-node-email-domain",
-                      "org-node-offboarding"
+                      "org-node-offboarding",
+                      "record",
+                      "seal-rule"
                     ]
                   }
                 },
@@ -29654,7 +29725,9 @@
                       "org-assignment",
                       "org-node-domain",
                       "org-node-email-domain",
-                      "org-node-offboarding"
+                      "org-node-offboarding",
+                      "record",
+                      "seal-rule"
                     ]
                   }
                 },
@@ -32425,7 +32498,9 @@
                       "org-assignment",
                       "org-node-domain",
                       "org-node-email-domain",
-                      "org-node-offboarding"
+                      "org-node-offboarding",
+                      "record",
+                      "seal-rule"
                     ]
                   }
                 },
@@ -32670,7 +32745,9 @@
                       "org-assignment",
                       "org-node-domain",
                       "org-node-email-domain",
-                      "org-node-offboarding"
+                      "org-node-offboarding",
+                      "record",
+                      "seal-rule"
                     ]
                   }
                 },
@@ -34799,7 +34876,9 @@
                       "org-assignment",
                       "org-node-domain",
                       "org-node-email-domain",
-                      "org-node-offboarding"
+                      "org-node-offboarding",
+                      "record",
+                      "seal-rule"
                     ]
                   }
                 },
@@ -35044,6 +35123,7 @@
         "jobs",
         "metadata",
         "modules",
+        "money",
         "net",
         "operations",
         "org-tree",
@@ -35960,6 +36040,18 @@
           "serviceGrantable": false,
           "setupGrade": true,
           "sortOrder": 80
+        },
+        {
+          "category": "Data & Reporting",
+          "dataActions": [],
+          "delegationGrantable": false,
+          "description": "Write the fx-rates collection: the rate of one currency in another, its source and its period (kn-dev spec p10/03 R13). Held by no seeded profile; a module that publishes rates is granted it.",
+          "displayName": "Manage Exchange Rates",
+          "name": "MANAGE_FX_RATES",
+          "platformOnly": false,
+          "serviceGrantable": true,
+          "setupGrade": false,
+          "sortOrder": 90
         },
         {
           "category": "Integration & API",
@@ -58536,6 +58628,1130 @@
     },
     {
       "agent": {
+        "detail": "A currency decides what every stored amount means: an agent drafts plans a person approves (spec p10/03 R10).",
+        "read": true,
+        "write": "plan"
+      },
+      "description": "The currencies a MONEY value may name (kn-dev spec p10/03 R10, R11): code, ISO 4217 exponent, name, symbol and whether new values may use it. Core's package seeds ISO 4217; a tenant edits a packaged row's name, symbol and active, and adds its own three-letter code. A currency is deactivated, never deleted, and its code and exponent never change: a stored amount cannot be read without its exponent.",
+      "displayField": "name",
+      "displayName": "Currencies",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "description": "Three capitals; the natural key. Immutable.",
+          "name": "code",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "pattern": "^[A-Z]{3}$"
+          }
+        },
+        {
+          "description": "The ISO 4217 numeric code, if any.",
+          "name": "numericCode",
+          "type": "STRING",
+          "validation": {
+            "pattern": "^[0-9]{3}$"
+          }
+        },
+        {
+          "name": "name",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 200
+          }
+        },
+        {
+          "name": "symbol",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 10
+          }
+        },
+        {
+          "description": "Digits after the point. Immutable.",
+          "name": "exponent",
+          "required": true,
+          "type": "INTEGER",
+          "validation": {
+            "maxValue": 8.0,
+            "minValue": 0.0
+          }
+        },
+        {
+          "default": true,
+          "description": "An inactive currency is refused on new values and still served for stored ones.",
+          "name": "active",
+          "required": true,
+          "type": "BOOLEAN"
+        }
+      ],
+      "immutableFields": [
+        "code",
+        "exponent"
+      ],
+      "name": "currencies",
+      "naturalKey": [
+        "code"
+      ],
+      "table": "currency",
+      "treeScope": "root-write",
+      "writePermission": [
+        "CUSTOMIZE_APPLICATION"
+      ]
+    },
+    {
+      "collection": "currencies",
+      "records": [
+        {
+          "active": true,
+          "code": "AED",
+          "exponent": 2,
+          "name": "United Arab Emirates dirham"
+        },
+        {
+          "active": true,
+          "code": "AFN",
+          "exponent": 2,
+          "name": "Afghan afghani"
+        },
+        {
+          "active": true,
+          "code": "ALL",
+          "exponent": 2,
+          "name": "Albanian lek"
+        },
+        {
+          "active": true,
+          "code": "AMD",
+          "exponent": 2,
+          "name": "Armenian dram"
+        },
+        {
+          "active": true,
+          "code": "ANG",
+          "exponent": 2,
+          "name": "Netherlands Antillean guilder"
+        },
+        {
+          "active": true,
+          "code": "AOA",
+          "exponent": 2,
+          "name": "Angolan kwanza"
+        },
+        {
+          "active": true,
+          "code": "ARS",
+          "exponent": 2,
+          "name": "Argentine peso"
+        },
+        {
+          "active": true,
+          "code": "AUD",
+          "exponent": 2,
+          "name": "Australian dollar",
+          "symbol": "$"
+        },
+        {
+          "active": true,
+          "code": "AWG",
+          "exponent": 2,
+          "name": "Aruban florin"
+        },
+        {
+          "active": true,
+          "code": "AZN",
+          "exponent": 2,
+          "name": "Azerbaijani manat"
+        },
+        {
+          "active": true,
+          "code": "BAM",
+          "exponent": 2,
+          "name": "Bosnia and Herzegovina convertible mark"
+        },
+        {
+          "active": true,
+          "code": "BBD",
+          "exponent": 2,
+          "name": "Barbados dollar"
+        },
+        {
+          "active": true,
+          "code": "BDT",
+          "exponent": 2,
+          "name": "Bangladeshi taka"
+        },
+        {
+          "active": true,
+          "code": "BGN",
+          "exponent": 2,
+          "name": "Bulgarian lev"
+        },
+        {
+          "active": true,
+          "code": "BHD",
+          "exponent": 3,
+          "name": "Bahraini dinar"
+        },
+        {
+          "active": true,
+          "code": "BIF",
+          "exponent": 0,
+          "name": "Burundian franc"
+        },
+        {
+          "active": true,
+          "code": "BMD",
+          "exponent": 2,
+          "name": "Bermudian dollar"
+        },
+        {
+          "active": true,
+          "code": "BND",
+          "exponent": 2,
+          "name": "Brunei dollar"
+        },
+        {
+          "active": true,
+          "code": "BOB",
+          "exponent": 2,
+          "name": "Boliviano"
+        },
+        {
+          "active": true,
+          "code": "BRL",
+          "exponent": 2,
+          "name": "Brazilian real"
+        },
+        {
+          "active": true,
+          "code": "BSD",
+          "exponent": 2,
+          "name": "Bahamian dollar"
+        },
+        {
+          "active": true,
+          "code": "BTN",
+          "exponent": 2,
+          "name": "Bhutanese ngultrum"
+        },
+        {
+          "active": true,
+          "code": "BWP",
+          "exponent": 2,
+          "name": "Botswana pula"
+        },
+        {
+          "active": true,
+          "code": "BYN",
+          "exponent": 2,
+          "name": "Belarusian ruble"
+        },
+        {
+          "active": true,
+          "code": "BZD",
+          "exponent": 2,
+          "name": "Belize dollar"
+        },
+        {
+          "active": true,
+          "code": "CAD",
+          "exponent": 2,
+          "name": "Canadian dollar",
+          "symbol": "$"
+        },
+        {
+          "active": true,
+          "code": "CDF",
+          "exponent": 2,
+          "name": "Congolese franc"
+        },
+        {
+          "active": true,
+          "code": "CHF",
+          "exponent": 2,
+          "name": "Swiss franc",
+          "symbol": "CHF"
+        },
+        {
+          "active": true,
+          "code": "CLF",
+          "exponent": 4,
+          "name": "Unidad de Fomento"
+        },
+        {
+          "active": true,
+          "code": "CLP",
+          "exponent": 0,
+          "name": "Chilean peso"
+        },
+        {
+          "active": true,
+          "code": "CNY",
+          "exponent": 2,
+          "name": "Chinese yuan",
+          "symbol": "¥"
+        },
+        {
+          "active": true,
+          "code": "COP",
+          "exponent": 2,
+          "name": "Colombian peso"
+        },
+        {
+          "active": true,
+          "code": "CRC",
+          "exponent": 2,
+          "name": "Costa Rican colon"
+        },
+        {
+          "active": true,
+          "code": "CUP",
+          "exponent": 2,
+          "name": "Cuban peso"
+        },
+        {
+          "active": true,
+          "code": "CVE",
+          "exponent": 2,
+          "name": "Cape Verde escudo"
+        },
+        {
+          "active": true,
+          "code": "CZK",
+          "exponent": 2,
+          "name": "Czech koruna"
+        },
+        {
+          "active": true,
+          "code": "DJF",
+          "exponent": 0,
+          "name": "Djiboutian franc"
+        },
+        {
+          "active": true,
+          "code": "DKK",
+          "exponent": 2,
+          "name": "Danish krone"
+        },
+        {
+          "active": true,
+          "code": "DOP",
+          "exponent": 2,
+          "name": "Dominican peso"
+        },
+        {
+          "active": true,
+          "code": "DZD",
+          "exponent": 2,
+          "name": "Algerian dinar"
+        },
+        {
+          "active": true,
+          "code": "EGP",
+          "exponent": 2,
+          "name": "Egyptian pound"
+        },
+        {
+          "active": true,
+          "code": "ERN",
+          "exponent": 2,
+          "name": "Eritrean nakfa"
+        },
+        {
+          "active": true,
+          "code": "ETB",
+          "exponent": 2,
+          "name": "Ethiopian birr"
+        },
+        {
+          "active": true,
+          "code": "EUR",
+          "exponent": 2,
+          "name": "Euro",
+          "symbol": "€"
+        },
+        {
+          "active": true,
+          "code": "FJD",
+          "exponent": 2,
+          "name": "Fiji dollar"
+        },
+        {
+          "active": true,
+          "code": "FKP",
+          "exponent": 2,
+          "name": "Falkland Islands pound"
+        },
+        {
+          "active": true,
+          "code": "GBP",
+          "exponent": 2,
+          "name": "Pound sterling",
+          "symbol": "£"
+        },
+        {
+          "active": true,
+          "code": "GEL",
+          "exponent": 2,
+          "name": "Georgian lari"
+        },
+        {
+          "active": true,
+          "code": "GHS",
+          "exponent": 2,
+          "name": "Ghanaian cedi"
+        },
+        {
+          "active": true,
+          "code": "GIP",
+          "exponent": 2,
+          "name": "Gibraltar pound"
+        },
+        {
+          "active": true,
+          "code": "GMD",
+          "exponent": 2,
+          "name": "Gambian dalasi"
+        },
+        {
+          "active": true,
+          "code": "GNF",
+          "exponent": 0,
+          "name": "Guinean franc"
+        },
+        {
+          "active": true,
+          "code": "GTQ",
+          "exponent": 2,
+          "name": "Guatemalan quetzal"
+        },
+        {
+          "active": true,
+          "code": "GYD",
+          "exponent": 2,
+          "name": "Guyanese dollar"
+        },
+        {
+          "active": true,
+          "code": "HKD",
+          "exponent": 2,
+          "name": "Hong Kong dollar"
+        },
+        {
+          "active": true,
+          "code": "HNL",
+          "exponent": 2,
+          "name": "Honduran lempira"
+        },
+        {
+          "active": true,
+          "code": "HTG",
+          "exponent": 2,
+          "name": "Haitian gourde"
+        },
+        {
+          "active": true,
+          "code": "HUF",
+          "exponent": 2,
+          "name": "Hungarian forint"
+        },
+        {
+          "active": true,
+          "code": "IDR",
+          "exponent": 2,
+          "name": "Indonesian rupiah"
+        },
+        {
+          "active": true,
+          "code": "ILS",
+          "exponent": 2,
+          "name": "Israeli new shekel"
+        },
+        {
+          "active": true,
+          "code": "INR",
+          "exponent": 2,
+          "name": "Indian rupee",
+          "symbol": "₹"
+        },
+        {
+          "active": true,
+          "code": "IQD",
+          "exponent": 3,
+          "name": "Iraqi dinar"
+        },
+        {
+          "active": true,
+          "code": "IRR",
+          "exponent": 2,
+          "name": "Iranian rial"
+        },
+        {
+          "active": true,
+          "code": "ISK",
+          "exponent": 0,
+          "name": "Icelandic krona"
+        },
+        {
+          "active": true,
+          "code": "JMD",
+          "exponent": 2,
+          "name": "Jamaican dollar"
+        },
+        {
+          "active": true,
+          "code": "JOD",
+          "exponent": 3,
+          "name": "Jordanian dinar"
+        },
+        {
+          "active": true,
+          "code": "JPY",
+          "exponent": 0,
+          "name": "Japanese yen",
+          "symbol": "¥"
+        },
+        {
+          "active": true,
+          "code": "KES",
+          "exponent": 2,
+          "name": "Kenyan shilling"
+        },
+        {
+          "active": true,
+          "code": "KGS",
+          "exponent": 2,
+          "name": "Kyrgyzstani som"
+        },
+        {
+          "active": true,
+          "code": "KHR",
+          "exponent": 2,
+          "name": "Cambodian riel"
+        },
+        {
+          "active": true,
+          "code": "KMF",
+          "exponent": 0,
+          "name": "Comoro franc"
+        },
+        {
+          "active": true,
+          "code": "KPW",
+          "exponent": 2,
+          "name": "North Korean won"
+        },
+        {
+          "active": true,
+          "code": "KRW",
+          "exponent": 0,
+          "name": "South Korean won",
+          "symbol": "₩"
+        },
+        {
+          "active": true,
+          "code": "KWD",
+          "exponent": 3,
+          "name": "Kuwaiti dinar"
+        },
+        {
+          "active": true,
+          "code": "KYD",
+          "exponent": 2,
+          "name": "Cayman Islands dollar"
+        },
+        {
+          "active": true,
+          "code": "KZT",
+          "exponent": 2,
+          "name": "Kazakhstani tenge"
+        },
+        {
+          "active": true,
+          "code": "LAK",
+          "exponent": 2,
+          "name": "Lao kip"
+        },
+        {
+          "active": true,
+          "code": "LBP",
+          "exponent": 2,
+          "name": "Lebanese pound"
+        },
+        {
+          "active": true,
+          "code": "LKR",
+          "exponent": 2,
+          "name": "Sri Lankan rupee"
+        },
+        {
+          "active": true,
+          "code": "LRD",
+          "exponent": 2,
+          "name": "Liberian dollar"
+        },
+        {
+          "active": true,
+          "code": "LSL",
+          "exponent": 2,
+          "name": "Lesotho loti"
+        },
+        {
+          "active": true,
+          "code": "LYD",
+          "exponent": 3,
+          "name": "Libyan dinar"
+        },
+        {
+          "active": true,
+          "code": "MAD",
+          "exponent": 2,
+          "name": "Moroccan dirham"
+        },
+        {
+          "active": true,
+          "code": "MDL",
+          "exponent": 2,
+          "name": "Moldovan leu"
+        },
+        {
+          "active": true,
+          "code": "MGA",
+          "exponent": 2,
+          "name": "Malagasy ariary"
+        },
+        {
+          "active": true,
+          "code": "MKD",
+          "exponent": 2,
+          "name": "Macedonian denar"
+        },
+        {
+          "active": true,
+          "code": "MMK",
+          "exponent": 2,
+          "name": "Myanmar kyat"
+        },
+        {
+          "active": true,
+          "code": "MNT",
+          "exponent": 2,
+          "name": "Mongolian togrog"
+        },
+        {
+          "active": true,
+          "code": "MOP",
+          "exponent": 2,
+          "name": "Macanese pataca"
+        },
+        {
+          "active": true,
+          "code": "MRU",
+          "exponent": 2,
+          "name": "Mauritanian ouguiya"
+        },
+        {
+          "active": true,
+          "code": "MUR",
+          "exponent": 2,
+          "name": "Mauritian rupee"
+        },
+        {
+          "active": true,
+          "code": "MVR",
+          "exponent": 2,
+          "name": "Maldivian rufiyaa"
+        },
+        {
+          "active": true,
+          "code": "MWK",
+          "exponent": 2,
+          "name": "Malawian kwacha"
+        },
+        {
+          "active": true,
+          "code": "MXN",
+          "exponent": 2,
+          "name": "Mexican peso"
+        },
+        {
+          "active": true,
+          "code": "MYR",
+          "exponent": 2,
+          "name": "Malaysian ringgit"
+        },
+        {
+          "active": true,
+          "code": "MZN",
+          "exponent": 2,
+          "name": "Mozambican metical"
+        },
+        {
+          "active": true,
+          "code": "NAD",
+          "exponent": 2,
+          "name": "Namibian dollar"
+        },
+        {
+          "active": true,
+          "code": "NGN",
+          "exponent": 2,
+          "name": "Nigerian naira"
+        },
+        {
+          "active": true,
+          "code": "NIO",
+          "exponent": 2,
+          "name": "Nicaraguan cordoba"
+        },
+        {
+          "active": true,
+          "code": "NOK",
+          "exponent": 2,
+          "name": "Norwegian krone"
+        },
+        {
+          "active": true,
+          "code": "NPR",
+          "exponent": 2,
+          "name": "Nepalese rupee"
+        },
+        {
+          "active": true,
+          "code": "NZD",
+          "exponent": 2,
+          "name": "New Zealand dollar"
+        },
+        {
+          "active": true,
+          "code": "OMR",
+          "exponent": 3,
+          "name": "Omani rial"
+        },
+        {
+          "active": true,
+          "code": "PAB",
+          "exponent": 2,
+          "name": "Panamanian balboa"
+        },
+        {
+          "active": true,
+          "code": "PEN",
+          "exponent": 2,
+          "name": "Peruvian sol"
+        },
+        {
+          "active": true,
+          "code": "PGK",
+          "exponent": 2,
+          "name": "Papua New Guinean kina"
+        },
+        {
+          "active": true,
+          "code": "PHP",
+          "exponent": 2,
+          "name": "Philippine peso"
+        },
+        {
+          "active": true,
+          "code": "PKR",
+          "exponent": 2,
+          "name": "Pakistani rupee"
+        },
+        {
+          "active": true,
+          "code": "PLN",
+          "exponent": 2,
+          "name": "Polish zloty"
+        },
+        {
+          "active": true,
+          "code": "PYG",
+          "exponent": 0,
+          "name": "Paraguayan guarani"
+        },
+        {
+          "active": true,
+          "code": "QAR",
+          "exponent": 2,
+          "name": "Qatari riyal"
+        },
+        {
+          "active": true,
+          "code": "RON",
+          "exponent": 2,
+          "name": "Romanian leu"
+        },
+        {
+          "active": true,
+          "code": "RSD",
+          "exponent": 2,
+          "name": "Serbian dinar"
+        },
+        {
+          "active": true,
+          "code": "RUB",
+          "exponent": 2,
+          "name": "Russian ruble"
+        },
+        {
+          "active": true,
+          "code": "RWF",
+          "exponent": 0,
+          "name": "Rwandan franc"
+        },
+        {
+          "active": true,
+          "code": "SAR",
+          "exponent": 2,
+          "name": "Saudi riyal"
+        },
+        {
+          "active": true,
+          "code": "SBD",
+          "exponent": 2,
+          "name": "Solomon Islands dollar"
+        },
+        {
+          "active": true,
+          "code": "SCR",
+          "exponent": 2,
+          "name": "Seychelles rupee"
+        },
+        {
+          "active": true,
+          "code": "SDG",
+          "exponent": 2,
+          "name": "Sudanese pound"
+        },
+        {
+          "active": true,
+          "code": "SEK",
+          "exponent": 2,
+          "name": "Swedish krona"
+        },
+        {
+          "active": true,
+          "code": "SGD",
+          "exponent": 2,
+          "name": "Singapore dollar"
+        },
+        {
+          "active": true,
+          "code": "SHP",
+          "exponent": 2,
+          "name": "Saint Helena pound"
+        },
+        {
+          "active": true,
+          "code": "SLE",
+          "exponent": 2,
+          "name": "Sierra Leonean leone"
+        },
+        {
+          "active": true,
+          "code": "SOS",
+          "exponent": 2,
+          "name": "Somali shilling"
+        },
+        {
+          "active": true,
+          "code": "SRD",
+          "exponent": 2,
+          "name": "Surinamese dollar"
+        },
+        {
+          "active": true,
+          "code": "SSP",
+          "exponent": 2,
+          "name": "South Sudanese pound"
+        },
+        {
+          "active": true,
+          "code": "STN",
+          "exponent": 2,
+          "name": "Sao Tome and Principe dobra"
+        },
+        {
+          "active": true,
+          "code": "SVC",
+          "exponent": 2,
+          "name": "Salvadoran colon"
+        },
+        {
+          "active": true,
+          "code": "SYP",
+          "exponent": 2,
+          "name": "Syrian pound"
+        },
+        {
+          "active": true,
+          "code": "SZL",
+          "exponent": 2,
+          "name": "Swazi lilangeni"
+        },
+        {
+          "active": true,
+          "code": "THB",
+          "exponent": 2,
+          "name": "Thai baht"
+        },
+        {
+          "active": true,
+          "code": "TJS",
+          "exponent": 2,
+          "name": "Tajikistani somoni"
+        },
+        {
+          "active": true,
+          "code": "TMT",
+          "exponent": 2,
+          "name": "Turkmenistan manat"
+        },
+        {
+          "active": true,
+          "code": "TND",
+          "exponent": 3,
+          "name": "Tunisian dinar"
+        },
+        {
+          "active": true,
+          "code": "TOP",
+          "exponent": 2,
+          "name": "Tongan pa'anga"
+        },
+        {
+          "active": true,
+          "code": "TRY",
+          "exponent": 2,
+          "name": "Turkish lira"
+        },
+        {
+          "active": true,
+          "code": "TTD",
+          "exponent": 2,
+          "name": "Trinidad and Tobago dollar"
+        },
+        {
+          "active": true,
+          "code": "TWD",
+          "exponent": 2,
+          "name": "New Taiwan dollar"
+        },
+        {
+          "active": true,
+          "code": "TZS",
+          "exponent": 2,
+          "name": "Tanzanian shilling"
+        },
+        {
+          "active": true,
+          "code": "UAH",
+          "exponent": 2,
+          "name": "Ukrainian hryvnia"
+        },
+        {
+          "active": true,
+          "code": "UGX",
+          "exponent": 0,
+          "name": "Ugandan shilling"
+        },
+        {
+          "active": true,
+          "code": "USD",
+          "exponent": 2,
+          "name": "United States dollar",
+          "symbol": "$"
+        },
+        {
+          "active": true,
+          "code": "UYI",
+          "exponent": 0,
+          "name": "Uruguay Peso en Unidades Indexadas"
+        },
+        {
+          "active": true,
+          "code": "UYU",
+          "exponent": 2,
+          "name": "Uruguayan peso"
+        },
+        {
+          "active": true,
+          "code": "UYW",
+          "exponent": 4,
+          "name": "Unidad previsional"
+        },
+        {
+          "active": true,
+          "code": "UZS",
+          "exponent": 2,
+          "name": "Uzbekistan som"
+        },
+        {
+          "active": true,
+          "code": "VED",
+          "exponent": 2,
+          "name": "Venezuelan bolivar digital"
+        },
+        {
+          "active": true,
+          "code": "VES",
+          "exponent": 2,
+          "name": "Venezuelan bolivar soberano"
+        },
+        {
+          "active": true,
+          "code": "VND",
+          "exponent": 0,
+          "name": "Vietnamese dong"
+        },
+        {
+          "active": true,
+          "code": "VUV",
+          "exponent": 0,
+          "name": "Vanuatu vatu"
+        },
+        {
+          "active": true,
+          "code": "WST",
+          "exponent": 2,
+          "name": "Samoan tala"
+        },
+        {
+          "active": true,
+          "code": "XAF",
+          "exponent": 0,
+          "name": "CFA franc BEAC"
+        },
+        {
+          "active": true,
+          "code": "XCD",
+          "exponent": 2,
+          "name": "East Caribbean dollar"
+        },
+        {
+          "active": true,
+          "code": "XOF",
+          "exponent": 0,
+          "name": "CFA franc BCEAO"
+        },
+        {
+          "active": true,
+          "code": "XPF",
+          "exponent": 0,
+          "name": "CFP franc"
+        },
+        {
+          "active": true,
+          "code": "YER",
+          "exponent": 2,
+          "name": "Yemeni rial"
+        },
+        {
+          "active": true,
+          "code": "ZAR",
+          "exponent": 2,
+          "name": "South African rand"
+        },
+        {
+          "active": true,
+          "code": "ZMW",
+          "exponent": 2,
+          "name": "Zambian kwacha"
+        },
+        {
+          "active": true,
+          "code": "ZWG",
+          "exponent": 2,
+          "name": "Zimbabwe Gold"
+        }
+      ]
+    },
+    {
+      "agent": {
+        "detail": "A rate moves money: an agent drafts plans a person approves.",
+        "read": true,
+        "write": "plan"
+      },
+      "description": "A rate of one currency in another, from a named source, valid for a period (kn-dev spec p10/03 R13). `rate` reads: one unit of `base` is `rate` units of `quote`. No two rates of a pair and source cover a day twice (a range key). A module with MANAGE_FX_RATES fills it; every member reads it.",
+      "displayField": "rate",
+      "displayName": "Exchange rates",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "name": "base",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "pattern": "^[A-Z]{3}$"
+          }
+        },
+        {
+          "name": "quote",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "pattern": "^[A-Z]{3}$"
+          }
+        },
+        {
+          "description": "One unit of base is this many units of quote. Greater than zero.",
+          "name": "rate",
+          "required": true,
+          "type": "RATE"
+        },
+        {
+          "description": "The publisher's name, free text.",
+          "name": "source",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 50
+          }
+        },
+        {
+          "name": "validFrom",
+          "required": true,
+          "type": "DATE"
+        },
+        {
+          "description": "Empty means open-ended.",
+          "name": "validTo",
+          "type": "DATE"
+        }
+      ],
+      "kind": "data",
+      "name": "fx-rates",
+      "naturalKey": [
+        "base",
+        "quote",
+        "source",
+        "validFrom"
+      ],
+      "naturalKeySeparator": ":",
+      "rangeKeys": [
+        {
+          "from": "validFrom",
+          "key": [
+            "base",
+            "quote",
+            "source"
+          ],
+          "scope": "tenant",
+          "to": "validTo"
+        }
+      ],
+      "table": "fx_rate",
+      "treeScope": "root-write",
+      "writePermission": [
+        "MANAGE_FX_RATES"
+      ]
+    },
+    {
+      "agent": {
         "detail": "A seal rule decides who may change which records: an agent drafts plans a person approves (spec p2/47 R15).",
         "read": true,
         "write": "plan"
@@ -69080,6 +70296,48 @@
             "maximum": 100,
             "minimum": 1,
             "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "tenant"
+          ],
+          "category": "money",
+          "default": null,
+          "description": "The `source` of fx-rates a CONVERT or money.convert uses when the call names none (kn-dev spec p10/03 R15). Empty: a call must name one.",
+          "exposure": "admin",
+          "key": "money.fx.default-source",
+          "label": "Default exchange-rate source",
+          "schema": {
+            "maxLength": 50,
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "query",
+          "default": "HALF_EVEN",
+          "description": "How `avgOf` over a MONEY field rounds its exact quotient to the currency's exponent, once (kn-dev spec p10/03 R28).",
+          "exposure": "admin",
+          "key": "query.aggregate.money-rounding",
+          "label": "Average of money: rounding mode",
+          "schema": {
+            "enum": [
+              "HALF_EVEN",
+              "HALF_UP",
+              "HALF_DOWN",
+              "UP",
+              "DOWN",
+              "CEILING",
+              "FLOOR"
+            ],
+            "type": "string"
           }
         },
         {

@@ -1,0 +1,969 @@
+{
+  "collection": "currencies",
+  "records": [
+    {
+      "code": "AED",
+      "name": "United Arab Emirates dirham",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "AFN",
+      "name": "Afghan afghani",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "ALL",
+      "name": "Albanian lek",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "AMD",
+      "name": "Armenian dram",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "ANG",
+      "name": "Netherlands Antillean guilder",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "AOA",
+      "name": "Angolan kwanza",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "ARS",
+      "name": "Argentine peso",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "AUD",
+      "name": "Australian dollar",
+      "exponent": 2,
+      "active": true,
+      "symbol": "$"
+    },
+    {
+      "code": "AWG",
+      "name": "Aruban florin",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "AZN",
+      "name": "Azerbaijani manat",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "BAM",
+      "name": "Bosnia and Herzegovina convertible mark",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "BBD",
+      "name": "Barbados dollar",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "BDT",
+      "name": "Bangladeshi taka",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "BGN",
+      "name": "Bulgarian lev",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "BHD",
+      "name": "Bahraini dinar",
+      "exponent": 3,
+      "active": true
+    },
+    {
+      "code": "BIF",
+      "name": "Burundian franc",
+      "exponent": 0,
+      "active": true
+    },
+    {
+      "code": "BMD",
+      "name": "Bermudian dollar",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "BND",
+      "name": "Brunei dollar",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "BOB",
+      "name": "Boliviano",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "BRL",
+      "name": "Brazilian real",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "BSD",
+      "name": "Bahamian dollar",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "BTN",
+      "name": "Bhutanese ngultrum",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "BWP",
+      "name": "Botswana pula",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "BYN",
+      "name": "Belarusian ruble",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "BZD",
+      "name": "Belize dollar",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "CAD",
+      "name": "Canadian dollar",
+      "exponent": 2,
+      "active": true,
+      "symbol": "$"
+    },
+    {
+      "code": "CDF",
+      "name": "Congolese franc",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "CHF",
+      "name": "Swiss franc",
+      "exponent": 2,
+      "active": true,
+      "symbol": "CHF"
+    },
+    {
+      "code": "CLF",
+      "name": "Unidad de Fomento",
+      "exponent": 4,
+      "active": true
+    },
+    {
+      "code": "CLP",
+      "name": "Chilean peso",
+      "exponent": 0,
+      "active": true
+    },
+    {
+      "code": "CNY",
+      "name": "Chinese yuan",
+      "exponent": 2,
+      "active": true,
+      "symbol": "¥"
+    },
+    {
+      "code": "COP",
+      "name": "Colombian peso",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "CRC",
+      "name": "Costa Rican colon",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "CUP",
+      "name": "Cuban peso",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "CVE",
+      "name": "Cape Verde escudo",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "CZK",
+      "name": "Czech koruna",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "DJF",
+      "name": "Djiboutian franc",
+      "exponent": 0,
+      "active": true
+    },
+    {
+      "code": "DKK",
+      "name": "Danish krone",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "DOP",
+      "name": "Dominican peso",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "DZD",
+      "name": "Algerian dinar",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "EGP",
+      "name": "Egyptian pound",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "ERN",
+      "name": "Eritrean nakfa",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "ETB",
+      "name": "Ethiopian birr",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "EUR",
+      "name": "Euro",
+      "exponent": 2,
+      "active": true,
+      "symbol": "€"
+    },
+    {
+      "code": "FJD",
+      "name": "Fiji dollar",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "FKP",
+      "name": "Falkland Islands pound",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "GBP",
+      "name": "Pound sterling",
+      "exponent": 2,
+      "active": true,
+      "symbol": "£"
+    },
+    {
+      "code": "GEL",
+      "name": "Georgian lari",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "GHS",
+      "name": "Ghanaian cedi",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "GIP",
+      "name": "Gibraltar pound",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "GMD",
+      "name": "Gambian dalasi",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "GNF",
+      "name": "Guinean franc",
+      "exponent": 0,
+      "active": true
+    },
+    {
+      "code": "GTQ",
+      "name": "Guatemalan quetzal",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "GYD",
+      "name": "Guyanese dollar",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "HKD",
+      "name": "Hong Kong dollar",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "HNL",
+      "name": "Honduran lempira",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "HTG",
+      "name": "Haitian gourde",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "HUF",
+      "name": "Hungarian forint",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "IDR",
+      "name": "Indonesian rupiah",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "ILS",
+      "name": "Israeli new shekel",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "INR",
+      "name": "Indian rupee",
+      "exponent": 2,
+      "active": true,
+      "symbol": "₹"
+    },
+    {
+      "code": "IQD",
+      "name": "Iraqi dinar",
+      "exponent": 3,
+      "active": true
+    },
+    {
+      "code": "IRR",
+      "name": "Iranian rial",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "ISK",
+      "name": "Icelandic krona",
+      "exponent": 0,
+      "active": true
+    },
+    {
+      "code": "JMD",
+      "name": "Jamaican dollar",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "JOD",
+      "name": "Jordanian dinar",
+      "exponent": 3,
+      "active": true
+    },
+    {
+      "code": "JPY",
+      "name": "Japanese yen",
+      "exponent": 0,
+      "active": true,
+      "symbol": "¥"
+    },
+    {
+      "code": "KES",
+      "name": "Kenyan shilling",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "KGS",
+      "name": "Kyrgyzstani som",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "KHR",
+      "name": "Cambodian riel",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "KMF",
+      "name": "Comoro franc",
+      "exponent": 0,
+      "active": true
+    },
+    {
+      "code": "KPW",
+      "name": "North Korean won",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "KRW",
+      "name": "South Korean won",
+      "exponent": 0,
+      "active": true,
+      "symbol": "₩"
+    },
+    {
+      "code": "KWD",
+      "name": "Kuwaiti dinar",
+      "exponent": 3,
+      "active": true
+    },
+    {
+      "code": "KYD",
+      "name": "Cayman Islands dollar",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "KZT",
+      "name": "Kazakhstani tenge",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "LAK",
+      "name": "Lao kip",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "LBP",
+      "name": "Lebanese pound",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "LKR",
+      "name": "Sri Lankan rupee",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "LRD",
+      "name": "Liberian dollar",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "LSL",
+      "name": "Lesotho loti",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "LYD",
+      "name": "Libyan dinar",
+      "exponent": 3,
+      "active": true
+    },
+    {
+      "code": "MAD",
+      "name": "Moroccan dirham",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "MDL",
+      "name": "Moldovan leu",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "MGA",
+      "name": "Malagasy ariary",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "MKD",
+      "name": "Macedonian denar",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "MMK",
+      "name": "Myanmar kyat",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "MNT",
+      "name": "Mongolian togrog",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "MOP",
+      "name": "Macanese pataca",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "MRU",
+      "name": "Mauritanian ouguiya",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "MUR",
+      "name": "Mauritian rupee",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "MVR",
+      "name": "Maldivian rufiyaa",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "MWK",
+      "name": "Malawian kwacha",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "MXN",
+      "name": "Mexican peso",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "MYR",
+      "name": "Malaysian ringgit",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "MZN",
+      "name": "Mozambican metical",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "NAD",
+      "name": "Namibian dollar",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "NGN",
+      "name": "Nigerian naira",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "NIO",
+      "name": "Nicaraguan cordoba",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "NOK",
+      "name": "Norwegian krone",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "NPR",
+      "name": "Nepalese rupee",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "NZD",
+      "name": "New Zealand dollar",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "OMR",
+      "name": "Omani rial",
+      "exponent": 3,
+      "active": true
+    },
+    {
+      "code": "PAB",
+      "name": "Panamanian balboa",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "PEN",
+      "name": "Peruvian sol",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "PGK",
+      "name": "Papua New Guinean kina",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "PHP",
+      "name": "Philippine peso",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "PKR",
+      "name": "Pakistani rupee",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "PLN",
+      "name": "Polish zloty",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "PYG",
+      "name": "Paraguayan guarani",
+      "exponent": 0,
+      "active": true
+    },
+    {
+      "code": "QAR",
+      "name": "Qatari riyal",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "RON",
+      "name": "Romanian leu",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "RSD",
+      "name": "Serbian dinar",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "RUB",
+      "name": "Russian ruble",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "RWF",
+      "name": "Rwandan franc",
+      "exponent": 0,
+      "active": true
+    },
+    {
+      "code": "SAR",
+      "name": "Saudi riyal",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "SBD",
+      "name": "Solomon Islands dollar",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "SCR",
+      "name": "Seychelles rupee",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "SDG",
+      "name": "Sudanese pound",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "SEK",
+      "name": "Swedish krona",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "SGD",
+      "name": "Singapore dollar",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "SHP",
+      "name": "Saint Helena pound",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "SLE",
+      "name": "Sierra Leonean leone",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "SOS",
+      "name": "Somali shilling",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "SRD",
+      "name": "Surinamese dollar",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "SSP",
+      "name": "South Sudanese pound",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "STN",
+      "name": "Sao Tome and Principe dobra",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "SVC",
+      "name": "Salvadoran colon",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "SYP",
+      "name": "Syrian pound",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "SZL",
+      "name": "Swazi lilangeni",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "THB",
+      "name": "Thai baht",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "TJS",
+      "name": "Tajikistani somoni",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "TMT",
+      "name": "Turkmenistan manat",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "TND",
+      "name": "Tunisian dinar",
+      "exponent": 3,
+      "active": true
+    },
+    {
+      "code": "TOP",
+      "name": "Tongan pa'anga",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "TRY",
+      "name": "Turkish lira",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "TTD",
+      "name": "Trinidad and Tobago dollar",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "TWD",
+      "name": "New Taiwan dollar",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "TZS",
+      "name": "Tanzanian shilling",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "UAH",
+      "name": "Ukrainian hryvnia",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "UGX",
+      "name": "Ugandan shilling",
+      "exponent": 0,
+      "active": true
+    },
+    {
+      "code": "USD",
+      "name": "United States dollar",
+      "exponent": 2,
+      "active": true,
+      "symbol": "$"
+    },
+    {
+      "code": "UYI",
+      "name": "Uruguay Peso en Unidades Indexadas",
+      "exponent": 0,
+      "active": true
+    },
+    {
+      "code": "UYU",
+      "name": "Uruguayan peso",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "UYW",
+      "name": "Unidad previsional",
+      "exponent": 4,
+      "active": true
+    },
+    {
+      "code": "UZS",
+      "name": "Uzbekistan som",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "VED",
+      "name": "Venezuelan bolivar digital",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "VES",
+      "name": "Venezuelan bolivar soberano",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "VND",
+      "name": "Vietnamese dong",
+      "exponent": 0,
+      "active": true
+    },
+    {
+      "code": "VUV",
+      "name": "Vanuatu vatu",
+      "exponent": 0,
+      "active": true
+    },
+    {
+      "code": "WST",
+      "name": "Samoan tala",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "XAF",
+      "name": "CFA franc BEAC",
+      "exponent": 0,
+      "active": true
+    },
+    {
+      "code": "XCD",
+      "name": "East Caribbean dollar",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "XOF",
+      "name": "CFA franc BCEAO",
+      "exponent": 0,
+      "active": true
+    },
+    {
+      "code": "XPF",
+      "name": "CFP franc",
+      "exponent": 0,
+      "active": true
+    },
+    {
+      "code": "YER",
+      "name": "Yemeni rial",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "ZAR",
+      "name": "South African rand",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "ZMW",
+      "name": "Zambian kwacha",
+      "exponent": 2,
+      "active": true
+    },
+    {
+      "code": "ZWG",
+      "name": "Zimbabwe Gold",
+      "exponent": 2,
+      "active": true
+    }
+  ]
+}

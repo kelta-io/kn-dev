@@ -335,6 +335,7 @@ impl UserCollection {
             .collect::<Result<Vec<_>, _>>()?;
         Ok(CollectionSpec {
             tree_scope: None,
+            range_keys: Vec::new(),
             tree_reads: None,
             name: self.name.clone(),
             display_name: self.display_name.clone().unwrap_or_else(|| self.name.clone()),
