@@ -17,15 +17,15 @@ Owners that enforce the reach themselves: `core`, `kn-identity`, `module:kn-file
 | core | 67 | 43 | 29 | 186 | 4 | 329 |
 | kn-edge | 0 | 0 | 0 | 0 | 1 | 1 |
 | kn-identity | 0 | 7 | 13 | 8 | 29 | 57 |
-| kn-notify | 0 | 3 | 0 | 5 | 4 | 12 |
+| kn-notify | 0 | 8 | 0 | 7 | 4 | 19 |
 | module:kn-files | 7 | 0 | 0 | 0 | 0 | 7 |
 | module:kn-mcp | 2 | 0 | 0 | 0 | 0 | 2 |
 | module:kn-observability | 0 | 0 | 0 | 8 | 0 | 8 |
-| **All** | **76** | **53** | **42** | **207** | **38** | **416** |
+| **All** | **76** | **58** | **42** | **209** | **38** | **423** |
 
 ## What a non-root binding reaches today
 
-76 `reach` operations (on collections whose `treeScope` is not `root`: 27 of 115 system collections, and every user collection), 53 `self` operations and 42 `subtree-admin` operations.
+76 `reach` operations (on collections whose `treeScope` is not `root`: 27 of 115 system collections, and every user collection), 58 `self` operations and 42 `subtree-admin` operations.
 
 ## Pending, by slice
 
@@ -779,6 +779,13 @@ The operations each slice is to open. A slice that opens none of them retags eac
 
 ### kn-notify
 
+#### `openapi/notify/deliveries.yaml`
+
+| Method | Path | Operation | Scope | Until |
+|---|---|---|---|---|
+| GET | `/{slug}/api/notify/deliveries` | listDeliveries | self |  |
+| GET | `/{slug}/api/notify/deliveries/{id}` | getDelivery | self |  |
+
 #### `openapi/notify/email-messages.yaml`
 
 | Method | Path | Operation | Scope | Until |
@@ -786,6 +793,21 @@ The operations each slice is to open. A slice that opens none of them retags eac
 | GET | `/{slug}/api/notify/email-messages` | listEmailMessages | root-only |  |
 | POST | `/{slug}/api/notify/email-messages` | sendEmailMessage | root-only |  |
 | GET | `/{slug}/api/notify/email-messages/{id}` | getEmailMessage | root-only |  |
+
+#### `openapi/notify/inbox.yaml`
+
+| Method | Path | Operation | Scope | Until |
+|---|---|---|---|---|
+| GET | `/{slug}/api/notify/channel-usage` | listChannelUsage | root-only |  |
+| POST | `/{slug}/api/notify/destination-verifications` | startDestinationVerification | self |  |
+| PATCH | `/{slug}/api/notify/destination-verifications/{id}` | confirmDestinationVerification | self |  |
+| POST | `/{slug}/api/notify/inbox-reads` | markInboxRead | self |  |
+
+#### `openapi/notify/notifications.yaml`
+
+| Method | Path | Operation | Scope | Until |
+|---|---|---|---|---|
+| POST | `/{slug}/api/notify/notifications` | sendNotification | root-only |  |
 
 #### `openapi/notify/public-pages.yaml`
 

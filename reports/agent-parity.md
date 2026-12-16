@@ -10,15 +10,15 @@ where kn-mcp generates the operation's tool (spec [p8/05](../specs/p8/05-mcp-ope
 C7); a `tool`, `records` or `config` operation with none is not generated, unless a hand-written
 tool serves it.
 
-374 operations, 115 system collections.
+381 operations, 115 system collections.
 
 | Agent path | Operations |
 |---|---|
-| tool read | 98 |
+| tool read | 101 |
 | never (refused) | 84 |
 | never (platform) | 46 |
-| tool plan | 34 |
-| never (caller-credential) | 24 |
+| tool plan | 35 |
+| never (caller-credential) | 27 |
 | tool write | 21 |
 | config read | 18 |
 | never (secret) | 10 |
@@ -728,6 +728,13 @@ tool serves it.
 |---|---|---|---|---|---|
 | GET | `/.well-known/oauth-protected-resource/{tenantSlug}/modules/{rest}` | getProtectedResourceMetadata | never (public) |  | RFC 9728 discovery an MCP client reads before it signs in; no agent needs it. |
 
+### notify/deliveries
+
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/api/notify/deliveries` | listDeliveries | tool read | admin |  |
+| GET | `/api/notify/deliveries/{id}` | getDelivery | tool read | admin |  |
+
 ### notify/email-messages
 
 | Method | Path | Operation | Agent path | Toolset | Detail |
@@ -735,6 +742,21 @@ tool serves it.
 | GET | `/api/notify/email-messages` | listEmailMessages | tool read | admin |  |
 | POST | `/api/notify/email-messages` | sendEmailMessage | tool plan | admin |  |
 | GET | `/api/notify/email-messages/{id}` | getEmailMessage | tool read | admin |  |
+
+### notify/inbox
+
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/api/notify/channel-usage` | listChannelUsage | tool read | admin |  |
+| POST | `/api/notify/destination-verifications` | startDestinationVerification | never (caller-credential) |  | A person's own contact number: only the person writes it. |
+| PATCH | `/api/notify/destination-verifications/{id}` | confirmDestinationVerification | never (caller-credential) |  | A person's own contact number: only the person writes it. |
+| POST | `/api/notify/inbox-reads` | markInboxRead | never (caller-credential) |  | The caller's own inbox. |
+
+### notify/notifications
+
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| POST | `/api/notify/notifications` | sendNotification | tool plan |  |  |
 
 ### notify/push
 
