@@ -1349,6 +1349,18 @@
       "owner": "core",
       "base": "root",
       "tenant": true,
+      "pattern": "/api/decision-table-evaluations",
+      "method": "POST",
+      "operationId": "createDecisionTableEvaluation",
+      "file": "openapi/core/decisions.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
       "pattern": "/api/document-previews",
       "method": "POST",
       "operationId": "previewDocument",

@@ -47,6 +47,7 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`ui-slot-assignments`](#ui-slot-assignments) | `ui_slot_assignment` | core package | `config` |
 | [`currencies`](#currencies) | `currency` | core package | `config` |
 | [`fx-rates`](#fx-rates) | `fx_rate` | core package | `data` |
+| [`decision-tables`](#decision-tables) | `decision_table` | core package | `config` |
 | [`lifecycles`](#lifecycles) | `lifecycle` | core package | `config` |
 | [`record-transitions`](#record-transitions) | `record_transition` | core package | `log` |
 | [`seal-rules`](#seal-rules) | `seal_rule` | core package | `config` |
@@ -1021,6 +1022,31 @@ Exchange rates · table `fx_rate` · core package · kind `data` · tenancy `ten
 | `source` | `STRING` | `source` | required, ≤ 50 chars | The publisher's name, free text. |
 | `validFrom` | `DATE` | `valid_from` | required |  |
 | `validTo` | `DATE` | `valid_to` |  | Empty means open-ended. |
+
+## `decision-tables`
+
+Rows of conditions to outputs with a hit policy, evaluated by formulas (`DECIDE`), flows (`decision.evaluate`) and the dry run (kn-dev spec p10/05). A table is a pure function of its inputs and its definition: no clock, no read, no randomness. Its embedded tests run on every save, on a config plan and on a git apply, so a table cannot be stored with a failing test.
+
+Decision tables · table `decision_table` · core package · kind `config` · tenancy `tenant` · natural key `name`
+
+Immutable: `name`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `name` | `STRING` | `name` | required, unique, ≤ 100 chars, pattern `^[a-z][a-z0-9-]{0,99}$` | The natural key, unique per tenant. Immutable. |
+| `displayName` | `STRING` | `display_name` | ≤ 100 chars |  |
+| `description` | `STRING` | `description` | ≤ 1000 chars |  |
+| `active` | `BOOLEAN` | `active` | required, default `true` | An inactive table is not found by `DECIDE`, the flow tool or the dry run. |
+| `inputs` | `JSON` | `inputs` | required | 1 to `decisions.max-inputs` inputs: name, type, required. |
+| `outputs` | `JSON` | `outputs` | required | 1 to `decisions.max-outputs` outputs: name, type. |
+| `hitPolicy` | `STRING` | `hit_policy` | required, default `"first"`, ≤ 10 chars, pattern `^(first\|unique\|collect)$` | `first`, `unique` or `collect`. |
+| `noMatch` | `STRING` | `no_match` | required, default `"empty"`, ≤ 10 chars, pattern `^(empty\|error)$` | `empty` or `error`. |
+| `rows` | `JSON` | `rows` | required | 1 to `decisions.max-rows` rows of `when` and `then`, in order. |
+| `tests` | `JSON` | `tests` | required, default `[]` | 0 to `decisions.max-tests` embedded tests, run on every save. |
 
 ## `lifecycles`
 

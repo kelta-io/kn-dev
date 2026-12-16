@@ -446,6 +446,11 @@ fn raw_sql_reads_are_the_checked_list() {
             // firing and looks a collection's id up by name; it serves no record field (the rows
             // are read through the collection's generic routes).
             "core-metadata/src/lifecycles.rs",
+            // Kn-dev spec p10/05 R19: the decision-table loader reads a table's row and its
+            // version (`record_version`) by name for an evaluation; the definition is config the
+            // route's `VIEW_SETUP` check and the flow tool's own check already gate, and no field
+            // of a record is served through it.
+            "core-metadata/src/decisions.rs",
             "core-authz/src/internal/sign_in_policy.rs",
             "kn-core/src/federation/provision/node.rs",
             // Kn-dev spec p9/11: node quotas read their own rows, the closure, the counters and

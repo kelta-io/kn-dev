@@ -1942,6 +1942,7 @@ mod picklists;
 mod formulas;
 
 mod conditional_fields;
+mod decisions;
 mod derived_values;
 mod lifecycles;
 mod rollups;

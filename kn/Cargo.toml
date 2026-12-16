@@ -31,6 +31,9 @@ base64 = "0.22"
 clap = { version = "4.6", default-features = false, features = ["derive", "error-context", "help", "std", "usage"] }
 # `kn config export`: the tree's verification (spec p2/20).
 core-config-tree = {workspace = true}
+# `kn config test decision-tables`: the same evaluator the server links (spec p10/05 R35).
+core-catalogs = {workspace = true}
+core-decisions = {workspace = true}
 kn-config = {workspace = true}
 kn-core = {workspace = true}
 kn-db = {workspace = true}

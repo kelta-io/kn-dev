@@ -1,0 +1,118 @@
+{
+  "name": "decision-tables",
+  "displayName": "Decision tables",
+  "description": "Rows of conditions to outputs with a hit policy, evaluated by formulas (`DECIDE`), flows (`decision.evaluate`) and the dry run (kn-dev spec p10/05). A table is a pure function of its inputs and its definition: no clock, no read, no randomness. Its embedded tests run on every save, on a config plan and on a git apply, so a table cannot be stored with a failing test.",
+  "table": "decision_table",
+  "naturalKey": [
+    "name"
+  ],
+  "moduleWrite": "user",
+  "displayField": "displayName",
+  "immutableFields": [
+    "name"
+  ],
+  "readPermission": [
+    "VIEW_SETUP"
+  ],
+  "writePermission": [
+    "CUSTOMIZE_APPLICATION"
+  ],
+  "agent": {
+    "read": true,
+    "write": "plan",
+    "detail": "A decision table decides amounts, levels and rates that rules and approvals act on: an agent drafts plans a person approves (spec p10/05 R17)."
+  },
+  "fields": [
+    {
+      "name": "name",
+      "type": "STRING",
+      "required": true,
+      "unique": true,
+      "validation": {
+        "maxLength": 100,
+        "pattern": "^[a-z][a-z0-9-]{0,99}$"
+      },
+      "description": "The natural key, unique per tenant. Immutable."
+    },
+    {
+      "name": "displayName",
+      "type": "STRING",
+      "validation": {
+        "minLength": 1,
+        "maxLength": 100
+      }
+    },
+    {
+      "name": "description",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 1000
+      }
+    },
+    {
+      "name": "active",
+      "type": "BOOLEAN",
+      "required": true,
+      "default": true,
+      "access": true,
+      "description": "An inactive table is not found by `DECIDE`, the flow tool or the dry run."
+    },
+    {
+      "name": "inputs",
+      "type": "JSON",
+      "required": true,
+      "access": true,
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/decisions/decision-table.v1.schema.json#/properties/inputs",
+      "description": "1 to `decisions.max-inputs` inputs: name, type, required."
+    },
+    {
+      "name": "outputs",
+      "type": "JSON",
+      "required": true,
+      "access": true,
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/decisions/decision-table.v1.schema.json#/properties/outputs",
+      "description": "1 to `decisions.max-outputs` outputs: name, type."
+    },
+    {
+      "name": "hitPolicy",
+      "type": "STRING",
+      "required": true,
+      "default": "first",
+      "access": true,
+      "validation": {
+        "maxLength": 10,
+        "pattern": "^(first|unique|collect)$"
+      },
+      "description": "`first`, `unique` or `collect`."
+    },
+    {
+      "name": "noMatch",
+      "type": "STRING",
+      "required": true,
+      "default": "empty",
+      "access": true,
+      "validation": {
+        "maxLength": 10,
+        "pattern": "^(empty|error)$"
+      },
+      "description": "`empty` or `error`."
+    },
+    {
+      "name": "rows",
+      "type": "JSON",
+      "required": true,
+      "access": true,
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/decisions/decision-table.v1.schema.json#/properties/rows",
+      "description": "1 to `decisions.max-rows` rows of `when` and `then`, in order."
+    },
+    {
+      "name": "tests",
+      "type": "JSON",
+      "required": true,
+      "default": [],
+      "access": true,
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/decisions/decision-table.v1.schema.json#/properties/tests",
+      "description": "0 to `decisions.max-tests` embedded tests, run on every save."
+    }
+  ]
+}

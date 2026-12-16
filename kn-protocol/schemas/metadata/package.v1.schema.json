@@ -35116,6 +35116,7 @@
         "config",
         "credentials",
         "db",
+        "decisions",
         "documents",
         "domains",
         "events",
@@ -35124,6 +35125,7 @@
         "flows",
         "formats",
         "formula",
+        "formulas",
         "history",
         "jobs",
         "lifecycles",
@@ -59774,6 +59776,124 @@
     },
     {
       "agent": {
+        "detail": "A decision table decides amounts, levels and rates that rules and approvals act on: an agent drafts plans a person approves (spec p10/05 R17).",
+        "read": true,
+        "write": "plan"
+      },
+      "description": "Rows of conditions to outputs with a hit policy, evaluated by formulas (`DECIDE`), flows (`decision.evaluate`) and the dry run (kn-dev spec p10/05). A table is a pure function of its inputs and its definition: no clock, no read, no randomness. Its embedded tests run on every save, on a config plan and on a git apply, so a table cannot be stored with a failing test.",
+      "displayField": "displayName",
+      "displayName": "Decision tables",
+      "fields": [
+        {
+          "description": "The natural key, unique per tenant. Immutable.",
+          "name": "name",
+          "required": true,
+          "type": "STRING",
+          "unique": true,
+          "validation": {
+            "maxLength": 100,
+            "pattern": "^[a-z][a-z0-9-]{0,99}$"
+          }
+        },
+        {
+          "name": "displayName",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100,
+            "minLength": 1
+          }
+        },
+        {
+          "name": "description",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 1000
+          }
+        },
+        {
+          "access": true,
+          "default": true,
+          "description": "An inactive table is not found by `DECIDE`, the flow tool or the dry run.",
+          "name": "active",
+          "required": true,
+          "type": "BOOLEAN"
+        },
+        {
+          "access": true,
+          "description": "1 to `decisions.max-inputs` inputs: name, type, required.",
+          "name": "inputs",
+          "required": true,
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/decisions/decision-table.v1.schema.json#/properties/inputs",
+          "type": "JSON"
+        },
+        {
+          "access": true,
+          "description": "1 to `decisions.max-outputs` outputs: name, type.",
+          "name": "outputs",
+          "required": true,
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/decisions/decision-table.v1.schema.json#/properties/outputs",
+          "type": "JSON"
+        },
+        {
+          "access": true,
+          "default": "first",
+          "description": "`first`, `unique` or `collect`.",
+          "name": "hitPolicy",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 10,
+            "pattern": "^(first|unique|collect)$"
+          }
+        },
+        {
+          "access": true,
+          "default": "empty",
+          "description": "`empty` or `error`.",
+          "name": "noMatch",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 10,
+            "pattern": "^(empty|error)$"
+          }
+        },
+        {
+          "access": true,
+          "description": "1 to `decisions.max-rows` rows of `when` and `then`, in order.",
+          "name": "rows",
+          "required": true,
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/decisions/decision-table.v1.schema.json#/properties/rows",
+          "type": "JSON"
+        },
+        {
+          "access": true,
+          "default": [],
+          "description": "0 to `decisions.max-tests` embedded tests, run on every save.",
+          "name": "tests",
+          "required": true,
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/decisions/decision-table.v1.schema.json#/properties/tests",
+          "type": "JSON"
+        }
+      ],
+      "immutableFields": [
+        "name"
+      ],
+      "moduleWrite": "user",
+      "name": "decision-tables",
+      "naturalKey": [
+        "name"
+      ],
+      "readPermission": [
+        "VIEW_SETUP"
+      ],
+      "table": "decision_table",
+      "writePermission": [
+        "CUSTOMIZE_APPLICATION"
+      ]
+    },
+    {
+      "agent": {
         "detail": "A lifecycle decides who may move a record between states: an agent drafts plans a person approves (spec p10/01 R32).",
         "read": true,
         "write": "plan"
@@ -64905,6 +65025,80 @@
           },
           "owner": "core",
           "since": "p10/20",
+          "timeoutSeconds": 10
+        },
+        {
+          "category": "decisions",
+          "description": "Evaluates a decision table of the tenant on the given inputs and returns the result (kn-dev spec p10/05 R28): `{matched, row, outputs}` for a `first` or `unique` table, `{matched, results}` for a `collect` table, with `meta.table` and `meta.version` so a flow can keep which definition decided. Reads no record and writes nothing; the same evaluator as `DECIDE` and `POST /api/decision-table-evaluations`.",
+          "displayName": "Evaluate a decision table",
+          "errors": [
+            "Decision.NotFound",
+            "Decision.InputInvalid",
+            "Decision.NoMatch",
+            "Decision.Ambiguous",
+            "Decision.Limit"
+          ],
+          "idempotent": true,
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "inputs": {
+                "description": "The input values by name; each value may be a `.$` path. Unknown inputs are refused.",
+                "type": "object"
+              },
+              "table": {
+                "description": "The name of the decision table; a literal is checked at save, `table.$` reads it from the run state.",
+                "pattern": "^[a-z][a-z0-9-]{0,99}$",
+                "type": "string",
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "decision-tables"
+                }
+              }
+            },
+            "required": [
+              "table",
+              "inputs"
+            ],
+            "type": "object"
+          },
+          "key": "decision.evaluate",
+          "kind": "core",
+          "maxTimeoutSeconds": 10,
+          "outputSchema": {
+            "properties": {
+              "matched": {
+                "type": "boolean"
+              },
+              "meta": {
+                "description": "`{table, version}`.",
+                "type": "object"
+              },
+              "outputs": {
+                "description": "The output values of a `first` or `unique` table; all null when unmatched.",
+                "type": "object"
+              },
+              "results": {
+                "description": "The matching rows of a `collect` table, in order: `{row, name, outputs}`.",
+                "type": "array"
+              },
+              "row": {
+                "description": "`{index, name}` of the matching row of a `first` or `unique` table.",
+                "type": [
+                  "object",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "matched"
+            ],
+            "type": "object"
+          },
+          "owner": "core",
+          "since": "p10/05",
           "timeoutSeconds": 10
         }
       ]
@@ -78587,6 +78781,159 @@
           "label": "Transition retention dry run",
           "schema": {
             "type": "boolean"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "formula",
+          "default": 4,
+          "description": "The most key pairs one `LOOKUP` names (kn-dev spec p10/05 R1).",
+          "exposure": "admin",
+          "key": "formulas.lookup.max-key-fields",
+          "label": "Key fields per lookup",
+          "schema": {
+            "maximum": 8,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "formula",
+          "default": 10,
+          "description": "The most `LOOKUP` and `LOOKUPREQUIRED` call sites in one expression; more is `LOOKUP_LIMIT` at save (kn-dev spec p10/05 R9).",
+          "exposure": "admin",
+          "key": "formulas.lookup.max-per-expression",
+          "label": "Lookups per expression",
+          "schema": {
+            "maximum": 50,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "formula",
+          "default": 500,
+          "description": "The most distinct (table, field, keys, as-of) lookups one request or flow step evaluates; each further one is the evaluation error `LOOKUP_LIMIT` (kn-dev spec p10/05 R9).",
+          "exposure": "admin",
+          "key": "formulas.lookup.max-per-request",
+          "label": "Distinct lookups per request",
+          "schema": {
+            "maximum": 10000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "formula",
+          "default": 2000,
+          "description": "The statement timeout of one lookup read, in milliseconds; a timeout is the evaluation error `LOOKUP_TIMEOUT` (kn-dev spec p10/05 R10).",
+          "exposure": "admin",
+          "key": "formulas.lookup.timeout-ms",
+          "label": "Lookup read timeout",
+          "schema": {
+            "maximum": 30000,
+            "minimum": 50,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "decisions",
+          "default": 20,
+          "description": "The most inputs one decision table has (kn-dev spec p10/05 R18).",
+          "exposure": "admin",
+          "key": "decisions.max-inputs",
+          "label": "Inputs per decision table",
+          "schema": {
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "decisions",
+          "default": 20,
+          "description": "The most outputs one decision table has (kn-dev spec p10/05 R18).",
+          "exposure": "admin",
+          "key": "decisions.max-outputs",
+          "label": "Outputs per decision table",
+          "schema": {
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "decisions",
+          "default": 500,
+          "description": "The most rows one decision table has (kn-dev spec p10/05 R19).",
+          "exposure": "admin",
+          "key": "decisions.max-rows",
+          "label": "Rows per decision table",
+          "schema": {
+            "maximum": 5000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "decisions",
+          "default": 100,
+          "description": "The most embedded tests one decision table has (kn-dev spec p10/05 R33).",
+          "exposure": "admin",
+          "key": "decisions.max-tests",
+          "label": "Tests per decision table",
+          "schema": {
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "decisions",
+          "default": 100000,
+          "description": "The step budget one evaluation of a decision table shares across its rows; exhausting it is `Decision.Limit` (kn-dev spec p10/05 R24).",
+          "exposure": "admin",
+          "key": "decisions.max-eval-steps",
+          "label": "Evaluation steps per decision",
+          "schema": {
+            "maximum": 10000000,
+            "minimum": 1000,
+            "type": "integer"
           }
         }
       ],

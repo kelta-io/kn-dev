@@ -741,6 +741,18 @@ paths:
   - path: /kn-core/crates/kn-core/src/calendar_tools.rs
     spec: p10/20
     reason: "the calendar flow tools read as the run's node (R19)"
+  - path: /kn-core/crates/core-decisions/
+    spec: p10/05
+    reason: "decides rule outcomes in validation, approval and flow conditions: the pure decision-table evaluator and its hit policies (R17-R30)"
+  - path: /kn-core/crates/core-api/src/decisions.rs
+    spec: p10/05
+    reason: "the decision-table evaluation route's VIEW_SETUP gate (R31)"
+  - path: /kn-core/crates/core-metadata/src/decisions.rs
+    spec: p10/05
+    reason: "the save-time checks and the table loader that rules and approvals read (R19, R33)"
+  - path: /kn-core/crates/kn-core/src/decision_tools.rs
+    spec: p10/05
+    reason: "the decision flow tool reads tables as the run's node (R32)"
   - path: /kn-core/crates/core-approvals/
     spec: p9/06
     reason: "approvals at the record's node, the move lock and approver filtering by node (R26–R29)"

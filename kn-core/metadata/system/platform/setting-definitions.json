@@ -9198,6 +9198,159 @@
         "tenant"
       ],
       "exposure": "admin"
+    },
+    {
+      "key": "formulas.lookup.max-key-fields",
+      "label": "Key fields per lookup",
+      "description": "The most key pairs one `LOOKUP` names (kn-dev spec p10/05 R1).",
+      "category": "formula",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 8
+      },
+      "default": 4,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "formulas.lookup.max-per-expression",
+      "label": "Lookups per expression",
+      "description": "The most `LOOKUP` and `LOOKUPREQUIRED` call sites in one expression; more is `LOOKUP_LIMIT` at save (kn-dev spec p10/05 R9).",
+      "category": "formula",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 50
+      },
+      "default": 10,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "formulas.lookup.max-per-request",
+      "label": "Distinct lookups per request",
+      "description": "The most distinct (table, field, keys, as-of) lookups one request or flow step evaluates; each further one is the evaluation error `LOOKUP_LIMIT` (kn-dev spec p10/05 R9).",
+      "category": "formula",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000
+      },
+      "default": 500,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "formulas.lookup.timeout-ms",
+      "label": "Lookup read timeout",
+      "description": "The statement timeout of one lookup read, in milliseconds; a timeout is the evaluation error `LOOKUP_TIMEOUT` (kn-dev spec p10/05 R10).",
+      "category": "formula",
+      "schema": {
+        "type": "integer",
+        "minimum": 50,
+        "maximum": 30000
+      },
+      "default": 2000,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "decisions.max-inputs",
+      "label": "Inputs per decision table",
+      "description": "The most inputs one decision table has (kn-dev spec p10/05 R18).",
+      "category": "decisions",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100
+      },
+      "default": 20,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "decisions.max-outputs",
+      "label": "Outputs per decision table",
+      "description": "The most outputs one decision table has (kn-dev spec p10/05 R18).",
+      "category": "decisions",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100
+      },
+      "default": 20,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "decisions.max-rows",
+      "label": "Rows per decision table",
+      "description": "The most rows one decision table has (kn-dev spec p10/05 R19).",
+      "category": "decisions",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 5000
+      },
+      "default": 500,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "decisions.max-tests",
+      "label": "Tests per decision table",
+      "description": "The most embedded tests one decision table has (kn-dev spec p10/05 R33).",
+      "category": "decisions",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000
+      },
+      "default": 100,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "decisions.max-eval-steps",
+      "label": "Evaluation steps per decision",
+      "description": "The step budget one evaluation of a decision table shares across its rows; exhausting it is `Decision.Limit` (kn-dev spec p10/05 R24).",
+      "category": "decisions",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 10000000
+      },
+      "default": 100000,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
     }
   ]
 }

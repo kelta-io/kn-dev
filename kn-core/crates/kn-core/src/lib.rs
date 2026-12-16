@@ -22,6 +22,7 @@ mod concurrency;
 pub mod config;
 pub mod config_git;
 pub mod connected_apps;
+pub mod decision_tools;
 pub mod documents;
 pub mod domains;
 pub mod edge;
@@ -578,6 +579,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
                 org_lifecycle::tools::with_tools(record_tools::tools(records.clone()), records.clone()),
                 |tools, key| tools.with_step(key, calendar_tools::tool(key, settings.clone())),
             )
+            .with_step(decision_tools::KEY, decision_tools::tool(settings.clone()))
             .with_step(
                 record_tools::documents::KEY,
                 record_tools::documents::tool(documents_state.clone()),

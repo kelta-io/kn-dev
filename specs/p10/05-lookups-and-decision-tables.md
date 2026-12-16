@@ -1,6 +1,6 @@
 # P10.05 — Lookups over dated reference data, and decision tables
 
-> **Status:** ⚪ Draft (2026-12-15). Security slice: a formula function reads another collection while
+> **Status:** 🟡 Partly built (2026-12-16): the engine side of LOOKUP/LOOKUPREQUIRED/DECIDE (host capabilities, pure mode, vectors), the decision-tables config type with tests on save, the evaluation route, the flow tool and `kn config test decision-tables`. Not built: the server lookup catalog and SQL host (R2-R12), DECIDE on server surfaces (R24-R29), `lookup.evaluate`. wasm and TS refuse DECIDE with `DECIDE_UNAVAILABLE` (R26 allows a surface that cannot evaluate it to refuse). Draft of 2026-12-15. Security slice: a formula function reads another collection while
 > a caller reads or writes (tenant isolation, read grants, `core-metadata/src/pipeline.rs`,
 > `core-metadata/src/derive.rs`, `core-query` are on `.github/security-paths.yaml`), and a new route is
 > added to `kn-core/src/routes.rs`. Craig reviews the spec; the reviewer bot reviews it too.

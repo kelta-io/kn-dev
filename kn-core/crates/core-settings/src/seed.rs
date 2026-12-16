@@ -729,6 +729,16 @@ mod tests {
             "admin",
             false,
         ),
+        // Kn-dev spec p10/05 C4.
+        ("formulas.lookup.max-key-fields", r#"4"#, "P N", "admin", false),
+        ("formulas.lookup.max-per-expression", r#"10"#, "P N", "admin", false),
+        ("formulas.lookup.max-per-request", r#"500"#, "P N", "admin", false),
+        ("formulas.lookup.timeout-ms", r#"2000"#, "P N", "admin", false),
+        ("decisions.max-inputs", r#"20"#, "P N", "admin", false),
+        ("decisions.max-outputs", r#"20"#, "P N", "admin", false),
+        ("decisions.max-rows", r#"500"#, "P N", "admin", false),
+        ("decisions.max-tests", r#"100"#, "P N", "admin", false),
+        ("decisions.max-eval-steps", r#"100000"#, "P N", "admin", false),
         // Kn-dev spec p2/48 R2.
         ("metadata.range-keys.max-per-collection", r#"4"#, "N", "admin", false),
         ("ui.menus.max-items", r#"100"#, "P T N", "admin", false),
@@ -1271,6 +1281,35 @@ mod tests {
         // The shell's file field reads the effective limit before it reads a file (C18).
         assert_eq!(find(&defs, "bulk.max-file-bytes").unwrap().exposure, Exposure::Client);
         assert_eq!(find(&defs, "bulk.retention.dry-run").unwrap().default, json!(true));
+    }
+
+    /// Kn-dev spec p10/05 R32: the lookup and decision settings have seeded defaults and bounds.
+    #[test]
+    fn decision_and_lookup_settings_have_seeded_defaults() {
+        let defs = embedded();
+        for (key, low, high, default) in [
+            ("formulas.lookup.max-key-fields", 1, 8, 4),
+            ("formulas.lookup.max-per-expression", 1, 50, 10),
+            ("formulas.lookup.max-per-request", 1, 10000, 500),
+            ("formulas.lookup.timeout-ms", 50, 30000, 2000),
+            ("decisions.max-inputs", 1, 100, 20),
+            ("decisions.max-outputs", 1, 100, 20),
+            ("decisions.max-rows", 1, 5000, 500),
+            ("decisions.max-tests", 1, 1000, 100),
+            ("decisions.max-eval-steps", 1000, 10000000, 100000),
+        ] {
+            let d = find(&defs, key).unwrap_or_else(|| panic!("{key} is not seeded"));
+            assert_eq!(d.default, json!(default), "{key} default");
+            assert_eq!(
+                (d.schema["minimum"].as_u64(), d.schema["maximum"].as_u64()),
+                (Some(low), Some(high)),
+                "{key}"
+            );
+            assert!(!violations(d, json!(low - 1)).is_empty(), "{key} below");
+            assert!(!violations(d, json!(high + 1)).is_empty(), "{key} above");
+            assert!(violations(d, json!(default)).is_empty(), "{key} default is valid");
+            assert!(d.allows(Scope::Platform) && d.allows(Scope::Tenant), "{key} scopes");
+        }
     }
 
     /// Kn-dev spec p10/20 R2, R28: the calendar knobs have their ranges and defaults, only

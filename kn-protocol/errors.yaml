@@ -1336,6 +1336,26 @@ codes:
     detail: "Calendar '<calendar>' has no working day within <n> days of <date>"
     since: p10/20
     description: "An `add-working-days`, `roll` or cutoff search that found no working day within `calendar.max-shift-days` of a step (kn-dev spec p10/20 R11): a calendar of all holidays cannot loop. `meta.calendar` and `meta.date` (where the search started)."
+  - code: DECISION_TEST_FAILED
+    status: 422
+    title: Unprocessable Entity
+    detail: "A test of the decision table failed"
+    source: pointer
+    since: p10/05
+    description: "(kn-dev spec p10/05 R33, R34) A save, a config plan step or a git apply of a `decision-tables` item with a failing embedded test: the whole item is refused and nothing is stored. One error per failing test at `/data/attributes/tests/<i>`; `meta.test` is the test's name, `meta.expected` and `meta.actual` the answers in the result shape (outputs only, no input values)."
+  - code: DECISION_INPUT_INVALID
+    status: 422
+    title: Unprocessable Entity
+    detail: "An input of the decision table is invalid"
+    source: pointer
+    since: p10/05
+    description: "(kn-dev spec p10/05 R30) An evaluation, over `POST /api/decision-table-evaluations`, with an input of the wrong type, an unknown input or a missing required one. `meta.input` is the input's name; the value is never echoed. A flow's error is `Decision.InputInvalid`."
+  - code: LOOKUP_AMBIGUOUS
+    status: 500
+    title: Internal Server Error
+    detail: "A lookup matched more than one record"
+    since: p10/05
+    description: "(kn-dev spec p10/05 R6) A lookup read two rows for one key and day: the range key's exclusion constraint makes that impossible, so it is a defect, logged with the table and never answered with a guess."
   - code: APPROVAL_PENDING
     status: 409
     title: Conflict
@@ -2708,6 +2728,9 @@ constraints:
   - code: exportNotConfirmed
     since: p9/12
     description: "A purge confirm whose `confirmExportSha256` is not the SHA-256 of the export's manifest (kn-dev spec p9/12 R39): only the requester can fetch the manifest, so the digest proves the export was fetched. Pointer `/data/attributes/confirmExportSha256`."
+  - code: decisionOverlap
+    since: p10/05
+    description: "A `unique` decision table with two rows whose `when` are the same expression, pointer `/data/attributes/rows/<i>/when` (kn-dev spec p10/05 R23). The check is sound but incomplete: other overlaps are `Decision.Ambiguous` at evaluation."
 meta:
   - key: children
     since: p9/01

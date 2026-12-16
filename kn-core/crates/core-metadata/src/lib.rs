@@ -17,6 +17,7 @@ pub mod collections;
 pub mod conditions;
 pub mod config;
 pub mod currencies;
+pub mod decisions;
 pub mod define;
 pub mod definitions;
 pub mod derive;

@@ -307,6 +307,19 @@ name the fields the condition reads and `allowedFields`. A rule write bumps the 
 definition version, as a validation rule's does. The limit is
 `metadata.seal-rules.max-per-collection` (default 10).
 
+## Decision tables (p10/05)
+
+`decision-tables` is a tenant config type keyed by `name` (`VIEW_SETUP` to read,
+`CUSTOMIZE_APPLICATION` to write). A table has typed `inputs` and `outputs`, a `hitPolicy`
+(`first`, `unique`, `collect`), a `noMatch` rule (`empty`, `error`), ordered `rows` (`when` over the
+inputs only, `then` a typed value per output) and embedded `tests`. A save, a config plan step and a
+git apply compile every `when` and `then` (no clock, lookup or `DECIDE`, so a table is a pure
+function of its inputs), refuse identical `unique` conditions, and run the tests: a failing test is
+`422 DECISION_TEST_FAILED` and nothing is stored (`core_metadata::decisions`). `POST
+/api/decision-table-evaluations` dry-runs a table; the flow tool `decision.evaluate` and `kn config
+test decision-tables` run the same evaluator (`core-decisions`). Limits are the `decisions.max-*`
+settings.
+
 `PRIORVALUE(field)` and `ISCHANGED(field)` compile only in a validation rule
 (`Engine::compile_rule`): the engine rewrites them to reads of the private name `__prior__<field>`,
 which the rule stage fills from the stored record (`RuleHook::check` receives `before`). Every

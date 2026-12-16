@@ -300,6 +300,13 @@ once; it keeps no session, so when done it revokes the grant's refresh token at 
 `revocation_endpoint` (spec p5/19 C12; a failed revocation is a warning). Output is counts, actions and keys; `--show-values` adds the changes. Exit `0`, `2` usage,
 `1` the rest, and `plan --detailed-exitcode` exits `3` on a non-empty plan.
 
+`kn config test decision-tables [name] [--dir <tree>]` (spec p10/05 R35, `kn/src/config_export/config_test.rs`):
+runs the embedded tests of the tree's `decision-tables` items locally with `core-decisions`, the
+evaluator the server links; no database, NATS, token or network. It prints `table: test: expected
+<json> / actual <json>` for each failing test and a compile fault at its pointer, then a count line.
+Exit `0` when every test passes (an empty tree too), `1` for a failing test, a table that does not
+compile, an unknown `name` or an unreadable tree.
+
 `kn config bundle pack` and `--bundle` (spec p2/36, `kn/src/config_export/bundle.rs`): `pack`
 writes a sealed export and its `seed/` folder as a deterministic `*.kn-bundle.tgz` (ustar as
 kn-protocol's `scripts/bundle.mjs`, a pax `path` record for a path ustar cannot hold, gzip with mtime `0`), and refuses an existing name. `plan` and

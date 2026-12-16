@@ -29,4 +29,5 @@ pub use records::{
 pub mod formulas;
 
 pub mod calendars;
+pub mod decisions;
 pub mod formula_checks;

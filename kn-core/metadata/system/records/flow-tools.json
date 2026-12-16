@@ -1687,6 +1687,80 @@
       "maxTimeoutSeconds": 10,
       "idempotent": true,
       "since": "p10/20"
+    },
+    {
+      "key": "decision.evaluate",
+      "displayName": "Evaluate a decision table",
+      "category": "decisions",
+      "description": "Evaluates a decision table of the tenant on the given inputs and returns the result (kn-dev spec p10/05 R28): `{matched, row, outputs}` for a `first` or `unique` table, `{matched, results}` for a `collect` table, with `meta.table` and `meta.version` so a flow can keep which definition decided. Reads no record and writes nothing; the same evaluator as `DECIDE` and `POST /api/decision-table-evaluations`.",
+      "kind": "core",
+      "owner": "core",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "table",
+          "inputs"
+        ],
+        "properties": {
+          "table": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,99}$",
+            "x-kn-ref": {
+              "type": "decision-tables",
+              "by": "key",
+              "scope": "tenant",
+              "onDelete": "restrict"
+            },
+            "description": "The name of the decision table; a literal is checked at save, `table.$` reads it from the run state."
+          },
+          "inputs": {
+            "type": "object",
+            "description": "The input values by name; each value may be a `.$` path. Unknown inputs are refused."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": [
+          "matched"
+        ],
+        "properties": {
+          "matched": {
+            "type": "boolean"
+          },
+          "row": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "`{index, name}` of the matching row of a `first` or `unique` table."
+          },
+          "outputs": {
+            "type": "object",
+            "description": "The output values of a `first` or `unique` table; all null when unmatched."
+          },
+          "results": {
+            "type": "array",
+            "description": "The matching rows of a `collect` table, in order: `{row, name, outputs}`."
+          },
+          "meta": {
+            "type": "object",
+            "description": "`{table, version}`."
+          }
+        }
+      },
+      "errors": [
+        "Decision.NotFound",
+        "Decision.InputInvalid",
+        "Decision.NoMatch",
+        "Decision.Ambiguous",
+        "Decision.Limit"
+      ],
+      "timeoutSeconds": 10,
+      "maxTimeoutSeconds": 10,
+      "idempotent": true,
+      "since": "p10/05"
     }
   ]
 }

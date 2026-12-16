@@ -174,6 +174,12 @@
           ]
         },
         {
+          "collection": "decision-tables",
+          "actions": [
+            "read"
+          ]
+        },
+        {
           "collection": "document-assets",
           "actions": [
             "read"

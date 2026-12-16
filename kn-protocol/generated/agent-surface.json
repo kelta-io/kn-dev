@@ -584,6 +584,20 @@
       "toolset": "admin"
     },
     {
+      "area": "core/decisions",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/decision-table-evaluations",
+      "operationId": "createDecisionTableEvaluation",
+      "expose": "tool",
+      "tier": "read",
+      "detail": "Evaluates a decision table on sample inputs; stores nothing.",
+      "gate": {
+        "system": "VIEW_SETUP"
+      },
+      "toolset": "checks"
+    },
+    {
       "area": "core/documents",
       "server": "/{tenantSlug}",
       "method": "POST",
@@ -3813,6 +3827,14 @@
       "read": true,
       "write": "plan",
       "detail": "Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves (kn-dev spec p10/20 R4)."
+    },
+    {
+      "name": "decision-tables",
+      "kind": "config",
+      "readOnly": false,
+      "read": true,
+      "write": "plan",
+      "detail": "A decision table decides amounts, levels and rates that rules and approvals act on: an agent drafts plans a person approves (spec p10/05 R17)."
     },
     {
       "name": "document-assets",

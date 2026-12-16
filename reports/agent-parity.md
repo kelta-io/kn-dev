@@ -10,11 +10,11 @@ where kn-mcp generates the operation's tool (spec [p8/05](../specs/p8/05-mcp-ope
 C7); a `tool`, `records` or `config` operation with none is not generated, unless a hand-written
 tool serves it.
 
-327 operations, 84 system collections.
+328 operations, 85 system collections.
 
 | Agent path | Operations |
 |---|---|
-| tool read | 95 |
+| tool read | 96 |
 | never (refused) | 48 |
 | never (platform) | 41 |
 | tool plan | 34 |
@@ -141,6 +141,12 @@ tool serves it.
 | GET | `/api/credentials/{id}` | getCredential | tool read | admin |  |
 | PATCH | `/api/credentials/{id}` | updateCredential | never (secret) |  | The body holds the secret. |
 | DELETE | `/api/credentials/{id}` | deleteCredential | tool plan | admin |  |
+
+### core/decisions
+
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| POST | `/api/decision-table-evaluations` | createDecisionTableEvaluation | tool read | checks | Evaluates a decision table on sample inputs; stores nothing. |
 
 ### core/documents
 
@@ -687,6 +693,7 @@ User collections are not listed: an agent reads and writes them directly, as the
 | credentials | config | yes | never | secret | Readable, since the secret is never served (rule 5); a write carries the secret. |
 | currencies | config | yes | plan |  | A currency decides what every stored amount means: an agent drafts plans a person approves (spec p10/03 R10). |
 | cutoff-rules | data | yes | plan |  | Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves (kn-dev spec p10/20 R4). |
+| decision-tables | config | yes | plan |  | A decision table decides amounts, levels and rates that rules and approvals act on: an agent drafts plans a person approves (spec p10/05 R17). |
 | document-assets | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
 | document-templates | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
 | egress-hosts | config | yes | plan |  | A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A). |

@@ -29,6 +29,7 @@ fn phase1_types() {
             "credential-types",
             "credentials",
             "currencies",
+            "decision-tables",
             "document-assets",
             "document-templates",
             "egress-hosts",

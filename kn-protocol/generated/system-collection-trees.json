@@ -111,6 +111,11 @@
       "treeScope": "root-write"
     },
     {
+      "name": "decision-tables",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
       "name": "document-assets",
       "treeReads": null,
       "treeScope": "root"

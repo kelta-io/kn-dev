@@ -9027,12 +9027,16 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/05"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: in-progress
   owns: []
   docs:
     - "kn-dev:specs/p10/05-lookups-and-decision-tables.md"
-  tests: []
-  notes: ""
+  tests:
+    - "kn-core:core_formula::host::tests::lookup_arity_and_literals"
+    - "kn-core:core_formula::host::tests::lookup_results_and_null_matching"
+    - "kn-core:core_formula::host::tests::host_capabilities_gate_functions"
+    - "kn-core:core_formula::test_vectors::all_vectors_pass_natively"
+  notes: "Built: the formula engine side of LOOKUP, LOOKUPREQUIRED and DECIDE (host capabilities, compile checks, pure mode, shared vectors; clients refuse them). Not built: the server-side lookup catalog and the SQL host (R2-R12), the lookup.evaluate flow tool."
 
 - id: core.config.decision-tables
   name: "Lookups over dated reference data, and decision tables (decision-tables)"
@@ -9041,12 +9045,22 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/05"
   target: { repo: kn-core, phase: 10 }
-  status: planned
-  owns: []
+  status: in-progress
+  owns:
+    - "system-collection:decision-tables"
+    - "table:decision_table"
+    - "route:core:POST /api/decision-table-evaluations"
   docs:
     - "kn-dev:specs/p10/05-lookups-and-decision-tables.md"
-  tests: []
-  notes: ""
+  tests:
+    - "kn-dev:acceptance/api/tests/decision-tables.spec.ts"
+    - "kn-core:core_decisions::tests::first_unique_collect_and_nomatch"
+    - "kn-core:core_decisions::tests::embedded_tests_run"
+    - "kn-core:core_decisions::tests::step_budget_is_shared"
+    - "kn-core:records_it::decisions::a_failing_test_refuses_the_save"
+    - "kn-core:records_it::decisions::a_bad_definition_is_refused_at_its_pointer"
+    - "kn:config_export::config_test::tests::test_decision_tables_command_exit_code"
+  notes: "Built: R17-R23, R30-R35 (the config type, the pure evaluator, tests on save, the evaluation route, the decision.evaluate flow tool, kn config test decision-tables). Not built: the DECIDE formula function on server surfaces (R24-R29); wasm and TS refuse it with DECIDE_UNAVAILABLE."
 
 - id: core.calculations.runs
   name: "Calculation runs (runs)"

@@ -646,3 +646,15 @@ the pipeline's `source.pointer`. The flow tools answer `OrgNode.Forbidden`, `Not
 | `400` | `reference`, `notApplicable`, `required`, `timeZoneUnknown` | an unknown calendar, schedule or rule; an attribute the operation does not use; a missing one; an unknown IANA zone |
 
 The flow tools raise `Calendar.NotDefined`, `Calendar.NoWorkingDay`, `Calendar.RangeTooLarge` and `Calendar.Unknown`.
+
+## Decision tables (kn-dev spec p10/05, `crates/core-decisions/`, `crates/core-metadata/src/decisions.rs`)
+
+| Status | Code | When |
+|---|---|---|
+| `422` | `DECISION_TEST_FAILED` | a save, config plan step or git apply of a `decision-tables` item with a failing embedded test: one error per test at `/data/attributes/tests/<i>`, `meta.test`, `meta.expected`, `meta.actual`; nothing is stored |
+| `422` | `DECISION_INPUT_INVALID` | an evaluation with a wrong-typed, unknown or missing input (`meta.input`; the value is never echoed) |
+| `400` | `FORMULA_INVALID` | a row's `when` or `then` that does not compile as a pure formula over the inputs, at `/data/attributes/rows/<i>/when` |
+| `400` | `decisionOverlap` | two rows of a `unique` table with the same condition |
+| `500` | `LOOKUP_AMBIGUOUS` | a lookup read two rows for one key and day: a defect, never answered with a guess |
+
+The flow tool raises `Decision.InputInvalid`, `Decision.NoMatch`, `Decision.Ambiguous` and `Decision.Limit`. The formula diagnostics `LOOKUP_*`, `DECIDE_*` and `DECISION_*` are listed in `kn-protocol/schemas/metadata/formula-diagnostic.v1.schema.json`.

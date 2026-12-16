@@ -43,7 +43,7 @@ pub const MONEY_FIELD_SCHEMA_ID: &str =
     "https://schemas.kelta.io/kn-protocol/schemas/metadata/money-field.v1.schema.json";
 
 /// The embedded files: (path under kn-protocol's `schemas/`, contents).
-const FILES: [(&str, &str); 54] = [
+const FILES: [(&str, &str); 55] = [
     (
         "config/org-node-template-seed.v1.schema.json",
         include_str!("../../../schemas/config/org-node-template-seed.v1.schema.json"),
@@ -194,6 +194,11 @@ const FILES: [(&str, &str); 54] = [
     (
         "approvals/approval-process.v1.schema.json",
         include_str!("../../../schemas/approvals/approval-process.v1.schema.json"),
+    ),
+    // Kn-dev spec p10/05: the four JSON fields of `decision-tables`.
+    (
+        "decisions/decision-table.v1.schema.json",
+        include_str!("../../../schemas/decisions/decision-table.v1.schema.json"),
     ),
     // Kn-dev spec p10/01: the states and transitions of `lifecycles`.
     (

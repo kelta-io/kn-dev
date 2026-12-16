@@ -19,6 +19,7 @@ testing = []
 base64.workspace = true
 kn-audit.workspace = true
 core-catalogs.workspace = true
+core-decisions.workspace = true
 core-flows.workspace = true
 core-events.workspace = true
 core-formula.workspace = true

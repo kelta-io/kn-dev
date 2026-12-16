@@ -85,6 +85,9 @@ currencies validator reference-guard
 currencies delete-guard reference-guard
 currencies delete-guard money
 cutoff-rules validator anchor-and-schedule
+decision-tables validator decision-tables
+decision-tables validator reference-guard
+decision-tables delete-guard reference-guard
 document-assets validator document-asset
 document-assets validator reference-guard
 document-assets delete-guard reference-guard

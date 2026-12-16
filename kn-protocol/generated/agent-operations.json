@@ -1567,6 +1567,23 @@
     {
       "server": "/{tenantSlug}",
       "method": "POST",
+      "path": "/api/decision-table-evaluations",
+      "operationId": "createDecisionTableEvaluation",
+      "caller": "admin",
+      "file": "openapi/core/decisions.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "detail": "Evaluates a decision table on sample inputs; stores nothing.",
+        "gate": {
+          "system": "VIEW_SETUP"
+        },
+        "toolset": "checks"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
       "path": "/api/document-previews",
       "operationId": "previewDocument",
       "caller": "admin",

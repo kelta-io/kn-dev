@@ -493,6 +493,14 @@
 /kn-core/crates/core-api/src/calendars.rs @cklinker
 # spec p10/20: the calendar flow tools read as the run's node (R19)
 /kn-core/crates/kn-core/src/calendar_tools.rs @cklinker
+# spec p10/05: decides rule outcomes in validation, approval and flow conditions: the pure decision-table evaluator and its hit policies (R17-R30)
+/kn-core/crates/core-decisions/ @cklinker
+# spec p10/05: the decision-table evaluation route's VIEW_SETUP gate (R31)
+/kn-core/crates/core-api/src/decisions.rs @cklinker
+# spec p10/05: the save-time checks and the table loader that rules and approvals read (R19, R33)
+/kn-core/crates/core-metadata/src/decisions.rs @cklinker
+# spec p10/05: the decision flow tool reads tables as the run's node (R32)
+/kn-core/crates/kn-core/src/decision_tools.rs @cklinker
 # spec p9/06: approvals at the record's node, the move lock and approver filtering by node (R26–R29)
 /kn-core/crates/core-approvals/ @cklinker
 # spec p9/06: the Emitter's reach check of an event's node (R38)

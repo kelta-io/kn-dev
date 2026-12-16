@@ -2434,6 +2434,29 @@
     {
       "server": "/{tenantSlug}",
       "method": "POST",
+      "path": "/api/decision-table-evaluations",
+      "operationId": "createDecisionTableEvaluation",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/decisions.yaml",
+      "noLocation": "Nonpersisted evaluation; its fresh resource id has no GET, list or retained representation.",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "detail": "Evaluates a decision table on sample inputs; stores nothing.",
+        "gate": {
+          "system": "VIEW_SETUP"
+        },
+        "toolset": "checks"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
       "path": "/api/document-previews",
       "operationId": "previewDocument",
       "caller": "admin",

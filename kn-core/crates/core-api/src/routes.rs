@@ -107,6 +107,12 @@ where
             &NONE,
             crate::calendars::evaluate::<G>,
         )
+        // Kn-dev spec p10/05 R31: a dry run of a decision table, a creation resource that is not stored.
+        .post_api(
+            "/{slug}/api/decision-table-evaluations",
+            &NONE,
+            crate::decisions::evaluate::<G>,
+        )
         // Kn-dev spec p10/02 R1: the Atomic Operations extension, on this route only.
         .post_api(
             crate::atomic::PATH,

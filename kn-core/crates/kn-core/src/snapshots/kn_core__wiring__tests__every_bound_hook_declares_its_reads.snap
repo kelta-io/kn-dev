@@ -866,6 +866,8 @@ currencies on write code: currencies.code
 currencies on Delete: currencies.code
 fx-rates on AnyCreate: currencies.code
 fx-rates on AnyUpdate: currencies.code
+decision-tables on write name: decision-tables.name
+decision-tables on Delete: decision-tables.name
 lifecycles on write collection: collections.name
 lifecycles on write field: collections.name
 lifecycles on write field: fields.collectionId

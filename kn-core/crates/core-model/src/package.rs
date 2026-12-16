@@ -491,6 +491,10 @@ pub const CORE_FILES: &[(&str, &str)] = &[
         include_str!("../../../metadata/system/collections/fx-rates.json"),
     ),
     (
+        "collections/decision-tables.json",
+        include_str!("../../../metadata/system/collections/decision-tables.json"),
+    ),
+    (
         "collections/lifecycles.json",
         include_str!("../../../metadata/system/collections/lifecycles.json"),
     ),
