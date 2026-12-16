@@ -1438,6 +1438,7 @@ dependencies = [
  "kn-jsonapi",
  "kn-nats",
  "kn-outbox",
+ "kn-service",
  "kn-settings",
  "kn-template",
  "serde",

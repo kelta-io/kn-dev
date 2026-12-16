@@ -68,6 +68,7 @@ pub mod rollups;
 pub mod rules;
 pub mod schema;
 pub mod seal;
+pub mod snapshots;
 pub(crate) mod search_index;
 pub mod store;
 pub mod theme;
