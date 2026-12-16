@@ -1,6 +1,6 @@
 # P10.19 — The audit store and the touch SDK: tamper-evident audit, actor kinds, one way to record and read
 
-> **Status:** ⚪ Draft (2026-12-15). Security slice: it changes the audit writer, the audit table's
+> **Status:** 🟡 Partly built (2026-12-16): the contracts, the actor kind end to end, and the leaf, Merkle, block and verifier library are in (see Implementation outcomes at the end). The store migration, writer, sealer, retention, API, touch, recording surface and commands are not. Draft of 2026-12-15. Security slice: it changes the audit writer, the audit table's
 > privileges, the audit event contract and what is signed, and adds a signing key. Craig reviews
 > the spec; the reviewer bot reviews it too.
 > **Repos:** kn-core (`kn-core` `audit_writer`, `core-jobs`, `core-metadata`, `core-authz`),
@@ -283,3 +283,31 @@ p2/11's status line (extended by this slice), the specs index in `specs/p10/READ
 `inventory/features.yaml` (five rows), this status line. A **security PR**: it changes the audit
 writer and its table privileges, adds a signing key and a verification contract, so it waits for
 Craig's review (CLAUDE.md rule 10).
+
+
+## Implementation outcomes (first piece, 2026-12-16)
+
+Built: R1-R9 (the `actor.kind` contract, kn-core's verified-credential mapping, `via.module` and `via.kind`
+in the contract, the module manifest `actorKind`), the catalog entries and event types of R10-R21's
+events, and R22-R25 and R35 as a library in kn-audit (`canonical`, `merkle`, `block`, `leaf`, `verify`)
+with golden vectors computed by an independent script. Resolved "to confirm" items:
+
+- The module id of `via` is resolved by the writer from `tenant_module` by the principal, not carried in
+  the `Actor`. Kind comes from the manifest `actorKind` (`integration` by default, `agent`).
+- No seeded `details` path carries a login, address or name, so no `x-kn-personal` annotation is seeded;
+  the annotation exists for tenant types and future entries.
+- R10's `reason` is the `reasonPresent` boolean (R13, Q5).
+- `audit.block-sealed` is a non-audit event on `KELTA_EVENTS`, subject `kelta.event.<tenantId>.audit.block-sealed`
+  (the module `events` subscription is the route to it, a flow cannot trigger on it).
+- Rows and chain keys use `block_no`, not `block_id`: the chain key is (tenant, class, block_no).
+- Redaction goes through the SECURITY DEFINER function only; the app role would get UPDATE on `block_no`
+  and `block_pos` only (stricter than the spec's "and the redactable columns"). A redacted `details`
+  path is set to null, never removed. Rows that exist before the migration get a legacy leaf the
+  verifier does not recompute.
+- A module's "audit capability" is the port `kn-core.audit` in its manifest `requires`.
+- R22a numbering is left as is.
+- The app role's column-level UPDATE grant is not mirrored to `kn_org_root` by kn-db's `mirror_app_grants`
+  (it reads table-level ACLs); the migration must grant it to `kn_org_root` explicitly or the mirror must
+  be extended, with a `mirror_does_not_widen_audit_privileges` test.
+- The `ERASURE` write source (p10/04 ledger) and `erasureDeleteAllowed` forced false on ledger collections
+  are not yet done (p10/08).
