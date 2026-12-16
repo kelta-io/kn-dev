@@ -156,6 +156,17 @@
       "missedRuns": "once"
     },
     {
+      "name": "calculations-retention",
+      "description": "Deletes final calculation runs and stored inputs past their retention (kn-dev spec p10/06 R29).",
+      "jobType": "core.calculations.retention",
+      "parameters": {},
+      "cron": "41 4 * * *",
+      "timeZone": "UTC",
+      "active": true,
+      "overlap": "skip",
+      "missedRuns": "once"
+    },
+    {
       "name": "operation-plans-sweep",
       "description": "Ends lapsed operation plans: expired and unknown (kn-dev spec p8/06 R14).",
       "jobType": "core.operation-plans.sweep",

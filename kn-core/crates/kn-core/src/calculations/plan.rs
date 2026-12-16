@@ -232,7 +232,19 @@ impl PlanHandler {
         let records = &self.state.records;
         let db = records.db();
         // The engine, and its digest recorded on the run (R14).
-        let recorded = run
+        let verified = match run.verifies_id {
+            Some(id) => {
+                let mut tx = db.begin_tenant_read(&job.tenant, job.binding()).await?;
+                store::get_run(&mut tx, id).await?
+            }
+            None => None,
+        };
+        if run.mode == "VERIFY" && verified.is_none() {
+            return Ok(Planning::Fail(codes::INPUTS_PURGED));
+        }
+        let recorded = verified
+            .as_ref()
+            .unwrap_or(run)
             .engine
             .as_ref()
             .and_then(|e| e.get("digest"))
@@ -256,6 +268,22 @@ impl PlanHandler {
         }
         let mut engine_doc = kind.engine.as_object().cloned().unwrap_or_default();
         engine_doc.insert("digest".to_owned(), json!(engine.digest()));
+        if let Some(verified) = verified.filter(|_| run.mode == "VERIFY") {
+            // R30: the verified run's pin, engine digest and stored inputs; nothing is assembled.
+            let copied = {
+                let mut tx = db.begin_tenant(&job.tenant, job.binding()).await?;
+                store::set_engine_and_pin(&mut tx, run.id, &Value::Object(engine_doc), verified.snapshot_id).await?;
+                let copied = store::copy_verified(&mut tx, run, verified.id).await?;
+                tx.commit().await?;
+                copied
+            };
+            if copied.0 == 0 && copied.1 == 0 {
+                return Ok(Planning::Fail(codes::INPUTS_PURGED));
+            }
+            return self
+                .start(job, run, usize::try_from(copied.0).unwrap_or(0), 0, limits)
+                .await;
+        }
         // R11: the configuration pin, before any input is read.
         let mut snapshot = run.snapshot_id;
         if let (Some(spec), None) = (&kind.pins, run.snapshot_id) {
@@ -337,7 +365,19 @@ impl PlanHandler {
             store::insert_subjects(&mut tx, &run, &rows).await?;
             tx.commit().await?;
         }
-        // The stage `CALCULATING` and the first chunk jobs (R16, R17).
+        self.start(job, &run, ids.len(), skipped, limits).await
+    }
+
+    /// The stage `CALCULATING` and the first chunk jobs (R16, R17).
+    async fn start(
+        &self,
+        job: &Job,
+        run: &Run,
+        listed: usize,
+        skipped: i32,
+        limits: &CalcSettings,
+    ) -> Result<Planning, BoxError> {
+        let db = self.state.records.db();
         let mut tx = db.begin_tenant(&job.tenant, job.binding()).await?;
         let Some(locked) = store::lock_run(&mut tx, run.id).await? else {
             job.complete(&mut tx).await?;
@@ -351,12 +391,34 @@ impl PlanHandler {
         }
         let (total, _) = store::planned_so_far(&mut tx, run.id).await?;
         let total = i32::try_from(total).unwrap_or(i32::MAX);
-        let missing = i32::try_from(ids.len()).unwrap_or(i32::MAX).saturating_sub(total);
+        let missing = i32::try_from(listed).unwrap_or(i32::MAX).saturating_sub(total);
         let chunks = i32::try_from(core_calculations::policy::chunks(
             u64::try_from(total).unwrap_or(0),
             limits.chunk_size,
         ))
         .unwrap_or(i32::MAX);
+        // R28: a CALCULATE run spends its planned subjects against the monthly quota.
+        if run.mode == "CALCULATE" && total > 0 {
+            match self
+                .state
+                .meter
+                .consume(&mut tx, "quota.calculation-subjects-per-month", i64::from(total))
+                .await
+            {
+                Ok(_) => {}
+                Err(core_settings::quota::MeterError::Exceeded { .. }) => {
+                    store::end_run(&mut tx, run.id, "FAILED", codes::QUOTA_EXCEEDED).await?;
+                    let after = store::get_run(&mut tx, run.id).await?.unwrap_or(locked);
+                    let receipt = super::audit::failed(&self.state, &mut tx, &after, codes::QUOTA_EXCEEDED)
+                        .await
+                        .map_err(|e| e.code().to_owned())?;
+                    job.complete(&mut tx).await?;
+                    self.state.emitter.outbox().commit(tx, vec![receipt]).await?;
+                    return Ok(Planning::Done(Outcome::Done));
+                }
+                Err(other) => return Err(other.into()),
+            }
+        }
         store::finish_planning(&mut tx, run.id, total, skipped + missing, chunks).await?;
         for chunk in 0..i64::from(chunks).min(i64::try_from(limits.max_parallel_chunks).unwrap_or(4)) {
             self.state

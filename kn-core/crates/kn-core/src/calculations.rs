@@ -15,6 +15,8 @@ pub(crate) mod audit;
 pub(crate) mod chunk;
 pub(crate) mod create;
 pub(crate) mod plan;
+pub(crate) mod purge;
+pub mod retention;
 pub(crate) mod routes;
 pub(crate) mod store;
 
@@ -32,6 +34,8 @@ use kn_settings::View;
 use serde_json::Value;
 
 /// The plan queue kind (R15).
+pub const PURGE_KIND: &str = "core.calculation.purge";
+/// The queue kind of a run's plan job.
 pub const PLAN_KIND: &str = "core.calculation.plan";
 /// The chunk queue kind (R17).
 pub const CHUNK_KIND: &str = "core.calculation.chunk";
@@ -108,6 +112,12 @@ pub(crate) struct CalcSettings {
     pub(crate) plan_batch_size: u64,
     pub(crate) max_explicit_subjects: u64,
     pub(crate) sample_percent: u64,
+    /// The differing subjects a `VERIFY` run lists (R30).
+    pub(crate) max_differences: u64,
+    /// `calc.retention.max-age-days` (0: keep).
+    pub(crate) retention_max_age_days: u64,
+    /// `calc.inputs.keep-days-after-close` (0: keep).
+    pub(crate) keep_input_days: u64,
 }
 
 impl CalcSettings {
@@ -130,6 +140,9 @@ impl CalcSettings {
             plan_batch_size: get("calc.plan-batch-size", 2000, 100, 10_000),
             max_explicit_subjects: get("calc.max-explicit-subjects", 10_000, 1, 100_000),
             sample_percent: get("calc.verify.sample-percent", 0, 0, 100),
+            max_differences: get("calc.verify.max-differences", 50, 1, 1000),
+            retention_max_age_days: get("calc.retention.max-age-days", 0, 0, 3650),
+            keep_input_days: get("calc.inputs.keep-days-after-close", 0, 0, 3650),
         }
     }
 
@@ -167,6 +180,7 @@ pub struct Calculations {
     pub(crate) emitter: Emitter,
     pub(crate) queue: JobQueue,
     pub(crate) engines: Arc<dyn Engines>,
+    pub(crate) meter: core_settings::quota::QuotaMeter,
 }
 
 impl Calculations {
@@ -176,12 +190,14 @@ impl Calculations {
         emitter: Emitter,
         queue: JobQueue,
         engines: Arc<dyn Engines>,
+        meter: core_settings::quota::QuotaMeter,
     ) -> Self {
         Self {
             records,
             emitter,
             queue,
             engines,
+            meter,
         }
     }
 }
@@ -201,10 +217,16 @@ pub mod codes {
     /// The owner cannot read a pinned item (R11).
     pub const PIN_UNREADABLE: &str = "PIN_UNREADABLE";
     /// More subjects than `calc.max-subjects` (R7).
+    pub const QUOTA_EXCEEDED: &str = "QUOTA_EXCEEDED";
+    /// `MAX_SUBJECTS`.
     pub const MAX_SUBJECTS: &str = "MAX_SUBJECTS";
     /// A subject's input document or the run's inputs are over their limit (R16).
     pub const INPUT_TOO_LARGE: &str = "INPUT_TOO_LARGE";
     /// The kind is gone.
+    pub const HASH_DIFFERS: &str = "HASH_DIFFERS";
+    /// `INPUTS_PURGED`.
+    pub const INPUTS_PURGED: &str = "INPUTS_PURGED";
+    /// `KIND_GONE`.
     pub const KIND_GONE: &str = "KIND_GONE";
 }
 
@@ -219,6 +241,7 @@ where
         .get_api(routes::PATH, &LIST, routes::list)
         .get_api(routes::ONE_PATH, &core_api::routes::NONE, routes::get)
         .patch_api(routes::ONE_PATH, &core_api::routes::NONE, routes::patch)
+        .delete_api(routes::ONE_PATH, &core_api::routes::NONE, routes::remove)
         .get_api(routes::SUBJECTS_PATH, &LIST, routes::subjects)
         .post_api(routes::RETRIES_PATH, &core_api::routes::NONE, routes::retries)
 }

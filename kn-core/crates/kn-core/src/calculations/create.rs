@@ -86,17 +86,24 @@ pub(crate) async fn create(
     state: &Calculations,
     tx: &mut TenantTx<'_>,
     creator: &Creator<'_>,
-    request: &Request,
+    asked: &Request,
     limits: &CalcSettings,
 ) -> Result<Run, ApiError> {
     let internal = |e: sqlx::Error| ApiError::internal(&e);
-    let kind = store::kind(tx, &request.kind)
+    let kind = store::kind(tx, &asked.kind)
         .await
         .map_err(internal)?
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND", "no such calculation kind"))?;
     if !creator.permitted {
         return Err(ApiError::forbidden("create", super::CALCULATION_RUNS));
     }
+    let replay;
+    let request = if asked.mode == "VERIFY" {
+        replay = replay_of(state, tx, asked).await?;
+        &replay
+    } else {
+        asked
+    };
     if request.key.is_empty() || request.key.chars().count() > 100 {
         return Err(invalid("key", "maxLength", "key is 1 to 100 characters"));
     }
@@ -138,7 +145,7 @@ pub(crate) async fn create(
         ));
     }
     let version = top + 1;
-    if version > 1 && request.reason.as_deref().is_none_or(|r| r.trim().is_empty()) {
+    if version > 1 && request.mode != "VERIFY" && request.reason.as_deref().is_none_or(|r| r.trim().is_empty()) {
         return Err(invalid("reason", "required", "a new version needs a reason"));
     }
     let id = Uuid::now_v7();
@@ -189,4 +196,67 @@ pub(crate) async fn create(
         .await
         .map_err(internal)?
         .ok_or_else(|| ApiError::internal(&"the run just created is gone"))
+}
+
+/// R30: the request a `VERIFY` run stands for: the verified run's kind, `asOf`, `params` and
+/// subjects under the key `verify:<run>`. `409` when the run is not calculated, its engine is gone
+/// or its inputs were purged.
+async fn replay_of(state: &Calculations, tx: &mut TenantTx<'_>, asked: &Request) -> Result<Request, ApiError> {
+    let internal = |e: sqlx::Error| ApiError::internal(&e);
+    let Some(id) = asked.verifies else {
+        return Err(invalid(
+            "verifies",
+            "required",
+            "a VERIFY run names the run it verifies",
+        ));
+    };
+    let verified = store::get_run(tx, id)
+        .await
+        .map_err(internal)?
+        .ok_or_else(|| invalid("verifies", "reference", "no such calculation run"))?;
+    if verified.kind != asked.kind {
+        return Err(invalid("kind", "reference", "the verified run is of another kind"));
+    }
+    if verified.mode != "CALCULATE" || !matches!(verified.status.as_str(), "CALCULATED" | "CLOSED") {
+        return Err(conflict_with(
+            "CALCULATION_RUN_NOT_COMPLETE",
+            "only a calculated or closed run is verified",
+        ));
+    }
+    if !store::has_inputs(tx, verified.id).await.map_err(internal)? {
+        return Err(conflict_with(
+            "CALCULATION_INPUTS_PURGED",
+            "the run's stored inputs were removed by retention",
+        ));
+    }
+    let kind = store::kind(tx, &verified.kind)
+        .await
+        .map_err(internal)?
+        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND", "no such calculation kind"))?;
+    let digest = verified
+        .engine
+        .as_ref()
+        .and_then(|e| e.get("digest"))
+        .and_then(Value::as_str);
+    if state.engines.engine(tx.tenant(), &kind.engine, digest).await.is_none() {
+        return Err(conflict_with(
+            "CALCULATION_ENGINE_UNAVAILABLE",
+            "the engine the run recorded is not available",
+        ));
+    }
+    Ok(Request {
+        kind: verified.kind.clone(),
+        key: format!("verify:{}", verified.id),
+        mode: "VERIFY".to_owned(),
+        as_of: verified.as_of.clone(),
+        params: verified.params.clone(),
+        subjects: verified.subjects.clone(),
+        failure_policy: json!({"mode": "stop"}),
+        reason: asked.reason.clone(),
+        verifies: Some(verified.id),
+    })
+}
+
+fn conflict_with(code: &str, detail: &str) -> ApiError {
+    ApiError::new(StatusCode::CONFLICT, code, detail)
 }

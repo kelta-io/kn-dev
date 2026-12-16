@@ -744,6 +744,57 @@
       "since": "p10/07"
     },
     {
+      "key": "core.calculations.retention",
+      "displayName": "Calculation run retention",
+      "description": "Deletes final CANCELLED, FAILED and VERIFY runs older than calc.retention.max-age-days (those that wrote no result rows) and, when calc.inputs.keep-days-after-close is set, the stored inputs of CLOSED runs older than that. A CLOSED run is never deleted. With both settings empty it does nothing (kn-dev spec p10/06 R29).",
+      "owner": "core",
+      "scopes": [
+        "tenant"
+      ],
+      "runsAs": "system",
+      "parametersSchema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "dryRun",
+          "cutoff",
+          "matched",
+          "deleted",
+          "remaining"
+        ],
+        "properties": {
+          "dryRun": {
+            "type": "boolean"
+          },
+          "cutoff": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "matched": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "deleted": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "remaining": {
+            "type": "boolean"
+          }
+        }
+      },
+      "timeoutSeconds": 600,
+      "retry": {
+        "maxAttempts": 3,
+        "backoffSeconds": 60
+      },
+      "since": "p10/06"
+    },
+    {
       "key": "flow.run",
       "displayName": "Run a flow",
       "description": "Starts a run of the flow named by flow with input, acting as the scheduled job's runAs user. The job run ends when its flow run ends, with the same status, and holds no worker meanwhile (spec p3/03 C16).",

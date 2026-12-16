@@ -156,6 +156,9 @@ pub(crate) fn resource(slug: &str, run: &Run, current: bool) -> Value {
             "subjectsSkipped": run.subjects_skipped,
             "subjectsSucceeded": run.subjects_succeeded,
             "subjectsFailed": run.subjects_failed,
+            "subjectsMatched": run.subjects_matched,
+            "subjectsDiffer": run.subjects_differ,
+            "subjectsMissing": run.subjects_missing,
             "chunksTotal": run.chunks_total,
             "chunksDone": run.chunks_done,
             "resultRecords": run.result_records,
@@ -768,6 +771,72 @@ pub(crate) async fn retries(
                 "links": {"self": format!("/{slug}/api/calculation-runs/{run}")},
             }),
         ),
+        Err(error) => ctx.error(error),
+    })
+}
+
+/// `DELETE /{slug}/api/calculation-runs/{id}` (R29): a `CANCELLED` or `FAILED` run only; it
+/// enqueues `core.calculation.purge` and answers `202`.
+pub(crate) async fn remove(
+    State(state): State<Calculations>,
+    request_id: RequestId,
+    head: RequestHead,
+    Path((_slug, id)): Path<(String, String)>,
+) -> Response {
+    let ctx = core_api::records::context(request_id, &head, state.records.settings());
+    let answer = async {
+        let mut opened = open(&state, &head, true).await?;
+        let seen = visible(&state, &mut opened, &id).await?;
+        let run = store::lock_run(&mut opened.tx, seen.id)
+            .await
+            .map_err(|e| ApiError::internal(&e))?
+            .ok_or_else(not_found)?;
+        match run.status.as_str() {
+            "CANCELLED" | "FAILED" => {}
+            "CLOSED" => {
+                return Err(error(
+                    StatusCode::CONFLICT,
+                    "CALCULATION_RUN_CLOSED",
+                    "a closed run is deleted only by retention",
+                    &[],
+                ));
+            }
+            _ => {
+                return Err(error(
+                    StatusCode::CONFLICT,
+                    "CALCULATION_RUN_ACTIVE",
+                    "the run is not final",
+                    &[("runId", json!(run.id.to_string()))],
+                ));
+            }
+        }
+        let user = opened.user(&state)?;
+        let gate = state.records.gate();
+        let assignment = gate.bound(&opened.identity).map(|(_, assignment)| assignment);
+        let context = NodeContext::bound(&mut opened.tx, assignment, Some(user), &core_org_tree::hop::HopCheck)
+            .await
+            .map_err(|e| {
+                ApiError::new(
+                    StatusCode::FORBIDDEN,
+                    "FORBIDDEN",
+                    format!("the caller's context ended: {e}"),
+                )
+            })?;
+        state
+            .queue
+            .enqueue(
+                &mut opened.tx,
+                &context,
+                NewJob::new(super::PURGE_KIND, json!({"run": run.id})).with_policy(opened.limits.chunk_policy()),
+            )
+            .await
+            .map_err(|e| ApiError::internal(&e))?;
+        opened.tx.commit().await.map_err(|e| ApiError::internal(&e))?;
+        Ok::<_, ApiError>(())
+    }
+    .await;
+    no_store(match answer {
+        Ok(()) => ctx.document(StatusCode::ACCEPTED, &json!({"meta": {"purging": true}})),
         Err(error) => ctx.error(error),
     })
 }

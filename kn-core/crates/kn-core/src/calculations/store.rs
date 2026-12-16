@@ -41,6 +41,9 @@ pub(crate) struct Run {
     pub(crate) subjects_skipped: i32,
     pub(crate) subjects_succeeded: i32,
     pub(crate) subjects_failed: i32,
+    pub(crate) subjects_matched: i32,
+    pub(crate) subjects_differ: i32,
+    pub(crate) subjects_missing: i32,
     pub(crate) chunks_total: i32,
     pub(crate) chunks_done: i32,
     pub(crate) result_records: i32,
@@ -56,8 +59,8 @@ macro_rules! run_columns {
     () => {
         "id, org_node_id, kind, key, version, mode, to_char(as_of, 'YYYY-MM-DD') AS as_of, params, subjects, \
          failure_policy, status, snapshot_id, engine, subjects_total, subjects_skipped, subjects_succeeded, \
-         subjects_failed, chunks_total, chunks_done, result_records, error_code, reason, owner_id, \
-         supersedes_id, verifies_id"
+         subjects_failed, subjects_matched, subjects_differ, subjects_missing, chunks_total, chunks_done, \
+         result_records, error_code, reason, owner_id, supersedes_id, verifies_id"
     };
 }
 
@@ -80,6 +83,9 @@ fn run(row: &sqlx::postgres::PgRow) -> Result<Run, sqlx::Error> {
         subjects_skipped: row.try_get("subjects_skipped")?,
         subjects_succeeded: row.try_get("subjects_succeeded")?,
         subjects_failed: row.try_get("subjects_failed")?,
+        subjects_matched: row.try_get("subjects_matched")?,
+        subjects_differ: row.try_get("subjects_differ")?,
+        subjects_missing: row.try_get("subjects_missing")?,
         chunks_total: row.try_get("chunks_total")?,
         chunks_done: row.try_get("chunks_done")?,
         result_records: row.try_get("result_records")?,
@@ -689,4 +695,163 @@ pub(crate) async fn finish_run(
     .execute(tx.conn())
     .await?;
     Ok(())
+}
+
+/// R30: copies the verified run's succeeded subjects and their stored inputs into `run`, numbered
+/// from 1 again. The count copied.
+pub(crate) async fn copy_verified(tx: &mut TenantTx<'_>, run: &Run, verified: Uuid) -> Result<(i64, i64), sqlx::Error> {
+    sqlx::query(
+        "WITH src AS (SELECT s.subject_id, s.input_hash, i.document, i.bytes, \
+         row_number() OVER (ORDER BY s.ordinal) AS n FROM calculation_subject s \
+         JOIN calculation_subject_input i ON i.tenant_id = s.tenant_id AND i.run_id = s.run_id AND i.ordinal = s.ordinal \
+         WHERE s.tenant_id = $1 AND s.run_id = $2 AND s.status = 'SUCCEEDED' AND s.result_hash IS NOT NULL), \
+         subjects AS (INSERT INTO calculation_subject (id, tenant_id, org_node_id, run_id, ordinal, subject_id, status, input_hash) \
+         SELECT gen_random_uuid(), $1, $3, $4, n::int, subject_id, 'PENDING', input_hash FROM src RETURNING 1) \
+         INSERT INTO calculation_subject_input (id, tenant_id, org_node_id, run_id, ordinal, document, bytes) \
+         SELECT gen_random_uuid(), $1, $3, $4, n::int, document, bytes FROM src",
+    )
+    .bind(tx.tenant().as_uuid())
+    .bind(verified)
+    .bind(run.org_node_id)
+    .bind(run.id)
+    .execute(tx.conn())
+    .await?;
+    let copied: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM calculation_subject WHERE tenant_id = $1 AND run_id = $2")
+            .bind(tx.tenant().as_uuid())
+            .bind(run.id)
+            .fetch_one(tx.conn())
+            .await?;
+    let missing: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM calculation_subject WHERE tenant_id = $1 AND run_id = $2 \
+         AND NOT (status = 'SUCCEEDED' AND result_hash IS NOT NULL)",
+    )
+    .bind(tx.tenant().as_uuid())
+    .bind(verified)
+    .fetch_one(tx.conn())
+    .await?;
+    sqlx::query("UPDATE calculation_run SET subjects_missing = $3 WHERE tenant_id = $1 AND id = $2")
+        .bind(tx.tenant().as_uuid())
+        .bind(run.id)
+        .bind(i32::try_from(missing).unwrap_or(i32::MAX))
+        .execute(tx.conn())
+        .await?;
+    Ok((copied, missing))
+}
+
+/// Whether the verified run still holds stored inputs (R29, R30).
+pub(crate) async fn has_inputs(tx: &mut TenantTx<'_>, run: Uuid) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM calculation_subject_input WHERE tenant_id = $1 AND run_id = $2)")
+        .bind(tx.tenant().as_uuid())
+        .bind(run)
+        .fetch_one(tx.conn())
+        .await
+}
+
+/// The stored result hash of each of `subjects` in `run`.
+pub(crate) async fn result_hashes(
+    tx: &mut TenantTx<'_>,
+    run: Uuid,
+    subjects: &[Uuid],
+) -> Result<std::collections::HashMap<Uuid, String>, sqlx::Error> {
+    let rows: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT subject_id, result_hash FROM calculation_subject WHERE tenant_id = $1 AND run_id = $2 \
+         AND subject_id = ANY($3) AND result_hash IS NOT NULL",
+    )
+    .bind(tx.tenant().as_uuid())
+    .bind(run)
+    .bind(subjects)
+    .fetch_all(tx.conn())
+    .await?;
+    Ok(rows.into_iter().collect())
+}
+
+/// R30: adds to a `VERIFY` run's counters.
+pub(crate) async fn bump_verify(
+    tx: &mut TenantTx<'_>,
+    run: Uuid,
+    matched: i32,
+    differ: i32,
+    missing: i32,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE calculation_run SET subjects_matched = subjects_matched + $3, subjects_succeeded = subjects_succeeded + $3, \
+         subjects_differ = subjects_differ + $4, subjects_missing = subjects_missing + $5, updated_at = now() \
+         WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tx.tenant().as_uuid())
+    .bind(run)
+    .bind(matched)
+    .bind(differ)
+    .bind(missing)
+    .execute(tx.conn())
+    .await?;
+    Ok(())
+}
+
+/// Deletes `run` after pointing the rows that name it elsewhere (supersedes, verifies); its
+/// subject and input rows go with it.
+pub(crate) async fn delete_run(tx: &mut TenantTx<'_>, run: Uuid) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE calculation_run SET supersedes_id = NULL WHERE tenant_id = $1 AND supersedes_id = $2")
+        .bind(tx.tenant().as_uuid())
+        .bind(run)
+        .execute(tx.conn())
+        .await?;
+    sqlx::query("UPDATE calculation_run SET verifies_id = NULL WHERE tenant_id = $1 AND verifies_id = $2")
+        .bind(tx.tenant().as_uuid())
+        .bind(run)
+        .execute(tx.conn())
+        .await?;
+    sqlx::query("DELETE FROM calculation_run WHERE tenant_id = $1 AND id = $2")
+        .bind(tx.tenant().as_uuid())
+        .bind(run)
+        .execute(tx.conn())
+        .await?;
+    Ok(())
+}
+
+/// R29: the retention sweep of one tenant: `(runs deleted, runs left alone, inputs deleted)`.
+/// `runs_older_days` and `inputs_older_days` of 0 skip that part.
+pub(crate) async fn sweep(
+    tx: &mut TenantTx<'_>,
+    runs_older_days: i64,
+    inputs_older_days: i64,
+    batch: i64,
+) -> Result<(i64, i64, i64), sqlx::Error> {
+    let mut deleted = 0;
+    let mut left = 0;
+    if runs_older_days > 0 {
+        let due: Vec<(Uuid, i32, String)> = sqlx::query_as(
+            "SELECT id, result_records, mode FROM calculation_run WHERE tenant_id = $1 \
+             AND status IN ('CANCELLED', 'FAILED') AND finished_at < now() - make_interval(days => $2::int) \
+             ORDER BY finished_at LIMIT $3",
+        )
+        .bind(tx.tenant().as_uuid())
+        .bind(i32::try_from(runs_older_days).unwrap_or(i32::MAX))
+        .bind(batch)
+        .fetch_all(tx.conn())
+        .await?;
+        for (id, records, mode) in due {
+            if records == 0 || mode == "VERIFY" {
+                delete_run(tx, id).await?;
+                deleted += 1;
+            } else {
+                left += 1;
+            }
+        }
+    }
+    let mut inputs = 0;
+    if inputs_older_days > 0 {
+        let removed = sqlx::query(
+            "DELETE FROM calculation_subject_input WHERE tenant_id = $1 AND run_id IN (SELECT id FROM calculation_run \
+             WHERE tenant_id = $1 AND status = 'CLOSED' AND closed_at < now() - make_interval(days => $2::int))",
+        )
+        .bind(tx.tenant().as_uuid())
+        .bind(i32::try_from(inputs_older_days).unwrap_or(i32::MAX))
+        .execute(tx.conn())
+        .await?
+        .rows_affected();
+        inputs = i64::try_from(removed).unwrap_or(i64::MAX);
+    }
+    Ok((deleted, left, inputs))
 }

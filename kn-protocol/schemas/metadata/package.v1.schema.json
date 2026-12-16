@@ -62884,6 +62884,57 @@
           "timeoutSeconds": 600
         },
         {
+          "description": "Deletes final CANCELLED, FAILED and VERIFY runs older than calc.retention.max-age-days (those that wrote no result rows) and, when calc.inputs.keep-days-after-close is set, the stored inputs of CLOSED runs older than that. A CLOSED run is never deleted. With both settings empty it does nothing (kn-dev spec p10/06 R29).",
+          "displayName": "Calculation run retention",
+          "key": "core.calculations.retention",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "cutoff": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "deleted": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "dryRun": {
+                "type": "boolean"
+              },
+              "matched": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "remaining": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "dryRun",
+              "cutoff",
+              "matched",
+              "deleted",
+              "remaining"
+            ],
+            "type": "object"
+          },
+          "owner": "core",
+          "parametersSchema": {
+            "additionalProperties": false,
+            "type": "object"
+          },
+          "retry": {
+            "backoffSeconds": 60,
+            "maxAttempts": 3
+          },
+          "runsAs": "system",
+          "scopes": [
+            "tenant"
+          ],
+          "since": "p10/06",
+          "timeoutSeconds": 600
+        },
+        {
           "description": "Starts a run of the flow named by flow with input, acting as the scheduled job's runAs user. The job run ends when its flow run ends, with the same status, and holds no worker meanwhile (spec p3/03 C16).",
           "displayName": "Run a flow",
           "fanOut": true,
@@ -63588,6 +63639,17 @@
           "jobType": "core.snapshots.retention",
           "missedRuns": "once",
           "name": "snapshots-retention",
+          "overlap": "skip",
+          "parameters": {},
+          "timeZone": "UTC"
+        },
+        {
+          "active": true,
+          "cron": "41 4 * * *",
+          "description": "Deletes final calculation runs and stored inputs past their retention (kn-dev spec p10/06 R29).",
+          "jobType": "core.calculations.retention",
+          "missedRuns": "once",
+          "name": "calculations-retention",
           "overlap": "skip",
           "parameters": {},
           "timeZone": "UTC"
@@ -81353,6 +81415,42 @@
             "minimum": 0,
             "type": "integer",
             "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "retention",
+          "default": 0,
+          "description": "Final CANCELLED, FAILED and VERIFY runs older than this many days are deleted by core.calculations.retention; a CLOSED run never is (kn-dev spec p10/06 R29). 0 keeps them.",
+          "exposure": "admin",
+          "key": "calc.retention.max-age-days",
+          "label": "Calculation run retention",
+          "schema": {
+            "maximum": 3650,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "calc",
+          "default": 0,
+          "description": "The stored input documents of a CLOSED run are deleted this many days after it closed; the run, its results and its trace stay, and a later VERIFY is CALCULATION_INPUTS_PURGED (kn-dev spec p10/06 R29). 0 keeps them.",
+          "exposure": "admin",
+          "key": "calc.inputs.keep-days-after-close",
+          "label": "Calculation input retention",
+          "schema": {
+            "maximum": 3650,
+            "minimum": 0,
+            "type": "integer"
           }
         },
         {

@@ -1301,6 +1301,18 @@
       "owner": "core",
       "base": "root",
       "tenant": true,
+      "pattern": "/api/calculation-runs/{id}",
+      "method": "DELETE",
+      "operationId": "deleteCalculationRun",
+      "file": "openapi/core/calculation-runs.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
       "pattern": "/api/calculation-runs/{id}/subject-retries",
       "method": "POST",
       "operationId": "retryCalculationSubjects",

@@ -595,6 +595,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         documents_emitter.clone(),
         core_jobs::engine::queue(),
         calculations::process_engines(),
+        QuotaMeter::new(quotas.clone()),
     );
     let documents_state = documents::Documents::new(records.clone(), documents_emitter.clone(), Arc::clone(&renderers));
     let flow_engine = core_flow_runs::Engine::new(
@@ -874,6 +875,14 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
                         documents_emitter.clone(),
                     ),
                 ),
+                // Kn-dev spec p10/06 R29: final runs past their retention, and expired inputs.
+                (
+                    calculations::retention::RETENTION_TYPE,
+                    calculations::retention::CalculationsRetention::new(
+                        records.db().clone(),
+                        records.settings().clone(),
+                    ),
+                ),
                 // Kn-dev spec p8/06 R14: lapsed plans, per tenant.
                 (
                     operation_plans::SWEEP_TYPE,
@@ -958,6 +967,10 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
                 (
                     calculations::CHUNK_KIND,
                     calculations::chunk::ChunkHandler::new(calculations_state.clone()),
+                ),
+                (
+                    calculations::PURGE_KIND,
+                    calculations::purge::PurgeHandler::new(calculations_state.clone()),
                 ),
                 // Kn-dev spec p6/03: the sandbox runs.
                 (

@@ -189,6 +189,7 @@ POST /{slug}/api/calculation-runs
 GET /{slug}/api/calculation-runs
 GET /{slug}/api/calculation-runs/{id}
 PATCH /{slug}/api/calculation-runs/{id}
+DELETE /{slug}/api/calculation-runs/{id}
 GET /{slug}/api/calculation-runs/{id}/subjects
 POST /{slug}/api/calculation-runs/{id}/subject-retries
 POST /{slug}/api/operation-plans

@@ -160,6 +160,37 @@ paths:
         '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
         '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
         '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+    delete:
+      operationId: deleteCalculationRun
+      x-kn-agent: {expose: never, reason: refused, detail: "Kn-dev spec p10/06: a calculation run writes result rows in bulk as its owner, so a run is never created, closed or retried by a delegated agent."}
+      x-kn-caller: member
+      x-kn-tree: {scope: reach}
+      summary: 'Purge a cancelled or failed run (R29).'
+      description: |
+        `CANCELLED` or `FAILED` only: it enqueues `core.calculation.purge`, which deletes the run's
+        result rows, its subjects and then the run. `409 CALCULATION_RUN_CLOSED` for a closed run,
+        `409 CALCULATION_RUN_ACTIVE` for a live one.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      responses:
+        '202':
+          description: The purge is queued.
+          headers:
+            Cache-Control:
+              schema: { const: no-store }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '#/components/schemas/resource' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
   /api/calculation-runs/{id}/subjects:
     get:
       operationId: listCalculationSubjects

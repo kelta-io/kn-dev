@@ -278,6 +278,16 @@
     {
       "area": "core/calculation-runs",
       "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/calculation-runs/{id}",
+      "operationId": "deleteCalculationRun",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p10/06: a calculation run writes result rows in bulk as its owner, so a run is never created, closed or retried by a delegated agent."
+    },
+    {
+      "area": "core/calculation-runs",
+      "server": "/{tenantSlug}",
       "method": "POST",
       "path": "/api/calculation-runs/{id}/subject-retries",
       "operationId": "retryCalculationSubjects",

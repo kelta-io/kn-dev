@@ -10,6 +10,8 @@ use crate::calculations::{Engine, Engines, TEST_ENGINES, Verdict};
 
 const RUNS: &str = "calculation-runs";
 
+static FLIP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 struct Doubling;
 
 impl Engine for Doubling {
@@ -27,7 +29,8 @@ impl Engine for Doubling {
                 };
             }
             let points = doc["subject"]["points"].as_i64().unwrap_or(0);
-            Verdict::Ok(json!({"outputs": {"score": [{"points": points * 2}]}}))
+            let extra = i64::from(FLIP.load(std::sync::atomic::Ordering::SeqCst));
+            Verdict::Ok(json!({"outputs": {"score": [{"points": points * 2 + extra}]}}))
         })
     }
 }
@@ -265,4 +268,72 @@ async fn a_refused_subject_fails_a_stop_run_and_a_tolerated_one_does_not(
         json!("BAD_SUBJECT"),
         "{subjects}"
     );
+}
+
+async fn verify_run(h: &Harness, of: &str) -> (StatusCode, Value) {
+    h.call(
+        Method::POST,
+        &api_path(&h.b, RUNS),
+        &h.b,
+        Some(h.b.admin),
+        Some(json!({"data": {"type": RUNS,
+            "attributes": {"kind": "doubling", "key": "x", "mode": "VERIFY"},
+            "relationships": {"verifies": {"data": {"type": RUNS, "id": of}}}}})),
+    )
+    .await
+}
+
+/// R30: a replay matches a closed run and writes nothing; a changed result is `NON_DETERMINISTIC`.
+#[sqlx::test(migrations = false)]
+async fn a_verify_run_matches_a_closed_run_and_flags_a_changed_result(pool: PgPoolOptions, connect: PgConnectOptions) {
+    *TEST_ENGINES.lock().unwrap() = Some(Arc::new(Fake));
+    let h = Harness::new(pool, connect).await;
+    setup(&h, 3).await;
+    let (_, body) = create_run(&h, "v", json!({})).await;
+    let id = resource_id(&body);
+    settled(&h, &id, "CALCULATED").await;
+    let (status, body) = patch_status(&h, &id, "CLOSED").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, body) = verify_run(&h, &id).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let ok = settled(&h, &resource_id(&body), "CALCULATED").await;
+    assert_eq!(ok["subjectsMatched"], json!(3), "{ok}");
+    assert_eq!(ok["subjectsDiffer"], json!(0), "{ok}");
+    assert_eq!(ok["resultRecords"], json!(0), "{ok}");
+    let (_, scores) = h.get(&api_path(&h.b, "scores?page[size]=50"), &h.b, h.b.admin).await;
+    assert_eq!(scores["data"].as_array().unwrap().len(), 3, "{scores}");
+    FLIP.store(true, std::sync::atomic::Ordering::SeqCst);
+    let (status, body) = verify_run(&h, &id).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let bad = settled(&h, &resource_id(&body), "FAILED").await;
+    assert_eq!(bad["errorCode"], json!("NON_DETERMINISTIC"), "{bad}");
+    assert_eq!(bad["subjectsDiffer"], json!(3), "{bad}");
+}
+
+/// R29: a cancelled run is purged: its result rows, then the run.
+#[sqlx::test(migrations = false)]
+async fn a_cancelled_run_is_purged_with_its_rows(pool: PgPoolOptions, connect: PgConnectOptions) {
+    *TEST_ENGINES.lock().unwrap() = Some(Arc::new(Fake));
+    let h = Harness::new(pool, connect).await;
+    setup(&h, 3).await;
+    let (_, body) = create_run(&h, "p", json!({})).await;
+    let id = resource_id(&body);
+    settled(&h, &id, "CALCULATED").await;
+    let path = api_path(&h.b, &format!("{RUNS}/{id}"));
+    let (status, body) = h.call(Method::DELETE, &path, &h.b, Some(h.b.admin), None).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    let (status, body) = patch_status(&h, &id, "CANCELLED").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, body) = h.call(Method::DELETE, &path, &h.b, Some(h.b.admin), None).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    for _ in 0..300 {
+        let (status, _) = h.get(&path, &h.b, h.b.admin).await;
+        if status == StatusCode::NOT_FOUND {
+            let (_, scores) = h.get(&api_path(&h.b, "scores?page[size]=50"), &h.b, h.b.admin).await;
+            assert_eq!(scores["data"].as_array().unwrap().len(), 0, "{scores}");
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("the run was never purged");
 }

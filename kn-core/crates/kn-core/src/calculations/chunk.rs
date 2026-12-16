@@ -348,9 +348,47 @@ impl ChunkHandler {
         }
         let mut pending: Vec<PendingReceipt> = Vec::new();
         let (mut succeeded, mut failed, mut written) = (0i32, 0i32, 0i32);
+        let verify = run.mode == "VERIFY";
+        let stored = match run.verifies_id.filter(|_| verify) {
+            Some(verified) => {
+                let ids: Vec<Uuid> = batch.iter().map(|i| i.pending.subject).collect();
+                store::result_hashes(&mut tx, verified, &ids).await?
+            }
+            None => std::collections::HashMap::new(),
+        };
+        let (mut matched, mut differ, mut missing) = (0i32, 0i32, 0i32);
+        let listed = u64::try_from(locked.subjects_differ).unwrap_or(0);
         for item in batch {
             let ordinal = item.pending.ordinal;
             let savepoint = tx.savepoint().await?;
+            if verify {
+                // R30: compare, write nothing.
+                let (status, hash, error) = match &item.result {
+                    Ok((result_hash, _)) if stored.get(&item.pending.subject) == Some(result_hash) => {
+                        matched += 1;
+                        ("SUCCEEDED", Some(result_hash.as_str()), None)
+                    }
+                    Ok((result_hash, _)) => {
+                        differ += 1;
+                        if listed + u64::try_from(differ).unwrap_or(0) <= limits.max_differences {
+                            (
+                                "FAILED",
+                                Some(result_hash.as_str()),
+                                Some((codes::HASH_DIFFERS, "the recomputed result differs from the stored one")),
+                            )
+                        } else {
+                            ("SUCCEEDED", Some(result_hash.as_str()), None)
+                        }
+                    }
+                    Err((code, cause)) => {
+                        missing += 1;
+                        ("FAILED", None, Some((code.as_str(), cause.as_str())))
+                    }
+                };
+                tx.release_savepoint(savepoint).await?;
+                store::settle_subject(&mut tx, run.id, ordinal, status, hash, digest, error, item.duration_ms).await?;
+                continue;
+            }
             match &item.result {
                 Ok((result_hash, rows)) => {
                     let settled = store::settle_subject(
@@ -414,6 +452,9 @@ impl ChunkHandler {
                 }
             }
         }
+        if verify {
+            store::bump_verify(&mut tx, run.id, matched, differ, missing).await?;
+        }
         let total_failed = store::bump(&mut tx, run.id, succeeded, failed, written).await?;
         // R24: the policy.
         let policy = Failure::parse(&locked.failure_policy).unwrap_or(Failure::Stop);
@@ -431,6 +472,32 @@ impl ChunkHandler {
         }
         if last {
             let finished = store::chunk_done(&mut tx, run.id).await?;
+            if verify && finished {
+                let after = store::get_run(&mut tx, run.id).await?.unwrap_or_else(|| locked.clone());
+                let actor = super::audit::owner(&tx, &after);
+                let bad = after.subjects_differ + after.subjects_missing > 0;
+                if bad {
+                    store::end_run(&mut tx, run.id, "FAILED", codes::NON_DETERMINISTIC).await?;
+                }
+                pending.push(
+                    super::audit::record(
+                        &self.state,
+                        &mut tx,
+                        &actor,
+                        &run.id.to_string(),
+                        None,
+                        "calculation-run.verified",
+                        &after,
+                        &json!({
+                            "kind": after.kind, "key": after.key, "version": after.version,
+                            "matched": after.subjects_matched, "differ": after.subjects_differ,
+                            "missing": after.subjects_missing,
+                        }),
+                    )
+                    .await
+                    .map_err(|e| e.code().to_owned())?,
+                );
+            }
             let next = chunk + i64::try_from(limits.max_parallel_chunks).unwrap_or(4);
             if !finished && next < i64::from(run.chunks_total) {
                 self.state

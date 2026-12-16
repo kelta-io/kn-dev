@@ -264,6 +264,8 @@ mod tests {
         ("calc.max-explicit-subjects", r#"10000"#, "P T N", "admin", false),
         ("calc.queue-timeout-minutes", r#"1440"#, "P T N", "admin", false),
         ("calc.verify.max-differences", r#"50"#, "P T N", "admin", false),
+        ("calc.retention.max-age-days", r#"0"#, "P T N", "admin", false),
+        ("calc.inputs.keep-days-after-close", r#"0"#, "P T N", "admin", false),
         ("calc.verify.sample-percent", r#"1"#, "P T N", "admin", false),
         (
             "quota.calculation-subjects-per-month",
