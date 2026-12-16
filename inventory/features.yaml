@@ -10002,7 +10002,7 @@
     op (R34); pin dependants and the field delete guard (R16, R41); the `defined-fields.*` settings; the
     kn-protocol schemas and `openapi/core/defined-fields.yaml`; a simplified bounded re-validation run and
     `onPublish` (R39, R40), now with the stored failures (`defined-value-revalidation-results`, migration
-    0380) and the `REVALIDATION` history source; `kelta config seed pull` (R8, the export half). Not built:
+    0390) and the `REVALIDATION` history source; `kelta config seed pull` (R8, the export half). Not built:
     the seed install of published sets (R38), the queued job form of the re-validation and its per-record
     node transaction, the control's form-field mode (row core.ui.defined-values-control).
     See specs/p10/11 Implementation outcomes.
