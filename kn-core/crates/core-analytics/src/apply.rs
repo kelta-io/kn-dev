@@ -227,13 +227,12 @@ pub struct GrantRow {
     pub org_node: Option<Uuid>,
 }
 
-/// The live grants that name the transaction's tenant (R24), through its read policy.
+/// The live grants that name the transaction's tenant (R24), through `kn_analytics_grants()`, which pins the tenant.
 pub async fn grants(tx: &mut TenantTx<'_>) -> Result<Vec<GrantRow>, WriteError> {
     let rows: Vec<(String, Vec<String>, Option<Uuid>)> = sqlx::query_as(
-        "SELECT role, declarations, org_node FROM analytics_grant \
-         WHERE tenant = $1 AND state <> 'EXPIRED' AND (expires_at IS NULL OR expires_at > now()) ORDER BY id",
+        "SELECT role, declarations, org_node FROM kn_analytics_grants() \
+         WHERE state <> 'EXPIRED' AND (expires_at IS NULL OR expires_at > now()) ORDER BY id",
     )
-    .bind(tx.tenant().as_uuid())
     .fetch_all(tx.conn())
     .await
     .map_err(sql)?;
@@ -430,10 +429,11 @@ pub async fn cursor_index_ready(tx: &mut TenantTx<'_>, table: &str) -> Result<bo
     Ok(valid.unwrap_or(false))
 }
 
+// A declaration's rows belong to the tenant's root node, whose id is the tenant's (spec p9/01).
 async fn record_change(tx: &mut TenantTx<'_>, schema: &str, notice: &Notice) -> Result<(), WriteError> {
     sqlx::query(
-        "INSERT INTO analytics_schema_change (id, tenant_id, schema_name, at, kind, view_name, column_name, detail, updated_at) \
-         VALUES ($1, $2, $3, clock_timestamp(), $4, $5, $6, NULL, clock_timestamp())",
+        "INSERT INTO analytics_schema_change (id, tenant_id, org_node_id, schema_name, at, kind, view_name, column_name, detail, updated_at) \
+         VALUES ($1, $2, $2, $3, clock_timestamp(), $4, $5, $6, NULL, clock_timestamp())",
     )
     .bind(Uuid::now_v7())
     .bind(tx.tenant().as_uuid())
@@ -578,8 +578,8 @@ pub async fn apply(
     }
     let contract = serde_json::to_value(&planned.contract).map_err(|e| WriteError::Internal(e.to_string()))?;
     sqlx::query(
-        "INSERT INTO analytics_schema_applied (id, tenant_id, name, version, schema_name, contract, contract_sha256, applied_at, updated_at) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, clock_timestamp(), clock_timestamp()) \
+        "INSERT INTO analytics_schema_applied (id, tenant_id, org_node_id, name, version, schema_name, contract, contract_sha256, applied_at, updated_at) \
+         VALUES ($1, $2, $2, $3, $4, $5, $6, $7, clock_timestamp(), clock_timestamp()) \
          ON CONFLICT (tenant_id, name, version) DO UPDATE SET schema_name = EXCLUDED.schema_name, \
              contract = EXCLUDED.contract, contract_sha256 = EXCLUDED.contract_sha256, \
              applied_at = clock_timestamp(), updated_at = clock_timestamp()",

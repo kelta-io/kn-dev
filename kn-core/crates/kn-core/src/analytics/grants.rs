@@ -255,7 +255,7 @@ async fn render(state: &VaultState, row: &Row, grant: bool) -> Result<(), ApiErr
     let scope = tenant_scope(state, row.1).await?;
     let mut tx = state
         .db
-        .begin_tenant(&scope, NodeBinding::root("analytics grants"))
+        .begin_tenant(&scope, NodeBinding::root("kn-core:analytics/grants"))
         .await?;
     let lock = crate::settings::ddl_lock_timeout(&state.settings).get();
     let result = if grant {
@@ -393,7 +393,7 @@ pub async fn create(
     if let Some(node) = org_node {
         let mut tx = state
             .db
-            .begin_tenant(&scope, NodeBinding::root("analytics grants"))
+            .begin_tenant(&scope, NodeBinding::root("kn-core:analytics/grants"))
             .await?;
         let found: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM org_node WHERE id = $1)")
             .bind(node)

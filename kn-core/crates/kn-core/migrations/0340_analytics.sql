@@ -1,4 +1,4 @@
--- Kelta Next core schema 0320 (kn-dev spec p10/17 R1, R10, R16, R24, R28, R33): analytics extraction.
+-- Kelta Next core schema 0340 (kn-dev spec p10/17 R1, R10, R16, R24, R28, R33): analytics extraction.
 -- `analytics_schema` is the `analytics-schemas` config type. `analytics_schema_applied` stores the
 -- applied contract of each (name, version) (R28). `analytics_schema_change` is the source of every
 -- published schema's `_schema_changes` view (R33). `record_tombstone` is one row per hard delete,
@@ -36,6 +36,7 @@ CREATE POLICY tenant_isolation ON analytics_schema FOR ALL
 CREATE TABLE analytics_schema_applied (
     id uuid PRIMARY KEY,
     tenant_id uuid NOT NULL REFERENCES tenant (id) ON DELETE RESTRICT,
+    org_node_id uuid NOT NULL,
     name text NOT NULL,
     version integer NOT NULL,
     schema_name text NOT NULL,
@@ -49,15 +50,24 @@ CREATE TABLE analytics_schema_applied (
     UNIQUE (tenant_id, id),
     UNIQUE (tenant_id, name, version)
 );
+CREATE INDEX no_analytics_schema_applied ON analytics_schema_applied (tenant_id, org_node_id, created_at, id);
 ALTER TABLE analytics_schema_applied ENABLE ROW LEVEL SECURITY;
 ALTER TABLE ONLY analytics_schema_applied FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON analytics_schema_applied FOR ALL
     USING (tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)))
     WITH CHECK (tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)));
+CREATE POLICY org_node_reach ON public.analytics_schema_applied AS RESTRICTIVE FOR ALL TO SESSION_USER
+    USING (org_node_id IN (SELECT c.descendant_id FROM public.org_node_closure c WHERE c.tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)) AND c.ancestor_id = (SELECT NULLIF(current_setting('app.current_org_node', true), '')::uuid)))
+    WITH CHECK (EXISTS (SELECT 1 FROM public.org_node_closure c WHERE c.tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)) AND c.ancestor_id = (SELECT NULLIF(current_setting('app.current_org_node', true), '')::uuid) AND c.descendant_id = org_node_id));
+CREATE POLICY org_node_root_insert ON public.analytics_schema_applied AS RESTRICTIVE FOR INSERT TO kn_org_root
+    WITH CHECK (EXISTS (SELECT 1 FROM public.org_node_closure c WHERE c.tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)) AND c.ancestor_id = (SELECT NULLIF(current_setting('app.current_org_node', true), '')::uuid) AND c.descendant_id = org_node_id));
+CREATE POLICY org_node_root_update ON public.analytics_schema_applied AS RESTRICTIVE FOR UPDATE TO kn_org_root
+    USING (true) WITH CHECK (EXISTS (SELECT 1 FROM public.org_node_closure c WHERE c.tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)) AND c.ancestor_id = (SELECT NULLIF(current_setting('app.current_org_node', true), '')::uuid) AND c.descendant_id = org_node_id));
 
 CREATE TABLE analytics_schema_change (
     id uuid PRIMARY KEY,
     tenant_id uuid NOT NULL REFERENCES tenant (id) ON DELETE RESTRICT,
+    org_node_id uuid NOT NULL,
     schema_name text NOT NULL,
     at timestamptz NOT NULL DEFAULT now(),
     kind text NOT NULL CHECK (kind IN ('view_added', 'column_added', 'deprecated', 'sunset_set', 'retired', 'redaction_tightened', 'blocked_column')),
@@ -71,11 +81,19 @@ CREATE TABLE analytics_schema_change (
     UNIQUE (tenant_id, id)
 );
 CREATE INDEX analytics_schema_change_schema ON analytics_schema_change (tenant_id, schema_name, at, id);
+CREATE INDEX no_analytics_schema_change ON analytics_schema_change (tenant_id, org_node_id, created_at, id);
 ALTER TABLE analytics_schema_change ENABLE ROW LEVEL SECURITY;
 ALTER TABLE ONLY analytics_schema_change FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON analytics_schema_change FOR ALL
     USING (tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)))
     WITH CHECK (tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)));
+CREATE POLICY org_node_reach ON public.analytics_schema_change AS RESTRICTIVE FOR ALL TO SESSION_USER
+    USING (org_node_id IN (SELECT c.descendant_id FROM public.org_node_closure c WHERE c.tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)) AND c.ancestor_id = (SELECT NULLIF(current_setting('app.current_org_node', true), '')::uuid)))
+    WITH CHECK (EXISTS (SELECT 1 FROM public.org_node_closure c WHERE c.tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)) AND c.ancestor_id = (SELECT NULLIF(current_setting('app.current_org_node', true), '')::uuid) AND c.descendant_id = org_node_id));
+CREATE POLICY org_node_root_insert ON public.analytics_schema_change AS RESTRICTIVE FOR INSERT TO kn_org_root
+    WITH CHECK (EXISTS (SELECT 1 FROM public.org_node_closure c WHERE c.tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)) AND c.ancestor_id = (SELECT NULLIF(current_setting('app.current_org_node', true), '')::uuid) AND c.descendant_id = org_node_id));
+CREATE POLICY org_node_root_update ON public.analytics_schema_change AS RESTRICTIVE FOR UPDATE TO kn_org_root
+    USING (true) WITH CHECK (EXISTS (SELECT 1 FROM public.org_node_closure c WHERE c.tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)) AND c.ancestor_id = (SELECT NULLIF(current_setting('app.current_org_node', true), '')::uuid) AND c.descendant_id = org_node_id));
 
 -- One row per hard delete (R16): ids and times, never a value. `node_id` is the record's node, for
 -- a node-scoped grant's subtree; the table is read only by published views and core's own prune.
@@ -107,6 +125,7 @@ CREATE POLICY tenant_isolation ON record_tombstone FOR ALL
 CREATE TABLE analytics_key (
     id uuid PRIMARY KEY,
     tenant_id uuid NOT NULL REFERENCES tenant (id) ON DELETE RESTRICT,
+    org_node_id uuid NOT NULL,
     declaration text NOT NULL,
     ipad bytea NOT NULL CHECK (length(ipad) = 64),
     opad bytea NOT NULL CHECK (length(opad) = 64),
@@ -117,14 +136,39 @@ CREATE TABLE analytics_key (
     UNIQUE (tenant_id, id),
     UNIQUE (tenant_id, declaration)
 );
+CREATE INDEX no_analytics_key ON analytics_key (tenant_id, org_node_id, created_at, id);
 ALTER TABLE analytics_key ENABLE ROW LEVEL SECURITY;
 ALTER TABLE ONLY analytics_key FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON analytics_key FOR ALL
     USING (tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)))
     WITH CHECK (tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)));
+CREATE POLICY org_node_reach ON public.analytics_key AS RESTRICTIVE FOR ALL TO SESSION_USER
+    USING (org_node_id IN (SELECT c.descendant_id FROM public.org_node_closure c WHERE c.tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)) AND c.ancestor_id = (SELECT NULLIF(current_setting('app.current_org_node', true), '')::uuid)))
+    WITH CHECK (EXISTS (SELECT 1 FROM public.org_node_closure c WHERE c.tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)) AND c.ancestor_id = (SELECT NULLIF(current_setting('app.current_org_node', true), '')::uuid) AND c.descendant_id = org_node_id));
+CREATE POLICY org_node_root_insert ON public.analytics_key AS RESTRICTIVE FOR INSERT TO kn_org_root
+    WITH CHECK (EXISTS (SELECT 1 FROM public.org_node_closure c WHERE c.tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)) AND c.ancestor_id = (SELECT NULLIF(current_setting('app.current_org_node', true), '')::uuid) AND c.descendant_id = org_node_id));
+CREATE POLICY org_node_root_update ON public.analytics_key AS RESTRICTIVE FOR UPDATE TO kn_org_root
+    USING (true) WITH CHECK (EXISTS (SELECT 1 FROM public.org_node_closure c WHERE c.tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)) AND c.ancestor_id = (SELECT NULLIF(current_setting('app.current_org_node', true), '')::uuid) AND c.descendant_id = org_node_id));
 DO $$ BEGIN
     EXECUTE format('REVOKE ALL ON analytics_key FROM PUBLIC, %I, kn_org_root', session_user);
 END $$;
+
+-- The three tenant tables above sit at the tenant's root node (its id is the tenant's, spec p9/01); their
+-- reach policies are rewritten to kn-db's `policy::tree_policies(Node { up: false })` text, as migration
+-- 0302 does for the packaged `node` tables.
+DO $reach$
+DECLARE
+ t text;
+ reach_using constant text := $q$(org_node_id IN (SELECT c.descendant_id FROM public.org_node_closure c WHERE c.tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)) AND c.ancestor_id = (SELECT NULLIF(current_setting('app.current_org_node', true), '')::uuid)) OR org_node_id IN (SELECT c.descendant_id FROM public.org_node_closure c JOIN public.org_assignment_node x ON x.tenant_id = c.tenant_id AND x.node_id = c.ancestor_id WHERE c.tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)) AND x.assignment_id = (SELECT NULLIF(current_setting('app.current_org_assignment', true), '')::uuid) AND (x.expires_at IS NULL OR x.expires_at > now()) AND NOT EXISTS (SELECT 1 FROM public.org_node_closure k JOIN public.org_node s ON s.tenant_id = k.tenant_id AND s.id = k.ancestor_id WHERE k.tenant_id = c.tenant_id AND k.descendant_id = x.node_id AND s.status = 'SUSPENDED')))$q$;
+ reach_check constant text := $q$(EXISTS (SELECT 1 FROM public.org_node_closure c WHERE c.tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)) AND c.ancestor_id = (SELECT NULLIF(current_setting('app.current_org_node', true), '')::uuid) AND c.descendant_id = org_node_id) OR org_node_id IN (SELECT c.descendant_id FROM public.org_node_closure c JOIN public.org_assignment_node x ON x.tenant_id = c.tenant_id AND x.node_id = c.ancestor_id WHERE c.tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)) AND x.assignment_id = (SELECT NULLIF(current_setting('app.current_org_assignment', true), '')::uuid) AND x.access = 'write' AND (x.expires_at IS NULL OR x.expires_at > now()) AND NOT EXISTS (SELECT 1 FROM public.org_node_closure k JOIN public.org_node s ON s.tenant_id = k.tenant_id AND s.id = k.ancestor_id WHERE k.tenant_id = c.tenant_id AND k.descendant_id = x.node_id AND s.status = 'SUSPENDED')))$q$;
+ write_using constant text := $q$(org_node_id IN (SELECT c.descendant_id FROM public.org_node_closure c WHERE c.tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)) AND c.ancestor_id = (SELECT NULLIF(current_setting('app.current_org_node', true), '')::uuid)) OR org_node_id IN (SELECT c.descendant_id FROM public.org_node_closure c JOIN public.org_assignment_node x ON x.tenant_id = c.tenant_id AND x.node_id = c.ancestor_id WHERE c.tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)) AND x.assignment_id = (SELECT NULLIF(current_setting('app.current_org_assignment', true), '')::uuid) AND x.access = 'write' AND (x.expires_at IS NULL OR x.expires_at > now()) AND NOT EXISTS (SELECT 1 FROM public.org_node_closure k JOIN public.org_node s ON s.tenant_id = k.tenant_id AND s.id = k.ancestor_id WHERE k.tenant_id = c.tenant_id AND k.descendant_id = x.node_id AND s.status = 'SUSPENDED')))$q$;
+BEGIN
+ FOREACH t IN ARRAY ARRAY['analytics_schema_applied', 'analytics_schema_change', 'analytics_key'] LOOP
+  EXECUTE format('ALTER POLICY org_node_reach ON public.%I USING (%s) WITH CHECK (%s)', t, reach_using, reach_check);
+  EXECUTE format('CREATE POLICY org_node_reach_update ON public.%I AS RESTRICTIVE FOR UPDATE TO SESSION_USER USING (%s)', t, write_using);
+  EXECUTE format('CREATE POLICY org_node_reach_delete ON public.%I AS RESTRICTIVE FOR DELETE TO SESSION_USER USING (%s)', t, write_using);
+ END LOOP;
+END $reach$;
 
 -- R10: the keyed pseudonym. SECURITY DEFINER (owner kn_platform, which bypasses the table's RLS),
 -- EXECUTE for kn_platform only: a published view owned by kn_platform calls it, a reader cannot.
@@ -162,8 +206,9 @@ BEGIN
         ipad := ipad || '\x36'::bytea;
         opad := opad || '\x5c'::bytea;
     END LOOP;
-    INSERT INTO public.analytics_key (id, tenant_id, declaration, ipad, opad, updated_at)
-    VALUES (gen_random_uuid(), p_tenant, p_declaration, ipad, opad, clock_timestamp())
+    -- A tenant's root node has the tenant's id (spec p9/01).
+    INSERT INTO public.analytics_key (id, tenant_id, org_node_id, declaration, ipad, opad, updated_at)
+    VALUES (gen_random_uuid(), p_tenant, p_tenant, p_declaration, ipad, opad, clock_timestamp())
     ON CONFLICT (tenant_id, declaration) DO NOTHING;
 END
 $$;
@@ -192,7 +237,14 @@ CREATE TABLE analytics_grant (
 CREATE INDEX analytics_grant_tenant ON analytics_grant (tenant, id);
 ALTER TABLE analytics_grant ENABLE ROW LEVEL SECURITY;
 ALTER TABLE ONLY analytics_grant FORCE ROW LEVEL SECURITY;
--- A tenant's own transaction reads (never writes) the grants that name it, so applying a declaration
--- grants the logins already approved (R24); the platform's routes run as kn_platform.
-CREATE POLICY tenant_read ON analytics_grant FOR SELECT
-    USING (tenant = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)));
+-- The table has no policy, as a platform table has none. A tenant's own transaction reads (never
+-- writes) the grants that name it, so applying a declaration grants the logins already approved
+-- (R24), through this function: owner kn_platform, which bypasses the table's RLS, pinned to the
+-- transaction's tenant exactly as a tenant policy would pin it. The platform's routes run as
+-- kn_platform and read the table itself.
+CREATE FUNCTION kn_analytics_grants() RETURNS SETOF analytics_grant
+    LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public
+    AS $$
+        SELECT g.* FROM public.analytics_grant g
+         WHERE g.tenant = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid))
+    $$;

@@ -11,9 +11,13 @@ pub fn migrations() -> Migrations {
     Migrations::new("core", sqlx::migrate!("./migrations"))
 }
 
-/// The packaged `node` tables a migration makes (kn-dev spec p9/06 R9, R26, R30, R32).
+/// The packaged `node` tables a migration makes (kn-dev spec p9/06 R9, R26, R30, R32, p10/17).
 #[cfg(test)]
-const NODE_SYSTEM_TABLES: [&str; 19] = [
+const NODE_SYSTEM_TABLES: [&str; 22] = [
+    // Kn-dev spec p10/17: a declaration's applied contract, change log and hash key sit at the root.
+    "analytics_key",
+    "analytics_schema_applied",
+    "analytics_schema_change",
     "approval_assignment",
     "approval_request",
     "bulk_job",
@@ -709,6 +713,7 @@ mod tests {
             "job_type",
             "legal_hold",
             "lifecycle",
+            "legal_hold",
             "list_view",
             "calendar",
             "calendar_day",
@@ -719,6 +724,7 @@ mod tests {
             "data_snapshot",
             "data_snapshot_item",
             "record_tombstone",
+            "retention_policy",
             "snapshot_spec",
             "llm_call",
             "llm_call_budget",
@@ -866,6 +872,9 @@ mod tests {
                 "period_schedule",
                 "currency",
                 "fx_rate",
+                "notification",
+                "notification_destination",
+                "notification_preference",
             ]
             .into_iter()
             .flat_map(|table| {
@@ -949,7 +958,7 @@ mod tests {
             "acme_order_start",
             "activity_source",
             "analytics_grant",
-            "analytics_key",
+            // Spec p10/17 R10: no role but kn_platform holds a privilege on the hash keys.
             "analytics_schema",
             "analytics_schema_applied",
             "analytics_schema_change",
@@ -1048,6 +1057,7 @@ mod tests {
             "kn_export_catalog_guard",
             "legal_hold",
             "lifecycle",
+            "legal_hold",
             "list_view",
             "calendar",
             "calendar_day",
@@ -1058,6 +1068,7 @@ mod tests {
             "data_snapshot",
             "data_snapshot_item",
             "record_tombstone",
+            "retention_policy",
             "snapshot_spec",
             "llm_call",
             "llm_call_budget",
