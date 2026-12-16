@@ -49,6 +49,7 @@ pub struct CoreState {
     federation: crate::federation::Federation,
     bulk_jobs: crate::bulk_jobs::BulkJobs,
     documents: crate::documents::Documents,
+    snapshots: crate::data_snapshots::Snapshots,
     operation_plans: crate::operation_plans::OperationPlans,
     domains: crate::domains::api::DomainsState,
     certificates: crate::certificates::Certificates,
@@ -86,6 +87,7 @@ impl CoreState {
         federation: crate::federation::Federation,
         bulk_jobs: crate::bulk_jobs::BulkJobs,
         documents: crate::documents::Documents,
+        snapshots: crate::data_snapshots::Snapshots,
         operation_plans: crate::operation_plans::OperationPlans,
         domains: crate::domains::api::DomainsState,
         certificates: crate::certificates::Certificates,
@@ -113,6 +115,7 @@ impl CoreState {
             federation,
             bulk_jobs,
             documents,
+            snapshots,
             operation_plans,
             domains,
             certificates,
@@ -135,6 +138,12 @@ impl FromRef<CoreState> for crate::domains::api::DomainsState {
 impl FromRef<CoreState> for crate::operation_plans::OperationPlans {
     fn from_ref(state: &CoreState) -> Self {
         state.operation_plans.clone()
+    }
+}
+
+impl FromRef<CoreState> for crate::data_snapshots::Snapshots {
+    fn from_ref(state: &CoreState) -> Self {
+        state.snapshots.clone()
     }
 }
 
@@ -297,6 +306,8 @@ fn table(routes: Routes<CoreState>) -> Routes<CoreState> {
     let routes = crate::bulk_jobs::add(routes);
     // Kn-dev spec p6/12 → Routes: generate, the record's documents, one, its file and pages.
     let routes = crate::documents::add(routes);
+    // Kn-dev spec p10/07 → Routes: capture, the list, one snapshot, its items, `_verify`, `_diff`.
+    let routes = crate::data_snapshots::add(routes);
     // Kn-dev spec p8/06 R9, R10, R12: the plans and kn-identity's and kn-notify's reservations.
     let routes = crate::operation_plans::add(routes);
     let routes = crate::flow_runs::add(routes);

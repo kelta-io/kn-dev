@@ -185,7 +185,10 @@ impl Spec {
             let at = format!("{base}/params/{i}");
             let name = item.get("name").and_then(Value::as_str).unwrap_or_default();
             let Some(kind) = item.get("type").and_then(Value::as_str).and_then(ParamType::parse) else {
-                problems.push(problem(format!("{at}/type"), "must be string, integer, boolean, date or uuid"));
+                problems.push(problem(
+                    format!("{at}/type"),
+                    "must be string, integer, boolean, date or uuid",
+                ));
                 continue;
             };
             if name.is_empty() || params.iter().any(|p| p.name == name) {
@@ -227,7 +230,10 @@ impl Spec {
             .enumerate()
         {
             let at = format!("{base}/settings/{i}");
-            match (item.get("key").and_then(Value::as_str), item.get("prefix").and_then(Value::as_str)) {
+            match (
+                item.get("key").and_then(Value::as_str),
+                item.get("prefix").and_then(Value::as_str),
+            ) {
                 (Some(key), None) if !key.is_empty() => settings.push(Setting::Key(key.to_owned())),
                 (None, Some(prefix)) if !prefix.is_empty() => settings.push(Setting::Prefix(prefix.to_owned())),
                 _ => problems.push(problem(at, "names exactly one of key and prefix")),
@@ -242,7 +248,10 @@ impl Spec {
             .flatten()
             .enumerate()
         {
-            match (item.get("type").and_then(Value::as_str), item.get("name").and_then(Value::as_str)) {
+            match (
+                item.get("type").and_then(Value::as_str),
+                item.get("name").and_then(Value::as_str),
+            ) {
                 (Some(t), Some(n)) if !t.is_empty() && !n.is_empty() => config.push((t.to_owned(), n.to_owned())),
                 _ => problems.push(problem(format!("{base}/config/{i}"), "names a type and a name")),
             }
@@ -313,7 +322,10 @@ impl Spec {
 
         let total = settings.len() + config.len() + records.len();
         if total > max_selectors {
-            problems.push(problem(base, format!("names {total} selectors; at most {max_selectors}")));
+            problems.push(problem(
+                base,
+                format!("names {total} selectors; at most {max_selectors}"),
+            ));
         }
         if problems.is_empty() {
             Ok(Self {
@@ -336,11 +348,18 @@ impl Spec {
         let mut out = BTreeMap::new();
         let mut problems = Vec::new();
         for name in supplied.keys().filter(|n| !self.params.iter().any(|p| &p.name == *n)) {
-            problems.push(problem(format!("/data/attributes/params/{name}"), "is not a parameter of the spec"));
+            problems.push(problem(
+                format!("/data/attributes/params/{name}"),
+                "is not a parameter of the spec",
+            ));
         }
         for param in &self.params {
             let at = format!("/data/attributes/params/{}", param.name);
-            match supplied.get(&param.name).filter(|v| !v.is_null()).or(param.default.as_ref()) {
+            match supplied
+                .get(&param.name)
+                .filter(|v| !v.is_null())
+                .or(param.default.as_ref())
+            {
                 Some(value) if param.kind.admits(value) => {
                     out.insert(param.name.clone(), value.clone());
                 }
@@ -390,11 +409,17 @@ impl RecordSelector {
     /// not supplied drops its filter operand.
     pub fn bind(&self, args: &BTreeMap<String, Value>) -> BoundRecords {
         let id = self.id.as_ref().and_then(|v| resolve(v, args)).map(scalar);
-        let limit = self.limit.as_ref().and_then(|v| resolve(v, args)).and_then(Value::as_u64);
+        let limit = self
+            .limit
+            .as_ref()
+            .and_then(|v| resolve(v, args))
+            .and_then(Value::as_u64);
         let mut query = Vec::new();
         for (field, operand) in self.filter.iter().flatten() {
             let ops: Vec<(Option<&str>, &Value)> = match operand {
-                Value::Object(ops) if marker(operand).is_none() => ops.iter().map(|(k, v)| (Some(k.as_str()), v)).collect(),
+                Value::Object(ops) if marker(operand).is_none() => {
+                    ops.iter().map(|(k, v)| (Some(k.as_str()), v)).collect()
+                }
                 other => vec![(None, other)],
             };
             for (op, value) in ops {
@@ -484,7 +509,9 @@ mod tests {
         .unwrap();
         let args = spec.arguments(&attributes(json!({"day": "2026-12-01"}))).unwrap();
         assert_eq!(args["n"], json!(5));
-        let bad = spec.arguments(&attributes(json!({"day": "tomorrow", "extra": 1}))).unwrap_err();
+        let bad = spec
+            .arguments(&attributes(json!({"day": "tomorrow", "extra": 1})))
+            .unwrap_err();
         assert_eq!(bad.len(), 2);
         assert!(spec.arguments(&Map::new()).is_err());
     }
@@ -503,7 +530,11 @@ mod tests {
         let args = spec.arguments(&attributes(json!({"day": "2026-12-01"}))).unwrap();
         let bound = spec.records[0].bind(&args);
         assert_eq!(bound.limit, Some(7));
-        assert!(bound.query.contains(&("filter[validFrom][lte]".to_owned(), "2026-12-01".to_owned())));
+        assert!(
+            bound
+                .query
+                .contains(&("filter[validFrom][lte]".to_owned(), "2026-12-01".to_owned()))
+        );
         assert!(bound.query.contains(&("filter[kind]".to_owned(), "fx".to_owned())));
         assert!(bound.query.contains(&("sort".to_owned(), "-validFrom".to_owned())));
         assert!(bound.query.contains(&("page[size]".to_owned(), "7".to_owned())));

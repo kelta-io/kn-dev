@@ -4496,6 +4496,111 @@ pub async fn documents_read<G: Gate>(
     }
 }
 
+/// One read of a data snapshot's capture (kn-dev spec p10/07 R10): a record by id (or by a config
+/// type's natural key) or one page of a filtered list, with `params`.
+#[derive(Debug)]
+pub struct SnapshotRead<'a> {
+    /// The tenant's slug: the base of the answer's links.
+    pub slug: &'a str,
+    /// The collection (a config type is a system collection).
+    pub collection: &'a str,
+    /// The record's id or natural key; `None` is a list read.
+    pub id: Option<&'a str>,
+    /// `filter[..]`, `sort`, `page[size]` and `fields[..]` parameters.
+    pub params: Vec<(String, String)>,
+    /// The request's id.
+    pub request: Uuid,
+}
+
+/// **The record entry's part for a capture** (kn-dev spec p10/07 R10): the same read as
+/// [`documents_read`] (every stage of a request's `GET`, `API_ACCESS` required, **no field key**:
+/// a sealed value is never opened, a withheld field has no value), for one record or one list
+/// page. The caller's read-only `TenantTx` carries the capture's isolation.
+///
+/// # Errors
+/// The route's answer: `404` for a record that does not exist or that the caller cannot read.
+pub async fn snapshot_read<G: Gate>(
+    state: &RecordsState<G>,
+    identity: &G::Identity,
+    ready: &ToolReady,
+    tx: &mut TenantTx<'_>,
+    read: &SnapshotRead<'_>,
+) -> Result<Value, ApiError> {
+    match read.id {
+        Some(id) => {
+            let one = DocumentsRead {
+                slug: read.slug,
+                collection: read.collection,
+                id,
+                params: read.params.clone(),
+                request: read.request,
+            };
+            documents_read(state, identity, ready, tx, &one).await
+        }
+        None => {
+            let op = Op::List;
+            let mut target = format!("/{}/api/{}", read.slug, read.collection);
+            if !read.params.is_empty() {
+                target.push('?');
+                target.push_str(
+                    &url::form_urlencoded::Serializer::new(String::new())
+                        .extend_pairs(&read.params)
+                        .finish(),
+                );
+            }
+            let head = RequestHead {
+                method: axum::http::Method::GET,
+                uri: target
+                    .parse()
+                    .map_err(|_| ApiError::from(EngineError::CollectionNotFound(read.collection.to_owned())))?,
+                headers: axum::http::HeaderMap::new(),
+            };
+            let request_id = RequestId::parse(&read.request.to_string()).unwrap_or_else(RequestId::generate);
+            let ctx = context(request_id, &head, &state.settings);
+            let session = core_metadata::extensions::WriteSession::new();
+            let entry = Call {
+                state,
+                ctx: &ctx,
+                head: &head,
+                identity,
+                view: &ready.view,
+                formula: &ready.formula,
+                name: read.collection,
+                op: &op,
+                params: &read.params,
+                origin: Origin::Documents,
+                session: &session,
+            };
+            let mut fresh = Fresh::Registry;
+            loop {
+                let savepoint = tx.savepoint().await.map_err(db_error)?;
+                let failure = match within(&entry, tx, None, fresh).await {
+                    Ok(Entered::Read(answer)) => {
+                        tx.release_savepoint(savepoint).await.map_err(db_error)?;
+                        return Ok(answer.document);
+                    }
+                    Ok(Entered::Write(_)) => {
+                        tx.rollback_to_savepoint(savepoint).await.map_err(db_error)?;
+                        return Err(ApiError::internal(&"a capture's read wrote"));
+                    }
+                    Err(failure) => failure,
+                };
+                tx.rollback_to_savepoint(savepoint).await.map_err(db_error)?;
+                match failure {
+                    Failure::Api(error) => return Err(error),
+                    Failure::Stale if fresh == Fresh::Registry => fresh = Fresh::Database { lock: false },
+                    Failure::Stale => {
+                        return Err(ApiError::busy(&format!(
+                            "the definition of {} changed twice",
+                            read.collection
+                        )));
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// One page of an offboarding's export (kn-dev spec p9/12 R31): `GET /{collection}` with `params`
 /// as the requester.
 #[derive(Debug)]

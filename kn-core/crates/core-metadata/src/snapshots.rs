@@ -12,6 +12,8 @@
 
 pub mod diff;
 pub mod digest;
+pub mod hooks;
 pub mod spec;
 
-pub use digest::{ALGORITHM, Item, Kind};
+pub use digest::{ALGORITHM, Item, Kind, Verification, snapshot_digest, verify};
+pub use spec::{Setting, Spec};

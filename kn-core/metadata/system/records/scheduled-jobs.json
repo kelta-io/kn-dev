@@ -145,6 +145,17 @@
       "missedRuns": "once"
     },
     {
+      "name": "snapshots-retention",
+      "description": "Deletes data snapshots past their retainUntil that nothing references (kn-dev spec p10/07 R20).",
+      "jobType": "core.snapshots.retention",
+      "parameters": {},
+      "cron": "31 4 * * *",
+      "timeZone": "UTC",
+      "active": true,
+      "overlap": "skip",
+      "missedRuns": "once"
+    },
+    {
       "name": "operation-plans-sweep",
       "description": "Ends lapsed operation plans: expired and unknown (kn-dev spec p8/06 R14).",
       "jobType": "core.operation-plans.sweep",

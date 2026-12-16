@@ -33,6 +33,7 @@ const SEEDED_ROWS: [(&str, &str); 12] = [
     ("org-node-invitations-retention", "core.org-node-invitations.retention"),
     ("bulk-jobs-retention", "core.bulk-jobs.retention"),
     ("documents-retention", "core.documents.retention"),
+    ("snapshots-retention", "core.snapshots.retention"),
     ("atomic-idempotency-retention", "core.atomic.idempotency.retention"),
     ("authorization-retention", "kn-identity.authorization.retention"),
     ("lifecycle-transitions-retention", "core.lifecycles.retention"),

@@ -23,6 +23,7 @@ pub mod config;
 pub mod config_git;
 pub mod connected_apps;
 pub mod decision_tools;
+pub mod data_snapshots;
 pub mod documents;
 pub mod domains;
 pub mod edge;
@@ -571,6 +572,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
     // Kn-dev spec p6/10: the api tools' caller, built below with the vault and kn-egress.
     let api_slot = core_flow_runs::ApiSlot::new();
     // Kn-dev spec p6/12: the documents routes' state, and the flow tool `document.generate` over it.
+    let snapshots_state = data_snapshots::Snapshots::new(records.clone(), documents_emitter.clone());
     let documents_state = documents::Documents::new(records.clone(), documents_emitter.clone(), Arc::clone(&renderers));
     let flow_engine = core_flow_runs::Engine::new(
         db.clone(),
@@ -817,6 +819,15 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
                         documents_emitter.clone(),
                     ),
                 ),
+                // Kn-dev spec p10/07 R20: snapshots past retainUntil that nothing references.
+                (
+                    data_snapshots::retention::RETENTION_TYPE,
+                    data_snapshots::retention::SnapshotsRetention::new(
+                        records.db().clone(),
+                        records.settings().clone(),
+                        documents_emitter.clone(),
+                    ),
+                ),
                 // Kn-dev spec p8/06 R14: lapsed plans, per tenant.
                 (
                     operation_plans::SWEEP_TYPE,
@@ -1008,6 +1019,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         federation,
         bulk_jobs_state,
         documents_state,
+        snapshots_state,
         operation_plans,
         domains::api::DomainsState {
             domains: domains.clone(),

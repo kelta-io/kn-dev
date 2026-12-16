@@ -259,6 +259,8 @@ fn bind_authorization(
     let builder = core_metadata::lifecycles::bind(builder, settings);
     // Kn-dev spec p10/05 R33: a decision table is saved with its tests passing.
     let builder = core_metadata::decisions::bind(builder, settings);
+    // Kn-dev spec p10/07 R2, R5-R7: the snapshot specs' save rules and audit.
+    let builder = core_metadata::snapshots::hooks::bind(builder, settings);
     // Kn-dev spec p8/13: the `fields` condition checks and write stage 8a′.
     let builder = core_metadata::conditions::bind(builder, settings);
     // Kn-dev spec p8/16: the `fields` derivation checks and write stage 6c.

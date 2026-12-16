@@ -43,6 +43,8 @@ CREATE TABLE data_snapshot (
     byte_size integer NOT NULL,
     captured_at timestamptz NOT NULL,
     captured_by_id uuid,
+    subject_collection text,
+    subject_id uuid,
     retain_until timestamptz,
     created_at timestamptz NOT NULL DEFAULT now(),
     created_by uuid,
@@ -51,6 +53,7 @@ CREATE TABLE data_snapshot (
     UNIQUE (tenant_id, id)
 );
 CREATE INDEX data_snapshot_spec ON data_snapshot (tenant_id, spec, captured_at DESC, id);
+CREATE INDEX data_snapshot_subject ON data_snapshot (tenant_id, subject_collection, subject_id, captured_at DESC) WHERE subject_id IS NOT NULL;
 CREATE INDEX data_snapshot_age ON data_snapshot (tenant_id, captured_at, id);
 CREATE INDEX data_snapshot_retention ON data_snapshot (tenant_id, retain_until, id) WHERE retain_until IS NOT NULL;
 CREATE INDEX no_data_snapshot ON data_snapshot (tenant_id, org_node_id, captured_at, id);

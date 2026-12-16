@@ -66,7 +66,13 @@ pub struct Item {
 
 impl Item {
     /// An item with its digest computed (R13).
-    pub fn new(kind: Kind, key: Map<String, Value>, version: Option<i64>, value: Value, fields_omitted: Vec<String>) -> Self {
+    pub fn new(
+        kind: Kind,
+        key: Map<String, Value>,
+        version: Option<i64>,
+        value: Value,
+        fields_omitted: Vec<String>,
+    ) -> Self {
         let mut item = Self {
             kind,
             key,
@@ -196,7 +202,13 @@ mod tests {
     #[test]
     fn who_and_when_are_excluded() {
         // The item carries neither; `fields_omitted` is not content either (R13).
-        let a = Item::new(Kind::Record, key(&[("collection", "c"), ("id", "1")]), Some(3), json!({"n": 1}), vec![]);
+        let a = Item::new(
+            Kind::Record,
+            key(&[("collection", "c"), ("id", "1")]),
+            Some(3),
+            json!({"n": 1}),
+            vec![],
+        );
         let b = Item::new(
             Kind::Record,
             key(&[("collection", "c"), ("id", "1")]),
@@ -210,8 +222,20 @@ mod tests {
 
     #[test]
     fn key_order_is_canonical() {
-        let a = Item::new(Kind::Config, key(&[("type", "flows"), ("name", "x")]), Some(2), json!({"b": 1, "a": 2}), vec![]);
-        let b = Item::new(Kind::Config, key(&[("name", "x"), ("type", "flows")]), Some(2), json!({"a": 2, "b": 1}), vec![]);
+        let a = Item::new(
+            Kind::Config,
+            key(&[("type", "flows"), ("name", "x")]),
+            Some(2),
+            json!({"b": 1, "a": 2}),
+            vec![],
+        );
+        let b = Item::new(
+            Kind::Config,
+            key(&[("name", "x"), ("type", "flows")]),
+            Some(2),
+            json!({"a": 2, "b": 1}),
+            vec![],
+        );
         assert_eq!(a.digest, b.digest);
     }
 
@@ -220,8 +244,14 @@ mod tests {
         // Pinned by hand: the form the digest covers is `{"kind":..,"key":..,"value":..,"version":..}`
         // sorted, so a change of algorithm shows here first.
         let item = setting("k", json!(true));
-        assert_eq!(jcs(&item.content()), r#"{"key":"k","kind":"setting","value":true,"version":null}"#);
-        assert_eq!(item.digest, sha256(r#"{"key":"k","kind":"setting","value":true,"version":null}"#));
+        assert_eq!(
+            jcs(&item.content()),
+            r#"{"key":"k","kind":"setting","value":true,"version":null}"#
+        );
+        assert_eq!(
+            item.digest,
+            sha256(r#"{"key":"k","kind":"setting","value":true,"version":null}"#)
+        );
         let whole = snapshot_digest("s", std::slice::from_ref(&item));
         let form = format!(
             r#"{{"algorithm":"sha256-jcs-v1","items":[{{"digest":"{}","key":"k","kind":"setting"}}],"spec":"s"}}"#,

@@ -97,6 +97,26 @@
       }
     },
     {
+      "name": "subjectCollection",
+      "type": "STRING",
+      "description": "The subject record's collection, by name.",
+      "systemMaintained": true,
+      "column": "subject_collection",
+      "validation": {
+        "maxLength": 63
+      }
+    },
+    {
+      "name": "subject",
+      "type": "LOOKUP",
+      "description": "The record the snapshot is about, when the capture named one: polymorphic, its type is subjectCollection.",
+      "systemMaintained": true,
+      "column": "subject_id",
+      "reference": {
+        "typeField": "subjectCollection"
+      }
+    },
+    {
       "name": "orgNode",
       "type": "LOOKUP",
       "description": "The org node the capture was made at.",

@@ -328,6 +328,7 @@ const ROOT_BINDINGS: &[(&str, &str)] = &[
     ("kn-core:config_git/request", ROUTE),
     ("kn-core:connected_apps", INTERNAL),
     ("kn-core:documents/preview", ROUTE),
+    ("kn-core:data_snapshots/retention", BACKGROUND),
     ("kn-core:documents/retention", BACKGROUND),
     ("kn-core:org_lifecycle/export", BACKGROUND),
     ("kn-core:org_lifecycle/erase", BACKGROUND),

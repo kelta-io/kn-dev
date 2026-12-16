@@ -33,7 +33,10 @@ pub struct Diff {
 type Identity = (super::digest::Kind, String);
 
 fn by_identity(items: &[Item]) -> BTreeMap<Identity, &Item> {
-    items.iter().map(|item| ((item.kind, item.key_string()), item)).collect()
+    items
+        .iter()
+        .map(|item| ((item.kind, item.key_string()), item))
+        .collect()
 }
 
 fn field_changes(left: &Value, right: &Value) -> Vec<FieldChange> {
@@ -91,7 +94,10 @@ pub fn to_json(diff: &Diff) -> Map<String, Value> {
     let label = |(kind, key): &(String, String)| json!({"kind": kind, "key": serde_json::from_str::<Value>(key).unwrap_or(Value::Null)});
     let mut out = Map::new();
     out.insert("added".to_owned(), Value::Array(diff.added.iter().map(label).collect()));
-    out.insert("removed".to_owned(), Value::Array(diff.removed.iter().map(label).collect()));
+    out.insert(
+        "removed".to_owned(),
+        Value::Array(diff.removed.iter().map(label).collect()),
+    );
     out.insert(
         "changed".to_owned(),
         Value::Array(
