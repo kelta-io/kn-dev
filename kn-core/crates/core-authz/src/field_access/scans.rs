@@ -640,6 +640,12 @@ fn raw_sql_reads_are_the_checked_list() {
             "core-metadata/src/config.rs",
             // Kn-dev spec p10/16 R2: the save rules read the API and credential items; no field reaches `/api`.
             "core-metadata/src/connectors.rs",
+            // Kn-dev spec p10/16 R26, R40: the awaited request's signal row, the flow tool's request
+            // rows and the refused-delivery audit window; none serves a field through `/api`.
+            "core-flow-runs/src/signals.rs",
+            "kn-core/src/connectors/flow_tool.rs",
+            "kn-core/src/connectors/refused.rs",
+            "core-metadata/src/defined_serve.rs",
             "core-metadata/src/definitions.rs",
             "core-metadata/src/defined_sets.rs",
             "core-metadata/src/field_types.rs",

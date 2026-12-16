@@ -67,7 +67,12 @@ fn an_operation_derives_one_connector_operation_tool() {
     assert_eq!(row["connector"], "vendor");
     assert_eq!(row["operation"], "start");
     assert_eq!(row["idempotent"], true);
-    assert!(row["outputSchema"]["required"].as_array().unwrap().contains(&json!("requestId")));
+    assert!(
+        row["outputSchema"]["required"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("requestId"))
+    );
 }
 
 /// Spec p10/16 R25: both derived kinds are platform-owned; a hand-written kind is not.
