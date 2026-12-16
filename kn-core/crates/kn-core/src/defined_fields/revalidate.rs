@@ -150,7 +150,7 @@ async fn run<G: Gate>(
 ) -> Result<Value, ApiError> {
     {
         let gate = state.gate();
-        let identity = gate.identify(&head).await?;
+        let identity = gate.identify(head).await?;
         if gate.subject(&identity).is_none() {
             return Err(ApiError::no_credential());
         }
@@ -165,7 +165,10 @@ async fn run<G: Gate>(
         if !gate.holds(&caller, "CUSTOMIZE_APPLICATION") {
             return Err(ApiError::forbidden("create", REVALIDATIONS));
         }
-        let resolved = state.engine().resolve(&mut tx, &ask.collection, Fresh::Registry).await?;
+        let resolved = state
+            .engine()
+            .resolve(&mut tx, &ask.collection, Fresh::Registry)
+            .await?;
         let collection = resolved.collection;
         let field = collection
             .field(&ask.field)
@@ -208,17 +211,15 @@ async fn run<G: Gate>(
         let (mut pass, mut unchanged, mut fail) = (0_u64, 0_u64, 0_u64);
         let mut failures: Vec<Value> = Vec::new();
         for id in ids {
-            let Ok(before) = state
-                .engine()
-                .get(&mut tx, &collection, &id.to_string(), &read)
-                .await
-            else {
+            let Ok(before) = state.engine().get(&mut tx, &collection, &id.to_string(), &read).await else {
                 continue;
             };
             let Some(stored) = before.get(field.name()).filter(|v| !v.is_null()) else {
                 continue;
             };
-            let Some((pinned, values)) = defined::split(stored) else { continue };
+            let Some((pinned, values)) = defined::split(stored) else {
+                continue;
+            };
             let pinned = pinned.map(str::to_owned);
             let mut body = core_metadata::store::Record::new();
             body.insert(field.name().to_owned(), json!({"values": values}));
@@ -226,7 +227,15 @@ async fn run<G: Gate>(
             let savepoint = tx.savepoint().await.map_err(|e| ApiError::internal(&e))?;
             match state
                 .engine()
-                .update(&mut tx, &request, &collection, &id.to_string(), body, None, read.conditions())
+                .update(
+                    &mut tx,
+                    &request,
+                    &collection,
+                    &id.to_string(),
+                    body,
+                    None,
+                    read.conditions(),
+                )
                 .await
             {
                 Ok(written) => {
@@ -237,14 +246,20 @@ async fn run<G: Gate>(
                         .and_then(|(s, _)| s.map(str::to_owned));
                     if now == pinned {
                         unchanged += 1;
-                        tx.rollback_to_savepoint(savepoint).await.map_err(|e| ApiError::internal(&e))?;
+                        tx.rollback_to_savepoint(savepoint)
+                            .await
+                            .map_err(|e| ApiError::internal(&e))?;
                     } else {
                         pass += 1;
-                        tx.release_savepoint(savepoint).await.map_err(|e| ApiError::internal(&e))?;
+                        tx.release_savepoint(savepoint)
+                            .await
+                            .map_err(|e| ApiError::internal(&e))?;
                     }
                 }
                 Err(error) => {
-                    tx.rollback_to_savepoint(savepoint).await.map_err(|e| ApiError::internal(&e))?;
+                    tx.rollback_to_savepoint(savepoint)
+                        .await
+                        .map_err(|e| ApiError::internal(&e))?;
                     fail += 1;
                     if failures.len() < FAILURES {
                         let api = ApiError::from(error);

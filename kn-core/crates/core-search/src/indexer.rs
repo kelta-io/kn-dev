@@ -166,13 +166,14 @@ pub async fn defined_text(
             continue;
         };
         let Ok(set) = Uuid::parse_str(set) else { continue };
-        if !items.contains_key(&set) {
-            let loaded = core_metadata::defined_write::load_items(&mut core_metadata::store::Tx::Tenant(tx), set)
+        let loaded = match items.remove(&set) {
+            Some(loaded) => loaded,
+            None => core_metadata::defined_write::load_items(&mut core_metadata::store::Tx::Tenant(tx), set)
                 .await
-                .map_err(|e| DbError::Database(sqlx::Error::Protocol(e.to_string())))?;
-            items.insert(set, loaded);
-        }
-        let text = core_metadata::defined::search_text(&items[&set], values);
+                .map_err(|e| DbError::Database(sqlx::Error::Protocol(e.to_string())))?,
+        };
+        let text = core_metadata::defined::search_text(&loaded, values);
+        items.insert(set, loaded);
         if !text.is_empty() {
             *value = Some(Value::String(text));
         }

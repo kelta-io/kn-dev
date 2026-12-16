@@ -165,9 +165,13 @@ fn field_expr(field: &QueryField) -> Expr {
             };
             let column = format!("\"{T}\".\"{}\"", field.column.replace('"', ""));
             match part.expression(&column) {
+                // The one raw-SQL site: `text` is kn-db's rendering of a key it validated against
+                // `^[a-z][A-Za-z0-9_]{0,63}$` and of the field's column, so it holds no request text.
+                // It must be the index's own text: a bound key would not match the index.
+                #[allow(clippy::disallowed_methods)]
                 Ok(text) => Expr::cust(text),
                 // A key outside its pattern matches nothing: the config check refuses it on save.
-                Err(_) => Expr::val(false).into(),
+                Err(_) => Expr::val(false),
             }
         }
     }

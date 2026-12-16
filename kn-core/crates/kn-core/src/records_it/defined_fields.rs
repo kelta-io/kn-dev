@@ -506,9 +506,17 @@ async fn revalidation_moves_passes_and_lists_failures(pool: PgPoolOptions, conne
         .call(Method::POST, "defined-value-revalidations", Some(run(true)))
         .await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
-    assert_eq!((body["meta"]["pass"].as_u64(), body["meta"]["fail"].as_u64()), (Some(1), Some(1)), "{body}");
+    assert_eq!(
+        (body["meta"]["pass"].as_u64(), body["meta"]["fail"].as_u64()),
+        (Some(1), Some(1)),
+        "{body}"
+    );
     let (_, got) = h.call(Method::GET, &format!("workers/{ok}"), None).await;
-    assert_eq!(got["data"]["attributes"]["details"]["set"], v1.to_string(), "a dry run writes nothing");
+    assert_eq!(
+        got["data"]["attributes"]["details"]["set"],
+        v1.to_string(),
+        "a dry run writes nothing"
+    );
     let (status, body) = h
         .call(Method::POST, "defined-value-revalidations", Some(run(false)))
         .await;

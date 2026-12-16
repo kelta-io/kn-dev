@@ -141,7 +141,10 @@ mod tests {
             "{endpoint}"
         );
         assert!(!value(TOKEN_VAR).is_empty());
-        assert!(text.contains("network_mode: \"service:kn\""), "the stand-in shares kn's network");
+        assert!(
+            text.contains("network_mode: \"service:kn\""),
+            "the stand-in shares kn's network"
+        );
         assert!(text.contains("kms-stand-in"));
     }
 
