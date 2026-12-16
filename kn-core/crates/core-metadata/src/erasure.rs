@@ -10,7 +10,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use core_formula::{CompiledFormula, Environment};
 use core_model::{Collection, ErasureAction, Field, Origin};
+use sea_query::{Alias, Expr, ExprTrait as _, Order, PostgresQueryBuilder, Query};
+use sea_query_sqlx::SqlxBinder as _;
 use serde_json::{Map, Value};
+use sqlx::{Postgres, QueryBuilder, Row as _};
 use uuid::Uuid;
 
 use crate::error::WriteError;
@@ -256,27 +259,26 @@ pub async fn edges(tx: &mut Tx<'_, '_>) -> Result<Vec<Edge>, WriteError> {
         .map_err(Into::into)
 }
 
-fn table(tx: &Tx<'_, '_>, name: &str) -> Result<String, WriteError> {
-    match tx {
-        Tx::Tenant(tx) => Ok(tx.user_table(name)?.quoted()),
-        _ => Err(WriteError::Internal(
-            "a hold check runs in the tenant's own transaction".to_owned(),
-        )),
-    }
-}
-
 /// The ids `column` of record `id` of `collection` holds, as the one parent id it names.
 async fn parent_of(tx: &mut Tx<'_, '_>, collection: &str, column: &str, id: Uuid) -> Result<Option<Uuid>, WriteError> {
     let Some(tenant) = tx.tenant() else { return Ok(None) };
-    let sql = format!(
-        "SELECT \"{}\" FROM {} WHERE tenant_id = $1 AND id = $2",
-        column.replace('"', "\"\""),
-        table(tx, collection)?
-    );
-    let query = sqlx::query_scalar::<_, Option<Uuid>>(sqlx::AssertSqlSafe(sql))
-        .bind(tenant.as_uuid())
-        .bind(id);
-    Ok(on_conn!(tx, |conn| query.fetch_optional(conn).await)?.flatten())
+    let Tx::Tenant(inner) = tx else { return Ok(None) };
+    let table = inner
+        .user_table(collection)
+        .map_err(|e| WriteError::Internal(e.to_string()))?;
+    let mut select = Query::select();
+    select
+        .column(Alias::new(column))
+        .from(table.table_ref())
+        .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.as_uuid()))
+        .and_where(Expr::col(Alias::new("id")).eq(id));
+    let (text, values) = select.build_sqlx(PostgresQueryBuilder);
+    let row = QueryBuilder::<Postgres>::with_arguments(text, values)
+        .build()
+        .fetch_optional(inner.conn())
+        .await
+        .map_err(|e| WriteError::Internal(e.to_string()))?;
+    Ok(row.and_then(|row| row.try_get::<Option<Uuid>, _>(0).ok().flatten()))
 }
 
 /// Whether a subject hold on `subject` holds `(collection, id)`: the record is the subject, or
@@ -414,16 +416,25 @@ pub async fn referencers(
     let Some(tenant) = tx.tenant() else {
         return Ok(Vec::new());
     };
-    let sql = format!(
-        "SELECT id FROM {} WHERE tenant_id = $1 AND \"{}\" = ANY($2) ORDER BY id LIMIT $3",
-        table(tx, &edge.child)?,
-        edge.column.replace('"', "\"\"")
-    );
-    let query = sqlx::query_scalar::<_, Uuid>(sqlx::AssertSqlSafe(sql))
-        .bind(tenant.as_uuid())
-        .bind(parents)
-        .bind(limit);
-    Ok(on_conn!(tx, |conn| query.fetch_all(conn).await)?)
+    let Tx::Tenant(inner) = tx else { return Ok(Vec::new()) };
+    let table = inner
+        .user_table(&edge.child)
+        .map_err(|e| WriteError::Internal(e.to_string()))?;
+    let mut select = Query::select();
+    select
+        .column(Alias::new("id"))
+        .from(table.table_ref())
+        .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.as_uuid()))
+        .and_where(Expr::col(Alias::new(edge.column.as_str())).is_in(parents.iter().copied()))
+        .order_by(Alias::new("id"), Order::Asc)
+        .limit(u64::try_from(limit).unwrap_or(0));
+    let (text, values) = select.build_sqlx(PostgresQueryBuilder);
+    let rows = QueryBuilder::<Postgres>::with_arguments(text, values)
+        .build()
+        .fetch_all(inner.conn())
+        .await
+        .map_err(|e| WriteError::Internal(e.to_string()))?;
+    Ok(rows.iter().filter_map(|row| row.try_get::<Uuid, _>(0).ok()).collect())
 }
 
 /// What a rule says about a reference field (R24).

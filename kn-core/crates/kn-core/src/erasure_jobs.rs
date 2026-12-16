@@ -23,6 +23,7 @@ use futures::future::BoxFuture;
 use kn_db::{NodeBinding, TenantScope, TenantTx};
 use kn_nats::EventContext;
 use kn_outbox::{PartitionKey, PendingReceipt, Subject};
+use sea_query::ExprTrait as _;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -485,23 +486,32 @@ impl Erasure {
             let mut exhausted = 0_u64;
             'pages: for _ in 0..batches {
                 let mut tx = self.begin(tenant).await?;
-                let table = tx.user_table(&collection_name)?.quoted();
-                let erased_filter = if mode == Mode::Anonymize {
-                    " AND erased_at IS NULL"
-                } else {
-                    ""
-                };
-                let sql = format!(
-                    "SELECT id FROM {table} WHERE tenant_id = $1 AND \"{}\" < $2::timestamptz AND id > $3{erased_filter} ORDER BY id LIMIT $4",
-                    column.replace('"', "\"\"")
-                );
-                let candidates: Vec<Uuid> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
-                    .bind(tx.tenant().as_uuid())
-                    .bind(cutoff.to_string())
-                    .bind(last)
-                    .bind(batch)
+                let table = tx.user_table(&collection_name)?;
+                let mut select = sea_query::Query::select();
+                select
+                    .column(sea_query::Alias::new("id"))
+                    .from(table.table_ref())
+                    .and_where(sea_query::Expr::col(sea_query::Alias::new("tenant_id")).eq(tx.tenant().as_uuid()))
+                    .and_where(
+                        sea_query::Expr::col(sea_query::Alias::new(column.as_str()))
+                            .lt(sea_query::Expr::val(cutoff.to_string()).cast_as(sea_query::Alias::new("timestamptz"))),
+                    )
+                    .and_where(sea_query::Expr::col(sea_query::Alias::new("id")).gt(last));
+                if mode == Mode::Anonymize {
+                    select.and_where(sea_query::Expr::col(sea_query::Alias::new("erased_at")).is_null());
+                }
+                select
+                    .order_by(sea_query::Alias::new("id"), sea_query::Order::Asc)
+                    .limit(u64::try_from(batch).unwrap_or(0));
+                let (text, values) = sea_query_sqlx::SqlxBinder::build_sqlx(&select, sea_query::PostgresQueryBuilder);
+                let candidate_rows = sqlx::QueryBuilder::<sqlx::Postgres>::with_arguments(text, values)
+                    .build()
                     .fetch_all(tx.conn())
                     .await?;
+                let candidates: Vec<Uuid> = candidate_rows
+                    .iter()
+                    .filter_map(|row| sqlx::Row::try_get::<Uuid, _>(row, 0).ok())
+                    .collect();
                 let mut ids = Vec::new();
                 for id in &candidates {
                     let keep = match &condition {

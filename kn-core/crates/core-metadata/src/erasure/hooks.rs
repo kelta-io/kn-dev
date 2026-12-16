@@ -5,6 +5,7 @@
 //! a write needs them (rule 3), so a change is in force from its commit on every pod. A security
 //! path (`.github/security-paths.yaml`).
 
+use sea_query::ExprTrait as _;
 use std::sync::Arc;
 
 use futures::{FutureExt as _, future::BoxFuture};
@@ -137,14 +138,20 @@ async fn subject_exists(tx: &mut Tx<'_, '_>, collection: &str, id: Uuid) -> Resu
     let Ok(table) = inner.user_table(collection) else {
         return Ok(false);
     };
-    let sql = format!(
-        "SELECT count(*) FROM {} WHERE tenant_id = $1 AND id = $2",
-        table.quoted()
-    );
-    let query = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(sql))
-        .bind(inner.tenant().as_uuid())
-        .bind(id);
-    Ok(on_conn!(tx, |conn| query.fetch_one(conn).await)? > 0)
+    let mut select = sea_query::Query::select();
+    select
+        .column(sea_query::Alias::new("id"))
+        .from(table.table_ref())
+        .and_where(sea_query::Expr::col(sea_query::Alias::new("tenant_id")).eq(inner.tenant().as_uuid()))
+        .and_where(sea_query::Expr::col(sea_query::Alias::new("id")).eq(id))
+        .limit(1);
+    let (text, values) = sea_query_sqlx::SqlxBinder::build_sqlx(&select, sea_query::PostgresQueryBuilder);
+    let row = sqlx::QueryBuilder::<sqlx::Postgres>::with_arguments(text, values)
+        .build()
+        .fetch_optional(inner.conn())
+        .await
+        .map_err(|e| WriteError::Internal(e.to_string()))?;
+    Ok(row.is_some())
 }
 
 async fn collection_named(tx: &mut Tx<'_, '_>, name: &str) -> Result<Option<Uuid>, WriteError> {
